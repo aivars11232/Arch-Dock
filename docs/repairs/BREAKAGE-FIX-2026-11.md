@@ -1263,3 +1263,13 @@ the GitHub account, and immutable releases are switched on for the
 repository (a release published before that would stay changeable); only
 then is the release published on GitHub, and a check confirms that it is
 immutable; afterwards the notes of the old releases point to 0.1.1-55.
+
+### Report 2
+
+Fresh clone of `origin/main` at `6a93781`, built with one job (1969 s),
+the step's tests one at a time: 20 of 20 passed in 15 minutes (the update
+tests, the guide, hook, Qt and Studio navigation tests,
+`panel-window-capability-test` with Studio's Updates section, and the two
+folder smokes whose stand-in changed). All 1132 committed files are the
+same in the clone and the workspace. Logs:
+`evidence/BREAKAGE-FIX-S5/recheck/`.
