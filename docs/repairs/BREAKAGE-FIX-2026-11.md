@@ -1357,3 +1357,8 @@ Decoration package row on Panels > Appearance shows the package check's own
 message, which can name a renderer (for example "true3d requires a declared
 mesh asset"). That is the error text of a refused import, older than this
 step.
+
+**Report 2 of the follow-up.** Fresh clone of `origin/main` at `5961348`,
+built with one job (2064 s), the follow-up's tests one at a time: 16 of 16
+passed in 13 minutes, and all 1132 committed files are the same in the clone
+and the workspace. Logs: `evidence/BREAKAGE-FIX-S5/followup/recheck/`.
