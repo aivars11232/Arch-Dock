@@ -8,7 +8,10 @@ focused tests, a read-only review and four checks of its fixes, test
 packages with the release check, the package smoke, the clean-root check
 (F1), the rehearsal (R1b), the hand-over runs (R1a/R1c) and the complete
 suite. No update key yet: it is made at the package step, so no build of
-this code offers updates.
+this code offers updates. Follow-up of 28 November (the owner's answers):
+no renderer names under Studio's preview or on its cards; switched-off
+controls show faint words (the palette's words are set for active and
+inactive only); Plasma's line at once after an update.
 
 - Qt updates: `qt_add_qml_module(arch-dock ...)` compiles QML to bytecode only
   (`QT_QMLCACHEGEN_ARGUMENTS --only-bytecode`, `NO_GENERATE_AOT_VALIDATION`),
@@ -43,7 +46,10 @@ this code offers updates.
   (`NameHasOwner`, which starts nothing), sends "Plasma did not come back"
   once (5 s for the answer), then asks for Arch Dock, as the plan orders.
   Arch Dock is often back already (its KWin window watcher starts it at the
-  first window event) and shows "Restarting…" until the finisher ends.
+  first window event) and shows "Restarting…" until the finisher ends; once
+  the finisher has written plasma-not-back, its last word, Arch Dock shows
+  L27 at once and opens Studio on Updates, and Quit (L36), Restart Arch Dock
+  (hidden: `canRestart`) and the looks wait until the finisher has ended.
 - Backend: `src/updates/ArchDockUpdates` (QML context object
   `archDockUpdates`, never on the bus) takes an `Environment`;
   `Environment::system()` gives the real places. `UpdateHold` refuses every

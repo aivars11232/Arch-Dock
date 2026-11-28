@@ -94,8 +94,10 @@ done
 
 # Plasma's notice comes before this finisher asks for Arch Dock, as the plan
 # orders. Arch Dock is often back already: its window watcher in KWin starts
-# it at the first window event. Either way it shows "Restarting…" while this
-# finisher runs, and its own line about Plasma once it has ended.
+# it at the first window event. It shows "Restarting…" while this finisher
+# runs; plasma-not-back is the last thing this writes, so Arch Dock shows its
+# line about Plasma as soon as it is written, and Quit and Restart Arch Dock
+# wait until this finisher has ended.
 plasma=back
 if systemctl --user restart plasma-plasmashell.service; then
     status starting

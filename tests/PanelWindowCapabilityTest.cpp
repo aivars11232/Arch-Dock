@@ -323,6 +323,7 @@ class StandInUpdater final : public QObject
     Q_PROPERTY(qint64 received MEMBER received NOTIFY changed)
     Q_PROPERTY(bool canUpdate MEMBER canUpdate NOTIFY changed)
     Q_PROPERTY(bool canStop MEMBER canStop NOTIFY changed)
+    Q_PROPERTY(bool canRestart MEMBER canRestart NOTIFY changed)
     Q_PROPERTY(QString installLine MEMBER installLine NOTIFY changed)
     Q_PROPERTY(QString releasesPage MEMBER releasesPage NOTIFY changed)
     Q_PROPERTY(bool holdsSettings MEMBER holdsSettings NOTIFY changed)
@@ -347,6 +348,7 @@ public:
     qint64 received = 0;
     bool canUpdate = true;
     bool canStop = false;
+    bool canRestart = true;
     QString installLine;
     QString releasesPage;
     bool holdsSettings = false;
@@ -438,6 +440,7 @@ private slots:
     void studioPagePictures();
     void settingsAudit();
     void studioDecorationPictures();
+    void studioFollowUpPictures();
     void studioIconAppearanceOptionsAreTransactional();
     void studioTileParametersAreTransactional();
     void studioFolderShapeRows();
@@ -467,9 +470,11 @@ private slots:
     void studioTruthMatrixHarnessIsTheApplet();
     void dockWindowsAndBarPopupsFollowTheirRules();
     void studioUpdatesFollowTheUpdater();
+    void studioSwitchedOffControlsLookSwitchedOff();
     void updateGuardHoldsEveryChange();
     void updateControlsStayOffTheBus();
     void quitWaitsForTheUpdate();
+    void quitDuringTheRestartSaysSo_data();
     void quitDuringTheRestartSaysSo();
     void openingStudioChecksRestartNeeded();
     void studioTruthMatrix_data();
@@ -6413,6 +6418,118 @@ void PanelWindowCapabilityTest::studioDecorationPictures()
     }
 }
 
+// Not a check: pictures of what the follow-up of the Update button changes
+// (renderer names, switched-off buttons, Plasma's line after an update),
+// each with the places of its parts for cropping, saved only when
+// ARCHDOCK_STUDIO_SNAPSHOT_DIR names a folder.
+void PanelWindowCapabilityTest::studioFollowUpPictures()
+{
+    const QString folder = qEnvironmentVariable("ARCHDOCK_STUDIO_SNAPSHOT_DIR");
+    if (folder.isEmpty())
+        QSKIP("Studio pictures only on request");
+    QVERIFY(QDir().mkpath(folder));
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    StandInUpdater standIn;
+    standIn.state = QStringLiteral("up-to-date");
+    standIn.attention = false;
+    backend.setUpdatesForTesting(&standIn);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QObject *settings = engine.rootContext()->contextProperty("dockSettings").value<QObject *>();
+    QVERIFY(registry && settings);
+    const auto classic = qScopeGuard([settings] { settings->setProperty("studioTheme", QStringLiteral("classic")); });
+    const QString panel = registry->addFreePanel();
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // One picture of Studio on a page, with the places of the named parts.
+    const auto picture = [&](const QString &name, const QString &panelId, int section, int page, QSize size,
+                             const QStringList &parts, const QString &scrollTo = {}) {
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", panelId}, {"mainTabIndex", section}, {"subTabIndex", page}}));
+        auto *window = qobject_cast<QQuickWindow *>(studio.get());
+        QVERIFY(window);
+        window->resize(size);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTest::qWait(1500);
+        if (!scrollTo.isEmpty()) {
+            QQuickItem *form = visibleItem(window, QStringLiteral("studio-page-form"));
+            QQuickItem *target = visibleItem(window, scrollTo);
+            if (form && target)
+                QMetaObject::invokeMethod(form, "scrollTo", Q_ARG(QVariant, QVariant::fromValue<QObject *>(target)));
+            QTest::qWait(2500);
+        }
+        QVERIFY(window->grabWindow().save(folder + QLatin1Char('/') + name + QStringLiteral(".png")));
+        QJsonObject places;
+        for (const QString &part : parts) {
+            if (QQuickItem *item = visibleItem(window, part)) {
+                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                places.insert(part, QJsonArray{r.x(), r.y(), r.width(), r.height()});
+            }
+        }
+        QFile file(folder + QLatin1Char('/') + name + QStringLiteral(".json"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(places).toJson());
+        window->close();
+    };
+
+    // Renderer names: the row under the preview, a panel preset card, an icon
+    // preset card and a decoration card.
+    picture(QStringLiteral("names-preview-row"), panel, 0, 0, {1280, 900},
+            {QStringLiteral("panel-studio-preview-status"), QStringLiteral("panel-studio-preview-title")});
+    picture(QStringLiteral("names-panel-preset"), QStringLiteral("bottom"), 1, 6, {1280, 2400},
+            {QStringLiteral("preset-card-sci-fi-chassis-dark")});
+    picture(QStringLiteral("names-icon-preset"), panel, 2, 4, {1280, 2400},
+            {QStringLiteral("preset-card-dark-orb")});
+    picture(QStringLiteral("names-decoration"), panel, 1, 2, {1280, 1400},
+            {QStringLiteral("studio-decoration-obsidian-glass")});
+
+    // Switched-off buttons, in a dark and the light theme: while an update
+    // downloads, with nothing to apply, and the UI theme in use.
+    for (const char *theme : {"classic", "alien-white"}) {
+        QVERIFY(settings->setProperty("studioTheme", QString::fromLatin1(theme)));
+        const QString suffix = QLatin1Char('-') + QString::fromLatin1(theme);
+        standIn.state = QStringLiteral("updating");
+        standIn.step = QStringLiteral("download");
+        standIn.received = 9437184;
+        standIn.canStop = true;
+        standIn.hold(true);
+        picture(QStringLiteral("off-updating") + suffix, panel, 7, 0, {1280, 900},
+                {QStringLiteral("studio-section-icon-0"), QStringLiteral("studio-section-icon-7"),
+                 QStringLiteral("studio-apply"), QStringLiteral("studio-cancel")});
+        standIn.state = QStringLiteral("up-to-date");
+        standIn.step.clear();
+        standIn.canStop = false;
+        standIn.hold(false);
+        picture(QStringLiteral("off-nothing-to-apply") + suffix, panel, 0, 0, {1280, 900},
+                {QStringLiteral("studio-apply"), QStringLiteral("studio-cancel")});
+        picture(QStringLiteral("off-ui-themes") + suffix, panel, 6, 0, {1280, 2200},
+                {QStringLiteral("studio-theme-use-") + QString::fromLatin1(theme),
+                 QStringLiteral("studio-theme-use-teal-glass")});
+    }
+    QVERIFY(settings->setProperty("studioTheme", QStringLiteral("classic")));
+
+    // The Updates page just after Plasma's panels did not come back: before
+    // the line, Restarting; with it, the line and no Restart yet; later the
+    // Restart button.
+    standIn.state = QStringLiteral("restarting");
+    standIn.attention = false;
+    Q_EMIT standIn.changed();
+    picture(QStringLiteral("plasma-restarting"), panel, 7, 0, {1280, 900}, {});
+    standIn.state = QStringLiteral("finish");
+    standIn.lineCode = QStringLiteral("L27");
+    standIn.line = QStringLiteral("Plasma's panels did not come back after the Arch Dock update. Log out and in.");
+    standIn.attention = true;
+    standIn.setProperty("canRestart", false);
+    Q_EMIT standIn.changed();
+    picture(QStringLiteral("plasma-line-at-once"), panel, 7, 0, {1280, 900}, {});
+    standIn.setProperty("canRestart", true);
+    Q_EMIT standIn.changed();
+    picture(QStringLiteral("plasma-line-later"), panel, 7, 0, {1280, 900}, {});
+}
+
 // Animations lists free-panel motion in the order it is
 // decided and says what the wheel moves; Layout offers Direction for the open
 // shapes as presets of the layout angle, which stays below it.
@@ -8301,6 +8418,77 @@ int main(int argc, char **argv)
     return QTest::qExec(&test, argc, argv);
 }
 
+// A switched-off control looks switched off in every UI theme: its words in
+// the theme's faint colour, while working controls keep theirs. Apply with
+// nothing to apply; while an update holds the settings, the other sections.
+void PanelWindowCapabilityTest::studioSwitchedOffControlsLookSwitchedOff()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    StandInUpdater standIn;
+    standIn.state = QStringLiteral("up-to-date");
+    standIn.attention = false;
+    backend.setUpdatesForTesting(&standIn);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QObject *settings = engine.rootContext()->contextProperty("dockSettings").value<QObject *>();
+    QVERIFY(registry && settings);
+    const auto classic = qScopeGuard([settings] { settings->setProperty("studioTheme", QStringLiteral("classic")); });
+    const QString panel = registry->addFreePanel();
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", panel}}));
+    auto *window = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    // A button's words are its content item's colour; a label's, its own.
+    const auto words = [](QQuickItem *item) {
+        QObject *content = item->property("contentItem").value<QObject *>();
+        return (content ? content : static_cast<QObject *>(item))->property("color").value<QColor>();
+    };
+    const auto themeColor = [&](const char *key) {
+        const QVariant theme = popup->property("studioTheme");
+        QString value = theme.value<QJSValue>().property(QString::fromLatin1(key)).toString();
+        if (value.isEmpty() || value == QLatin1String("undefined"))
+            value = theme.toMap().value(QString::fromLatin1(key)).toString();
+        return QColor(value);
+    };
+    QQuickItem *apply = visibleItem(window, "studio-apply");
+    QQuickItem *cancel = visibleItem(window, "studio-cancel");
+    QVERIFY(apply && cancel);
+    for (const char *theme : {"classic", "teal-glass", "teal-hud", "amber-hud",
+                              "alien-white", "alien-black", "alien-green"}) {
+        QVERIFY(settings->setProperty("studioTheme", QString::fromLatin1(theme)));
+        QTRY_COMPARE(words(cancel), themeColor("controlText"));
+        QVERIFY(!apply->isEnabled());
+        QCOMPARE(words(apply), themeColor("textMuted"));
+    }
+    QVERIFY(settings->setProperty("studioTheme", QStringLiteral("classic")));
+    QTRY_COMPARE(words(cancel), themeColor("controlText"));
+
+    // A change to apply: Apply works and looks it.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "panelGlow"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.8)));
+    QTRY_VERIFY(apply->isEnabled());
+    QCOMPARE(words(apply), themeColor("controlText"));
+    QVariant ignored;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges", Q_RETURN_ARG(QVariant, ignored)));
+
+    // While an update holds the settings, the other sections' names are
+    // faint; Updates' is not.
+    standIn.hold(true);
+    QTRY_COMPARE(popup->property("mainTabIndex").toInt(), 7);
+    QQuickItem *overview = visibleItem(window, "studio-section-name-0");
+    QQuickItem *updates = visibleItem(window, "studio-section-name-7");
+    QVERIFY(overview && updates);
+    QCOMPARE(words(overview), themeColor("textMuted"));
+    QCOMPARE(words(updates), themeColor("sidebarTextActive"));
+    standIn.hold(false);
+    QTRY_COMPARE(words(overview), themeColor("sidebarText"));
+}
+
 // Panel Studio's Updates section follows the updater: hidden and refused in
 // a build without a release and a key; offered through a stand-in, with no
 // setting rows, the unapplied-changes dialog before any look, and every other
@@ -8646,11 +8834,26 @@ void PanelWindowCapabilityTest::quitWaitsForTheUpdate()
                                                  "Arch Dock is installing its update. Quit again when it has finished.")});
 }
 
+void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo_data()
+{
+    QTest::addColumn<QString>("result");
+    QTest::addColumn<QString>("state");
+    QTest::addColumn<QString>("line");
+    QTest::newRow("the restart") << QString() << QStringLiteral("restarting")
+                                 << QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.");
+    QTest::newRow("after Plasma's line") << QStringLiteral("plasma-not-back") << QStringLiteral("finish")
+                                         << QStringLiteral("Arch Dock is still finishing its update. Quit again in half a minute.");
+}
+
 // The update's restart is under way (a start that finds the finisher still
-// running): quit() refuses with the restart's own line, not "installing".
+// running): quit() refuses with the restart's own line, not "installing";
+// once Plasma's line shows, with the line of the finisher's last step.
 void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo()
 {
     using ArchDock::Updates::ArchDockUpdates;
+    QFETCH(QString, result);
+    QFETCH(QString, state);
+    QFETCH(QString, line);
     QTemporaryDir runtime;
     QVERIFY(runtime.isValid());
     QVERIFY(QFile::setPermissions(runtime.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
@@ -8668,6 +8871,13 @@ void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo()
     marker.write(QJsonDocument(QJsonObject{{"format", 1}, {"from", "0.1.1-55"}, {"to", "0.1.1-56"}, {"phase", "installed"},
                                            {"session", ArchDock::IntentionalStop::sessionIdentity()}}).toJson());
     marker.close();
+    if (!result.isEmpty()) {
+        QFile written(runtime.filePath(QStringLiteral("arch-dock-update-result.json")));
+        QVERIFY(written.open(QIODevice::WriteOnly));
+        written.write(QJsonDocument(QJsonObject{{"format", 1}, {"version", "0.1.1-56"}, {"status", result},
+                                                {"at", "2026-11-28T20:00:00Z"}}).toJson());
+        written.close();
+    }
     struct InstalledArchDock final : ArchDock::Updates::CommandRunner
     {
         Result run(const QString &program, const QStringList &arguments, const QByteArray &) override
@@ -8702,11 +8912,14 @@ void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo()
     PanelWindow backend(engine);
     QObject *updates = engine.rootContext()->contextProperty("archDockUpdates").value<QObject *>();
     QVERIFY(updates);
-    QCOMPARE(updates->property("state").toString(), QStringLiteral("restarting"));
+    QCOMPARE(updates->property("state").toString(), state);
+    if (!result.isEmpty()) {
+        QCOMPARE(updates->property("lineCode").toString(), QStringLiteral("L27"));
+        QVERIFY(!updates->property("canRestart").toBool());
+    }
     QVERIFY(ArchDock::IntentionalStop::record(QStringLiteral("quit")));
     const QVariantMap answer = backend.quit();
     QVERIFY(!answer.value("success").toBool());
-    const QString line = QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.");
     QCOMPARE(answer.value("message").toString(), line);
     QVERIFY(!QFile::exists(ArchDock::IntentionalStop::statePath()));
     QCOMPARE(notices, QStringList{QStringLiteral("QuitRefused | Arch Dock did not quit | ") + line});

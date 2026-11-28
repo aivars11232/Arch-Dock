@@ -1273,3 +1273,87 @@ tests, the guide, hook, Qt and Studio navigation tests,
 folder smokes whose stand-in changed). All 1132 committed files are the
 same in the clone and the workspace. Logs:
 `evidence/BREAKAGE-FIX-S5/recheck/`.
+
+### Follow-up: the owner's answers (28 November)
+
+The owner chose all three small fixes that Report 1 offered for before the
+package.
+
+**What changed.**
+
+- **No renderer names in Panel Studio.** The row under the preview no
+  longer shows "Renderer: …", nor the orange "Fallback: …" line with a raw
+  code. On panel preset cards that line keeps only "Theme: …", on icon
+  preset cards only whether reduced motion is supported, and the bare name
+  under every preset card's and decoration card's picture is gone. A preset
+  tried on the desktop in its safe fallback now says why in plain words
+  ("Safe fallback: its 3D resources could not be loaded.") instead of a
+  renderer's name and a code.
+- **Switched-off buttons look switched off.** Studio gave the words of its
+  controls one colour for every state, so switched-off ones looked like
+  working ones. The colour is now set for working controls only, and
+  switched-off words take the UI theme's faint colour, in all seven themes:
+  Apply with nothing to apply, OK and Apply while an update runs, In use on
+  UI Themes, and every other switched-off button, box and check box. While
+  an update runs the other sections' names in the sidebar fade too, and a
+  bar widget card that cannot be chosen fades. The edited panel's own place
+  button keeps its look: it shows the current choice. Inside the settings
+  form, which is switched off only while a profile is being applied, the
+  switches, sliders, colour swatches and the decoration catalogue keep
+  their look too (the owner asked about buttons and entries).
+- **Plasma's line at once.** When Plasma's panels do not come back after an
+  update, the Updates page shows "Plasma's panels did not come back after
+  the Arch Dock update. Log out and in." as soon as the finisher has written
+  it, instead of "Restarting Arch Dock and Plasma's panels…" for up to about
+  25 s, and Studio opens on Updates then. Until the finisher's last step has
+  ended, Restart Arch Dock is hidden and Quit is refused with a new line,
+  "Arch Dock is still finishing its update. Quit again in half a minute."
+  (INSTALL.md explains it); then the button appears. A result left by an
+  earlier finisher in the same login is removed before the next finisher
+  starts, so it can never answer for it.
+
+**Before and after** (Panel Studio drawn offscreen, which leaves out icons;
+`evidence/BREAKAGE-FIX-S5/followup/pictures/`):
+
+- `followup-renderer-names.png`: the row under the preview, a panel preset
+  card, an icon preset card and a decoration card.
+- `followup-switched-off-classic.png`, `followup-switched-off-alien-white.png`
+  (the light theme): the sidebar and the footer while an update runs, the
+  footer with nothing to apply, In use and a working Use this theme.
+- `followup-plasma-line.png`: the Updates card just after Plasma's panels
+  did not come back, and once the finisher has ended (made-up version
+  numbers).
+
+**Checks.**
+
+- A read-only design check before the change (four agents:
+  `followup-design-wf_023ebd53-559.json`) and a read-only review of the
+  change, each finding checked by two sceptics (32 agents): 11 confirmed,
+  3 refuted (`followup/review-wf_b1b86228-1fc.json`). The two that mattered:
+  the preview bar's new plain-words line had no test, and the contract's
+  check of the bar could not fail for it; the bar now has its own test and
+  its own check. The rest were small: a test name, a moved comment, two
+  comments, the guide's wording for the new Quit line, two CHANGELOG lines
+  that said more than was done, and the preset-card test now also reads
+  every word a card shows.
+- Tests: the preview contract now forbids renderer names on the preview,
+  the cards and the preview bar; the preset browser test checks the card
+  lines without them; the theme test checks that faint words stay readable
+  on buttons, boxes and the sidebar; a new capability test checks the
+  switched-off and working colours in all seven themes and the sidebar
+  during an update; the next start's table, two new installer cases (the
+  line while the finisher ends; an old result), the Quit test with Plasma's
+  line, and the Updates page test pin the third fix. On the code before the
+  follow-up these tests fail, except the theme test (no colour changed) and
+  the installer cases, which cannot build there
+  (`followup/old-code-summary.txt`, `followup/old-code-review-*.log`).
+- The follow-up's tests one at a time: 16 of 16 passed
+  (`followup/tests-2/summary.txt`). Complete suite, one test at a time: 155
+  of 156 passed in 54 minutes; the Star layout's travel check failed as in
+  every step (13.8) (`evidence/BREAKAGE-FIX-S5/suite-3.log`).
+
+**Seen, not changed.** When an imported decoration package is refused, the
+Decoration package row on Panels > Appearance shows the package check's own
+message, which can name a renderer (for example "true3d requires a declared
+mesh asset"). That is the error text of a refused import, older than this
+step.

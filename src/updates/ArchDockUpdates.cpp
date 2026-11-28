@@ -335,6 +335,11 @@ bool ArchDockUpdates::canUpdate() const
     return m_state == QLatin1String("found") && m_found.tooOld.isEmpty() && m_found.notInstalled.isEmpty();
 }
 
+bool ArchDockUpdates::canRestart() const
+{
+    return !m_updateRunning && !m_restarting;
+}
+
 bool ArchDockUpdates::canStop() const
 {
     return m_state == QLatin1String("updating") && !m_started
@@ -401,6 +406,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L32"), QStringLiteral("Arch Dock is installing its update. Quit again when it has finished.")},
         {QStringLiteral("L34"), QStringLiteral("Arch Dock could not check the release on this PC. Check that your home folder has free space, then try again.")},
         {QStringLiteral("L35"), QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.")},
+        {QStringLiteral("L36"), QStringLiteral("Arch Dock is still finishing its update. Quit again in half a minute.")},
     };
     if (fixed.contains(code))
         return fixed.value(code);
@@ -925,7 +931,11 @@ void ArchDockUpdates::stopForQuit(std::function<void(bool refused)> then)
 QString ArchDockUpdates::quitRefusal() const
 {
     // From the restart's start on nothing installs any more: the line says so.
-    return lineText(m_restarting ? QStringLiteral("L35") : QStringLiteral("L32"));
+    if (!m_restarting)
+        return lineText(QStringLiteral("L32"));
+    // Once Plasma's line shows, this Arch Dock is back, and only the
+    // finisher's last step still runs.
+    return lineText(m_state == QLatin1String("finish") ? QStringLiteral("L36") : QStringLiteral("L35"));
 }
 
 void ArchDockUpdates::tellQuitRefused()
@@ -1024,6 +1034,8 @@ void ArchDockUpdates::installed()
                        {QStringLiteral("phase"), QStringLiteral("installed")},
                        {QStringLiteral("session"), IntentionalStop::sessionIdentity()}};
     writeRuntimeJson(markerPath(), marker);
+    // A result left by an earlier finisher in this login never counts for this one.
+    QFile::remove(resultPath());
     // Installed: the page shows the Restart step while the restart waits.
     m_finishBeforeRestart = false;
     m_step = QStringLiteral("restart");
@@ -1196,18 +1208,35 @@ void ArchDockUpdates::readAfterRestart()
     }
     if (phase != QLatin1String("installed"))
         return cleanUp();
-    // 5. The finisher still runs.
-    if (running(QStringLiteral("arch-dock-finis"), true))
+    // Whether the finisher runs is asked before its result is read, so a
+    // status it writes just before it ends is never missed.
+    const bool finisherRuns = running(QStringLiteral("arch-dock-finis"), true);
+    const auto result = readRuntimeJson(resultPath());
+    const QString status = result && result->value(QStringLiteral("version")).toString() == to
+        ? result->value(QStringLiteral("status")).toString() : QString();
+    // 5. Plasma's panels did not come back. The finisher writes nothing after
+    // this, so the line shows at once, also while it still waits (up to about
+    // 25 s) to send its notice. Until it has ended, Quit, Restart Arch Dock
+    // and the looks wait, so a second finisher never overlaps it.
+    if (status == QLatin1String("plasma-not-back"))
+    {
+        m_restarting = finisherRuns;
+        setState(QStringLiteral("finish"), QStringLiteral("L27"));
+        if (m_hooks.openStudioOnUpdates)
+            QTimer::singleShot(0, this, [this] { m_hooks.openStudioOnUpdates(); });
+        if (m_restarting)
+            QTimer::singleShot(1000, this, &ArchDockUpdates::waitForFinisher);
+        return;
+    }
+    // 6. The finisher still runs.
+    if (finisherRuns)
     {
         m_restarting = true;
         setState(QStringLiteral("restarting"), QStringLiteral("Restarting Arch Dock and Plasma's panels…"));
         QTimer::singleShot(1000, this, [this] { m_restarting = false; readAfterRestart(); });
         return;
     }
-    const auto result = readRuntimeJson(resultPath());
-    const QString status = result && result->value(QStringLiteral("version")).toString() == to
-        ? result->value(QStringLiteral("status")).toString() : QString();
-    // 6. The finisher really restarted Plasma, and this is the new Arch Dock.
+    // 7. The finisher really restarted Plasma, and this is the new Arch Dock.
     static const QStringList restarted = {QStringLiteral("starting"), QStringLiteral("quit"), QStringLiteral("not-started"),
                                           QStringLiteral("done")};
     if (restarted.contains(status) && m_env.release == to)
@@ -1219,19 +1248,21 @@ void ArchDockUpdates::readAfterRestart()
             QTimer::singleShot(0, this, [this] { m_hooks.openStudioOnUpdates(); });
         return;
     }
-    // 7. Plasma's panels did not come back.
-    if (status == QLatin1String("plasma-not-back"))
-    {
-        setState(QStringLiteral("finish"), QStringLiteral("L27"));
-        if (m_hooks.openStudioOnUpdates)
-            QTimer::singleShot(0, this, [this] { m_hooks.openStudioOnUpdates(); });
-        return;
-    }
     // 8. Any other result, or none.
     setState(QStringLiteral("finish"),
              QStringLiteral("Arch Dock %1 was installed, but Arch Dock and Plasma's panels were not restarted afterwards.").arg(to));
     notifyOncePerLogin(QStringLiteral("finish"), to, QStringLiteral("RestartNeeded"), QStringLiteral("Arch Dock %1 was installed").arg(to),
                        QStringLiteral("Arch Dock and Plasma's panels were not restarted yet. Restart them to finish."));
+}
+
+// After Plasma's line: Quit, Restart Arch Dock and the looks wait until the
+// finisher has ended, checked every second.
+void ArchDockUpdates::waitForFinisher()
+{
+    if (running(QStringLiteral("arch-dock-finis"), true))
+        return QTimer::singleShot(1000, this, &ArchDockUpdates::waitForFinisher);
+    m_restarting = false;
+    Q_EMIT changed();
 }
 
 QString ArchDockUpdates::keptFile(const QString &name) const

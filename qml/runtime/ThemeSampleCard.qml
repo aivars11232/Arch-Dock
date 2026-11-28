@@ -74,10 +74,9 @@ Rectangle {
                 contentMargin: 4
             }
 
-            Label {
-                text: themePreview.rendererStatusText
-                color: themePreview.fallbackApplied ? root.studioTheme.warning : root.studioTheme.hint
-                font.pixelSize: 9
+            // The card keeps its height; the name and the picture keep their places.
+            Item {
+                Layout.fillHeight: true
             }
         }
         Button {

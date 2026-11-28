@@ -40,13 +40,20 @@ Window {
     onUpdateHoldChanged: if (updateHold) setMainTab(7)
     // A bar's Plasma widgets are on its own Panels page, Widgets.
     readonly property bool currentWidgetsPage: mainTabIndex === 1 && subTabIndex === 12
+    // The words of working controls are set for the active and inactive
+    // window only: a colour set for every state would also cover switched-off
+    // controls, which then looked like working ones. Switched-off words take
+    // the theme's faint colour (palette.disabled, below).
     palette.window: studioTheme.windowBottom
-    palette.windowText: studioTheme.text
+    palette.active.windowText: studioTheme.text
+    palette.inactive.windowText: studioTheme.text
     palette.base: studioTheme.controlBase
     palette.alternateBase: studioTheme.row
-    palette.text: studioTheme.controlText
+    palette.active.text: studioTheme.controlText
+    palette.inactive.text: studioTheme.controlText
     palette.button: studioTheme.controlButton
-    palette.buttonText: studioTheme.controlText
+    palette.active.buttonText: studioTheme.controlText
+    palette.inactive.buttonText: studioTheme.controlText
     palette.brightText: studioTheme.accentText
     palette.highlight: studioTheme.accent
     palette.highlightedText: studioTheme.accentText
@@ -211,9 +218,6 @@ Window {
             && selectedPresetCard.preview.previewMode || "horizontal")
     readonly property bool presetPreviewActive:
         EditorModel.presetState(selectedPresetCard) !== "incompatible"
-    readonly property LivePanelPreview activeRendererPreview:
-        (presetPreviewLoader.item as LivePanelPreview)
-        || (newPanelPreviewLoader.item as LivePanelPreview) || embeddedRendererPreview
 
     readonly property int panelRevision: panelRegistry.revision
     readonly property bool barSelected: {
@@ -3032,9 +3036,11 @@ Window {
                             }
 
                             Label {
+                                objectName: "studio-section-name-" + mainTabDelegate.index
                                 Layout.fillWidth: true
                                 text: StudioThemes.label(root.studioTheme, mainTabDelegate.text)
-                                color: mainTabDelegate.checked ? root.studioTheme.sidebarTextActive : root.studioTheme.sidebarText
+                                color: !mainTabDelegate.enabled ? root.studioTheme.textMuted
+                                    : mainTabDelegate.checked ? root.studioTheme.sidebarTextActive : root.studioTheme.sidebarText
                                 font.letterSpacing: root.studioTheme.letterSpacing / 2
                                 font.weight: mainTabDelegate.checked ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
@@ -3368,22 +3374,6 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true
-
-                        Label {
-                            text: qsTr("Renderer: %1").arg(
-                                root.activeRendererPreview.activeRendererTier)
-                            color: root.studioTheme.previewInfo
-                            font.pixelSize: 10
-                        }
-
-                        Label {
-                            visible: root.activeRendererPreview.fallbackApplied
-                            text: qsTr("Fallback: %1").arg(
-                                root.activeRendererPreview.fallbackReason
-                                || qsTr("unspecified"))
-                            color: root.studioTheme.warning
-                            font.pixelSize: 10
-                        }
 
                         Item {
                             Layout.fillWidth: true

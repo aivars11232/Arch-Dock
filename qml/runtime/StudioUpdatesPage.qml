@@ -364,7 +364,9 @@ ColumnLayout {
                 }
                 Button {
                     objectName: "updates-restart"
-                    visible: root.state === "restart-needed" || root.state === "finish"
+                    // Not while the update's last step still runs after Plasma's line.
+                    visible: (root.state === "restart-needed" || root.state === "finish")
+                        && root.updates.canRestart === true
                     text: qsTr("Restart Arch Dock")
                     onClicked: root.restartRequested()
                 }

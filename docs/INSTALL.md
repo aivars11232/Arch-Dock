@@ -716,6 +716,11 @@ Waiting for something else:
 - "Arch Dock is restarting to finish its update. Quit again once it is
   back." The same, while Arch Dock and Plasma's panels restart after an
   update.
+- "Arch Dock is still finishing its update. Quit again in half a minute."
+  Quit Arch Dock was chosen after Plasma's panels did not come back: Arch
+  Dock is back, but the update's last step still waits up to half a minute
+  to send its notice. While Plasma is gone nothing shows notices, so this
+  line is seen mostly where `arch-dock --quit` was typed.
 - "Arch Dock could not check the release on this PC. Check that your home
   folder has free space, then try again." Arch Dock writes the release's
   signature check into your home folder first, and could not. Copy Details

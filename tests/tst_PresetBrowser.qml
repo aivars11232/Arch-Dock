@@ -267,6 +267,16 @@ TestCase {
         const lookPreview = findChild(browser, "theme-live-preview-look-a");
         verify(lookPreview !== null);
         verify(lookPreview.showBarePanel);
+        // No renderer's own name anywhere a preset card or a look card shows words.
+        for (const holder of [card(browser, "panel-a"), lookPreview.parent]) {
+            const shown = descendants(holder).filter(function(item) {
+                return item.visible && item.text !== undefined && String(item.text).length > 0;
+            }).map(function(item) { return String(item.text); });
+            verify(shown.length > 0);
+            for (const text of shown)
+                verify(["procedural2d", "skinned2d", "baked2.5d", "true3d"].every(function(name) {
+                    return text.indexOf(name) < 0; }), text);
+        }
         verify(!findChild(browser, "preset-empty-state").visible);
         const requested = spyOn(browser, "studioActionRequested");
         const importButton = visibleButtons(browser).find(function(button) { return button.text === "Import"; });
@@ -285,7 +295,7 @@ TestCase {
         verify(!card(browser, "icons-a").livePreview.showBarePanel);
     }
 
-    function test_cardsShowHostRendererBehaviourAndMotion() {
+    function test_cardsShowHostThemeBehaviourAndMotion() {
         const browser = createBrowser({
             presets: [panelCard("panel-a", {
                 rendererTier: "baked2.5d",
@@ -300,7 +310,9 @@ TestCase {
         verify(lines.indexOf("Host: Free panel") >= 0, lines);
         verify(lines.indexOf("Layout: ring, circular") >= 0, lines);
         verify(lines.indexOf("Orientation: free") >= 0, lines);
-        verify(lines.indexOf("Renderer: baked2.5d, falls back to procedural2d") >= 0, lines);
+        // No renderer's own name on the card.
+        verify(lines.indexOf("Renderer") < 0 && lines.indexOf("baked2.5d") < 0
+               && lines.indexOf("procedural2d") < 0, lines);
         verify(lines.indexOf("Theme: Fixture Theme") >= 0, lines);
         verify(lines.indexOf("rests collapsed and opens on hover (split)") >= 0, lines);
         verify(lines.indexOf("Motion: Glow on hover") >= 0, lines);
@@ -310,7 +322,7 @@ TestCase {
         browser.presets = [iconCard("icons-a")];
         const iconLines = card(browser, "icons-a").metadataLines.join("\n");
         verify(iconLines.indexOf("Icon style: Dark Orb, customised") >= 0, iconLines);
-        verify(iconLines.indexOf("Renderer: procedural2d") >= 0, iconLines);
+        verify(iconLines.indexOf("Renderer") < 0 && iconLines.indexOf("procedural2d") < 0, iconLines);
         verify(iconLines.indexOf("Reduced motion supported") >= 0, iconLines);
         verify(iconLines.indexOf("1 per-state override(s)") >= 0, iconLines);
         verify(iconLines.indexOf("the application's own icon") >= 0, iconLines);

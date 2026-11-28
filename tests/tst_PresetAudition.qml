@@ -107,4 +107,15 @@ TestCase {
             verify(!button(item, "cancel").enabled);
         }
     }
+
+    // A preset tried in its safe fallback says why in plain words: no
+    // renderer's own name and no raw code.
+    function test_aSafeFallbackSaysWhyInPlainWords() {
+        const item = bar({ auditionStatus: { state: "ACTIVE", fallback: {
+            fallbackApplied: true, effectiveRendererTier: "procedural2d", reasonCode: "renderer-scene-unavailable" } } });
+        const line = findChild(item, "preset-audition-fallback");
+        verify(line !== null && line.visible);
+        compare(line.text, "Safe fallback: 3D rendering is not available in this session.");
+        verify(line.text.indexOf("procedural2d") < 0 && line.text.indexOf("renderer-scene-unavailable") < 0, line.text);
+    }
 }

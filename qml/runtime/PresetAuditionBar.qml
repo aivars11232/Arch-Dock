@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "StudioThemes.js" as StudioThemes
+import "CapabilityModel.js" as CapabilityModel
 
 // The bar Panel Studio shows while a preset, or a desktop 3D edit, is being
 // tried on a real panel: what is happening, and Apply as Active, save as a
@@ -94,9 +95,8 @@ Rectangle {
             objectName: "preset-audition-fallback"
             visible: root.active && (root.auditionStatus.fallback || {}).fallbackApplied === true
             Layout.fillWidth: true
-            text: qsTr("Safe fallback: %1 (%2)")
-                .arg(String((root.auditionStatus.fallback || {}).effectiveRendererTier || "available style"))
-                .arg(String((root.auditionStatus.fallback || {}).reasonCode || "primary unavailable"))
+            text: qsTr("Safe fallback: %1.")
+                .arg(CapabilityModel.reasonLabel((root.auditionStatus.fallback || {}).reasonCode))
             color: root.theme.warning
             wrapMode: Text.Wrap
         }

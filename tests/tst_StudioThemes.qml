@@ -84,7 +84,9 @@ TestCase {
             ["titleName", "titleStrip", 4.5], ["titleText", "titleStrip", 4.5],
             ["cardTitle", "card", 4.5], ["cardText", "card", 4.5], ["previewTitle", "preview", 4.5],
             ["warning", "row", 4.5], ["error", "row", 4.5],
-            ["accent", "windowTop", 3], ["accent", "windowBottom", 3]
+            ["accent", "windowTop", 3], ["accent", "windowBottom", 3],
+            // Switched-off words: faint, but still readable on buttons, boxes and the sidebar.
+            ["textMuted", "controlButton", 3], ["textMuted", "controlBase", 3], ["textMuted", "sidebar", 3]
         ];
         for (const theme of StudioThemes.list()) {
             for (const pair of pairs) {

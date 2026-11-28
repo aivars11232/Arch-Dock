@@ -40,6 +40,7 @@ TestCase {
             property real received: 8283750
             property bool canUpdate: state === "found" && lineCode === ""
             property bool canStop: state === "updating" && ["download", "check", "password"].indexOf(step) >= 0
+            property bool canRestart: true
             property string installLine: lineCode === "L9" ? "sudo pacman -Syu --needed qt6-foo" : ""
             property string releasesPage: "https://github.com/aivars11232/Arch-Dock/releases/tag/v0.1.1-56"
             property bool holdsSettings: false
@@ -233,6 +234,20 @@ TestCase {
             compare(asked.count, 1)
             compare(item.updates.restarts, 0)
         }
+    }
+
+    // Right after Plasma's panels did not come back, the line shows while the
+    // update's last step still runs: Restart Arch Dock appears only once it
+    // can be pressed.
+    function test_restartWaitsForTheFinisher() {
+        const finish = page("finish", "", "Plasma's panels did not come back after the Arch Dock update. Log out and in.",
+                            "L27", { canRestart: false })
+        verify(shown(finish, "updates-problem"))
+        verify(!shown(finish, "updates-restart"))
+        finish.updates.canRestart = true
+        tryVerify(() => shown(finish, "updates-restart"))
+        const needed = page("restart-needed", "", "A line.", "", { canRestart: false })
+        verify(!shown(needed, "updates-restart"))
     }
 
     // A card whose first line has nothing to say leaves no room for it: a

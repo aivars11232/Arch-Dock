@@ -88,20 +88,14 @@ Rectangle {
         const hostKinds = preset.hostKinds || [];
         for (let index = 0; index < hostKinds.length; ++index)
             hosts.push(hostLabel(hostKinds[index]));
-        const tier = String(preset.rendererTier || "");
-        const fallbackTier = String(preset.fallbackTier || tier);
         const lines = [
             qsTr("Host: %1 · Layout: %2 · Orientation: %3")
                 .arg(hosts.join(", "))
                 .arg(joined(preset.layoutNames || preset.layouts))
                 .arg(joined(preset.orientations)),
-            (tier === fallbackTier
-                ? qsTr("Renderer: %1").arg(tier)
-                : qsTr("Renderer: %1, falls back to %2").arg(tier).arg(fallbackTier))
-                + " · "
-                + (String(preset.themeName || "").length > 0
-                    ? qsTr("Theme: %1").arg(String(preset.themeName))
-                    : qsTr("Theme: procedural surface")),
+            String(preset.themeName || "").length > 0
+                ? qsTr("Theme: %1").arg(String(preset.themeName))
+                : qsTr("Theme: procedural surface"),
             behaviorLine(),
             motionLine()
         ];
@@ -118,11 +112,9 @@ Rectangle {
             preset.customized === true
                 ? qsTr("Icon style: %1, customised").arg(style)
                 : qsTr("Icon style: %1").arg(style),
-            qsTr("Renderer: %1").arg(joined(preset.rendererTiers))
-                + " · "
-                + (preset.reducedMotionSupport === true
-                    ? qsTr("Reduced motion supported")
-                    : qsTr("No reduced-motion variant")),
+            preset.reducedMotionSupport === true
+                ? qsTr("Reduced motion supported")
+                : qsTr("No reduced-motion variant"),
             overrides > 0
                 ? qsTr("%1 · %2 per-state override(s)").arg(motionLine()).arg(overrides)
                 : motionLine(),
@@ -352,16 +344,6 @@ Rectangle {
                 color: root.theme.textMuted
                 font.pixelSize: 10
                 wrapMode: Text.Wrap
-            }
-
-            Label {
-                visible: root.livePreview !== null
-                Layout.fillWidth: true
-                text: root.livePreview ? root.livePreview.rendererStatusText : ""
-                color: root.livePreview && root.livePreview.fallbackApplied
-                    ? root.theme.warning : root.theme.hint
-                font.pixelSize: 9
-                elide: Text.ElideRight
             }
 
             RowLayout {

@@ -158,6 +158,15 @@
   panel's own room, as Plasma's widgets do. Under a top panel, a free panel
   placed before this update moves up once by the top panel's depth, to its
   numbers.
+- **No renderer names under Studio's preview or on its cards.** The row
+  under the preview, the preset cards and the decoration cards showed
+  internal names such as "procedural2d"; they are gone. A preset previewed on the desktop
+  in its safe fallback says why in plain words.
+- **Switched-off buttons look switched off.** In Panel Studio, a button or
+  section that cannot be used right now (Apply with nothing to apply, OK
+  and the other sections while an update runs, In use on UI Themes) shows
+  its words in the UI theme's faint colour, in all seven themes. The
+  panel's own place on its Panels pages keeps its chosen look.
 
 ## 0.1.1-54 — 2026-10-30
 

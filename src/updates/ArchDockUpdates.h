@@ -44,7 +44,7 @@ class ArchDockUpdates : public QObject
     // While updating: download, check, password, installing, restart.
     Q_PROPERTY(QString step READ step NOTIFY changed)
     Q_PROPERTY(QString line READ line NOTIFY changed)
-    // The line's code (L1-L35), which names its fixed text, or empty.
+    // The line's code (L1-L36), which names its fixed text, or empty.
     Q_PROPERTY(QString lineCode READ lineCode NOTIFY changed)
     Q_PROPERTY(QString details READ details NOTIFY changed)
     Q_PROPERTY(QString lastLooked READ lastLooked NOTIFY changed)
@@ -56,6 +56,9 @@ class ArchDockUpdates : public QObject
     Q_PROPERTY(qint64 received READ received NOTIFY progressChanged)
     Q_PROPERTY(bool canUpdate READ canUpdate NOTIFY changed)
     Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
+    // Restart Arch Dock can be pressed: not while an update or its restart is
+    // under way, which includes the finisher's last step after Plasma's line.
+    Q_PROPERTY(bool canRestart READ canRestart NOTIFY changed)
     Q_PROPERTY(QString installLine READ installLine NOTIFY changed)
     Q_PROPERTY(QString releasesPage READ releasesPage NOTIFY changed)
     Q_PROPERTY(bool holdsSettings READ holdsSettings NOTIFY changed)
@@ -134,6 +137,7 @@ public:
     [[nodiscard]] qint64 received() const { return m_received; }
     [[nodiscard]] bool canUpdate() const;
     [[nodiscard]] bool canStop() const;
+    [[nodiscard]] bool canRestart() const;
     [[nodiscard]] QString installLine() const;
     [[nodiscard]] QString releasesPage() const;
     [[nodiscard]] bool holdsSettings() const;
@@ -153,13 +157,16 @@ public:
     // Studio opened: Restart needed is checked, so its dot is current.
     void studioOpened();
 
-    // Whether Quit must wait or be refused (L32): from "started", and while
-    // the finisher restarts Arch Dock. Before "started" Quit stops the update.
+    // Whether Quit must wait or be refused (quitRefusal() says why): from
+    // "started", while the finisher restarts Arch Dock, and while its last
+    // step still runs after Plasma's line. Before "started" Quit stops the
+    // update.
     [[nodiscard]] bool quitRefused() const;
     // Quit before "started": the update stops first; `then` runs when it has.
     void stopForQuit(std::function<void(bool refused)> then);
     // Why a Quit is refused now: L32 while the update installs, L35 while
-    // Arch Dock restarts for it.
+    // Arch Dock restarts for it, L36 while the finisher's last step still
+    // runs after Plasma's line shows.
     [[nodiscard]] QString quitRefusal() const;
     // A refused Quit as a notice: the menu's Quit has no window of its own.
     void tellQuitRefused();
@@ -185,6 +192,7 @@ private:
     void lookedAt(const LookResult &result);
     void dailyTick();
     void readAfterRestart();
+    void waitForFinisher();
     bool guardsAllow(QString *line) const;
     void startDownload();
     void downloaded(UpdateDownload::Result result, const QString &details);

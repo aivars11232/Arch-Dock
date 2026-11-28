@@ -221,7 +221,7 @@ ColumnLayout {
                     Label {
                         Layout.fillWidth: true
                         text: choice.name
-                        color: root.theme.text
+                        color: choice.enabled ? root.theme.text : root.theme.textMuted
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap

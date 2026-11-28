@@ -544,6 +544,8 @@ private Q_SLOTS:
     void finishOutlastsARestartThatWaitedTooLong();
     void readyNoticeOnlyForAReleaseItCanTake();
     void anAnsweredLookIsTheDaysLook();
+    void plasmasLineShowsWhileTheFinisherEnds();
+    void anOldResultNeverAnswersForTheNextFinisher();
 };
 
 void UpdateInstallerTest::initTestCase()
@@ -1275,6 +1277,14 @@ void UpdateInstallerTest::theNextStart_data()
                                                  << "not-looked" << QString() << false << 0 << false;
     QTest::newRow("installed, the finisher runs") << "installed" << false << Newer << Running << QStringList{"arch-dock-finis"}
                                                   << QString() << "restarting" << QString() << false << 0 << true;
+    // Plasma's panels did not come back: the finisher's last word shows at
+    // once, while it still runs; any other status waits for its end.
+    QTest::newRow("installed, plasma-not-back, the finisher runs")
+        << "installed" << false << Newer << Newer << QStringList{"arch-dock-finis"} << "plasma-not-back" << "finish" << "L27"
+        << false << 1 << true;
+    QTest::newRow("installed, starting, the finisher runs")
+        << "installed" << false << Newer << Newer << QStringList{"arch-dock-finis"} << "starting" << "restarting" << QString()
+        << false << 0 << true;
     for (const char *status : {"starting", "quit", "not-started", "done"})
         QTest::newRow(qPrintable(QStringLiteral("installed, %1").arg(QLatin1String(status))))
             << "installed" << false << Newer << Newer << QStringList() << QString::fromLatin1(status) << "done" << done << false << 1
@@ -1337,8 +1347,13 @@ void UpdateInstallerTest::theNextStart()
     QCOMPARE(QFile::exists(download), kept);
     if (!kept)
         QVERIFY(!QFile::exists(resultPath()));
-    if (state == QLatin1String("restarting"))
+    // While the finisher runs, Quit and Restart Arch Dock wait for it.
+    if (running.contains(QStringLiteral("arch-dock-finis")))
+    {
         QVERIFY(m_looked.contains(QStringLiteral("arch-dock-finis@own")));
+        QVERIFY(updates->quitRefused());
+        QVERIFY(!updates->canRestart());
+    }
     QCOMPARE(m_runner.systemdRuns(), 0);
 }
 
@@ -1921,6 +1936,67 @@ void UpdateInstallerTest::anAnsweredLookIsTheDaysLook()
     QVERIFY(waitFor([&] { return unreachable->state() == QLatin1String("problem"); }));
     QCOMPARE(unreachable->lineCode(), QStringLiteral("L1"));
     QVERIFY(unreachable->lastLooked().isEmpty());
+}
+
+// Plasma's panels did not come back: the line shows as soon as the finisher
+// has written it, while its last step still runs. Quit, Restart Arch Dock
+// and the looks wait until it has ended; Studio opens once.
+void UpdateInstallerTest::plasmasLineShowsWhileTheFinisherEnds()
+{
+    m_studioOpen = false;
+    m_runner.installedVersion = Newer;
+    m_running = {QStringLiteral("arch-dock-finis")};
+    writeMarker(QStringLiteral("installed"), Newer, ArchDock::IntentionalStop::sessionIdentity());
+    ArchDockUpdates::Environment setup = environment();
+    setup.release = Newer;
+    auto updates = updater(std::move(setup));
+    QTest::qWait(50);
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    // A result for another version does not count.
+    writeResult(QStringLiteral("plasma-not-back"), QStringLiteral("0.1.1-57"));
+    QTest::qWait(1500);
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    writeResult(QStringLiteral("plasma-not-back"), Newer);
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("finish"); }, 3000));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L27"));
+    QVERIFY(waitFor([&] { return m_studioOpened == 1; }, 1000));
+    QVERIFY(updates->quitRefused());
+    QCOMPARE(updates->quitRefusal(), QStringLiteral("Arch Dock is still finishing its update. Quit again in half a minute."));
+    QVERIFY(!updates->canRestart());
+    updates->restartArchDock();
+    const qsizetype asked = m_server.requests.size();
+    updates->check();
+    QTest::qWait(200);
+    QCOMPARE(m_runner.systemdRuns(), 0);
+    QCOMPARE(m_server.requests.size(), asked);
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    // The finisher ends: Restart Arch Dock can be pressed, and Quit goes through.
+    m_running.clear();
+    QVERIFY(waitFor([&] { return updates->canRestart(); }, 3000));
+    QVERIFY(!updates->quitRefused());
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L27"));
+    QCOMPARE(m_studioOpened, 1);
+}
+
+// A result left by an earlier finisher in this login is gone before the next
+// finisher starts, so it never answers for it.
+void UpdateInstallerTest::anOldResultNeverAnswersForTheNextFinisher()
+{
+    publish(release(Newer));
+    plan(QStringLiteral("started read install:%1 exit:0").arg(Newer));
+    writeResult(QStringLiteral("plasma-not-back"), Newer);
+    bool resultAtFinisher = true;
+    m_runner.onSystemdRun = [&](const QStringList &) { resultAtFinisher = QFile::exists(resultPath()); };
+    m_studioDraft = false;
+    auto updates = updater();
+    QVERIFY(findUpdate(*updates));
+    updates->update();
+    QVERIFY(waitFor([&] { return m_runner.systemdRuns() == 1; }, 15000));
+    QVERIFY(!resultAtFinisher);
+    // This finisher writes nothing: the watch ends, and the hold with it.
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("finish"); }, 15000));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L24"));
 }
 
 QTEST_GUILESS_MAIN(UpdateInstallerTest)

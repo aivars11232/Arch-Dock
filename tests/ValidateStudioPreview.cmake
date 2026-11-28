@@ -45,13 +45,31 @@ foreach(required_theme_card_contract
         "LivePanelPreview {"
         "studio.themeRendererCandidate(theme)"
         "panelDefinition: root.rendererCandidate"
-        ".iconStyleDefinition || ({})"
-        "themePreview.rendererStatusText")
+        ".iconStyleDefinition || ({})")
   string(FIND "${theme_card}" "${required_theme_card_contract}"
          theme_card_contract_position)
   if(theme_card_contract_position EQUAL -1)
     message(FATAL_ERROR
             "The theme card is missing ${required_theme_card_contract}")
+  endif()
+endforeach()
+
+# Studio shows no renderer's own name: not under the preview, not on a
+# preset or decoration card, not in the bar of a preview on the desktop (the
+# bar names the fallback's reason in plain words, not the renderer it uses).
+string(FIND "${preset_audition_bar}" "effectiveRendererTier" bar_renderer_position)
+if(NOT bar_renderer_position EQUAL -1)
+  message(FATAL_ERROR "The preview bar shows the renderer's own name")
+endif()
+foreach(forbidden_renderer_name
+        "rendererStatusText"
+        "qsTr(\"Renderer: "
+        "qsTr(\"Fallback: %1")
+  string(FIND "${settings_popup}${theme_card}${preset_card}${preset_audition_bar}"
+         "${forbidden_renderer_name}" renderer_name_position)
+  if(NOT renderer_name_position EQUAL -1)
+    message(FATAL_ERROR
+            "Panel Studio shows a renderer's own name: ${forbidden_renderer_name}")
   endif()
 endforeach()
 
@@ -79,7 +97,6 @@ foreach(required_preset_card_contract
         "root.rendererCandidate.capabilityResolution || ({})"
         "root.rendererCandidate.iconStyleDefinition || ({})"
         "animationProfiles: root.rendererCandidate"
-        "root.livePreview.rendererStatusText"
         "active: root.presetState !== \"incompatible\"")
   string(FIND "${preset_card}" "${required_preset_card_contract}"
          preset_card_contract_position)
