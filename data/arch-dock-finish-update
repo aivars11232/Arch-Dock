@@ -2,7 +2,7 @@
 # arch-dock-finish-update <expected version> <old backend pid>: run once an
 # Arch Dock update is installed, by the Update button through systemd-run in
 # a user unit of its own, so that it outlives the Arch Dock it restarts. It
-# follows the owner's update rule: Arch Dock's bars and Arch Dock stop (TERM,
+# does what the guide's update line does: Arch Dock's bars and Arch Dock stop (TERM,
 # never KILL), Plasma's panels restart, and Arch Dock is started again. What
 # happened is written to $XDG_RUNTIME_DIR/arch-dock-update-result.json for
 # the Arch Dock that starts, and notices say what went wrong.
@@ -31,8 +31,10 @@ status() {
 # A notice, through busctl's typed arguments: a quote or a backslash in a
 # text arrives unchanged. busctl reads options after its verb too, so `--`
 # ends them: the timeout -1 (and a text starting with -) is an argument.
+# notify <title> <text> [busctl options]
 notify() {
-    busctl --user -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
+    # shellcheck disable=SC2086 # the options are words of their own
+    busctl --user ${3:-} -- call org.freedesktop.Notifications /org/freedesktop/Notifications \
         org.freedesktop.Notifications Notify 'susssasa{sv}i' \
         "Arch Dock" 0 org.archdock.ArchDock "$1" "$2" 0 0 -1 > /dev/null 2>&1
 }
@@ -47,9 +49,25 @@ start_time() {
     printf '%s\n' "$1"
 }
 
+# Whether a name is on the session bus now ("b true"); asking starts nothing.
 owner() {
     busctl --user -- call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
-        NameHasOwner s org.archdock.ArchDock 2> /dev/null
+        NameHasOwner s "$1" 2> /dev/null
+}
+
+# "Plasma did not come back". Plasma shows the notices, so this one may not
+# get through: for up to 20 s it waits for something to show notices (Plasma
+# coming back by itself), then sends it once, with 5 s for the answer. An
+# answer that comes late is not tried again, so the notice never shows twice.
+plasma_notice() {
+    tries=0
+    until [ "$(owner org.freedesktop.Notifications)" = "b true" ]; do
+        [ "$tries" -ge 20 ] && return
+        sleep 1
+        tries=$((tries + 1))
+    done
+    notify "Plasma did not come back" "Plasma's panels did not come back after the Arch Dock update. Log out and in." \
+        "--auto-start=no --timeout=5"
 }
 
 installed=$(pacman -Q arch-dock 2> /dev/null)
@@ -74,19 +92,17 @@ while [ -n "$started" ] && [ "$(start_time "$old")" = "$started" ]; do
     tries=$((tries + 1))
 done
 
+# Plasma's notice comes before this finisher asks for Arch Dock, as the plan
+# orders. Arch Dock is often back already: its window watcher in KWin starts
+# it at the first window event. Either way it shows "Restarting…" while this
+# finisher runs, and its own line about Plasma once it has ended.
 plasma=back
 if systemctl --user restart plasma-plasmashell.service; then
     status starting
 else
     plasma=gone
     status plasma-not-back
-    # Plasma shows the notices, so this one may not get through.
-    tries=0
-    while [ "$tries" -lt 20 ]; do
-        notify "Plasma did not come back" "Plasma's panels did not come back after the Arch Dock update. Log out and in." && break
-        sleep 1
-        tries=$((tries + 1))
-    done
+    plasma_notice
 fi
 
 # Arch Dock's own panels and bars do not need Plasma's, so it is asked to
@@ -106,11 +122,11 @@ not_started() {
 busctl --user -- call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
     StartServiceByName su org.archdock.ArchDock 0 > /dev/null 2>&1 || not_started
 tries=0
-until [ "$(owner)" = "b true" ]; do
+until [ "$(owner org.archdock.ArchDock)" = "b true" ]; do
     [ "$tries" -ge 300 ] && not_started
     sleep 0.1
     tries=$((tries + 1))
 done
 
-[ "$plasma" = back ] && status done
+[ "$plasma" = back ] && status 'done'
 exit 0

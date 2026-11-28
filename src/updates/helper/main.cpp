@@ -349,9 +349,9 @@ bool inOwnScope()
 }
 
 // Whether any process has pacman's lock file open, found by device and inode.
-// statx with AT_STATX_DONT_SYNC takes what the kernel already knows, so a
-// descriptor on a network mount whose server has gone cannot hang the scan.
-bool lockHeld(const struct stat &lock)
+// statx with AT_STATX_DONT_SYNC takes what the kernel already knows, which
+// keeps NFS and FUSE from asking their servers.
+bool scanForHolder(const struct stat &lock)
 {
     DIR *processes = ::opendir(QFile::encodeName(paths.proc).constData());
     if (!processes)
@@ -380,6 +380,67 @@ bool lockHeld(const struct stat &lock)
     }
     ::closedir(processes);
     return held;
+}
+
+// The scan in a child, with a time limit: a share such as CIFS or 9p may
+// still ask its server about an open file, and a server that has gone would
+// hold the helper there. A scan that does not answer in time counts as the
+// lock being held (another install): try again later. A child stuck in the
+// kernel is left to end when its call does.
+bool lockHeld(const struct stat &lock)
+{
+    constexpr int ScanLimitMs = 10000;
+    int answer[2];
+    if (::pipe2(answer, O_CLOEXEC) != 0)
+        return true;
+    const pid_t child = ::fork();
+    if (child < 0)
+    {
+        ::close(answer[0]);
+        ::close(answer[1]);
+        return true;
+    }
+    if (child == 0)
+    {
+        // Only the answer stays open, and the standard streams go to
+        // /dev/null: a child stuck in the kernel keeps neither the helper's
+        // lock, nor its files, nor its output open.
+        const int keep = answer[1];
+        if (keep > 3)
+            ::close_range(3, static_cast<unsigned>(keep - 1), 0);
+        ::close_range(static_cast<unsigned>(keep + 1), ~0U, 0);
+        const int null = ::open("/dev/null", O_RDWR);
+        if (null >= 0)
+        {
+            ::dup2(null, STDIN_FILENO);
+            ::dup2(null, STDOUT_FILENO);
+            ::dup2(null, STDERR_FILENO);
+            if (null > STDERR_FILENO)
+                ::close(null);
+        }
+        const char held = scanForHolder(lock) ? 'h' : 'f';
+        [[maybe_unused]] const ssize_t written = ::write(keep, &held, 1);
+        ::_exit(0);
+    }
+    ::close(answer[1]);
+    pollfd waiting{answer[0], POLLIN, 0};
+    int ready;
+    do
+        ready = ::poll(&waiting, 1, ScanLimitMs);
+    while (ready < 0 && errno == EINTR);
+    char held = 'h';
+    if (ready <= 0 || ::read(answer[0], &held, 1) != 1)
+        held = 'h';
+    ::close(answer[0]);
+    if (ready > 0)
+    {
+        while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+        {
+        }
+    }
+    else
+        ::kill(child, SIGKILL);
+    return held != 'f';
 }
 
 // 0 when pacman's lock is free, else 10 (held) or 18 (left behind).
@@ -526,24 +587,20 @@ struct Checked
 };
 
 // The checks against the system, once when the copy is ready and again right
-// before pacman: pacman's lock, then the installed version as pacman shows it
-// now (one installed in between is caught, so the update never goes back to
-// an older version), the needs, and what pacman would do with the copy.
+// before pacman: pacman's lock, the needs, what pacman would do with the copy,
+// and last the installed version as pacman shows it now, then the lock once
+// more. A version installed in between is caught, so the update does not go
+// back to an older one; only an install that runs from start to end between
+// these last checks and pacman taking its lock could still slip by.
 void checkBeforeInstall(const Checked &checked, bool asUser)
 {
-    if (const int lock = lockState(asUser); lock != 0)
-        done(lock, lock == AnotherInstall ? QStringLiteral("another program is installing software")
-                                          : QStringLiteral("an interrupted install left pacman's lock behind"));
-    const std::optional<QString> installed = installedVersion();
-    if (!installed)
-        done(NoInstalledVersion, QStringLiteral("pacman gave no answer for the installed Arch Dock"));
-    const auto newer = ArchDock::Updates::compareVersions(runner, paths.tools, checked.manifest.version, *installed);
-    if (!newer || *newer <= 0)
-        done(NotNewer, QStringLiteral("%1 is not newer than the installed %2").arg(checked.manifest.version, *installed));
-    const auto minimum = ArchDock::Updates::compareVersions(runner, paths.tools, *installed,
-                                                            checked.manifest.minimumSupportedVersion);
-    if (!minimum || *minimum < 0)
-        done(InstallByHand, QStringLiteral("the update needs Arch Dock %1 or newer first").arg(checked.manifest.minimumSupportedVersion));
+    const auto lockFree = [asUser]
+    {
+        if (const int lock = lockState(asUser); lock != 0)
+            done(lock, lock == AnotherInstall ? QStringLiteral("another program is installing software")
+                                              : QStringLiteral("an interrupted install left pacman's lock behind"));
+    };
+    lockFree();
     const QStringList &needs = checked.manifest.package.needs;
     for (const QString &need : needs)
         if (need.startsWith(u'-'))
@@ -560,9 +617,6 @@ void checkBeforeInstall(const Checked &checked, bool asUser)
     const QList<QByteArray> lines = printed.output.trimmed().split('\n');
     if (!printed.started || printed.exitCode != 0)
         done(SystemPartsMissing, QStringLiteral("pacman cannot install the update alone: %1").arg(QString::fromUtf8(printed.errors.trimmed())));
-    // pacman's own word for an install that is no update, on its errors.
-    if (printed.errors.contains("downgrading") || printed.errors.contains("is up to date"))
-        done(NotNewer, QStringLiteral("pacman reads the install as %1").arg(QString::fromUtf8(printed.errors.trimmed())));
     if (lines.size() != 1)
         done(SystemPartsMissing, QStringLiteral("the install would change other packages too"));
     if (QString::fromUtf8(lines.first()) != QStringLiteral("arch-dock %1 x86_64").arg(checked.manifest.version))
@@ -574,6 +628,17 @@ void checkBeforeInstall(const Checked &checked, bool asUser)
     if (!depends.started || depends.exitCode != 0 || QSet<QString>(read.begin(), read.end()) != QSet<QString>(needs.begin(), needs.end())
         || read.size() != needs.size())
         done(FailsChecks, QStringLiteral("pacman reads other dependencies than the manifest's"));
+    const std::optional<QString> installed = installedVersion();
+    if (!installed)
+        done(NoInstalledVersion, QStringLiteral("pacman gave no answer for the installed Arch Dock"));
+    const auto newer = ArchDock::Updates::compareVersions(runner, paths.tools, checked.manifest.version, *installed);
+    if (!newer || *newer <= 0)
+        done(NotNewer, QStringLiteral("%1 is not newer than the installed %2").arg(checked.manifest.version, *installed));
+    const auto minimum = ArchDock::Updates::compareVersions(runner, paths.tools, *installed,
+                                                            checked.manifest.minimumSupportedVersion);
+    if (!minimum || *minimum < 0)
+        done(InstallByHand, QStringLiteral("the update needs Arch Dock %1 or newer first").arg(checked.manifest.minimumSupportedVersion));
+    lockFree();
 }
 
 // Every check: the input, the signature, the manifest, the copy and the

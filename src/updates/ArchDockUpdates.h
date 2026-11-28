@@ -5,7 +5,7 @@
 // It looks on GitHub for a newer signed release (once a day by itself while
 // the switch is on, or when asked), installs one with the system's password
 // window through the root helper, and then has the finisher restart Arch
-// Dock and Plasma's panels by the owner's update rule. It also tells an
+// Dock and Plasma's panels as the guide's update line does. It also tells an
 // account whose Arch Dock was updated elsewhere to restart it.
 //
 // update(), stop() and restartArchDock() exist only here, on the QML context
@@ -44,7 +44,7 @@ class ArchDockUpdates : public QObject
     // While updating: download, check, password, installing, restart.
     Q_PROPERTY(QString step READ step NOTIFY changed)
     Q_PROPERTY(QString line READ line NOTIFY changed)
-    // The line's code in the owner-facing texts (L1-L33), or empty.
+    // The line's code (L1-L35), which names its fixed text, or empty.
     Q_PROPERTY(QString lineCode READ lineCode NOTIFY changed)
     Q_PROPERTY(QString details READ details NOTIFY changed)
     Q_PROPERTY(QString lastLooked READ lastLooked NOTIFY changed)
@@ -158,7 +158,10 @@ public:
     [[nodiscard]] bool quitRefused() const;
     // Quit before "started": the update stops first; `then` runs when it has.
     void stopForQuit(std::function<void(bool refused)> then);
-    // A refused Quit (L32) as a notice: the menu's Quit has no window of its own.
+    // Why a Quit is refused now: L32 while the update installs, L35 while
+    // Arch Dock restarts for it.
+    [[nodiscard]] QString quitRefusal() const;
+    // A refused Quit as a notice: the menu's Quit has no window of its own.
     void tellQuitRefused();
 
 Q_SIGNALS:
@@ -248,6 +251,7 @@ private:
     QByteArray m_helperOutput;
     QElapsedTimer m_restartClock;
     int m_finisherRuns = 0;
+    bool m_finishBeforeRestart = false;
     QDateTime m_lastAnswer;
     QDateTime m_retryAfter;
     QString m_restartTo;

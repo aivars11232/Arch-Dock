@@ -786,3 +786,480 @@ built with one job (1900 s), the follow-up's tests one at a time: 3 of 3
 passed (`bar-view-test`, `bar-host-smoke`, `panel-window-capability-test`),
 and all 1001 committed files are the same in the clone and the workspace.
 Logs: `evidence/BREAKAGE-FIX-S4/follow-up/recheck/`.
+
+## Step 5: the install route, and the Update button
+
+### Report 1
+
+**The owner's choices (27 November).**
+
+- Updates come from a button: Panel Studio > Updates looks on GitHub for a
+  newer Arch Dock, and Update Now installs it.
+- Every update is signed with a key only the owner holds: a file on this PC,
+  in a folder the owner chooses (no USB stick; "Arch Dock isn't that
+  security heavy"). Arch Dock installs nothing that is not signed with it.
+- Once a day Arch Dock looks by itself (a switch turns this off), and one
+  quiet notice says when an update is ready.
+- Panel Studio's QML uses only Qt's lasting parts, so a Qt update no longer
+  stops Arch Dock from starting.
+- Once a second account on the same PC runs 0.1.1-55 or newer, it is told
+  after each later update to restart Arch Dock, with no password. For the
+  one-time step from 0.1.1-53 to 0.1.1-55, that account logs out and in once
+  instead.
+- 0.1.1-53 has no button, so 0.1.1-55 is installed once by hand; from 55 on,
+  the button.
+
+**What was wrong** (the audit's findings 1, 12, 16, 33 and 46: section 5 of
+`/mnt/F/Arch_Dock_BREAKAGE_REPORT_2026-11-25.md`, and Step 5 of its plan for
+the Qt problem). 0.1.1-54 never reached this PC: the guide's line installed
+from a web address, which pacman refuses without a signature file, and every
+update meant typing a line by hand. The guide's update steps also restarted
+Plasma's panels even when pacman had failed, and never restarted Arch Dock's
+background program or its bars, so old and new code ran side by side. And
+Arch Dock was built against parts of Qt that change with each Qt version,
+while the package allowed any newer Qt, so a Qt update could stop it from
+starting.
+
+**What changed.**
+
+- **Panel Studio > Updates** (a new last section): the version that runs,
+  the daily-look switch, and one card at a time: not looked yet, looking, up
+  to date, ready (with what the release fixes), updating (Download, Check,
+  Install, Restart, with Stop until the password is accepted), stopping,
+  restarting, restart needed, finish, done (with what it fixed), or one
+  orange line for a problem, with Try Again (Check for Updates where the
+  line asks for it) and, where there is more to tell, Copy Details.
+- **Signed releases.** Each release carries `update-manifest.json` and its
+  signature. Arch Dock first reads GitHub's short note about the newest
+  release (its tag, whether it is a draft or a pre-release, the names and
+  sizes of its files); that note alone can already say "up to date" or give
+  a problem line. Only then does it download the manifest and its signature,
+  and it checks the signature with the one key it was built with before it
+  reads anything in the manifest. It offers no release that is not signed
+  with that key, and the release notes it shows come only from the signed
+  manifest. `tools/release-files.py` makes and checks these files; it
+  refuses to sign with a key kept in any git work tree (this repository
+  included), in a folder that is wiped, in or below the package recipe's
+  folder or the output folder, or with any permission for its group or other
+  accounts.
+- **A copy of your settings first.** Update Now saves one copy of the
+  settings per new version before the password window, and stops with a
+  plain line if it cannot.
+- **The install.** The system's password window ("Arch Dock needs your
+  password to install its update.") starts a small root program. It checks
+  the signature and the package again, refuses an older or the same version,
+  and installs with pacman in a system scope of its own, so a logout cannot
+  cut pacman off. A finisher then stops Arch Dock and its bars, restarts
+  Plasma's panels and starts Arch Dock again, as the guide's update line
+  does. If Plasma's panels do not come back, it first waits up to 20 s for
+  something that can show its notice "Plasma did not come back", sends it
+  once, and then starts Arch Dock.
+- **Changes are refused during an update.** From Update Now (after unapplied
+  changes are applied or discarded), or from Restart Arch Dock, until the
+  restart (or until the update is stopped or fails), Arch Dock refuses every
+  change to its panels, profiles and Studio's settings, whether it comes
+  from Studio, a panel's menu, a widget, a profile shortcut or another
+  program on the bus. What still goes through: the Updates page's own switch
+  "Look for updates by itself"; which panel Panel Studio opens on (a
+  Configure click still chooses it); what Arch Dock records by itself, with
+  no person, to follow Plasma and the screens (a panel Plasma removed or
+  lost, screens that changed, Plasma's panels put back after Plasma
+  restarted); and a bar's Plasma widgets, whose own settings and Remove act
+  in the bars' program (a widget removed from a bar during an update comes
+  back after it).
+- **Quit.** Before the password is accepted, Quit stops the update first,
+  then Arch Dock quits. During Update Now's second look on GitHub it waits
+  until that look ends: the look asks GitHub up to three times, one after
+  another, and gives up on a request only after 30 s in which no data
+  arrives, so this can take more than 30 s (`arch-dock --quit` stops waiting
+  after 10 s and says Arch Dock is still running, but Arch Dock still quits
+  when the look ends). If the password turns out to be accepted just as Quit
+  is pressed, before the update has stopped, the Quit is refused instead.
+  Once the password is accepted, Quit is refused with a notice while the
+  update installs and while Arch Dock restarts for it.
+- **Qt.** Panel Studio's QML is no longer compiled against Qt's internal
+  parts, and the package asks for at least the Qt it was built with. A
+  pacman hook says, in at most one line, when the installed Arch Dock no
+  longer fits the installed Qt or Plasma: after Qt, Plasma, layer-shell-qt
+  or Arch Dock itself is installed or updated, it names a library one of
+  Arch Dock's files needs and cannot find, or says Qt is now at another
+  minor version than the one Arch Dock was built with. Arch Dock's bars hide
+  only where this Qt has the window part they need; otherwise a bar's
+  settings say so in one orange line where the hiding choice was.
+- **The guide** (README, INSTALL.md) installs from a downloaded file, never
+  from a web address. INSTALL.md quotes every line the Updates page and the
+  pacman hook can show, with sample version numbers, and says what to do
+  about each.
+- **The daily look.** A look GitHub answered counts as the day's look,
+  whatever it found; only a look that got no usable answer (GitHub could not
+  be reached or answered with an error, or pacman or vercmp failed on this
+  PC) is tried again at the next hourly check.
+- **The release checklist** (`docs/RELEASE_CHECKLIST.md`, "Every release,
+  from 0.1.1-55 on"): where the key and its backup live, how each release is
+  made, signed, checked and published, and the list of things later releases
+  must keep so that older buttons can still update.
+- **Words new since the plan** (most came with the review's fixes; the owner
+  has seen none of them yet): "Arch Dock could not check the release on this
+  PC. Check that your home folder has free space, then try again." (before,
+  this case said the release was not signed); "Arch Dock is restarting to
+  finish its update. Quit again once it is back."; a notice titled "Arch
+  Dock did not quit" when a Quit is refused; when Restart Arch Dock finds
+  unapplied changes, "Apply them or discard them first: restarting Arch Dock
+  closes Panel Studio."; the button "Show Titles", which turns the full
+  notes back into their titles; and three lines of the pacman hook for a
+  library that is missing: "Arch Dock cannot start with this system (… is
+  missing). Ask for a rebuilt Arch Dock and install it by hand, as the
+  releases page says.", "Arch Dock's Update button cannot install with this
+  system (… is missing). Ask for a rebuilt Arch Dock and install it by hand,
+  as the releases page says." and "Part of Arch Dock cannot start with this
+  system (… is missing). Ask for a rebuilt Arch Dock; once it is published,
+  Panel Studio > Updates installs it." (INSTALL.md explains all three.)
+- **Changed from the plan's text** (for whoever reads the plan later): the
+  finisher calls busctl with `--` before `call` (without it the notices
+  never showed); its notice "Plasma did not come back" is sent once, only
+  when something can show it (the plan's 20 s of tries could show it up to
+  20 times), still before Arch Dock is started; while GitHub cannot be
+  reached, the daily look is tried again every hour (the plan said at most
+  once a day automatically); the updater keeps its own settings
+  (`updates/…`) in Arch Dock's settings file itself, not through the panel
+  settings, and never in profiles; the plan's two 30 s waits at the restart
+  (for a change still under way, and for the finisher to stop Arch Dock)
+  share one value written into the code, which the tests set shorter.
+
+**What looks different.**
+
+- Panel Studio's sidebar has a new last entry, Updates, with a dot while an
+  update is ready, a restart is needed or Finish waits.
+- While an update runs, Studio stays on Updates, and its other entries, OK
+  and Apply do nothing when clicked. They do not look switched off: only the
+  other entries' icons fade to grey (see Seen, not changed). Cancel still
+  closes Studio. At the end Arch Dock, its bars and Plasma's panels blink,
+  and Panel Studio closes for a moment and opens again on Updates.
+- Whenever pacman installs or updates Qt, Plasma, layer-shell-qt or Arch
+  Dock, its list of hooks shows "Checking that Arch Dock fits the installed
+  Qt and Plasma...", and at most one more Arch Dock line when something does
+  not fit.
+
+Pictures (`evidence/BREAKAGE-FIX-S5/pictures/`, made-up version numbers, to
+show each state): the sidebar before and after; the card in every state but
+Stopping (Stopping is in the rehearsal's own pictures,
+`r1b/refuse-term-8/01-stop-after-password-studio.png`); the "is ready" card
+in the Classic, Alien Black and Alien Green themes; a bar's settings when
+the bars can and cannot hide; and the "Arch Dock was updated" notice that an
+account still on the old version gets after another account updated.
+
+**Measured** (`evidence/BREAKAGE-FIX-S5/t8/summary.md`).
+
+| | start commit (`de06356`) | with Change 2 only |
+|---|---|---|
+| Panel Studio opens: the average of three runs' medians, 20 openings each (Release builds, three alternating pairs) | 924 ms | 963 ms (+4 %; two runs of the same build differed by 42 ms) |
+| Arch Dock's processor time from the start of each opening until 3 s after Studio showed, worked out the same way | 3437 ms | 3388 ms |
+| Arch Dock idle, and with Studio open | 0.0 % | 0.0 % |
+
+Change 2 is the one that compiles Panel Studio's QML to byte code only. As
+the plan sets, this was measured on 27 November right after it, before any
+of the updater was written; Studio's speed and idle use were not measured
+again on the finished step, which also adds the Updates section. On the
+finished code, in the rehearsal on a private test desktop, the new Arch Dock
+had read the finisher's result and closed the update about 3.0 s after the
+finisher started (earlier rounds 2.9 to 3.3 s; worked out from the files'
+times in `r1b/update-8/`; the test's own clock, which starts only after its
+"Restarting" picture, read 1.3 s). Nobody timed when the panels were drawn
+again.
+
+**Checks.**
+
+- **An independent read-only review** in four parts (the root program, the
+  signature and releases, the password window and the finisher, the backend
+  and Studio), each finding checked by a sceptic told to refute it: 37
+  findings, all confirmed, which are 34 different problems (two parts found
+  the same restart problem, and three the same task code in one comment);
+  the rehearsal found 3 more. A first check of the fixes (checkers, a reader
+  looking for new problems, and sceptics) found 36 of the 40 fixed and 4
+  only partly; after a second round of fixes, a second check (checkers and
+  sceptics) found 3 of those 4 fixed. The fourth was missing tests for the
+  root program's first steps: a third round made its signal test able to
+  fail, and what still has no test is under Not proven here. The two checks
+  also found 18 new problems in the fixes themselves; 17 are fixed, and the
+  last (when Plasma's panels do not come back, the finisher waits about 20 s
+  for its notice before it asks for Arch Dock) stays, as the plan sets (see
+  Known, not changed). A further read-only check (34 agents) of the third
+  round and of this report's first draft, made before the final runs, found
+  one more in the code, now fixed: a bus call that previews a Plasma widget
+  could still add it to a panel's list during an update. It also showed that
+  two of the 18 had only been eased: when Plasma's panels did not come back,
+  the finisher held Arch Dock's start back behind the notice (about 20 s, up
+  to 2 minutes with a slow notice service) and could show the notice up to
+  20 times. The notice is now sent once, so that wait is at most about 25 s.
+  A last read-only check (17 agents) of the fixes that followed found that
+  starting Arch Dock before the notice, as first tried, made the new Arch
+  Dock say "Restarting…" and refuse Quit for those 20 s, so the finisher
+  keeps the plan's order (the notice first, sent once, then Arch Dock); that
+  the guide's network-use sentence left out the looks that Check for Updates
+  and Try Again make; that a look which found a problem was repeated every
+  hour although GitHub had answered; and some smaller test and comment
+  points (`last-fixes-check-wf_b8062e7f-034.json`). All are fixed. A final
+  read-only check (12 agents) of those fixes found that the hook would have
+  sent someone whose Update button cannot install to the Update button (its
+  installer now has its own line), two comments that said too much, and no
+  test of the unreachable case; all fixed
+  (`after-round7-check-wf_b070dec5-118.json`). It also found that Arch Dock
+  is often back before the finisher asks for it (below, Known). The most
+  serious ones (the owner would have met the first at every button update
+  and the last on every visit to the Updates page; the other three only in
+  rarer cases):
+  - the restart after an install could never start on a real PC (the tool
+    that starts it was not told which login it belongs to);
+  - the finisher's notices never showed;
+  - Quit during the download stopped the update but did not quit Arch Dock;
+    the Quit stayed waiting, and Arch Dock quit unexpectedly later, when a
+    later update was stopped or its password window was closed;
+  - the root program's last check before pacman used an old reading of the
+    installed version, so a newer one installed in between could be
+    replaced;
+  - the card's first line (what the card is doing, such as "Looking on
+    GitHub…" or "Arch Dock X is ready", and Done's check mark) would never
+    have shown in Panel Studio, because Studio builds the page while it is
+    still hidden; even on a page built visible, it went for good after a
+    problem, Restart needed or Finish.
+
+  Records: `evidence/BREAKAGE-FIX-S5/review-wf_af54708a-627/`,
+  `fix-verification-wf_2608c7a4-ac5/`, `round2-check-wf_15ef1b9e-799/`,
+  `check-wf_43390a05-e85.json`.
+- Besides the review, the tests and the rehearsal found problems while the
+  step was built, all fixed: the root program's check-only mode could never
+  find its folder, so the last check before signing would always have
+  failed; the first release's lowest version, set too high, would have
+  failed that check on this PC, which runs 0.1.1-53; a test package would
+  have looked at the real GitHub after 5 minutes; the page never showed the
+  Check step. The clean-root check's and the rehearsal's tools had a
+  read-only review of their own before they ran: 39 of 46 findings
+  confirmed, among them a clean-up step of the clean-root check that could
+  have deleted files in this PC's own `/dev/shm`, which was fixed.
+  `progress.md` names the main ones and their fixes; the full list was kept
+  only in a temporary folder that is now gone.
+- Focused tests, one at a time: update-manifest, release-source,
+  update-download, update-package-check, update-installer, update-guard,
+  studio-updates-page, update-helper, update-finisher, release-files,
+  install-docs, qt-hook, and Studio's Updates section: all pass
+  (`evidence/BREAKAGE-FIX-S5/focused-check-fixes-4/summary.txt`).
+- Every new test against the code before this step (`de06356`): the guide
+  check fails on the old README and INSTALL.md (9 failures and 7 errors);
+  the Qt check finds 36 ahead-of-time imports and 4 of Qt's private ones;
+  the release check fails 6 ways on the published 0.1.1-54; Studio's
+  navigation test finds no Updates section; the source exporter's new case
+  fails; the rest cannot build or run without the new code
+  (`evidence/BREAKAGE-FIX-S5/tests-on-old-code/summary.md`). Of the last
+  fixes' new tests, these fail on the code before their fixes and pass
+  after: the finisher's cases for a slow and for a missing notice service,
+  the guide's checks of the two restart lines and the hook's two lines, the
+  guard check for the widget-preview bus call, and the daily-look test. The
+  other new finisher cases guard what the old code already did right (the
+  order, the result with a Quit record, where the options go) and pass on
+  both (`tests-on-old-code/`, `tools/s5-old-code-c++.sh`).
+- The release check (T6) refuses all four test packages: their root program
+  trusts a test key, and 54.9 also names a Qt it was not built with
+  (`final/t6.log`).
+- Package smoke on the new test package, against the published 0.1.1-54: all
+  562 files with their bytes and modes, removal that keeps the user's
+  settings, the upgrade 0.1.1-54 to 54.1 with its settings recovery, and
+  install, drawing, catalogs, optional 3D and uninstall pass
+  (`final/smoke.log`, details in `smoke-final/`). An earlier smoke, on the
+  first build of that test package, failed once in the installed folder
+  check ("the dock could not be centred on the screen"); the same check
+  passed in the build tree and in every later smoke, so it is taken for a
+  one-off failure, not proven: its cause was not found, and the later smokes
+  ran on rebuilt packages (`smoke-54.1/`).
+- F1, a clean Arch root: the first install by the guide's line, the previous
+  root program installing the next release, and the plan's 25 refusals, each
+  with its code and reason: 42 of 42 checks (`final/f1.log`, each refusal's
+  output in `f1-final/`).
+- R1b, the button on private test desktops, every state and every failure
+  run the plan lists (the card's other problem lines are left to the unit
+  tests): 31 cases with 101 checks, all passed (`r1b/round-8.txt`, and
+  `round-9.txt` for one case). In round 8 one case (stop-download) kept no
+  records: the rehearsal's own teardown could stop before keeping them when
+  a test process ended at the wrong moment. That tool is fixed, it now
+  counts a case without checks as a failure, and the case passed 3 of 3 when
+  run again. When Plasma's panels do not come back, the finisher sent one
+  notice and then asked for Arch Dock (`r1b/plasma-not-back-8/`). The checks
+  test what happened: no download or password window where none belongs,
+  nothing installed, the version, the records and the bars unchanged, no
+  program left running from a replaced file. The script reads no page's
+  words: it checks words only in the bus answer to a profile change it sends
+  during the download, in what `arch-dock --quit` prints when the Quit is
+  refused, and in one finisher notice as the stand-in records it. Every case
+  keeps a picture of its page, and for this round every one was looked at:
+  22 cases are in the owner's sheets, and the other 9 cases' 12 pictures one
+  by one. All but one show what the plan sets; for example, closing Studio
+  while the password window waits ends the update, so Studio then opens on
+  its usual page. The one that does not is "Stop just after the password":
+  the page shows "Stopping the update…", then the ready card, where the plan
+  sets Installing, then Found, because on a test desktop the stop cannot be
+  refused (see Not proven here).
+- R1a/R1c, the one-time update by hand from 0.1.1-53 to the new code, five
+  runs: a bars-only account that logs out and in, also after 0.1.1-53 was
+  stopped by a signal; the main account's line, also with a free panel; and
+  a free panel and an edge panel through three Plasma restarts: 31 of 31
+  checks passed (`r1-handover/round-final.txt`). In these runs the install
+  is a switch of the files the test desktop sees (no pacman, no password),
+  and the line's second half runs with stand-ins for pkill and systemctl.
+  The real one-time line, with the signed file's checksum in it, is written
+  at the package step and checked there as text only: no test runs it, so
+  the owner's own run is its first.
+- The final runs (round 8) ran before the last small changes: the hook's own
+  line for the Update button's installer, two comments, and three test files
+  (the unreachable case, the hook test's list of programs, the folder
+  smoke's stand-in). Those are covered by the focused tests, the complete
+  suite and the recheck on a fresh clone.
+- Complete suite, one test at a time, on the final code: 154 of 156 passed
+  in 54 minutes (`evidence/BREAKAGE-FIX-S5/suite-2.log`). The Star layout's
+  travel check failed as in every step so far (`path-travel-smoke`, "an
+  entry left the outline between slots", 13.8; from run to run 11.9 to
+  15.8). `folder-interaction-smoke` failed once on a race in the test
+  itself: its stand-in for the program that opens a folder wrote its note in
+  two steps, so the test could read it half-written. The stand-in now writes
+  the note whole; that smoke then passed twice, and `folder-anchor-smoke`,
+  which uses the same stand-in, passed too (`suite-2-folder-*.log`). The
+  five tests of this step that are not in the focused set
+  (session-startup-metadata, qt-private-interface, source-exporter,
+  qt-build-check, studio-navigation) passed in both complete runs. The first
+  complete run, before the last fixes, had passed 155 of 156
+  (`suite-1.log`).
+- The rehearsal tools are not in the repository: they are in
+  `/mnt/F/archdock-audit-2026-10-08/tools/update-rehearsal/`.
+  `redo-final.sh` reruns the final runs in order and can resume at a step
+  (the export, the four test packages, T6, the smoke, F1, the rehearsal, the
+  bar pictures, the hand-over runs and the owner's pictures); it needs the
+  Debug tree `build-codex-adrep/build` and
+  `t/s5-verify/make-verification-packages.sh`, and a new full round needs
+  the last round's outputs renamed first. `tools/s5-focused.sh` builds that
+  tree and runs the focused tests. The release checklist asks for the
+  rehearsal whenever the updater, the stop and start code or the restart
+  part changes.
+
+**Not proven here, and why.**
+
+- The real password window, the root program running as root in its own
+  system scope, the real signature check and the key the installed Arch Dock
+  trusts can be shown only on the owner's PC, by the live check after
+  0.1.1-55 is installed. That check is one harmless try: the root program
+  checks everything, then refuses the version that is installed already, so
+  pacman installs nothing, nothing restarts, and the finisher does not run.
+  pacman's real install was shown in F1, in a clean Arch root without the
+  system scope. The first real install through the button, with pacman in
+  that scope and the finisher's real user unit, is the update from 0.1.1-55
+  to the next release.
+- The first half of the one-time line (the copy to a root-only folder, the
+  checksum check, pacman on that copy and the removal) has never run: F1 ran
+  the guide's plain install line, and the hand-over runs only the part after
+  `&&`, with stand-ins. The line calls sudo, so no test can run it safely.
+- Every package checked here is a test build: 0.1.1-54.1, 54.2, 54.3 and
+  54.9, made from this code with made-up versions and a test key, never
+  published, and never installed in this PC's own system, which still runs
+  0.1.1-53 (pacman installed them only inside the smoke's and F1's throwaway
+  roots). No package can pass the release check yet: there is no release key
+  until the package step.
+- On private test desktops the stop signal cannot be refused as a root
+  process refuses it, so "Stop just after the password" shows "Stopping…"
+  there; the unit test covers the real case (Installing, then Found).
+- Some fixes have no test that would fail if they were undone, and were
+  checked by reading the code: the root program resetting its priority (that
+  needs real root to test) and clearing the setting that would end it
+  together with the password program; its 10-second limit when it looks for
+  a program holding pacman's lock; Arch Dock no longer crashing when the PC
+  has run out of open files, processes or memory just as Arch Dock starts
+  the password program (the page now says "The password window could not
+  open"); Arch Dock no longer waiting up to 30 s to exit on a stop signal
+  during the install (it still can in the few milliseconds after the
+  password is accepted and before Arch Dock reads that it was); the memory
+  given back after a stopped or failed update; and the order of the root
+  program's last checks before pacman (it reads the installed version again
+  only after pacman's check of the needs and its two trial runs). The root
+  program's code 17 (not enough room) is run by no test either.
+- The bars' "cannot hide" state is shown with a stand-in for the bars
+  program that answers "cannot hide". No Qt without the bars' window part
+  exists yet, so the bars' own check has only been seen answering "can
+  hide".
+- GitHub's source checks run four of the new tests, but only for a release
+  tag, a pull request or by hand, never for a push to main; they first run
+  on GitHub when the 0.1.1-55 tag is pushed, on Ubuntu rather than Arch.
+
+**Known, not changed, and why.**
+
+- If Plasma's panels do not come back after an update, the finisher waits up
+  to 20 s for something that can show its notice "Plasma did not come back"
+  (as the plan sets; at most about 25 s with the answer). Arch Dock is
+  usually back already, because its window watcher in KWin starts it at the
+  first window event, but while the finisher waits its Updates page says
+  "Restarting Arch Dock and Plasma's panels…" and Quit is refused; then the
+  card says that Plasma's panels did not come back. If Plasma comes back by
+  itself meanwhile, the notice and the card still say it did not (the plan
+  accepted this). Round 1 of the rehearsal showed the early start
+  (`r1b/update-1/`); the plasma-not-back case cannot, because its stand-in
+  closes no windows.
+- In Finish (Plasma's panels still to restart), a newer release that can be
+  installed takes the card's place. If that update is then stopped or fails,
+  Finish does not come back on the card. It comes back at Arch Dock's next
+  start only if the update ended before its copy of the settings was made;
+  right after that copy, before a last look at pacman's lock and the
+  password window, that update's own record replaces Finish's, nothing
+  offers the restart again, and logging out and in finishes it. This needs
+  an update whose restart was missed, then a newer release, then a failure;
+  it is left as it is.
+- What the key does not protect (accepted on 27 November): the signature
+  stops anyone without the key file (someone who got into the GitHub account
+  from elsewhere, or a file changed on its way) from getting the button to
+  install anything the key did not sign. Whoever controls the GitHub account
+  can still make every button offer an earlier signed release that is newer
+  than that PC's version, or keep every button from offering updates;
+  two-step sign-in guards against that. The signature does not stop a
+  harmful program already running in the owner's account: it could read the
+  key file and sign an update of its own, and with the GitHub sign-in kept
+  on this PC put it out as the newest release, which every PC's button would
+  then offer. The key cannot expire or be withdrawn: if it were lost or
+  stolen, every PC would need one update by hand to a build with a new key.
+  This PC has one disk, so a failed disk would lose the key and its backup
+  unless a further copy is kept off the PC.
+- The plan's other limits stand (plan, "risks"): a shutdown during an
+  install asks pacman to stop at a safe point, and only a power cut or a
+  forced kill can still leave its lock behind (the card's lock line points
+  to Copy Details, which, like INSTALL.md, has the steps that clear it); the
+  button asks GitHub in one fixed way, checked at each release; the button
+  never goes back to an older version (INSTALL.md says how, by hand).
+
+**Seen, not changed** (both older than this step).
+
+- Panel Studio shows raw renderer names: the row under the preview reads
+  "Renderer: procedural2d" on the new-panel page, and the same row stands
+  under the preview on Overview, Icons, Icon Tiles and Pedestals; every
+  preset card has a line such as "Renderer: skinned2d, falls back to
+  procedural2d · Theme: …" and the bare name under its picture, as do the
+  decoration cards on Panels > Appearance.
+- Studio's switched-off buttons look like working ones: Apply with nothing
+  to apply, and during an update OK, Apply and the other entries (only the
+  entries' icons fade), look as usual.
+
+**For the owner to decide.**
+
+1. Remove these raw renderer names (against the rule of no raw diagnostic
+   rows), as a small fix before the package? Recommended: yes.
+2. Make Studio's switched-off buttons and entries look switched off?
+   Recommended: yes.
+3. When Plasma's panels do not come back after an update, show the card's
+   line at once instead of "Restarting…" for up to about 25 s (the finisher
+   writes nothing after that point, so Arch Dock can trust its result early;
+   Quit and Restart would still wait until it ends)? Recommended: yes, as a
+   small fix before the package.
+
+**Next.** The commit, the fresh-clone recheck and Report 2. Then, before any
+package, the panel-number piece. Then the 0.1.1-55 package, in the plan's
+order: the owner chooses two folders, and the key and its one backup are
+made there; the release commit and tag; the package built and checked with
+the real key; the owner runs (or allows) the one signing command; the owner
+installs 0.1.1-55 by hand with the line written for it; the live check;
+then, each only with the owner's OK: the owner confirms two-step sign-in on
+the GitHub account, and immutable releases are switched on for the
+repository (a release published before that would stay changeable); only
+then is the release published on GitHub, and a check confirms that it is
+immutable; afterwards the notes of the old releases point to 0.1.1-55.

@@ -106,9 +106,12 @@ class Helper(unittest.TestCase):
             "ok": f'printf "installing arch-dock\\n"; printf "%s" "{VERSION}" > "{self.installed}"; exit 0',
             "downgrade": 'printf "warning: downgrading package arch-dock\\n"; exit 0',
             "fails": 'printf "error: failed to commit transaction\\n"; exit 1',
-            # How pacman starts: its limits, its signals, its input.
+            # How pacman starts: its limits, its signals, its input. The
+            # signals are read by a child (grep): the shell ignores SIGQUIT
+            # for itself, but its children get what the helper gave it.
             "probe": (f'{{ printf "fsize %s\\n" "$(ulimit -f)"; printf "cpu %s\\n" "$(ulimit -t)"; '
-                      f'/usr/bin/grep -E "^Sig(Ign|Blk):" /proc/$$/status; '
+                      f'/usr/bin/grep -E "^Sig(Ign|Blk):" /proc/self/status; '
+                      f'/usr/bin/grep -E "^Sig(Ign|Blk):" /proc/$PPID/status | /usr/bin/sed "s/^/helper-/"; '
                       f'printf "stdin %s\\n" "$(/usr/bin/readlink /proc/$$/fd/0)"; }} > "{counts}/probe"; '
                       f'printf "%s" "{VERSION}" > "{self.installed}"; exit 0'),
             # Far more output than a pipe holds.
@@ -246,10 +249,13 @@ exit 1
         folder.mkdir(mode=0o700)
         # Another account's folder: chowned in a namespace with more ids, it
         # is no one the helper's namespace knows, so not root's.
-        moved = subprocess.run(("/usr/bin/unshare", "--user", "--map-auto", "--map-root-user", "/usr/bin/chown", "1:1", str(folder)),
-                               capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
-        if moved.returncode != 0:
+        def chown(owner):
+            return subprocess.run(("/usr/bin/unshare", "--user", "--map-auto", "--map-root-user", "/usr/bin/chown", "-R", owner,
+                                   str(folder)), capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        if chown("1:1").returncode != 0:
             self.skipTest("this system has no subordinate ids for another owner")
+        # Given back afterwards, so the test's folder can be removed.
+        self.addCleanup(chown, "0:0")
         result = self.helper(stream=self.stream())
         self.assertCode(result, 19)
         self.assertIn(b"is not a folder of root's alone", result.stderr)
@@ -381,6 +387,9 @@ exit 1
         # Low soft limits and SIGINT and SIGHUP ignored and SIGTERM blocked
         # in the caller: the helper raises the limits, and pacman starts with
         # every signal at its default, none blocked, /dev/null as input.
+        # Without systemd there is one copy of the helper, which pacman's
+        # parent then is: what it blocks is its own doing, not its spawn's.
+        shutil.rmtree(self.root / "run/systemd")
         self.pacman(install="probe")
 
         def caller():
@@ -395,6 +404,18 @@ exit 1
         self.assertEqual(probe["cpu"], "unlimited")
         self.assertEqual(int(probe["SigIgn:"], 16), 0)
         self.assertEqual(int(probe["SigBlk:"], 16), 0)
+        # The caller blocked SIGTERM; the helper itself blocks nothing.
+        self.assertEqual(int(probe["helper-SigBlk:"], 16), 0)
+
+    def test_the_helper_ignores_hangups_interrupts_and_broken_pipes(self):
+        # From an ordinary caller: what the helper ignores, it ignores itself
+        # (a logout's SIGHUP, a shutdown's SIGINT for pacman, a reader gone).
+        self.pacman(install="probe")
+        self.assertCode(self.helper(stream=self.stream()), 0)
+        probe = dict(line.split(maxsplit=1) for line in (self.root / "state/probe").read_text().splitlines())
+        ignored = int(probe["helper-SigIgn:"], 16)
+        for number in (signal.SIGHUP, signal.SIGINT, signal.SIGPIPE):
+            self.assertTrue(ignored & (1 << (number - 1)), f"the helper does not ignore {number.name}")
         self.assertEqual(probe["stdin"], "/dev/null")
         self.assertEqual((self.root / "proc/self/oom_score_adj").read_text().strip(), "0")
 

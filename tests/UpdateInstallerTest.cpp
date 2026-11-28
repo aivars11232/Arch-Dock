@@ -537,6 +537,13 @@ private Q_SLOTS:
     void theRestartStepShowsWhileItWaits();
     void openingStudioChecksRestartNeeded();
     void aReleaseTheSystemCannotTakeIsAProblem();
+    void aStopDuringTheSecondLookIsQuiet();
+    void aLookDuringTheRestartIsDropped();
+    void needsUnmetSinceStopTheUpdateBeforeTheDownload();
+    void finishOutlastsL30AndAReleaseItCannotTake();
+    void finishOutlastsARestartThatWaitedTooLong();
+    void readyNoticeOnlyForAReleaseItCanTake();
+    void anAnsweredLookIsTheDaysLook();
 };
 
 void UpdateInstallerTest::initTestCase()
@@ -1717,6 +1724,203 @@ void UpdateInstallerTest::aReleaseTheSystemCannotTakeIsAProblem()
     updates->check();
     QVERIFY(waitFor([&] { return found(*updates); }));
     QVERIFY(updates->canUpdate());
+}
+
+// A Stop while Update Now asks GitHub again ends in Found, quietly: also
+// when Studio was closed (no "ready" notice) and when that look failed.
+void UpdateInstallerTest::aStopDuringTheSecondLookIsQuiet()
+{
+    publish(release(Newer));
+    auto updates = updater();
+    QVERIFY(findUpdate(*updates));
+    const QByteArray latest = "/repos/" + Repository.toLatin1() + "/releases/latest";
+    m_server.held.insert(latest);
+    updates->update();
+    QVERIFY(waitFor([&] { return m_server.waiting(latest); }));
+    m_studioOpen = false;
+    updates->studioClosing();
+    QCOMPARE(updates->state(), QStringLiteral("stopping"));
+    m_server.latestStatus = "500 Internal Server Error";
+    m_server.releaseHeld();
+    QVERIFY(waitFor([&] { return found(*updates); }));
+    QCOMPARE(updates->foundVersion(), Newer);
+    QVERIFY(updates->line().isEmpty());
+    QVERIFY(m_notices.isEmpty());
+    QVERIFY(!UpdateHold::held());
+}
+
+// A look that lands while Arch Dock restarts is dropped: the page stays on
+// Restarting, and Update Now is not offered under the restart.
+void UpdateInstallerTest::aLookDuringTheRestartIsDropped()
+{
+    m_runner.installedVersion = Newer;
+    // The restart waits for Studio's draft long enough that the look always
+    // ends first; the finisher's answer then ends the watch at once.
+    m_runner.onSystemdRun = [&](const QStringList &) { writeResult(QStringLiteral("not-installed"), Newer); };
+    ArchDockUpdates::Environment setup = environment();
+    setup.waitLimitMs = 20000;
+    auto updates = updater(std::move(setup));
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    publish(release(QStringLiteral("0.1.1-57")));
+    m_runner.installedVersion = Newer;
+    const QByteArray latest = "/repos/" + Repository.toLatin1() + "/releases/latest";
+    m_server.held.insert(latest);
+    updates->check();
+    QVERIFY(waitFor([&] { return m_server.waiting(latest); }));
+    m_studioDraft = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    const qsizetype before = m_runner.calls.size();
+    m_server.releaseHeld();
+    // The look's last step is its check of the release's needs (pacman -T),
+    // in the same pass as its answer: once that call is seen, the look has
+    // ended and its answer has been dropped.
+    QVERIFY(waitFor([&] {
+        for (qsizetype i = before; i < m_runner.calls.size(); ++i)
+            if (m_runner.calls.at(i).value(1) == QLatin1String("-T"))
+                return true;
+        return false;
+    }));
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    QVERIFY(!updates->canUpdate());
+    // Its answer is dropped too: the restarted Arch Dock looks again.
+    QVERIFY(updates->lastLooked().isEmpty());
+    m_studioDraft = false;
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("finish"); }));
+}
+
+// A need that went unmet between the first look and Update Now stops the
+// update with its own line before anything is downloaded.
+void UpdateInstallerTest::needsUnmetSinceStopTheUpdateBeforeTheDownload()
+{
+    publish(release(Newer));
+    auto updates = updater();
+    QVERIFY(findUpdate(*updates));
+    m_runner.unmet = {QStringLiteral("polkit")};
+    m_runner.absent = {QStringLiteral("polkit")};
+    updates->update();
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L9"));
+    QCOMPARE(updates->installLine(), QStringLiteral("sudo pacman -Syu --needed polkit"));
+    for (const QString &request : std::as_const(m_server.requests))
+        QVERIFY2(!request.endsWith(QLatin1String(".pkg.tar.zst")), qPrintable(request));
+    QVERIFY(!UpdateHold::held());
+}
+
+// Finish (the new Arch Dock runs, Plasma's panels still to restart) stays
+// Finish when the restart is refused (L30), and when a look finds a release
+// the system cannot take; and no "ready" notice comes for such a release.
+void UpdateInstallerTest::finishOutlastsL30AndAReleaseItCannotTake()
+{
+    m_studioOpen = false;
+    m_runner.installedVersion = Newer;
+    writeMarker(QStringLiteral("installed"), Newer);
+    ArchDockUpdates::Environment setup = environment();
+    setup.release = Newer;
+    auto updates = updater(std::move(setup));
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    m_notices.clear();
+    m_previewActive = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+    m_previewActive = false;
+    m_notices.clear();
+    publish(release(QStringLiteral("0.1.1-57")));
+    m_runner.unmet = {QStringLiteral("qt6-base>=6.12")};
+    const qsizetype asked = m_server.requests.size();
+    updates->check();
+    QVERIFY(waitFor([&] { return m_server.requests.size() >= asked + 3 && !updates->lastLooked().isEmpty(); }));
+    QTest::qWait(200);
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    for (const QString &notice : std::as_const(m_notices))
+        QVERIFY2(!notice.startsWith(QLatin1String("UpdateFound")), qPrintable(notice));
+}
+
+// Finish stays Finish when the restart waited for Studio's draft until its
+// time was up (L30), as when the guards refused it at once.
+void UpdateInstallerTest::finishOutlastsARestartThatWaitedTooLong()
+{
+    m_runner.installedVersion = Newer;
+    writeMarker(QStringLiteral("installed"), Newer);
+    ArchDockUpdates::Environment setup = environment();
+    setup.release = Newer;
+    auto updates = updater(std::move(setup));
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    m_studioDraft = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    QVERIFY(waitFor([&] { return updates->state() != QLatin1String("restarting"); }));
+    QCOMPARE(updates->state(), QStringLiteral("finish"));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+    QCOMPARE(m_runner.systemdRuns(), 0);
+    QVERIFY(!UpdateHold::held());
+}
+
+// With Studio closed, the "ready" notice comes for a release Update Now can
+// install, not for one the system cannot take yet; it comes once that
+// release can be installed.
+void UpdateInstallerTest::readyNoticeOnlyForAReleaseItCanTake()
+{
+    m_studioOpen = false;
+    publish(release(Newer));
+    m_runner.unmet = {QStringLiteral("qt6-base>=6.12")};
+    auto updates = updater();
+    updates->check();
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L8"));
+    QVERIFY2(m_notices.isEmpty(), qPrintable(m_notices.join(u'\n')));
+    // A needed package that is not installed at all (L9): no notice either.
+    m_runner.unmet = {QStringLiteral("polkit")};
+    m_runner.absent = {QStringLiteral("polkit")};
+    updates->check();
+    QVERIFY(waitFor([&] { return updates->lineCode() == QLatin1String("L9"); }));
+    QVERIFY2(m_notices.isEmpty(), qPrintable(m_notices.join(u'\n')));
+    QVERIFY(QSettings().value(QStringLiteral("updates/notifiedVersion")).toString().isEmpty());
+    m_runner.unmet.clear();
+    m_runner.absent.clear();
+    updates->check();
+    QVERIFY(waitFor([&] { return found(*updates); }));
+    QCOMPARE(m_notices.size(), 1);
+    QVERIFY2(m_notices.first().startsWith(QStringLiteral("UpdateFound | Arch Dock %1 is ready").arg(Newer)), qPrintable(m_notices.first()));
+}
+
+// A look GitHub answered is the day's look, whatever it found (here a
+// release that is not signed with the key); one that got no answer (GitHub
+// down) is tried again at the next hourly tick.
+void UpdateInstallerTest::anAnsweredLookIsTheDaysLook()
+{
+    Release changed = release(Newer);
+    changed.manifest.replace("\"version\"", "\"version\" ");
+    publish(changed);
+    auto updates = updater();
+    updates->check();
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L6"));
+    QVERIFY(!updates->lastLooked().isEmpty());
+    updates.reset();
+
+    QSettings().remove(QStringLiteral("updates/lastAnswer"));
+    m_server.latestStatus = "503 Service Unavailable";
+    auto again = updater();
+    again->check();
+    QVERIFY(waitFor([&] { return again->state() == QLatin1String("problem"); }));
+    QCOMPARE(again->lineCode(), QStringLiteral("L2"));
+    QVERIFY(again->lastLooked().isEmpty());
+    again.reset();
+
+    // GitHub cannot be reached at all (L1): a port nothing listens on.
+    QTcpServer closed;
+    QVERIFY(closed.listen(QHostAddress::LocalHost));
+    const quint16 port = closed.serverPort();
+    closed.close();
+    ArchDockUpdates::Environment setup = environment();
+    setup.api = QStringLiteral("http://127.0.0.1:%1").arg(port);
+    auto unreachable = updater(std::move(setup));
+    unreachable->check();
+    QVERIFY(waitFor([&] { return unreachable->state() == QLatin1String("problem"); }));
+    QCOMPARE(unreachable->lineCode(), QStringLiteral("L1"));
+    QVERIFY(unreachable->lastLooked().isEmpty());
 }
 
 QTEST_GUILESS_MAIN(UpdateInstallerTest)

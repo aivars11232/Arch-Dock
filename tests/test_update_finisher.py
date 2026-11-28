@@ -4,8 +4,8 @@ starts to restart Arch Dock and Plasma's panels by the owner's update rule.
 
 It runs behind the fence (tests/fence.py) with stand-ins that record every
 call: pacman, pkill, systemctl and busctl answer from each case's script,
-`cat` gives the old backend's scripted /proc start times, and `sleep`
-returns at once.
+`cat` gives the old backend's scripted /proc start times, and `sleep` is
+recorded and returns at once.
 """
 import json
 from pathlib import Path
@@ -27,10 +27,10 @@ def stat_line(start):
 
 # busctl reads options anywhere before `--`, after its verb too: like the
 # real one, the stand-ins refuse an argument starting with - there (the
-# finisher's -1 timeout), other than --user.
+# finisher's -1 timeout), other than the options the finisher uses.
 BUSCTL_OPTIONS = """for argument in "$@"; do
   [ "$argument" = -- ] && break
-  case "$argument" in --user) ;; -*) echo "busctl: unrecognized option '$argument'" >&2; exit 1 ;; esac
+  case "$argument" in --user|--auto-start=no|--timeout=*) ;; -*) echo "busctl: unrecognized option '$argument'" >&2; exit 1 ;; esac
 done
 """
 
@@ -46,14 +46,17 @@ class Finisher(unittest.TestCase):
         self.result = self.runtime / "arch-dock-update-result.json"
         for name in ("date", "mv", "id"):
             self.fence.link(name, f"/usr/bin/{name}")
-        self.fence.stand_in("sleep", "exit 0\n")
         self.script(installed=f"arch-dock {VERSION}")
 
-    def script(self, installed, starts=("111", None), systemctl=0, start_service=0, owner_after=1, notify=0):
+    def script(self, installed, starts=("111", None), systemctl=0, start_service=0, owner_after=1, notify=0,
+               notices_after=1):
         """Writes the stand-ins for one case. `starts` are the old backend's
-        start times in turn (None: the process is gone); the last repeats."""
+        start times in turn (None: the process is gone); the last repeats.
+        Arch Dock has its bus name from the `owner_after`th question on, and
+        something shows notices from the `notices_after`th (0: never)."""
         record = f'printf "%s\\n" "$0 $*" | sed "s|^{self.fence.bin}/||" >> "{self.calls}"\n'
         self.fence.link("sed", "/usr/bin/sed")
+        self.fence.stand_in("sleep", record + "exit 0\n")
         self.fence.stand_in("pacman", record + (f'printf "%s\\n" "{installed}"\n' if installed else "exit 1\n"))
         self.fence.stand_in("pkill", record + "exit 0\n")
         self.fence.stand_in("systemctl", record + f"exit {systemctl}\n")
@@ -72,14 +75,20 @@ esac
 """)
         owner_count = self.base / "owner-count"
         owner_count.write_text("0")
+        notices_count = self.base / "notices-count"
+        notices_count.write_text("0")
         self.fence.stand_in("busctl", record + BUSCTL_OPTIONS + f"""case "$*" in
   *StartServiceByName*)
     [ -e "{self.result}" ] && /usr/bin/cp "{self.result}" "{self.base}/result-at-start"
     exit {start_service} ;;
+  *NameHasOwner*org.freedesktop.Notifications*)
+    n=$(/usr/bin/cat "{notices_count}"); n=$((n + 1)); printf "%s" "$n" > "{notices_count}"
+    if [ "{notices_after}" -gt 0 ] && [ "$n" -ge "{notices_after}" ]; then printf "b true\\n"; else printf "b false\\n"; fi ;;
   *NameHasOwner*)
     n=$(/usr/bin/cat "{owner_count}"); n=$((n + 1)); printf "%s" "$n" > "{owner_count}"
     if [ "{owner_after}" -gt 0 ] && [ "$n" -ge "{owner_after}" ]; then printf "b true\\n"; else printf "b false\\n"; fi ;;
-  *Notify*) exit {notify} ;;
+  *Notify*)
+    exit {notify} ;;
 esac
 exit 0
 """)
@@ -142,14 +151,69 @@ exit 0
         self.assertIn("systemctl --user restart plasma-plasmashell.service", self.recorded())
         self.assertEqual(self.status(), "done")
 
+    def index(self, calls, text):
+        return next(number for number, call in enumerate(calls) if text in call)
+
     def test_plasma_that_does_not_come_back(self):
-        self.script(installed=f"arch-dock {VERSION}", systemctl=1, notify=1)
+        # With something showing notices, the notice is sent once, before
+        # Arch Dock is asked to start. No later status: the result stays
+        # plasma-not-back for the Arch Dock that starts.
+        self.script(installed=f"arch-dock {VERSION}", systemctl=1)
         self.assertEqual(self.finish(VERSION, "4242").returncode, 0)
+        calls = self.recorded()
         notices = self.notices()
-        self.assertEqual(len(notices), 20)
-        self.assertTrue(all("Plasma did not come back" in notice for notice in notices))
-        self.assertTrue(any("StartServiceByName" in call for call in self.recorded()))
+        self.assertEqual(len(notices), 1)
+        self.assertIn("Plasma did not come back", notices[0])
+        self.assertIn("--auto-start=no --timeout=5", notices[0])
+        self.assertLess(self.index(calls, " Notify "), self.index(calls, "StartServiceByName"))
+        self.assertEqual(json.loads((self.base / "result-at-start").read_text())["status"], "plasma-not-back")
         self.assertEqual(self.status(), "plasma-not-back")
+
+    def test_with_nothing_showing_notices_the_start_waits_20_tries(self):
+        # With Plasma gone nothing shows notices: 21 questions, 1 s apart
+        # (sleep returns at once here), nothing sent, then Arch Dock's start.
+        self.script(installed=f"arch-dock {VERSION}", systemctl=1, notices_after=0)
+        self.assertEqual(self.finish(VERSION, "4242").returncode, 0)
+        calls = self.recorded()
+        start = self.index(calls, "StartServiceByName")
+        asks = [number for number, call in enumerate(calls) if "NameHasOwner s org.freedesktop.Notifications" in call]
+        self.assertEqual(len(asks), 21)
+        self.assertLess(asks[-1], start)
+        self.assertEqual([call for call in calls[asks[0]:start] if call.startswith("sleep")], ["sleep 1"] * 20)
+        self.assertEqual(self.notices(), [])
+        self.assertEqual(self.status(), "plasma-not-back")
+
+    def test_a_slow_notice_service_gets_the_notice_once(self):
+        # A notice service that does not answer in time has still been handed
+        # the notice: it is not sent again, and Arch Dock's start follows.
+        self.script(installed=f"arch-dock {VERSION}", systemctl=1, notify=1, notices_after=3)
+        self.assertEqual(self.finish(VERSION, "4242").returncode, 0)
+        calls = self.recorded()
+        self.assertEqual(len(self.notices()), 1)
+        self.assertLess(self.index(calls, " Notify "), self.index(calls, "StartServiceByName"))
+        self.assertEqual(self.status(), "plasma-not-back")
+
+    def test_plasma_gone_and_arch_dock_not_started(self):
+        # Plasma's notice went out before the start; no notice about Arch
+        # Dock follows, with or without a Quit record, and the result stays
+        # plasma-not-back.
+        stop = self.runtime / "arch-dock-intentional-stop.json"
+        for record in (False, True):
+            for case in ("start-fails", "no-owner"):
+                with self.subTest(record=record, case=case):
+                    self.calls.unlink(missing_ok=True)
+                    self.result.unlink(missing_ok=True)
+                    stop.unlink(missing_ok=True)
+                    if record:
+                        stop.write_text('{"reason":"quit"}\n')
+                    self.script(installed=f"arch-dock {VERSION}", systemctl=1,
+                                start_service=1 if case == "start-fails" else 0, owner_after=0)
+                    self.assertEqual(self.finish(VERSION, "4242").returncode, 0)
+                    notices = self.notices()
+                    self.assertEqual(len(notices), 1)
+                    self.assertIn("Plasma did not come back", notices[0])
+                    self.assertEqual(self.status(), "plasma-not-back")
+        stop.unlink(missing_ok=True)
 
     def test_a_failed_start_respects_a_quit(self):
         for record, wanted, notices in ((True, "quit", 0), (False, "not-started", 1)):
@@ -173,15 +237,19 @@ exit 0
         text = FINISHER.read_text()
         notify = re.search(r"^notify\(\) \{\n.*?^\}\n", text, re.S | re.M).group(0)
         probe = self.base / "probe.sh"
-        probe.write_text(notify + 'notify "$1" "$2"\n')
+        probe.write_text(notify + 'notify "$1" "$2" ${3:+"$3"}\n')
         self.fence.stand_in("busctl", BUSCTL_OPTIONS + f'for argument in "$@"; do printf "%s\\0" "$argument"; done > "{self.base}/argv"\n')
         title, body = "It's \"quoted\"", "back\\slash \\n and 'single'"
-        self.assertEqual(self.fence.run(["/bin/sh", str(probe), title, body]).returncode, 0)
-        argv = (self.base / "argv").read_bytes().split(b"\0")[:-1]
-        self.assertEqual([a.decode() for a in argv], [
-            "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Arch Dock", "0",
-            "org.archdock.ArchDock", title, body, "0", "0", "-1"])
+        call = ["call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Arch Dock", "0",
+                "org.archdock.ArchDock", title, body, "0", "0", "-1"]
+        # Plain, and with the options Plasma's notice passes: they go before `--`.
+        for options, wanted in (((), ["--user", "--"]),
+                                (("--auto-start=no --timeout=5",), ["--user", "--auto-start=no", "--timeout=5", "--"])):
+            with self.subTest(options=options):
+                self.assertEqual(self.fence.run(["/bin/sh", str(probe), title, body, *options]).returncode, 0)
+                argv = (self.base / "argv").read_bytes().split(b"\0")[:-1]
+                self.assertEqual([a.decode() for a in argv], wanted + call)
 
     def test_it_names_no_tool_by_full_path(self):
         code = [line for line in FINISHER.read_text().splitlines() if not line.lstrip().startswith("#")]

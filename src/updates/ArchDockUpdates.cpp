@@ -400,6 +400,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L29"), QStringLiteral("A profile is being applied. Update when it has finished.")},
         {QStringLiteral("L32"), QStringLiteral("Arch Dock is installing its update. Quit again when it has finished.")},
         {QStringLiteral("L34"), QStringLiteral("Arch Dock could not check the release on this PC. Check that your home folder has free space, then try again.")},
+        {QStringLiteral("L35"), QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.")},
     };
     if (fixed.contains(code))
         return fixed.value(code);
@@ -504,7 +505,16 @@ void ArchDockUpdates::check()
 void ArchDockUpdates::lookedAt(const LookResult &result)
 {
     const bool partOfUpdate = m_updateRunning;
-    if (result.outcome != LookResult::Outcome::Problem || result.line == QLatin1String("L3"))
+    // A look that lands while Arch Dock restarts is dropped, answer and all:
+    // the restarted Arch Dock looks again at its first tick.
+    if (!partOfUpdate && m_restarting)
+        return;
+    // A look GitHub answered is the day's look, whatever it found. One that
+    // ended in L1 or L2 (GitHub could not be reached or gave no usable
+    // answer, or pacman or vercmp failed here) is tried again at the next
+    // hourly tick.
+    if (result.outcome != LookResult::Outcome::Problem
+        || (result.line != QLatin1String("L1") && result.line != QLatin1String("L2")))
     {
         m_lastAnswer = QDateTime::currentDateTimeUtc();
         QSettings().setValue(QStringLiteral("updates/lastAnswer"), m_lastAnswer);
@@ -512,10 +522,12 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
     m_retryAfter = result.retryAfter;
     if (partOfUpdate)
     {
+        // A Stop pressed while Update Now asked again: back to Found, quietly.
+        if (m_stopRequested)
+            return endUpdate(QStringLiteral("found"));
         // Update Now asks again: a release withdrawn or replaced since is
-        // never installed, and a Stop pressed while it asked ends the update.
-        if (m_stopRequested || result.outcome != LookResult::Outcome::Found
-            || result.manifest.version != m_found.manifest.version)
+        // never installed; the page shows what the look found instead.
+        if (result.outcome != LookResult::Outcome::Found || result.manifest.version != m_found.manifest.version)
         {
             m_updateRunning = false;
             m_input.clear();
@@ -524,6 +536,11 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
             return quitAfterStop();
         }
         m_found = result;
+        // A need that went unmet since the first look stops it before the download.
+        if (!m_found.tooOld.isEmpty())
+            return endUpdate(QStringLiteral("problem"), QStringLiteral("L8"), m_found.tooOld.join(u'\n'));
+        if (!m_found.notInstalled.isEmpty())
+            return endUpdate(QStringLiteral("problem"), QStringLiteral("L9"), m_found.notInstalled.join(u'\n'));
         keepVerifiedRelease();
         QString line;
         if (lockSeen(&line))
@@ -534,8 +551,11 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
         return;
     }
     // A restart still to do outweighs a look: Finish stays unless a newer
-    // release was found, whose update restarts everything anyway.
-    if (m_state == QLatin1String("finish") && result.outcome != LookResult::Outcome::Found)
+    // release was found that can be installed now, whose update restarts
+    // everything anyway.
+    const bool installable = result.outcome == LookResult::Outcome::Found && result.tooOld.isEmpty()
+        && result.notInstalled.isEmpty();
+    if (m_state == QLatin1String("finish") && !installable)
         return Q_EMIT changed();
     m_found = result;
     switch (result.outcome)
@@ -552,7 +572,8 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
             setState(QStringLiteral("problem"), QStringLiteral("L9"), result.notInstalled.join(u'\n'));
         else
             setState(QStringLiteral("found"));
-        if (m_hooks.studioOpen && !m_hooks.studioOpen() && m_checkAutomatically)
+        // The notice is for a release Update Now can install.
+        if (installable && m_hooks.studioOpen && !m_hooks.studioOpen() && m_checkAutomatically)
         {
             QSettings settings;
             if (settings.value(QStringLiteral("updates/notifiedVersion")).toString() != result.manifest.version)
@@ -630,7 +651,7 @@ bool ArchDockUpdates::guardsAllow(QString *line) const
 
 void ArchDockUpdates::update()
 {
-    if (!canUpdate() || m_updateRunning)
+    if (!canUpdate() || m_updateRunning || m_restarting)
         return;
     // 1. The guards first; nothing has used the network yet.
     QString line;
@@ -901,9 +922,15 @@ void ArchDockUpdates::stopForQuit(std::function<void(bool refused)> then)
     stop();
 }
 
+QString ArchDockUpdates::quitRefusal() const
+{
+    // From the restart's start on nothing installs any more: the line says so.
+    return lineText(m_restarting ? QStringLiteral("L35") : QStringLiteral("L32"));
+}
+
 void ArchDockUpdates::tellQuitRefused()
 {
-    notify(QStringLiteral("QuitRefused"), QStringLiteral("Arch Dock did not quit"), lineText(QStringLiteral("L32")), {}, true);
+    notify(QStringLiteral("QuitRefused"), QStringLiteral("Arch Dock did not quit"), quitRefusal(), {}, true);
 }
 
 void ArchDockUpdates::pkexecEnded(int exitCode, QProcess::ExitStatus status)
@@ -998,6 +1025,7 @@ void ArchDockUpdates::installed()
                        {QStringLiteral("session"), IntentionalStop::sessionIdentity()}};
     writeRuntimeJson(markerPath(), marker);
     // Installed: the page shows the Restart step while the restart waits.
+    m_finishBeforeRestart = false;
     m_step = QStringLiteral("restart");
     Q_EMIT changed();
     startFinisher(*now);
@@ -1010,10 +1038,13 @@ void ArchDockUpdates::restartArchDock()
     const auto now = installedArchDock(runner(), m_env.toolFolder);
     if (!now)
         return;
+    // Finish (the new Arch Dock runs, Plasma's panels still to restart) stays
+    // Finish when the restart cannot go on now: nothing else brings it back.
+    m_finishBeforeRestart = m_state == QLatin1String("finish");
     QString line;
     if (!guardsAllow(&line))
     {
-        setState(QStringLiteral("restart-needed"), QStringLiteral("L30"));
+        setState(m_finishBeforeRestart ? QStringLiteral("finish") : QStringLiteral("restart-needed"), QStringLiteral("L30"));
         if (m_hooks.studioOpen && !m_hooks.studioOpen())
             notify(QStringLiteral("UpdateProblem"), QStringLiteral("Arch Dock was not updated"), m_line, QStringLiteral("Open Updates"));
         return;
@@ -1055,7 +1086,8 @@ void ArchDockUpdates::startFinisher(const QString &version)
         if (busy)
         {
             m_restarting = false;
-            return endUpdate(QStringLiteral("restart-needed"), QStringLiteral("L30"));
+            return endUpdate(m_finishBeforeRestart ? QStringLiteral("finish") : QStringLiteral("restart-needed"),
+                             QStringLiteral("L30"));
         }
         // systemd-run --user reaches this login's service manager through
         // XDG_RUNTIME_DIR (or the session bus); the fixed environment alone
@@ -1238,7 +1270,7 @@ void ArchDockUpdates::notify(const QString &event, const QString &title, const Q
                              bool whileStudioOpen)
 {
     // Notices appear only while Studio is closed, except one that answers
-    // something the owner did outside it.
+    // something done outside it (the menu's Quit).
     if (!whileStudioOpen && m_hooks.studioOpen && m_hooks.studioOpen())
         return;
     if (m_env.notice)

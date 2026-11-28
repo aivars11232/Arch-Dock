@@ -524,6 +524,15 @@ them and prints at most one line, changing nothing:
 - "Arch Dock's bars cannot start with this Plasma (libPlasma.so.9 is
   missing). Ask for a rebuilt Arch Dock; once it is published, Panel Studio >
   Updates installs it."
+- "Arch Dock cannot start with this system (libKF6Notifications.so.6 is
+  missing). Ask for a rebuilt Arch Dock and install it by hand, as the
+  releases page says." Its Update button cannot run then.
+- "Arch Dock's Update button cannot install with this system
+  (libarchive.so.13 is missing). Ask for a rebuilt Arch Dock and install it
+  by hand, as the releases page says."
+- "Part of Arch Dock cannot start with this system (libQt6Quick3D.so.6 is
+  missing). Ask for a rebuilt Arch Dock; once it is published, Panel Studio >
+  Updates installs it."
 
 Its one polkit action, `org.archdock.ArchDock.install-update`, is used only by
 the Update button. There is no hook that restarts Arch Dock in every account
@@ -536,7 +545,8 @@ were not applied yet.
 
 Panel Studio > **Updates** shows the version you are using. With **Look for
 updates by itself** on (the default), Arch Dock asks GitHub once a day whether
-a newer version is out. It sends nothing about you or your panels and installs
+a newer version is out (while GitHub cannot be reached, it tries again every
+hour). It sends nothing about you or your panels and installs
 nothing by itself. When one is out, a quiet notice says so, and the page shows
 what it fixes.
 
@@ -577,8 +587,11 @@ restart it: their Updates page and a notice say a restart is needed, and
 **Versions.** The Updates page shows the version that runs;
 `pacman -Q arch-dock` shows the one installed.
 
-**Network use.** Only the daily look, one small request to GitHub that the
-switch turns off, and the download after **Update Now**.
+**Network use.** Only looks on GitHub, each up to three small requests (the
+newest release, then its signed description and the signature): the daily
+one, which the switch turns off, and one each time you press **Check for
+Updates** or **Try Again**. After **Update Now**, one more look and the
+download.
 
 Do not use `arch-dock --quit` to restart Arch Dock after an update: it keeps
 Arch Dock stopped for the rest of the login, until it is started from the
@@ -673,6 +686,14 @@ Updating:
 
 Restarting:
 
+- "Arch Dock 0.1.1-56 is installed, but this account still runs 0.1.1-55."
+  Arch Dock was installed again, usually as a newer version, here or from
+  another account, and this account still runs the version from before.
+  Press **Restart Arch Dock** (no password), or log out and in.
+- "Arch Dock 0.1.1-56 was installed, but Arch Dock and Plasma's panels were
+  not restarted afterwards." The install finished, but Arch Dock ended
+  before its restart; a notice says the same. Press **Restart Arch Dock**,
+  or log out and in.
 - "Arch Dock 0.1.1-56 is installed, but the restart did not start. Press
   Restart Arch Dock, or log out and in."
 - "Arch Dock 0.1.1-56 is installed. Log out and in to finish the update."
@@ -692,6 +713,9 @@ Waiting for something else:
 - "Arch Dock is installing its update. Quit again when it has finished."
   Quit Arch Dock was chosen while the update installs; a notice says so,
   and Arch Dock quits when asked again after the update.
+- "Arch Dock is restarting to finish its update. Quit again once it is
+  back." The same, while Arch Dock and Plasma's panels restart after an
+  update.
 - "Arch Dock could not check the release on this PC. Check that your home
   folder has free space, then try again." Arch Dock writes the release's
   signature check into your home folder first, and could not. Copy Details

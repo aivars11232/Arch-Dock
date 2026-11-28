@@ -20,5 +20,5 @@ Action=Popup
 
 [Event/QuitRefused]
 Name=Arch Dock cannot quit during its update
-Comment=Quit was pressed while Arch Dock installs its update; it quits when asked again afterwards
+Comment=Quit was pressed while Arch Dock installs its update or restarts for it; it quits when asked again afterwards
 Action=Popup

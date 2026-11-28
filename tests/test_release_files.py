@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import tarfile
@@ -96,7 +97,7 @@ def package_bytes(version=VERSION, depends=("glibc", "qt6-base>=6.12"), helper=N
                "size = 1"] + [f"depend = {need}" for need in depends]
     meta = {".PKGINFO": "\n".join(pkginfo) + "\n", ".BUILDINFO": "format = 2\npkgbuild_sha256sum = {PKGBUILD}\n"}
     state = {"files": files, "folders": folders, "meta": meta, "extra": [], "mtree_skip": set(),
-             "owner": 0, "zstd": True, "pax": {}, "links": [], "symlinks": [], "folder_modes": {}}
+             "owner": 0, "zstd": True, "pax": {}, "links": [], "symlinks": [], "folder_modes": {}, "mtree_bytes": None}
     if tweak:
         tweak(state)
     entries = set(state["folders"]) | set(state["files"]) | {".PKGINFO", ".BUILDINFO"}
@@ -122,7 +123,7 @@ def package_bytes(version=VERSION, depends=("glibc", "qt6-base>=6.12"), helper=N
                 archive.addfile(info, io.BytesIO(data))
         for name, text in state["meta"].items():
             add(name, text.encode())
-        add(".MTREE", mtree(entries))
+        add(".MTREE", state["mtree_bytes"] if state["mtree_bytes"] is not None else mtree(entries))
         for name in state["folders"]:
             add(name, folder=True)
         for name, (data, bits) in state["files"].items():
@@ -237,29 +238,39 @@ class PackageRules(unittest.TestCase):
         self.assertIn("usr/share/arch-dock/Größe ö.txt", info["entries"])
 
     def test_the_content_rules_refuse(self):
+        # Each rule with the reason it must refuse for, so that no row passes
+        # because another rule refused it first.
+        payload = "usr/share/arch-dock/payload.bin"
         cases = {
-            "not root": lambda s: s.update(owner=1000),
-            "group write": lambda s: s["files"].update({"usr/share/arch-dock/payload.bin": (b"x" * 10, 0o664)}),
-            "setuid": lambda s: s["files"].update({"usr/share/arch-dock/payload.bin": (b"x" * 10, 0o4755)}),
-            "xattr": lambda s: s["pax"].update({"usr/share/arch-dock/payload.bin": {"SCHILY.xattr.user.mark": "x"}}),
-            "acl": lambda s: s["pax"].update({"usr/share/arch-dock/payload.bin": {"SCHILY.acl.access": "user::rw-"}}),
-            "path twice": lambda s: s["extra"].append(("usr/share/arch-dock/payload.bin", b"again", 0o644)),
-            "outside usr": lambda s: s["extra"].append(("etc/arch-dock.conf", b"x", 0o644)),
-            "install script": lambda s: s["meta"].update({".INSTALL": "post_install() { :; }\n"}),
-            "pkgname twice": lambda s: s["meta"].update({".PKGINFO": s["meta"][".PKGINFO"] + "pkgname = arch-dock\n"}),
-            "no arch": lambda s: s["meta"].update({".PKGINFO": s["meta"][".PKGINFO"].replace("arch = x86_64\n", "")}),
-            "mtree misses an entry": lambda s: s["mtree_skip"].add("usr/share/arch-dock/payload.bin"),
-            "not zstd": lambda s: s.update(zstd=False),
+            "not root": (lambda s: s.update(owner=1000), "is not owned by root"),
+            "group write": (lambda s: s["files"].update({payload: (b"x" * 10, 0o664)}), "can be written by group or others"),
+            "setuid": (lambda s: s["files"].update({payload: (b"x" * 10, 0o4755)}), "is a setuid, setgid or special file"),
+            "xattr": (lambda s: s["pax"].update({payload: {"SCHILY.xattr.user.mark": "x"}}), "carries xattrs or ACLs"),
+            "acl": (lambda s: s["pax"].update({payload: {"SCHILY.acl.access": "user::rw-"}}), "carries xattrs or ACLs"),
+            "path twice": (lambda s: s["extra"].append((payload, b"again", 0o644)), f"lists {payload} twice"),
+            "outside usr": (lambda s: s["extra"].append(("etc/arch-dock.conf", b"x", 0o644)), "lies outside usr/"),
+            "install script": (lambda s: s["meta"].update({".INSTALL": "post_install() { :; }\n"}),
+                               "has an install script"),
+            "pkgname twice": (lambda s: s["meta"].update({".PKGINFO": s["meta"][".PKGINFO"] + "pkgname = arch-dock\n"}),
+                              ".PKGINFO names pkgname 2 times"),
+            "no arch": (lambda s: s["meta"].update({".PKGINFO": s["meta"][".PKGINFO"].replace("arch = x86_64\n", "")}),
+                        ".PKGINFO names arch 0 times"),
+            "mtree misses an entry": (lambda s: s["mtree_skip"].add(payload), ".MTREE does not list exactly"),
+            "not zstd": (lambda s: s.update(zstd=False), "is not compressed with zstd"),
             # The helper's path rules: no "./" start, no other "." file, and
             # links that stay inside usr/.
-            "dot-slash prefix": lambda s: s["extra"].append(("./usr/share/arch-dock/dotted", b"x", 0o644)),
-            "another dot file": lambda s: s["meta"].update({".CHANGELOG": "older\n"}),
-            "a link leaving usr": lambda s: s["symlinks"].append(("usr/share/arch-dock/away", "../../../etc/shadow")),
-            "an absolute link leaving usr": lambda s: s["symlinks"].append(("usr/share/arch-dock/away", "/etc/shadow")),
+            "dot-slash prefix": (lambda s: s["extra"].append(("./usr/share/arch-dock/dotted", b"x", 0o644)), "holds the path"),
+            "another dot file": (lambda s: s["meta"].update({".CHANGELOG": "older\n"}), "holds .CHANGELOG outside usr/"),
+            "a link leaving usr": (lambda s: s["symlinks"].append(("usr/share/arch-dock/away", "../../../etc/shadow")),
+                                   "points outside usr/"),
+            "an absolute link leaving usr": (lambda s: s["symlinks"].append(("usr/share/arch-dock/away", "/etc/shadow")),
+                                             "points outside usr/"),
+            # A damaged file is refused, never read with a traceback.
+            "damaged .MTREE": (lambda s: s.update(mtree_bytes=b"\x1f\x8b\x08\x00damaged"), ".MTREE cannot be read"),
         }
-        for label, tweak in cases.items():
+        for label, (tweak, reason) in cases.items():
             with self.subTest(case=label):
-                with self.assertRaises(RF.ReleaseError):
+                with self.assertRaisesRegex(RF.ReleaseError, re.escape(reason)):
                     RF.read_package(self.package(tweak=tweak))
 
 

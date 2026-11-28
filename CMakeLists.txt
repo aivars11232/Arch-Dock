@@ -1709,7 +1709,7 @@ if(BUILD_TESTING)
     COMMAND panel-window-capability-test)
   # The update guard, from the same backend build.
   add_test(NAME update-guard-test COMMAND panel-window-capability-test updateGuardHoldsEveryChange
-    updateControlsStayOffTheBus quitWaitsForTheUpdate)
+    updateControlsStayOffTheBus quitWaitsForTheUpdate quitDuringTheRestartSaysSo openingStudioChecksRestartNeeded)
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-cache")
   set_tests_properties(

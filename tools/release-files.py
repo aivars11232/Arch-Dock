@@ -37,6 +37,12 @@ import tarfile
 import tempfile
 import urllib.error
 import urllib.request
+import zlib
+
+try:
+    from compression.zstd import ZstdError
+except ImportError:  # Python before 3.14 reads no zstd anyway
+    ZstdError = OSError
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENSSL = "/usr/bin/openssl"
@@ -452,7 +458,7 @@ def _mtree_entries(data):
     UTF-8 only once they are put back together, as tarfile decodes names."""
     try:
         raw = gzip.decompress(data)
-    except OSError:
+    except (OSError, EOFError, zlib.error):
         fail(".MTREE cannot be read")
     paths = set()
     for line in raw.splitlines():
@@ -495,6 +501,15 @@ def _link_stays_in_usr(parts, target):
 
 
 def read_package(path):
+    """read_package_unchecked, with a damaged file refused as the tool
+    refuses everything else, never with a Python traceback."""
+    try:
+        return read_package_unchecked(path)
+    except (tarfile.TarError, OSError, EOFError, zlib.error, ZstdError, UnicodeDecodeError) as error:
+        fail(f"{Path(path).name} cannot be read: {error}")
+
+
+def read_package_unchecked(path):
     """What a package says about itself, after the helper's content rules:
     a tar archive compressed with zstd; every entry owned by root with no
     group or other write bit, no xattrs or ACLs; no path twice, no absolute

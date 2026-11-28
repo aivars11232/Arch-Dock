@@ -2,10 +2,17 @@
 #pragma once
 
 // While an update runs, from Update Now (after the unapplied-changes dialog)
-// or Restart Arch Dock until the restart, every setting change is refused,
-// wherever it comes from: Studio, panel menus, applets, profile shortcuts or
-// D-Bus. So the restart cuts off nothing a person is changing. The hold lives
-// only in this process: no slot or property on the bus sets or lifts it.
+// or Restart Arch Dock until the restart, every change to panels, profiles
+// and Studio's settings is refused, wherever it comes from: Studio, panel
+// menus, applets, profile shortcuts or D-Bus. So the restart cuts off nothing
+// a person is changing. Not held: the Updates page's own daily-look switch;
+// which panel Studio opens on; what Arch Dock records by itself, with no
+// person, to follow Plasma and the screens (a panel Plasma removed or lost,
+// screens that changed, Plasma's panels put back after Plasma restarted);
+// and a bar's Plasma widgets, whose own settings and Remove act in the bars'
+// program, which this hold does not reach (a widget removed there comes
+// back after the update). The hold lives only in this process: no slot or
+// property on the bus sets or lifts it.
 //
 // Changes already under way that wait on Plasma are counted, and the
 // finisher starts only when none is left.

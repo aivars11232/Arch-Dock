@@ -1130,8 +1130,10 @@ def run_interaction_matrix(free_panel):
             (folder / f"Document {index}.txt").write_text("Private folder acceptance document.\n")
         marker = root / "logs/opened-document"
         handler = root / "document-handler.py"
-        handler.write_text("import pathlib, sys\npathlib.Path(" + repr(str(marker))
-                           + ").write_text(sys.argv[1])\n")
+        # Written whole and then renamed, so the marker exists only with its text.
+        handler.write_text("import os, pathlib, sys\nmarker = pathlib.Path(" + repr(str(marker)) + ")\n"
+                           "part = marker.with_name(marker.name + '.part')\n"
+                           "part.write_text(sys.argv[1])\nos.replace(part, marker)\n")
         desktop_id = "org.archdock.folderfixture.desktop"
         applications = root / "data/applications"
         applications.mkdir(exist_ok=True)

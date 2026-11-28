@@ -56,6 +56,18 @@ TestCase {
         }
     }
     Component { id: pageComponent; Runtime.StudioUpdatesPage { width: 800; height: 740 } }
+    // As Studio loads the page: through a Loader that is hidden until it has loaded.
+    Component {
+        id: loaderComponent
+        Loader {
+            property var updater: null
+            width: 800
+            height: 740
+            active: false
+            visible: active
+            sourceComponent: Runtime.StudioUpdatesPage { updates: updater; theme: testCase.theme }
+        }
+    }
     Component { id: spyComponent; SignalSpy {} }
 
     function page(state, step, line, lineCode, extra) {
@@ -233,6 +245,36 @@ TestCase {
         verify(line.mapToItem(card, 0, 0).y < 24, "the orange line starts " + line.mapToItem(card, 0, 0).y + " px down")
         verify(shown(page("found"), "updates-status-row"))
         verify(shown(page("done", "", "Arch Dock 0.1.1-56 is installed and running."), "updates-status-row"))
+    }
+
+    // The first line comes back when a page that showed a problem moves on.
+    function test_theFirstLineComesBackAfterAProblem() {
+        const item = page("problem", "", "GitHub is not answering right now. Try again later.", "L2")
+        verify(!shown(item, "updates-status-row"))
+        item.updates.state = "looking"
+        item.updates.line = ""
+        item.updates.lineCode = ""
+        verify(waitForRendering(item))
+        verify(shown(item, "updates-status-title"))
+        compare(findChild(item, "updates-status-title").text, "Looking on GitHub…")
+        item.updates.state = "found"
+        verify(waitForRendering(item))
+        compare(findChild(item, "updates-status-title").text, "Arch Dock 0.1.1-56 is ready")
+        verify(shown(item, "updates-status-title"))
+    }
+
+    // Loaded as Studio loads it, hidden until loaded, the page still shows
+    // its first line.
+    function test_theFirstLineThroughStudiosLoader() {
+        for (const state of ["not-looked", "found", "done"]) {
+            const updater = createTemporaryObject(updaterComponent, testCase,
+                { state: state, line: state === "done" ? "Arch Dock 0.1.1-56 is installed and running." : "" })
+            const loader = createTemporaryObject(loaderComponent, testCase, { updater: updater })
+            loader.active = true
+            verify(loader.item !== null)
+            verify(waitForRendering(loader.item))
+            verify(shown(loader.item, "updates-status-title"), state + ": the first line is hidden")
+        }
     }
 
     // The marker of the current step does not make its row taller, so the

@@ -109,6 +109,7 @@ class TestCopyAnswers(unittest.TestCase):
             "backend": root / "usr/bin/arch-dock",
             "bars": root / "usr/bin/arch-dock-bars",
             "icon": root / "usr/bin/arch-dock-icon-object",
+            "installer": root / "usr/lib/arch-dock/arch-dock-install-update",
             "quick3d": root / "usr/lib/qt6/qml/ArchDock/Decorations3D/libarchdock-decorations3dplugin.so",
             "plugin": root / "usr/lib/qt6/qml/ArchDock/Input/libarchdock-inputplugin.so",
             "text": root / "usr/share/doc/arch-dock/INSTALL.md",
@@ -161,7 +162,7 @@ class TestCopyAnswers(unittest.TestCase):
         self.write_loader()
         self.assertEqual(self.run_hook().stdout, "")
         self.assertEqual(sorted(self.loader_calls()),
-                         sorted(str(self.files[k]) for k in ("backend", "bars", "icon", "quick3d", "plugin")))
+                         sorted(str(self.files[k]) for k in ("backend", "bars", "icon", "installer", "quick3d", "plugin")))
 
     def test_another_minor_gives_the_qt_line(self):
         self.write_pacman(f"{next_minor(BUILT)}.0-1")
@@ -186,6 +187,14 @@ class TestCopyAnswers(unittest.TestCase):
         self.assertEqual(self.run_hook().stdout,
                          "Arch Dock cannot start with this system (libKF6Kirigami.so.7 is missing). Ask for a "
                          "rebuilt Arch Dock and install it by hand, as the releases page says.\n")
+
+    def test_a_library_missing_for_the_update_installer_says_to_install_by_hand(self):
+        # The Update button cannot install then, so it cannot bring the rebuild either.
+        self.write_pacman(f"{BUILT}.0-1")
+        self.write_loader(missing_for="installer", library="libarchive.so.13")
+        self.assertEqual(self.run_hook().stdout,
+                         "Arch Dock's Update button cannot install with this system (libarchive.so.13 is missing). "
+                         "Ask for a rebuilt Arch Dock and install it by hand, as the releases page says.\n")
 
     def test_a_library_missing_for_another_part(self):
         self.write_pacman(f"{BUILT}.0-1")

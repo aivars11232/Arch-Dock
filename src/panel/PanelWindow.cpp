@@ -575,14 +575,16 @@ QVariantMap PanelWindow::quit()
         if (m_updates)
             m_updates->tellQuitRefused();
     };
-    const QVariantMap refused{{QStringLiteral("success"), false},
-                              {QStringLiteral("errorCode"), QStringLiteral("update-installing")},
-                              {QStringLiteral("message"),
-                               tr("Arch Dock is installing its update. Quit again when it has finished.")}};
+    const auto refused = [this]
+    {
+        return QVariantMap{{QStringLiteral("success"), false},
+                           {QStringLiteral("errorCode"), QStringLiteral("update-installing")},
+                           {QStringLiteral("message"), m_updates->quitRefusal()}};
+    };
     if (m_updates && m_updates->quitRefused())
     {
         refuseQuit();
-        return refused;
+        return refused();
     }
     if (m_updates && m_updates->holdsSettings())
     {
@@ -598,7 +600,7 @@ QVariantMap PanelWindow::quit()
                 stopIntentionally(QStringLiteral("quit"));
         });
         if (*answered && m_updates->quitRefused())
-            return refused;
+            return refused();
         return {{QStringLiteral("success"), true},
                 {QStringLiteral("message"), tr("The update stops first, then Arch Dock quits.")}};
     }
@@ -823,6 +825,11 @@ void PanelWindow::showNewPanelPage()
 
 bool PanelWindow::openKdeWidgetPreview(const QString &panelId, const QString &appletId)
 {
+    // It adds the widget to the panel's list, so it waits for an update like
+    // addKdeWidget does; no viewer opens either.
+    if (ArchDock::Updates::UpdateHold::held())
+        return false;
+
     const QString pluginId = appletId.trimmed();
     if (!m_panelRegistry.panelIds().contains(panelId) || pluginId.isEmpty())
     {

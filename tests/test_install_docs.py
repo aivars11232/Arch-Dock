@@ -101,6 +101,26 @@ class TheHelp(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertIn(message, guide)
 
+    def test_the_restart_lines_with_versions_are_explained(self):
+        guide = flat(section(INSTALL, "### What the Update button's messages mean"))
+        for line in ("Arch Dock %1 is installed, but this account still runs %2.",
+                     "Arch Dock %1 was installed, but Arch Dock and Plasma's panels were not restarted afterwards."):
+            with self.subTest(line=line):
+                self.assertIn(f'QStringLiteral("{line}")', UPDATER)
+                version = r"0\.1\.1-\d+"
+                self.assertRegex(guide, re.escape(line).replace("%1", version).replace("%2", version))
+
+    def test_every_line_of_the_pacman_hook_is_explained(self):
+        guide = flat(INSTALL)
+        hook = (SOURCE / "data/arch-dock-check-qt.in").read_text(encoding="utf-8")
+        lines = re.findall(r"printf '%s\\n' \"((?:[^\"\\]|\\.)*)\"", hook)
+        self.assertEqual(len(lines), 5)
+        for line in lines:
+            with self.subTest(line=line):
+                # Each variable stands for a library or a version in the guide's example.
+                pattern = re.sub(r"\\\$\w+(?:\\\.\\\$\w+)?", r"\\S+", re.escape(line))
+                self.assertRegex(guide, pattern)
+
     def test_the_messages_with_their_own_steps(self):
         guide = flat(section(INSTALL, "### What the Update button's messages mean"))
         # The password, the part that is not installed, and where the lock steps are.

@@ -3,8 +3,12 @@
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 
 Breakage fix step 5 (plan: evidence/BREAKAGE-FIX-S5/final-plan-v5-key-on-pc).
-Implemented; the focused tests pass. Still to come before the commit:
-verification packages, F1, R1, the review, the complete suite.
+Implemented and checked (docs/repairs/BREAKAGE-FIX-2026-11.md, Step 5):
+focused tests, a read-only review and four checks of its fixes, test
+packages with the release check, the package smoke, the clean-root check
+(F1), the rehearsal (R1b), the hand-over runs (R1a/R1c) and the complete
+suite. No update key yet: it is made at the package step, so no build of
+this code offers updates.
 
 - Qt updates: `qt_add_qml_module(arch-dock ...)` compiles QML to bytecode only
   (`QT_QMLCACHEGEN_ARGUMENTS --only-bytecode`, `NO_GENERATE_AOT_VALIDATION`),
@@ -34,13 +38,24 @@ verification packages, F1, R1, the review, the complete suite.
   (auth_admin). Finisher `lib/arch-dock/arch-dock-finish-update` (POSIX sh,
   through `systemd-run --user`, which gets the session's `XDG_RUNTIME_DIR`
   and bus address through `CommandRunner::runInSession`; result file in
-  `$XDG_RUNTIME_DIR`; its notices through `busctl --user -- call`).
+  `$XDG_RUNTIME_DIR`; its notices through `busctl --user -- call`). When
+  Plasma's restart fails it waits up to 20 s for a notice service
+  (`NameHasOwner`, which starts nothing), sends "Plasma did not come back"
+  once (5 s for the answer), then asks for Arch Dock, as the plan orders.
+  Arch Dock is often back already (its KWin window watcher starts it at the
+  first window event) and shows "Restarting…" until the finisher ends.
 - Backend: `src/updates/ArchDockUpdates` (QML context object
   `archDockUpdates`, never on the bus) takes an `Environment`;
   `Environment::system()` gives the real places. `UpdateHold` refuses every
-  setting change with `update-active` while an update runs (from Update Now,
-  or Restart Arch Dock, until the restart); changes under way are counted
-  and waited for before the restart. Every end of an update before the
+  change to panels, profiles and Studio's settings with `update-active`
+  while an update runs (from Update Now, or Restart Arch Dock, until the
+  restart); not held: the daily-look switch, which panel Studio opens on,
+  what Arch Dock records by itself to follow Plasma and the screens, and a
+  bar's Plasma widgets (their settings and Remove act in the bars'
+  program). Changes under way are counted and waited for before the
+  restart. A look GitHub answered is the day's look (`updates/lastAnswer`);
+  one that ended in L1 or L2 (GitHub not reached or no usable answer, or
+  pacman or vercmp failing here) is tried again at the hourly tick. Every end of an update before the
   restart goes through `endUpdate()`, which also lets a Quit that waited for
   the Stop go on; a Quit while the update installs is refused with a notice
   (`QuitRefused`). The verified release is kept in the state folder for the

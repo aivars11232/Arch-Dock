@@ -120,10 +120,12 @@ ColumnLayout {
             spacing: 8
 
             // The card's first line; not there at all when it has nothing to
-            // say (a problem's card starts with its orange line).
+            // say (a problem's card starts with its orange line). Bound to the
+            // state, never to the children's visible: a hidden row makes its
+            // children read hidden, and the row would stay hidden for good.
             RowLayout {
                 objectName: "updates-status-row"
-                visible: doneIcon.visible || statusTitle.visible
+                visible: root.state === "done" || statusTitle.text.length > 0
                 Layout.fillWidth: true
                 spacing: 8
                 Kirigami.Icon {

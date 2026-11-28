@@ -6,7 +6,7 @@
 // TEST build other than the rehearsal build (the verification packages),
 // refuses pkexec, systemd-run and `pacman -U`, and the network layer refuses
 // every request. So no test that builds or installs a real backend can reach
-// the owner's password window or GitHub.
+// the system's password window or GitHub.
 
 #include "updates/UpdateCore.h"
 

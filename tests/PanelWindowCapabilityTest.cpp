@@ -470,6 +470,8 @@ private slots:
     void updateGuardHoldsEveryChange();
     void updateControlsStayOffTheBus();
     void quitWaitsForTheUpdate();
+    void quitDuringTheRestartSaysSo();
+    void openingStudioChecksRestartNeeded();
     void studioTruthMatrix_data();
     void studioTruthMatrix();
 
@@ -8458,6 +8460,11 @@ void PanelWindowCapabilityTest::updateGuardHoldsEveryChange()
         return !answer.value("success").toBool() && answer.value("errorCode").toString() == QLatin1String("update-active");
     };
 
+    // Top hidden, as showEdgePanelAsBar would turn it into a bar.
+    registry->setPanelValue(QStringLiteral("top"), QStringLiteral("visible"), false);
+    const QVariant topHost = registry->panelValue(QStringLiteral("top"), QStringLiteral("edgeHost"));
+    QCOMPARE(topHost.toString(), QStringLiteral("plasma"));
+
     UpdateHold::take();
     const auto release = qScopeGuard([] { UpdateHold::release(); });
     QVERIFY(refused(backend.applyPanelSettingsTransaction(panel, revision(), {{"panelGlow", 0.4}})));
@@ -8485,10 +8492,29 @@ void PanelWindowCapabilityTest::updateGuardHoldsEveryChange()
     // A widget from Plasma's Add Widgets, and a hidden edge shown as a bar:
     // refused before anything is written.
     QVERIFY(refused(backend.adoptFreePanelApplet(1, 2)));
-    const QVariant edgeHost = registry->panelValue(QStringLiteral("bottom"), QStringLiteral("edgeHost"));
-    QVERIFY(!backend.showEdgePanelAsBar(QStringLiteral("bottom")));
-    QCOMPARE(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("edgeHost")), edgeHost);
+    QVERIFY(!backend.showEdgePanelAsBar(QStringLiteral("top")));
+    QCOMPARE(registry->panelValue(QStringLiteral("top"), QStringLiteral("edgeHost")), topHost);
+    QVERIFY(!registry->panelValue(QStringLiteral("top"), QStringLiteral("visible")).toBool());
     QCOMPARE(registry->panelIds().count(panel), 1);
+    // The bus call that previews a Plasma widget adds it to the panel's list.
+    // A viewer that does nothing stands first on PATH, so without the hold the
+    // call would get as far as the write, and the real viewer never opens.
+    QTemporaryDir viewerFolder;
+    QVERIFY(viewerFolder.isValid());
+    QFile viewer(viewerFolder.filePath(QStringLiteral("plasmoidviewer")));
+    QVERIFY(viewer.open(QIODevice::WriteOnly));
+    viewer.write("#!/bin/sh\nexit 0\n");
+    viewer.close();
+    QVERIFY(viewer.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", QFile::encodeName(viewerFolder.path()) + ':' + path);
+    const auto restorePath = qScopeGuard([path] { qputenv("PATH", path); });
+    QCOMPARE(QStandardPaths::findExecutable(QStringLiteral("plasmoidviewer")), viewer.fileName());
+    const QVariant widgets = registry->panelValue(panel, QStringLiteral("kdeWidgets"));
+    const auto beforePreview = revision();
+    QVERIFY(!backend.openKdeWidgetPreview(panel, QStringLiteral("org.kde.plasma.digitalclock")));
+    QCOMPARE(registry->panelValue(panel, QStringLiteral("kdeWidgets")), widgets);
+    QCOMPARE(revision(), beforePreview);
 
     // Released: the same change goes through.
     UpdateHold::release();
@@ -8618,6 +8644,136 @@ void PanelWindowCapabilityTest::quitWaitsForTheUpdate()
     // The menu's Quit has no window: a notice says why nothing happened.
     QCOMPARE(notices, QStringList{QStringLiteral("QuitRefused | Arch Dock did not quit | "
                                                  "Arch Dock is installing its update. Quit again when it has finished.")});
+}
+
+// The update's restart is under way (a start that finds the finisher still
+// running): quit() refuses with the restart's own line, not "installing".
+void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo()
+{
+    using ArchDock::Updates::ArchDockUpdates;
+    QTemporaryDir runtime;
+    QVERIFY(runtime.isValid());
+    QVERIFY(QFile::setPermissions(runtime.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const QByteArray loginRuntime = qgetenv("XDG_RUNTIME_DIR");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()));
+    const auto restoreRuntime = qScopeGuard([loginRuntime]
+    {
+        if (loginRuntime.isNull())
+            qunsetenv("XDG_RUNTIME_DIR");
+        else
+            qputenv("XDG_RUNTIME_DIR", loginRuntime);
+    });
+    QFile marker(runtime.filePath(QStringLiteral("arch-dock-update.json")));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    marker.write(QJsonDocument(QJsonObject{{"format", 1}, {"from", "0.1.1-55"}, {"to", "0.1.1-56"}, {"phase", "installed"},
+                                           {"session", ArchDock::IntentionalStop::sessionIdentity()}}).toJson());
+    marker.close();
+    struct InstalledArchDock final : ArchDock::Updates::CommandRunner
+    {
+        Result run(const QString &program, const QStringList &arguments, const QByteArray &) override
+        {
+            Result result;
+            if (program.endsWith(QLatin1String("/pacman")) && arguments == QStringList{"-Q", "arch-dock"})
+            {
+                result.started = true;
+                result.exitCode = 0;
+                result.output = "arch-dock 0.1.1-56\n";
+            }
+            return result;
+        }
+    } runner;
+    QStringList notices;
+    ArchDockUpdates::Environment environment;
+    environment.runner = &runner;
+    environment.runtimeFolder = runtime.path();
+    environment.cacheFolder = runtime.filePath(QStringLiteral("cache"));
+    environment.stateFolder = runtime.filePath(QStringLiteral("state"));
+    environment.toolFolder = runtime.filePath(QStringLiteral("tools"));
+    environment.release = QStringLiteral("0.1.1-56");
+    environment.offered = true;
+    environment.processRuns = [](const QString &name, bool) { return name == QLatin1String("arch-dock-finis"); };
+    environment.notice = [&notices](const QString &event, const QString &title, const QString &text, const QString &)
+    { notices.append(event + QStringLiteral(" | ") + title + QStringLiteral(" | ") + text); };
+    ArchDockUpdates::setSystemForTesting(environment);
+    const auto restoreUpdater = qScopeGuard([] { ArchDockUpdates::setSystemForTesting(std::nullopt); });
+
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    QObject *updates = engine.rootContext()->contextProperty("archDockUpdates").value<QObject *>();
+    QVERIFY(updates);
+    QCOMPARE(updates->property("state").toString(), QStringLiteral("restarting"));
+    QVERIFY(ArchDock::IntentionalStop::record(QStringLiteral("quit")));
+    const QVariantMap answer = backend.quit();
+    QVERIFY(!answer.value("success").toBool());
+    const QString line = QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.");
+    QCOMPARE(answer.value("message").toString(), line);
+    QVERIFY(!QFile::exists(ArchDock::IntentionalStop::statePath()));
+    QCOMPARE(notices, QStringList{QStringLiteral("QuitRefused | Arch Dock did not quit | ") + line});
+}
+
+// Opening Panel Studio checks Restart needed, so its sidebar dot is right at
+// once: here another account installed a newer Arch Dock after this one
+// started.
+void PanelWindowCapabilityTest::openingStudioChecksRestartNeeded()
+{
+    using ArchDock::Updates::ArchDockUpdates;
+    QTemporaryDir runtime;
+    QVERIFY(runtime.isValid());
+    QVERIFY(QFile::setPermissions(runtime.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const QByteArray loginRuntime = qgetenv("XDG_RUNTIME_DIR");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()));
+    const auto restoreRuntime = qScopeGuard([loginRuntime]
+    {
+        if (loginRuntime.isNull())
+            qunsetenv("XDG_RUNTIME_DIR");
+        else
+            qputenv("XDG_RUNTIME_DIR", loginRuntime);
+    });
+    // pacman answers from the test; vercmp is the real one (it only compares).
+    struct Installed final : ArchDock::Updates::CommandRunner
+    {
+        QString version = QStringLiteral("0.1.1-55");
+        ArchDock::Updates::SystemCommandRunner real;
+        Result run(const QString &program, const QStringList &arguments, const QByteArray &input) override
+        {
+            if (program.endsWith(QLatin1String("/pacman")) && arguments == QStringList{"-Q", "arch-dock"})
+            {
+                Result result;
+                result.started = true;
+                result.exitCode = 0;
+                result.output = "arch-dock " + version.toUtf8() + '\n';
+                return result;
+            }
+            if (program.endsWith(QLatin1String("/vercmp")))
+                return real.run(QStringLiteral("/usr/bin/vercmp"), arguments, input);
+            return {};
+        }
+    } runner;
+    ArchDockUpdates::Environment environment;
+    environment.runner = &runner;
+    environment.runtimeFolder = runtime.path();
+    environment.cacheFolder = runtime.filePath(QStringLiteral("cache"));
+    environment.stateFolder = runtime.filePath(QStringLiteral("state"));
+    environment.toolFolder = runtime.filePath(QStringLiteral("tools"));
+    environment.release = QStringLiteral("0.1.1-55");
+    environment.offered = true;
+    environment.processRuns = [](const QString &, bool) { return false; };
+    environment.notice = [](const QString &, const QString &, const QString &, const QString &) {};
+    ArchDockUpdates::setSystemForTesting(environment);
+    const auto restoreUpdater = qScopeGuard([] { ArchDockUpdates::setSystemForTesting(std::nullopt); });
+
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    QObject *updates = engine.rootContext()->contextProperty("archDockUpdates").value<QObject *>();
+    QVERIFY(updates);
+    QCOMPARE(updates->property("state").toString(), QStringLiteral("not-looked"));
+    QVERIFY(!updates->property("attention").toBool());
+    runner.version = QStringLiteral("0.1.1-56");
+    backend.showSettings();
+    QTRY_COMPARE(updates->property("state").toString(), QStringLiteral("restart-needed"));
+    QVERIFY(updates->property("attention").toBool());
 }
 
 #include "PanelWindowCapabilityTest.moc"

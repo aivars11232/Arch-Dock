@@ -54,6 +54,8 @@ if [ -n "$missing" ]; then
             printf '%s\n' "Arch Dock's bars cannot start with this Plasma ($library is missing). Ask for a rebuilt Arch Dock; once it is published, Panel Studio > Updates installs it." ;;
         */bin/arch-dock)
             printf '%s\n' "Arch Dock cannot start with this system ($library is missing). Ask for a rebuilt Arch Dock and install it by hand, as the releases page says." ;;
+        */arch-dock-install-update)
+            printf '%s\n' "Arch Dock's Update button cannot install with this system ($library is missing). Ask for a rebuilt Arch Dock and install it by hand, as the releases page says." ;;
         *)
             printf '%s\n' "Part of Arch Dock cannot start with this system ($library is missing). Ask for a rebuilt Arch Dock; once it is published, Panel Studio > Updates installs it." ;;
     esac
