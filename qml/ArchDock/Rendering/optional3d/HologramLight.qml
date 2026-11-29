@@ -18,6 +18,8 @@ CustomMaterial {
     property real strength: 1
     property real own: 0
     property real brightness: 1.2
+    // How much of its light past `glow`'s limit is kept (Light glow).
+    property real glow: 1
 
     shadingMode: CustomMaterial.Unshaded
     cullMode: Material.NoCulling

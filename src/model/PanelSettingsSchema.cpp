@@ -1260,6 +1260,18 @@ const QVector<Descriptor> &schemaFields()
               1.0, "surface.parameters3D.hologramBeamStrength", 0.2, 1.6, {}, true, true,
               editor("icons-hologram", "Light strength", "slider", {"studio"}, "hologram",
                      {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        // How much the light and its lens glow where they are brightest, and
+        // how far that glow reaches: at 1 and 0 as they were drawn before
+        // these settings; at no glow the light keeps its shape and colour
+        // and nothing round it is lit.
+        panel("hologramBeamGlow", Access::Editor, Type::Real, Normalization::RealRange,
+              1.0, "surface.parameters3D.hologramBeamGlow", 0.0, 1.5, {}, true, true,
+              editor("icons-hologram", "Light glow", "slider", {"studio"}, "hologram",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("hologramBeamGlowReach", Access::Editor, Type::Real, Normalization::RealRange,
+              0.0, "surface.parameters3D.hologramBeamGlowReach", 0.0, 1.0, {}, true, true,
+              editor("icons-hologram", "Light glow reach", "slider", {"studio"}, "hologram",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
         panel("hologramBeamHeight", Access::Editor, Type::Real, Normalization::RealRange,
               1.0, "surface.parameters3D.hologramBeamHeight", 0.2, 2.0, {}, true, true,
               editor("icons-hologram", "Light height", "slider", {"studio"}, "hologram",

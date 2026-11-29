@@ -58,5 +58,13 @@ void MAIN()
         * smoothstep(0.16, 0.0, length(fract(grid) - vec2(0.5 + 0.3 * (hash(cell + 7.0) - 0.5), 0.5)));
     float light = (lit + spark * body * fading * 1.4) * strength;
     vec3 colour = mix(tint.rgb, mainColour(), own);
-    FRAGCOLOR = vec4(colour * light * 1.2 * brightness, 0.0);
+    // Light glow: what is brighter than a little below white is kept at
+    // `glow` of its strength (all of it at 1), in its own colour, so with
+    // none nothing of it is bright enough for the view's glow.
+    vec3 drawn = colour * light * 1.2 * brightness;
+    float peak = max(max(drawn.r, drawn.g), drawn.b);
+    float limit = 0.7;
+    if (peak > limit)
+        drawn *= (limit + (peak - limit) * glow) / peak;
+    FRAGCOLOR = vec4(drawn, 0.0);
 }

@@ -1934,6 +1934,8 @@ Window {
             partColour("hologramLightColor", "light", qsTr("The light's colour."), qsTr("The icon's own colour"));
             partColour("hologramOpeningColor", "opening", qsTr("The lens it leaves."), qsTr("The icon's own colour"));
             add("hologramBeamStrength");
+            add("hologramBeamGlow", { description: qsTr("How much the light and its lens glow where they are brightest. None keeps the light, with nothing round it lit.") });
+            add("hologramBeamGlowReach", { description: qsTr("How far the light's glow reaches.") });
             add("hologramBeamHeight", { description: qsTr("How high the icons float in it.") });
             add("hologramBeamMotion", { description: qsTr("How the light moves: its streaks rising, its rays drifting sideways, rings of light rising through it, or a bright band sweeping across it."),
                 options: [{ label: qsTr("Rising and drifting"), value: "rise-drift" }, { label: qsTr("Rising"), value: "rise" },

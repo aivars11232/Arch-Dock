@@ -26,6 +26,7 @@ layout(std140, binding = 0) uniform buf {
     float fade;
     float strength;
     float own;
+    float glow;
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -81,5 +82,13 @@ void main()
         * smoothstep(0.16, 0.0, length(fract(grid) - vec2(0.5 + 0.3 * (hash(cell + 7.0) - 0.5), 0.5)));
     float light = (lit + spark * body * fading * 1.4) * strength;
     vec3 colour = mix(tint.rgb, mainColour(), own);
-    fragColor = vec4(colour * light * 1.2, light * 0.8) * qt_Opacity;
+    // Light glow: what is brighter than a little below white, which would
+    // burn white, is kept at `glow` of its strength (all of it at 1), in its
+    // own colour.
+    vec4 drawn = vec4(colour * light * 1.2, light * 0.8);
+    float peak = max(max(drawn.r, drawn.g), drawn.b);
+    float limit = 0.75;
+    if (peak > limit)
+        drawn *= (limit + (peak - limit) * glow) / peak;
+    fragColor = drawn * qt_Opacity;
 }

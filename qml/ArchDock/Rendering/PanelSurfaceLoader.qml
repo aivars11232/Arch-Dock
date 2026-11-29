@@ -406,7 +406,7 @@ Item {
                         "panelPictureSmoothing", "pedestalPictureDepth", "pedestalPictureLevel",
                         "pedestalPictureContrast", "pedestalPictureSmoothing",
                         "hologramIconGlow", "hologramIconGlowReach", "hologramIconFlicker", "hologramIconSpeed",
-                        "hologramBeamStrength", "hologramBeamHeight", "hologramPanelGlow", "hologramPanelGlowReach",
+                        "hologramBeamStrength", "hologramBeamGlow", "hologramBeamGlowReach", "hologramBeamHeight", "hologramPanelGlow", "hologramPanelGlowReach",
                         "hologramPanelFlicker", "hologramPanelSpeed", "hologramPedestalGlow",
                         "hologramPedestalGlowReach", "hologramPedestalFlicker", "hologramPedestalSpeed"])
                     if (parameters[key] !== undefined && parameters[key] !== null

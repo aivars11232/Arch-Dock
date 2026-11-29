@@ -715,7 +715,7 @@ Item {
         || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
         || hologramShown || iconMotionGlows
     // How far a glow reaches out of what glows (Glow reach, 0 to 1): the
-    // stands' and the panel's own. A view has one glow, so it reaches as far
+    // stands', the panel's, the icons' and the hologram light's own. A view has one glow, so it reaches as far
     // as the farthest that is lit. Each further halving of the blur doubles
     // the reach: three halvings at none, seven at the full reach, six at the
     // default. The halo reaches about the
@@ -725,7 +725,9 @@ Item {
     readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
                                                 panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
                                                 iconGlowAmount > 0 || iconMotionGlows ? iconGlowReach : 0,
-                                                tileGlowAmount > 0 ? tileGlowReach : 0)
+                                                tileGlowAmount > 0 ? tileGlowReach : 0,
+                                                iconHologram.beam && iconHologram.beamGlow > 0
+                                                    ? iconHologram.beamGlowReach : 0)
     readonly property int bloomLevels: 3 + Math.round(4 * bloomReach)
     readonly property real glowReach: bloomWanted ? 12 * Math.pow(2, bloomLevels - 2) : 0
     readonly property bool pedestalOwnTexture: pedestalDrawn && pedestalTextureLook !== "panel"
@@ -3025,6 +3027,8 @@ Item {
                     time: root.iconHologramTime
                     lens: 1 / 1.6
                     strength: Math.min(1.2, root.iconHologram.beamStrength)
+                    glow: root.iconHologram.beamGlow
+                    reach: root.iconHologram.beamGlowReach
                 }
                 // A hologram's gentle float, each icon a little after the one
                 // before it.
@@ -3614,6 +3618,7 @@ Item {
                             seed: entryNode.index * 0.37
                             fade: 1.6
                             strength: root.iconHologram.beamStrength
+                            glow: root.iconHologram.beamGlow
                         }
                     }
                     Node {

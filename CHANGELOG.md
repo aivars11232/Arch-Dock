@@ -20,6 +20,12 @@
   the Glow animation lights the icon's glow, and Panel Studio's preview
   plays an animation the pointer starts on one of its icons.
 
+- **The hologram light's glow has its own settings.** Where a hologram
+  icon's light leaves the panel it glowed as strongly as the light was
+  bright, with no setting of its own. Icons > Hologram > Projector light
+  now has Light glow (none keeps the light with nothing round it lit) and
+  Light glow reach. Their first values draw the light as before.
+
 ## 0.1.1-55 — 2026-11-29
 
 - **Arch Dock updates itself.** Panel Studio has a new last section,

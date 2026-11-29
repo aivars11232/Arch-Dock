@@ -2318,6 +2318,7 @@ Item {
                     ["hologramIconTurning", "hologramIconTurning"], ["hologramIconSpeed", "hologramIconSpeed"],
                     ["hologramBeam", "hologramBeam"], ["hologramLightColor", "hologramLightColor"],
                     ["hologramOpeningColor", "hologramOpeningColor"], ["hologramBeamStrength", "hologramBeamStrength"],
+                    ["hologramBeamGlow", "hologramBeamGlow"], ["hologramBeamGlowReach", "hologramBeamGlowReach"],
                     ["hologramBeamHeight", "hologramBeamHeight"], ["hologramBeamMotion", "hologramBeamMotion"],
                     ["hologramPanel", "hologramPanel"], ["hologramPanelColours", "hologramPanelColours"],
                     ["hologramPanelOutlineColor", "hologramPanelOutlineColor"], ["hologramPanelInlineColor", "hologramPanelInlineColor"],

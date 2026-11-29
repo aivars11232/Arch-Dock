@@ -1933,6 +1933,10 @@ private slots:
     // its resting square. Its moves go across and up the screen, and the Glow
     // animation lights the icon's own glow, the view's glow pass kept ready.
     void freePanelIconsKeepThePointerAsTheyMove();
+    // Light glow tames the hologram light where it is brightest, where it
+    // leaves the panel: with none, far fewer pixels burn near white; Light
+    // glow reach widens the view's glow while the light glows.
+    void hologramLightGlowFollowsItsSetting();
     // An edge panel's hologram icons on its tilted plate float in the light a
     // free panel's do, from their places away from the screen's edge: a top
     // panel's hang below their lenses, a side panel's float beside them, and
@@ -4642,6 +4646,90 @@ void RendererCapabilityTest::turningPanelKeepsItsLayout()
     QTest::qWait(200);
     QVERIFY2(std::abs(std::remainder(midway - angle, 360.0)) > 60, "the panel turned");
     QCOMPARE(relaid.count(), 0);
+}
+
+void RendererCapabilityTest::hologramLightGlowFollowsItsSetting()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // The light glows only in the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+    QTest::failOnWarning(QRegularExpression(
+        QStringLiteral("Failed to compile|Failed to parse shader|Failed to build graphics pipeline")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // Holographic icons and their light, everything else still, so only
+    // the light's own setting changes what is drawn.
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            property real lightGlow: 1
+            property real lightGlowReach: 0
+            panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150, iconSize: 40,
+                               layoutPadding: 10, appearance: "glass", scene3DQuality: "high",
+                               scene3DCameraPitch: 25, scene3DTransitions: false, panelRotationMode: "none",
+                               hologramIcons: true, hologramBeam: true, hologramIconGlow: 0,
+                               hologramIconFlicker: 0, hologramIconFloat: false, hologramIconTurning: "still",
+                               hologramBeamMotion: "still", hologramBeamGlow: lightGlow,
+                               hologramBeamGlowReach: lightGlowReach})
+            entryDelegateContext: ({hostKind: "free"})
+            hostCapabilities: ({rotation: {available: true}})
+            orderedEntries: [0, 1, 2, 3, 4, 5].map(function(index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/LightGlowConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    window.resize(qCeil(scene->width()), qCeil(scene->height()));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QObject *light = renderer->findChild<QObject *>(QStringLiteral("mesh-hologram-light-0"));
+    QVERIFY(light);
+    QTRY_VERIFY(light->property("visible").toBool());
+    // Pixels near white: the light and its lens where they glow most.
+    const auto burning = [&]() {
+        QTest::qWait(1200);
+        const QImage image = window.grabWindow();
+        int count = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+            {
+                const QColor c = image.pixelColor(x, y);
+                count += std::min({c.red(), c.green(), c.blue()}) >= 235;
+            }
+        return count;
+    };
+    const int full = burning();
+    QVERIFY2(full > 40, qPrintable(QStringLiteral("the light glows: %1 pixels near white").arg(full)));
+    QCOMPARE(renderer->property("bloomReach").toDouble(), 0.0);
+    object->setProperty("lightGlow", 0.0);
+    const int none = burning();
+    qInfo().noquote() << QStringLiteral("Light glow: %1 pixels near white at full glow, %2 at none")
+        .arg(full).arg(none);
+    QVERIFY2(none < full / 2, qPrintable(QStringLiteral(
+        "no light glow keeps fewer pixels near white: %1 at full glow, %2 at none").arg(full).arg(none)));
+    // The reach widens the view's glow only while the light glows.
+    object->setProperty("lightGlowReach", 1.0);
+    QTRY_COMPARE(renderer->property("bloomReach").toDouble(), 0.0);
+    object->setProperty("lightGlow", 1.0);
+    QTRY_COMPARE(renderer->property("bloomReach").toDouble(), 1.0);
 }
 
 void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()

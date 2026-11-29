@@ -186,3 +186,64 @@ switching the pass at every hover.
 animations over (only while editing). Icons in glass bubbles on a 3D panel
 never turn (they face the viewer by design). 3D edge panels have the same
 pointer fault; it waits for the owner's edge test.
+
+## 3. The hologram light's glow, set by the owner
+
+### Report 1
+
+**What was wrong.** Shown three ways of holograms on their Circle, the
+owner chose holographic icons with their projector light, "except for that
+overwhelming glow, the glow I should be able to regulate". The glow they
+mean is where each light leaves the panel: there the light is drawn at
+more than twice white and its lens adds to it, and on a 3D panel the view
+spreads everything brighter than white round it as glow. Icons > Hologram
+has a Glow setting, but it sets the icons' own halo; the light's glow
+followed only Light strength, which dims the whole light with it. So the
+light's glow had no setting of its own, against the owner's rule that
+every glow gets its intensity and its reach.
+
+**What changed.**
+
+- Icons > Hologram > Projector light has two new settings after Light
+  strength: **Light glow** (none to 1.5) and **Light glow reach** (0 to 1),
+  shown while the light is on, the reach only while the light glows.
+- Light glow keeps the light's and its lens's brightest part at that share
+  of its strength, in its own colour: at 1 they are drawn exactly as
+  before, at none the light keeps its shape, colour and motion and nothing
+  round it is lit, above 1 they glow more. Light glow reach widens the soft
+  light round the lens and, on a 3D panel, the view's glow while the light
+  glows. Both act on flat and 3D panels.
+- Their first values draw the light as before (glow 1, reach 0), so
+  nothing changes until the owner moves them.
+- They sit with the projector light, so an edge panel's Icons > Hologram
+  page offers them too; their first values change nothing there.
+
+**Checks.**
+
+- `decoration-3d-smoke`, new check `hologramLightGlowFollowsItsSetting`
+  on a still ring of holographic icons and their light: at Light glow 1,
+  2482 pixels near white; at none, 923 (what is left is the icons
+  themselves, which their own Glow sets). On the drawing before this piece
+  the setting changed nothing (2482 and 2411) and the check fails. Light
+  glow reach widens the view's glow only while the light glows.
+- `icon-scene-test`: a flat panel's light and lens take both settings and
+  their shaders still build. `hologram-look-test` and
+  `panel-settings-schema-test`: first values 1 and 0, limits 0 to 1.5 and
+  0 to 1, kept through saving. `panel-window-capability-test` (567 s): the
+  rows show with the light and go without it.
+- Passed as well: `rendering-import-smoke`, `platform-geometry-test`,
+  `panel-capability-resolver-test`.
+- On the private desktop with the copy of the owner's Circle, holographic
+  icons and their light: the 0.1.1-55 code, then this piece at Light glow
+  1, 0.5 and none, `evidence/FREE-FIX-0155/p3-light-glow.png` in the audit
+  folder. At 1 it is drawn as before; at 0.5 the bright spots where the
+  light leaves the ring are smaller; at none they are gone and the light
+  still rises.
+
+**Risks.** None found: until the owner moves them, the light is drawn as
+before.
+
+**Seen, not changed.** On the private desktop a holographic ring stood
+about 60 px higher with the installed 0.1.1-55 than with a test build of
+the same code (a test build of the plain 0.1.1-55 code too), so it comes
+from neither this list nor the owner's panel; left as it is.

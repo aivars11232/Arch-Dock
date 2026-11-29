@@ -976,6 +976,8 @@ void PanelSettingsSchemaTest::hologramParametersRoundTripAndRespectBounds()
         {QStringLiteral("hologramLightColor"), QStringLiteral("#22d8ff")},
         {QStringLiteral("hologramOpeningColor"), QStringLiteral("#3fb0ff")},
         {QStringLiteral("hologramBeamStrength"), 0.6},
+        {QStringLiteral("hologramBeamGlow"), 0.4},
+        {QStringLiteral("hologramBeamGlowReach"), 0.6},
         {QStringLiteral("hologramBeamHeight"), 0.5},
         {QStringLiteral("hologramBeamMotion"), QStringLiteral("pulse")},
         {QStringLiteral("hologramPanel"), true},
@@ -1072,6 +1074,8 @@ void PanelSettingsSchemaTest::hologramParametersRoundTripAndRespectBounds()
     record.insert(QStringLiteral("hologramIconSpeed"), 0.0);
     record.insert(QStringLiteral("hologramBeamStrength"), 0.0);
     record.insert(QStringLiteral("hologramBeamHeight"), 7.0);
+    record.insert(QStringLiteral("hologramBeamGlow"), 5.0);
+    record.insert(QStringLiteral("hologramBeamGlowReach"), -1.0);
     record.insert(QStringLiteral("hologramPanelFlicker"), -3.0);
     record.insert(QStringLiteral("hologramPedestalSpeed"), 10.0);
     record.insert(QStringLiteral("hologramIconColours"), QStringLiteral("Cyan"));
@@ -1088,6 +1092,8 @@ void PanelSettingsSchemaTest::hologramParametersRoundTripAndRespectBounds()
     QCOMPARE(result.value(QStringLiteral("hologramIconSpeed")).toDouble(), 0.1);
     QCOMPARE(result.value(QStringLiteral("hologramBeamStrength")).toDouble(), 0.2);
     QCOMPARE(result.value(QStringLiteral("hologramBeamHeight")).toDouble(), 2.0);
+    QCOMPARE(result.value(QStringLiteral("hologramBeamGlow")).toDouble(), 1.5);
+    QCOMPARE(result.value(QStringLiteral("hologramBeamGlowReach")).toDouble(), 0.0);
     QCOMPARE(result.value(QStringLiteral("hologramPanelFlicker")).toDouble(), 0.0);
     QCOMPARE(result.value(QStringLiteral("hologramPedestalSpeed")).toDouble(), 3.0);
     QCOMPARE(result.value(QStringLiteral("hologramIconColours")).toString(), QStringLiteral("cyan"));

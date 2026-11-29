@@ -60,8 +60,13 @@ TestCase {
         verify(HologramLook.settings({ hologramIcons: true }, "Icon").beam, "the light is on by default")
         compare(icon.beamHeight, 1)
         compare(icon.beamMotion, "rise-drift")
+        compare(icon.beamGlow, 1, "the light glows as it was drawn before its setting")
+        compare(icon.beamGlowReach, 0, "and reaches as far")
         const bounded = HologramLook.settings({ hologramIcons: true, hologramIconGlow: 9, hologramIconSpeed: 0,
-                                               hologramBeamHeight: 0, hologramIconTurning: "spin" }, "Icon")
+                                               hologramBeamHeight: 0, hologramIconTurning: "spin",
+                                               hologramBeamGlow: 9, hologramBeamGlowReach: -1 }, "Icon")
+        compare(bounded.beamGlow, 1.5)
+        compare(bounded.beamGlowReach, 0)
         compare(bounded.glow, 1.5)
         compare(bounded.speed, 0.1)
         compare(bounded.beamHeight, 0.2)

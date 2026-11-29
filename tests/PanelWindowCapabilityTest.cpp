@@ -789,7 +789,8 @@ void PanelWindowCapabilityTest::hologramSettingsFollowEachPart()
     const QStringList icons = part(QStringLiteral("hologramIcon"))
         + QStringList{QStringLiteral("hologramIconFloat"), QStringLiteral("hologramBeam")};
     const QStringList light{QStringLiteral("hologramLightColor"), QStringLiteral("hologramOpeningColor"),
-                            QStringLiteral("hologramBeamStrength"), QStringLiteral("hologramBeamHeight"),
+                            QStringLiteral("hologramBeamStrength"), QStringLiteral("hologramBeamGlow"),
+                            QStringLiteral("hologramBeamGlowReach"), QStringLiteral("hologramBeamHeight"),
                             QStringLiteral("hologramBeamMotion")};
     const QStringList panelKeys = part(QStringLiteral("hologramPanel"));
     const QStringList stands = part(QStringLiteral("hologramPedestal"));
@@ -955,7 +956,8 @@ void PanelWindowCapabilityTest::studioHologramTabs()
     icons = page(2, 6);
     QVERIFY(keys(icons).contains(QStringLiteral("hologramBeam")));
     for (const char *key : {"hologramLightColor", "hologramOpeningColor", "hologramBeamStrength",
-                            "hologramBeamHeight", "hologramBeamMotion"})
+                            "hologramBeamGlow", "hologramBeamGlowReach", "hologramBeamHeight",
+                            "hologramBeamMotion"})
         QVERIFY2(!keys(icons).contains(QLatin1String(key)), key);
 
     // Stands drawn: the Pedestals tab, its switch, then its settings.

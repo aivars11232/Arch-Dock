@@ -20,6 +20,14 @@ animation can glow; Studio `previewShowsHoverAnimation` shows a free panel's
 preview icon hovered on Icons > Behavior. Tests:
 `RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove` (in
 decoration-3d-smoke), `PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations`.
+Piece 3: `hologramBeamGlow` (0-1.5, 1) and `hologramBeamGlowReach` (0-1, 0)
+(Icons > Hologram > Projector light, shown with the light, the reach while it
+glows): `HologramLook.settings` `beamGlow`/`beamGlowReach`; the 3D
+`hologram-light.frag`/`hologram-opening.frag` and flat `shaders/hologram-beam.frag`/
+`hologram-opening.frag` keep the part past their limit (0.7/0.3 in 3D,
+0.75/0.45 flat) at `glow` of its strength; the reach widens the lens's soft
+light and, in 3D, `bloomReach`. Test:
+`RendererCapabilityTest::hologramLightGlowFollowsItsSetting`.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

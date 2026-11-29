@@ -12,6 +12,10 @@ CustomMaterial {
     property real own: 0
     property real strength: 1
     property real brightness: 0.8
+    // How much of its light past the glow's limit is kept (Light glow),
+    // and how far the soft light round it reaches (Light glow reach).
+    property real glow: 1
+    property real reach: 0
 
     shadingMode: CustomMaterial.Unshaded
     cullMode: Material.NoCulling

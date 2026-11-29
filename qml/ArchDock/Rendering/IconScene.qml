@@ -1037,6 +1037,8 @@ Item {
             property real ring: root.pedestalDrawn && root.pedestalKind === "projector" ? 1 : 0
             property real own: root.hologramColours.opening.own ? 1 : 0
             property real strength: Math.min(1.2, root.hologram.beamStrength)
+            property real glow: root.hologram.beamGlow
+            property real reach: root.hologram.beamGlowReach
             property variant source: hologramSource
             fragmentShader: "shaders/hologram-opening.frag.qsb"
         }
@@ -1074,6 +1076,7 @@ Item {
         property real seed: root.hologramSeed
         property real fade: beam.fade
         property real strength: root.hologram.beamStrength
+        property real glow: root.hologram.beamGlow
         property real own: root.hologramColours.light.own ? 1 : 0
         property variant source: hologramSource
         fragmentShader: "shaders/hologram-beam.frag.qsb"

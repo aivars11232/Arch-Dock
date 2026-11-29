@@ -93,8 +93,8 @@ function colours(values, part) {
 
 // A part's settings: whether it is a hologram, its glow, flicker and speed;
 // the icons' also their float, their turning on a 3D panel and the
-// projector's light under them (`beam`: drawn; its strength, height and
-// motion).
+// projector's light under them (`beam`: drawn; its strength, its glow and
+// how far that reaches, its height and motion).
 function settings(values, part) {
     const v = values || ({})
     const prefix = "hologram" + part
@@ -110,6 +110,8 @@ function settings(values, part) {
         result.turning = choice(v, "hologramIconTurning", turnings, "turn")
         result.beam = result.on && v.hologramBeam !== false
         result.beamStrength = number(v, "hologramBeamStrength", 1, 0.2, 1.6)
+        result.beamGlow = number(v, "hologramBeamGlow", 1, 0, 1.5)
+        result.beamGlowReach = number(v, "hologramBeamGlowReach", 0, 0, 1)
         result.beamHeight = number(v, "hologramBeamHeight", 1, 0.2, 2)
         result.beamMotion = choice(v, "hologramBeamMotion", beamMotions, "rise-drift")
     }

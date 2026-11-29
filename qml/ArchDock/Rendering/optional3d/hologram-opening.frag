@@ -27,6 +27,15 @@ void MAIN()
     // a little light round it, so the scene's glow does not burn it white.
     vec3 lensColour = mix(colour * mix(0.75, 0.4, smoothstep(0.0, 1.0, r)), vec3(1.0),
                           0.45 * (1.0 - smoothstep(0.22, 0.45, r)));
-    float glow = exp(-max(0.0, r - 1.0) * 6.0) * (1.0 - disc) * 0.25;
-    FRAGCOLOR = vec4((lensColour * disc + colour * glow) * breathe * strength * brightness, 0.0);
+    // The soft light round it reaches further with Light glow reach, and
+    // its glow (Light glow) keeps what is brighter than its limit at that
+    // share: added to the light rising from it, the two stay below what
+    // the view's glow takes when there is none.
+    float round_ = exp(-max(0.0, r - 1.0) * 6.0 / (1.0 + reach)) * (1.0 - disc) * 0.25 * glow;
+    vec3 drawn = (lensColour * disc + colour * round_) * breathe * strength * brightness;
+    float peak = max(max(drawn.r, drawn.g), drawn.b);
+    float limit = 0.3;
+    if (peak > limit)
+        drawn *= (limit + (peak - limit) * min(glow, 1.0)) / peak;
+    FRAGCOLOR = vec4(drawn, 0.0);
 }

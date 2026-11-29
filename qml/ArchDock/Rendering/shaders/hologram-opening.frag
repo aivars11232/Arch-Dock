@@ -16,6 +16,8 @@ layout(std140, binding = 0) uniform buf {
     float ring;
     float own;
     float strength;
+    float glow;
+    float reach;
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -39,9 +41,15 @@ void main()
     float disc = 1.0 - smoothstep(0.94, 1.0, r);
     vec3 lensColour = colour * mix(1.45, 0.67, clamp(qt_TexCoord0.y * 1.2 - 0.1, 0.0, 1.0));
     lensColour = mix(lensColour, vec3(1.0), 0.8 * (1.0 - smoothstep(0.32, 0.55, r)));
-    // Soft light round it.
-    float glow = exp(-max(0.0, r - 1.0) * 5.0) * (1.0 - disc) * 0.55;
-    vec4 lit = vec4(lensColour * disc + colour * glow, disc * 0.95 + glow * 0.6) * breathe * strength;
+    // Soft light round it, reaching further with Light glow reach and as
+    // strong as Light glow; what of the lens is brighter than its limit is
+    // kept at that share.
+    float round_ = exp(-max(0.0, r - 1.0) * 5.0 / (1.0 + reach)) * (1.0 - disc) * 0.55 * glow;
+    vec4 lit = vec4(lensColour * disc + colour * round_, disc * 0.95 + round_ * 0.6) * breathe * strength;
+    float peak = max(max(lit.r, lit.g), lit.b);
+    float limit = 0.45;
+    if (peak > limit)
+        lit *= (limit + (peak - limit) * min(glow, 1.0)) / peak;
     // The metal ring of a projector's plate, solid, round the lens.
     float metal = ring * smoothstep(0.98, 1.0, r) * (1.0 - smoothstep(1.14, 1.17, r));
     vec3 steel = mix(vec3(0.27, 0.31, 0.34), vec3(0.82, 0.85, 0.88), clamp(1.0 - qt_TexCoord0.y, 0.0, 1.0));

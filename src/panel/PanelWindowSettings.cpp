@@ -1443,8 +1443,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             else if (key.startsWith(QStringLiteral("hologramIcon")) || key == QStringLiteral("hologramBeam"))
                 inactive = !icons || glowOff(QStringLiteral("hologramIcon"));
             else
-                // The projector light's colours, strength, height and motion.
-                inactive = !beam;
+                // The projector light's colours, strength, glow, height and
+                // motion; its glow's reach while it glows.
+                inactive = !beam || glowOff(QStringLiteral("hologramBeam"));
             break;
         }
         case ArchDock::EditorCapability::Lightning:
