@@ -444,6 +444,7 @@ private slots:
     void studioIconAppearanceOptionsAreTransactional();
     void studioTileParametersAreTransactional();
     void studioFolderShapeRows();
+    void emptyFreePanelShowsItsBehaviorPage();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
     void groupedWindowsFollowLiveKWinUpdates();
@@ -7386,6 +7387,74 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
     const QVariantMap edge = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"), QStringLiteral("studio"));
     for (const QString &key : shapeKeys)
         QVERIFY2(fieldByKey(edge.value(QStringLiteral("panelFields")).toList(), key).isEmpty(), qPrintable(key));
+}
+
+// An Empty free panel holds the folders, files and applications dropped on
+// it, so its Behavior page offers the drop and folder settings, flat and in
+// 3D. A panel whose Behavior page would hold nothing has no Behavior tab.
+void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const auto set = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel,
+            registry->panelDefinition(panel)->settingsRevision, values).value("success").toBool();
+    };
+    QVERIFY(set({{"type", "empty"}, {"layout", "circular"}, {"panelRotationMode", "none"},
+                 {"folderLayout", "track"}}));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    struct Page { bool offered = false; QStringList keys; };
+    const auto behaviorPage = [&]() {
+        Page result;
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 3}}));
+        if (!studio) return result;
+        QVariant offered;
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, offered),
+            Q_ARG(QVariant, 1), Q_ARG(QVariant, 3));
+        QMetaObject::invokeMethod(studio.get(), "panelBehaviorRows", Q_RETURN_ARG(QVariant, rows));
+        result.offered = offered.toBool();
+        for (const QVariant &row : rows.toList()) {
+            const QString key = row.toMap().value(QStringLiteral("key")).toString();
+            if (!key.isEmpty()) result.keys.append(key);
+        }
+        return result;
+    };
+    const QStringList expected{"acceptDrops", "folderLayout", "folderTrackReach", "folderSpeed",
+        "folderEasing", "folderExpandOnClick", "folderShowNames"};
+    for (const QString &tier : {QStringLiteral("procedural2d"), QStringLiteral("true3d")}) {
+        QVERIFY2(set({{"rendererTier", tier}}), qPrintable(tier));
+        const Page page = behaviorPage();
+        QVERIFY2(page.offered, qPrintable(tier));
+        QCOMPARE(page.keys, expected);
+    }
+    // Each folder shape's own row follows the chosen shape on the Empty panel too.
+    QVERIFY(set({{"folderLayout", "fan"}}));
+    QVERIFY(behaviorPage().keys.contains(QStringLiteral("folderFanOpening")));
+    QVERIFY(!behaviorPage().keys.contains(QStringLiteral("folderTrackReach")));
+    // The settings reach the applet that opens the folders.
+    QVERIFY(set({{"folderSpeed", 400}, {"acceptDrops", false}}));
+    const QVariantMap configuration = backend.panelRendererConfiguration(panel);
+    QCOMPARE(configuration.value(QStringLiteral("folderSpeed")).toInt(), 400);
+    QCOMPARE(configuration.value(QStringLiteral("acceptDrops")).toBool(), false);
+    // A free panel of running applications takes no drops and opens no
+    // folders: its Behavior page would be empty, so it has no Behavior tab.
+    QVERIFY(set({{"type", "tasks"}}));
+    const Page tasks = behaviorPage();
+    QVERIFY(!tasks.offered);
+    QVERIFY(tasks.keys.isEmpty());
+    // Panels along the screen edges keep their Behavior page as it was.
+    const QVariantList bottom = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"),
+        QStringLiteral("studio")).value(QStringLiteral("panelFields")).toList();
+    QVERIFY(!fieldByKey(bottom, QStringLiteral("visibilityMode")).isEmpty());
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

@@ -712,6 +712,9 @@ Window {
                 return false;
             if (subtabNumber === 1)
                 return fieldsForSection("panels-size").length > 0;
+            // Behavior's first row is its heading.
+            if (subtabNumber === 3)
+                return panelBehaviorRows().length > 1;
             if (subtabNumber === 4)
                 return fieldsForSection("panels-layout").length > 0;
             if (subtabNumber === 5)

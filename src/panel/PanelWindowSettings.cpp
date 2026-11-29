@@ -616,9 +616,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     // Content that holds applications: launchers, running tasks or both.
     const bool applicationContent = content == QStringLiteral("launcher") ||
         content == QStringLiteral("tasks") || content == QStringLiteral("hybrid");
-    // Content filled by dropping applications, folders and files on it.
+    // Content filled by dropping applications, folders and files on it:
+    // launchers, both kinds, and the own items an Empty free panel holds.
     const bool droppedContent = content == QStringLiteral("launcher") ||
-        content == QStringLiteral("hybrid");
+        content == QStringLiteral("hybrid") ||
+        (freeHost && content == QStringLiteral("empty"));
     const auto controlAvailable = [&resolution](const QString &id)
     {
         for (const ArchDock::CapabilityDecision &decision : resolution.controls)
@@ -814,8 +816,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         case ArchDock::EditorCapability::DropInput:
         case ArchDock::EditorCapability::FolderContent:
         {
-            // Only launcher and hybrid content take drops, and folders arrive
-            // by being dropped.
+            // Launcher and hybrid content and an Empty free panel take drops,
+            // and folders arrive by being dropped.
             available = droppedContent;
             // A free panel opens its folders as a fan or a ring of its own,
             // or along the dock, each with its setting, shown while that

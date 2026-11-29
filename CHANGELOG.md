@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A free panel's Behavior page shows its settings.** An Empty free panel
+  holds the folders, files and applications dropped on it, yet Panel
+  Studio offered it none of the drop and folder settings, so Panels >
+  Behavior was blank. It now shows Accept drops, Folder layout with the row
+  of the chosen shape, the folder animation's duration and easing, Expand
+  folders on click and Always show folder item names. A free panel whose
+  Behavior page would hold nothing (one showing open applications only)
+  has no Behavior tab.
+
 ## 0.1.1-55 — 2026-11-29
 
 - **Arch Dock updates itself.** Panel Studio has a new last section,

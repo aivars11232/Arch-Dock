@@ -1,5 +1,16 @@
 # Arch Dock current state
 
+## Free-panel fixes after 0.1.1-55 — 2026-11-29
+
+The owner's list of 29 November for free panels (report:
+docs/repairs/FREE-PANEL-FIXES-2026-11.md). Piece 1 done: Empty free panels
+take dropped items (`droppedContent` in `PanelWindow::panelSettingsEditorFields`
+counts `freeHost && type == "empty"`, as the widget's `takesDroppedItems`
+does), so Panels > Behavior offers Accept drops and the folder rows; Panels
+tab 3 (Behavior) is offered only while `panelBehaviorRows()` holds a row
+besides its heading. Edge panels unchanged (an Empty edge panel still lacks
+these rows). Test: `PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage`.
+
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 
 Breakage fix step 5 (plan: evidence/BREAKAGE-FIX-S5/final-plan-v5-key-on-pc).
