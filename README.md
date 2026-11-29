@@ -15,7 +15,7 @@ Wayland**. It gives you panels of three kinds, all designed in one place
 - **Free panels** anywhere on the desktop: rings, arcs, circles, grids, a
   Möbius strip; turned and scaled as you like, flat or in real 3D.
 
-Version **0.1.1** (release 54). Original Arch Dock work is licensed
+Version **0.1.1** (release 55). Original Arch Dock work is licensed
 **GPL-3.0-or-later** ([LICENSE](LICENSE)); the few MIT components keep MIT.
 
 ## Install

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1-55 — 2026-11-29
 
 - **Arch Dock updates itself.** Panel Studio has a new last section,
   Updates. Once a day Arch Dock asks GitHub whether a newer version is out
