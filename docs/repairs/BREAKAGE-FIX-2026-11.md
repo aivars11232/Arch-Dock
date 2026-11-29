@@ -1553,3 +1553,11 @@ chosen.
 - Numbers only grow: Arch Dock's log shows free-37 rather than free-1. At
   999,999,999 no more panels are made, which only a file or widget
   carrying such a number on purpose could cause.
+
+### Report 2
+
+Fresh clone of `origin/main` at `b3df165`, built with one job (1896 s), the
+piece's tests one at a time: 10 of 10 passed in 11 minutes, and all 1135
+committed files are the same in the clone and the workspace. The lifecycle
+test passed in full on the clone as well (225 s). Logs:
+`evidence/PANEL-NUMBERS/recheck/`, `evidence/PANEL-NUMBERS/lifecycle/recheck-1.log`.
