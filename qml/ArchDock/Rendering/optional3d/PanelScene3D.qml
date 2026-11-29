@@ -745,7 +745,8 @@ Item {
             || Number(platformMaterial.emissiveStrength || 0) > 0)
     // A free panel's icons whose animation lights their glow now, and
     // whether the chosen animation can light it at all: the glow pass is
-    // kept ready while it can, so it is not switched at every hover.
+    // kept ready while it can, so it is not switched at every hover; the
+    // halo reaches as far as an icon's glow only while one glows.
     property int motionGlowCount: 0
     property bool iconMotionMayGlow: false
     readonly property bool iconMotionGlows: !edgePanel && iconMotionMayGlow || motionGlowCount > 0
@@ -762,12 +763,17 @@ Item {
     readonly property real panelGlowReach: bounded("panelGlowReach", 0.75, 0, 1)
     readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
                                                 panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
-                                                iconGlowAmount > 0 || iconMotionGlows ? iconGlowReach : 0,
+                                                iconGlowAmount > 0 || motionGlowCount > 0 ? iconGlowReach : 0,
                                                 tileGlowAmount > 0 ? tileGlowReach : 0,
                                                 iconHologram.beam && iconHologram.beamGlow > 0
                                                     ? iconHologram.beamGlowReach : 0)
     readonly property int bloomLevels: 3 + Math.round(4 * bloomReach)
     readonly property real glowReach: bloomWanted ? 12 * Math.pow(2, bloomLevels - 2) : 0
+    // The room kept round the view for the halo: as far as the farthest
+    // glow lit now, or that the icons' animation may light, so a glow lit
+    // by the pointer never resizes the view.
+    readonly property real glowRoomReach: Math.max(bloomReach, !edgePanel && iconMotionMayGlow ? iconGlowReach : 0)
+    readonly property real glowRoom: bloomWanted ? 12 * Math.pow(2, 1 + Math.round(4 * glowRoomReach)) : 0
     readonly property bool pedestalOwnTexture: pedestalDrawn && (pedestalPanelTexture.length > 0
         || pedestalTextureLook !== "panel" && pedestalTextureLook !== "none")
     readonly property url pedestalTextureSource: pedestalPanelTexture.length
@@ -2224,7 +2230,7 @@ Item {
     readonly property var pictureBox: [-50, -50, 0, 50, 50, 0]
     // Kept round what reaches out of the box: the glow's halo, and a little
     // for antialiasing and a stand's own motion.
-    readonly property real overflowPadding: 12 + glowReach
+    readonly property real overflowPadding: 12 + glowRoom
     readonly property real overflowStep: 32
     property int overflowRevision: -1
     onOverflowXChanged: hitTestsChanged()
@@ -2287,7 +2293,7 @@ Item {
     // its pixels), room for the light as soon as something glows, grown in
     // steps with one to spare, given back only once two are free.
     function steppedOverflow(current, reach) {
-        const needed = reach > 0.5 || glowReach > 0 ? reach + overflowPadding : 0
+        const needed = reach > 0.5 || glowRoom > 0 ? reach + overflowPadding : 0
         const stepped = needed > 0.5 ? (Math.ceil(needed / overflowStep) + 1) * overflowStep : 0
         return needed > current || needed <= current - 2 * overflowStep ? stepped : current
     }
@@ -3069,13 +3075,15 @@ Item {
                     ? Qt.vector2d(-root.edgeHologramWay.x * size / 2, (1 - root.edgeHologramWay.y) * size / 2)
                     : Qt.vector2d(0, 0)
                 // The lens the hologram's light leaves, in its colour or its
-                // icon's main colour.
+                // icon's main colour, its square with room for the soft light
+                // round it: more as Light glow reach carries it further.
+                readonly property real openingSpread: 1.6 * (1 + Math.max(0, root.iconHologram.beamGlowReach))
                 property Material openingMaterial: HologramOpening {
                     picture.texture: glyphTexture
                     tint: root.hologramColour(root.iconHologramColours.opening)
                     own: root.iconHologramColours.opening && root.iconHologramColours.opening.own ? 1 : 0
                     time: root.iconHologramTime
-                    lens: 1 / 1.6
+                    lens: 1 / entryNode.openingSpread
                     strength: Math.min(1.2, root.iconHologram.beamStrength)
                     glow: root.iconHologram.beamGlow
                     reach: root.iconHologram.beamGlowReach
@@ -3365,8 +3373,17 @@ Item {
                 readonly property real iconGlowShown: root.edgePanel ? root.iconGlowAmount
                     : Math.max(root.iconGlowAmount, Math.min(1, glow))
                 readonly property bool motionGlowing: !root.edgePanel && glow > 0
-                onMotionGlowingChanged: root.motionGlowCount += motionGlowing ? 1 : -1
-                Component.onCompleted: if (motionGlowing) root.motionGlowCount += 1
+                // Whether this entry is in root.motionGlowCount: kept beside
+                // the count so an entry is counted once, whenever it starts
+                // glowing, and let go of once.
+                property bool glowCounted: false
+                function countGlow(glowing) {
+                    if (glowing === glowCounted) return
+                    glowCounted = glowing
+                    root.motionGlowCount += glowing ? 1 : -1
+                }
+                onMotionGlowingChanged: countGlow(motionGlowing)
+                Component.onCompleted: countGlow(motionGlowing)
                 // An entry off its path is not drawn, and one leaving or coming
                 // back onto an open path fades, exactly as its 2D delegate does.
                 readonly property real trackVisibility: rect.visibility === undefined
@@ -3424,8 +3441,7 @@ Item {
                 Component.onDestruction: {
                     glyphTexture.sourceItem = null
                     tileTexture.sourceItem = null
-                    if (motionGlowing)
-                        root.motionGlowCount -= 1
+                    countGlow(false)
                 }
                 // What `depthPush` moves along the line of sight: the stand,
                 // the theme's own parts for the entry and the icon.
@@ -3441,7 +3457,8 @@ Item {
                     pickable: false
                     visible: entryNode.hologramLightShown && !root.pedestalDrawn
                     z: -(entryNode.baseLift + entryNode.tileLift) + entryNode.size * 0.005
-                    scale: Qt.vector3d(entryNode.openingRadius * 3.2 / 100, entryNode.openingRadius * 3.2 / 100, 1)
+                    scale: Qt.vector3d(entryNode.openingRadius * 2 * entryNode.openingSpread / 100,
+                                       entryNode.openingRadius * 2 * entryNode.openingSpread / 100, 1)
                     materials: entryNode.openingMaterial
                 }
                 // The stand: its foot's middle on the platform at the icon's
@@ -3480,8 +3497,8 @@ Item {
                             pickable: false
                             visible: entryNode.hologramLightShown
                             z: entryNode.openingSpot.height + 0.004
-                            scale: Qt.vector3d(entryNode.openingSpot.radius * 3.2 / 100,
-                                               entryNode.openingSpot.radius * 3.2 / 100, 1)
+                            scale: Qt.vector3d(entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100,
+                                               entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100, 1)
                             materials: entryNode.openingMaterial
                         }
                         IconStyle3D {
@@ -3532,8 +3549,8 @@ Item {
                                     pickable: false
                                     visible: entryNode.hologramLightShown
                                     z: entryNode.openingSpot.height + 0.004
-                                    scale: Qt.vector3d(entryNode.openingSpot.radius * 3.2 / 100,
-                                                       entryNode.openingSpot.radius * 3.2 / 100, 1)
+                                    scale: Qt.vector3d(entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100,
+                                                       entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100, 1)
                                     materials: entryNode.openingMaterial
                                 }
                                 IconStyle3D {

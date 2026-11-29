@@ -7520,10 +7520,19 @@ void PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations()
     };
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // Shown when the Studio says so and its preview really shows its icon
+    // as under the pointer (the preview takes no pointer of its own).
     const auto shownFor = [&](const QString &id, int section, int tab) {
         std::unique_ptr<QObject> studio(component.createWithInitialProperties({
             {"selectedPanelId", id}, {"mainTabIndex", section}, {"subTabIndex", tab}}));
-        return studio && studio->property("previewShowsHoverAnimation").toBool();
+        if (!studio)
+            return false;
+        auto *preview = studio->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        const bool hovered = preview && preview->property("iconState").toString() == QStringLiteral("hover");
+        const bool told = studio->property("previewShowsHoverAnimation").toBool();
+        if (told != hovered)
+            qWarning() << "the Studio and its preview disagree:" << told << hovered;
+        return told && hovered;
     };
     const auto shown = [&](int section, int tab) { return shownFor(panel, section, tab); };
     QVERIFY(set({{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}));

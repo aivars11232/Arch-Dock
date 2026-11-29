@@ -210,9 +210,10 @@ every glow gets its intensity and its reach.
 - Light glow keeps the light's and its lens's brightest part at that share
   of its strength, in its own colour: at 1 they are drawn exactly as
   before, at none the light keeps its shape, colour and motion and nothing
-  round it is lit, above 1 they glow more. Light glow reach widens the soft
-  light round the lens and, on a 3D panel, the view's glow while the light
-  glows. Both act on flat and 3D panels.
+  round it is lit. Above 1 the light glows more and so does the soft light
+  round the lens; the lens's own bright middle stays as at 1. Light glow
+  reach widens the soft light round the lens and, on a 3D panel, the
+  view's glow while the light glows. Both act on flat and 3D panels.
 - Their first values draw the light as before (glow 1, reach 0), so
   nothing changes until the owner moves them.
 - They sit with the projector light, so an edge panel's Icons > Hologram
@@ -331,3 +332,60 @@ shows, as Panel Studio already hid it.
 it, as its picture is drawn on a panel; glowing rings round a stand's edge
 would be a new look. A flat panel wearing a decoration still gives "Same
 as the panel" stands its flat look (the owner's panel is 3D).
+
+## 5. Review of pieces 2 to 4
+
+### Report 1
+
+After piece 4 a read-only review (workflow `wf_19e6b1f5-79d`: four
+reviewers, then each finding checked by a helper trying to refute it)
+went over the four commits. What held up, and what changed:
+
+- **An icon's glow counted twice.** A 3D free panel counts its icons whose
+  animation lights their glow, to keep the view's glow pass on while one
+  does. An icon made while already glowing could be counted twice, keeping
+  the pass on for good. Each icon is now counted once, however its glow
+  starts, and let go of once.
+- **The Glow animation widened every glow.** With the Glow animation
+  chosen, the view's glow reached as far as the icons' Glow reach all the
+  time, so the hologram light, its lens and a decoration's lights were
+  drawn with a halo about eight times wider even while no icon glowed.
+  Now the halo reaches that far only while an icon glows; the room kept
+  round the view stays as large as the animation may need, so a glow lit
+  by the pointer never resizes the view (a resize can lose the pointer).
+- **Light glow reach showed the lens's square.** The soft light round a
+  projector's lens is drawn on a square round it; with a long Light glow
+  reach it was still bright at the square's edge, so the edge showed.
+  The square now grows with the reach (the lens itself keeps its size)
+  and the light fades out before its edge, flat and 3D.
+- **A chosen colour was lost on flat River and Magma stands.** Piece 4
+  kept them in their own colours, but also when a colour is chosen, which
+  Panel Studio still offers; they take the chosen colour again, as 3D
+  stands do.
+- **Words.** The lens's bright middle stays as at Light glow 1 above 1
+  (the soft light round it grows); section 3 now says so.
+
+Refuted by the second look: a stand's texture look differing from its
+material look (Panel Studio cannot set them apart since 13 October), and
+holding the glow's reach for the Glow animation being a fault in itself
+(the view's room is kept for it; only the halo now follows what is lit).
+The "Same as the panel" findings are superseded by its redo (section 4,
+Report 2).
+
+**Checks.**
+
+- `decoration-3d-smoke`, `freePanelIconsKeepThePointerAsTheyMove` now
+  also checks the Glow animation: nothing counted and three glow levels
+  at rest, one icon counted and six levels while it glows, back to none
+  and three after, and the view's margins the same all the while; on the
+  code before these fixes it fails (six levels at rest).
+  `hologramLightGlowFollowsItsSetting` checks that the lens's square
+  doubles at Light glow reach 1.
+- `icon-scene-test`: the flat lens's room grows by half at reach 0.5 while
+  the lens keeps its size (fails before); new case
+  `test_chosenColourTintsAStandInItsOwnColours`, a red River stand read
+  from its canvas (blue against red 1.37 before, the fix brings it under
+  half; fails before).
+- `rendering-import-smoke` passed. `panel-window-capability-test`'s
+  `studioPreviewPlaysHoverAnimations` now also checks that the preview
+  itself shows its icon as under the pointer.

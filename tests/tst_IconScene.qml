@@ -223,11 +223,17 @@ TestCase {
         compare(beam.glow, 1, "the light glows as it did before its setting")
         compare(opening.glow, 1)
         compare(opening.reach, 0)
+        const lensWidth = opening.width * opening.lens
+        const roomAtNone = opening.width
         scene.tileSettings = ({ hologramIcons: true, hologramBeamGlow: 0.25, hologramBeamGlowReach: 0.5 })
         wait(0)
         compare(beam.glow, 0.25, "Light glow reaches the light")
         compare(opening.glow, 0.25, "and its lens")
         compare(opening.reach, 0.5, "Light glow reach the light round the lens")
+        // The light round the lens gets the room it reaches into, the lens
+        // itself staying its size, so the item's edge never cuts it off.
+        fuzzyCompare(opening.width, roomAtNone * 1.5, 0.01, "more room as the light reaches further")
+        fuzzyCompare(opening.width * opening.lens, lensWidth, 0.01, "the lens keeps its size")
         tryVerify(function() { return shadersCompile(beam) && shadersCompile(opening) }, 3000)
         scene.tileSettings = ({ hologramIcons: true })
         wait(0)
@@ -331,6 +337,34 @@ TestCase {
         scene.appearance = "glass"
         wait(0)
         compare(layer.glowStrength, 0.3, "Same as a Glass panel does")
+    }
+
+    function test_chosenColourTintsAStandInItsOwnColours() {
+        // River is worn in its own colours until a colour is chosen, which
+        // tints it, as a 3D stand is tinted.
+        const scene = createScene({ tileSettings: ({ pedestalShape: "disc", pedestalMaterial: "river" }) })
+        const canvas = findChild(scene, "icon-pedestal-canvas")
+        verify(canvas !== null && canvas.visible)
+        // How blue the stand is as painted: its pixels' blue against their
+        // red, read from the canvas itself.
+        const blueness = function() {
+            const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data
+            let red = 0, blue = 0
+            for (let k = 0; k < data.length; k += 4) {
+                if (data[k + 3] < 128) continue
+                red += data[k]
+                blue += data[k + 2]
+            }
+            return blue / Math.max(1, red)
+        }
+        tryVerify(function() { return canvas.textureLoaded && canvas.available }, 5000, "River's picture loads")
+        wait(200)
+        const own = blueness()
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "river", pedestalColor: "#ff3020" })
+        tryVerify(function() { return canvas.textureLoaded }, 5000)
+        wait(200)
+        const tinted = blueness()
+        verify(tinted < own * 0.5, "a chosen red tints River: blue against red " + own + " -> " + tinted)
     }
 
     function test_holographicStand() {

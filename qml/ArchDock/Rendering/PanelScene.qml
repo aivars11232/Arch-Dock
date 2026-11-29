@@ -230,8 +230,9 @@ Item {
     readonly property bool decorationAnimated: (panelDefinition || ({})).panelDecorationAnimation !== false
     // Whether the icons' animation can light their glow: Glow does, and with
     // reduced motion every animation is a still glow while it holds. A 3D
-    // panel keeps its glow pass ready for it, so a glow lit by the pointer
-    // never switches the view's glow on and off.
+    // panel keeps its glow pass and the room round it ready for it, so a
+    // glow lit by the pointer never switches the view's glow on and off or
+    // resizes the view; how far the glow reaches follows what is lit.
     readonly property bool iconMotionMayGlow: defaultIconProfiles.some(function(profile) {
         return reducedMotion || (profile.tracks || []).some(function(track) {
             return String(track.property) === "glow"

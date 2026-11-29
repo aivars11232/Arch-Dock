@@ -40,6 +40,15 @@ drop platform/plate/pedestal unless current. Tests:
 `RendererCapabilityTest::standsWearTheirLook`,
 `tst_IconScene::test_standLooksKeepTheirColoursAndGlow`,
 `PanelWindowCapabilityTest::standLooksLeaveOutPanelForms`.
+Review fixes (section 5): each entry counts itself in `motionGlowCount` once
+(`glowCounted`/`countGlow`); `bloomReach`/`bloomLevels` follow the lit
+`motionGlowCount` (`iconMotionMayGlow`, a glow track or reduced motion, keeps
+only the pass and the room), while the view's room (`glowRoomReach`, `glowRoom`,
+`overflowPadding`) holds the icons' glow reach whenever the animation may
+glow. The lens squares (`openingSpread`, flat `spread`) grow by
+`1 + hologramBeamGlowReach`, `lens` shrinking to match, and both
+hologram-opening shaders fade the soft light out before the square's edge.
+Flat River/Magma stands take a chosen `pedestalColor` again.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

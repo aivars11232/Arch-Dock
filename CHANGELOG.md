@@ -18,13 +18,16 @@
   3D icon where it rests, as on a flat panel, and the animation plays
   through. Moves such as Bounce go up the screen instead of into the ring,
   the Glow animation lights the icon's glow, and Panel Studio's preview
-  plays an animation the pointer starts on one of its icons.
+  plays an animation the pointer starts on one of its icons. With the Glow
+  animation chosen, the other glows in the view stay as wide as set until
+  an icon actually glows.
 
 - **The hologram light's glow has its own settings.** Where a hologram
   icon's light leaves the panel it glowed as strongly as the light was
   bright, with no setting of its own. Icons > Hologram > Projector light
   now has Light glow (none keeps the light with nothing round it lit) and
-  Light glow reach. Their first values draw the light as before.
+  Light glow reach. Their first values draw the light as before. A long
+  reach no longer shows the square the lens's soft light is drawn on.
 
 - **Stand looks look like their names.** On a 3D panel a stand's look was
   never tinted with its colour, and a stand's glow covered a light look's
@@ -35,7 +38,8 @@
   Collective Hull in black and gold marble, say) with the decoration's
   lights' colour for a glow, or the panel's look laid once across the stand. The
   Look list no longer offers Platform, Plate and Pedestal, which are panel
-  forms; a stand that wears one keeps it.
+  forms; a stand that wears one keeps it. A colour chosen for a flat
+  River or Magma stand tints it again.
 
 ## 0.1.1-55 — 2026-11-29
 

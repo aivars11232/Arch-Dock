@@ -1011,7 +1011,11 @@ Item {
                         pedestalLayer.fillTexture(context, width, height)
                         context.restore()
                     }
-                    if (!pedestalLayer.ownColours) {
+                    // A look in its own colours (River, Magma) keeps them
+                    // unless a colour is chosen, as a 3D stand does; a
+                    // picture is worn in its own colours.
+                    if (!pedestalLayer.ownColours
+                            || (root.pedestalColor.length > 0 && pedestalLayer.textureLook !== "picture")) {
                         context.fillStyle = pedestalLayer.tint
                         context.fillRect(0, 0, width, height)
                     }
@@ -1045,14 +1049,17 @@ Item {
 
             objectName: "icon-hologram-opening"
             readonly property var spot: root.hologramLayout.opening || ({ y: 0, rx: 1, ry: 1 })
+            // Room for the soft light round the lens: more as Light glow
+            // reach carries it further, the lens itself the same size.
+            readonly property real spread: 1.6 * (1 + Math.max(0, root.hologram.beamGlowReach))
             visible: root.hologramLight
-            width: Math.max(2, 2 * spot.rx * 1.6)
-            height: Math.max(2, 2 * spot.ry * 1.6)
+            width: Math.max(2, 2 * spot.rx * spread)
+            height: Math.max(2, 2 * spot.ry * spread)
             x: (standFrame.width - width) / 2
             y: standFrame.height / 2 + spot.y - height / 2 + (root.pedestalDrawn ? pedestalLayer.bob : 0)
             property color tint: root.hologramColours.opening.colour
             property real time: root.hologramTime
-            property real lens: 1 / 1.6
+            property real lens: 1 / spread
             property real ring: root.pedestalDrawn && root.pedestalKind === "projector" ? 1 : 0
             property real own: root.hologramColours.opening.own ? 1 : 0
             property real strength: Math.min(1.2, root.hologram.beamStrength)

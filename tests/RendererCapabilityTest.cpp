@@ -4821,10 +4821,16 @@ void RendererCapabilityTest::hologramLightGlowFollowsItsSetting()
     QVERIFY2(none < full / 2, qPrintable(QStringLiteral(
         "no light glow keeps fewer pixels near white: %1 at full glow, %2 at none").arg(full).arg(none)));
     // The reach widens the view's glow only while the light glows.
+    QObject *lens = renderer->findChild<QObject *>(QStringLiteral("mesh-hologram-opening-on-panel-0"));
+    QVERIFY(lens);
+    const double lensRoom = lens->property("scale").value<QVector3D>().x();
     object->setProperty("lightGlowReach", 1.0);
     QTRY_COMPARE(renderer->property("bloomReach").toDouble(), 0.0);
     object->setProperty("lightGlow", 1.0);
     QTRY_COMPARE(renderer->property("bloomReach").toDouble(), 1.0);
+    // The lens's square gives the light round it the room it reaches into,
+    // so the square's edge never cuts it off.
+    QTRY_VERIFY(std::abs(lens->property("scale").value<QVector3D>().x() - 2 * lensRoom) < 0.01 * lensRoom);
 }
 
 void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
@@ -4946,9 +4952,20 @@ void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
     QObject *entryNode = renderer->findChild<QObject *>(QStringLiteral("mesh-entry-0"));
     QVERIFY(entryNode);
     QCOMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+    // Nothing glows yet: the halo reaches no further than with no glow at
+    // all, while the view already has the room the icons' glow will need.
+    QTest::qWait(300);
+    QCOMPARE(renderer->property("motionGlowCount").toInt(), 0);
+    QCOMPARE(renderer->property("bloomLevels").toInt(), 3);
+    const double roomX = renderer->property("overflowX").toDouble();
+    const double roomY = renderer->property("overflowY").toDouble();
     scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), true},
         {QStringLiteral("hoveredEntry"), 0}});
     QTRY_VERIFY(entryNode->property("iconGlowShown").toDouble() > 0.2);
+    QCOMPARE(renderer->property("motionGlowCount").toInt(), 1);
+    QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3 + qRound(4 * 0.75));
+    QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
+    QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
     QObject *solidGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-glow-0"));
     QObject *pictureGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-glow-0"));
     QVERIFY(solidGlow || pictureGlow);
@@ -4959,6 +4976,10 @@ void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
         {QStringLiteral("hoveredEntry"), -1}});
     QTRY_COMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
     QVERIFY(renderer->property("bloomWanted").toBool());
+    QTRY_COMPARE(renderer->property("motionGlowCount").toInt(), 0);
+    QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3);
+    QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
+    QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
 }
 
 void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge_data()
