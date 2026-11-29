@@ -10,6 +10,16 @@ does), so Panels > Behavior offers Accept drops and the folder rows; Panels
 tab 3 (Behavior) is offered only while `panelBehaviorRows()` holds a row
 besides its heading. Edge panels unchanged (an Empty edge panel still lacks
 these rows). Test: `PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage`.
+Piece 2: on free 3D panels (`!edgePanel` in PanelScene3D) `pictureHits` tests
+`mesh-icon-rest-picture-N` (a never-drawn node at the picture's resting square,
+inside `mesh-stand-and-icon`), `mesh-icon-rest-N` no longer follows icon motion,
+`mesh-icon-N` moves along `facingRight`/`facingUp`, the entry's
+`iconGlowShown` lights the icon glow shells, and `PanelScene.iconMotionMayGlow`
+(→ `PanelScene3D.iconMotionMayGlow`) keeps the glow pass on while the chosen
+animation can glow; Studio `previewShowsHoverAnimation` shows a free panel's
+preview icon hovered on Icons > Behavior. Tests:
+`RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove` (in
+decoration-3d-smoke), `PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations`.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

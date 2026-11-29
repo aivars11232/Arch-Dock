@@ -445,6 +445,7 @@ private slots:
     void studioTileParametersAreTransactional();
     void studioFolderShapeRows();
     void emptyFreePanelShowsItsBehaviorPage();
+    void studioPreviewPlaysHoverAnimations();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
     void groupedWindowsFollowLiveKWinUpdates();
@@ -7455,6 +7456,46 @@ void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
     const QVariantList bottom = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"),
         QStringLiteral("studio")).value(QStringLiteral("panelFields")).toList();
     QVERIFY(!fieldByKey(bottom, QStringLiteral("visibilityMode")).isEmpty());
+}
+
+// The Studio's preview takes no pointer, so on Icons > Behavior an icon
+// animation the pointer starts plays on one preview icon shown as under the
+// pointer; on other pages, or with another trigger, the preview is as it was.
+void PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const auto set = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel,
+            registry->panelDefinition(panel)->settingsRevision, values).value("success").toBool();
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto shownFor = [&](const QString &id, int section, int tab) {
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", section}, {"subTabIndex", tab}}));
+        return studio && studio->property("previewShowsHoverAnimation").toBool();
+    };
+    const auto shown = [&](int section, int tab) { return shownFor(panel, section, tab); };
+    QVERIFY(set({{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}));
+    QVERIFY(shown(2, 1));
+    QVERIFY(!shown(2, 0));
+    QVERIFY(!shown(1, 3));
+    // A panel along a screen edge keeps its preview as it was.
+    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision,
+        {{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}).value("success").toBool());
+    QVERIFY(!shownFor(QStringLiteral("bottom"), 2, 1));
+    QVERIFY(set({{"animationTrigger", "idle"}}));
+    QVERIFY(!shown(2, 1));
+    QVERIFY(set({{"iconAnimation", "none"}, {"animationTrigger", "hover"}}));
+    QVERIFY(!shown(2, 1));
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

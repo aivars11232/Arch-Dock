@@ -228,6 +228,15 @@ Item {
         return choices
     }
     readonly property bool decorationAnimated: (panelDefinition || ({})).panelDecorationAnimation !== false
+    // Whether the icons' animation can light their glow: Glow does, and with
+    // reduced motion every animation is a still glow while it holds. A 3D
+    // panel keeps its glow pass ready for it, so a glow lit by the pointer
+    // never switches the view's glow on and off.
+    readonly property bool iconMotionMayGlow: defaultIconProfiles.some(function(profile) {
+        return reducedMotion || (profile.tracks || []).some(function(track) {
+            return String(track.property) === "glow"
+        })
+    })
     // A decoration's launcher seat (a raptor's head): the entry put there
     // leaves the row and sits in the seat, at the seat's size, where the lit
     // decoration says the seat is.
@@ -2218,6 +2227,7 @@ Item {
         decorationChoices: root.decorationChoices
         decorationAnimated: root.decorationAnimated
         decorationSpeed: root.decorationSpeed
+        iconMotionMayGlow: root.iconMotionMayGlow
         decorationEdge: root.freeHost ? "" : root.screenEdge
         decorationWindow: root.barDecorationWindow
         decorationPanelThickness: root.freeHost || root.inBar ? 0 : root.panelThickness

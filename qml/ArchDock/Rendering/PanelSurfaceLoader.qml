@@ -124,6 +124,8 @@ Item {
     property string decoration: ""
     property var decorationChoices: ({})
     property bool decorationAnimated: true
+    // The icons' animation can light their glow (PanelScene.iconMotionMayGlow).
+    property bool iconMotionMayGlow: false
     property real decorationSpeed: 1
     property string decorationEdge: ""
     property var iconCentres: []
@@ -471,6 +473,7 @@ Item {
             decorationChoices: Qt.binding(function() { return root.decorationChoices }),
             decorationAnimated: Qt.binding(function() { return root.decorationAnimated }),
             decorationSpeed: Qt.binding(function() { return root.decorationSpeed }),
+            iconMotionMayGlow: Qt.binding(function() { return root.iconMotionMayGlow }),
             layoutTrackRadius: Qt.binding(function() { return Number(root.geometry.radius || 0) }),
             iconCellSize: Qt.binding(function() { return Number(root.geometry.iconSize || 52) }),
             // An edge panel's screen edge, which its straight platform tilts

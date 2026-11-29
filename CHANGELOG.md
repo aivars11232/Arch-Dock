@@ -11,6 +11,15 @@
   Behavior page would hold nothing (one showing open applications only)
   has no Behavior tab.
 
+- **Icon animations work on 3D free panels.** On a 3D panel an animation
+  started by the pointer stopped as soon as it turned or moved the icon:
+  the pointer was found on the picture as drawn, so an icon turning
+  edge-on lost it, snapped back and started again. Now the pointer finds a
+  3D icon where it rests, as on a flat panel, and the animation plays
+  through. Moves such as Bounce go up the screen instead of into the ring,
+  the Glow animation lights the icon's glow, and Panel Studio's preview
+  plays an animation the pointer starts on one of its icons.
+
 ## 0.1.1-55 — 2026-11-29
 
 - **Arch Dock updates itself.** Panel Studio has a new last section,

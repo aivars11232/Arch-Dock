@@ -705,9 +705,15 @@ Item {
     readonly property bool panelGlowing: glowIntensity > 1.001
         && (Number(platformMaterial.rimEmissiveStrength || 0) > 0
             || Number(platformMaterial.emissiveStrength || 0) > 0)
+    // A free panel's icons whose animation lights their glow now, and
+    // whether the chosen animation can light it at all: the glow pass is
+    // kept ready while it can, so it is not switched at every hover.
+    property int motionGlowCount: 0
+    property bool iconMotionMayGlow: false
+    readonly property bool iconMotionGlows: !edgePanel && iconMotionMayGlow || motionGlowCount > 0
     readonly property bool bloomWanted: pedestalGlowAmount > 0 || panelGlowing || panelGlowAmount > 0
         || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
-        || hologramShown
+        || hologramShown || iconMotionGlows
     // How far a glow reaches out of what glows (Glow reach, 0 to 1): the
     // stands' and the panel's own. A view has one glow, so it reaches as far
     // as the farthest that is lit. Each further halving of the blur doubles
@@ -718,7 +724,7 @@ Item {
     readonly property real panelGlowReach: bounded("panelGlowReach", 0.75, 0, 1)
     readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
                                                 panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
-                                                iconGlowAmount > 0 ? iconGlowReach : 0,
+                                                iconGlowAmount > 0 || iconMotionGlows ? iconGlowReach : 0,
                                                 tileGlowAmount > 0 ? tileGlowReach : 0)
     readonly property int bloomLevels: 3 + Math.round(4 * bloomReach)
     readonly property real glowReach: bloomWanted ? 12 * Math.pow(2, bloomLevels - 2) : 0
@@ -1571,14 +1577,22 @@ Item {
     // with the projection from before the view last changed shape until it
     // renders again, and a static scene keeps that answer: on the desktop a
     // panel whose view had just grown round it took no wheel over its icons.
+    // On a free panel the pointer finds an icon at its picture's resting
+    // square, as on a flat panel: an icon that turns, moves or grows with
+    // its animation never slips out from under the pointer that started it.
     function pictureHits(point) {
         const hits = []
         for (let index = 0; index < worldEntries.count; ++index) {
             const node = worldEntries.objectAt(index)
             if (!node || !node.visible || !node.glyphModel || !node.glyphModel.visible) continue
-            const shrunk = node.iconShare < 1
-            const distance = meshHitDistance(node.glyphModel, shrunk ? bubblePictureQuad : pictureQuad, point,
-                shrunk ? bubblePictureTriangles : pictureTriangles)
+            let distance
+            if (!edgePanel && node.restPicture) {
+                distance = meshHitDistance(node.restPicture, pictureQuad, point, pictureTriangles)
+            } else {
+                const shrunk = node.iconShare < 1
+                distance = meshHitDistance(node.glyphModel, shrunk ? bubblePictureQuad : pictureQuad, point,
+                    shrunk ? bubblePictureTriangles : pictureTriangles)
+            }
             if (Number.isFinite(distance)) hits.push({ index: index, distance: distance })
         }
         hits.sort(function(a, b) { return a.distance - b.distance })
@@ -2906,13 +2920,15 @@ Item {
             id: sceneContent
             objectName: "mesh-scene-content"
             onSceneTransformChanged: root.projectionStale = true
-            // An edge panel turns about its screen's edge (edgeFrame).
-            position: root.edgePanel ? root.edgeFrame.position
+            // An edge panel turns about its screen's edge (edgeFrame). When
+            // a panel becomes an edge panel these may be read a moment before
+            // its frame is worked out; they keep the plain place till then.
+            position: root.edgePanel && root.edgeFrame ? root.edgeFrame.position
                 : Qt.vector3d(root.shownPosition.x, root.shownPosition.y,
                               root.shownPosition.z + root.floatOffset)
-            pivot: root.edgePanel ? root.edgeFrame.pivot : Qt.vector3d(0, 0, 0)
-            eulerRotation: root.edgePanel ? root.edgeFrame.turn : Qt.vector3d(0, 0, 0)
-            scale: root.edgePanel
+            pivot: root.edgePanel && root.edgeFrame ? root.edgeFrame.pivot : Qt.vector3d(0, 0, 0)
+            eulerRotation: root.edgePanel && root.edgeFrame ? root.edgeFrame.turn : Qt.vector3d(0, 0, 0)
+            scale: root.edgePanel && root.edgeFrame
                 ? Qt.vector3d(root.edgeFrame.scale, root.edgeFrame.scale, root.edgeFrame.scale)
                 : Qt.vector3d(root.shownScale * root.radialCollapseScale,
                               root.shownScale * root.radialCollapseScale,
@@ -3283,11 +3299,20 @@ Item {
                 }
                 property alias glyphModel: glyphModel
                 property alias glyphTexture: glyphTexture
+                property alias restPicture: restPicture
                 property alias inputAnchor: inputAnchor
                 property alias standOnPanel: standOnPanel
                 property alias standFacing: standFacing
                 readonly property real glow: Math.max(root.number(iconMotion, "glow", 0),
                     root.number(glyphMotion, "glow", 0), root.number(tileMotion, "glow", 0))
+                // On a free panel an animation's glow lights the icon's own
+                // glow (Icons > Glow) too, as on a flat panel, and the view
+                // keeps its glow pass while any icon is lit by one.
+                readonly property real iconGlowShown: root.edgePanel ? root.iconGlowAmount
+                    : Math.max(root.iconGlowAmount, Math.min(1, glow))
+                readonly property bool motionGlowing: !root.edgePanel && glow > 0
+                onMotionGlowingChanged: root.motionGlowCount += motionGlowing ? 1 : -1
+                Component.onCompleted: if (motionGlowing) root.motionGlowCount += 1
                 // An entry off its path is not drawn, and one leaving or coming
                 // back onto an open path fades, exactly as its 2D delegate does.
                 readonly property real trackVisibility: rect.visibility === undefined
@@ -3345,6 +3370,8 @@ Item {
                 Component.onDestruction: {
                     glyphTexture.sourceItem = null
                     tileTexture.sourceItem = null
+                    if (motionGlowing)
+                        root.motionGlowCount -= 1
                 }
                 // What `depthPush` moves along the line of sight: the stand,
                 // the theme's own parts for the entry and the icon.
@@ -3507,6 +3534,23 @@ Item {
                         }
                     }
                 }
+                // The icon's picture square where it rests, never drawn: the
+                // pointer finds a free panel's icon there (pictureHits), so an
+                // icon turned, moved or grown by its animation keeps its
+                // pointer as on a flat panel. Kept beside the icon here, it
+                // moves with it along the line of sight (depthPush).
+                Node {
+                    rotation: entryNode.facing
+                    position: entryNode.facingForward.times(entryNode.clearanceTravel)
+                    Node {
+                        id: restPicture
+                        objectName: "mesh-icon-rest-picture-" + entryNode.index
+                        x: entryNode.iconX
+                        y: entryNode.footLift + entryNode.size / 2
+                        z: entryNode.size * 0.01
+                        scale: Qt.vector3d(entryNode.size / 100, entryNode.size / 100, 1)
+                    }
+                }
                 // The icon faces the viewer at every pitch, yaw and roll, so it
                 // keeps the application's own glyph readable instead of lying
                 // flat on the platform; it stands on its pedestal.
@@ -3514,10 +3558,14 @@ Item {
                     objectName: "mesh-icon-" + entryNode.index
                     rotation: entryNode.facing
                     // The icon's own motion offsets, on the icon alone, and the
-                    // stand's move toward the viewer.
-                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(
-                        Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
-                                    -root.number(entryNode.iconMotion, "y", 0), 0))
+                    // stand's move toward the viewer. On a free panel they go
+                    // across and up the screen, as on a flat panel; on an edge
+                    // panel along the panel.
+                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(root.edgePanel
+                        ? Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
+                                      -root.number(entryNode.iconMotion, "y", 0), 0)
+                        : entryNode.facingRight.times(root.number(entryNode.iconMotion, "x", 0)).plus(
+                              entryNode.facingUp.times(-root.number(entryNode.iconMotion, "y", 0))))
                     // The hologram's light, a strip facing the viewer from its
                     // lens up into the icon's near part.
                     Model {
@@ -3872,14 +3920,14 @@ Item {
                             Model {
                                 objectName: "mesh-icon-solid-glow-" + entryNode.index
                                 pickable: false
-                                visible: solidModel.threeD && root.iconGlowAmount > 0
+                                visible: solidModel.threeD && entryNode.iconGlowShown > 0
                                 scale: Qt.vector3d(root.iconGlowSpread, root.iconGlowSpread, root.iconGlowSpread)
                                 geometry: solidModel.geometry
                                 materials: PrincipledMaterial {
                                     baseColor: "#000000"
                                     roughness: 1
                                     specularAmount: 0
-                                    emissiveFactor: root.iconGlowLight
+                                    emissiveFactor: root.glowLight(root.iconGlowRgb, entryNode.iconGlowShown)
                                     alphaMode: PrincipledMaterial.Blend
                                     cullMode: Material.FrontFaceCulling
                                 }
@@ -4016,7 +4064,7 @@ Item {
                             objectName: "mesh-glyph-glow-" + entryNode.index
                             source: "#Rectangle"
                             pickable: false
-                            visible: root.iconGlowAmount > 0 && glyphModel.visible && !solidModel.threeD
+                            visible: entryNode.iconGlowShown > 0 && glyphModel.visible && !solidModel.threeD
                             position: Qt.vector3d(glyphModel.position.x, glyphModel.position.y, entryNode.size * 0.006)
                             eulerRotation: glyphModel.eulerRotation
                             scale: Qt.vector3d(glyphModel.scale.x * root.iconGlowSpread,
@@ -4026,7 +4074,7 @@ Item {
                                 baseColor: "#000000"
                                 roughness: 1
                                 specularAmount: 0
-                                emissiveFactor: root.iconGlowLight
+                                emissiveFactor: root.glowLight(root.iconGlowRgb, entryNode.iconGlowShown)
                                 opacityMap: glyphTexture
                                 opacityChannel: Material.A
                                 alphaMode: PrincipledMaterial.Blend
@@ -4040,13 +4088,15 @@ Item {
                 // the move along the line of sight: its projection is the
                 // entry's input rectangle, so the rectangle does not breathe
                 // under the pointer, and the folder openings stand where the
-                // icon stands.
+                // icon stands. (On an edge panel it still follows the icon's
+                // moves.)
                 Node {
                     objectName: "mesh-icon-rest-" + entryNode.index
                     rotation: entryNode.facing
-                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(
-                        Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
-                                    -root.number(entryNode.iconMotion, "y", 0), 0))
+                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(root.edgePanel
+                        ? Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
+                                      -root.number(entryNode.iconMotion, "y", 0), 0)
+                        : Qt.vector3d(0, 0, 0))
                     Node {
                         id: inputAnchor
                         objectName: "mesh-input-anchor-" + entryNode.index

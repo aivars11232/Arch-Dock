@@ -60,6 +60,47 @@ QObject *objectValue(const QVariant &value)
         ? value.value<QJSValue>().toQObject() : value.value<QObject *>();
 }
 
+// A plain generated look that may be drawn in 3D, as the 3D scene tests use.
+QVariantMap proceduralLookTheme()
+{
+    return {
+        {QStringLiteral("format"), QStringLiteral("org.archdock.theme")},
+        {QStringLiteral("version"), 2}, {QStringLiteral("valid"), true},
+        {QStringLiteral("id"), QStringLiteral("procedural-look")},
+        {QStringLiteral("name"), QStringLiteral("Procedural look")},
+        {QStringLiteral("capabilities"), QVariantMap{
+            {QStringLiteral("rendererTiers"), QVariantList{QStringLiteral("true3d"), QStringLiteral("procedural2d")}},
+            {QStringLiteral("preferredRendererTier"), QStringLiteral("procedural2d")},
+            {QStringLiteral("fallbackRendererTiers"), QVariantList{QStringLiteral("procedural2d")}}}},
+        {QStringLiteral("scene3D"), QVariantMap{
+            {QStringLiteral("generic"), true}, {QStringLiteral("generated"), QVariantMap{}},
+            {QStringLiteral("fieldOfView"), 40}, {QStringLiteral("cameraPitch"), 25},
+            {QStringLiteral("cameraYaw"), 0}, {QStringLiteral("defaultQuality"), QStringLiteral("high")},
+            {QStringLiteral("transitions"), false}, {QStringLiteral("parts"), QVariantList{}}}},
+        {QStringLiteral("scene3DResources"), QVariantMap{
+            {QStringLiteral("material"), QVariantMap{
+                {QStringLiteral("format"), QStringLiteral("org.archdock.material")},
+                {QStringLiteral("version"), 1}, {QStringLiteral("baseColor"), QStringLiteral("#406080")},
+                {QStringLiteral("emissiveColor"), QStringLiteral("#000000")},
+                {QStringLiteral("emissiveStrength"), 0.0}, {QStringLiteral("metalness"), 0.3},
+                {QStringLiteral("roughness"), 0.45}}},
+            {QStringLiteral("parts"), QVariantList{}}, {QStringLiteral("indexBudget"), 262144}}}};
+}
+
+// A shipped icon animation by its id.
+QVariantMap builtinAnimationProfile(const QString &id)
+{
+    QFile catalog(QFINDTESTDATA("../data/animation-profiles/builtin-animation-profiles.json"));
+    if (!catalog.open(QIODevice::ReadOnly))
+        return {};
+    const auto profiles = QJsonDocument::fromJson(catalog.readAll()).object()
+        .toVariantMap().value(QStringLiteral("animationProfiles")).toList();
+    for (const QVariant &profile : profiles)
+        if (profile.toMap().value(QStringLiteral("id")).toString() == id)
+            return profile.toMap();
+    return {};
+}
+
 // Keep the native pixel/geometry oracle independent of the QML helper. The
 // public Camera overload reads the renderer's projection; View3D's overload
 // writes that shared projection while the threaded renderer can be using it.
@@ -1887,6 +1928,11 @@ private slots:
     // the icon's own small 3D view, not its flat picture made light.
     void threeDHologramsOnFlatPanels();
     void turningPanelKeepsItsLayout();
+    // A free 3D panel's icon keeps the pointer while its animation turns it
+    // edge-on or moves it, as on a flat panel: the pointer finds the icon at
+    // its resting square. Its moves go across and up the screen, and the Glow
+    // animation lights the icon's own glow, the view's glow pass kept ready.
+    void freePanelIconsKeepThePointerAsTheyMove();
     // An edge panel's hologram icons on its tilted plate float in the light a
     // free panel's do, from their places away from the screen's edge: a top
     // panel's hang below their lenses, a side panel's float beside them, and
@@ -4596,6 +4642,140 @@ void RendererCapabilityTest::turningPanelKeepsItsLayout()
     QTest::qWait(200);
     QVERIFY2(std::abs(std::remainder(midway - angle, 360.0)) > 60, "the panel turned");
     QCOMPARE(relaid.count(), 0);
+}
+
+void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // The icons' 3D motion and pointer tests run in the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const QVariantMap turn = builtinAnimationProfile(QStringLiteral("slow-y-turn"));
+    const QVariantMap hop = builtinAnimationProfile(QStringLiteral("bounce"));
+    const QVariantMap glow = builtinAnimationProfile(QStringLiteral("glow"));
+    QVERIFY(!turn.isEmpty() && !hop.isEmpty() && !glow.isEmpty());
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // The owner's kind of panel: a free ring tilted well back, its icons
+    // without tiles, standing on the ring.
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 210, iconSize: 52,
+                               layoutPadding: 10, appearance: "glass", scene3DQuality: "high",
+                               scene3DCameraPitch: 50, scene3DTransitions: false, iconTilesEnabled: false,
+                               panelRotationMode: "none"})
+            entryDelegateContext: ({hostKind: "free"})
+            hostCapabilities: ({rotation: {available: true}})
+            orderedEntries: [0, 1, 2, 3, 4, 5].map(function(index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/MovingIconsConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    window.resize(qCeil(scene->width()), qCeil(scene->height()));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QTRY_COMPARE(plainValue(renderer->property("projectedEntryGeometry")).toList().size(), 6);
+    QTest::qWait(300);
+    const QVariantMap rest = plainValue(renderer->property("projectedEntryGeometry")).toList().value(0).toMap();
+    const QPointF middle(rest.value(QStringLiteral("centerX")).toDouble(), rest.value(QStringLiteral("centerY")).toDouble());
+    const double width = rest.value(QStringLiteral("width")).toDouble();
+    QVERIFY(width > 10);
+    const auto pointerFinds = [&](const QPointF &point) {
+        QVariant found;
+        QMetaObject::invokeMethod(renderer, "entryPointVisible", Q_RETURN_ARG(QVariant, found),
+            Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant::fromValue(point)));
+        return found.toBool();
+    };
+    const auto restIsStill = [&]() {
+        const QVariantMap now = plainValue(renderer->property("projectedEntryGeometry")).toList().value(0).toMap();
+        return std::abs(now.value(QStringLiteral("centerX")).toDouble() - middle.x()) < 0.5
+            && std::abs(now.value(QStringLiteral("centerY")).toDouble() - middle.y()) < 0.5;
+    };
+    QVERIFY(pointerFinds(middle));
+    QVERIFY(pointerFinds(middle + QPointF(0.3 * width, 0)));
+
+    // Turned edge-on by Slow y turn, the icon is still under the pointer at
+    // its resting square, and that square does not move.
+    scene->setProperty("animationProfiles", QVariantMap{{QStringLiteral("animationProfile"), turn},
+        {QStringLiteral("animationTrigger"), QStringLiteral("idle")}});
+    QObject *picture = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-0"));
+    QVERIFY(picture);
+    const auto edgeOn = [&]() {
+        const double angle = std::fmod(std::abs(picture->property("eulerRotation").value<QVector3D>().y()), 180.0);
+        return angle > 80 && angle < 100;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(edgeOn(), 6000);
+    QVERIFY2(pointerFinds(middle + QPointF(0.3 * width, 0)), "an edge-on icon keeps its pointer");
+    QVERIFY(pointerFinds(middle));
+    QVERIFY(restIsStill());
+
+    // A hop goes up the screen, as on a flat panel, not back into the ring;
+    // the resting square stays where it was.
+    scene->setProperty("animationProfiles", QVariantMap{{QStringLiteral("animationProfile"), hop},
+        {QStringLiteral("animationTrigger"), QStringLiteral("idle")}});
+    QObject *icon = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-0"));
+    QObject *iconRest = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-rest-0"));
+    QVERIFY(icon && iconRest);
+    const auto place = [](QObject *node) { return node->property("scenePosition").value<QVector3D>(); };
+    const auto projected = [&](const QVector3D &point) {
+        QVariant value;
+        QMetaObject::invokeMethod(renderer, "projectScenePoint", Q_RETURN_ARG(QVariant, value),
+            Q_ARG(QVariant, QVariant::fromValue(point)));
+        return plainValue(value).value<QVector3D>();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT((place(icon) - place(iconRest)).length() > 4, 4000);
+    const QVector3D movedPlace = place(icon);
+    const QVector3D restPlace = place(iconRest);
+    const QVector3D moved = projected(movedPlace);
+    const QVector3D still = projected(restPlace);
+    const double travel = (movedPlace - restPlace).length();
+    QVERIFY2(moved.y() < still.y() - 1, "the hop goes up the screen");
+    QVERIFY2(std::abs(moved.z() - still.z()) < 0.1 * travel, qPrintable(QStringLiteral(
+        "the hop stays across the screen, not into it: depth %1 -> %2 over %3")
+        .arg(still.z()).arg(moved.z()).arg(travel)));
+    QVERIFY(restIsStill());
+    QVERIFY(pointerFinds(middle));
+
+    // The Glow animation, started by the pointer, lights the icon's own glow;
+    // the view's glow pass is ready before the pointer comes and stays after.
+    scene->setProperty("animationProfiles", QVariantMap{{QStringLiteral("animationProfile"), glow},
+        {QStringLiteral("animationTrigger"), QStringLiteral("hover")}});
+    QTRY_VERIFY(renderer->property("bloomWanted").toBool());
+    QObject *entryNode = renderer->findChild<QObject *>(QStringLiteral("mesh-entry-0"));
+    QVERIFY(entryNode);
+    QCOMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+    scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), true},
+        {QStringLiteral("hoveredEntry"), 0}});
+    QTRY_VERIFY(entryNode->property("iconGlowShown").toDouble() > 0.2);
+    QObject *solidGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-glow-0"));
+    QObject *pictureGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-glow-0"));
+    QVERIFY(solidGlow || pictureGlow);
+    QTRY_VERIFY((solidGlow && solidGlow->property("visible").toBool())
+        || (pictureGlow && pictureGlow->property("visible").toBool()));
+    QVERIFY(renderer->property("bloomWanted").toBool());
+    scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), false},
+        {QStringLiteral("hoveredEntry"), -1}});
+    QTRY_COMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+    QVERIFY(renderer->property("bloomWanted").toBool());
 }
 
 void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge_data()

@@ -87,6 +87,11 @@ Window {
     property string previewPresentationState: "open"
     property int previewStateEntry: 1
     property string previewIconState: "normal"
+    // Icons > Behavior of a free panel with an animation the pointer starts.
+    readonly property bool previewShowsHoverAnimation: mainTabIndex === 2 && subTabIndex === 1
+        && String(panelValue("iconAnimation", "none")) !== "none"
+        && String(panelValue("animationTrigger", "hover")) === "hover"
+        && !isNativePanel()
     readonly property bool compactStudio: width < 820 || height < 600
     property bool expandedCompactPreview: false
 
@@ -3340,7 +3345,11 @@ Window {
                             root.previewPresentationState
                         animateRotation: root.mainTabIndex === 1 && root.subTabIndex === 9
                         stateEntry: root.previewStateEntry
-                        iconState: root.previewIconState
+                        // The preview takes no pointer, so on Icons > Behavior
+                        // an animation the pointer starts plays on one icon
+                        // shown as under the pointer.
+                        iconState: root.previewIconState === "normal" && root.previewShowsHoverAnimation
+                            ? "hover" : root.previewIconState
                         contentMargin: 6
                     }
 

@@ -106,3 +106,83 @@ missing.
 progress, the five-second launch sign) is hidden on Empty panels by the
 same old rule, although it acts on the applications an Empty panel holds.
 The owner did not ask for it; it is left as it was.
+
+## 2. Icon animations on 3D free panels
+
+### Report 1
+
+**What was wrong.** On a 3D panel Arch Dock found the icon under the
+pointer by testing the icon's picture as drawn. An animation that the
+pointer starts turns and moves that picture: Slow y turn turns it edge-on,
+and then the pointer was no longer "on" it. The icon lost the pointer,
+its animation stopped and it snapped back to rest, the pointer was on it
+again, and the turn started over. On the private desktop with the copy of
+the owner's Circle, a probe in the dock showed the hover switching off and
+on again about twice a second while the pointer rested on one icon. Flat
+panels test the icon's fixed square and were not affected. Three more
+gaps on 3D panels: an animation's moves (Bounce, Elastic, Spring, Float,
+Wave, Jump, Orbit, Spiral, Shake along the path) went along the tilted
+ring, so they looked short and went partly into the ring instead of up
+the screen; the Glow animation lit nothing on a panel without stands; and
+Panel Studio's preview takes no pointer, so an animation started by the
+pointer never played there, flat or 3D. None of this changed in
+November: 0.1.1-53 had it too.
+
+**What changed.** For free panels:
+
+- The pointer finds a 3D icon at its picture's resting square, as on a
+  flat panel, so an icon that turns, moves or grows keeps the pointer and
+  its animation plays through. The icon's input square (where its tooltip,
+  menu and folder opening stand) stays still too.
+- An animation's moves go across and up the screen, as on a flat panel.
+- The Glow animation lights the icon's own glow (the Icons > Glow halo).
+  The 3D view keeps its glow pass ready while the chosen animation can
+  glow, so it is not switched on and off at every hover.
+- On Icons > Behavior of a free panel, with an animation the pointer
+  starts, the Studio's preview shows one icon as under the pointer, so the
+  chosen animation plays there.
+- Edge panels keep their old behaviour in the shared 3D code until the
+  owner tests them. One guard there changes nothing seen: when a 3D
+  preview turns into an edge panel, the scene no longer reads the edge
+  panel's frame a moment before it is worked out (a warning seen in the
+  tests since October, more often with this piece's code).
+
+**Checks.**
+
+- `decoration-3d-smoke` (real graphics in a private compositor), new check
+  `freePanelIconsKeepThePointerAsTheyMove` on a free ring tilted 50°:
+  turned edge-on by Slow y turn, the icon still has the pointer at its
+  resting square and that square stays still; a hop goes up the screen
+  without moving into it; the Glow animation started by the pointer lights
+  the icon's own glow, with the view's glow pass ready before and after.
+  It fails on the 3D scene before this piece (the edge-on icon lost the
+  pointer) and passes now.
+- `panel-window-capability-test` passed (598 s), with a new case
+  (`studioPreviewPlaysHoverAnimations`: the preview's hovered icon only on
+  a free panel's Icons > Behavior with an animation the pointer starts;
+  not on another page, another trigger, no animation, or a bottom edge
+  panel).
+- Passed: `rendering-import-smoke` (its first run stopped at the known
+  race of its own set-up that also stopped it on 12 and 30 October, when
+  it reads a free panel's revision too early; the rerun passed),
+  `renderer-capability-software-test`, `requested-icon-motions-test`,
+  `dock-entry-motion-contract-test`, `motion-channels-test`,
+  `icon-scene-test`, `folder-anchor-smoke`, `folder-interaction-smoke`,
+  `window-interaction-smoke`, `runtime-ui-interaction-smoke`.
+- On the private desktop with the copy of the owner's Circle, Slow y turn
+  on Hover at speed 0.2, the pointer resting on one icon for about twelve
+  seconds: the probe counted the icon's hover switching 12 times before
+  (installed 0.1.1-55) and twice after (when the pointer came and went);
+  the stills, `evidence/FREE-FIX-0155/p2-hover-before-after.png` in the
+  audit folder, show the turn snapping back before and running on after.
+
+**Risks.** The raised or grown part of a 3D icon outside its resting
+square no longer takes the pointer, as on a flat panel. While Glow is the
+chosen animation (or reduced motion is on), a free 3D panel keeps its glow
+pass on even when no icon glows: a little graphics work, chosen over
+switching the pass at every hover.
+
+**Seen, not changed.** Every change made in Panel Studio starts the icons'
+animations over (only while editing). Icons in glass bubbles on a 3D panel
+never turn (they face the viewer by design). 3D edge panels have the same
+pointer fault; it waits for the owner's edge test.
