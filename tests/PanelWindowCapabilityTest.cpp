@@ -2944,6 +2944,16 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
     backend.panelRemovalReported(left, true, 7);
     QTest::qWait(5500);
     QVERIFY(registry->panelIds().contains(left));
+    // A profile saved before the removal: nothing below changes it.
+    QString profileError;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Bars"),
+        {*registry->panelDefinition(left), *registry->panelDefinition(right)}, &profileError);
+    QVERIFY2(profile, qPrintable(profileError));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto stored = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, stored->revision));
+    });
     const QString leftName = registry->panelName(left);
     QVERIFY(backend.removePanel(left).value("success").toBool());
     QVERIFY(!registry->panelIds().contains(left));
@@ -2972,6 +2982,15 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
     QVERIFY2(back.value("success").toBool(), qPrintable(back.value("errorCode").toString()));
     const QString again = back.value("panelId").toString();
     QVERIFY(registry->panelIds().contains(again));
+    // It comes back under a number never given out before, so a widget the
+    // removal left in Plasma never shows it. The profile saved before the
+    // removal is as it was and still holds the old number.
+    QVERIFY(again != left);
+    const auto profileAfter = ArchDock::ProfileStore().load(profileId);
+    QVERIFY(profileAfter.has_value());
+    QCOMPARE(profileAfter->revision, profile->revision);
+    QVERIFY(std::any_of(profileAfter->panels.cbegin(), profileAfter->panels.cend(),
+                        [&left](const ArchDock::PanelDefinition &panel) { return panel.identity.id == left; }));
     QCOMPARE(registry->panelName(again), leftName);
     QCOMPARE(registry->panelDefinition(again)->host.edgeHost, QStringLiteral("bar"));
     QTRY_COMPARE(bars().size(), 2);
@@ -2983,7 +3002,7 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
 
     // A widget's own Remove Panel: a panel Arch Dock no longer has is
     // refused with words for the widget to show; a bar goes as with Remove.
-    const QVariantMap unknown = backend.removePanelOfWidget(QStringLiteral("panel-404"), QString{});
+    const QVariantMap unknown = backend.removePanelOfWidget(QStringLiteral("panel-gone"), QString{});
     QVERIFY(!unknown.value("success").toBool());
     QCOMPARE(unknown.value("errorCode").toString(), QStringLiteral("panel-not-found"));
     QVERIFY(!unknown.value("message").toString().isEmpty());

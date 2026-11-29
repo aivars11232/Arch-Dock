@@ -645,6 +645,7 @@ QVariantMap PanelWindow::adoptFreePanelApplet(
 ArchDock::FreePanelCreationResult PanelWindow::createFreePanelTransaction(
     const ArchDock::FreePanelCreationRequest &request)
 {
+    notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Free);
     ArchDock::FreePanelController controller(
         m_panelRegistry, freePanelHostOperations());
     const auto result = controller.create(request);
@@ -842,6 +843,68 @@ print("ARCHDOCK_RESULT:" + String(matches));
                                .arg(plasmaScriptStringLiteral(ownershipToken));
     const std::optional<int> result = evaluatePlasmaScriptResultOptional(script);
     return result.has_value() && *result >= 0 ? result : std::nullopt;
+}
+
+void PanelWindow::notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind kind)
+{
+    // The panel's own number in its ArchDock group, and the panel number every
+    // Arch Dock widget carries, in panels and on desktops. Only whole ids of
+    // the asked kind count, as in PanelNumberStore::numberOf.
+    const QString script = QStringLiteral(R"JS(
+const result = (function() {
+    try {
+        const pattern = new RegExp("^" + %1 + "-([1-9][0-9]{0,8})$");
+        let highest = 0;
+        const note = function(value) {
+            const match = pattern.exec(String(value));
+            if (match)
+                highest = Math.max(highest, Number(match[1]));
+        };
+        const noteWidgets = function(holder) {
+            const kinds = ["org.archdock.dock", "org.archdock.control"];
+            for (let kindIndex = 0; kindIndex < kinds.length; ++kindIndex) {
+                const found = holder.widgets(kinds[kindIndex]);
+                for (let index = 0; index < found.length; ++index) {
+                    const widget = holder.widgetById(Number(found[index].id));
+                    if (!widget)
+                        continue;
+                    widget.currentConfigGroup = ["General"];
+                    note(widget.readConfig("panelId", ""));
+                }
+            }
+        };
+        const allPanels = panels();
+        for (let index = 0; index < allPanels.length; ++index) {
+            const panel = panelById(Number(allPanels[index].id));
+            if (!panel)
+                continue;
+            panel.currentConfigGroup = ["ArchDock"];
+            note(panel.readConfig("panelId", ""));
+            noteWidgets(panel);
+        }
+        const allDesktops = desktops();
+        for (let index = 0; index < allDesktops.length; ++index) {
+            const desktop = desktopById(Number(allDesktops[index].id));
+            if (desktop)
+                noteWidgets(desktop);
+        }
+        return highest;
+    } catch (error) {
+        return -1;
+    }
+})();
+print("ARCHDOCK_RESULT:" + String(result));
+)JS")
+                               .arg(plasmaScriptStringLiteral(
+                                   kind == ArchDock::PanelNumberStore::Kind::Free ? QStringLiteral("free")
+                                                                                 : QStringLiteral("panel")));
+    const std::optional<int> highest = evaluatePlasmaScriptResultOptional(script);
+    if (!highest || *highest < 0)
+    {
+        qWarning() << "Plasma did not say which panel numbers its widgets carry; the new panel is made without it";
+        return;
+    }
+    m_panelRegistry.notePanelNumbersShown(kind, *highest);
 }
 
 // Every Arch Dock widget on a desktop that shows this panel, whatever its

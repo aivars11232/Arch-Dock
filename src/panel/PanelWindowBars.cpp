@@ -108,6 +108,7 @@ QString PanelWindow::createBar(const QString &edge, const QString &type)
     {
         return {};
     }
+    notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Panel);
     const QString panelId = m_panelRegistry.addPanel(normalizedEdge, normalizedType, QStringLiteral("bar"));
     if (panelId.isEmpty())
     {

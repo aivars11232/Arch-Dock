@@ -16,6 +16,7 @@
 #include "animation/AnimationProfileCatalog.h"
 #include "iconstyles/IconStyleStore.h"
 #include "panel/PanelSettingsTransaction.h"
+#include "persistence/PanelNumberStore.h"
 #include "themes/ThemePackage.h"
 
 class QSettings;
@@ -257,6 +258,10 @@ public:
     QString addPanel(const QString &edge, const QString &type,
                      const QString &edgeHost = QStringLiteral("plasma"));
     QString addFreePanel();
+    // The highest number of this kind that Plasma still shows on an Arch Dock
+    // panel or widget. The next new panel of that kind takes a higher one.
+    // It only ever rises.
+    void notePanelNumbersShown(ArchDock::PanelNumberStore::Kind kind, qint64 highest);
     Q_INVOKABLE void removePanel(const QString &panelId);
     Q_INVOKABLE bool importTheme(const QString &panelId, const QUrl &sourceUrl);
     Q_INVOKABLE bool renderTheme(const QString &panelId,
@@ -301,6 +306,11 @@ private:
     [[nodiscard]] QVariantMap *record(const QString &panelId);
     [[nodiscard]] const QVariantMap *record(const QString &panelId) const;
     [[nodiscard]] QVariantMap makePanel(const QString &id, const QString &name, const QString &edge, bool builtIn) const;
+    // The id for a new free panel ("free-N") or edge panel or bar
+    // ("panel-N"): one past the highest number of its kind ever given out or
+    // still found, so a number is never given out twice. The number is
+    // written down before the id is returned; empty when it cannot be.
+    [[nodiscard]] QString nextPanelId(ArchDock::PanelNumberStore::Kind kind);
     // Every panel's name but `exceptId`'s.
     [[nodiscard]] QStringList panelNames(const QString &exceptId = {}) const;
     [[nodiscard]] QVariant normalizeValue(const QString &key, const QVariant &value) const;
@@ -384,5 +394,7 @@ private:
     QByteArray m_legacySource;
     bool m_legacyRewritePending = false;
     bool m_persistenceBlocked = false;
+    qint64 m_shownFreeNumber = 0;
+    qint64 m_shownPanelNumber = 0;
     int m_revision = 0;
 };

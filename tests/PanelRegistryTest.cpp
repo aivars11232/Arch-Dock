@@ -14,6 +14,9 @@
 #include "model/PanelNaming.h"
 #include "model/SettingsMigration.h"
 #include "persistence/ConfigurationBackup.h"
+#include "persistence/PanelNumberStore.h"
+#include "persistence/ProfileStore.h"
+#include "persistence/RemovedPanelStore.h"
 #include "presets/PresetCapabilityResolver.h"
 #include "themes/ThemePackage.h"
 #include "PresetTestSupport.h"
@@ -308,6 +311,33 @@ void clearPanelRegistrySettings()
     settings.sync();
 }
 
+using NumberKind = ArchDock::PanelNumberStore::Kind;
+
+// Test mode is disabled in initTestCase so the registry sees the same
+// application data location the service uses. CTest redirects XDG_DATA_HOME
+// into the build directory; nothing is deleted when that redirection is
+// absent, so running the binary by hand cannot erase a real profile.
+bool wipeApplicationData()
+{
+    const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+    const QString applicationData =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dataHome.isEmpty() ||
+        !applicationData.startsWith(QDir(dataHome).absolutePath() + QLatin1Char('/')))
+    {
+        return false;
+    }
+    QDir(applicationData).removeRecursively();
+    return true;
+}
+
+bool writeText(const QString &path, const QByteArray &text)
+{
+    QFile file(path);
+    return QDir().mkpath(QFileInfo(path).absolutePath()) &&
+        file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+}
+
 QVariantList taskThemeDefinitions()
 {
     const QString catalogPath = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
@@ -485,6 +515,16 @@ private slots:
     void recoversFreePanelHostLifecycle();
     void removesFreePanelHostLifecycleSafely();
     void removesFreePanelItsOwnerRemoved();
+    void neverGivesAPanelNumberOutAgain();
+    void edgePanelsAndBarsShareOneCount();
+    void everySavedPlaceKeepsItsNumberUsed();
+    void takesTheHighestOfTheSavedNumberAndTheSavedPanels();
+    void idsWithoutANumberNeverMoveIt();
+    void refusesANewPanelPastTheHighestNumber();
+    void givesNoNumberWhileTheSavedPanelsCannotBeRead();
+    void profilesKeepTheirNumbersUsed();
+    void takesTheNumbersPlasmaShows();
+    void aRestoreCannotLowerTheNumber();
     void restoresFreePanelPlasmaLost();
     void resolvesStableScreenIdentityBeforeFallbackIndex();
     void reservesAndOffsetsOnlySameScreenPanels();
@@ -542,6 +582,11 @@ void PanelRegistryTest::initTestCase()
         QSettings::NativeFormat,
         QSettings::UserScope,
         m_settingsDirectory.path());
+    // Also before the first test, so a run that crashed leaves no panel
+    // numbers behind.
+    QVERIFY2(wipeApplicationData(),
+             "refusing to delete application data outside the CTest-provided "
+             "XDG_DATA_HOME");
 }
 
 void PanelRegistryTest::cleanup()
@@ -549,19 +594,9 @@ void PanelRegistryTest::cleanup()
     QSettings settings;
     settings.clear();
     settings.sync();
-    // Test mode is disabled above so the registry sees the same application
-    // data location the service uses. CTest redirects XDG_DATA_HOME into the
-    // build directory; refuse to delete anything when that redirection is
-    // absent, so running the binary by hand cannot erase a real profile.
-    const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
-    const QString applicationData =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QVERIFY2(!dataHome.isEmpty() &&
-                 applicationData.startsWith(
-                     QDir(dataHome).absolutePath() + QLatin1Char('/')),
+    QVERIFY2(wipeApplicationData(),
              "refusing to delete application data outside the CTest-provided "
              "XDG_DATA_HOME");
-    QDir(applicationData).removeRecursively();
 }
 
 void PanelRegistryTest::provisionsPanelFamiliesAndNativeBridgeState()
@@ -2052,6 +2087,9 @@ void PanelRegistryTest::persistsFreePanelCreationTransactionState()
         recoveryPanelId, QStringLiteral("wrong-token")));
     QVERIFY(registry.discardFreePanelCreation(recoveryPanelId, recoveryToken));
     QVERIFY(!registry.panelIds().contains(recoveryPanelId));
+    // A creation given up keeps its number used up.
+    const qint64 discarded = ArchDock::PanelNumberStore::numberOf(recoveryPanelId, NumberKind::Free);
+    QVERIFY(discarded > 0);
 
     QTemporaryDir blockedRoot;
     QVERIFY(blockedRoot.isValid());
@@ -2068,6 +2106,10 @@ void PanelRegistryTest::persistsFreePanelCreationTransactionState()
             QStringLiteral("archdock-free-test-allocation-failure")).isEmpty());
         QCOMPARE(registry.panelIds(), idsBeforeFailure);
     }
+    // So does one whose record could not be saved.
+    const QString afterFailure = registry.beginFreePanelCreation(
+        QStringLiteral("archdock-free-test-after-failure"));
+    QCOMPARE(ArchDock::PanelNumberStore::numberOf(afterFailure, NumberKind::Free), discarded + 2);
 }
 
 void PanelRegistryTest::rollsBackFreePanelCreationFailures()
@@ -3046,12 +3088,18 @@ void PanelRegistryTest::removesFreePanelItsOwnerRemoved()
     {
         PanelRegistry reloaded;
         QVERIFY(!reloaded.panelIds().contains(panelId));
+        // Nor is its number given out again after a restart.
+        const QString next = reloaded.addFreePanel();
+        QVERIFY(!next.isEmpty());
+        QVERIFY(next != panelId);
+        reloaded.removePanel(next);
     }
 
     // A record an older version left detached is reported as such, so the
     // same check removes it.
     const ArchDock::FreePanelCreationResult older = controller.create(studioFreePanelRequest());
     QVERIFY2(older.success, qPrintable(older.errorCode));
+    QVERIFY(older.panelId != panelId);
     QVERIFY(registry.detachFreeHostAssociation(older.panelId,
         registry.freeHostAssociation(older.panelId)->ownershipToken, QStringLiteral("owned-host-not-found")));
     const ArchDock::FreePanelLifecycleResult leftOver = controller.synchronize(older.panelId, false);
@@ -3059,6 +3107,305 @@ void PanelRegistryTest::removesFreePanelItsOwnerRemoved()
     QCOMPARE(leftOver.outcome, ArchDock::FreePanelLifecycleOutcome::Detached);
     QVERIFY(registry.removeDetachedFreePanel(older.panelId));
     QVERIFY(!registry.panelIds().contains(older.panelId));
+}
+
+// A panel number is never given out again: not after a removal, not after a
+// restart, and a fresh start still begins at 1.
+void PanelRegistryTest::neverGivesAPanelNumberOutAgain()
+{
+    {
+        PanelRegistry registry;
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-1"));
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-2"));
+        registry.removePanel(QStringLiteral("free-2"));
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-3"));
+        registry.removePanel(QStringLiteral("free-3"));
+        QCOMPARE(registry.panelIds().last(), QStringLiteral("free-1"));
+    }
+    PanelRegistry reloaded;
+    QCOMPARE(reloaded.addFreePanel(), QStringLiteral("free-4"));
+    QCOMPARE(ArchDock::PanelNumberStore().saved(NumberKind::Free), qint64(4));
+}
+
+// Edge panels and bars share one count; free panels have their own.
+void PanelRegistryTest::edgePanelsAndBarsShareOneCount()
+{
+    PanelRegistry registry;
+    const QString edge = registry.addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    const QString bar = registry.addPanel(QStringLiteral("left"), QStringLiteral("empty"), QStringLiteral("bar"));
+    QCOMPARE(edge, QStringLiteral("panel-1"));
+    QCOMPARE(bar, QStringLiteral("panel-2"));
+    registry.removePanel(edge);
+    registry.removePanel(bar);
+    QCOMPARE(registry.addPanel(QStringLiteral("bottom"), QStringLiteral("empty")), QStringLiteral("panel-3"));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-1"));
+    QCOMPARE(registry.addPanel(QStringLiteral("right"), QStringLiteral("empty"), QStringLiteral("bar")),
+             QStringLiteral("panel-4"));
+}
+
+// With the numbers file gone, each place where Arch Dock still keeps a
+// panel's number keeps that number used, on its own.
+void PanelRegistryTest::everySavedPlaceKeepsItsNumberUsed()
+{
+    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const auto numbered = [] {
+        auto free = ArchDock::PanelDefinition::defaults(
+            QStringLiteral("free-5"), QStringLiteral("Saved free"), QStringLiteral("free"), false);
+        auto edge = ArchDock::PanelDefinition::defaults(
+            QStringLiteral("panel-7"), QStringLiteral("Saved top"), QStringLiteral("top"), false);
+        return QList<ArchDock::PanelDefinition>{free.normalized(), edge.normalized()};
+    };
+    const QByteArray records = ArchDock::SettingsMigration::serializeVersionTwo(numbered());
+    const auto keepPanelsInUse = [&numbered] {
+        PanelRegistry registry;
+        const auto previous = registry.panelDefinitions();
+        auto bottom = previous.first();
+        ++bottom.settingsRevision;
+        auto candidate = numbered();
+        for (auto &panel : candidate) panel.settingsRevision = 1;
+        candidate.prepend(bottom);
+        QString error;
+        return registry.persistPanelSetTransaction(previous, candidate, &error);
+    };
+    const auto backUp = [] {
+        QString error;
+        return !ArchDock::ConfigurationBackup().capture(QStringLiteral("panel-number-test"), &error).isEmpty();
+    };
+    const QList<std::pair<const char *, std::function<bool()>>> places{
+        {"the removed panels", [&numbered] {
+             ArchDock::RemovedPanelStore removed;
+             for (const auto &panel : numbered())
+                 if (removed.keep(panel.toLegacyMap(), QStringLiteral("its owner removed it")).isEmpty())
+                     return false;
+             return removed.trim();
+         }},
+        {"a saved profile", [&numbered] {
+             return ArchDock::ProfileStore().create(QStringLiteral("Evening"), numbered()).has_value();
+         }},
+        {"a backup's settings", [&] {
+             if (!keepPanelsInUse() || !backUp()) return false;
+             clearPanelRegistrySettings();
+             return true;
+         }},
+        {"a backup's profile", [&] {
+             if (!ArchDock::ProfileStore().create(QStringLiteral("Evening"), numbered()) || !backUp())
+                 return false;
+             return QDir(ArchDock::ProfileStore::defaultRoot()).removeRecursively();
+         }},
+        {"the profile apply journal's copy", [&records] {
+             return writeText(ArchDock::ProfileApplyTransaction::defaultJournalPath() +
+                                  QStringLiteral(".backup.json"),
+                              records);
+         }},
+        {"the theme folders", [&data] {
+             return QDir().mkpath(data.filePath(QStringLiteral("themes/free-5"))) &&
+                 QDir().mkpath(data.filePath(QStringLiteral("themes/panel-7")));
+         }},
+        {"the old panel list", [&records] {
+             QSettings settings;
+             settings.setValue(QStringLiteral("dock/panelsLegacyV1Backup"), records);
+             settings.sync();
+             return settings.status() == QSettings::NoError;
+         }},
+        {"the panels in use", [&keepPanelsInUse] { return keepPanelsInUse(); }},
+    };
+    for (const auto &[name, place] : places)
+    {
+        clearPanelRegistrySettings();
+        QVERIFY2(wipeApplicationData(), name);
+        QVERIFY2(place(), name);
+        QVERIFY2(!QFileInfo::exists(ArchDock::PanelNumberStore().path()), name);
+        PanelRegistry registry;
+        QVERIFY2(registry.addFreePanel() == QStringLiteral("free-6"), name);
+        QVERIFY2(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")) == QStringLiteral("panel-8"),
+                 name);
+    }
+}
+
+// A saved number lowered by hand or broken never brings a number back; a
+// higher one is used.
+void PanelRegistryTest::takesTheHighestOfTheSavedNumberAndTheSavedPanels()
+{
+    const ArchDock::PanelNumberStore store;
+    PanelRegistry registry;
+    for (int index = 1; index <= 3; ++index)
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-%1").arg(index));
+
+    QVERIFY(writeText(store.path(), QByteArrayLiteral(R"({"free": 1})")));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-4"));
+
+    QVERIFY(writeText(store.path(), QByteArrayLiteral("{broken")));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-5"));
+    QString problem;
+    QCOMPARE(store.saved(NumberKind::Free, &problem), qint64(5));
+    QVERIFY(problem.isEmpty());
+
+    QVERIFY(writeText(store.path(), QByteArrayLiteral(R"({"free": 40, "panel": 2})")));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-41"));
+    QCOMPARE(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")), QStringLiteral("panel-3"));
+}
+
+// The built-in panels, a preset's trial bar and trial free panel, and an
+// imported profile's panel carry no number: new panels still start at 1.
+void PanelRegistryTest::idsWithoutANumberNeverMoveIt()
+{
+    PanelRegistry registry;
+    auto trial = ArchDock::PanelDefinition::defaults(QStringLiteral("panel-x12345678"),
+        QStringLiteral("Tried bar"), QStringLiteral("bottom"), false);
+    trial.settingsRevision = 1;
+    trial.visibility.visible = true;
+    trial.host.edgeHost = QStringLiteral("bar");
+    QString error;
+    QVERIFY2(registry.adoptPreviewPanel(trial.normalized(), &error), qPrintable(error));
+    auto trialFree = ArchDock::PanelDefinition::defaults(QStringLiteral("free-x87654321"),
+        QStringLiteral("Tried free panel"), QStringLiteral("free"), false);
+    trialFree.settingsRevision = 1;
+    trialFree.visibility.visible = true;
+    trialFree.host.freeDesktopContainmentId = 42;
+    trialFree.host.freeDockAppletId = 73;
+    trialFree.host.freeOwnershipToken = QStringLiteral("archdock-free-tried");
+    trialFree.host.freeHostState = QStringLiteral("hosted-owned");
+    QVERIFY2(registry.adoptPreviewPanel(trialFree.normalized(), &error), qPrintable(error));
+    const auto previous = registry.panelDefinitions();
+    auto candidate = previous;
+    for (auto &panel : candidate) ++panel.settingsRevision;
+    auto imported = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("free-p0123456789abcdef0123456789abcdef"), QStringLiteral("Imported"),
+        QStringLiteral("free"), false);
+    imported.settingsRevision = 1;
+    candidate.append(imported.normalized());
+    QVERIFY2(registry.persistPanelSetTransaction(previous, candidate, &error), qPrintable(error));
+    QVERIFY(registry.panelIds().contains(QStringLiteral("free-p0123456789abcdef0123456789abcdef")));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-1"));
+    QCOMPARE(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")), QStringLiteral("panel-1"));
+}
+
+// At the highest number nothing more is given out: no record is made and
+// the saved number stays as it was.
+void PanelRegistryTest::refusesANewPanelPastTheHighestNumber()
+{
+    const ArchDock::PanelNumberStore store;
+    QString error;
+    QVERIFY2(store.raise(NumberKind::Free, ArchDock::PanelNumberStore::Highest, &error), qPrintable(error));
+    QVERIFY2(store.raise(NumberKind::Panel, ArchDock::PanelNumberStore::Highest - 1, &error),
+             qPrintable(error));
+    const auto savedBytes = [&store] {
+        QFile file(store.path());
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    const QByteArray before = savedBytes();
+    PanelRegistry registry;
+    const QStringList ids = registry.panelIds();
+    QVERIFY(registry.addFreePanel().isEmpty());
+    QVERIFY(registry.beginFreePanelCreation(QStringLiteral("archdock-free-test-highest")).isEmpty());
+    QCOMPARE(registry.panelIds(), ids);
+    QCOMPARE(savedBytes(), before);
+    // The other kind's last number is still given out, once.
+    QCOMPARE(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")), QStringLiteral("panel-999999999"));
+    QVERIFY(registry.addPanel(QStringLiteral("left"), QStringLiteral("empty")).isEmpty());
+    QCOMPARE(registry.panelIds().size(), ids.size() + 1);
+}
+
+// While the saved panels cannot be read no panel is made, an edge panel or
+// bar no more than a free one, and no number is written.
+void PanelRegistryTest::givesNoNumberWhileTheSavedPanelsCannotBeRead()
+{
+    const QByteArray damaged = QByteArrayLiteral("{not-json");
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/panels"), damaged);
+    settings.sync();
+    PanelRegistry registry;
+    QVERIFY(registry.persistenceBlocked());
+    QVERIFY(registry.beginFreePanelCreation(QStringLiteral("archdock-free-test-blocked")).isEmpty());
+    QVERIFY(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")).isEmpty());
+    QVERIFY(registry.addPanel(QStringLiteral("left"), QStringLiteral("empty"), QStringLiteral("bar")).isEmpty());
+    QVERIFY(registry.addFreePanel().isEmpty());
+    QVERIFY(registry.panelIds().isEmpty());
+    QVERIFY(!QFileInfo::exists(ArchDock::PanelNumberStore().path()));
+    settings.sync();
+    QCOMPARE(settings.value(QStringLiteral("dock/panels")).toByteArray(), damaged);
+}
+
+// A saved profile keeps its panels' numbers: no new panel takes one, a
+// profile that puts its own panel back keeps it under its number, and an
+// imported profile's panels move no number.
+void PanelRegistryTest::profilesKeepTheirNumbersUsed()
+{
+    auto saved = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("free-5"), QStringLiteral("Evening free"), QStringLiteral("free"), false);
+    QVERIFY(ArchDock::ProfileStore().create(QStringLiteral("Evening"), {saved.normalized()}).has_value());
+    PanelRegistry registry;
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-6"));
+
+    const auto previous = registry.panelDefinitions();
+    auto candidate = previous;
+    for (auto &panel : candidate) ++panel.settingsRevision;
+    auto own = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("free-8"), QStringLiteral("Morning free"), QStringLiteral("free"), false);
+    own.settingsRevision = 1;
+    candidate.append(own.normalized());
+    QString error;
+    QVERIFY2(registry.persistPanelSetTransaction(previous, candidate, &error), qPrintable(error));
+    QVERIFY(registry.panelIds().contains(QStringLiteral("free-8")));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-9"));
+
+    QTemporaryDir elsewhere;
+    QVERIFY(elsewhere.isValid());
+    const ArchDock::ProfileStore source(elsewhere.filePath(QStringLiteral("profiles")));
+    auto far = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("free-50"), QStringLiteral("Far free"), QStringLiteral("free"), false);
+    const auto exported = source.create(QStringLiteral("Far"), {far.normalized()}, &error);
+    QVERIFY2(exported.has_value(), qPrintable(error));
+    const QString path = elsewhere.filePath(QStringLiteral("far.json"));
+    QVERIFY2(source.exportProfile(exported->id, exported->revision, path, &error), qPrintable(error));
+    const auto imported = ArchDock::ProfileStore().importProfile(path, {}, &error);
+    QVERIFY2(imported.has_value(), qPrintable(error));
+    QCOMPARE(ArchDock::PanelNumberStore::numberOf(imported->panels.first().identity.id, NumberKind::Free),
+             qint64(0));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-10"));
+}
+
+// The numbers Plasma still shows on Arch Dock's widgets are skipped. They
+// only ever raise the count, each kind its own.
+void PanelRegistryTest::takesTheNumbersPlasmaShows()
+{
+    PanelRegistry registry;
+    registry.notePanelNumbersShown(NumberKind::Free, 12);
+    registry.notePanelNumbersShown(NumberKind::Free, 4);
+    registry.notePanelNumbersShown(NumberKind::Panel, -3);
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-13"));
+    QCOMPARE(registry.addPanel(QStringLiteral("top"), QStringLiteral("empty")), QStringLiteral("panel-1"));
+    registry.notePanelNumbersShown(NumberKind::Panel, 30);
+    QCOMPARE(registry.addPanel(QStringLiteral("left"), QStringLiteral("empty"), QStringLiteral("bar")),
+             QStringLiteral("panel-31"));
+    QCOMPARE(registry.addFreePanel(), QStringLiteral("free-14"));
+}
+
+// Restoring a configuration backup made before panels were added cannot
+// lower the count: Plasma's widgets do not go back with it.
+void PanelRegistryTest::aRestoreCannotLowerTheNumber()
+{
+    ArchDock::ConfigurationBackup backup;
+    QString error;
+    QString before;
+    {
+        PanelRegistry registry;
+        before = backup.capture(QStringLiteral("panel-number-test"), &error);
+        QVERIFY2(!before.isEmpty(), qPrintable(error));
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-1"));
+        QCOMPARE(registry.addFreePanel(), QStringLiteral("free-2"));
+    }
+    QVERIFY2(backup.restore(before, &error), qPrintable(error));
+    // The restore keeps a backup of what it replaced; without that one too,
+    // the numbers file alone keeps the numbers used.
+    for (const QString &id : backup.backups())
+    {
+        if (id != before)
+            QVERIFY(QDir(QDir(ArchDock::ConfigurationBackup::defaultRoot()).filePath(id)).removeRecursively());
+    }
+    PanelRegistry restored;
+    QVERIFY(!restored.panelIds().contains(QStringLiteral("free-2")));
+    QCOMPARE(restored.addFreePanel(), QStringLiteral("free-3"));
 }
 
 void PanelRegistryTest::restoresFreePanelPlasmaLost()

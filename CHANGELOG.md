@@ -47,8 +47,16 @@
   panel on the desktop it removed neither and said nothing; it now removes
   every copy. When Plasma refuses (widgets locked) or does not answer, or
   Arch Dock is stopped, the panel stays and says why for a few seconds. A
-  leftover widget whose panel has moved on, or is gone, cannot remove
-  another panel and says so.
+  leftover widget whose panel is gone, or whose free panel's number a newer
+  panel took, cannot remove another panel and says so.
+- **A panel's number is never given out again.** A new panel took the
+  lowest number no panel had, so a widget that a removed panel left behind
+  in Plasma could take a newer panel with the same number for its own.
+  Every new panel, and every panel brought back, now gets a number never
+  used before, also after a restart or a restored backup, so a widget left
+  behind by a panel removed from now on does not take a newer panel for its
+  own. A saved profile still puts its own panels back under their own
+  numbers.
 - **Ending Arch Dock is not "quit for the whole login".** Ended from System
   Monitor or with pkill, Arch Dock kept itself off until the next login,
   silently. It now starts again as soon as anything asks for it: a panel,

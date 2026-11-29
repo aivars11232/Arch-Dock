@@ -17,6 +17,11 @@ profile_ok() {
 }
 profile_data_root() { printf '%s/Arch Dock/Arch Dock\n' "$XDG_DATA_HOME"; }
 profile_no_journal() { [[ ! -e "$(profile_data_root)/profile-apply-journal.json" ]]; }
+# Every panel's number and the Plasma panel or widget it has.
+profile_hosts() {
+    panel_registry_json | jq -c 'map({id, nativePanelId, nativeDockAppletId, nativeOwnershipToken,
+        freeDesktopContainmentId, freeDockAppletId, freeOwnershipToken}) | sort_by(.id)'
+}
 profile_native_snapshot() {
     printf '%s;%s\n' "$(preset_host_snapshot "$1")" \
         "$(plasma_script "var p = panelById($1); if (!p) { print('missing'); } else { p.currentConfigGroup = ['ArchDock']; print(String(p.hiding) + '|' + String(p.readConfig('temporaryHidden', '0'))); }" | gvariant_string)"
@@ -140,6 +145,45 @@ PY
     wait_for_free_host_snapshot_stable "$free_desktop" "$free_applet" profile >/dev/null
     preset_unrelated_unchanged P1
     profile_no_journal
+
+    # The same profile again: its panels keep their numbers and their
+    # widgets, and nothing new is made.
+    log_session_phase 'P1b the same profile again keeps every number and widget'
+    local hosts_after_first
+    hosts_after_first="$(profile_hosts)"
+    profile_ok applyProfile "$imported" 1 >/dev/null
+    wait_for_native_panel_placement "$host" "$native_id" bottom center profile
+    wait_for_free_host_snapshot_stable "$free_desktop" "$free_applet" profile >/dev/null
+    preset_require_equal "$hosts_after_first" "$(profile_hosts)" 'a second apply keeps every number and widget'
+    preset_require_equal 1 "$(free_host_match_count "$free_id" "$(panel_registry_value "$free_id" freeOwnershipToken)")" 'still one owned profile free host'
+    profile_no_journal
+
+    # A widget left behind that carries the profile's free-panel number under
+    # another token stops the apply before anything changes.
+    log_session_phase 'P1c a leftover widget with a profile panel number refuses the apply'
+    local leftover leftover_desktop leftover_applet free_before_refusal
+    leftover="$(create_duplicate_free_host_fixture "$free_desktop" "$free_id" archdock-free-profile-leftover)"
+    leftover_desktop="${leftover%%|*}"; leftover_applet="${leftover#*|}"
+    [[ "$leftover_desktop" =~ ^[0-9]+$ && "$leftover_applet" =~ ^[0-9]+$ ]] || {
+        printf 'Could not leave a widget with the profile panel number behind: %s\n' "$leftover" >&2; return 1;
+    }
+    wait_for_free_host_match_count "$free_id" archdock-free-profile-leftover 1
+    before="$(panel_registry_json)"
+    free_before_refusal="$(free_host_snapshot "$free_desktop" "$free_applet")"
+    reply="$(profile_call applyProfile "$imported" 1)"
+    jq -e '.success == false and .errorCode == "profile-foreign-host-conflict"' <<<"$reply" >/dev/null || {
+        printf 'Expected the apply to be refused for the leftover widget: %s\n' "$reply" >&2; return 1;
+    }
+    preset_require_equal "$before" "$(panel_registry_json)" 'refused apply registry preserved'
+    preset_require_equal "$free_before_refusal" "$(free_host_snapshot "$free_desktop" "$free_applet")" 'refused apply free host preserved'
+    preset_require_equal 1 "$(free_host_match_count "$free_id" "$(panel_registry_value "$free_id" freeOwnershipToken)")" 'refused apply keeps one owned free host'
+    profile_no_journal
+    [[ "$(remove_owned_free_host_fixture "$leftover_desktop" "$leftover_applet" "$free_id" archdock-free-profile-leftover)" == '1' ]] || {
+        printf 'Could not remove the leftover widget with the profile panel number.\n' >&2; return 1;
+    }
+    wait_for_free_host_absent "$leftover_desktop" "$leftover_applet"
+    preset_require_equal 1 "$(free_host_match_count "$free_id" "$(panel_registry_value "$free_id" freeOwnershipToken)")" 'the owned free host stays after the leftover goes'
+    preset_unrelated_unchanged P1c
 
     local failed settings_file settings_dir native_before free_before backup journal
     failed="$(profile_ok createProfile 'Rollback fixture' | jq -r .profileId)"

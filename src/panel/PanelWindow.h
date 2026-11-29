@@ -569,6 +569,11 @@ private:
         const QString &panelId,
         const QString &ownershipToken) const;
     [[nodiscard]] std::optional<int> freePanelWidgetCount(const QString &panelId) const;
+    // Before a new panel takes its number: tells the panel list the highest
+    // number of this kind that Plasma still shows on an Arch Dock panel or
+    // widget, read only, so a widget left behind by a removed panel never
+    // shows the new one. Without an answer the panel is made all the same.
+    void notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind kind);
     [[nodiscard]] ArchDock::FreePanelHostDiscoveryResult discoverOwnedFreePanelHost(
         const QString &panelId,
         const QString &ownershipToken) const;

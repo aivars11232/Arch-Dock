@@ -201,7 +201,9 @@ login, and on Remove Panel doing nothing when a panel had two copies.
   the same number, but it shows that panel's icons until it is removed in
   Plasma's edit mode. Numbers that are never reused end this; the owner
   chose to have that done before the package (it touches profiles, so it
-  comes with its own tests).
+  comes with its own tests). Done on 29 November for panels made from then
+  on: see "Panel numbers are never given out again" below, which also says
+  what still holds for edge panels.
 - An edge panel that keeps its icons while Arch Dock is stopped shows no
   notice over them; its menu has Start Arch Dock.
 - The two looks 30 s apart and the put-back after a start are checked on
@@ -1362,3 +1364,192 @@ step.
 built with one job (2064 s), the follow-up's tests one at a time: 16 of 16
 passed in 13 minutes, and all 1132 committed files are the same in the clone
 and the workspace. Logs: `evidence/BREAKAGE-FIX-S5/followup/recheck/`.
+
+## Panel numbers are never given out again (29 November)
+
+The owner chose this part of audit finding 72 for before the package (26
+November) and, on 29 November, answered its one question: a saved profile
+keeps its panels' numbers. It answers Step 1's open point about numbers
+that are given out again.
+
+Every panel Arch Dock makes has a hidden number: free-1, free-2 and so on
+for free panels, panel-1, panel-2 and so on for edge panels and bars.
+Panel Studio shows the panels' own names, such as "Circle 2", not these
+numbers; Bottom, Top and Side, and the panels that a preset's trial or an
+imported profile brings, have fixed marks that carry no number.
+
+### Report 1
+
+**What was wrong.** A new panel got the lowest number no panel had at that
+moment, so a number came back as soon as its panel was gone. A widget that
+a removed panel left behind in Plasma (one Plasma kept, or one that came
+back with Plasma's Undo) then carried the number of a newer panel: it
+showed that panel, and on a screen edge its Remove Panel removed it (Step
+1's check against this covers free panels only: an edge panel's widget
+carries no hidden mark of its own panel). Bring back of a removed panel
+also took the lowest free number, often the removed panel's own, so the
+widget the removal left behind showed the panel brought back. On private
+desktops with the owner's own Arch Dock data, the code before this piece
+gave a new free panel free-2 three times running, and a new edge panel
+panel-1 three times, each after the one before had been removed.
+
+**What changed.**
+
+- A new panel's number is one past the highest number of its kind that
+  Arch Dock has ever given out or can still find. Free panels count on
+  their own; edge panels and bars share one count.
+- The highest number given out is written down before the panel itself is
+  saved, in a file of its own (panel-numbers.json in Arch Dock's data
+  folder). It is outside the settings file and outside the configuration
+  backups, so restoring a backup cannot lower it (Plasma's widgets do not
+  go back with a restore). If a shortcut to another file is put in its
+  place, Arch Dock does not follow it: it reads nothing from it and writes
+  a real file instead.
+- The file alone is not trusted. Every new number is also above every
+  number still written in Arch Dock's saved files (the removed panels, the
+  notes Arch Dock keeps while it applies a profile or tries a preset, the
+  saved profiles, the backups' settings and profiles, the theme folders,
+  the old panel list) and above every number Plasma still shows on an Arch
+  Dock panel or widget. Plasma is asked once, read only, just before each
+  new panel. A lost, damaged or edited file therefore cannot bring back a
+  number that is still written in those files or shown by Plasma. The
+  first panel made after the update already skips them all: with the
+  owner's data, the first new free panel was free-24, because free-23 is
+  still written in one of their configuration backups.
+- A panel whose making fails after its number was written down keeps that
+  number used up; gaps in the numbers do no harm.
+- New: no panel is made while its number cannot be written down (Arch
+  Dock's data folder cannot be written), and Bring back is refused then
+  too; before, that stopped nothing. While Arch Dock cannot read its saved
+  panels, edge panels and bars are now refused as well, as free panels
+  already were; before, they were made without being saved, and after the
+  next start Arch Dock no longer knew their Plasma panel.
+- Profiles are unchanged: applying a profile puts its own panels back under
+  their own numbers, and no new panel takes a number a saved profile holds.
+  Bring back still makes a new panel the usual way, so it now gets a number
+  never used before (before, that was often the removed panel's own).
+
+**Checks.**
+
+- A read-only design check before the change (four reports and the plan,
+  `evidence/PANEL-NUMBERS/design-wf_a58cae5e-362.json`), a read-only
+  review of the change (four reviewers, a sceptic for each area's findings
+  and a completeness critic, 8 agents,
+  `evidence/PANEL-NUMBERS/review-wf_c991ffdc-460.json`) and a read-only
+  check of this report (3 agents,
+  `evidence/PANEL-NUMBERS/report-check-wf_757e6ae0-653.json`). The review
+  had 6 findings: 4 confirmed, 2 refuted; the critic found nothing missing.
+  Fixed after it: the new CHANGELOG line and Step 1's older one beside it
+  (which said a leftover widget cannot remove another panel, true for free
+  panels only), a preset's trial free panel in the tests, and the lifecycle
+  test, which now checks each place where Plasma can show a number on its
+  own. The report check found wrong figures and paths, claims that went
+  too far and developer words; this report is the corrected one. Left as
+  it is: see "Seen, not changed".
+- New tests. For the numbers file and the search: what counts as a number
+  (fixed marks, the hidden marks of free panels' widgets, "free-0",
+  "free-007", ten digits), the saved numbers (missing, good, a shortcut to
+  another file, a folder, too big, unreadable, broken, negative, a
+  fraction, too high), raising never lowers and keeps the other count, a
+  shortcut is replaced and never written through, every saved place is
+  found on its own, a backup's themes and presets are not read, shortcuts,
+  files over 8 MB and unreadable files are skipped and named, and at most
+  4,096 files are read. For the panel list: never again, also after a
+  restart; one count for edge panels and bars; each saved place on its own
+  with the numbers file gone; a saved number lowered by hand, broken or
+  higher; panels without a number; the highest number; saved panels that
+  cannot be read; profiles (a saved one, one put back, an imported one);
+  Plasma's numbers; a restore. Changed tests: a panel given up or refused
+  while being made keeps its number used up; a removed free panel's number
+  is not given out again, also after a restart; Bring back of a bar gets a
+  new number and a profile saved before the removal stays as it was; a
+  made-up number for a panel that does not exist ("panel-404", which would
+  one day exist) became one that can never be a number. The lifecycle test
+  on a private desktop: a widget left behind by a removed free panel does
+  not stop Bring back and never shows the panel brought back; numbers stay
+  used over Arch Dock's restart; and Plasma's numbers are skipped, each
+  place on its own (a free panel's widget on the desktop with free-9, then
+  free-10; an edge panel's widget on the desktop with panel-11, then
+  panel-12; a Plasma panel's own Arch Dock mark with panel-26, then
+  panel-27; a dock widget in that panel with panel-46, then panel-47). The
+  profile test on a private desktop: applying the same profile again keeps
+  every number and widget, and a widget left behind with a profile panel's
+  number, marked as another panel's widget, stops the apply before
+  anything changes (this had no test).
+- On the old rule (this piece's files with the numbering put back to the
+  lowest free number, nothing written down): 11 of the 12 new or changed
+  panel list cases fail; the one that passes checks that panels without a
+  number, such as Bottom or a trial panel, do not push the count up, which
+  was already so before. The Studio backend's test fails at the Bring back
+  check (`evidence/PANEL-NUMBERS/old-rule/`), and the lifecycle test stops
+  where the number should have been written down
+  (`evidence/PANEL-NUMBERS/lifecycle/old-rule-1.log`). The profile test's
+  two new steps pass on the old rule as well: they guard what this piece
+  must not change.
+- The piece's tests one at a time: 8 of 8 passed
+  (`evidence/PANEL-NUMBERS/tests-1/`), and the panel list's test again
+  after the review's fixes (`tests-2/`). The lifecycle test passed in full
+  twice: before the review's fixes (219 s), and in its final form with the
+  four places above (226 s) (`evidence/PANEL-NUMBERS/lifecycle/`). The
+  profile tests passed (`evidence/PANEL-NUMBERS/profile-matrix/`).
+- Speed, on private desktops with the owner's Arch Dock settings and data,
+  the code before this piece against this piece, three alternating pairs,
+  each adding and removing a free panel and an empty edge panel three times
+  (`evidence/PANEL-NUMBERS/speed/summary.txt`). Adding a free panel took
+  480 ms before and 511 ms now (average of the second and third rounds; the
+  first round takes about 1.6 to 1.7 s with either code, 1.69 s before and
+  1.60 s now). Adding an edge panel took 707 ms before and 729 ms now
+  (average of all nine rounds; 692 and 741 ms over the second and third
+  rounds alone). So a new panel takes a few hundredths of a second longer
+  (about 0.02 to 0.05 s): the question to Plasma, the search of the saved
+  files and the one written file. The owner's data folder holds about a
+  dozen such files (about 1.3 MB together); searching 4,096 small test
+  files, the most it reads, takes under a fifth of a second, writing them
+  included (`evidence/PANEL-NUMBERS/worst-case-search.txt`). The owner's
+  own files were unchanged after every run.
+- Complete suite, one test at a time: 156 of 157 passed in 55 minutes; the
+  Star layout's travel check failed as in every step (by 16.4 this time;
+  earlier runs measured from about 12 to 16)
+  (`evidence/PANEL-NUMBERS/suite-1.log`).
+
+**Seen, not changed.**
+
+- When Bring back of a free panel fails before Plasma is asked to add it
+  (no number can be written down, every number is taken, or the saved
+  panels cannot be read), Panel Studio says "Plasma did not add the panel
+  to the desktop. Try again." That wording is older than this piece (it
+  already showed when the saved panels could not be written), and this
+  piece leaves Bring back's own code as it was. Edge panels and bars say
+  "The panel could not be added. Try again."
+
+**What remains of finding 72.** From now on no number is given to a second
+panel, so a widget left behind by a panel removed from now on does not
+take a newer panel for its own (but see the first two risks). A leftover
+widget still shows an empty panel (on an edge, the shared launchers and
+open applications), does not say it is left over, and stays until it is
+removed in Plasma's edit mode (its own Remove Panel says to do that).
+While it carries a number a saved profile holds, applying that profile is
+refused with "Profile action failed (profile-foreign-host-conflict)." (now
+tested). Fixing those is parts 2 and 3 of the audit's plan, which were not
+chosen.
+
+**Risks.**
+
+- A widget left over from before this update that already carries the
+  number of a panel made since (the old rule gave that number out again)
+  still shows that panel, and on a screen edge its Remove Panel still
+  removes it: an edge panel's widget has no hidden mark of its own panel
+  to check (part 2 of the audit's plan). This piece only stops new cases.
+  On the owner's PC no panel has a number now (only Bottom, Top and Side),
+  so none of their leftovers shares one.
+- A leftover widget whose number Arch Dock has forgotten (one from before
+  this update, or one whose number only a lost numbers file remembered)
+  can still meet one new panel with its number, if Plasma does not list
+  the widget at that moment (Plasma not answering, or the widget waiting
+  in Plasma's Undo).
+- Profiles saved before this change can hold a number that was later given
+  to another panel under the old rule; applying them still takes that panel
+  for the profile's own. This piece only stops new cases.
+- Numbers only grow: Arch Dock's log shows free-37 rather than free-1. At
+  999,999,999 no more panels are made, which only a file or widget
+  carrying such a number on purpose could cause.

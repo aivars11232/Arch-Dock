@@ -16,6 +16,7 @@
 #include "themes/ThemeAssetProcessor.h"
 #include "themes/ThemePackage.h"
 #include "persistence/ConfigurationBackup.h"
+#include "persistence/PanelNumberStore.h"
 
 #include <QColor>
 #include <QCryptographicHash>
@@ -1868,6 +1869,56 @@ std::optional<PanelRegistry::FreeHostAssociation> PanelRegistry::freeHostAssocia
     return association;
 }
 
+void PanelRegistry::notePanelNumbersShown(ArchDock::PanelNumberStore::Kind kind, qint64 highest)
+{
+    qint64 &shown = kind == ArchDock::PanelNumberStore::Kind::Free ? m_shownFreeNumber : m_shownPanelNumber;
+    shown = std::max(shown, std::clamp<qint64>(highest, 0, ArchDock::PanelNumberStore::Highest));
+}
+
+QString PanelRegistry::nextPanelId(ArchDock::PanelNumberStore::Kind kind)
+{
+    using Store = ArchDock::PanelNumberStore;
+    // While the saved panels cannot be read, nothing is written and no panel
+    // is made: its record could not be kept either.
+    if (m_persistenceBlocked)
+    {
+        qWarning().noquote() << "No new panel: the saved panels cannot be read";
+        return {};
+    }
+
+    const Store store;
+    QString problem;
+    qint64 highest = store.saved(kind, &problem);
+    if (!problem.isEmpty())
+        qWarning().noquote() << "Saved panel numbers not used:" << problem << store.path();
+    // Every number still written somewhere counts too, so a lost or edited
+    // numbers file can never bring a number back.
+    QStringList skipped;
+    highest = std::max(highest, store.found(kind, &skipped));
+    for (const QString &file : std::as_const(skipped))
+        qWarning().noquote() << "Panel numbers: not searched:" << file;
+    for (const QVariantMap &panel : std::as_const(m_panels))
+        highest = std::max(highest, Store::numberOf(panel.value(QStringLiteral("id")).toString(), kind));
+    highest = std::max(highest, Store::highestIn(m_legacySource, kind));
+    highest = std::max(highest, Store::highestIn(
+        QSettings().value(QString::fromLatin1(kPanelLegacyBackupKey)).toByteArray(), kind));
+    highest = std::max(highest, kind == Store::Kind::Free ? m_shownFreeNumber : m_shownPanelNumber);
+
+    if (highest >= Store::Highest)
+    {
+        qWarning().noquote() << "No new panel: every panel number up to" << Store::Highest << "is taken";
+        return {};
+    }
+    QString error;
+    if (!store.raise(kind, highest + 1, &error))
+    {
+        qWarning().noquote() << "No new panel: its number could not be written down:" << error << store.path();
+        return {};
+    }
+    return (kind == Store::Kind::Free ? QStringLiteral("free-") : QStringLiteral("panel-")) +
+        QString::number(highest + 1);
+}
+
 QString PanelRegistry::beginFreePanelCreation(const QString &ownershipToken)
 {
     const QString normalizedToken = ownershipToken.trimmed();
@@ -1877,12 +1928,11 @@ QString PanelRegistry::beginFreePanelCreation(const QString &ownershipToken)
         return {};
     }
 
-    int sequence = 1;
-    QString id;
-    do
+    const QString id = nextPanelId(ArchDock::PanelNumberStore::Kind::Free);
+    if (id.isEmpty())
     {
-        id = QStringLiteral("free-%1").arg(sequence++);
-    } while (record(id));
+        return {};
+    }
 
     QVariantMap panel = makePanel(
         id,
@@ -2774,12 +2824,11 @@ QString PanelRegistry::addPanel(const QString &edge, const QString &type, const 
         return {};
     }
 
-    int sequence = 1;
-    QString id;
-    do
+    const QString id = nextPanelId(ArchDock::PanelNumberStore::Kind::Panel);
+    if (id.isEmpty())
     {
-        id = QStringLiteral("panel-%1").arg(sequence++);
-    } while (record(id));
+        return {};
+    }
 
     QVariantMap panel = makePanel(
         id,
@@ -2805,12 +2854,11 @@ QString PanelRegistry::addPanel(const QString &edge, const QString &type, const 
 
 QString PanelRegistry::addFreePanel()
 {
-    int sequence = 1;
-    QString id;
-    do
+    const QString id = nextPanelId(ArchDock::PanelNumberStore::Kind::Free);
+    if (id.isEmpty())
     {
-        id = QStringLiteral("free-%1").arg(sequence++);
-    } while (record(id));
+        return {};
+    }
 
     QVariantMap panel = makePanel(id, ArchDock::uniquePanelName(
                                       ArchDock::panelBaseName(QStringLiteral("free"), QStringLiteral("circular")),

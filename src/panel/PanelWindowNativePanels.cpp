@@ -50,6 +50,7 @@ QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
         return {};
     }
 
+    notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Panel);
     const QString panelId = m_panelRegistry.addPanel(normalizedEdge, normalizedType);
     if (panelId.isEmpty())
     {
@@ -1379,9 +1380,10 @@ QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QStri
                 {QStringLiteral("message"),
                  tr("Arch Dock no longer has this panel; remove the widget in Plasma's edit mode.")}};
     }
-    // A widget left over from a removed panel can carry the number of a
-    // newer panel (numbers are used again): its Remove Panel must not
-    // remove that panel. A free panel's widget carries its panel's token.
+    // A panel number is never given out again, but a widget left over from
+    // before that rule can still carry the number of a newer panel: its
+    // Remove Panel must not remove that panel. A free panel's widget carries
+    // its panel's token.
     if (m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() == QStringLiteral("free"))
     {
         const auto association = m_panelRegistry.freeHostAssociation(panelId);

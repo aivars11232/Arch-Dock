@@ -787,6 +787,58 @@ free_host_match_count() {
         gvariant_string
 }
 
+free_panel_widget_count() {
+    local panel_id="$1"
+    plasma_script \
+        "var count = 0; var all = desktops(); for (var index = 0; index < all.length; ++index) { var desktop = all[index]; var docks = desktop.widgets('org.archdock.dock'); for (var dockIndex = 0; dockIndex < docks.length; ++dockIndex) { var dock = desktop.widgetById(docks[dockIndex].id); if (!dock || dock.type !== 'org.archdock.dock') { continue; } dock.currentConfigGroup = ['General']; if (String(dock.readConfig('panelId', '')) === '$panel_id') { ++count; } } } print(String(count));" |
+        gvariant_string
+}
+
+# A plain Plasma panel on the left edge carrying an Arch Dock mark, as one
+# left behind by a removed edge panel; prints its containment id.
+create_leftover_plasma_panel_fixture() {
+    local panel_id="$1"
+    plasma_script \
+        "var result = (function() { var panel = null; try { panel = new Panel; if (!panel || panel.id < 0) { return -1; } panel.screen = 0; panel.location = 'left'; panel.currentConfigGroup = ['ArchDock']; panel.writeConfig('panelId', '$panel_id'); panel.writeConfig('ownerToken', 'archdock-native-leftover-test'); panel.reloadConfig(); return panel.id; } catch (error) { if (panel) { panel.remove(); } return -3; } })(); print(String(result));" |
+        gvariant_string
+}
+
+add_dock_widget_to_panel_fixture() {
+    local containment_id="$1"
+    local panel_id="$2"
+    plasma_script \
+        "var panel = panelById($containment_id); var dock = panel ? panel.addWidget('org.archdock.dock') : null; if (!dock || Number(dock.id) < 0) { print('-1'); } else { dock.currentConfigGroup = ['General']; dock.writeConfig('panelId', '$panel_id'); dock.writeConfig('panelType', 'empty'); dock.reloadConfig(); print(String(dock.id)); }" |
+        gvariant_string
+}
+
+remove_plasma_panel_fixture() {
+    local containment_id="$1"
+    plasma_script \
+        "var panel = panelById($containment_id); if (!panel) { print(0); } else { panel.remove(); print(1); }" |
+        gvariant_string
+}
+
+# Adds an empty top edge panel, requires its number to be above $1, and
+# removes it again.
+require_next_edge_number_above() {
+    local above="$1"
+    local place="$2"
+    local edge_id
+    edge_id="$(panel_call createNativePanel top empty | gvariant_string)"
+    [[ "$edge_id" =~ ^panel-([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$above" ]] || {
+        printf 'A new edge panel took a number Plasma still shows on %s: %s, not above panel-%s\n' \
+            "$place" "${edge_id:-none}" "$above" >&2
+        exit 1
+    }
+    require_true_reply "$(panel_call removeNativeKdePanel "$edge_id")"
+    panel_call removePanel "$edge_id" >/dev/null
+    wait_for_panel_registry_absent "$edge_id"
+}
+
+panel_numbers_file() {
+    printf '%s/Arch Dock/Arch Dock/panel-numbers.json\n' "$XDG_DATA_HOME"
+}
+
 free_bootstrap_artifact_count() {
     local bridge_containment_id="$1"
     local bootstrap_token="$2"
@@ -2238,8 +2290,8 @@ run_session() {
     local panel_id
     panel_id="$(panel_call createNativePanel bottom hybrid | gvariant_string)"
     [[ -n "$panel_id" ]] || {
-        printf 'Could not create an Arch Dock test panel: placement=%s\n' \
-            "$(panel_call nativePanelPlacementStatus panel-1)" >&2
+        printf 'Could not create an Arch Dock test panel: panels=%s\n' \
+            "$(panel_registry_json 2>/dev/null | jq -c '[.[].id]' 2>/dev/null)" >&2
         exit 1
     }
     wait_for_signal_monitor nativePanelRecoveryFinished
@@ -3182,6 +3234,12 @@ run_session() {
     # it over a restart: the next Arch Dock does not delete the panel but,
     # once Plasma has had time to load (90 s) and the widget stayed missing
     # on a second look, puts it back on the desktop with its settings.
+    # Every free-panel number given out so far stays used over the restart.
+    local free_number_before_restart
+    free_number_before_restart="$(jq -er '.free' "$(panel_numbers_file)")" || {
+        printf 'No free-panel number was written down: %s\n' "$(cat "$(panel_numbers_file)" 2>/dev/null)" >&2
+        exit 1
+    }
     stop_arch_dock
     start_arch_dock arch-dock-free-zero-match.log
     start_signal_monitor nativePanelRecoveryFinished
@@ -3264,6 +3322,20 @@ run_session() {
         "$unrelated_containment_id" "$unrelated_snapshot" 'verified free-host cleanup'
     log_session_phase 'removed the final verified free host with its second copy'
 
+    # A widget of the removed panel stays behind under another token, as one
+    # Plasma kept back. It does not stop Bring back, and the panel brought
+    # back gets a number never given out before, so the leftover never shows
+    # it.
+    local leftover_fixture leftover_desktop_id leftover_applet_id
+    leftover_fixture="$(create_duplicate_free_host_fixture \
+        "$template_containment_id" "$template_panel_id" archdock-free-leftover-test)"
+    IFS='|' read -r leftover_desktop_id leftover_applet_id <<<"$leftover_fixture"
+    [[ "$leftover_desktop_id" =~ ^[0-9]+$ && "$leftover_applet_id" =~ ^[0-9]+$ ]] || {
+        printf 'Could not leave a widget of the removed free panel behind: %s\n' "$leftover_fixture" >&2
+        exit 1
+    }
+    wait_for_free_host_match_count "$template_panel_id" archdock-free-leftover-test 1
+
     # Its settings were kept; Bring back makes a new free panel with them,
     # on the desktop with a widget of its own, and the kept copy goes.
     local removed_file removed_key back_reply back_panel_id back_token
@@ -3287,6 +3359,21 @@ run_session() {
         printf 'The free panel brought back is not the kept one, or has no widget of its own.\n' >&2
         exit 1
     }
+    [[ "$back_panel_id" =~ ^free-([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$free_number_before_restart" &&
+        "$back_panel_id" != "$template_panel_id" &&
+        "$(free_panel_widget_count "$back_panel_id")" == '1' ]] || {
+        printf 'The free panel brought back reused a number: %s (removed %s, highest before the restart free-%s, widgets %s)\n' \
+            "$back_panel_id" "$template_panel_id" "$free_number_before_restart" \
+            "$(free_panel_widget_count "$back_panel_id" 2>/dev/null || true)" >&2
+        exit 1
+    }
+    [[ "$(remove_owned_free_host_fixture \
+        "$leftover_desktop_id" "$leftover_applet_id" \
+        "$template_panel_id" archdock-free-leftover-test)" == '1' ]] || {
+        printf 'Could not remove the widget left behind by the removed free panel.\n' >&2
+        exit 1
+    }
+    wait_for_free_host_absent "$leftover_desktop_id" "$leftover_applet_id"
     log_session_phase 'brought a removed free panel back with its settings and its own widget'
     start_signal_monitor nativePanelRecoveryFinished
     panel_call removePanel "$back_panel_id" >/dev/null
@@ -3297,6 +3384,84 @@ run_session() {
         printf 'Removing the panel brought back left a free panel behind.\n' >&2
         exit 1
     }
+
+    # Plasma still shows numbers above every saved one, left behind on
+    # widgets and on a Plasma panel: each new panel takes a higher number
+    # still. Each place is checked on its own, with a higher number each
+    # time: a free panel's widget and an edge panel's widget on the desktop,
+    # a Plasma panel's own Arch Dock mark, and a dock widget in that panel.
+    local saved_free saved_panel shown_free shown_panel shown_free_fixture shown_panel_fixture
+    saved_free="$(jq -er '.free // 0' "$(panel_numbers_file)")" &&
+        saved_panel="$(jq -er '.panel // 0' "$(panel_numbers_file)")" || {
+        printf 'The saved panel numbers cannot be read: %s\n' "$(cat "$(panel_numbers_file)" 2>/dev/null)" >&2
+        exit 1
+    }
+    shown_free="free-$((saved_free + 5))"
+    shown_panel="panel-$((saved_panel + 5))"
+    shown_free_fixture="$(create_duplicate_free_host_fixture \
+        "$sentinel_desktop_id" "$shown_free" archdock-free-shown-test)"
+    shown_panel_fixture="$(create_duplicate_free_host_fixture \
+        "$sentinel_desktop_id" "$shown_panel" archdock-native-shown-test)"
+    [[ "$shown_free_fixture" == *'|'* && "$shown_panel_fixture" == *'|'* ]] || {
+        printf 'Could not leave widgets with higher numbers behind: %s %s\n' \
+            "$shown_free_fixture" "$shown_panel_fixture" >&2
+        exit 1
+    }
+    wait_for_free_host_match_count "$shown_free" archdock-free-shown-test 1
+    wait_for_free_host_match_count "$shown_panel" archdock-native-shown-test 1
+    local skipped_reply skipped_free_id skipped_free_token
+    skipped_reply="$(panel_call createFreePanel)"
+    skipped_free_id="$(gvariant_map_string panelId <<<"$skipped_reply")"
+    [[ "$(gvariant_map_boolean success <<<"$skipped_reply")" == 'true' &&
+        "$skipped_free_id" =~ ^free-([0-9]+)$ && "${BASH_REMATCH[1]}" -gt "$((saved_free + 5))" ]] || {
+        printf 'A new free panel took a number Plasma still shows: %s (shown %s)\n' \
+            "$skipped_reply" "$shown_free" >&2
+        exit 1
+    }
+    wait_for_panel_registry_value "$skipped_free_id" freeHostState hosted-owned
+    skipped_free_token="$(panel_registry_value "$skipped_free_id" freeOwnershipToken)"
+    require_next_edge_number_above "$((saved_panel + 5))" 'an edge panel widget on the desktop'
+    local leftover_panel_id leftover_dock_id
+    leftover_panel_id="$(create_leftover_plasma_panel_fixture "panel-$((saved_panel + 20))")"
+    [[ "$leftover_panel_id" =~ ^[0-9]+$ ]] || {
+        printf 'Could not leave a Plasma panel with an Arch Dock mark behind: %s\n' "$leftover_panel_id" >&2
+        exit 1
+    }
+    require_next_edge_number_above "$((saved_panel + 20))" "a Plasma panel's Arch Dock mark"
+    leftover_dock_id="$(add_dock_widget_to_panel_fixture "$leftover_panel_id" "panel-$((saved_panel + 40))")"
+    [[ "$leftover_dock_id" =~ ^[0-9]+$ ]] || {
+        printf 'Could not leave a dock widget in the Plasma panel behind: %s\n' "$leftover_dock_id" >&2
+        exit 1
+    }
+    require_next_edge_number_above "$((saved_panel + 40))" 'a dock widget in a Plasma panel'
+    log_session_phase 'skipped the panel numbers Plasma still shows'
+    [[ "$(remove_plasma_panel_fixture "$leftover_panel_id")" == '1' ]] || {
+        printf 'Could not remove the Plasma panel left behind.\n' >&2
+        exit 1
+    }
+    start_signal_monitor nativePanelRecoveryFinished
+    panel_call removePanel "$skipped_free_id" >/dev/null
+    wait_for_panel_registry_absent "$skipped_free_id"
+    wait_for_free_host_match_count "$skipped_free_id" "$skipped_free_token" 0
+    wait_for_signal_monitor nativePanelRecoveryFinished
+    local shown_fixture shown_desktop_id shown_applet_id shown_id shown_token
+    for shown_fixture in "$shown_free_fixture|$shown_free|archdock-free-shown-test" \
+        "$shown_panel_fixture|$shown_panel|archdock-native-shown-test"; do
+        IFS='|' read -r shown_desktop_id shown_applet_id shown_id shown_token <<<"$shown_fixture"
+        [[ "$(remove_owned_free_host_fixture \
+            "$shown_desktop_id" "$shown_applet_id" "$shown_id" "$shown_token")" == '1' ]] || {
+            printf 'Could not remove the widget left behind with %s.\n' "$shown_id" >&2
+            exit 1
+        }
+        wait_for_free_host_absent "$shown_desktop_id" "$shown_applet_id"
+    done
+    [[ "$(free_panel_count)" == "$((free_count_before_cleanup - 2))" &&
+        "$(free_host_snapshot "$sentinel_desktop_id" "$sentinel_applet_id")" == "$sentinel_snapshot" ]] || {
+        printf 'The panel-number check left a free panel behind or changed the sentinel.\n' >&2
+        exit 1
+    }
+    require_unrelated_panel_unchanged \
+        "$unrelated_containment_id" "$unrelated_snapshot" 'panel numbers Plasma shows'
 
     local removal_registry_snapshot
     removal_registry_snapshot="$(panel_registry_record_snapshot "$panel_id")"

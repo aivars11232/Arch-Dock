@@ -11,7 +11,10 @@ suite. No update key yet: it is made at the package step, so no build of
 this code offers updates. Follow-up of 28 November (the owner's answers):
 no renderer names under Studio's preview or on its cards; switched-off
 controls show faint words (the palette's words are set for active and
-inactive only); Plasma's line at once after an update.
+inactive only); Plasma's line at once after an update. Panel numbers, 29
+November (docs/repairs/BREAKAGE-FIX-2026-11.md, "Panel numbers are never
+given out again"): a new free-N or panel-N is never given out again
+(`PanelNumberStore`, see the panel numbers line below).
 
 - Qt updates: `qt_add_qml_module(arch-dock ...)` compiles QML to bytecode only
   (`QT_QMLCACHEGEN_ARGUMENTS --only-bytecode`, `NO_GENERATE_AOT_VALIDATION`),
@@ -344,6 +347,27 @@ inactive only); Plasma's line at once after an update.
   host keys (and without its name if another panel has it), puts a free
   panel at its saved place, and forgets the copy only once the settings are
   saved. Panel Studio's new-panel page lists them with Bring back.
+- Panel numbers are never given out again: `PanelNumberStore`
+  (`panel-numbers.json` in the app data folder, `{"free": N, "panel": M}`,
+  outside the settings file and the configuration backups, so a restore
+  cannot lower it; never read or written through a symlink). A new free
+  panel gets `free-N`, a new edge panel or bar `panel-N`
+  (`PanelRegistry::nextPanelId`), N one past the highest of its kind in:
+  the saved number, the live panels, the old v1 list, a text search of the
+  data folder's own `.json` files, `profiles/`, each backup's settings and
+  profiles and the `themes/` folder names (`found()`: at most 4096 files;
+  links, files over 8 MB and unreadable files are skipped and logged), and
+  what Plasma shows (`PanelWindow::notePlasmaPanelNumbers`, one read-only
+  script at the start of `createFreePanelTransaction` and just before
+  `addPanel` in `createNativePanel` and `createBar`: every Plasma panel's
+  `ArchDock` panelId and every dock and control widget's `General` panelId;
+  no answer, one log line). The number
+  is written down before the record, so a creation that fails later still
+  uses it up; none is given while the saved panels cannot be read (edge
+  panels and bars are refused then too, as free panels were), when it
+  cannot be written, or past 999,999,999. Built-ins, trial (`free-x…`,
+  `panel-x…`) and imported (`free-p…`, `panel-p…`) ids carry no number.
+  Profiles keep their own panels' numbers; Bring back gets a new one.
 - Remove Panel: `removePanel` returns `{success, errorCode, message}`; on a
   two-copies conflict `removeEveryOwnedFreePanelHost` removes every copy
   with the record's token (refused when Plasma's widgets are locked) and
@@ -365,15 +389,25 @@ inactive only); Plasma's line at once after an update.
   the panel's own colours, light only on the dark notice over icons); while
   stopped every panel's menu has Start Arch Dock (`startArchDockAction`);
   bars go with the bar host while Arch Dock is stopped.
-- Tests: `RemovedPanelStoreTest`, `IntentionalStopTest`,
+- Tests: `RemovedPanelStoreTest`, `PanelNumberStoreTest` (what counts as a
+  number, the saved numbers, the search), `PanelRegistryTest` (never again,
+  over a restart, each place on its own, a lowered, broken or higher saved
+  number, the highest number, blocked saved panels, profiles, Plasma's
+  numbers, a restore), `IntentionalStopTest`,
   `PanelWindowCapabilityTest::barsFollowTheirRecords` (remove and bring back
-  a bar; refused while a Plasma panel stands on its edge; a widget's Remove
+  a bar, under a new number, a profile saved before the removal unchanged;
+  refused while a Plasma panel stands on its edge; a widget's Remove
   Panel for an unknown panel), `removalReportsAndRefusals` (a second
   copy's report, a start-up report and its expiry, a leftover widget's
   token, Plasma not answering leaves the kept list as it was, settings that
   cannot be kept leave the panel), `run-session-startup-smoke.sh` (TERM
   recovers; Start starts it), `run-plasma-lifecycle.sh` (zero-match phase
-  expects the put-back; final phase: two copies, Remove Panel, Bring back).
+  expects the put-back; final phase: two copies, Remove Panel, Bring back
+  past a leftover widget with the removed panel's number, numbers kept over
+  the restart, Plasma's numbers skipped in each of the four places),
+  `run-profile-matrix.sh` (P1b: a second apply keeps every number and
+  widget; P1c: a leftover widget with a profile panel's number refuses the
+  apply with `profile-foreign-host-conflict`).
   The lifecycle test had not run in full since October: the template
   phases now start once the built-in Bottom panel is in Plasma (its
   start-up recovery 5 s after the last desktop change raced their
