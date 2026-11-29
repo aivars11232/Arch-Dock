@@ -566,7 +566,12 @@ Item {
     // (each icon has a stand of its own).
     readonly property var pedestalReliefMesh: pedestalPictureRelief
         ? PlatformGeometry.reliefMesh(pedestalMesh, 0.05, 6000) : null
-    readonly property var pedestalShownMesh: pedestalReliefMesh || pedestalMesh
+    // A stand wearing the panel's decoration (standDecorationShown) has its
+    // top cut finely for the decoration's relief to stand out of it, within
+    // its share of the triangle limit (standTopAllowance).
+    readonly property var pedestalDecorationMesh: standDecorationShown
+        ? PlatformGeometry.topReliefMesh(pedestalMesh, standTopAllowance) : null
+    readonly property var pedestalShownMesh: pedestalReliefMesh || pedestalDecorationMesh || pedestalMesh
     readonly property real pedestalShapeHeight: PlatformGeometry.pedestalShapeHeight(pedestalKind)
     readonly property int pedestalTriangles: pedestalShownMesh.indexes.length / 3
     // Each shape's width per unit, in icon sizes at Size 1, and its reach.
@@ -584,16 +589,26 @@ Item {
         : pedestalTextureChoice === "none" || materialLooks.includes(pedestalTextureChoice)
             ? pedestalTextureChoice : "panel"
     // A stand whose look is Same as the panel wears what the panel is seen
-    // wearing. On a panel wearing a decoration that is the decoration's body
-    // as worn (DecorationScene.standFinish), not the platform hidden under
-    // it; on a generated platform, the platform's look with its picture laid
-    // once across the stand, not the platform's own texture, which is laid
-    // many times round the band and moves with it (Lightning's and Aurora's
-    // moving skies stay shared).
+    // wearing. On a panel wearing a decoration that is the decoration itself
+    // (standsWearDecoration below), or until then and where it is not, the
+    // decoration's body as worn (DecorationScene.standFinish), never the
+    // platform hidden under it; on a generated platform, the platform's look
+    // with its picture laid once across the stand, not the platform's own
+    // texture, which is laid many times round the band and moves with it
+    // (Lightning's and Aurora's moving skies stay shared).
     readonly property bool pedestalLikePanel: pedestalDrawn && !pedestalOwnMaterial
     readonly property var pedestalDecorationFinish: pedestalLikePanel && decorationShown
         ? DecorationScene.standFinish(decoration, decorationChoices) : null
-    readonly property string pedestalPanelTexture: !pedestalLikePanel || pedestalTextureChoice !== "material" ? ""
+    // On a free panel the stands wear the decoration itself: a piece of it
+    // on each, with its plates, details and lights pulsing with the
+    // panel's (StandDecoration3D), once that piece is worked out; until then,
+    // and on a panel along a screen edge, the decoration's body as worn. A
+    // holographic stand and one wearing a picture keep their own.
+    readonly property bool standsWearDecoration: pedestalLikePanel && pedestalTextureLook === "panel"
+        && decorationShown && !edgePanel && !standHologramShown && !pedestalPictureRelief
+    readonly property bool standDecorationShown: standsWearDecoration && standDecoration.ready
+    readonly property string pedestalPanelTexture: !pedestalLikePanel || pedestalTextureChoice !== "material"
+            || standDecorationShown ? ""
         : pedestalDecorationFinish ? String(pedestalDecorationFinish.texture || "")
         : generatedSpec && textureMaterial.length && textureMaterial !== "picture" && !panelRepainted
             && !clearLooks.includes(textureMaterial)
@@ -789,15 +804,22 @@ Item {
     readonly property Texture pedestalTexture: pedestalTextureLook === "none" ? null
         : pedestalOwnTexture ? ((clearLooks.includes(pedestalTextureLook) ? standLightning.ready
                                  : pedestalImage.status === Image.Ready) ? selectedPedestalTexture : null)
+        : pedestalDecorationFinish ? null
         : themeTexture
     readonly property Texture pedestalNormalTexture: pedestalTextureLook === "none" ? null
         : pedestalOwnTexture ? (pedestalNormalImage.status === Image.Ready ? selectedPedestalNormal : null)
+        : pedestalDecorationFinish ? null
         : themeNormalTexture
     // The pedestals' motion: one phase for the scene, each entry a little
     // behind the one before it.
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
     property real pedestalPhase: 0
+    // The stands' own turn now (degrees): Spin's whole turns, Float's slow
+    // quarter turn.
+    readonly property real pedestalTurn: !pedestalMotionActive ? 0
+        : pedestalAnimation === "spin" ? pedestalPhase * 360
+        : pedestalAnimation === "float" ? pedestalPhase * 90 : 0
     NumberAnimation on pedestalPhase {
         running: root.pedestalMotionActive
         loops: Animation.Infinite
@@ -872,7 +894,11 @@ Item {
     // colour, or their set's.
     HologramSurface {
         id: standHologramMaterial
-        ownColour: String((pedestalMaterialData || ({})).baseColor || "#9fb8c8")
+        objectName: "stand-hologram-material"
+        // In its own colours: a decoration's stand in the decoration's light
+        // (its body's picture tint is white), others in their material's.
+        ownColour: String(root.pedestalDecorationFinish && root.pedestalDecorationFinish.light
+            || (pedestalMaterialData || ({})).baseColor || "#9fb8c8")
         outlineColour: root.hologramColour(root.standHologramColours.outline)
         inlineColour: root.hologramColour(root.standHologramColours.inline)
         volumeColour: root.hologramColour(root.standHologramColours.volume)
@@ -1027,18 +1053,38 @@ Item {
         : !geometryWithinBudget ? "scene3d-resource-limit"
         : textureMaterial.length && materialImage.status === Image.Error ? "material-texture-unavailable"
         : !textureReady || !materialTextureReady ? "renderer-loading" : ""
-    readonly property int entryTriangleCount: {
-        let count = 0
+    // The entries' triangles beside their stands, and how many stands are
+    // drawn (one under every icon, with a tile or without), kept apart so a
+    // stand's own share can be worked out from what the rest leaves without
+    // going round in a circle.
+    readonly property var entryTriangleParts: {
+        let others = 0
         for (let index = 0; index < entryGeometry.length; ++index) {
             const visual = entryVisuals[index] ? entryVisuals[index].meshVisualItem : null
-            count += 2 // Glyph.
+            others += 2 // Glyph.
             if (visual && !visual.tileRenderingEnabled) continue
-            count += tileMeshes[index] ? tileMeshes[index].indexes.length / 3 : 2
-            if (pedestalDrawn) count += pedestalTriangles
-            if (!generatedSpec && bounded("iconElevation", 0.3, 0, 2) > 0) count += iconResource.triangleCount
-            if (!visual || !visual.customTileActive) count += partTriangles(entryParts)
+            others += tileMeshes[index] ? tileMeshes[index].indexes.length / 3 : 2
+            if (!generatedSpec && bounded("iconElevation", 0.3, 0, 2) > 0) others += iconResource.triangleCount
+            if (!visual || !visual.customTileActive) others += partTriangles(entryParts)
         }
-        return count
+        return { others: others, stands: pedestalDrawn ? entryGeometry.length : 0 }
+    }
+    readonly property int entryTriangleCount: entryTriangleParts.others + entryTriangleParts.stands * pedestalTriangles
+    // How many triangles each stand wearing the panel's decoration may cut
+    // its top into: at most three quarters of what the rest of the scene
+    // leaves under the limit, in steps (8000, the full cut, for a ring of
+    // up to about eight icons), none when too little is left (its relief
+    // then drawn by light only).
+    readonly property int standTopAllowance: {
+        const stands = entryTriangleParts.stands
+        if (!pedestalDrawn || stands < 1) return 0
+        const limit = Math.floor(Math.min(262144, Number((sceneResources || ({})).indexBudget || 262144)) / 3)
+        const room = limit - platform.triangleCount - partTriangles(panelParts) - entryTriangleParts.others
+            - stands * pedestalMesh.indexes.length / 3
+        const each = Math.floor(room * 0.75 / stands)
+        for (const cap of [8000, 6000, 4000, 3000, 2000, 1000])
+            if (cap <= each) return cap
+        return 0
     }
     // Each entry's item and place, by its row's key: a node keeps its own
     // whatever is added, removed or moved before it.
@@ -3039,8 +3085,13 @@ Item {
                 // The icon's foot above the entry's root. The picture keeps a
                 // margin of 0.07 icon sizes inside its square, as on a flat
                 // panel, so the gap the eye sees is the Float height's.
+                // A stand wearing the panel's decoration stands as high as its
+                // relief rises out of its top.
+                readonly property real pedestalReliefRise: root.standDecorationShown
+                    ? standDecoration.rise * size / Math.max(1, root.iconCellSize) : 0
                 readonly property real standFootLift: root.pedestalDrawn
-                    ? Math.max(pedestalTop, pedestalTop + pedestalGap - size * 0.07) : 0
+                    ? Math.max(pedestalTop + pedestalReliefRise, pedestalTop + pedestalReliefRise + pedestalGap - size * 0.07)
+                    : 0
                 // A hologram's light leaves a lens in the middle of the stand's
                 // top, or on the platform where there is none; where it is in
                 // the icon's frame (x right, y up, z toward the viewer), how
@@ -3048,7 +3099,7 @@ Item {
                 readonly property var openingSpot: root.pedestalDrawn ? PlatformGeometry.pedestalOpening(root.pedestalKind)
                     : ({ radius: 0, height: 0, hole: false })
                 readonly property vector3d openingInIcon: root.pedestalDrawn
-                    ? root.pedestalAxis.times(openingSpot.height * pedestalDepth + pedestalBob)
+                    ? root.pedestalAxis.times(openingSpot.height * pedestalDepth + pedestalReliefRise + pedestalBob)
                     : facing.inverted().times(Qt.vector3d(0, 0, -(baseLift + tileLift)))
                 readonly property real openingRadius: root.pedestalDrawn ? openingSpot.radius * pedestalScale : size * 0.4
                 readonly property bool hologramLightShown: root.iconHologram.beam && visual !== null
@@ -3098,9 +3149,7 @@ Item {
                 readonly property real pedestalBob: root.pedestalAnimation === "bob" ? pedestalBeat * size * 0.06
                     : root.pedestalAnimation === "float" ? pedestalBeat * size * 0.04 : 0
                 readonly property real pedestalPulse: root.pedestalAnimation === "pulse" ? 1 + pedestalBeat * 0.06 : 1
-                readonly property real pedestalSpin: !root.pedestalMotionActive ? 0
-                    : root.pedestalAnimation === "spin" ? root.pedestalPhase * 360
-                    : root.pedestalAnimation === "float" ? root.pedestalPhase * 90 : 0
+                readonly property real pedestalSpin: root.pedestalTurn
                 readonly property real pedestalSway: root.pedestalAnimation === "sway" ? pedestalBeat * 8 : 0
                 readonly property real pedestalWobble: root.pedestalAnimation === "wobble" ? pedestalBeat * 10 : 0
                 readonly property real pedestalShine: root.pedestalAnimation === "glow" ? 0.6 + 0.4 * pedestalBeat : 1
@@ -3481,7 +3530,8 @@ Item {
                         meshData: root.pedestalShownMesh
                         materialData: root.pedestalMaterialData
                         shellMaterial: root.standHologramShown ? standHologramMaterial : null
-                        reliefMaterial: root.pedestalPictureRelief ? standRelief : null
+                        reliefMaterial: root.pedestalPictureRelief ? standRelief
+                            : root.standDecorationShown ? standDecoration.material : null
                         surfaceTexture: root.pedestalTexture
                         surfaceNormalTexture: root.pedestalNormalTexture
                         emissionScale: root.emissionScale * entryNode.pedestalShine * (1 + entryNode.glow)
@@ -3497,6 +3547,7 @@ Item {
                             pickable: false
                             visible: entryNode.hologramLightShown
                             z: entryNode.openingSpot.height + 0.004
+                               + entryNode.pedestalReliefRise / Math.max(1e-3, entryNode.pedestalDepth)
                             scale: Qt.vector3d(entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100,
                                                entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100, 1)
                             materials: entryNode.openingMaterial
@@ -3532,7 +3583,8 @@ Item {
                                 meshData: root.pedestalShownMesh
                                 materialData: root.pedestalMaterialData
                                 shellMaterial: root.standHologramShown ? standHologramMaterial : null
-                                reliefMaterial: root.pedestalPictureRelief ? standRelief : null
+                                reliefMaterial: root.pedestalPictureRelief ? standRelief
+                                    : root.standDecorationShown ? standDecoration.material : null
                                 surfaceTexture: root.pedestalTexture
                                 surfaceNormalTexture: root.pedestalNormalTexture
                                 emissionScale: root.emissionScale * entryNode.pedestalShine * (1 + entryNode.glow)
@@ -3549,6 +3601,7 @@ Item {
                                     pickable: false
                                     visible: entryNode.hologramLightShown
                                     z: entryNode.openingSpot.height + 0.004
+                                       + entryNode.pedestalReliefRise / Math.max(1e-3, entryNode.pedestalDepth)
                                     scale: Qt.vector3d(entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100,
                                                        entryNode.openingSpot.radius * 2 * entryNode.openingSpread / 100, 1)
                                     materials: entryNode.openingMaterial
@@ -4274,6 +4327,32 @@ Item {
                 hologramTime: platformHologramMaterial.time
                 hologramFlicker: platformHologramMaterial.flicker
                 hologramBrightness: platformHologramMaterial.brightness
+            }
+            // The panel's decoration as its stands wear it: one piece of it
+            // worked out for them all, lit as the panel's is and its lights
+            // following the panel's.
+            StandDecoration3D {
+                id: standDecoration
+                objectName: "mesh-stand-decoration"
+                decoration: root.standsWearDecoration ? root.decoration : ""
+                choices: root.decorationChoices
+                halfWidth: Math.max(6, root.iconCellSize / 1.7)
+                standUnit: root.iconCellSize * root.pedestalShapeScale * root.pedestalSize
+                standReach: root.pedestalShapeReach
+                topHeight: root.pedestalBox ? root.pedestalBox[5] : 0
+                meshStep: root.pedestalShapeReach / Math.max(1, Number((root.pedestalDecorationMesh || ({})).topCuts) || 1)
+                // How much deeper than wide a stand is drawn (its depth over
+                // its width per unit, as each entry sizes it).
+                depthRatio: root.pedestalShape === "auto"
+                    ? root.bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, root.pedestalShapeScale * root.pedestalSize)
+                    : root.pedestalKind === "column" ? 0.4 * root.pedestalThickness / Math.max(1e-6, root.pedestalShapeScale)
+                    : root.pedestalThickness
+                panelDecoration: platformDecoration
+                lightDirection: keyLight.forward.times(-1)
+                cameraTransform: camera.sceneTransform
+                pictureScale: platformDecoration.pictureScale
+                emissionScale: root.emissionScale
+                turn: root.pedestalTurn
             }
         }
         }

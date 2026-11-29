@@ -44,6 +44,10 @@ CustomMaterial {
     // The platform folded (radians): its far half turned about its middle.
     property real foldTurn: 0
     property real emissionScale: 1
+    // How much of its lights its walls show: the panel's walls show what
+    // lights reach their edge; a stand's (0) show none, so no light runs
+    // down its sides as a stripe.
+    property real wallLights: 1
     // The round light under the pointer, lit up: its middle and radius on
     // the surface maps (0 to 1 each way), how lit up it is now (0 to 1) and
     // its colour.

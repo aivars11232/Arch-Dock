@@ -1523,6 +1523,98 @@ function boxFace(normal) {
     return z >= x && z >= y ? 0 : x >= y ? 1 : 2
 }
 
+// A stand's mesh with only its top cut finely, for a decoration's relief to
+// stand out of it (StandDecoration3D): each triangle at the mesh's greatest
+// height and facing up cut into as many rows along each side as about
+// `limit` triangles for the whole top allow (at most sixteen), the rest kept
+// as it is, every point keeping its normal, texture coordinates and
+// directions, so its edges stay sharp. uv1's x says how far each point may
+// rise or sink with the relief: fully inside the top, not at all on its
+// outline (where the uncut sides meet it, which so stay closed) nor off it,
+// nor anywhere when the top is cut into fewer than three rows (a lone
+// point would rise as a cone).
+function topReliefMesh(mesh, limit) {
+    if (!mesh || !mesh.positions || !mesh.indexes || mesh.indexes.length < 3)
+        return mesh
+    const P = mesh.positions, N = mesh.normals || [], U = mesh.uv0s || []
+    const T = mesh.tangents || [], B = mesh.binormals || [], I = mesh.indexes
+    let top = -Infinity
+    for (const point of P)
+        top = Math.max(top, point[2])
+    const faceOf = function(t) {
+        const a = P[I[t]], b = P[I[t + 1]], c = P[I[t + 2]]
+        return crossProduct(subtract(b, a), subtract(c, a))
+    }
+    const onTop = function(t) {
+        const n = normalized(faceOf(t))
+        return n[2] > 0.98 && P[I[t]][2] > top - 1e-4 && P[I[t + 1]][2] > top - 1e-4 && P[I[t + 2]][2] > top - 1e-4
+    }
+    let topTriangles = 0
+    for (let t = 0; t + 2 < I.length; t += 3)
+        if (onTop(t)) ++topTriangles
+    if (topTriangles === 0)
+        return mesh
+    const cuts = Math.max(1, Math.min(16, Math.floor(Math.sqrt(Math.max(0, finite(limit, 6000)) / topTriangles))))
+    const rises = cuts >= 3
+    const mix = function(list, ia, ib, ic, q, s, r) {
+        const a = list[ia], b = list[ib], c = list[ic]
+        return a.length > 2 ? [a[0] * q + b[0] * s + c[0] * r, a[1] * q + b[1] * s + c[1] * r, a[2] * q + b[2] * s + c[2] * r]
+                            : [a[0] * q + b[0] * s + c[0] * r, a[1] * q + b[1] * s + c[1] * r]
+    }
+    const textured = U.length === P.length, turned = T.length === P.length && B.length === P.length
+    // The top's outline: the sides of its triangles no other top triangle
+    // shares.
+    const pointKey = function(p) {
+        return Math.round(p[0] * 1e5) + "," + Math.round(p[1] * 1e5) + "," + Math.round(p[2] * 1e5)
+    }
+    const sideKey = function(a, b) {
+        const ka = pointKey(P[a]), kb = pointKey(P[b])
+        return ka < kb ? ka + "|" + kb : kb + "|" + ka
+    }
+    const topSides = {}
+    for (let t = 0; t + 2 < I.length; t += 3)
+        if (onTop(t))
+            for (const [a, b] of [[I[t], I[t + 1]], [I[t + 1], I[t + 2]], [I[t + 2], I[t]]])
+                topSides[sideKey(a, b)] = (topSides[sideKey(a, b)] || 0) + 1
+    const outline = function(a, b) { return topSides[sideKey(a, b)] === 1 }
+    const out = new MeshBuilder()
+    for (let t = 0; t + 2 < I.length; t += 3) {
+        const ia = I[t], ib = I[t + 1], ic = I[t + 2]
+        const facing = faceOf(t)
+        const top = onTop(t)
+        const rows = top ? cuts : 1
+        // Which of its sides lie on the top's outline: opposite C (r = 0),
+        // opposite B (s = 0), opposite A (q = 0).
+        const edgeAB = top && outline(ia, ib), edgeAC = top && outline(ia, ic), edgeBC = top && outline(ib, ic)
+        const ids = []
+        for (let j = 0; j <= rows; ++j) {
+            const row = []
+            for (let i = 0; i + j <= rows; ++i) {
+                const s = i / rows, r = j / rows, q = 1 - s - r
+                const onOutline = (edgeAB && j === 0) || (edgeAC && i === 0) || (edgeBC && i + j === rows)
+                row.push(out.vertex(mix(P, ia, ib, ic, q, s, r),
+                                    N.length === P.length ? mix(N, ia, ib, ic, q, s, r) : facing, null,
+                                    textured ? mix(U, ia, ib, ic, q, s, r) : null,
+                                    turned ? mix(T, ia, ib, ic, q, s, r) : null,
+                                    [rises && top && !onOutline ? 1 : 0, 0],
+                                    turned ? mix(B, ia, ib, ic, q, s, r) : null))
+            }
+            ids.push(row)
+        }
+        for (let j = 0; j < rows; ++j)
+            for (let i = 0; i + j < rows; ++i) {
+                out.triangle(ids[j][i], ids[j][i + 1], ids[j + 1][i], facing)
+                if (i + j + 1 < rows)
+                    out.triangle(ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i], facing)
+            }
+    }
+    const extra = { topCuts: cuts }
+    for (const key of Object.keys(mesh))
+        if (["positions", "normals", "uv0s", "indexes", "colors", "tangents", "binormals", "uv1s"].indexOf(key) < 0)
+            extra[key] = mesh[key]
+    return out.result(extra)
+}
+
 function reliefMesh(mesh, step, limit) {
     if (!mesh || !mesh.positions || !mesh.normals || !mesh.indexes
             || mesh.normals.length !== mesh.positions.length)

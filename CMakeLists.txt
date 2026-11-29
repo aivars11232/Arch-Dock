@@ -285,6 +285,8 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/DecorationSurface.qml
     optional3d/decoration-surface.vert
     optional3d/decoration-surface.frag
+    optional3d/StandDecoration3D.qml
+    optional3d/decoration-stand.vert
     optional3d/DecorationTube.qml
     optional3d/decoration-tube.vert
     optional3d/decoration-tube.frag

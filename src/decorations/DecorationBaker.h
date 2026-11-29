@@ -98,6 +98,10 @@ class DecorationBaker : public QObject
     // pixels above its ground), and how many triangles its mesh has.
     Q_PROPERTY(QVariantList iconHeights READ iconHeights NOTIFY baked)
     Q_PROPERTY(int triangleCount READ triangleCount NOTIFY baked)
+    // As a solid: the height most of its top lies at (its plates' level)
+    // and the highest it stands anywhere, in path pixels above its ground.
+    Q_PROPERTY(qreal reliefBase READ reliefBase NOTIFY baked)
+    Q_PROPERTY(qreal reliefTop READ reliefTop NOTIFY baked)
     // The surface maps' size in their pixels, and the band's half width in
     // them (the maps may be made smaller than asked for a long panel).
     Q_PROPERTY(QSize mapSize READ mapSize NOTIFY baked)
@@ -157,6 +161,8 @@ public:
     QVariantList lightSpots() const { return m_lightSpots; }
     QString error() const { return m_error; }
     QVariantList iconHeights() const { return m_iconHeights; }
+    qreal reliefBase() const { return m_reliefBase; }
+    qreal reliefTop() const { return m_reliefTop; }
     int triangleCount() const
     {
         return (m_solid ? int(m_solid->indices.size() / 3) : 0) + (m_tubes ? int(m_tubes->mesh.indices.size() / 3) : 0);
@@ -240,5 +246,7 @@ private:
     std::shared_ptr<const ArchDock::ReliefMesh> m_solid;
     std::shared_ptr<const ArchDock::DecorationTubes> m_tubes;
     QVariantList m_iconHeights;
+    qreal m_reliefBase = 0;
+    qreal m_reliefTop = 0;
     QTimer m_delay;
 };

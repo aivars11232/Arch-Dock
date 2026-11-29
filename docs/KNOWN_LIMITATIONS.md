@@ -210,6 +210,17 @@ shrinks to fit the panel's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
 
+Stands whose Look is Same as the panel wear a free 3D panel's decoration
+itself: one short straight piece of it, worked out once for all the stands
+and laid on each, its relief standing out of the stand's top and its
+lights pulsing with the panel's. Every stand wears the same piece, held
+still while the stand turns; a stand wider than the band wears it smaller,
+to stay inside it. The piece is solid (a stand's Opacity and Colour are
+hidden while it is worn), its motion is not drawn, and a Projector keeps
+its own metal. A flat panel's stands, an edge panel's, an opened folder's
+and holographic stands do not wear the decoration yet: they keep the
+decoration's body or their own look.
+
 Holograms (Panels, Icons and Pedestals > Hologram) are drawn on flat and
 3D panels. The items in a folder's opening are not drawn as holograms. A
 3D decoration drawn as a hologram shows its own colours made light; its
@@ -244,6 +255,11 @@ a decoration is first chosen, the panel shows only its icons until then. A
 moving decoration keeps 12 lit frames (24 for spinning gauges) in memory;
 its lights and motion redraw the panel while it is shown and stop when it is
 hidden or reduced motion is on. Their cost has not been measured yet.
+Stands wearing a 3D panel's decoration add one small job of the same kind
+(a straight piece about as long as a stand is wide), and their tops are
+cut into at most three quarters of the triangles the rest of the 3D view
+leaves under its limit (up to 8000 a stand), or not at all when too few are
+left.
 
 Creating, placing or removing a panel, and some preset auditions, wait for
 Plasma's scripting interface or KWin to answer before the service continues.

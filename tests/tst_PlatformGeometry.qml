@@ -385,6 +385,51 @@ TestCase {
         verify(mesh.meshStep > 0)
     }
 
+    function test_pedestalTopsCutForADecoration_data() {
+        return ["disc", "hexagon", "cube", "ring", "column", "star"].map(function(kind) { return { tag: kind, kind: kind } })
+    }
+
+    // A stand wearing the panel's decoration: only its top cut finely, the
+    // rest as made; its top's points may rise with the relief, except on its
+    // outline, where the uncut sides meet it, and nothing else moves.
+    function test_pedestalTopsCutForADecoration(data) {
+        const stand = PlatformGeometry.pedestalShape(data.kind, 24)
+        const mesh = PlatformGeometry.topReliefMesh(stand, 6000)
+        verify(mesh.indexes.length > stand.indexes.length * 2, data.kind + " has its top cut finely")
+        verify(mesh.topCuts > 1)
+        compare(mesh.uv1s.length, mesh.positions.length)
+        compare(misWound(mesh), 0, data.kind + " still faces outward")
+        let top = -Infinity
+        for (const point of stand.positions) top = Math.max(top, point[2])
+        let moving = 0
+        for (let index = 0; index < mesh.positions.length; ++index) {
+            const share = mesh.uv1s[index][0]
+            if (share === 0) continue
+            ++moving
+            compare(share, 1)
+            verify(Math.abs(mesh.positions[index][2] - top) < 1e-6, data.kind + ": only the top moves")
+            verify(mesh.normals[index][2] > 0.98, data.kind + ": only what faces up moves")
+        }
+        verify(moving > 50, data.kind + ": its top's inside moves")
+        // Every point of a side's edge on the top keeps still: where a side
+        // meets the top, nothing moves.
+        const still = {}
+        for (let index = 0; index < mesh.positions.length; ++index)
+            if (mesh.uv1s[index][0] === 0) still[key(mesh.positions[index])] = true
+        for (let t = 0; t < stand.indexes.length; t += 3) {
+            const corners = [0, 1, 2].map(function(k) { return stand.positions[stand.indexes[t + k]] })
+            const flatTop = corners.every(function(p) { return Math.abs(p[2] - top) < 1e-6 })
+            if (flatTop) continue
+            for (const p of corners)
+                if (Math.abs(p[2] - top) < 1e-6)
+                    verify(still[key(p)] === true, data.kind + ": a side's top corner stays put")
+        }
+        // Too few triangles to share: nothing is cut and nothing moves.
+        const coarse = PlatformGeometry.topReliefMesh(stand, 10)
+        verify(coarse.uv1s.every(function(rise) { return rise[0] === 0 }), data.kind + ": too coarse to rise")
+        compare(PlatformGeometry.topReliefMesh(null, 6000), null)
+    }
+
     function test_themeMeshCutForRelief() {
         const shape = PlatformGeometry.shapeForLayout("octagon", 8)
         const theme = PlatformGeometry.platform({ shape: shape, band: 0.12, bend: 0 })

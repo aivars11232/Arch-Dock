@@ -3,6 +3,7 @@
 #include "DecorationWorker.h"
 
 #include <QCoreApplication>
+#include <QHash>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <tuple>
+#include <utility>
 
 namespace
 {
@@ -96,6 +99,26 @@ qreal heightUnder(const ArchDock::DecorationSurface &surface, QPointF point)
             if (surface.cover[i] >= 0.5f) high = std::max(high, surface.rise[i]);
         }
     return high / scale;
+}
+
+// The height most of a surface's top lies at, and the highest it stands
+// (path pixels): of every pixel it covers, the most common height to a
+// tenth of a map pixel, and the greatest.
+std::pair<qreal, qreal> reliefLevels(const ArchDock::DecorationSurface &surface)
+{
+    QHash<int, int> counts;
+    float top = 0;
+    int bestKey = 0, bestCount = 0;
+    for (std::size_t i = 0; i < surface.cover.size() && i < surface.rise.size(); ++i)
+    {
+        if (surface.cover[i] < 0.5f) continue;
+        top = std::max(top, surface.rise[i]);
+        const int key = int(std::lround(surface.rise[i] * 10.0f));
+        const int count = ++counts[key];
+        if (count > bestCount) { bestCount = count; bestKey = key; }
+    }
+    const qreal scale = surface.scale > 0 ? surface.scale : 1;
+    return { bestCount > 0 ? bestKey / 10.0 / scale : 0.0, top / scale };
 }
 
 // On the worker's thread: the decoration worked out as one still scene and
@@ -374,6 +397,8 @@ void DecorationBaker::clearPictures(const QString &error)
     m_solid.reset();
     m_tubes.reset();
     m_iconHeights.clear();
+    m_reliefBase = 0;
+    m_reliefTop = 0;
     m_error = error;
     ++m_revision;
     emit baked();
@@ -494,6 +519,7 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const QVarian
     m_solid = solid;
     m_tubes = tubes;
     m_iconHeights = iconHeights;
+    std::tie(m_reliefBase, m_reliefTop) = reliefLevels(*surface);
     m_bounds = QRectF(surface->bounds);
     m_pictureScale = surface->scale;
     m_frameCount = 1;

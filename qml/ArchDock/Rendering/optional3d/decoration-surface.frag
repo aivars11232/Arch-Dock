@@ -16,6 +16,7 @@ VARYING vec3 axisX;
 VARYING vec3 axisY;
 VARYING vec3 axisZ;
 VARYING float facingUp;
+VARYING vec3 lightWay;
 
 // sRGB colours made linear, as built-in materials do.
 vec3 linearColour(vec3 c)
@@ -115,8 +116,9 @@ void MAIN()
         n = normalize(mix(axisX * fine.x + axisY * fine.y + axisZ * fine.z, n, max(steep, curve)));
         NORMAL = n;
         // Shadowed where the relief rises between here and the key light,
-        // traced along the maps toward it.
-        vec3 toward = normalize(lightInSolid);
+        // traced along the maps toward it (the way to it in the solid's own
+        // frame, as its vertex shader gives it).
+        vec3 toward = normalize(lightWay);
         float planar = length(toward.xy);
         if (planar > 1e-3 && toward.z > 0.02) {
             vec2 way = vec2(toward.x, -toward.y) / planar;
@@ -174,6 +176,7 @@ void MAIN()
         + lightIn(blinkAMap, blinkARect, uv, lightDetail) * blinkALevel
         + lightIn(blinkBMap, blinkBRect, uv, lightDetail) * blinkBLevel
         + lightIn(arcsMap, arcsRect, uv, lightDetail) * arcsLevel;
+    lights *= mix(wallLights, 1.0, step(0.5, upperSurface));
     // The round light under the pointer lights up: through from a white core
     // in its own colour, brighter than full light, so the scene's bloom
     // spreads its halo round it.

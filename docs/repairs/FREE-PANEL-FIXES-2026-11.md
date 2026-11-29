@@ -333,6 +333,130 @@ it, as its picture is drawn on a panel; glowing rings round a stand's edge
 would be a new look. A flat panel wearing a decoration still gives "Same
 as the panel" stands its flat look (the owner's panel is 3D).
 
+### Report 2: "Same as the panel" wears the whole decoration
+
+**What the owner said.** After Report 1: "Same as panel should look same
+as panel, meaning the pedestals theme should be exactly same as panels
+theme, if it's borg ship on panel, then it should be borg ship on
+pedestals theme", and: "Borg ship on the panel means Borg ship on the
+stands (same plates, greebles, pipes, green stripes, pulse). Piece 4 only
+copied the marble and light colour."
+
+**What was wrong.** Report 1's "Same as the panel" gave a stand on a
+decorated panel only the decoration's body material (the black and gold
+marble) and its light colour for a glow: a plain marble disc, nothing of
+the hull's plates, details, pipes or lights.
+
+**How it was worked out.** A read-only design workflow (`wf_543de532-6a3`:
+four readers of the decoration baker, the 3D and flat decoration and the
+stands, then three designs written independently) weighed three ways:
+sampling the panel's own band under each stand, putting a baked piece's
+own solid on each stand, and laying one baked piece on each stand's own
+shape. The owner's Circle turns (clockwise, its icons travelling round
+the ring), so a stand showing the band under it would show the pattern
+sliding across it; a baked solid is a slab three times as thick as a
+disc stand. The third way was chosen, as one of the designs also
+proposed.
+
+**What changed.**
+
+- A free 3D panel's stands in Same as the panel wear the panel's
+  decoration itself: one short straight piece of it, worked out once for
+  all the stands with the panel's own decoration, colours (the owner's
+  marble included) and band width, so its plates, greebles and pipes are
+  the panel's size. It has no icon places, so the hull's lit green grille
+  lies across each stand's middle, with the pipes and their clamps beside
+  it and the green dashes and stars where their rhythm falls.
+- Each stand wears it through the panel decoration's own lighting (the
+  same maps, metal, relief shading, studio reflections and light groups),
+  laid from above along the band under the stand; the stand's sides wear
+  what the hull is made of at their edge, as the panel's walls do.
+- The stand's top is cut finely and rises and sinks with the hull's
+  relief as real geometry, from the height of the hull's plates; the
+  rim of the top stays put, so the sides meet it with no gap. The icon
+  floats as far over the relief as it did over the plain top. The cut
+  takes at most three quarters of what the rest of the 3D view leaves
+  under its triangle limit (a ring of up to about eight icons gets the
+  full cut), so more icons never push the panel back to flat; with too
+  little left the top is not cut and its relief is drawn by light only.
+  The count of the view's triangles now includes a stand under every
+  icon; before, stands under icons without tiles were left out.
+- No light runs down a stand's sides: the hull's green lights show on its
+  top and bevel only, as the owner ruled for decorations' walls.
+- The stands' lights are as bright as the panel's at every moment, so they
+  pulse with them. The piece holds still while a stand turns (Spin,
+  Float), so Float's quarter turn never makes it jump.
+- A stand wider than the band wears the piece smaller, to stay inside it.
+- Panel Studio hides a stand's Colour and Opacity while stands wear the
+  decoration (its own colours; solid), unless an opened folder's stands,
+  drawn flat, still take them.
+- Until the piece is worked out (a moment after the panel's own bake),
+  the stands wear the body as in Report 1, whose picture is let go once
+  the piece shows. A decoration with no picture of its own lends the
+  stands none, never the platform hidden under it. A stand whose Texture
+  is a look of its own (saved before the Look and Texture became one
+  setting) keeps that look.
+- A holographic Same as the panel stand on a decorated panel stays light,
+  now in the decoration's light colour (the hull's green); Report 1 had
+  turned it white, its marble's tint.
+- Not changed: Projectors (their own metal), edge panels and bars (until
+  the owner tests them), an opened folder's stands and flat panels, which
+  keep Report 1's look.
+
+**Checks.**
+
+- `decoration-3d-smoke`, new check `standsWearThePanelsDecoration` on a
+  free ring wearing Collective Hull in black and gold marble with six disc
+  stands: every stand wears the one piece, baked from the panel's own
+  decoration and marble; its top is cut finely and the icons float over
+  its relief, within the full share of the triangle limit, the body's
+  picture let go and no lights on its sides; its lights' level equals
+  the panel's at eight moments across the pulse, which moves; in the
+  picture the stands carry the hull's green lights, which plain stands
+  do not; a stand with a Texture of its own keeps it; a holographic stand
+  keeps its light, in the hull's green. It fails on the code before this
+  report (the stands never wear the decoration).
+  `standsWearTheirLook` keeps Report 1's other looks.
+- `platform-geometry-test`, new case `test_pedestalTopsCutForADecoration`
+  (disc, hexagon, cube, ring, column, star): only the top is cut, only its
+  inside may move, every point where a side meets the top stays put, and
+  a top cut too coarsely does not move at all.
+  It fails before (no such cut).
+- `panel-window-capability-test`, new case
+  `standsWearingTheDecorationHideColourAndOpacity`: the rows go on a
+  decorated 3D free panel's Same as the panel stands, come back with
+  another look, with folder stands taking them, and on a Projector. It
+  fails before (Colour shown).
+- The focused set: `decoration-lighting-test`, `decoration-scene-test`,
+  `panel-decoration-test`, `platform-geometry-test`, `icon-scene-test`,
+  `decoration-3d-smoke`, `rendering-import-smoke`,
+  `panel-window-capability-test`, `studio-truth-matrix-smoke` (results in
+  `evidence/FREE-FIX-0155/stand-decoration-tests-3/` in the audit folder; all passed).
+- On the private desktop with the copy of the owner's Circle, disc stands
+  in Same as the panel, the owner's stand glow kept, before (Report 1) and
+  after: `evidence/FREE-FIX-0155/stands-same-as-panel-before-after.png`;
+  the owner ticked it ("Good"). The final code, with the rim kept still,
+  no light down the sides and the triangle share, against the ticked
+  look: `evidence/FREE-FIX-0155/sd-final-check.png` (the same look). Ten
+  frames 0.7 s apart
+  (`evidence/FREE-FIX-0155/sd-pulse-1/`): the stands' grilles and the
+  band's are brightest in the same frames, every 2.8 s, the hull's pulse
+  (also as a short clip, `evidence/FREE-FIX-0155/stands-pulse-with-panel.webm`).
+
+**Risks.** The stands' tops run the panel decoration's lighting, heavier
+than a plain stand's, and the piece is one more small job on the
+decoration worker; neither was measured on the owner's computer (the
+queued lighter-GPU task measures such costs). A stand wearing the hull
+cannot be see-through.
+
+**Left for later** (from the design workflow's plan, none needed for the
+look the owner ticked): the same for flat panels, an opened folder's
+stands and holographic stands (the piece drawn as light); placing the
+piece so a green dash always crosses each stand; a wider band, not a
+smaller pattern, on stands wider than the band; one mesh shared by all
+the stands; faceted stands turning with their piece. The owner chose to
+have the package first (29 November); flat panels are the next piece.
+
 ## 5. Review of pieces 2 to 4
 
 ### Report 1

@@ -1,8 +1,9 @@
 // A panel decoration's solid (ArchDock.Decorations3D's DecorationSolid): its
 // points folded with the platform. The fragment shader gets the surface
 // maps' coordinates, whether the point is on the upper surface, how far round
-// the curve along the outline it lies, and the solid's own axes in the
-// scene, to turn the maps' slopes into the scene's normals.
+// the curve along the outline it lies, the solid's own axes in the scene, to
+// turn the maps' slopes into the scene's normals, and the way to the key
+// light in the solid's frame (the same everywhere on it).
 VARYING vec2 mapUv;
 VARYING float upperSurface;
 VARYING float edgeRound;
@@ -11,6 +12,7 @@ VARYING vec3 axisX;
 VARYING vec3 axisY;
 VARYING vec3 axisZ;
 VARYING float facingUp;
+VARYING vec3 lightWay;
 
 void MAIN()
 {
@@ -30,6 +32,7 @@ void MAIN()
         az = vec3(0.0, -s, c);
     }
     mapUv = UV0;
+    lightWay = lightInSolid;
     upperSurface = UV1.x;
     edgeRound = UV1.y;
     // How much the solid faces up here (a round solid's sides do not).

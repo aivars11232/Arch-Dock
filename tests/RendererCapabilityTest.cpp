@@ -1943,6 +1943,7 @@ private slots:
     // seen wearing: its look's picture laid once, or its decoration's body
     // with the decoration's lights for the glow.
     void standsWearTheirLook();
+    void standsWearThePanelsDecoration();
     // An edge panel's hologram icons on its tilted plate float in the light a
     // free panel's do, from their places away from the screen's edge: a top
     // panel's hang below their lenses, a side panel's float beside them, and
@@ -4725,22 +4726,151 @@ void RendererCapabilityTest::standsWearTheirLook()
     QTRY_VERIFY(renderer->property("pedestalTextureSource").toUrl().toString().endsWith(QStringLiteral("/glass.png")));
     QTRY_VERIFY(objectValue(renderer->property("pedestalTexture")) != nullptr);
     QVERIFY(objectValue(renderer->property("pedestalTexture")) != objectValue(renderer->property("themeTexture")));
-    // Same as a panel wearing Collective Hull in black and gold marble: the
-    // marble as the hull wears it, and the hull's green lights for a glow.
-    setStands({{QStringLiteral("pedestalMaterial"), QStringLiteral("panel")}, {QStringLiteral("pedestalGlow"), 0.3},
-               {QStringLiteral("panelDecoration"), QStringLiteral("collective-hull")},
-               {QStringLiteral("panelDecorationMaterial"), QStringLiteral("black-and-gold-marble")}});
+}
+
+void RendererCapabilityTest::standsWearThePanelsDecoration()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // Stands are drawn in 3D only in the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+    QTest::failOnWarning(QRegularExpression(
+        QStringLiteral("Failed to compile|Failed to parse shader|Failed to build graphics pipeline|Cannot open")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // The owner's kind of panel: a free ring wearing Collective Hull in
+    // black and gold marble, seen from well above, disc stands under its
+    // icons in the panel's look.
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            property string standLook: "panel"
+            property string standTexture: "material"
+            property bool standHologram: false
+            panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150,
+                               iconSize: 40, layoutPadding: 10, appearance: "glass", scene3DQuality: "high",
+                               scene3DCameraPitch: 55, scene3DTransitions: false, panelRotationMode: "none",
+                               iconTilesEnabled: false, pedestalShape: "disc", pedestalMaterial: standLook,
+                               pedestalTexture: standTexture, hologramPedestals: standHologram,
+                               panelDecoration: "collective-hull",
+                               panelDecorationMaterial: "black-and-gold-marble"})
+            entryDelegateContext: ({hostKind: "free"})
+            hostCapabilities: ({rotation: {available: true}})
+            orderedEntries: [0, 1, 2, 3, 4, 5].map(function(index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/StandDecorationConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    window.resize(qCeil(scene->width()), qCeil(scene->height()));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
     QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 20000);
-    QTRY_VERIFY(renderer->property("pedestalTextureSource").toUrl().toString()
-        .endsWith(QStringLiteral("/deco-black-gold-vein.jpg")));
-    // Marble is metal in the decoration's own light; on a stand, lit by the
-    // scene, it is at most half metal so the stone shows.
-    QCOMPARE(material().value(QStringLiteral("metalness")).toDouble(), 0.5);
-    const QVariantList glow = plainValue(renderer->property("pedestalGlowRgb")).toList();
-    QVERIFY(glow.size() >= 3);
-    QVERIFY(near(QColor::fromRgbF(glow.at(0).toFloat(), glow.at(1).toFloat(), glow.at(2).toFloat()),
-                 QColor(QStringLiteral("#45ff6a"))));
-    QTRY_VERIFY(objectValue(renderer->property("pedestalTexture")) != nullptr);
+    // Every stand wears a piece of the panel's own decoration, worked out
+    // from it, the viewer's marble included.
+    QTRY_VERIFY_WITH_TIMEOUT(renderer->property("standDecorationShown").toBool(), 20000);
+    QObject *piece = renderer->findChild<QObject *>(QStringLiteral("mesh-stand-decoration"));
+    QVERIFY(piece);
+    auto *baker = objectValue(piece->property("baker"));
+    QVERIFY(baker);
+    QCOMPARE(baker->property("decoration").toString(), QStringLiteral("collective-hull"));
+    QCOMPARE(baker->property("choices").toMap().value(QStringLiteral("material")).toString(),
+             QStringLiteral("black-and-gold-marble"));
+    QVERIFY(baker->property("relief").toBool());
+    QObject *surface = renderer->findChild<QObject *>(QStringLiteral("stand-decoration-surface"));
+    QVERIFY(surface);
+    for (int index = 0; index < 6; ++index) {
+        QObject *stand = renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-%1").arg(index));
+        QVERIFY(stand);
+        QCOMPARE(objectValue(stand->property("reliefMaterial")), surface);
+    }
+    // Its top cut finely for the relief to stand out of it, within its
+    // share of the triangle limit, and the icons floating over that relief;
+    // the body's own picture let go meanwhile; no light runs down its sides.
+    QCOMPARE(renderer->property("standTopAllowance").toInt(), 8000);
+    QVERIFY2(renderer->property("pedestalTriangles").toInt() > 2000,
+             qPrintable(QStringLiteral("%1 triangles a stand").arg(renderer->property("pedestalTriangles").toInt())));
+    QVERIFY(renderer->property("geometryWithinBudget").toBool());
+    QVERIFY(piece->property("rise").toDouble() > 0);
+    QTRY_COMPARE(renderer->property("pedestalTextureSource").toUrl().toString(), QString());
+    QCOMPARE(surface->property("wallLights").toDouble(), 0.0);
+    // Its lights as bright as the panel's at every moment, so they pulse
+    // together; the hull's lights pulse.
+    QObject *panelPiece = renderer->findChild<QObject *>(QStringLiteral("mesh-platform-decoration-node"));
+    QVERIFY(panelPiece);
+    const auto panelLevel = [&]() {
+        QVariant value;
+        QMetaObject::invokeMethod(panelPiece, "level", Q_RETURN_ARG(QVariant, value),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("lights"))));
+        return value.toDouble();
+    };
+    QSet<int> levelsSeen;
+    for (int sample = 0; sample < 8; ++sample) {
+        QTest::qWait(250);
+        const double panel = panelLevel();
+        QVERIFY2(std::abs(surface->property("lightsLevel").toDouble() - panel) < 1e-6,
+                 qPrintable(QStringLiteral("stand lights %1, panel's %2")
+                     .arg(surface->property("lightsLevel").toDouble()).arg(panel)));
+        levelsSeen.insert(qRound(panel * 100));
+    }
+    QVERIFY2(levelsSeen.size() > 1, "the hull's lights pulse");
+    // In the picture: the stands carry the hull's green lights, which plain
+    // stands do not.
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    const auto greenPixels = [&](const QString &name) {
+        QTest::qWait(1500);
+        const QImage image = window.grabWindow();
+        if (!evidence.isEmpty()) image.save(QDir(evidence).filePath(name + QStringLiteral(".png")));
+        int count = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const QColor c = image.pixelColor(x, y);
+                count += c.green() > 150 && c.green() > c.red() + 60 && c.green() > c.blue() + 40;
+            }
+        return count;
+    };
+    const int decorated = greenPixels(QStringLiteral("stands-same-as-the-panel"));
+    object->setProperty("standLook", QStringLiteral("minimal"));
+    QTRY_VERIFY(!renderer->property("standDecorationShown").toBool());
+    const int plain = greenPixels(QStringLiteral("stands-minimal"));
+    qInfo().noquote() << QStringLiteral("Stand decoration: %1 green pixels with stands wearing the hull, %2 with plain stands")
+        .arg(decorated).arg(plain);
+    QVERIFY2(decorated > plain + 60, qPrintable(QStringLiteral(
+        "the stands wear the hull's lights: %1 green pixels, %2 with plain stands").arg(decorated).arg(plain)));
+    // A stand whose texture is a look of its own keeps it.
+    object->setProperty("standLook", QStringLiteral("panel"));
+    object->setProperty("standTexture", QStringLiteral("glass"));
+    QTest::qWait(300);
+    QVERIFY(!renderer->property("standsWearDecoration").toBool());
+    object->setProperty("standTexture", QStringLiteral("material"));
+    QTRY_VERIFY_WITH_TIMEOUT(renderer->property("standDecorationShown").toBool(), 20000);
+    // A holographic stand keeps its light, in the decoration's own light
+    // colour, not white.
+    object->setProperty("standHologram", true);
+    QTRY_VERIFY(renderer->property("standHologramShown").toBool());
+    QVERIFY(!renderer->property("standDecorationShown").toBool());
+    QObject *hologram = renderer->findChild<QObject *>(QStringLiteral("stand-hologram-material"));
+    QVERIFY(hologram);
+    const QColor light = hologram->property("ownColour").value<QColor>();
+    QVERIFY2(std::abs(light.red() - 0x45) <= 3 && std::abs(light.green() - 0xff) <= 3 && std::abs(light.blue() - 0x6a) <= 3,
+             qPrintable(light.name()));
 }
 
 void RendererCapabilityTest::hologramLightGlowFollowsItsSetting()

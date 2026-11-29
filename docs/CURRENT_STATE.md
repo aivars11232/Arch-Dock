@@ -49,6 +49,37 @@ glow. The lens squares (`openingSpread`, flat `spread`) grow by
 `1 + hologramBeamGlowReach`, `lens` shrinking to match, and both
 hologram-opening shaders fade the soft light out before the square's edge.
 Flat River/Magma stands take a chosen `pedestalColor` again.
+Piece 4, Report 2 (Same as the panel = the whole decoration, approved by the
+owner): `optional3d/StandDecoration3D.qml` (in PanelScene3D beside
+`platformDecoration`, objectName `mesh-stand-decoration`) bakes one straight
+relief piece (`DecorationBaker` relief, no icon places, ends 1.5, triangles
+1000, the panel's id, choices, half width and picture scale; shrunk by `fit`
+when the stand's reach passes 0.9 of the band) and gives its nine maps to one
+`DecorationSurface` with `vertexShader: "decoration-stand.vert"` (objectName
+`stand-decoration-surface`): planar map coordinates from the stand's own x/y
+turned back by `standTurn` (the stands' `pedestalTurn`), `upperSurface` from
+NORMAL.z, displacement by the shape map at `reliefLevel` round
+`baker.reliefBase` (new C++ `reliefBase`/`reliefTop`: the most common and the
+highest top height) times `uv1.x`, and the key light per vertex as the
+`lightWay` varying (decoration-surface.vert now passes `lightInSolid` the
+same way, so the panel is unchanged); levels from `platformDecoration.level`.
+`PanelScene3D.standsWearDecoration` (pedestalLikePanel, decorationShown,
+!edgePanel, not holographic, no picture relief) and `standDecorationShown`
+(+ piece ready; the gate also needs `pedestalTextureLook === "panel"`) switch
+`pedestalShownMesh` to `PlatformGeometry.topReliefMesh(pedestalMesh,
+standTopAllowance)` (only the top cut, uv1.x 1 inside it, 0 on its outline,
+elsewhere and below three rows; `standTopAllowance` = the largest of
+8000/6000/4000/3000/2000/1000 within three quarters of what
+`entryTriangleParts.others` (stands now counted under every entry, tiles or
+not), the platform and parts leave under the index limit) and both stand models'
+`reliefMaterial` (`wallLights: 0`, a new DecorationSurface uniform the panel
+keeps at 1); `pedestalPanelTexture` is "" while the piece shows; entries add `pedestalReliefRise` to
+`standFootLift` and the lens. Studio: `standsWearDecoration()` hides
+`pedestalColor`/`pedestalOpacity` unless folder stands follow the panel's.
+A decoration without a picture lends stands no texture (no `themeTexture`
+fallback); `standHologramMaterial.ownColour` is the decoration's light colour. Tests: `RendererCapabilityTest::standsWearThePanelsDecoration`,
+`tst_PlatformGeometry::test_pedestalTopsCutForADecoration`,
+`PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity`.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

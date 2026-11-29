@@ -447,6 +447,7 @@ private slots:
     void emptyFreePanelShowsItsBehaviorPage();
     void studioPreviewPlaysHoverAnimations();
     void standLooksLeaveOutPanelForms();
+    void standsWearingTheDecorationHideColourAndOpacity();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
     void groupedWindowsFollowLiveKWinUpdates();
@@ -7499,6 +7500,48 @@ void PanelWindowCapabilityTest::standLooksLeaveOutPanelForms()
     QVERIFY(!choices(QStringLiteral("pedestalMaterial")).contains(QStringLiteral("platform")));
     QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value("pedestalMaterial").toString(),
              QStringLiteral("plate"));
+}
+
+// A free 3D panel's stands wearing its decoration (Same as the panel on a
+// panel wearing one) are in the decoration's own colours and solid: their
+// Colour and Opacity rows go, and come back with another look, while an
+// opened folder's stands (drawn flat) still take them, and on a projector,
+// which keeps its own finish.
+void PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const auto shown = [&](const QString &key) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+            .value("panelFields").toList(), key);
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    QVERIFY(apply({{"layout", "circular"}, {"rendererTier", "true3d"}, {"pedestalShape", "disc"},
+                   {"folderPedestalShape", "none"}}));
+    QVERIFY(shown(QStringLiteral("pedestalColor")));
+    QVERIFY(shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"panelDecoration", "collective-hull"}}));
+    QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    QVERIFY(!shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"pedestalMaterial", "neon"}}));
+    QVERIFY(shown(QStringLiteral("pedestalColor")));
+    QVERIFY(shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"pedestalMaterial", "panel"}}));
+    QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    QVERIFY(apply({{"folderPedestalShape", "same"}, {"folderPedestalOwnStyle", false}}));
+    QVERIFY(shown(QStringLiteral("pedestalColor")));
+    QVERIFY(shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"folderPedestalShape", "none"}, {"pedestalShape", "projector"}}));
+    QVERIFY(shown(QStringLiteral("pedestalColor")));
 }
 
 // The Studio's preview takes no pointer, so on Icons > Behavior an icon

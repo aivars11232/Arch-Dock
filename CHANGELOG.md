@@ -34,9 +34,13 @@
   own light: Neon stands were pale blue discs with white stripes. Now each
   look wears its own colour, a glowing Neon, Plasma or Lightning stand keeps
   its light, and no glow is drawn where Panel Studio offers none. "Same as
-  the panel" now follows the panel as it is seen: a decoration's body (a
-  Collective Hull in black and gold marble, say) with the decoration's
-  lights' colour for a glow, or the panel's look laid once across the stand. The
+  the panel" now follows the panel as it is seen. On a free 3D panel
+  wearing a decoration each stand wears a piece of the decoration itself:
+  a Collective Hull's plates, greebles, pipes and lit green grille stand
+  out of the stand's top, its lights pulsing with the panel's, and Panel
+  Studio hides the stand Colour and Opacity that cannot change it. On
+  other panels it is the decoration's body, or the panel's look laid once
+  across the stand. The
   Look list no longer offers Platform, Plate and Pedestal, which are panel
   forms; a stand that wears one keeps it. A colour chosen for a flat
   River or Magma stand tints it again.
