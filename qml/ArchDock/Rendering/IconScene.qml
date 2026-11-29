@@ -669,8 +669,21 @@ Item {
             // stands of one open folder it took several seconds. The halo gets
             // its room from the layer's own padding, so the canvas keeps only a
             // small margin for its edges.
-            readonly property real glowStrength: root.pedestalAnimation === "glow"
+            readonly property real glowStrength: !glowFits ? 0 : root.pedestalAnimation === "glow"
                 ? Math.max(0.5, root.pedestalGlow) : root.pedestalGlow
+            // No glow where Panel Studio offers none (its standGlowFits): the
+            // stand's look and texture, and with the panel's look the panel's.
+            readonly property bool glowFits: {
+                const fits = function(surface, texture) {
+                    return LayoutEngine.glowFitsLook(surface)
+                        && (texture === "none" || LayoutEngine.glowFitsLook(texture))
+                }
+                const panelSurface = String(root.appearance)
+                if (root.pedestalMaterial === "panel" && !fits(panelSurface, panelSurface))
+                    return false
+                const surface = root.pedestalMaterial === "panel" ? panelSurface : String(root.pedestalMaterial)
+                return fits(surface, root.pedestalTexture === "material" ? surface : String(root.pedestalTexture))
+            }
             readonly property real glowReach: root.tileValue("pedestalGlowReach", 0.75, 0, 1)
             readonly property real margin: 2
             readonly property real standWidth: root.pedestalLayout.width
@@ -703,6 +716,10 @@ Item {
             // The Picture texture without a picture falls back to the look.
             readonly property string textureLook: root.pedestalTexture === "material"
                 || (root.pedestalTexture === "picture" && !ownPicture.length) ? look : root.pedestalTexture
+            // A look in its picture's own colours (River, Magma) or a picture
+            // is not tinted, as a flat panel wearing it is not.
+            readonly property bool ownColours: textureLook === "picture"
+                || LayoutEngine.themeStyle(textureLook, "", 48).ownColours === true
             // A glowing look in the stands' palette.
             readonly property string lookPalette: String(root.tileSettings.pedestalLookColour || "")
             readonly property url textureSource: textureLook === "none" ? ""
@@ -994,8 +1011,10 @@ Item {
                         pedestalLayer.fillTexture(context, width, height)
                         context.restore()
                     }
-                    context.fillStyle = pedestalLayer.tint
-                    context.fillRect(0, 0, width, height)
+                    if (!pedestalLayer.ownColours) {
+                        context.fillStyle = pedestalLayer.tint
+                        context.fillRect(0, 0, width, height)
+                    }
                     context.restore()
                     paintShine(context, faces)
                 }

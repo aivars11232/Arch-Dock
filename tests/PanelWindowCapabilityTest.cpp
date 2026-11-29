@@ -446,6 +446,7 @@ private slots:
     void studioFolderShapeRows();
     void emptyFreePanelShowsItsBehaviorPage();
     void studioPreviewPlaysHoverAnimations();
+    void standLooksLeaveOutPanelForms();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
     void groupedWindowsFollowLiveKWinUpdates();
@@ -7458,6 +7459,46 @@ void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
     const QVariantList bottom = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"),
         QStringLiteral("studio")).value(QStringLiteral("panelFields")).toList();
     QVERIFY(!fieldByKey(bottom, QStringLiteral("visibilityMode")).isEmpty());
+}
+
+// A stand's Look list leaves out the panel looks that draw a flat panel as
+// a slab (Platform, Plate, Pedestal), since a stand has its own form; a
+// stand that wears one keeps it in the list until another is chosen.
+void PanelWindowCapabilityTest::standLooksLeaveOutPanelForms()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const auto set = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel,
+            registry->panelDefinition(panel)->settingsRevision, values).value("success").toBool();
+    };
+    const auto choices = [&](const QString &key) {
+        const QVariantList fields = backend.panelSettingsEditorSnapshot(panel, QStringLiteral("studio"))
+            .value(QStringLiteral("panelFields")).toList();
+        return fieldByKey(fields, key).value(QStringLiteral("choices")).toStringList();
+    };
+    QVERIFY(set({{"pedestalShape", "disc"}}));
+    const QStringList forms{QStringLiteral("platform"), QStringLiteral("plate"), QStringLiteral("pedestal")};
+    for (const QString &key : {QStringLiteral("pedestalMaterial"), QStringLiteral("pedestalTexture"),
+                               QStringLiteral("folderPedestalMaterial"), QStringLiteral("folderPedestalTexture")}) {
+        const QStringList offered = choices(key);
+        if (key.startsWith(QStringLiteral("pedestal")))
+            QVERIFY2(offered.contains(QStringLiteral("neon")), qPrintable(key));
+        for (const QString &form : forms)
+            QVERIFY2(!offered.contains(form), qPrintable(key + QStringLiteral(" offers ") + form));
+    }
+    // A stand already wearing Plate keeps it.
+    QVERIFY(set({{"pedestalMaterial", "plate"}}));
+    QVERIFY(choices(QStringLiteral("pedestalMaterial")).contains(QStringLiteral("plate")));
+    QVERIFY(!choices(QStringLiteral("pedestalMaterial")).contains(QStringLiteral("platform")));
+    QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value("pedestalMaterial").toString(),
+             QStringLiteral("plate"));
 }
 
 // The Studio's preview takes no pointer, so on Icons > Behavior an icon

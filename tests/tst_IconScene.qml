@@ -308,6 +308,31 @@ TestCase {
         compare(scene.standFit, 1, "a free panel's stands are as made")
     }
 
+    function test_standLooksKeepTheirColoursAndGlow() {
+        // A stand's glow shows only where Panel Studio offers it: on looks
+        // that take light round them, the panel's too for Same as the panel;
+        // a look in its picture's own colours is not tinted.
+        const scene = createScene({ tileSettings: ({ pedestalShape: "disc", pedestalMaterial: "lime",
+                                                     pedestalGlow: 0.3 }) })
+        const layer = findChild(scene, "icon-layer-pedestal")
+        verify(layer !== null && layer.visible)
+        compare(layer.glowStrength, 0, "Lime takes no light round it")
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "neon", pedestalGlow: 0.3 })
+        wait(0)
+        compare(layer.glowStrength, 0.3, "Neon glows")
+        verify(!layer.ownColours)
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "river" })
+        wait(0)
+        verify(layer.ownColours, "River is worn in its own colours")
+        scene.appearance = "organic"
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "panel", pedestalGlow: 0.3 })
+        wait(0)
+        compare(layer.glowStrength, 0, "Same as an Organic panel takes no light round it")
+        scene.appearance = "glass"
+        wait(0)
+        compare(layer.glowStrength, 0.3, "Same as a Glass panel does")
+    }
+
     function test_holographicStand() {
         // Pedestals > Hologram: the stand drawn through the hologram as its
         // layer's effect; with no stand there is nothing to draw so.

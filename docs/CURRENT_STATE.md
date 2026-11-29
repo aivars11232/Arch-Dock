@@ -28,6 +28,18 @@ glows): `HologramLook.settings` `beamGlow`/`beamGlowReach`; the 3D
 0.75/0.45 flat) at `glow` of its strength; the reach widens the lens's soft
 light and, in 3D, `bloomReach`. Test:
 `RendererCapabilityTest::hologramLightGlowFollowsItsSetting`.
+Piece 4: PanelScene3D `materialForLook` tints a stand look with
+`paletteFromStyle(themeStyle(look)).top` (white for clear looks, own-colour
+looks and pictures); a stand glow no longer replaces `emissiveThroughTexture`;
+`pedestalGlowFits` mirrors Studio's `standGlowFits`; Same as the panel:
+`DecorationScene.standFinish` (decoration body picture `deco-*.jpg`, tint,
+metal capped at 0.5, roughness, light colour) when `decorationShown`, else
+`pedestalPanelTexture` (the platform's look picture through the stand's own
+Texture). IconScene: `glowFits`, `ownColours`. Studio: stand Look choices
+drop platform/plate/pedestal unless current. Tests:
+`RendererCapabilityTest::standsWearTheirLook`,
+`tst_IconScene::test_standLooksKeepTheirColoursAndGlow`,
+`PanelWindowCapabilityTest::standLooksLeaveOutPanelForms`.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

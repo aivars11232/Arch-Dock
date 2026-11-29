@@ -583,9 +583,30 @@ Item {
         : pedestalTextureChoice === "picture" && !pedestalPicture.length ? "panel"
         : pedestalTextureChoice === "none" || materialLooks.includes(pedestalTextureChoice)
             ? pedestalTextureChoice : "panel"
+    // A stand whose look is Same as the panel wears what the panel is seen
+    // wearing. On a panel wearing a decoration that is the decoration's body
+    // as worn (DecorationScene.standFinish), not the platform hidden under
+    // it; on a generated platform, the platform's look with its picture laid
+    // once across the stand, not the platform's own texture, which is laid
+    // many times round the band and moves with it (Lightning's and Aurora's
+    // moving skies stay shared).
+    readonly property bool pedestalLikePanel: pedestalDrawn && !pedestalOwnMaterial
+    readonly property var pedestalDecorationFinish: pedestalLikePanel && decorationShown
+        ? DecorationScene.standFinish(decoration, decorationChoices) : null
+    readonly property string pedestalPanelTexture: !pedestalLikePanel || pedestalTextureChoice !== "material" ? ""
+        : pedestalDecorationFinish ? String(pedestalDecorationFinish.texture || "")
+        : generatedSpec && textureMaterial.length && textureMaterial !== "picture" && !panelRepainted
+            && !clearLooks.includes(textureMaterial)
+            ? LayoutEngine.lookTexture(textureMaterial, "") + ".png" : ""
+    // A stand in a decoration's body is lit as the scene lights it, not
+    // with the decoration's own studio light, so it is at most half metal:
+    // fully metal, a dark stone such as black marble showed nothing at all.
     readonly property var pedestalMaterialData: {
-        const base = Object.assign({}, pedestalOwnMaterial
-            ? materialForLook(pedestalMaterialLook, pedestalColour) : platformMaterial || ({}))
+        const finish = pedestalDecorationFinish
+        const base = Object.assign({}, pedestalOwnMaterial ? materialForLook(pedestalMaterialLook, pedestalColour)
+            : finish ? { baseColor: finish.tint, metalness: Math.min(finish.metal, 0.5), roughness: finish.rough,
+                         opacity: 1 }
+            : platformMaterial || ({}))
         if (!pedestalOwnMaterial && pedestalColour.length) base.baseColor = pedestalColour
         if (pedestalTextureLook === "picture")
             wearPicture(base)
@@ -598,7 +619,11 @@ Item {
         // A glowing stand is only lit a little from within; its light shines
         // round it from its glow shell (standGlowMaterial), instead of the
         // stand turning one bright colour.
-        if (pedestalGlowAmount > 0) {
+        // A look that is light (neon, plasma, lightning...) keeps its own
+        // light through its picture, and a decoration's body stays unlit, as
+        // it is on the panel; the halo round either still comes from the
+        // shell.
+        if (pedestalGlowAmount > 0 && base.emissiveThroughTexture !== true && !finish) {
             base.emissiveColor = Qt.rgba(pedestalGlowRgb[0], pedestalGlowRgb[1], pedestalGlowRgb[2], 1)
             base.emissiveStrength = Math.max(Number(base.emissiveStrength || 0), pedestalGlowAmount * 0.3)
             base.emissiveThroughTexture = false
@@ -612,11 +637,24 @@ Item {
     // stand on every side, centred on it, and is seen only from inside, so
     // it shows round the stand's edges and never over its faces.
     // A stand wearing a picture does not glow, as stone does not.
-    readonly property real pedestalGlowAmount: !pedestalDrawn || pedestalTextureLook === "picture" ? 0
+    readonly property bool pedestalGlowFits: {
+        const fits = function(surface, texture) {
+            return LayoutEngine.glowFitsLook(surface) && (texture === "none" || LayoutEngine.glowFitsLook(texture))
+        }
+        const material = String((sceneDefinition || ({})).materialLook || "theme")
+        const panelSurface = material === "theme" ? appearance : material
+        const panelTexture = String((sceneDefinition || ({})).materialTexture || "theme")
+        if (!pedestalOwnMaterial && !fits(panelSurface, panelTexture === "theme" ? panelSurface : panelTexture))
+            return false
+        const surface = pedestalOwnMaterial ? pedestalMaterialLook : panelSurface
+        return fits(surface, pedestalTextureChoice === "material" ? surface : pedestalTextureChoice)
+    }
+    readonly property real pedestalGlowAmount: !pedestalDrawn || pedestalTextureLook === "picture" || !pedestalGlowFits ? 0
         : pedestalAnimation === "glow" ? Math.max(0.5, pedestalGlow) : pedestalGlow
     readonly property string pedestalGlowColour: String((sceneDefinition || ({})).pedestalGlowColor || "")
     readonly property var pedestalGlowRgb: PlatformGeometry.parseColour(pedestalGlowColour.length
         ? pedestalGlowColour : pedestalColour.length ? pedestalColour
+        : pedestalDecorationFinish && pedestalDecorationFinish.light ? pedestalDecorationFinish.light
         : LayoutEngine.themeStyle(pedestalOwnMaterial ? pedestalMaterialLook : appearance, "", 48).stroke)
         || [0.6, 0.85, 1, 1]
     // A glow's light: its colour brighter than white, by as much as the glow
@@ -730,12 +768,17 @@ Item {
                                                     ? iconHologram.beamGlowReach : 0)
     readonly property int bloomLevels: 3 + Math.round(4 * bloomReach)
     readonly property real glowReach: bloomWanted ? 12 * Math.pow(2, bloomLevels - 2) : 0
-    readonly property bool pedestalOwnTexture: pedestalDrawn && pedestalTextureLook !== "panel"
-        && pedestalTextureLook !== "none"
-    readonly property url pedestalTextureSource: pedestalOwnTexture
+    readonly property bool pedestalOwnTexture: pedestalDrawn && (pedestalPanelTexture.length > 0
+        || pedestalTextureLook !== "panel" && pedestalTextureLook !== "none")
+    readonly property url pedestalTextureSource: pedestalPanelTexture.length
+        ? Qt.resolvedUrl("../materials/" + pedestalPanelTexture)
+        : pedestalOwnTexture
         ? lookTextureSource(pedestalTextureLook, lookPalette(pedestalTextureLook, "pedestal"), pedestalPicture)
         : ""
-    readonly property url pedestalNormalSource: pedestalOwnTexture && pedestalTextureLook !== "picture"
+    // A decoration's picture has a height map, not a relief map: none.
+    readonly property url pedestalNormalSource: pedestalDecorationFinish ? ""
+        : pedestalPanelTexture.length ? Qt.resolvedUrl("../materials/" + textureMaterial + "-normal.png")
+        : pedestalOwnTexture && pedestalTextureLook !== "picture"
         ? Qt.resolvedUrl("../materials/" + pedestalTextureLook + "-normal.png") : ""
     readonly property Texture pedestalTexture: pedestalTextureLook === "none" ? null
         : pedestalOwnTexture ? ((clearLooks.includes(pedestalTextureLook) ? standLightning.ready
@@ -937,7 +980,14 @@ Item {
     // look: metalness, roughness, opacity and an energy look's glow.
     function materialForLook(look, colour) {
         const material = ({})
-        material.baseColor = colour && colour.length ? colour : "#ffffff"
+        // The look's own colour, as a 3D panel in that look wears it (its
+        // platform's top), unless a colour is chosen; a look on a clear
+        // ground or in its picture's own colours stays white under it.
+        const top = PlatformGeometry.paletteFromStyle(LayoutEngine.themeStyle(look, "", 48)).top
+        const ownColours = clearLooks.includes(look) || look === "picture"
+            || LayoutEngine.themeStyle(look, "", 48).ownColours === true
+        material.baseColor = colour && colour.length ? colour
+            : ownColours ? "#ffffff" : Qt.rgba(top[0], top[1], top[2], 1)
         material.metalness = ["metallic", "platform", "plate", "pedestal", "futuristic"].includes(look) ? 0.85 : 0
         material.roughness = ["glass", "floating-glass", "crystal"].includes(look) ? 0.12
             : look === "organic" || look === "minimal" ? 0.85 : 0.38

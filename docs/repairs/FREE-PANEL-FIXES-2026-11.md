@@ -247,3 +247,87 @@ before.
 about 60 px higher with the installed 0.1.1-55 than with a test build of
 the same code (a test build of the plain 0.1.1-55 code too), so it comes
 from neither this list nor the owner's panel; left as it is.
+
+## 4. Stand looks
+
+### Report 1
+
+**What was wrong.** On the owner's 3D Circle the Neon stands were pale
+blue discs with white stripes, "Same as the panel" did not look like the
+panel, and the Look list offered Platform, Plate and Pedestal, which read
+as shapes. Traced in the code, none of it changed in November; 0.1.1-53
+drew the same:
+
+- 3D stands were never tinted with their look's colour. Most look pictures
+  are grey patterns that the panel tints with the look's colour; a 3D
+  stand multiplied them by white. A stand's glow also replaced a light
+  look's own light (Neon's tubes, Plasma, Lightning) with one flat colour
+  over the whole stand: Neon became a pale blue disc with white stripes.
+- A saved glow was still drawn on looks where Panel Studio hides the glow
+  (Organic, Pedestal, Lime, River).
+- "Same as the panel" copied the platform hidden under a decoration
+  (glass, here) instead of the decoration the panel is seen wearing, and
+  on an undecorated 3D panel it shared the band's own texture, which is
+  laid seven to ten times round the band, so each stand showed it squeezed
+  into streaks.
+- Platform, Plate and Pedestal are the panel's own looks that draw a flat
+  panel as a raised slab; they were copied into the stands' Look list,
+  where they read as shapes (a stand has its form in Shape, and Plate is
+  also a shape).
+- On flat stands, River, Magma and an imported picture were tinted over,
+  which a flat panel wearing them is not.
+
+**What changed.**
+
+- A 3D stand in a look of its own takes that look's colour, as a 3D panel
+  in that look does, unless a colour is chosen; Lightning, Aurora, River,
+  Magma and pictures keep their own colours.
+- A glowing stand keeps a light look's own light; its halo comes from its
+  glow as before.
+- No glow is drawn where Panel Studio offers none, flat and 3D.
+- "Same as the panel": on a panel wearing a decoration, the stands wear
+  the decoration's body as it is worn (for the owner's Circle the black and
+  gold marble), unlit as it is on the panel and at most half metal, since a
+  stand is lit by the scene and not by the decoration's own light (fully
+  metal, the black marble showed nothing at all); a stand's glow takes the
+  decoration's lights' colour (the hull's green) unless one is chosen. On
+  an undecorated 3D panel, the panel's look with its picture laid once
+  across the stand (Lightning's and Aurora's moving skies stay shared).
+- The stands' Look lists (stands and folder stands) no longer offer
+  Platform, Plate and Pedestal. A stand that wears one keeps it, listed,
+  until another is chosen; saved panels and profiles are unchanged.
+- Flat stands in River, Magma or a picture are not tinted over.
+- Stands on edge panels and bars are drawn by the same code, so they get
+  the same looks; nothing else of the edge panels changes.
+
+**Checks.**
+
+- `decoration-3d-smoke`, new check `standsWearTheirLook`: Neon stands in
+  Neon's cyan with their own light kept under a glow; Lime with no glow
+  though one is saved; Same as a glass panel with the glass picture laid
+  once, not the band's texture; Same as Collective Hull in black and gold
+  marble with the marble's picture, half metal, and the hull's green for
+  the glow. It fails on the drawing before this piece (the Neon stand was
+  not tinted) and passes now.
+- `icon-scene-test`, new case `test_standLooksKeepTheirColoursAndGlow`
+  (flat): no glow on Lime or on Same as an Organic panel, glow on Neon and
+  Same as a Glass panel, River in its own colours. It fails before this
+  piece (Lime glowed) and passes now.
+- `panel-window-capability-test` (593 s), new case
+  `standLooksLeaveOutPanelForms`: the stands' and folder stands' Look lists
+  without Platform, Plate and Pedestal, and a stand wearing Plate keeps it.
+  It fails before this piece (Platform offered) and passes now.
+- Passed as well: `studio-truth-matrix-smoke` (463 s), `rendering-import-smoke`.
+- On the private desktop with the copy of the owner's Circle, disc stands
+  in every look, before (installed 0.1.1-55) and after:
+  `evidence/FREE-FIX-0155/p4-stand-looks.png` in the audit folder.
+
+**Risks.** Every 3D stand in a look whose picture is a grey pattern
+changes colour (to its look's colour, as its panel wears it); that is the
+fix. A saved glow on Organic, Pedestal, Lime or River stands no longer
+shows, as Panel Studio already hid it.
+
+**Seen, not changed.** Neon on a stand stays straight glowing lines across
+it, as its picture is drawn on a panel; glowing rings round a stand's edge
+would be a new look. A flat panel wearing a decoration still gives "Same
+as the panel" stands its flat look (the owner's panel is 3D).

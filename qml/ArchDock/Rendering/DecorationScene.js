@@ -116,6 +116,33 @@ function withChoices(decoration, choices) {
                                            material: choices.material ? decoration.material : swapMetal(decoration.material) })
 }
 
+// The two material pictures kept with see-through edges, as PNG.
+const PNG_PICTURES = ["log-end", "log-end-pale"]
+
+// What a stand wears to look like a panel wearing this decoration (a stand
+// whose look is Same as the panel): the body's material picture (a file in
+// the materials folder, empty for a body without one), its tint, metal and
+// roughness, and the colour of the decoration's lights for the stand's
+// glow, all as the viewer's choices make them.
+function standFinish(id, choices) {
+    const entry = Catalogue.decoration(String(id || ""))
+    if (!entry) return null
+    const chosen = choices || ({})
+    const decoration = withChoices(entry, chosen)
+    const colours = (decoration.contour || {}).colours || {}
+    const spec = decoration.material || null
+    const material = spec && spec.id ? Catalogue.material(spec.id) : null
+    const texture = material && material.texture ? String(material.texture) : ""
+    const main = typeof chosen.main === "string" && chosen.main.length ? chosen.main : ""
+    return {
+        texture: texture.length ? "deco-" + texture + (PNG_PICTURES.indexOf(texture) >= 0 ? ".png" : ".jpg") : "",
+        tint: main || (spec && spec.tint) || (texture.length ? "#ffffff" : String(colours.body || "#808080")),
+        metal: material ? Number(material.metal || 0) : 0,
+        rough: material && material.rough !== undefined ? Number(material.rough) : 0.6,
+        light: typeof chosen.light === "string" && chosen.light.length ? chosen.light : String(colours.light || "")
+    }
+}
+
 function round1(v) { return Math.round(v * 10) / 10 }
 
 // The places along the path closest to the given points (icon centres), as

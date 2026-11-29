@@ -26,6 +26,17 @@
   now has Light glow (none keeps the light with nothing round it lit) and
   Light glow reach. Their first values draw the light as before.
 
+- **Stand looks look like their names.** On a 3D panel a stand's look was
+  never tinted with its colour, and a stand's glow covered a light look's
+  own light: Neon stands were pale blue discs with white stripes. Now each
+  look wears its own colour, a glowing Neon, Plasma or Lightning stand keeps
+  its light, and no glow is drawn where Panel Studio offers none. "Same as
+  the panel" now follows the panel as it is seen: a decoration's body (a
+  Collective Hull in black and gold marble, say) with the decoration's
+  lights' colour for a glow, or the panel's look laid once across the stand. The
+  Look list no longer offers Platform, Plate and Pedestal, which are panel
+  forms; a stand that wears one keeps it.
+
 ## 0.1.1-55 — 2026-11-29
 
 - **Arch Dock updates itself.** Panel Studio has a new last section,

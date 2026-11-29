@@ -1556,6 +1556,25 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             }
             field.insert(QStringLiteral("choices"), choices);
         }
+        else if (key == QStringLiteral("pedestalMaterial") || key == QStringLiteral("pedestalTexture")
+                 || key == QStringLiteral("folderPedestalMaterial")
+                 || key == QStringLiteral("folderPedestalTexture"))
+        {
+            // Platform, Plate and Pedestal are panel looks that draw a flat
+            // panel as a slab; a stand has its own form in its Shape, so a
+            // stand's look does not offer them. A stand that wears one keeps
+            // it, listed, until another is chosen.
+            const QString current = candidate.surface.parameters3D.value(key).toString();
+            for (const QString &look : {QStringLiteral("platform"), QStringLiteral("plate"),
+                                        QStringLiteral("pedestal")})
+            {
+                if (look != current)
+                {
+                    choices.removeAll(look);
+                }
+            }
+            field.insert(QStringLiteral("choices"), choices);
+        }
         else if (key == QStringLiteral("iconAnimation"))
         {
             // Idle rotate turns each icon on its upright axis over its stand,
