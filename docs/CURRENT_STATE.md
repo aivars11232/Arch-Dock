@@ -7,8 +7,9 @@ Implemented and checked (docs/repairs/BREAKAGE-FIX-2026-11.md, Step 5):
 focused tests, a read-only review and four checks of its fixes, test
 packages with the release check, the package smoke, the clean-root check
 (F1), the rehearsal (R1b), the hand-over runs (R1a/R1c) and the complete
-suite. No update key yet: it is made at the package step, so no build of
-this code offers updates. Follow-up of 28 November (the owner's answers):
+suite. The update key was made at the package step (29 November):
+`data/update-keys.txt` lists `arch-dock-update-1`, so a release build of this
+code offers updates; a development build has no release and offers none. Follow-up of 28 November (the owner's answers):
 no renderer names under Studio's preview or on its cards; switched-off
 controls show faint words (the palette's words are set for active and
 inactive only); Plasma's line at once after an update. Panel numbers, 29
