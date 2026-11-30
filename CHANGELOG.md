@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel
   holds the folders, files and applications dropped on it, yet Panel
