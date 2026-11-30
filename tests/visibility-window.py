@@ -3451,6 +3451,78 @@ def run_interaction_matrix(free_panel):
                             for item in panel_call("dockEntries", "(s)", ("tasks",))
                             for row in item["windowPreviews"]), "watcher survives KWin reconfiguration")
         first.set_title("Interaction 1")
+
+        # Right after the bottom panel grows as icons arrive, with no size
+        # change in between, its newest icon takes the pointer. Plasma reads
+        # a panel window's pointer area when it asks for a new size, before
+        # the window has that size; with the panel's background turned off
+        # nothing read it again, so only the panel's old length reacted.
+        placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})",
+                            ("bottom", values({"edge": "bottom", "dynamic": True})))
+        assert placed["success"], placed
+        assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+        wait_for(lambda: opened("bottom") and entry("bottom").get("hostSize"), "bottom panel's icons shown")
+
+        # The width of the panel window, as the fixture's icon in it reports it.
+        def bottom_width():
+            return entry("bottom").get("hostSize", [0, 0])[0]
+
+        def settled_width():
+            widths = []
+            for _ in range(6):
+                pump()
+                time.sleep(0.12)
+                widths.append(bottom_width())
+            return widths[-1] if widths[-1] and len(set(widths)) == 1 else None
+
+        width_before = wait_for(settled_width, "bottom panel window settled")
+        growth_names = ["Growth fixture " + str(number) for number in (1, 2, 3)]
+        growth_urls = []
+        for number, name in enumerate(growth_names, 1):
+            path = root / "data/applications" / f"org.archdock.growthfixture{number}.desktop"
+            path.write_text("[Desktop Entry]\nType=Application\nName=" + name
+                            + "\nExec=/usr/bin/true\nIcon=applications-system\n")
+            growth_urls.append(path.as_uri())
+        assert panel_call("pinDockUrls", "(as)", (growth_urls,))
+        wait_for(lambda: bottom_width() > width_before + 40, "bottom panel grew with its new icons")
+        growth_apps = {row["displayName"]: row["appId"]
+                       for row in panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))
+                       if row["displayName"] in growth_names}
+        newest = growth_apps[growth_names[-1]]
+
+        def newest_observed():
+            return observations.get(("entry", "bottom", newest), {})
+
+        def newest_hovered():
+            current = newest_observed()
+            if not current.get("inputPoint"):
+                return None
+
+            def latest():
+                data = newest_observed() or current
+                return data["hostSize"], data["inputPoint"]
+
+            motion(native_point(current["hostSize"], current["inputPoint"], edge="bottom",
+                                current_target=latest))
+            sample = newest_observed().get("sample", 0)
+            observed = wait_for(lambda: newest_observed() if newest_observed().get("sample", 0) > sample
+                                else None, "fresh observation of the newest icon")
+            return observed if observed.get("hovered") and observed.get("pointerAccepted") else None
+
+        wait_for(newest_hovered, "newest icon took the pointer right after the panel grew")
+        print("PASS: the bottom panel's newest icon takes the pointer right after the panel grew "
+              f"from {width_before} px", flush=True)
+        motion([320, 100])
+        # The launchers of an edge panel that does not hold its own items
+        # are the shared pinned list. The rest of the matrix starts once the
+        # panel is back to its old length.
+        for app in growth_apps.values():
+            assert panel_call("togglePinnedDockEntry", "(s)", (app,))
+        wait_for(lambda: not any(row["displayName"] in growth_names for row in
+                                 panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid")))
+                 and abs(bottom_width() - width_before) <= 2 and settled_width(),
+                 "bottom panel back to its old length")
+
         for panel, layout in [("bottom", edge) for edge in ("bottom", "top", "left", "right")] + [
                 (free_panel, "ring"), (free_panel, "arc")]:
             if panel == "bottom":

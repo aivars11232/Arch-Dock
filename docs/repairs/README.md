@@ -48,6 +48,9 @@ The check of the edge panels and Arch Dock's bars of 30 November 2026 (a
 report only; the owner chooses the fixes) is `EDGE-PANEL-CHECK-2026-11.md`;
 its pictures and private-desktop runs are in
 `/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-CHECK/`.
+The fixes of those faults, which the owner asked for on 30 November, are
+one running report, `EDGE-PANEL-FIXES-2026-11.md`, with a section per piece;
+their evidence is in `/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`.
 
 These files are operational records, like `docs/CURRENT_STATE.md`:
 `tools/prepare-arch-source.py` leaves everything under `docs/repairs/` out of

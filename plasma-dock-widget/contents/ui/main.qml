@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import ArchDock.Rendering 1.0
 import ArchDock.Integration 1.0
+import ArchDock.Input 1.0
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
@@ -422,10 +423,31 @@ PlasmoidItem {
         plasmaPanel.backgroundHints = PlasmaCore.Types.NoBackground;
     }
     function releasePlasmaPanelBackground() {
-        if (heldPlasmaPanel) heldPlasmaPanel.backgroundHints = heldPlasmaPanelHints;
+        // Let go of the window's pointer area first: giving the background
+        // back makes Plasma set its own pointer area, which must stay.
+        const panel = heldPlasmaPanel;
         heldPlasmaPanel = null;
+        if (panel) panel.backgroundHints = heldPlasmaPanelHints;
     }
     onPlasmaPanelChanged: holdPlasmaPanelBackground()
+    // Plasma takes a panel window's pointer area from its background. With
+    // no background it uses the window's size, read when it asks for a new
+    // size, before the window has it, and never reads it again: a panel that
+    // grows as its icons arrive would take the pointer only over the part it
+    // had before. While the background is held off, the whole panel window
+    // takes the pointer, set again after every real size change.
+    WindowInputShape {
+        window: root.heldPlasmaPanel ? root.Window.window : null
+        // On letting go the whole-window area stays, which is what Plasma
+        // itself sets for a panel with no background; Plasma replaces it at
+        // its next measurement. A window with no area at all would put the
+        // panel's popups at its corner.
+        clearsWhenReleased: false
+        rects: {
+            const window = root.Window.window
+            return window ? [Qt.rect(0, 0, window.width, window.height)] : []
+        }
+    }
     // One dock per widget. With switch sizes set, Plasma chooses the
     // representation by the widget's size, ignores this preference, and in
     // its compact mode builds the full representation as well, for the

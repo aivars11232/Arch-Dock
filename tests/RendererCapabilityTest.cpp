@@ -27,6 +27,7 @@
 #include <QRegularExpression>
 #include <QVector3D>
 #include <QWheelEvent>
+#include <QWindow>
 #include <QtTest>
 #include <QElapsedTimer>
 
@@ -165,6 +166,41 @@ class RendererCapabilityTest final : public QObject
     Q_OBJECT
 
 private slots:
+    void windowInputShapeLetsGoAsAsked()
+    {
+        // A pointer area clears its window's mask when it lets go of the
+        // window, unless it is told to leave its last area in place, as the
+        // dock does for a Plasma panel's window (Plasma places the panel's
+        // popups by that mask and sets its own again later).
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        for (const bool clears : {true, false})
+        {
+            QQmlComponent component(&engine);
+            component.setData(R"(
+                import QtQuick
+                import ArchDock.Input 1.0
+                WindowInputShape { rects: [Qt.rect(0, 0, 120, 40)] }
+            )", QUrl());
+            QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+            QWindow window;
+            window.resize(200, 60);
+            std::unique_ptr<QObject> shape(component.create());
+            QVERIFY(shape);
+            const QRegion area(0, 0, 120, 40);
+            const QRegion released = clears ? QRegion() : area;
+            QVERIFY(shape->setProperty("clearsWhenReleased", clears));
+            QVERIFY(shape->setProperty("window", QVariant::fromValue(&window)));
+            QCOMPARE(window.mask(), area);
+            QVERIFY(shape->setProperty("window", QVariant::fromValue<QWindow *>(nullptr)));
+            QCOMPARE(window.mask(), released);
+            QVERIFY(shape->setProperty("window", QVariant::fromValue(&window)));
+            QCOMPARE(window.mask(), area);
+            shape.reset();
+            QCOMPARE(window.mask(), released);
+        }
+    }
+
     void wheelSourcesPreserveNotchesAndSmoothPixels()
     {
         // A real notch remains a notch even when Wayland also supplies

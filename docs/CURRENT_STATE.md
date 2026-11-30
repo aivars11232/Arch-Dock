@@ -1,5 +1,23 @@
 # Arch Dock current state
 
+## Edge-panel fixes after 0.1.1-56 — 2026-11-30
+
+The owner's list of 30 November: all 45 faults of
+docs/repairs/EDGE-PANEL-CHECK-2026-11.md, in twelve pieces (report:
+docs/repairs/EDGE-PANEL-FIXES-2026-11.md). Piece 1 (fault 1): while the dock
+holds a Plasma panel's background off (`heldPlasmaPanel` in
+plasma-dock-widget main.qml), a `WindowInputShape` (ArchDock.Input) gives the
+panel window the whole window as its mask, applied again on every size
+change; Plasma 6.8's `PanelView::updateMask` reads `geometry()` right after
+the asynchronous `setDesiredSize` and, with no background, never measures
+again. New `WindowInputShape.clearsWhenReleased` (default true, as bars and
+OverflowHost use it); the dock sets it false so letting go leaves the
+whole-window mask for Plasma to replace (libplasma places popups by
+`mask().boundingRect()`), and `releasePlasmaPanelBackground` lets go before it
+restores the hints. Tests: the "Growth fixture" step of
+window-interaction-smoke (fails on the old widget),
+`RendererCapabilityTest::windowInputShapeLetsGoAsAsked`.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

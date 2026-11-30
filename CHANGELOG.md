@@ -1,5 +1,16 @@
 # Changelog
 
+## Edge-panel fixes after 0.1.1-56 — 2026-11-30
+
+- **Edge panels react to the pointer along their whole length.** After
+  Arch Dock or Plasma started, a panel along a screen edge reacted to the
+  pointer only near its start: magnification, names, hover animations and
+  clicks worked on the first icon or two and nowhere else. Plasma measured
+  the panel's pointer area once, before the panel grew to hold its icons,
+  because Arch Dock turns Plasma's own panel background off. The panel
+  window now takes the pointer over its whole area, measured again after
+  every size change.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel
