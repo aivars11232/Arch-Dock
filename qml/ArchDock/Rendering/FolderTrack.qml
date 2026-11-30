@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Effects
-import org.kde.plasma.extras as PlasmaExtras
 import "MotionChannels.js" as MotionChannels
 import "PlatformGeometry.js" as PlatformGeometry
 
@@ -557,7 +556,7 @@ Item {
         for (let index = from + 1; index < points.length; ++index)
             context.lineTo(points[index].x, points[index].y)
     }
-    PlasmaExtras.ShadowedLabel {
+    DesktopLabel {
         objectName: "folderTrackNotice"
         // On whole pixels, so its letters stay sharp: the desktop label is
         // drawn through its shadow's picture.
@@ -633,7 +632,7 @@ Item {
                 glyphMotion: MotionChannels.motionFor(motion.channels, "icon",
                                                       { size: root.iconSize })
             }
-            PlasmaExtras.ShadowedLabel {
+            DesktopLabel {
                 id: nameLabel
                 objectName: "folder-name-" + child.index
                 // The name keeps the dock's own letter size and its cell's

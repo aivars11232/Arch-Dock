@@ -105,9 +105,13 @@ can wear a decoration, folder rows too. `standFinish` tint adds the
 material's own.
 Piece 6 (an opened folder's names, 30 Nov): FolderTrack's names and notice,
 FolderExpansion's heading, notices, names and selected name, and
-PanelScene3D's `mesh-gizmo-hint` are `PlasmaExtras.ShadowedLabel`
-(org.kde.plasma.extras, from libplasma; `wrapMode: Text.NoWrap` where they
-were one line), on whole pixels of their window (FolderTrack: rounded with
+PanelScene3D's `mesh-gizmo-hint` are the module's `DesktopLabel`
+(Plasma ShadowedLabel's method without Plasma: QQC2.Label, white, plain
+text, wrapping, `renderShadow`; `layer.effect` Qt5Compat `DropShadow`
+radius 4, samples 9, spread 0.35, offset 1, black; a 0.45 black backing
+under software drawing; PKGBUILD depends on qt6-5compat;
+`wrapMode: Text.NoWrap` where they were one line), on whole pixels of their
+window (FolderTrack: rounded with
 `child.x/y`; FolderExpansion: against the viewport's content position; the
 hint: a whole-pixel width). IconScene `restingReach` (half the icon's square,
 or of its tile or style tile where larger); FolderTrack's child `iconRise`
@@ -117,7 +121,9 @@ or of its tile or style tile where larger); FolderTrack's child `iconRise`
 for a name above at the cell's top. Tests:
 `tst_FolderExpansion::test_trackWordsAreTheDesktopsAndClearTheirIcons`,
 `test_popupWordsAreTheDesktops`; the hint's style and `renderShadow` in
-`RendererCapabilityTest::gizmoEditsTheTransformWithTheMouse`.
+`RendererCapabilityTest::gizmoEditsTheTransformWithTheMouse`;
+`ValidateRenderingModule.cmake` lists DesktopLabel, FolderTrack and
+FolderExpansion among the host-neutral sources.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

@@ -619,11 +619,16 @@ icon reached over the cell's top, where the name was placed.
 
 **What changed.**
 
-- These words are now Plasma's own desktop label (`ShadowedLabel`, the
-  label the names under the desktop's icons use): white letters with a
-  soft black shadow under them. Words that stayed on one line before
-  still do. They stand on whole pixels, as the desktop's names do, so the
-  letters stay sharp (the label is drawn through its shadow's picture).
+- These words are now drawn as Plasma draws the names under the
+  desktop's icons: white letters with a soft black shadow under them
+  (`DesktopLabel`, made by the method of Plasma's own desktop label,
+  `ShadowedLabel`: the same shadow from Qt's compatibility effects, which
+  the package now names among its needs, `qt6-5compat`; Plasma's own
+  libraries bring it already). Arch Dock's drawing module stays apart
+  from Plasma, so it carries this label itself. Words that stayed on one
+  line before still do. They stand on whole pixels, as the desktop's
+  names do, so the letters stay sharp (the label is drawn through its
+  shadow's picture).
 - A name over its icon now keeps clear of the icon as drawn, its tile
   included (the icon now tells how far it reaches, `restingReach`); the
   folder's window grows to hold it. Names under their icons are where
@@ -635,11 +640,17 @@ icon reached over the cell's top, where the name was placed.
   `test_trackWordsAreTheDesktopsAndClearTheirIcons` (four far children
   drawn at 0.6: each name on whole pixels, ending above its icon's tile
   and inside what the opening draws; no word with an outline, each shown
-  word Plasma's shadowed label; the empty folder's notice too) and
+  word the desktop label with its shadow; the empty folder's notice too)
+  and
   `test_popupWordsAreTheDesktops` (the popup's title, notices, names and
   selected name).
 - `rendering-import-smoke`: the 3D panel's turning hint has no outline
-  and is Plasma's shadowed label.
+  and draws its shadow.
+- `rendering-module-host-neutral-test` now also reads the folder files and
+  the label for anything of Plasma's. The first complete run of this list
+  caught the first version of this fix, which used Plasma's label itself
+  from the 3D panel's file (`suite-2`: 155 of 157, this and the known
+  `path-travel-smoke`); the label was then made in the module.
 - Each new check fails on the code before (`names-on-old-code`,
   `names-on-old-code-2`: the popup's title outlined, child 0's name ending
   at 141.6 px below its tile's top at 135.6 px, the hint's style), and the

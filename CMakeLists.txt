@@ -190,6 +190,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     PresentationStates.js
     ThemeStateSelection.js
     IconScene.qml
+    DesktopLabel.qml
     FolderExpansion.qml
     FolderTrack.qml
     IconMotionController.qml

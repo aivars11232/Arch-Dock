@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Window
 import QtQuick3D
 import QtQuick3D.Helpers
-import org.kde.plasma.extras as PlasmaExtras
 import "../GizmoMath.js" as GizmoMath
 import "../LayoutEngine.js" as LayoutEngine
 import "../PlatformGeometry.js" as PlatformGeometry
@@ -2629,7 +2628,7 @@ Item {
     }
     // How to drag what is not obvious: the body itself, and an arrow that
     // points at the viewer.
-    PlasmaExtras.ShadowedLabel {
+    DesktopLabel {
         objectName: "mesh-gizmo-hint"
         visible: root.editMode && root.rendererReady
         anchors.bottom: parent.bottom

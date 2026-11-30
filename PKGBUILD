@@ -7,7 +7,7 @@ url='https://github.com/aivars11232/Arch-Dock'
 license=('GPL-3.0-or-later' 'MIT')
 # Qt's lowest versions are set in package(), from the Qt the build used.
 depends=('glibc' 'gcc-libs' 'qt6-base' 'qt6-declarative'
-         'qt6-svg' 'qt6-wayland' 'kirigami' 'kservice' 'kio'
+         'qt6-svg' 'qt6-wayland' 'qt6-5compat' 'kirigami' 'kservice' 'kio'
          'kglobalaccel' 'kglobalacceld' 'libplasma>=6.8' 'plasma-workspace'
          'plasma-desktop' 'kwin' 'layer-shell-qt>=6.8' 'kpackage' 'kconfig' 'plasma5support'
          'polkit' 'knotifications' 'libarchive' 'openssl')

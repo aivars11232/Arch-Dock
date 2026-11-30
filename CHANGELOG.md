@@ -51,9 +51,10 @@
 - **An opened folder's names read like the desktop's.** The names in an
   opened folder, its notices and the hint under a 3D panel being turned
   were drawn with a hard dark outline round every letter. They are now
-  Plasma's own desktop letters, white with a soft shadow, as under the
-  desktop's icons, and a name over its icon no longer sits on the icon's
-  tile.
+  drawn as Plasma draws the names under the desktop's icons, white with a
+  soft shadow, and a name over its icon no longer sits on the icon's tile.
+  Arch Dock now names Qt's compatibility effects (qt6-5compat), which
+  Plasma already installs, among its needs.
 
 ## 0.1.1-55 — 2026-11-29
 

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls as QQC2
-import org.kde.plasma.extras as PlasmaExtras
 import "MotionChannels.js" as MotionChannels
 
 // Shared presentation only; the panel backend revalidates every selected ID.
@@ -229,7 +228,7 @@ QQC2.Pane {
     contentItem: Column {
         id: column
         spacing: 8
-        PlasmaExtras.ShadowedLabel {
+        DesktopLabel {
             id: heading
             width: parent.width
             text: root.folderTitle
@@ -239,7 +238,7 @@ QQC2.Pane {
             wrapMode: Text.NoWrap
             visible: root.entries.length === 0
         }
-        PlasmaExtras.ShadowedLabel {
+        DesktopLabel {
             id: emptyNotice
             width: parent.width
             visible: root.entries.length === 0
@@ -332,7 +331,7 @@ QQC2.Pane {
                         reducedMotion: root.reducedMotion
                         glyphMotion: MotionChannels.motionFor(motion.channels, "icon", { size: root.geometry.iconSize })
                     }
-                    PlasmaExtras.ShadowedLabel {
+                    DesktopLabel {
                         objectName: "folder-name-" + child.index
                         // On whole pixels of the view, so its letters stay
                         // sharp: the desktop label is drawn through its
@@ -372,7 +371,7 @@ QQC2.Pane {
                 }
             }
         }
-        PlasmaExtras.ShadowedLabel {
+        DesktopLabel {
             id: currentName
             width: parent.width
             text: {
@@ -384,7 +383,7 @@ QQC2.Pane {
             wrapMode: Text.NoWrap
             visible: root.entries.length > 0 && !root.showNames
         }
-        PlasmaExtras.ShadowedLabel {
+        DesktopLabel {
             id: pageNotice
             width: parent.width
             visible: root.snapshot.truncated === true
