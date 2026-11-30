@@ -692,3 +692,27 @@ asks for more height while it loads and Plasma's desktop keeps a widget
 grown at start-up, so how long the 3D panel takes to load decides it.
 Nothing was changed for it; if the owner's Circle is ever seen sitting
 lower after a restart, this is where to look.
+
+## 7. The whole list: suite and recheck
+
+### Report 2
+
+**Complete suite.** On `95c2a3e` (every piece of this list, the folder
+names included), one test at a time on the working build: 156 of 157
+passed in 3212 s. `path-travel-smoke` failed at the same gate as in
+0.1.1-55's suite and before this list (`visibility-window.py
+--interaction-matrix`), not from this list. The run before it, on
+`9ef071b`, also failed `rendering-module-host-neutral-test`, which caught
+Plasma's own label imported into the shared drawing module; `95c2a3e`
+fixed that (section 6). Logs: `evidence/FREE-FIX-0155/suite-1`
+(`8fda915`), `suite-2` (`9ef071b`), `suite-3` (`95c2a3e`).
+
+**Recheck on a fresh clone.** `origin/main` at `95c2a3e`, cloned fresh
+(nothing copied from the working build), built with one job (1794 s),
+and the thirteen tests this list's pieces name, one at a time: 13 of
+13 passed in 22 minutes, and all 1141 committed files are the same
+in the clone and the workspace. Logs: `evidence/FREE-FIX-0155/recheck/`.
+
+**What is left.** The package 0.1.1-56 with this list (the release
+checklist's steps; signing and publishing only with the owner's OK).
+Edge panels and bars keep their old behaviour until the owner tests them.
