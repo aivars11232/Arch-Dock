@@ -37,7 +37,8 @@ behind them are in the folders beside it.
 
 ## In short
 
-- **9 serious faults, 21 of middle weight, 9 small ones.** The worst: edge
+- **45 faults: 9 serious, 23 of middle weight, 13 small ones** (six of them
+  from a last completeness pass). The worst: edge
   panels react to the pointer on only part of their length; in 3D, stands
   are drawn several icons wide; moving a panel from the bottom to a side
   makes it as thick as it was long; a switched-off panel with stands stays on
@@ -678,6 +679,78 @@ put it.
     the panel is not on the desktop. Fix: work the choices out from the
     panel's own record.
 
+## Found in the completeness pass
+
+A last helper looked for parts of the owner's list that the eight areas had
+left out. Its six faults were each checked by a second helper (workflow
+`wf_80247682-2cc`, none refuted) and the first three pictured
+(`18-completeness-pass.png`).
+
+### 40. With Fit content off, the dock sits at the panel's start inside an invisible panel (middle weight)
+
+**What you see.** On a Plasma-held edge panel whose Fit content is off (for
+example 720 px), the dock and its look are only as long as the icons and
+sit at the panel's start, left of the screen's middle (top on a side
+panel). The rest of the panel is invisible yet takes clicks, opens Plasma's
+own panel menu and holds a hiding panel up. Width changes only that
+invisible part. With about ten icons of the default size the row reaches
+the panel's end and is cut there. The owner's saved panels have Fit content
+on, but setting a Width or Height in Panel Studio switches it off, the
+built-in panel presets carry it off, and a fresh install's Bottom panel
+starts with it off.
+
+**Since.** The packing since July (`e27175e`); the invisible remainder since
+26 October (`12e5b1a`).
+
+**Proposed fix.** Let the dock fill its Plasma panel along the edge (a fill
+hint on the dock's widget), so the row, band and plate are centred and run
+the panel's length; keep the row within the length.
+
+### 41. Icons can be set larger than the edge panel is thick (middle weight)
+
+**What you see.** Icons > Size goes up to 128 on every edge panel and bar
+whatever its thickness; past the band the icons stick out of the look, past
+the thickness they are cut along both long sides. A thicker panel takes its
+icons along, but larger icons never make the panel thicker. Free panels
+stop Size at what fits.
+
+**Since.** In every release with edge panels.
+
+**Proposed fix.** Let a larger icon size make the edge panel or bar thicker
+(the existing rule run the other way), or stop Size at what the panel holds
+and say why.
+
+### 42. Plasma's own widgets in an edge panel stand on bare wallpaper (small)
+
+A clock or application menu added to the same Plasma panel as the dock has
+no panel under it since Plasma's background was turned off (26 October, as
+the owner asked); `KNOWN_LIMITATIONS.md` still says they stand on Plasma's
+background. Proposed: correct the text and offer "Make it an Arch Dock bar",
+where such widgets stand inside the look.
+
+### 43. Drops the dock does not take become Plasma launcher widgets (small)
+
+On a Tasks panel, with Accept drops off, or while Arch Dock is stopped, a
+file or application dropped on a Plasma-held edge panel is caught by Plasma,
+which adds its own launcher widget beside the dock. Proposed: switch
+Plasma's panel drops off while the dock stands in the panel (Plasma's own
+switch for this), outside Plasma's edit mode.
+
+### 44. Window previews jump to the screen's middle (small)
+
+On the owner's edge panels (launchers + open apps), the window list of an
+icon near the screen's middle opens centred on the screen, up to 170 px
+beside its icon: Plasma moves such popups to the middle when they are
+attached to a 1 px point. Proposed: attach the preview like the folder
+popup, to a long item centred on the icon.
+
+### 45. Pictures on side panels show only a strip (small)
+
+On a left or right panel the Imported picture look (and River, Magma) shows
+only an upright strip of each repeat; the picture is not turned to run along
+the panel as other looks are. Proposed: draw the repeats in the band's own
+frame, as the other looks do.
+
 Smaller notes, not checked on screen: Overview shows "Layout: Adaptive" for
 edge panels; `KNOWN_LIMITATIONS.md` still says edge panels are 2D only and
 that only free panels keep their own items; a saved Möbius on an edge panel
@@ -734,8 +807,8 @@ application-menu icon does not grow or animate with the dock's icons.
 - Bars were pictured flat, in 3D, with stands and a decoration; their folder
   popups, hiding and profiles were checked in the code only.
 - A second screen, a real touchpad and Plasma's own edit mode were not
-  tried. Faults 26 to 30, 38, 39 and the smaller notes come from the code
-  and its checks.
+  tried. Faults 26 to 30, 38, 39, 43 to 45 and the smaller notes come from
+  the code and its checks.
 
 ## Suggested order
 
@@ -746,4 +819,5 @@ application-menu icon does not grow or animate with the dock's icons.
 3. Faults 3 and 4 (the edge move and the switched-off panel), small and
    self-contained.
 4. Faults 5, 6, 7 and 8 (hiding, Ring, grown icons, side popups).
-5. The Panel Studio faults (16, 17, 18, 31 to 35), then the rest.
+5. The Panel Studio faults (16, 17, 18, 31 to 35) with 40 and 41 (the
+   panel's length and icon size), then the rest.
