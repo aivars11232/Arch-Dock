@@ -2705,6 +2705,10 @@ private slots:
         QTRY_VERIFY(plainValue(renderer->property("endOnAxes")).toStringList().contains(QStringLiteral("z")));
         QObject *hint = renderer->findChild<QObject *>(QStringLiteral("mesh-gizmo-hint"));
         QVERIFY(hint);
+        // The desktop's own letters: a soft shadow under them, no hard
+        // outline round each one (Text.Normal is 0).
+        QCOMPARE(hint->property("style").toInt(), 0);
+        QVERIFY(hint->property("renderShadow").toBool());
         QTRY_VERIFY2(hint->property("text").toString().contains(QStringLiteral("Z arrow")),
                      qPrintable(hint->property("text").toString()));
         QTest::qWait(150);

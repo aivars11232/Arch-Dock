@@ -477,6 +477,92 @@ TestCase {
         const child = findChild(item, "folder-child-" + index)
         return Qt.point(child.x + child.width / 2, child.y + item.iconSize * child.drawnScale / 2)
     }
+    // Everything that draws letters under `item`.
+    function wordsUnder(item, found) {
+        found = found || []
+        for (let index = 0; index < item.children.length; ++index) {
+            const child = item.children[index]
+            if (child.text !== undefined && child.style !== undefined && child.styleColor !== undefined)
+                found.push(child)
+            if (child.restingIconRect === undefined)
+                wordsUnder(child, found)
+        }
+        return found
+    }
+    // Words on the desktop are the desktop's own label: white letters with a
+    // soft black shadow under them (a dark backing where the drawing has no
+    // effects, as here), as the names under the desktop's icons are, not
+    // letters each ringed by a hard outline.
+    function checkDesktopWords(item, least) {
+        const words = wordsUnder(item)
+        verify(words.length >= least, words.length + " words")
+        let shown = 0
+        for (const word of words) {
+            const called = word.objectName || word.text
+            compare(word.style, Text.Normal, called + " has no outline round its letters")
+            if (word.visible && word.text.length > 0) {
+                verify(word.renderShadow === true, called + " is the desktop's label, its shadow drawn")
+                ++shown
+            }
+        }
+        verify(shown > 0, "some words are shown")
+    }
+    // An opened folder's children's names and its notice read as the
+    // desktop's words; a name over its icon (a child on the far side of a
+    // tilted ring, drawn smaller) keeps clear of the icon as drawn, its tile
+    // included, inside what the opening draws.
+    function test_trackWordsAreTheDesktopsAndClearTheirIcons() {
+        const samples = []
+        for (let k = 0; k < 91; ++k)
+            samples.push({ x: 150 + 400 * k / 90, y: 160, scale: 0.6 })
+        const item = createTemporaryObject(trackComponent, testCase, {
+            width: 700, height: 500, samples: samples, iconSize: 48, reducedMotion: true, showNames: true,
+            dockMiddleY: 320, dockHalfHeight: 100, expansionOrigin: Qt.point(350, 320),
+            folderTitle: "Documents", snapshot: { status: "ready", entries: rows(4), truncated: false }
+        })
+        verify(item !== null)
+        item.opened = true
+        verify(waitForRendering(item))
+        const bounds = item.drawnBounds()
+        verify(bounds !== null)
+        for (let index = 0; index < 4; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            verify(child.nameAbove, "child " + index + " carries its name above its icon")
+            verify(child.drawnScale < 0.7, "child " + index + " is drawn smaller, far away")
+            const name = findChild(child, "folder-name-" + index)
+            const visual = findChild(child, "icon-visual-layer")
+            const tile = findChild(child, "icon-custom-tile")
+            const iconTop = Math.min(visual.mapToItem(item, 0, 0).y,
+                                     tile && tile.visible ? tile.mapToItem(item, 0, 0).y : Infinity)
+            const nameCorner = name.mapToItem(item, 0, 0)
+            const nameTop = nameCorner.y
+            const nameBottom = name.mapToItem(item, 0, name.height).y
+            verify(nameBottom <= iconTop - 3, "child " + index + "'s name ends at " + nameBottom
+                   + ", its icon as drawn begins at " + iconTop)
+            fuzzyCompare(nameCorner.x, Math.round(nameCorner.x), 0.01, "child " + index + "'s name on a whole pixel")
+            fuzzyCompare(nameCorner.y, Math.round(nameCorner.y), 0.01, "child " + index + "'s name on a whole pixel")
+            verify(nameTop >= bounds.y - 0.5, "child " + index + "'s name lies inside what the opening draws")
+        }
+        checkDesktopWords(item, 4)
+        const empty = createTemporaryObject(trackComponent, testCase, {
+            width: 700, height: 500, samples: trackSamples(), iconSize: 48, reducedMotion: true,
+            expansionOrigin: Qt.point(250, 250), snapshot: { status: "empty", entries: [] }
+        })
+        empty.opened = true
+        tryCompare(findChild(empty, "folderTrackNotice"), "visible", true)
+        checkDesktopWords(empty, 1)
+    }
+    // The opened folder's popup's words - its title and notices, its
+    // children's names or the one selected - read as the desktop's words.
+    function test_popupWordsAreTheDesktops() {
+        checkDesktopWords(popup("fan", 0), 2)
+        const named = popup("fan", 5)
+        checkDesktopWords(named, 5)
+        named.showNames = false
+        named.selectedChildId = "child-1"
+        checkDesktopWords(named, 5)
+        checkDesktopWords(popup("grid", 48), 5)
+    }
     function test_trackStandsChildrenOnTheCurve() {
         const item = track(5)
         compare(item.track.capacity, 5)

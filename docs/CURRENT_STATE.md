@@ -103,6 +103,21 @@ delegate, PanelScene's default delegate, LivePanelPreview and FolderTrack.
 `level(group)`. Studio `standsWearDecoration(..., prefix)` on any tier that
 can wear a decoration, folder rows too. `standFinish` tint adds the
 material's own.
+Piece 6 (an opened folder's names, 30 Nov): FolderTrack's names and notice,
+FolderExpansion's heading, notices, names and selected name, and
+PanelScene3D's `mesh-gizmo-hint` are `PlasmaExtras.ShadowedLabel`
+(org.kde.plasma.extras, from libplasma; `wrapMode: Text.NoWrap` where they
+were one line), on whole pixels of their window (FolderTrack: rounded with
+`child.x/y`; FolderExpansion: against the viewport's content position; the
+hint: a whole-pixel width). IconScene `restingReach` (half the icon's square,
+or of its tile or style tile where larger); FolderTrack's child `iconRise`
+(`restingIconRect.y - restingReach`) puts a name above its icon at
+`min(-(h + 4), iconView.y + iconView.height / 2 + iconRise - h - 4)`, and
+`drawnBounds()` the same. FolderTrackHost's planner (`boxes()`) still allows
+for a name above at the cell's top. Tests:
+`tst_FolderExpansion::test_trackWordsAreTheDesktopsAndClearTheirIcons`,
+`test_popupWordsAreTheDesktops`; the hint's style and `renderShadow` in
+`RendererCapabilityTest::gizmoEditsTheTransformWithTheMouse`.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

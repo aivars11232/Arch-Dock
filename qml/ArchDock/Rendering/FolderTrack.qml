@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Effects
+import org.kde.plasma.extras as PlasmaExtras
 import "MotionChannels.js" as MotionChannels
 import "PlatformGeometry.js" as PlatformGeometry
 
@@ -196,7 +197,11 @@ Item {
             // its top, or from its bottom above the icon.
             const height = child ? child.nameDrawnHeight : nameHeight
             const above = nameAboveAt(centre.y)
-            const nameTop = above ? top - height - 4
+            // Above its icon it keeps clear of the icon as drawn, which keeps
+            // its size round the middle of a smaller cell.
+            const iconTop = top + standLayout.above * scale + iconSize * scale / 2
+                + (child ? child.iconRise : -iconSize / 2)
+            const nameTop = above ? Math.min(top - height - 4, iconTop - height - 4)
                 : top + Math.max((iconSize + standLayout.above + standLayout.below) * scale,
                                  standLayout.above * scale + standBottom) + 4
             add(centre.x - cellWidth * grown / 2 - 1, (above ? nameTop + height * (1 - grown) : nameTop) - 1,
@@ -552,15 +557,16 @@ Item {
         for (let index = from + 1; index < points.length; ++index)
             context.lineTo(points[index].x, points[index].y)
     }
-    QQC2.Label {
+    PlasmaExtras.ShadowedLabel {
         objectName: "folderTrackNotice"
-        x: root.expansionOrigin.x - width / 2
-        y: root.expansionOrigin.y - root.iconSize - height
+        // On whole pixels, so its letters stay sharp: the desktop label is
+        // drawn through its shadow's picture.
+        x: Math.round(root.expansionOrigin.x - width / 2)
+        y: Math.round(root.expansionOrigin.y - root.iconSize - height)
+        wrapMode: Text.NoWrap
         visible: root.entries.length === 0
         text: root.snapshot.status === "empty" ? qsTr("This folder is empty.")
             : qsTr("This folder is unavailable.")
-        style: Text.Outline
-        styleColor: palette.base
     }
     Repeater {
         id: childRepeater
@@ -584,6 +590,11 @@ Item {
             // Its name's height as laid out, and how far down its icon's
             // square its stand is drawn, for drawnBounds().
             readonly property real nameDrawnHeight: nameLabel.implicitHeight
+            // How far up from its icon square's middle its icon at rest
+            // reaches as drawn, its tile included: as large wherever the
+            // child stands, so on a child drawn smaller (farther away) it
+            // reaches past its cell.
+            readonly property real iconRise: iconView.restingIconRect.y - iconView.restingReach
             readonly property real standBottomShare: iconView.height > 0
                 ? iconView.standDrawnBottom / iconView.height : 1
             x: centreX - width / 2
@@ -622,19 +633,23 @@ Item {
                 glyphMotion: MotionChannels.motionFor(motion.channels, "icon",
                                                       { size: root.iconSize })
             }
-            QQC2.Label {
+            PlasmaExtras.ShadowedLabel {
                 id: nameLabel
                 objectName: "folder-name-" + child.index
                 // The name keeps the dock's own letter size and its cell's
                 // width wherever its child stands along the depth: only the
-                // opening's growth scales it, with the child.
-                x: (parent.width - width) / 2
+                // opening's growth scales it, with the child. It stands on
+                // whole pixels of the window, so its letters stay sharp (the
+                // desktop label is drawn through its shadow's picture).
+                x: Math.round(child.x + (parent.width - width) / 2) - child.x
                 // Below the cell and below the stand as drawn, so the name never
                 // crosses the stand or the icon; above the icon for a child on
-                // the far side of a tilted ring, away from the ring.
-                y: child.nameAbove ? -(height + 4)
+                // the far side of a tilted ring, away from the ring, clear of
+                // the icon as drawn.
+                y: Math.round(child.y + (child.nameAbove
+                    ? Math.min(-(height + 4), iconView.y + iconView.height / 2 + child.iconRise - height - 4)
                     : Math.max((root.iconSize + root.standLayout.above + root.standLayout.below) * child.drawnScale,
-                               iconView.y + iconView.standDrawnBottom) + 4
+                               iconView.y + iconView.standDrawnBottom) + 4)) - child.y
                 width: root.cellWidth
                 visible: root.showNames
                 text: String(child.modelData.displayName || child.modelData.name || "")
@@ -645,8 +660,6 @@ Item {
                 elide: Text.ElideRight
                 scale: child.grownScale
                 transformOrigin: child.nameAbove ? Item.Bottom : Item.Top
-                style: Text.Outline
-                styleColor: palette.base
             }
             MouseArea {
                 id: pointer

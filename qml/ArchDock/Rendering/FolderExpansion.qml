@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC2
+import org.kde.plasma.extras as PlasmaExtras
 import "MotionChannels.js" as MotionChannels
 
 // Shared presentation only; the panel backend revalidates every selected ID.
@@ -228,26 +229,23 @@ QQC2.Pane {
     contentItem: Column {
         id: column
         spacing: 8
-        QQC2.Label {
+        PlasmaExtras.ShadowedLabel {
             id: heading
             width: parent.width
             text: root.folderTitle
             textFormat: Text.PlainText
             font.bold: true
             elide: Text.ElideRight
+            wrapMode: Text.NoWrap
             visible: root.entries.length === 0
-            style: Text.Outline
-            styleColor: root.palette.base
         }
-        QQC2.Label {
+        PlasmaExtras.ShadowedLabel {
             id: emptyNotice
             width: parent.width
             visible: root.entries.length === 0
             text: root.snapshot.status === "empty" ? qsTr("This folder is empty.")
                 : qsTr("This folder is unavailable.")
             wrapMode: Text.Wrap
-            style: Text.Outline
-            styleColor: root.palette.base
         }
         Flickable {
             id: viewport
@@ -334,10 +332,14 @@ QQC2.Pane {
                         reducedMotion: root.reducedMotion
                         glyphMotion: MotionChannels.motionFor(motion.channels, "icon", { size: root.geometry.iconSize })
                     }
-                    QQC2.Label {
+                    PlasmaExtras.ShadowedLabel {
                         objectName: "folder-name-" + child.index
-                        x: 0
-                        y: root.geometry.iconSize + 4
+                        // On whole pixels of the view, so its letters stay
+                        // sharp: the desktop label is drawn through its
+                        // shadow's picture.
+                        x: Math.round(child.x - viewport.contentX) - (child.x - viewport.contentX)
+                        y: Math.round(child.y - viewport.contentY + root.geometry.iconSize + 4)
+                            - (child.y - viewport.contentY)
                         width: parent.width
                         height: Math.max(0, root.geometry.cellHeight - y)
                         visible: root.showNames
@@ -347,8 +349,6 @@ QQC2.Pane {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        style: Text.Outline
-                        styleColor: root.palette.base
                     }
                     MouseArea {
                         id: pointer
@@ -372,7 +372,7 @@ QQC2.Pane {
                 }
             }
         }
-        QQC2.Label {
+        PlasmaExtras.ShadowedLabel {
             id: currentName
             width: parent.width
             text: {
@@ -381,18 +381,15 @@ QQC2.Pane {
             }
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
+            wrapMode: Text.NoWrap
             visible: root.entries.length > 0 && !root.showNames
-            style: Text.Outline
-            styleColor: root.palette.base
         }
-        QQC2.Label {
+        PlasmaExtras.ShadowedLabel {
             id: pageNotice
             width: parent.width
             visible: root.snapshot.truncated === true
             text: qsTr("Showing the first 48 items.")
             wrapMode: Text.Wrap
-            style: Text.Outline
-            styleColor: root.palette.base
         }
     }
 }

@@ -169,6 +169,13 @@ Item {
     // its motion or magnification - where the pointer finds it.
     readonly property rect restingIconRect: Qt.rect(standDirection.x * iconRaise, standDirection.y * iconRaise,
                                                     logicalSize, logicalSize)
+    // How far the icon at rest reaches from its middle as drawn, its tile
+    // included (a tile grows past the icon's square to hold the picture
+    // whole), for what stands beside it (a folder child's name over it).
+    readonly property real restingReach: logicalSize / 2 * Math.max(1,
+        panelTileDrawn ? Math.max(Math.max(0, logicalSize - 2 * Math.max(1, logicalSize * 0.04)) / Math.max(1, logicalSize)
+                                  * Number(resolvedIconStyle.diameter || 1), tileHolding) : 1,
+        styleDrawsTile ? styleTileGrowth : 1)
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && !reducedMotion && visible
     // One loop of the stand's motion is one step of its phase; Float's

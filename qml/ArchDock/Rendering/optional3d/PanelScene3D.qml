@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick3D
 import QtQuick3D.Helpers
+import org.kde.plasma.extras as PlasmaExtras
 import "../GizmoMath.js" as GizmoMath
 import "../LayoutEngine.js" as LayoutEngine
 import "../PlatformGeometry.js" as PlatformGeometry
@@ -2628,19 +2629,19 @@ Item {
     }
     // How to drag what is not obvious: the body itself, and an arrow that
     // points at the viewer.
-    Text {
+    PlasmaExtras.ShadowedLabel {
         objectName: "mesh-gizmo-hint"
         visible: root.editMode && root.rendererReady
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 4
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(implicitWidth, parent.width - 8)
+        // A whole number of pixels wide, so centred it stands on whole
+        // pixels and its letters stay sharp.
+        width: Math.ceil(Math.min(implicitWidth, parent.width - 8))
         z: 3
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
         color: "#f4f8fb"
-        style: Text.Outline
-        styleColor: "#cc1b2831"
         font.pixelSize: 11
         text: root.gizmoMode === "move" && root.endOnAxes.length > 0
             ? qsTr("The %1 arrow points at you: drag it up or down.")

@@ -440,7 +440,11 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
 - A folder opening keeps clear of the other free panels as drawn, not of
   Plasma's own panels or windows. Where free panels stand closer than the
   minimum - as they may from before, since nothing moves at login - an
-  opening that finds no clear place shows the fullest one it found.
+  opening that finds no clear place shows the fullest one it found. It
+  allows for a far child's name over its icon at the child's cell, a few
+  pixels lower than the name is drawn (clear of the icon's tile), so where
+  an opening is squeezed against the top of the screen or another free
+  panel such a two-line name may reach a few pixels past it.
 - A free panel moved too close to another is pushed out once the move ends,
   not held back while it is dragged. The private sessions drove the move
   from Panel Studio; a drag on the desktop goes through the same check (the

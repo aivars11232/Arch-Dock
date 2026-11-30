@@ -598,3 +598,86 @@ Report 2).
 - `rendering-import-smoke` passed. `panel-window-capability-test`'s
   `studioPreviewPlaysHoverAnimations` now also checks that the preview
   itself shows its icon as under the pointer.
+
+## 6. An opened folder's names
+
+### Report 1
+
+**What the owner said.** On 30 November, looking at an opened folder on
+the copy of the Circle, the owner circled a child's name ("alpha"):
+"What's with the weird font? That must be fixed too."
+
+**What was wrong.** Every word an opened folder draws over the desktop
+(its children's names, its notice, and in the folder popup its title,
+notices and selected name) and the hint under a 3D panel being turned
+were drawn with a hard dark outline round each letter, which makes small
+letters look blotted; the same since these labels were written. The
+names over their icons (children on the far side of a tilted ring) also
+sat on the top edge of their tiles: such a child's cell is drawn
+smaller, but its icon keeps its size round the cell's middle, so the
+icon reached over the cell's top, where the name was placed.
+
+**What changed.**
+
+- These words are now Plasma's own desktop label (`ShadowedLabel`, the
+  label the names under the desktop's icons use): white letters with a
+  soft black shadow under them. Words that stayed on one line before
+  still do. They stand on whole pixels, as the desktop's names do, so the
+  letters stay sharp (the label is drawn through its shadow's picture).
+- A name over its icon now keeps clear of the icon as drawn, its tile
+  included (the icon now tells how far it reaches, `restingReach`); the
+  folder's window grows to hold it. Names under their icons are where
+  they were.
+
+**Checks.**
+
+- `folder-expansion-test`, new cases
+  `test_trackWordsAreTheDesktopsAndClearTheirIcons` (four far children
+  drawn at 0.6: each name on whole pixels, ending above its icon's tile
+  and inside what the opening draws; no word with an outline, each shown
+  word Plasma's shadowed label; the empty folder's notice too) and
+  `test_popupWordsAreTheDesktops` (the popup's title, notices, names and
+  selected name).
+- `rendering-import-smoke`: the 3D panel's turning hint has no outline
+  and is Plasma's shadowed label.
+- Each new check fails on the code before (`names-on-old-code`,
+  `names-on-old-code-2`: the popup's title outlined, child 0's name ending
+  at 141.6 px below its tile's top at 135.6 px, the hint's style), and the
+  focused set passes on the new code (`names-tests-3`, `names-tests-4`).
+- On the private desktop with the copy of the Circle, its folder opened,
+  before and after:
+  `evidence/FREE-FIX-0155/folder-names-font-before-after.png`
+  (`names-before`, `names-after-3`); the owner ticked the first after
+  picture (`names-after-2`, "Much better"). The letters between pixels and
+  on whole pixels: `folder-names-whole-pixels-4x.png`.
+
+**Review.** A read-only review (workflow `wf_53ec7147-528`: three
+reviewers, each finding checked by a helper trying to refute it) found
+that the shadow's picture made the letters slightly soft where a name
+stood between pixels; names now stand on whole pixels. The folder
+window's planner, which picks where the children may stand clear of the
+screen's edge and of other free panels, still allows for a name over its
+icon where it was before, a few pixels lower than it is now drawn for a
+far child; the reviewers disagreed whether to change it (allowing for
+the higher name would push such children further out where there is no
+room, and the planner already allows this much for names under a
+stand), so it is left as it was. A name under a far child running into
+its tile was refuted: that rule is unchanged, and with the default tiles
+they only meet.
+
+**Risks.** Each name is drawn through a small picture of its own (as the
+desktop's names are), a few kilobytes each, at most 48 in a folder. Only
+where a folder opens squeezed against the top of the screen or another
+free panel can a far child's two-line name reach a few pixels past what
+the planner allowed for.
+
+**Seen along the way.** On the private desktop the Circle's ring settled
+24 pixels lower with the stands' commit (a380e40) than before it
+(8fda915) and than with this fix, in every run (two each); taking back
+only the 3D panel's hint label (never shown unless the panel is being
+turned) gave the 24 pixels back. The panel's saved place was the same in
+every run. The likeliest reading is that a free 3D panel's widget briefly
+asks for more height while it loads and Plasma's desktop keeps a widget
+grown at start-up, so how long the 3D panel takes to load decides it.
+Nothing was changed for it; if the owner's Circle is ever seen sitting
+lower after a restart, this is where to look.
