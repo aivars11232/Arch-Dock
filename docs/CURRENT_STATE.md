@@ -2,6 +2,12 @@
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
+Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):
+the first release published with the Update button, latest and immutable
+on GitHub, signed with arch-dock-update-1; checks in the audit folder's
+`evidence/PACKAGE-56/` (smoke against 55, F1 42/42, the installed 55
+helper accepts it, check-published).
+
 The owner's list of 29 November for free panels (report:
 docs/repairs/FREE-PANEL-FIXES-2026-11.md). Piece 1 done: Empty free panels
 take dropped items (`droppedContent` in `PanelWindow::panelSettingsEditorFields`

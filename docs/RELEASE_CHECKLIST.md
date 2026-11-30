@@ -83,15 +83,19 @@ the record of earlier releases.
 8. F1: a first install, and the previous release's helper installing the
    candidate.
 9. The previous release's helper `--check-only` accepts the candidate's signed
-   manifest and package, so every installed button can take it. 0.1.1-55 has
-   no previous helper; `make`'s own check (step 11) covers it.
+   manifest and package, so every installed button can take it. It needs the
+   signed files, so it runs after step 11 (for 0.1.1-56: the installed 55's
+   helper). 0.1.1-55 has no previous helper; `make`'s own check (step 11)
+   covers it.
 10. R1b whenever the updater, the stop and start code or the restart part
     changed.
 
 ### Release files
 
 11. `tools/release-files.py make ... --key-file <key folder>/arch-dock-update-1.key`
-    (for 0.1.1-55 also `--first-update-release`).
+    (for the first update release GitHub publishes also
+    `--first-update-release`: 0.1.1-55 was signed so but never published,
+    and 0.1.1-56, signed so too, was the first one published).
     - The owner runs it, or allows it to be run; there is no passphrase.
     - It checks the signature three ways (the key's own public half,
       `data/update-keys.txt`, and the packaged helper's `--check-only`) and
@@ -109,19 +113,27 @@ the record of earlier releases.
 Only with the owner's explicit OK for this release; one OK covers 13-16, with
 a stop at any failure.
 
-13. Push the tag; the Source gates workflow passes.
+13. First run Source gates by hand on main at the same commit
+    (`gh workflow run source-gates.yml --ref main`, then watch the run): a
+    failure there changes nothing public, while a failing tag would burn the
+    version. Then push the tag alone (`git push origin refs/tags/v0.1.1-N`,
+    never `--tags`); its Source gates run passes.
 14. `gh release create v0.1.1-N --verify-tag --draft --title "Arch Dock 0.1.1-N" --notes-file notes.md`
     with the package, `update-manifest.json`, `update-manifest.sig`, the
     package's `.sha256`, `arch-dock-0.1.1.tar.gz`, `PKGBUILD`, `SHA256SUMS`
-    and `SOURCE_CHECKPOINT.json`. Every GitHub digest must equal the local
-    sha256.
+    and `SOURCE_CHECKPOINT.json`. Before step 15, every one of the eight
+    files' name, size, digest and upload state on GitHub must equal the local
+    file's, and the release's text must be `notes.md`: nothing of them can
+    change once the release is published.
 15. `gh release edit v0.1.1-N --draft=false --prerelease=false --latest`.
 16. `release-files.py check-published v0.1.1-N`, without credentials:
     - /releases/latest is this tag;
     - the release is immutable (its `immutable` field), from 0.1.1-55 on;
     - the asset names are exact;
     - the manifest and signature verify with the repository key;
-    - the package downloaded by name matches the signed size and sha256.
+    - GitHub's size and digest of the package equal the signed ones (it does
+      not download the package), the four update files are there, and there
+      is no package `.sig`.
 
     Then Check for Updates on a PC with the previous release says it is
     ready.
@@ -142,6 +154,17 @@ a stop at any failure.
    `check-published` confirms that 55 is immutable.
 3. Afterwards, the old notes of -43, -45, -46, -47 and -54 point to 55 (they
    stay pre-releases).
+
+Done for 0.1.1-56 instead, on 30 November 2026, with the owner's OK for each
+part: 0.1.1-55 was signed but never published (its tag stays on this PC), so
+56 was the first release published with the Update button. The owner
+confirmed two-step sign-in; immutable releases were switched on before the
+tag was pushed; 56 is the latest release and immutable; the old notes point
+to 56. Editing an older release's notes while immutable releases are on
+republishes it as immutable: -43, -45, -46, -47 and -54 are immutable since
+then (only their files and tags are locked; their notes and flags can still
+change). Edit old notes before switching immutability on if they should stay
+changeable.
 
 ### Withdrawing a release
 

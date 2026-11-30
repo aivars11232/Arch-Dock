@@ -1266,6 +1266,10 @@ repository (a release published before that would stay changeable); only
 then is the release published on GitHub, and a check confirms that it is
 immutable; afterwards the notes of the old releases point to 0.1.1-55.
 
+(30 November: 0.1.1-55 was installed by hand and never published; 0.1.1-56
+became the first release published with the Update button, and the old
+notes point to 56. The release checklist records how.)
+
 ### Report 2
 
 Fresh clone of `origin/main` at `6a93781`, built with one job (1969 s),

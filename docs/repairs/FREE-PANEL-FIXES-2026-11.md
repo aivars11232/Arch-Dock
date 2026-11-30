@@ -713,6 +713,8 @@ and the thirteen tests this list's pieces name, one at a time: 13 of
 13 passed in 22 minutes, and all 1141 committed files are the same
 in the clone and the workspace. Logs: `evidence/FREE-FIX-0155/recheck/`.
 
-**What is left.** The package 0.1.1-56 with this list (the release
-checklist's steps; signing and publishing only with the owner's OK).
+**Released.** 0.1.1-56 carries this list. With the owner's OK it was
+signed and published on GitHub on 30 November as the first release with
+the Update button (latest and immutable; the release checklist records the
+steps), so an Arch Dock 0.1.1-55 offers it under Panel Studio > Updates.
 Edge panels and bars keep their old behaviour until the owner tests them.

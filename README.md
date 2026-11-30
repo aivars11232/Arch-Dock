@@ -20,7 +20,7 @@ Version **0.1.1** (release 56). Original Arch Dock work is licensed
 
 ## Install
 
-0.1.1-55, the first release with the Update button, is coming; earlier
+0.1.1-56 is the first published release with the Update button; earlier
 releases are not recommended.
 
 On Arch Linux with KDE Plasma 6:
