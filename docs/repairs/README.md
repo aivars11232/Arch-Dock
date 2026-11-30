@@ -44,6 +44,11 @@ breakage audit of 25 November) are one running report,
 `BREAKAGE-FIX-2026-11.md`, with a section per step; their evidence is in
 `/mnt/F/archdock-audit-2026-10-08/evidence/BREAKAGE-FIX-S<n>/`.
 
+The check of the edge panels and Arch Dock's bars of 30 November 2026 (a
+report only; the owner chooses the fixes) is `EDGE-PANEL-CHECK-2026-11.md`;
+its pictures and private-desktop runs are in
+`/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-CHECK/`.
+
 These files are operational records, like `docs/CURRENT_STATE.md`:
 `tools/prepare-arch-source.py` leaves everything under `docs/repairs/` out of
 the source export and the package, and `source-exporter-test` checks that.
