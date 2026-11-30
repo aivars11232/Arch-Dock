@@ -210,16 +210,20 @@ shrinks to fit the panel's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
 
-Stands whose Look is Same as the panel wear a free 3D panel's decoration
+Stands whose Look is Same as the panel wear a free panel's decoration
 itself: one short straight piece of it, worked out once for all the stands
-and laid on each, its relief standing out of the stand's top and its
-lights pulsing with the panel's. Every stand wears the same piece, held
-still while the stand turns; a stand wider than the band wears it smaller,
-to stay inside it. The piece is solid (a stand's Opacity and Colour are
-hidden while it is worn), its motion is not drawn, and a Projector keeps
-its own metal. A flat panel's stands, an edge panel's, an opened folder's
-and holographic stands do not wear the decoration yet: they keep the
-decoration's body or their own look.
+in a window and laid on each (on a 3D panel its relief standing out of the
+stand's top), its lights pulsing with the panel's; a flat panel's stands
+and an opened folder's (drawn flat) wear it on their tops, cut to the
+top's outline, their sides in the decoration's body; holographic stands
+wear it made light, their lights still. Every stand wears the same piece;
+a round stand's holds still while it turns, a faceted flat stand's turns
+with it; a stand wider than the band wears it smaller, to stay inside it.
+The piece is solid (a stand's Opacity and Colour are hidden while it is
+worn), its motion is not drawn, a Projector keeps its own metal, and a
+shape with no flat top (a dome, an orb) wears only the body. On a flat
+stand very thin lines may shimmer slightly as it bobs. An edge panel's
+and a bar's stands do not wear the decoration yet.
 
 Holograms (Panels, Icons and Pedestals > Hologram) are drawn on flat and
 3D panels. The items in a folder's opening are not drawn as holograms. A

@@ -23,6 +23,9 @@ Item {
     property var tileSettings: ({})
     // A free panel's path: the stand on the path, the icon above it.
     property bool pedestalOnPath: false
+    // A piece of the panel's decoration for the stand to wear (the scene's
+    // StandPiece2D), or null.
+    property QtObject standPiece: null
     // The screen edge an edge panel stands on (IconScene.screenEdge).
     property string screenEdge: "bottom"
     // Its stand stands on the panel (IconScene.standsOnPanel).
@@ -439,6 +442,7 @@ Item {
                 tileShape: root.tileShape
                 tileSettings: root.tileSettings
                 pedestalOnPath: root.pedestalOnPath
+                standPiece: root.standPiece
                 screenEdge: root.screenEdge
                 standsOnPanel: root.standsOnPanel
                 panelThickness: root.panelThickness

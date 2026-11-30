@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import ArchDock.Rendering 1.0
+import ArchDock.Decorations 1.0
 
 // The decoration renderer on a flat panel: a decoration is worked out and
 // lit off the panel's thread, shows its lights in their own layers, plays
@@ -22,6 +23,30 @@ TestCase {
     Component {
         id: sceneComponent
         PanelScene {}
+    }
+
+    Component {
+        id: pieceComponent
+        StandPiece2D {}
+    }
+
+    // A stand's piece shown as it is lit and cut, over magenta, its path's
+    // middle at the view's (-bounds.x, -bounds.y).
+    Component {
+        id: pieceViewComponent
+        Rectangle {
+            property var piece: null
+            x: 20
+            y: 20
+            color: "#ff00ff"
+            width: piece ? piece.baker.bounds.width : 0
+            height: piece ? piece.baker.bounds.height : 0
+            DecorationLayer {
+                anchors.fill: parent
+                baker: parent.piece ? parent.piece.baker : null
+                picture: "base"
+            }
+        }
     }
 
     // A window it is seen in (a TestCase itself is not shown).
@@ -182,6 +207,71 @@ TestCase {
         verify(decorated.visualPanel.playing)
         decorated.panelDefinition = sceneDefinition({ panelDecoration: "starship-red-core", panelDecorationAnimation: false })
         tryVerify(function() { return !decorated.visualPanel.playing })
+    }
+
+    // A piece of a decoration for stands drawn flat: lit once, cut to the
+    // stand's top - the band past it gone - its lights as bright as the
+    // panel's.
+    function test_standPieceIsCutToTheStandsTop() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const levels = { level: function(group) { return group === "lights" ? 0.4 : 1 } }
+        const piece = createTemporaryObject(pieceComponent, window.contentItem, {
+            decoration: "collective-hull", kind: "disc", standUnit: 30, halfWidth: 30, levels: levels })
+        verify(piece !== null)
+        tryVerify(function() { return piece.ready }, 30000, "the piece is lit")
+        compare(piece.topOutline.length, 1, "a disc's top is one ring")
+        compare(piece.baker.outline.length, 1, "the piece is cut to it")
+        compare(piece.level("lights"), 0.4, "its lights follow the panel's")
+        verify(piece.baker.layers.indexOf("lights") >= 0, "the hull's lights are on it")
+        const view = createTemporaryObject(pieceViewComponent, window.contentItem, { piece: piece })
+        verify(view !== null)
+        wait(200)
+        const image = grabImage(view)
+        const magenta = function(c) { return c.r > 0.9 && c.g < 0.1 && c.b > 0.9 }
+        const middle = { x: Math.round(-piece.baker.bounds.x), y: Math.round(-piece.baker.bounds.y) }
+        verify(!magenta(image.pixel(middle.x, middle.y)), "the top is covered")
+        const past = middle.x + Math.round(1.6 * piece.standReach * piece.patternUnit)
+        verify(past < image.width)
+        verify(magenta(image.pixel(past, middle.y)), "the band past the top is cut away")
+        // A shape with no flat top takes no piece.
+        piece.kind = "orb"
+        compare(piece.topOutline, null)
+        tryVerify(function() { return !piece.ready })
+    }
+
+    // A flat free panel wearing a decoration: its stands in the panel's look
+    // wear a piece of it on their tops, their lights as bright as the
+    // panel's, their sides in the decoration's body.
+    function test_flatStandsWearThePanelsDecoration() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 60, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "free" },
+            panelDefinition: sceneDefinition({ layout: "circular", layoutRadius: 120, panelDecoration: "collective-hull",
+                                               panelDecorationMaterial: "black-and-gold-marble",
+                                               pedestalShape: "disc", pedestalMaterial: "panel" }) })
+        verify(scene !== null)
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 30000)
+        verify(scene.pedestalOnPath, "a free panel")
+        verify(scene.flatStandsWearDecoration)
+        tryVerify(function() { return scene.standPiece !== null && scene.standPiece.ready }, 30000, "the stands' piece is lit")
+        const top = findChild(scene, "icon-pedestal-decoration-top")
+        verify(top !== null)
+        tryVerify(function() { return top.visible }, 5000, "a stand wears it on its top")
+        const lights = findChild(top, "icon-pedestal-decoration-lights")
+        verify(lights !== null, "with the hull's lights")
+        for (let sample = 0; sample < 4; ++sample) {
+            wait(250)
+            fuzzyCompare(lights.opacity, scene.visualPanel.level("lights"), 1e-6, "as bright as the panel's")
+        }
+        const layer = findChild(scene, "icon-layer-pedestal")
+        verify(layer.wearsPiece)
+        compare(layer.textureLook, "picture")
+        verify(String(layer.textureSource).indexOf("deco-black-gold-vein") >= 0, String(layer.textureSource))
+        // A stand in a look of its own keeps it.
+        scene.panelDefinition = sceneDefinition({ layout: "circular", layoutRadius: 120, panelDecoration: "collective-hull",
+                                                  pedestalShape: "disc", pedestalMaterial: "neon" })
+        tryVerify(function() { return !scene.flatStandsWearDecoration })
+        tryVerify(function() { return !findChild(scene, "icon-pedestal-decoration-top").visible })
     }
 
     function test_iconsStandBareOnADecoration() {

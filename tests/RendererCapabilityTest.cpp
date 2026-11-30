@@ -4757,6 +4757,7 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
                                scene3DCameraPitch: 55, scene3DTransitions: false, panelRotationMode: "none",
                                iconTilesEnabled: false, pedestalShape: "disc", pedestalMaterial: standLook,
                                pedestalTexture: standTexture, hologramPedestals: standHologram,
+                               hologramPedestalFlicker: 0,
                                panelDecoration: "collective-hull",
                                panelDecorationMaterial: "black-and-gold-marble"})
             entryDelegateContext: ({hostKind: "free"})
@@ -4861,8 +4862,9 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
     QVERIFY(!renderer->property("standsWearDecoration").toBool());
     object->setProperty("standTexture", QStringLiteral("material"));
     QTRY_VERIFY_WITH_TIMEOUT(renderer->property("standDecorationShown").toBool(), 20000);
-    // A holographic stand keeps its light, in the decoration's own light
-    // colour, not white.
+    // A holographic stand wears the same piece made light, its own colours
+    // kept; until the piece is ready, the decoration's light colour, not
+    // white.
     object->setProperty("standHologram", true);
     QTRY_VERIFY(renderer->property("standHologramShown").toBool());
     QVERIFY(!renderer->property("standDecorationShown").toBool());
@@ -4871,6 +4873,21 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
     const QColor light = hologram->property("ownColour").value<QColor>();
     QVERIFY2(std::abs(light.red() - 0x45) <= 3 && std::abs(light.green() - 0xff) <= 3 && std::abs(light.blue() - 0x6a) <= 3,
              qPrintable(light.name()));
+    QObject *pieceLight = renderer->findChild<QObject *>(QStringLiteral("stand-decoration-hologram"));
+    QVERIFY(pieceLight);
+    QTRY_VERIFY(renderer->property("standHologramWearsDecoration").toBool());
+    for (int index = 0; index < 6; ++index) {
+        QObject *stand = renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-%1").arg(index));
+        QVERIFY(stand);
+        QTRY_COMPARE(objectValue(stand->property("shellMaterial")), pieceLight);
+    }
+    QCOMPARE(pieceLight->property("usePicture").toDouble(), 1.0);
+    QCOMPARE(pieceLight->property("keepColour").toDouble(), 1.0);
+    QCOMPARE(pieceLight->property("standWindow").value<QVector4D>(), surface->property("standWindow").value<QVector4D>());
+    // The body's own picture is let go while the piece is worn as light too.
+    QTRY_COMPARE(renderer->property("pedestalTextureSource").toUrl().toString(), QString());
+    // (The picture, kept as evidence: the hull's pattern made light.)
+    greenPixels(QStringLiteral("stands-same-as-the-panel-hologram"));
 }
 
 void RendererCapabilityTest::hologramLightGlowFollowsItsSetting()

@@ -213,6 +213,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     renderers/HologramEffect.qml
     renderers/PanelProcedural2D.qml
     renderers/PanelDecoration2D.qml
+    renderers/StandPiece2D.qml
     renderers/PanelSkin2D.qml
     renderers/PanelSkinLayer2D.qml
     renderers/PanelBaked25D.qml)
@@ -287,6 +288,7 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/decoration-surface.frag
     optional3d/StandDecoration3D.qml
     optional3d/decoration-stand.vert
+    optional3d/decoration-stand-hologram.vert
     optional3d/DecorationTube.qml
     optional3d/decoration-tube.vert
     optional3d/decoration-tube.frag

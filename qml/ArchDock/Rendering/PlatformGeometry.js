@@ -1523,6 +1523,66 @@ function boxFace(normal) {
     return z >= x && z >= y ? 0 : x >= y ? 1 : 2
 }
 
+// Whether a stand's shape is round about its axis (a plain lathe), so it
+// looks the same however far it turns.
+function pedestalIsRound(kind) {
+    const spec = pedestalSpec(kind)
+    return !spec.star && !spec.sides && !spec.rounded
+}
+
+// The outline of a stand's flat top, as its mesh of `segments` steps round
+// draws it: the rings of points ([x, y], the shape's units) round the faces
+// at its greatest height that face up, each ring once round; a ring's hole
+// (a Ring stand's) is a ring of its own. Null for a shape whose top is not
+// flat (a dome, an orb).
+function pedestalTopOutline(kind, segments) {
+    const mesh = pedestalShape(kind, segments || 16)
+    if (!mesh || !mesh.positions || !mesh.indexes) return null
+    const P = mesh.positions, I = mesh.indexes
+    let top = -Infinity
+    for (const point of P) top = Math.max(top, point[2])
+    const pointKey = function(p) { return Math.round(p[0] * 1e5) + "," + Math.round(p[1] * 1e5) }
+    const points = {}
+    const sides = {}
+    for (let t = 0; t + 2 < I.length; t += 3) {
+        const a = P[I[t]], b = P[I[t + 1]], c = P[I[t + 2]]
+        const n = normalized(crossProduct(subtract(b, a), subtract(c, a)))
+        if (!(n[2] > 0.98 && a[2] > top - 1e-4 && b[2] > top - 1e-4 && c[2] > top - 1e-4)) continue
+        for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+            const kp = pointKey(p), kq = pointKey(q)
+            if (kp === kq) continue
+            points[kp] = [p[0], p[1]]
+            points[kq] = [q[0], q[1]]
+            const key = kp < kq ? kp + "|" + kq : kq + "|" + kp
+            sides[key] = sides[key] ? { count: sides[key].count + 1, from: kp, to: kq } : { count: 1, from: kp, to: kq }
+        }
+    }
+    // The outline: the sides no other top face shares, joined end to end.
+    const next = {}
+    for (const key of Object.keys(sides))
+        if (sides[key].count === 1) {
+            const side = sides[key]
+            ;(next[side.from] = next[side.from] || []).push(side.to)
+            ;(next[side.to] = next[side.to] || []).push(side.from)
+        }
+    const rings = []
+    const used = {}
+    for (const start of Object.keys(next)) {
+        if (used[start]) continue
+        const ring = []
+        let at = start, before = null
+        while (at !== undefined && !used[at]) {
+            used[at] = true
+            ring.push(points[at])
+            const onward = (next[at] || []).filter(function(k) { return k !== before && !used[k] })
+            before = at
+            at = onward[0]
+        }
+        if (ring.length >= 3) rings.push(ring)
+    }
+    return rings.length ? rings : null
+}
+
 // A stand's mesh with only its top cut finely, for a decoration's relief to
 // stand out of it (StandDecoration3D): each triangle at the mesh's greatest
 // height and facing up cut into as many rows along each side as about

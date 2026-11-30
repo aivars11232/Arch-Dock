@@ -80,6 +80,29 @@ A decoration without a picture lends stands no texture (no `themeTexture`
 fallback); `standHologramMaterial.ownColour` is the decoration's light colour. Tests: `RendererCapabilityTest::standsWearThePanelsDecoration`,
 `tst_PlatformGeometry::test_pedestalTopsCutForADecoration`,
 `PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity`.
+Report 3 (everywhere, 30 Nov): DecorationBaker `outline` (rings in path px,
+even-odd; flat only, not in a solid's input) cuts every flat picture with a
+full-size mask and DestinationIn, crops it to the outline's box and drops
+emptied light groups (`cutToOutline`). `renderers/StandPiece2D.qml` (flat
+baker per window, `PlatformGeometry.pedestalTopOutline(kind, 16)`,
+`pedestalIsRound`, `ready` only for the Shape it was cut for, `level(group)`
+from `levels`) is owned by PanelScene (`flatStandsWearDecoration`: freeHost,
+flat decoration, `standsWearPanelLook`) and FolderTrackHost
+(`folderStandPiece`, fed by main.qml: decoration, choices, `decorationLevels`
+= PanelScene's flat `decorationItem` or PanelScene3D `decorationLevels`,
+`decorationHalfWidth`). IconScene `standPiece` (QtObject), `standAppearance`
+(FolderTrack passes the panel's look for stands only), `wearsBody` (sides in
+`standFinish`'s picture and tint, settings only) and `wearsPiece` (+ ready
+and kind) with `pedestalTop` (DecorationLayer base + groups, affine top
+mapping, turned only for faceted shapes), one `standBody` layer for the
+hologram, Float's phase 0..4. Wired through DockEntry, main.qml's live
+delegate, PanelScene's default delegate, LivePanelPreview and FolderTrack.
+3D holographic stands: StandDecoration3D `hologramMaterial`
+(`decoration-stand-hologram.vert`, usePicture/keepColour), chosen by
+`standShellMaterial` when `standHologramWearsDecoration`. PanelDecoration2D
+`level(group)`. Studio `standsWearDecoration(..., prefix)` on any tier that
+can wear a decoration, folder rows too. `standFinish` tint adds the
+material's own.
 
 ## The Update button, and Arch Dock after Qt updates — 2026-11-27
 

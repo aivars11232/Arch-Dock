@@ -136,7 +136,8 @@ function standFinish(id, choices) {
     const main = typeof chosen.main === "string" && chosen.main.length ? chosen.main : ""
     return {
         texture: texture.length ? "deco-" + texture + (PNG_PICTURES.indexOf(texture) >= 0 ? ".png" : ".jpg") : "",
-        tint: main || (spec && spec.tint) || (texture.length ? "#ffffff" : String(colours.body || "#808080")),
+        tint: main || (spec && spec.tint) || (material && material.tint)
+            || (texture.length ? "#ffffff" : String(colours.body || "#808080")),
         metal: material ? Number(material.metal || 0) : 0,
         rough: material && material.rough !== undefined ? Number(material.rough) : 0.6,
         light: typeof chosen.light === "string" && chosen.light.length ? chosen.light : String(colours.light || "")

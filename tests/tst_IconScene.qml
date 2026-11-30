@@ -367,6 +367,33 @@ TestCase {
         verify(tinted < own * 0.5, "a chosen red tints River: blue against red " + own + " -> " + tinted)
     }
 
+    // A stand in the panel's look on a panel wearing a decoration wears the
+    // decoration's body on its sides, whatever its Shape, before and without
+    // a piece on its top (a dome has no flat top for one); a colour or
+    // opacity saved for it does not apply.
+    function test_standWearsTheDecorationsBody() {
+        const holder = Qt.createQmlObject('import QtQuick; QtObject { property var finish; property bool ready; '
+                                          + 'property string kind; property real patternUnit; property var baker; '
+                                          + 'function level(group) { return 1 } }', testCase)
+        holder.finish = { texture: "deco-black-gold-vein.jpg", tint: "#ffffff", light: "#45ff6a" }
+        holder.ready = false
+        holder.kind = "dome"
+        holder.patternUnit = 20
+        const scene = createScene({ tileSettings: ({ pedestalShape: "dome", pedestalMaterial: "panel",
+                                                     pedestalColor: "#ff0000", pedestalOpacity: 0.4 }),
+                                    standPiece: holder })
+        const layer = findChild(scene, "icon-layer-pedestal")
+        verify(layer.wearsBody, "its sides wear the body")
+        verify(!layer.wearsPiece, "no piece on a top that is not flat")
+        compare(layer.textureLook, "picture")
+        verify(String(layer.textureSource).indexOf("deco-black-gold-vein.jpg") >= 0)
+        compare(layer.tint, "#ffffff", "the body's own tint, not the saved red")
+        compare(layer.opacity, 1, "no saved opacity")
+        compare(layer.glowTint, "#45ff6a", "a glow in the decoration's light")
+        verify(!findChild(scene, "icon-pedestal-decoration-top").visible)
+        holder.destroy()
+    }
+
     function test_holographicStand() {
         // Pedestals > Hologram: the stand drawn through the hologram as its
         // layer's effect; with no stand there is nothing to draw so.

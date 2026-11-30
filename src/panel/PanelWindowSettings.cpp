@@ -155,24 +155,30 @@ bool panelWearsDecoration(const ArchDock::PanelDefinition &candidate,
         && !candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString().trimmed().isEmpty();
 }
 
-// Whether a free 3D panel's stands wear its decoration itself (their Look
-// Same as the panel on a panel wearing one, as PanelScene3D's
-// standsWearDecoration): then they are in the decoration's own colours and
-// solid, so a stand colour and opacity change nothing. A projector keeps its
-// own finish and a holographic stand its light.
+// Whether a free panel's stands (`prefix` "pedestal") or an opened folder's
+// in their own style ("folderPedestal") wear the panel's decoration itself:
+// their Look Same as the panel on a panel wearing one, flat or 3D (as
+// PanelScene3D's standsWearDecoration and, made light,
+// standHologramWearsDecoration; PanelScene's flatStandsWearDecoration; the
+// folder window's piece). They are then in the decoration's own colours,
+// solid or as light, so a stand colour and opacity change nothing. A
+// projector keeps its own finish.
 bool standsWearDecoration(const ArchDock::PanelDefinition &candidate,
-                          const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform, bool freeHost)
+                          const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform, bool freeHost,
+                          const QString &prefix = QStringLiteral("pedestal"))
 {
     const QVariantMap &values = candidate.surface.parameters3D;
-    const QString shape = values.value(QStringLiteral("pedestalShape"), QStringLiteral("none")).toString();
-    const QString material = values.value(QStringLiteral("pedestalMaterial"), QStringLiteral("panel")).toString();
-    const QString texture = values.value(QStringLiteral("pedestalTexture"), QStringLiteral("material")).toString();
-    const bool noPicture = values.value(QStringLiteral("pedestalPicture")).toString().isEmpty();
+    const bool folder = prefix != QStringLiteral("pedestal");
+    QString shape = values.value(prefix + QStringLiteral("Shape"), folder ? QStringLiteral("same") : QStringLiteral("none")).toString();
+    if (shape == QStringLiteral("same"))
+        shape = values.value(QStringLiteral("pedestalShape"), QStringLiteral("none")).toString();
+    const QString material = values.value(prefix + QStringLiteral("Material"), QStringLiteral("panel")).toString();
+    const QString texture = values.value(prefix + QStringLiteral("Texture"), QStringLiteral("material")).toString();
+    const bool noPicture = values.value(prefix + QStringLiteral("Picture")).toString().isEmpty();
     const bool panelLook = material == QStringLiteral("panel") || (material == QStringLiteral("picture") && noPicture);
-    return freeHost && tier == ArchDock::RendererTier::True3D && panelWearsDecoration(candidate, tier, generatedPlatform)
+    return freeHost && panelWearsDecoration(candidate, tier, generatedPlatform)
         && shape != QStringLiteral("none") && !shape.startsWith(QStringLiteral("projector"))
-        && panelLook && (texture == QStringLiteral("material") || (texture == QStringLiteral("picture") && noPicture))
-        && !values.value(QStringLiteral("hologramPedestals"), false).toBool();
+        && panelLook && (texture == QStringLiteral("material") || (texture == QStringLiteral("picture") && noPicture));
 }
 
 // The same for a stand wearing a picture of its own as its look.
@@ -1305,10 +1311,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 if (key == QStringLiteral("folderPedestalAnimationSpeed"))
                     inactive = inactive || values.value(QStringLiteral("folderPedestalAnimation"),
                         QStringLiteral("none")).toString() == QStringLiteral("none");
-                // A stand's colour does nothing under its own picture; its
-                // relief is a 3D stand's wearing one.
+                // A stand's colour does nothing under its own picture, nor
+                // on stands wearing the panel's decoration (with no opacity
+                // either); its relief is a 3D stand's wearing one.
+                const bool folderWearsDecoration
+                    = standsWearDecoration(candidate, tier, generatedPlatform, freeHost, QStringLiteral("folderPedestal"));
                 if (key == QStringLiteral("folderPedestalColor"))
-                    inactive = inactive || standWearsOwnPicture(candidate, QStringLiteral("folderPedestal"));
+                    inactive = inactive || standWearsOwnPicture(candidate, QStringLiteral("folderPedestal"))
+                        || folderWearsDecoration;
+                if (key == QStringLiteral("folderPedestalOpacity"))
+                    inactive = inactive || folderWearsDecoration;
                 if (key.startsWith(QStringLiteral("folderPedestalPicture")) && key != QStringLiteral("folderPedestalPicture"))
                     inactive = inactive || tier != ArchDock::RendererTier::True3D
                         || !standWearsOwnPicture(candidate, QStringLiteral("folderPedestal"));
@@ -1347,11 +1359,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                         QStringLiteral("none")).toString() == QStringLiteral("none");
                 // A stand's colour does nothing under its own picture, nor
                 // on stands wearing the panel's decoration (solid, so no
-                // opacity either) unless an opened folder's stands, drawn
-                // flat, take them from these; its relief is a 3D stand's
-                // wearing one.
-                const bool wearsDecoration = standsWearDecoration(candidate, tier, generatedPlatform, freeHost)
-                    && !(folderDrawn && !folderOwn);
+                // opacity either; an opened folder's stands following these
+                // wear it too); its relief is a 3D stand's wearing one.
+                const bool wearsDecoration = standsWearDecoration(candidate, tier, generatedPlatform, freeHost);
                 if (key == QStringLiteral("pedestalColor"))
                     inactive = inactive || standWearsOwnPicture(candidate, QStringLiteral("pedestal")) || wearsDecoration;
                 if (key == QStringLiteral("pedestalOpacity"))

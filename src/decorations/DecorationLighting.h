@@ -30,7 +30,8 @@ struct DecorationBake
     // group can pulse or blink on its own over the base.
     QHash<QString, QImage> layers;
     // Where each picture lies in the whole (device pixels from the bounds'
-    // corner): the base covers it all, a group's lights only as far as
+    // corner): the base covers it all (cut to an outline, only the
+    // outline's box: DecorationBaker), a group's lights only as far as
     // their halo reaches.
     QHash<QString, QRect> rects;
     QString error;

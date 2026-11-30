@@ -271,6 +271,7 @@ Item {
             logicalSize: Number(parent.sceneGeometry.iconSize || width)
             tileSettings: root.resolvedPanelDefinition
             pedestalOnPath: panelScene.pedestalOnPath
+            standPiece: panelScene.standPiece
             screenEdge: panelScene.screenEdge
             standsOnPanel: true
             panelThickness: panelScene.freeHost ? 0 : panelScene.verticalLayout ? panelScene.width : panelScene.height

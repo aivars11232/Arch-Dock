@@ -228,6 +228,45 @@ Item {
         return choices
     }
     readonly property bool decorationAnimated: (panelDefinition || ({})).panelDecorationAnimation !== false
+    // Whether stands whose settings are `values` are drawn in the panel's
+    // look: Look and Texture Same as the panel (or Picture with no
+    // picture), not a stand made for a hologram, which wears its own finish.
+    function standsWearPanelLook(values) {
+        const v = values || ({})
+        const noPicture = !String(v.pedestalPicture || "").length
+        const material = String(v.pedestalMaterial || "panel")
+        const texture = String(v.pedestalTexture || "material")
+        const layout = PlatformGeometry.pedestalLayout(v, iconSize, true)
+        return layout.drawn && (material === "panel" || (material === "picture" && noPicture))
+            && (texture === "material" || (texture === "picture" && noPicture))
+            && !PlatformGeometry.pedestalFinish(layout.kind)
+    }
+    // A flat free panel wearing a decoration: its stands in the panel's
+    // look wear a piece of it (StandPiece2D), lit once for them all, its
+    // lights following the panel's.
+    readonly property var flatStandLayout: PlatformGeometry.pedestalLayout(panelDefinition,
+        Number(layoutGeometry.iconSize || iconSize), true)
+    readonly property bool flatStandsWearDecoration: freeHost && surfaceLoader.decorationActive
+        && standsWearPanelLook(panelDefinition)
+    readonly property QtObject standPiece: flatStandsWearDecoration ? flatStandPiece : null
+    StandPiece2D {
+        id: flatStandPiece
+        decoration: root.flatStandsWearDecoration ? root.panelDecoration : ""
+        choices: root.decorationChoices
+        halfWidth: surfaceLoader.decorationItem ? Number(surfaceLoader.decorationItem.halfWidth || 30)
+            : Math.max(6, Number(root.layoutGeometry.iconSize || root.iconSize) / 1.7)
+        kind: root.flatStandLayout.kind === "none" ? "column" : root.flatStandLayout.kind
+        standUnit: root.flatStandLayout.unit
+        pictureScale: root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio
+        levels: surfaceLoader.decorationItem
+    }
+    // The panel's decoration as worn now, whose lights' levels stands wearing
+    // a piece of it follow (level(group)): a flat panel's, or a 3D panel's
+    // (an opened folder's stands are drawn flat in either), null when it
+    // wears none.
+    readonly property var decorationLevels: surfaceLoader.decorationActive ? surfaceLoader.decorationItem
+        : surfaceLoader.true3DReady && surfaceLoader.true3DItem && surfaceLoader.true3DItem.decorationShown === true
+            ? surfaceLoader.true3DItem.decorationLevels : null
     // Whether the icons' animation can light their glow: Glow does, and with
     // reduced motion every animation is a still glow while it holds. A 3D
     // panel keeps its glow pass and the room round it ready for it, so a
@@ -2579,6 +2618,8 @@ Item {
                 // Whether a stand stands on the path at its icon's place (a
                 // free panel's) or with its icon in the row (an edge panel's).
                 readonly property bool scenePedestalOnPath: root.pedestalOnPath
+                // A piece of the panel's decoration for the stands to wear.
+                readonly property var sceneStandPiece: root.standPiece
                 // The screen edge an edge panel stands on: its stands stand
                 // at that side of their icons.
                 readonly property string sceneScreenEdge: root.screenEdge
@@ -2617,6 +2658,7 @@ Item {
             tileShape: root.iconShape
             appearance: root.appearance
             panelDecorated: surfaceLoader.decorationActive
+            standPiece: root.standPiece
             vertical: root.verticalLayout
             hovered: Number(root.runtimeState
                             ? root.runtimeState.hoveredEntry : -1)

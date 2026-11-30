@@ -57,6 +57,11 @@ class DecorationBaker : public QObject
     // { x, y, width, height, fade }: the window the panel is seen through;
     // the pictures fade out at its edge. Unset: no window.
     Q_PROPERTY(QVariant clip READ clip WRITE setClip NOTIFY inputChanged)
+    // Rings of points ({x, y}, path pixels; one inside another makes a
+    // hole): the flat pictures are cut to the shape they make, edges
+    // smoothed, as a stand's top wears a piece of the decoration. Unset:
+    // not cut. A solid's maps are never cut.
+    Q_PROPERTY(QVariant outline READ outline WRITE setOutline NOTIFY inputChanged)
     // Device pixels per path pixel to make the pictures at.
     Q_PROPERTY(qreal scale READ scale WRITE setScale NOTIFY inputChanged)
     // Make the decoration a solid for a 3D scene: its surface maps and its
@@ -138,6 +143,8 @@ public:
     void setFit(const QVariant &fit);
     QVariant clip() const { return m_clip; }
     void setClip(const QVariant &clip);
+    QVariant outline() const { return m_outline; }
+    void setOutline(const QVariant &outline);
     qreal scale() const { return m_scale; }
     void setScale(qreal scale);
     bool relief() const { return m_relief; }
@@ -215,7 +222,7 @@ private:
 
     QUrl m_directory;
     QString m_decoration;
-    QVariant m_decorationData, m_path, m_iconPlaces, m_choices, m_fit, m_clip;
+    QVariant m_decorationData, m_path, m_iconPlaces, m_choices, m_fit, m_clip, m_outline;
     qreal m_halfWidth = 24;
     bool m_animated = true;
     qreal m_ends = 0;

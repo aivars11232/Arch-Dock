@@ -7502,11 +7502,12 @@ void PanelWindowCapabilityTest::standLooksLeaveOutPanelForms()
              QStringLiteral("plate"));
 }
 
-// A free 3D panel's stands wearing its decoration (Same as the panel on a
-// panel wearing one) are in the decoration's own colours and solid: their
-// Colour and Opacity rows go, and come back with another look, while an
-// opened folder's stands (drawn flat) still take them, and on a projector,
-// which keeps its own finish.
+// A free panel's stands wearing its decoration (Same as the panel on a
+// panel wearing one, flat or 3D) are in the decoration's own colours, solid
+// or as light: their Colour and Opacity rows go, and come back with another
+// look and on a projector, which keeps its own finish. An opened folder's
+// stands following them wear it too; in a style of their own, their own
+// rows go the same way.
 void PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity()
 {
     QQmlApplicationEngine engine;
@@ -7537,10 +7538,27 @@ void PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity()
     QVERIFY(shown(QStringLiteral("pedestalOpacity")));
     QVERIFY(apply({{"pedestalMaterial", "panel"}}));
     QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    // Holographic stands wear it as light: no colour of their own either.
+    QVERIFY(apply({{"hologramPedestals", true}}));
+    QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    QVERIFY(!shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"hologramPedestals", false}}));
     QVERIFY(apply({{"folderPedestalShape", "same"}, {"folderPedestalOwnStyle", false}}));
-    QVERIFY(shown(QStringLiteral("pedestalColor")));
-    QVERIFY(shown(QStringLiteral("pedestalOpacity")));
-    QVERIFY(apply({{"folderPedestalShape", "none"}, {"pedestalShape", "projector"}}));
+    QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    QVERIFY(!shown(QStringLiteral("pedestalOpacity")));
+    // Folder stands in a style of their own: in the panel's look they wear
+    // it, in a look of their own they take a colour.
+    QVERIFY(apply({{"folderPedestalOwnStyle", true}, {"folderPedestalMaterial", "panel"}}));
+    QVERIFY(!shown(QStringLiteral("folderPedestalColor")));
+    QVERIFY(!shown(QStringLiteral("folderPedestalOpacity")));
+    QVERIFY(apply({{"folderPedestalMaterial", "metallic"}}));
+    QVERIFY(shown(QStringLiteral("folderPedestalColor")));
+    QVERIFY(shown(QStringLiteral("folderPedestalOpacity")));
+    // A flat free panel wearing it: the same.
+    QVERIFY(apply({{"rendererTier", "procedural2d"}}));
+    QVERIFY(!shown(QStringLiteral("pedestalColor")));
+    QVERIFY(!shown(QStringLiteral("pedestalOpacity")));
+    QVERIFY(apply({{"rendererTier", "true3d"}, {"folderPedestalShape", "none"}, {"pedestalShape", "projector"}}));
     QVERIFY(shown(QStringLiteral("pedestalColor")));
 }
 

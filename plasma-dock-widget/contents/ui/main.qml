@@ -1388,6 +1388,13 @@ PlasmoidItem {
                 showNames: root.configuration.folderShowNames !== false
                 iconStyleDefinition: root.configuration.iconStyleDefinition || ({})
                 pedestalSettings: root.folderStandsSeenAt(panelScene.standSeenAngle)
+                // On a free panel wearing a decoration, the children's stands
+                // in the panel's look wear it too, as the panel's own do.
+                panelDecoration: panelScene.panelDecoration
+                decorationChoices: panelScene.decorationChoices
+                decorationLevels: root.freeSurface ? panelScene.decorationLevels : null
+                decorationHalfWidth: Math.max(6, Number(panelScene.layoutGeometry.iconSize || 52) / 1.7)
+                standsInPanelLook: panelScene.standsWearPanelLook(folderTrack.pedestalSettings)
                 interactionAllowed: folderExpansion.interactionAllowed
                 onInteractionAllowedChanged: if (!interactionAllowed) representation.hideFolderExpansion()
                 onChildSelected: childId => root.callDock("openPanelFolderChild",
@@ -1999,6 +2006,7 @@ PlasmoidItem {
             // representation, where `panelScene` is not in reach (it read as
             // undefined, and a free panel's stands stood as in a row).
             pedestalOnPath: parent.scenePedestalOnPath === true
+            standPiece: parent.sceneStandPiece || null
             screenEdge: String(parent.sceneScreenEdge || "bottom")
             panelThickness: root.freeSurface ? 0 : root.panelCrossSize
             seatAvailable: parent.sceneSeatAvailable === true

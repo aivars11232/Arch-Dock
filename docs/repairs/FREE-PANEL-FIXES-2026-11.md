@@ -457,6 +457,91 @@ smaller pattern, on stands wider than the band; one mesh shared by all
 the stands; faceted stands turning with their piece. The owner chose to
 have the package first (29 November); flat panels are the next piece.
 
+### Report 3: "Same as the panel" everywhere a stand follows the panel
+
+**What the owner said.** On 30 November the owner sent the rule again:
+"Same as panel should look same as panel, meaning the pedestals theme should
+be exactly same as panels theme". Asked whether that meant the places
+Report 2 had left out, they chose "Do all of it now" before the package.
+
+**What was left.** On a free panel wearing a decoration, Report 2's stands
+wore it only on 3D panels. A flat panel's stands showed the flat look, an
+opened folder's stands showed plain glass (no look was passed to the folder
+window at all, a gap older than this list), and a holographic stand was
+one colour of light.
+
+**What changed.** The same design as Report 2, worked out by a read-only
+design study and four read-only maps of the code (workflows
+`wf_543de532-6a3`, `wf_6c067b98-aad`):
+
+- **Flat panels and opened folders.** One short piece of the panel's
+  decoration is lit for the stands drawn flat in each window (the panel's
+  own, the folder window's for the folder stands' Shape and size), cut to
+  the outline of a stand's top (the decoration engine now takes such an
+  outline and cuts every picture, the cast shadow and halos included, to
+  it, keeping only that box), and laid on each stand's top exactly as the
+  stand is drawn, seen from its view angle. Its lights are as bright as the
+  panel's at every moment, so they pulse together. The stand's sides wear
+  the decoration's body, also on shapes with no flat top (a dome, an orb).
+  A round stand's piece holds still while the stand turns; a faceted
+  one's turns with it, so on flat stands Float now turns on smoothly
+  instead of snapping back each loop (a pre-existing jump on hexagon and
+  star stands is gone with it).
+- **Opened folders take the panel's look.** Their stands in the panel's
+  look wore glass whatever the panel wore; they now wear the panel's own
+  look, or its decoration when it wears one, on flat and 3D panels. The
+  children's icon tiles are unchanged.
+- **Holographic stands** wear the same piece made light, the hull's own
+  colours kept, as the panel's decoration is drawn when it is a hologram;
+  their lights stay still, as there.
+- Panel Studio hides a stand's Colour and Opacity wherever stands wear the
+  decoration, flat or 3D, solid or as light, and an opened folder's own
+  Colour and Opacity when its stands in their own style wear it; what is
+  hidden no longer applies either.
+- The decoration's body as stands wear it now carries the material's own
+  tint, as the panel's bake does (a rose-gold body came out untinted).
+
+**Checks.**
+
+- `panel-decoration-test`, new cases `test_standPieceIsCutToTheStandsTop`
+  (a lit piece over magenta: its middle covered, the band past the top cut
+  away, its lights following the panel's, none for a top that is not flat)
+  and `test_flatStandsWearThePanelsDecoration` (a flat decorated free
+  panel's stand wears the piece, its lights as bright as the panel's at
+  four moments, its sides in the hull's marble; a stand in a look of its
+  own keeps it).
+- `folder-expansion-test`, new case
+  `test_trackHostStandsWearThePanelsDecoration`: an opened folder's
+  stands wear the piece with the panel's levels, and without a decoration
+  the panel's look, not glass.
+- `icon-scene-test`, new case `test_standWearsTheDecorationsBody`: a dome
+  stand wears the body on its sides with no piece; a saved colour and
+  opacity do not apply.
+- `platform-geometry-test`, new case `test_pedestalTopOutlines`: the top
+  outlines of a disc, ring (with its hole), hexagon and star, none for an
+  orb or a dome.
+- `decoration-3d-smoke`, `standsWearThePanelsDecoration` now also checks
+  that holographic stands wear the piece made light, with the body's
+  picture let go.
+- `panel-window-capability-test`'s
+  `standsWearingTheDecorationHideColourAndOpacity` now also checks flat
+  panels, holographic stands and folder stands in a style of their own.
+- On the private desktop with the copy of the Circle (its folder opened,
+  flat, and holographic), before and after:
+  `evidence/FREE-FIX-0155/same-as-panel-everywhere-before-after.png`.
+- Each new check fails on the code before (`places-on-old-code`: the
+  flat piece is not there, folder stands wear glass, the dome's sides
+  keep their own look, no top outlines, holographic stands wear no piece,
+  Panel Studio still shows the colour), and the focused set passes on the
+  new code (`places-tests-1`).
+
+**Risks.** Each flat stand shows its piece through a few small pictures
+of its own (cut to its top, so a few kilobytes each); the lights' level is
+followed at each step of the panel's clock while a window is shown. Very
+thin lines (the hull's dashes) are drawn smaller on a flat stand's top
+than on the band and may shimmer slightly as a stand bobs. Edge panels and
+bars still keep their own look until the owner tests them.
+
 ## 5. Review of pieces 2 to 4
 
 ### Report 1

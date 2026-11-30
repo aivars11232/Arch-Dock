@@ -26,8 +26,12 @@ Item {
     property bool showNames: true
     property var iconStyleDefinition: ({})
     // The stands under the children: the panel's pedestal settings, with the
-    // Pedestals page's "Folder item stands" choice as their shape.
+    // Pedestals page's "Folder item stands" choice as their shape; the
+    // panel's look, which stands in the panel's look wear, and a piece of
+    // the panel's decoration for them to wear (StandPiece2D), or null.
     property var pedestalSettings: ({})
+    property string appearance: "glass"
+    property QtObject standPiece: null
     property int iconSize: 48
     // The path as { x, y, scale } samples - an open path's children stand
     // centred on its middle sample, which the folder faces, or from its first
@@ -608,6 +612,8 @@ Item {
                 logicalSize: root.iconSize
                 iconStyleDefinition: root.iconStyleDefinition
                 tileSettings: root.pedestalSettings
+                standAppearance: root.appearance
+                standPiece: root.standPiece
                 showIndicator: false
                 disabled: child.modelData.selectable !== true
                 hovered: pointer.containsMouse || (root.keyboardSelection

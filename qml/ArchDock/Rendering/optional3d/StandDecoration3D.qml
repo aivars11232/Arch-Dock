@@ -42,11 +42,15 @@ Node {
     // The stands' own spin now, in degrees: the piece holds still while the
     // stands turn under it.
     property real turn: 0
+    // Drawn as light (Pedestals > Hologram): the stands' hologram material,
+    // whose colours, time and flicker the piece's light takes.
+    property HologramSurface hologramLook: null
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool ready: baker.triangleCount > 0 && baker.error.length === 0
         && baker.mapSize.width > 1 && baker.bounds.width > 0
     readonly property Material material: surface
+    readonly property Material hologramMaterial: hologram
     property alias baker: baker
     // How far the band reaches either way from its middle line, at its
     // narrower side (scene pixels).
@@ -106,11 +110,16 @@ Node {
         generateMipmaps: true
         mipFilter: Texture.Linear
     }
+    // Its own colours, worn lit or as light.
+    SurfaceMap {
+        id: albedoTexture
+        textureData: DecorationMap { baker: baker; map: "albedo" }
+    }
     DecorationSurface {
         id: surface
         objectName: "stand-decoration-surface"
         vertexShader: "decoration-stand.vert"
-        albedoMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "albedo" } } }
+        albedoMap: TextureInput { texture: albedoTexture }
         finishMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "finish" } } }
         shapeMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "shape" } } }
         lightsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "lights" } } }
@@ -156,5 +165,27 @@ Node {
         property real reliefLevel: Math.max(0, Math.log(Math.max(1e-6, root.meshStep * root.patternUnit
             * baker.mapSize.width / Math.max(1, baker.bounds.width) / 2)) / Math.LN2)
         property vector3d lightInScene: root.lightDirection
+    }
+    // As light: its own colours made light, as the panel's decoration is
+    // when it is a hologram, laid on the stands as the lit piece is.
+    HologramSurface {
+        id: hologram
+        objectName: "stand-decoration-hologram"
+        vertexShader: "decoration-stand-hologram.vert"
+        picture: TextureInput { texture: albedoTexture }
+        usePicture: 1
+        keepColour: 1
+        seed: 0.37
+        body: 0.75
+        cullMode: Material.BackFaceCulling
+        outlineColour: root.hologramLook ? root.hologramLook.outlineColour : "#ffffff"
+        inlineColour: root.hologramLook ? root.hologramLook.inlineColour : "#e6fdff"
+        volumeColour: root.hologramLook ? root.hologramLook.volumeColour : "#5aeaff"
+        own: root.hologramLook ? root.hologramLook.own : Qt.vector4d(1, 1, 1, 0)
+        time: root.hologramLook ? root.hologramLook.time : 0
+        flicker: root.hologramLook ? root.hologramLook.flicker : 0
+        brightness: root.hologramLook ? root.hologramLook.brightness : 1
+        property vector4d standWindow: surface.standWindow
+        property real standTurn: surface.standTurn
     }
 }

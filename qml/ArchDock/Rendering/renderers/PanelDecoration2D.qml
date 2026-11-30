@@ -244,6 +244,12 @@ Item {
     function lightLevel(group, time) {
         return DecorationScene.lightLevel(lightAnimations, group, time)
     }
+    // How bright a group of its lights is drawn now: as its pulse has it
+    // while it plays, fully lit while it does not (what stands wearing a
+    // piece of it follow, as a 3D panel's decoration's level() is).
+    function level(group) {
+        return playing ? lightLevel(group, clock) : 1
+    }
 
     // ---- The collapse track, as the flat surface follows it ------------
     readonly property var surfaceMotionTrack: {

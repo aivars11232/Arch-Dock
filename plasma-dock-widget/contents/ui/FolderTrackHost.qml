@@ -38,8 +38,21 @@ PlasmaCore.Dialog {
     // coordinates, for a ring the size of the panel; null where the dock has
     // no radius.
     property var dockCentre: null
-    // The panel's look, which the fan's sector and the ring are drawn in.
+    // The panel's look, which the fan's sector and the ring are drawn in,
+    // and the children's stands in the panel's look wear.
     property string appearance: "glass"
+    // The panel's decoration as it is worn (its id, the viewer's colours, and
+    // what has its lights' levels: level(group)), which the children's
+    // stands wear when they are in the panel's look on a free panel; none
+    // when the panel wears none.
+    property string panelDecoration: ""
+    property var decorationChoices: ({})
+    property var decorationLevels: null
+    // The panel band's half width, so the piece is as large as on the panel.
+    property real decorationHalfWidth: 0
+    // Whether the stands, as `pedestalSettings` has them, are in the panel's
+    // look (the panel's own test, PanelScene.standsWearPanelLook).
+    property bool standsInPanelLook: false
     property string customColor: ""
     property real panelOpacity: 0.9
     property real scrollSensitivity: 1
@@ -668,9 +681,26 @@ PlasmaCore.Dialog {
         showNames: root.showNames
         iconStyleDefinition: root.iconStyleDefinition
         pedestalSettings: root.pedestalSettings
+        appearance: root.appearance
+        standPiece: folderStandPiece.decoration.length ? folderStandPiece : null
         iconSize: root.iconSize
         scrollSensitivity: root.scrollSensitivity
         opened: root.visible
+        // The panel's decoration as the children's stands wear it, lit once
+        // in this window for them all at their own Shape and size, its
+        // lights following the panel's.
+        StandPiece2D {
+            id: folderStandPiece
+            objectName: "folder-stand-piece"
+            readonly property var standLayout: content.standLayout
+            decoration: root.standsInPanelLook && root.decorationLevels ? root.panelDecoration : ""
+            choices: root.decorationChoices
+            halfWidth: root.decorationHalfWidth > 0 ? root.decorationHalfWidth : Math.max(6, root.iconSize / 1.7)
+            kind: standLayout.kind === "none" ? "column" : standLayout.kind
+            standUnit: standLayout.unit
+            pictureScale: Screen.devicePixelRatio
+            levels: root.decorationLevels
+        }
         // The path where the window really is: Plasma may keep the window
         // inside the screen, and the contents still stand where they belong.
         dockMiddleY: root.screenDockMiddle ? root.local(root.screenDockMiddle).y : NaN

@@ -38,8 +38,11 @@
   wearing a decoration each stand wears a piece of the decoration itself:
   a Collective Hull's plates, greebles, pipes and lit green grille stand
   out of the stand's top, its lights pulsing with the panel's, and Panel
-  Studio hides the stand Colour and Opacity that cannot change it. On
-  other panels it is the decoration's body, or the panel's look laid once
+  Studio hides the stand Colour and Opacity that cannot change it. A flat
+  free panel's stands and an opened folder's stands wear it the same way,
+  and holographic stands wear it made light. An opened folder's stands in
+  the panel's look now wear that look, no longer plain glass. On
+  undecorated panels "Same as the panel" is the panel's look laid once
   across the stand. The
   Look list no longer offers Platform, Plate and Pedestal, which are panel
   forms; a stand that wears one keeps it. A colour chosen for a flat

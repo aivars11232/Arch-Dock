@@ -8,6 +8,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QPainterPath>
+#include <QTransform>
 #include <QPointF>
 
 #include <algorithm>
@@ -174,6 +177,95 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     deliverSolid(request, halfWidth, scene.value(QLatin1String("launcher")).toVariant(), spots, surface, solid, tubes, heights);
 }
 
+// The shape an input's outline makes (rings of {x, y} or [x, y] points, path
+// pixels; even-odd, so a ring inside another is a hole), empty when it has
+// none.
+QPainterPath outlineOf(const QJsonValue &value)
+{
+    QPainterPath path;
+    path.setFillRule(Qt::OddEvenFill);
+    for (const QJsonValue &ring : value.toArray())
+    {
+        QPolygonF polygon;
+        for (const QJsonValue &point : ring.toArray())
+        {
+            if (point.isArray())
+                polygon << QPointF(point.toArray().at(0).toDouble(), point.toArray().at(1).toDouble());
+            else
+                polygon << QPointF(point.toObject().value(QLatin1String("x")).toDouble(),
+                                   point.toObject().value(QLatin1String("y")).toDouble());
+        }
+        if (polygon.size() < 3) continue;
+        path.addPolygon(polygon);
+        path.closeSubpath();
+    }
+    return path;
+}
+
+// Every picture of a lit frame cut to `outline` (path pixels), its edge
+// smoothed: what lies outside, the cast shadow and the halos included, is
+// gone; what lies inside is as lit. Each picture keeps only the outline's
+// box (a stand uploads no more than its top), and a group of lights left
+// with nothing is dropped.
+void cutToOutline(ArchDock::DecorationBake &bake, const QPainterPath &outline)
+{
+    QStringList emptied;
+    for (auto layer = bake.layers.begin(); layer != bake.layers.end(); ++layer)
+    {
+        QImage &picture = layer.value();
+        if (picture.isNull()) continue;
+        if (picture.format() != QImage::Format_ARGB32_Premultiplied)
+            picture = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const QRect rect = bake.rects.value(layer.key());
+        // Path pixels to this picture's own: from the bounds' corner, at the
+        // pictures' scale, less where the picture lies in the whole.
+        const QTransform toPicture = QTransform::fromTranslate(-bake.bounds.x(), -bake.bounds.y())
+                                     * QTransform::fromScale(bake.scale, bake.scale)
+                                     * QTransform::fromTranslate(-rect.x(), -rect.y());
+        // The outline as a mask over the whole picture (nothing outside it),
+        // then the picture kept only where the mask is: every channel at
+        // once, as its colours are premultiplied.
+        QImage mask(picture.size(), QImage::Format_ARGB32_Premultiplied);
+        mask.fill(Qt::transparent);
+        {
+            QPainter shape(&mask);
+            shape.setRenderHint(QPainter::Antialiasing);
+            shape.setTransform(toPicture);
+            shape.fillPath(outline, Qt::white);
+        }
+        {
+            QPainter painter(&picture);
+            painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            painter.drawImage(0, 0, mask);
+        }
+        const QRect box = toPicture.map(outline).boundingRect().toAlignedRect().intersected(picture.rect());
+        if (box.isEmpty())
+        {
+            if (layer.key() != QLatin1String("base")) emptied.append(layer.key());
+            continue;
+        }
+        if (box != picture.rect())
+        {
+            picture = picture.copy(box);
+            bake.rects.insert(layer.key(), box.translated(rect.topLeft()));
+        }
+        if (layer.key() == QLatin1String("base")) continue;
+        bool lit = false;
+        for (int y = 0; y < picture.height() && !lit; ++y)
+        {
+            const QRgb *line = reinterpret_cast<const QRgb *>(picture.constScanLine(y));
+            for (int x = 0; x < picture.width() && !lit; ++x)
+                lit = qAlpha(line[x]) != 0;
+        }
+        if (!lit) emptied.append(layer.key());
+    }
+    for (const QString &name : std::as_const(emptied))
+    {
+        bake.layers.remove(name);
+        bake.rects.remove(name);
+    }
+}
+
 // On the worker's thread: the decoration's frames worked out and lit one
 // after another, each handed back as soon as it is lit.
 void bake(ArchDock::DecorationScripts &scripts, const Request &request)
@@ -202,6 +294,8 @@ void bake(ArchDock::DecorationScripts &scripts, const Request &request)
     const QPointF reach(prepared.value(QLatin1String("reachIn")).toDouble(),
                         prepared.value(QLatin1String("reachOut")).toDouble());
     if (request.relief) return makeSolid(job, request, halfWidth, cancelled);
+    const QPainterPath outline = outlineOf(
+        QJsonDocument::fromJson(request.input.toUtf8()).object().value(QLatin1String("outline")));
     const int count = std::max(1, frames);
     QJsonValue sharedBounds;
     for (int index = 0; index < count; ++index)
@@ -230,9 +324,10 @@ void bake(ArchDock::DecorationScripts &scripts, const Request &request)
         }
         const QVariant launcher = scene.value(QLatin1String("launcher")).toVariant();
         const QVariantList spots = scene.value(QLatin1String("lightSpots")).toArray().toVariantList();
-        const ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
+        ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
             scene, request.directory + QStringLiteral("/materials"), request.scale, frames ? framePixels : stillPixels, cancelled);
         if (lit.error == QLatin1String("cancelled")) return;
+        if (!outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, outline);
         deliver(request, index, count, loop, halfWidth, reach, launcher, spots, lit);
     }
 }
@@ -337,6 +432,13 @@ void DecorationBaker::setClip(const QVariant &clip)
     schedule();
 }
 
+void DecorationBaker::setOutline(const QVariant &outline)
+{
+    m_outline = outline;
+    emit inputChanged();
+    schedule();
+}
+
 void DecorationBaker::setScale(qreal scale)
 {
     if (qFuzzyCompare(m_scale, scale)) return;
@@ -418,7 +520,10 @@ void DecorationBaker::start()
                             {QStringLiteral("relief"), m_relief},
                             {QStringLiteral("ends"), m_ends},
                             {QStringLiteral("fit"), jsonOf(m_fit)},
-                            {QStringLiteral("clip"), jsonOf(m_clip)}};
+                            {QStringLiteral("clip"), jsonOf(m_clip)},
+                            // A solid's maps are never cut: no outline in its
+                            // settings, so a new one starts no bake.
+                            {QStringLiteral("outline"), m_relief ? QJsonValue() : jsonOf(m_outline)}};
     const QString text = QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))
                          + QLatin1Char('|') + QString::number(m_scale) + QLatin1Char('|') + m_directory.toString()
                          + (m_relief ? QStringLiteral("|solid|%1|%2").arg(m_underside).arg(m_triangles) : QString());

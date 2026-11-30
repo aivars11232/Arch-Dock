@@ -430,6 +430,29 @@ TestCase {
         compare(PlatformGeometry.topReliefMesh(null, 6000), null)
     }
 
+    // A stand's flat top as the stand painter draws it, for a piece of the
+    // panel's decoration to be cut to: one ring round a round or faceted
+    // top, two round a ring's, none where the top is not flat.
+    function test_pedestalTopOutlines() {
+        const radius = function(point) { return Math.hypot(point[0], point[1]) }
+        const disc = PlatformGeometry.pedestalTopOutline("disc", 16)
+        compare(disc.length, 1)
+        compare(disc[0].length, 16)
+        verify(disc[0].every(function(p) { return Math.abs(radius(p) - 1.08) < 1e-6 }), "the disc's top, r 1.08")
+        const ring = PlatformGeometry.pedestalTopOutline("ring", 16)
+        compare(ring.length, 2, "a ring's top has its hole")
+        const radii = ring.map(function(r) { return radius(r[0]) }).sort()
+        verify(Math.abs(radii[0] - 0.72) < 1e-6 && Math.abs(radii[1] - 1.3) < 1e-6)
+        compare(PlatformGeometry.pedestalTopOutline("hexagon", 16)[0].length, 6)
+        compare(PlatformGeometry.pedestalTopOutline("star", 16)[0].length, 10)
+        compare(PlatformGeometry.pedestalTopOutline("orb", 16), null, "an orb's top is not flat")
+        compare(PlatformGeometry.pedestalTopOutline("dome", 16), null)
+        verify(PlatformGeometry.pedestalIsRound("disc"))
+        verify(!PlatformGeometry.pedestalIsRound("hexagon"))
+        verify(!PlatformGeometry.pedestalIsRound("star"))
+        verify(!PlatformGeometry.pedestalIsRound("projector"))
+    }
+
     function test_themeMeshCutForRelief() {
         const shape = PlatformGeometry.shapeForLayout("octagon", 8)
         const theme = PlatformGeometry.platform({ shape: shape, band: 0.12, bend: 0 })

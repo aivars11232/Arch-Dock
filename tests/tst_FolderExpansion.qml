@@ -627,6 +627,48 @@ TestCase {
     // the children swing past their places as they open (a spring, a quarter
     // of the way past), no icon and no two-line name reaches past its edge
     // at any frame.
+    // An opened folder's children's stands in the panel's look wear the
+    // panel's look (not a default glass) and, on a panel wearing a
+    // decoration, a piece of it on their tops, their lights following the
+    // panel's.
+    function test_trackHostStandsWearThePanelsDecoration() {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const samples = []
+        for (let k = 0; k < 91; ++k) {
+            const a = -Math.PI / 3 + 2 * Math.PI / 3 * k / 90
+            samples.push({ x: 300 + 214 * Math.cos(a), y: 428 + 214 * Math.sin(a), scale: 1 })
+        }
+        const levels = { level: function(group) { return group === "lights" ? 0.6 : 1 } }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 48, reducedMotion: true, appearance: "neon",
+            trackSamples: function() { return samples },
+            snapshot: { status: "ready", entries: rows(3) },
+            pedestalSettings: { pedestalShape: "disc", pedestalMaterial: "panel", pedestalTexture: "material" },
+            panelDecoration: "collective-hull", decorationLevels: levels, standsInPanelLook: true
+        })
+        verify(host.openFolder())
+        tryCompare(host, "visible", true)
+        const piece = findChild(host.mainItem, "folder-stand-piece")
+        verify(piece !== null)
+        tryVerify(function() { return piece.ready }, 30000, "the folder's stands' piece is lit")
+        const child = findChild(host.mainItem, "folder-child-0")
+        verify(child !== null)
+        const layer = findChild(child, "icon-layer-pedestal")
+        verify(layer !== null)
+        tryVerify(function() { return layer.wearsPiece }, 5000, "a child's stand wears it")
+        const top = findChild(child, "icon-pedestal-decoration-top")
+        tryVerify(function() { return top.visible })
+        const lights = findChild(top, "icon-pedestal-decoration-lights")
+        verify(lights !== null)
+        compare(lights.opacity, 0.6, "its lights as bright as the panel's")
+        // Without a decoration they wear the panel's look itself.
+        host.decorationLevels = null
+        tryVerify(function() { return !layer.wearsPiece })
+        compare(layer.look, "neon", "the panel's look, not a default glass")
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
     function test_trackHostWindowHoldsTheOpeningMotion() {
         const window = createTemporaryObject(anchorComponent, null)
         const icon = findChild(window, "anchor")

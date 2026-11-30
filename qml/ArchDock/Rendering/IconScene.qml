@@ -171,13 +171,17 @@ Item {
                                                     logicalSize, logicalSize)
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && !reducedMotion && visible
+    // One loop of the stand's motion is one step of its phase; Float's
+    // quarter turn a loop runs on over four loops, so a whole turn never
+    // jumps back (a piece of the panel's decoration on its top would).
+    readonly property int pedestalLoops: pedestalAnimation === "float" ? 4 : 1
     property real pedestalPhase: 0
     NumberAnimation on pedestalPhase {
         running: root.pedestalMotionActive
         loops: Animation.Infinite
         from: 0
-        to: 1
-        duration: Math.round(4000 / Math.max(0.1, root.pedestalAnimationSpeed))
+        to: root.pedestalLoops
+        duration: Math.round(root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed))
     }
     property real logicalSize: 52
     property real visualScale: 1
@@ -186,6 +190,13 @@ Item {
     // The panel wears a decoration: its icons stand on it bare, with no
     // tile of the look's under them (one chosen for the icons still shows).
     property bool panelDecorated: false
+    // A piece of the panel's decoration for stands in the panel's look
+    // (StandPiece2D), laid on this stand's top when it is made for its Shape.
+    property QtObject standPiece: null
+    // The look a stand in the panel's look wears: the panel's own
+    // (`appearance`), or where the icons' own look differs from the
+    // panel's (an opened folder's), the panel's given here.
+    property string standAppearance: appearance
     property bool showReflection: false
     property bool showIndicator: true
     property bool vertical: false
@@ -678,7 +689,7 @@ Item {
                     return LayoutEngine.glowFitsLook(surface)
                         && (texture === "none" || LayoutEngine.glowFitsLook(texture))
                 }
-                const panelSurface = String(root.appearance)
+                const panelSurface = String(root.standAppearance)
                 if (root.pedestalMaterial === "panel" && !fits(panelSurface, panelSurface))
                     return false
                 const surface = root.pedestalMaterial === "panel" ? panelSurface : String(root.pedestalMaterial)
@@ -696,7 +707,7 @@ Item {
             y: standFrame.height / 2 + root.standTop - margin + bob
             readonly property real bob: root.pedestalAnimation === "bob" ? beat * root.logicalSize * 0.04
                 : root.pedestalAnimation === "float" ? beat * root.logicalSize * 0.03 : 0
-            opacity: root.pedestalOpacity
+            opacity: wearsBody ? 1 : root.pedestalOpacity
             scale: root.pedestalAnimation === "pulse" ? 1 + beat * 0.06 : 1
             rotation: root.pedestalAnimation === "sway" ? beat * 8 : 0
             transformOrigin: Item.Bottom
@@ -708,29 +719,46 @@ Item {
             readonly property bool panelLook: root.pedestalMaterial === "panel"
                 || (root.pedestalMaterial === "picture" && !ownPicture.length)
             readonly property var finish: panelLook ? PlatformGeometry.pedestalFinish(root.pedestalKind) : null
-            readonly property string look: finish ? finish.look : panelLook ? root.appearance : root.pedestalMaterial
-            // The picture worn: the stand's own, or in the panel's look the
-            // panel's picture.
-            readonly property string picture: root.pedestalTexture === "picture" || !panelLook || finish ? ownPicture
+            readonly property string look: finish ? finish.look : panelLook ? root.standAppearance : root.pedestalMaterial
+            // Same as the panel on a panel wearing a decoration whose piece is
+            // made for this stand's Shape: the piece on its top
+            // (pedestalTop), its sides in the decoration's body as worn.
+            // Its sides in the body whenever it follows a decorated panel;
+            // its top in the piece once that is made for its Shape (a top
+            // that is not flat, a dome's, takes none).
+            readonly property bool wearsBody: root.standPiece !== null && root.standPiece.finish !== null
+                && root.standPiece.finish !== undefined && panelLook && !finish
+                && (root.pedestalTexture === "material" || (root.pedestalTexture === "picture" && !ownPicture.length))
+            readonly property bool wearsPiece: wearsBody && root.standPiece.ready === true
+                && root.standPiece.kind === root.pedestalKind
+            readonly property var pieceFinish: wearsBody ? root.standPiece.finish : null
+            readonly property string pieceTexture: pieceFinish ? String(pieceFinish.texture || "") : ""
+            // The picture worn: the decoration's body's, the stand's own, or
+            // in the panel's look the panel's picture.
+            readonly property string picture: pieceTexture.length ? String(Qt.resolvedUrl("materials/" + pieceTexture))
+                : root.pedestalTexture === "picture" || !panelLook || finish ? ownPicture
                 : String(root.tileSettings.panelPicture || "")
             // The Picture texture without a picture falls back to the look.
-            readonly property string textureLook: root.pedestalTexture === "material"
+            readonly property string textureLook: wearsBody ? (pieceTexture.length ? "picture" : "none")
+                : root.pedestalTexture === "material"
                 || (root.pedestalTexture === "picture" && !ownPicture.length) ? look : root.pedestalTexture
             // A look in its picture's own colours (River, Magma) or a picture
             // is not tinted, as a flat panel wearing it is not.
-            readonly property bool ownColours: textureLook === "picture"
-                || LayoutEngine.themeStyle(textureLook, "", 48).ownColours === true
+            readonly property bool ownColours: !wearsBody && (textureLook === "picture"
+                || LayoutEngine.themeStyle(textureLook, "", 48).ownColours === true)
             // A glowing look in the stands' palette.
             readonly property string lookPalette: String(root.tileSettings.pedestalLookColour || "")
             readonly property url textureSource: textureLook === "none" ? ""
                 : textureLook === "picture" ? picture
                 : Qt.resolvedUrl("materials/" + LayoutEngine.lookTexture(textureLook, lookPalette) + ".png")
-            readonly property string tint: root.pedestalColor.length ? root.pedestalColor
+            readonly property string tint: pieceFinish ? String(pieceFinish.tint || "#808080")
+                : root.pedestalColor.length ? root.pedestalColor
                 : finish && finish.colour.length ? finish.colour
                 : String(LayoutEngine.themeStyle(look, "", 48).stroke || "#b5d3e0")
             // The glow's own colour, or the stand's.
             readonly property string glowTint: String(root.tileSettings.pedestalGlowColor || "").length
-                ? String(root.tileSettings.pedestalGlowColor) : tint
+                ? String(root.tileSettings.pedestalGlowColor)
+                : pieceFinish && String(pieceFinish.light || "").length ? String(pieceFinish.light) : tint
             readonly property real spin: !root.pedestalMotionActive ? 0
                 : root.pedestalAnimation === "spin" ? root.pedestalPhase * 2 * Math.PI
                 : root.pedestalAnimation === "float" ? root.pedestalPhase * Math.PI / 2 : 0
@@ -744,10 +772,17 @@ Item {
             readonly property real drawnSpin: spinStep * 2 * Math.PI / 120
             readonly property real drawnWobble: wobbleStep / 2
             readonly property var mesh: root.pedestalDrawn ? PlatformGeometry.pedestalShape(root.pedestalKind, 16) : null
+            // How high its top stands (its shape's units), for what lies on it.
+            readonly property real topHeight: {
+                let top = 0
+                for (const point of (mesh ? mesh.positions : []))
+                    top = Math.max(top, point[2])
+                return top
+            }
             // Everything a repaint depends on, in one value.
             readonly property string paintKey: [root.pedestalKind, root.pedestalLayout.unit, root.pedestalLayout.depth,
                 root.pedestalLayout.tilt, tint, textureSource, textureLook, root.pedestalColor, width, height,
-                lightningBackground, visible].join("|")
+                lightningBackground, visible, wearsBody, standPicture.status].join("|")
 
             // The stand's silhouette and faces, seen from `tilt` degrees above,
             // turned `spin` about its axis: canvas points, nearest faces last.
@@ -901,14 +936,23 @@ Item {
                 onStatusChanged: if (status === Image.Ready) pedestalCanvas.requestPaint()
             }
 
+            // The stand and the piece of the panel's decoration on its top,
+            // made light together on a holographic stand wearing it.
+            Item {
+                id: standBody
+                objectName: "icon-pedestal-body"
+                anchors.fill: parent
+                layer.enabled: root.standHologramDrawn && pedestalLayer.wearsPiece
+                layer.effect: standHologramEffect
             Canvas {
                 id: pedestalCanvas
                 objectName: "icon-pedestal-canvas"
                 anchors.fill: parent
                 // The glow pulses with the Glow motion. A holographic stand
                 // (Pedestals > Hologram) is drawn as light instead, its own
-                // glow round it.
-                layer.enabled: pedestalLayer.glowStrength > 0 || root.standHologramDrawn
+                // glow round it (one wearing the panel's decoration as one
+                // with it: standBody).
+                layer.enabled: root.standHologramDrawn ? !pedestalLayer.wearsPiece : pedestalLayer.glowStrength > 0
                 layer.effect: root.standHologramDrawn ? standHologramEffect : standGlowEffect
                 Component {
                     id: standGlowEffect
@@ -1038,6 +1082,70 @@ Item {
                     }
                     context.restore()
                 }
+            }
+
+            // The panel's decoration on the stand's top: its piece
+            // (StandPiece2D), cut to the top's outline, laid on the top as the
+            // painter projects it - seen from `tilt` above, a round stand's
+            // piece holding still while it turns, a faceted one's turning with
+            // it - its lights as bright as the panel's are now, so they pulse
+            // together (held lit while the stand is light, as a 3D one is).
+            Item {
+                id: pedestalTop
+                objectName: "icon-pedestal-decoration-top"
+                anchors.fill: parent
+                visible: pedestalLayer.wearsPiece
+                readonly property var layout: root.pedestalLayout
+                readonly property real tilt: (layout.tilt + pedestalLayer.drawnWobble) * Math.PI / 180
+                readonly property real stretch: layout.depth / Math.max(1e-6, layout.unit)
+                // The painter's pixels per piece pixel.
+                readonly property real pixelScale: layout.unit
+                    / Math.max(1e-6, root.standPiece ? root.standPiece.patternUnit : 1)
+                readonly property var baker: root.standPiece ? root.standPiece.baker : null
+                Item {
+                    // The piece's own frame, its middle on the top's middle.
+                    x: pedestalLayer.width / 2
+                    y: pedestalLayer.margin + pedestalTop.layout.outline.top * pedestalTop.layout.unit
+                        - pedestalLayer.topHeight * pedestalTop.stretch * Math.cos(pedestalTop.tilt) * pedestalTop.layout.unit
+                    transform: [
+                        Rotation {
+                            angle: PlatformGeometry.pedestalIsRound(root.pedestalKind) ? 0
+                                : -pedestalLayer.drawnSpin * 180 / Math.PI
+                        },
+                        Scale {
+                            xScale: pedestalTop.pixelScale
+                            yScale: pedestalTop.pixelScale * Math.sin(pedestalTop.tilt)
+                        }
+                    ]
+                    Item {
+                        x: pedestalTop.baker ? pedestalTop.baker.bounds.x : 0
+                        y: pedestalTop.baker ? pedestalTop.baker.bounds.y : 0
+                        width: pedestalTop.baker ? pedestalTop.baker.bounds.width : 0
+                        height: pedestalTop.baker ? pedestalTop.baker.bounds.height : 0
+                        DecorationLayer {
+                            objectName: "icon-pedestal-decoration-base"
+                            anchors.fill: parent
+                            baker: pedestalTop.baker
+                            picture: "base"
+                        }
+                        Repeater {
+                            model: pedestalTop.visible && pedestalTop.baker ? pedestalTop.baker.layers : []
+                            delegate: DecorationLayer {
+                                required property string modelData
+                                objectName: "icon-pedestal-decoration-" + modelData
+                                anchors.fill: parent
+                                baker: pedestalTop.baker
+                                picture: modelData
+                                // (Followed only while its window is shown: a closed
+                                // folder's stands do no work at each step.)
+                                opacity: root.standPiece && !root.standHologramDrawn && root.shown
+                                    && root.Window.window && root.Window.window.visible
+                                    ? root.standPiece.level(modelData) : 1
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
 

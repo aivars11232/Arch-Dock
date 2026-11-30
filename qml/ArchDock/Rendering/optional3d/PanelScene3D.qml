@@ -403,6 +403,9 @@ Item {
     readonly property bool decorationWanted: decoration.length > 0 && generatedPlatform !== null
         && generatedShape !== null && generatedShape.kind !== "mobius"
     readonly property bool decorationShown: decorationWanted && platformDecoration.ready
+    // The decoration, for what follows its lights' levels (level(group)) from
+    // another window: an opened folder's stands.
+    readonly property var decorationLevels: platformDecoration
     readonly property var decorationRuns: decorationWanted
         ? PlatformGeometry.centreLine(generatedShape, 96, generatedPlatform.track,
             Math.max(PlatformGeometry.minimumBand, Math.min(PlatformGeometry.maximumBand, resolvedBand))
@@ -607,8 +610,16 @@ Item {
     readonly property bool standsWearDecoration: pedestalLikePanel && pedestalTextureLook === "panel"
         && decorationShown && !edgePanel && !standHologramShown && !pedestalPictureRelief
     readonly property bool standDecorationShown: standsWearDecoration && standDecoration.ready
+    // Holographic stands (Pedestals > Hologram) in Same as the panel wear the
+    // same piece made light, its own colours kept, as the panel's decoration
+    // is when it is a hologram.
+    readonly property bool standHologramWearsDecoration: pedestalLikePanel && pedestalTextureLook === "panel"
+        && decorationShown && !edgePanel && standHologramShown && !pedestalPictureRelief
+    readonly property Material standShellMaterial: !standHologramShown ? null
+        : standHologramWearsDecoration && standDecoration.ready ? standDecoration.hologramMaterial
+        : standHologramMaterial
     readonly property string pedestalPanelTexture: !pedestalLikePanel || pedestalTextureChoice !== "material"
-            || standDecorationShown ? ""
+            || standDecorationShown || (standHologramWearsDecoration && standDecoration.ready) ? ""
         : pedestalDecorationFinish ? String(pedestalDecorationFinish.texture || "")
         : generatedSpec && textureMaterial.length && textureMaterial !== "picture" && !panelRepainted
             && !clearLooks.includes(textureMaterial)
@@ -3529,7 +3540,7 @@ Item {
                         underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
                         meshData: root.pedestalShownMesh
                         materialData: root.pedestalMaterialData
-                        shellMaterial: root.standHologramShown ? standHologramMaterial : null
+                        shellMaterial: root.standShellMaterial
                         reliefMaterial: root.pedestalPictureRelief ? standRelief
                             : root.standDecorationShown ? standDecoration.material : null
                         surfaceTexture: root.pedestalTexture
@@ -3582,7 +3593,7 @@ Item {
                                 underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
                                 meshData: root.pedestalShownMesh
                                 materialData: root.pedestalMaterialData
-                                shellMaterial: root.standHologramShown ? standHologramMaterial : null
+                                shellMaterial: root.standShellMaterial
                                 reliefMaterial: root.pedestalPictureRelief ? standRelief
                                     : root.standDecorationShown ? standDecoration.material : null
                                 surfaceTexture: root.pedestalTexture
@@ -4334,7 +4345,7 @@ Item {
             StandDecoration3D {
                 id: standDecoration
                 objectName: "mesh-stand-decoration"
-                decoration: root.standsWearDecoration ? root.decoration : ""
+                decoration: root.standsWearDecoration || root.standHologramWearsDecoration ? root.decoration : ""
                 choices: root.decorationChoices
                 halfWidth: Math.max(6, root.iconCellSize / 1.7)
                 standUnit: root.iconCellSize * root.pedestalShapeScale * root.pedestalSize
@@ -4353,6 +4364,7 @@ Item {
                 pictureScale: platformDecoration.pictureScale
                 emissionScale: root.emissionScale
                 turn: root.pedestalTurn
+                hologramLook: standHologramMaterial
             }
         }
         }
