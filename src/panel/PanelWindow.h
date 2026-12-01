@@ -547,6 +547,8 @@ private:
         const ArchDock::PanelContentRequest &request);
     [[nodiscard]] QVariantList freePanelEntries(
         const ArchDock::PanelDefinition &definition) const;
+    // Whether a panel holding its own entries holds an application among them.
+    [[nodiscard]] bool holdsOwnApplication(const ArchDock::PanelDefinition &definition) const;
 
     void updateDesktopSuite();
     void syncRegistryFromLegacySettings();
@@ -651,6 +653,10 @@ private:
                                           QVariantMap persistValues = {});
     [[nodiscard]] ArchDock::NativeVisibilityCapabilities nativeVisibilityCapabilities(
         const QString &panelId) const;
+    // The same, from a panel's own record, on the desktop or not: a saved
+    // profile's copy, or a new panel a preset is tried on.
+    [[nodiscard]] ArchDock::NativeVisibilityCapabilities nativeVisibilityCapabilities(
+        const ArchDock::PanelDefinition &definition) const;
     [[nodiscard]] ArchDock::PanelVisibilityDecision nativePanelVisibilityDecision(
         const QString &panelId,
         ArchDock::PanelVisibilityMode mode,

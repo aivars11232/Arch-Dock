@@ -206,8 +206,9 @@ Plasma keeps a free panel's widget out of a Plasma panel's own area and on
 the screen, so a free panel put on the desktop from a profile, a preset or
 "Put back on the desktop" may settle a little away from its saved position;
 the backend accepts that placement.
-True 3D defaults to high quality, which supersamples the scene: on a weak
-graphics chip choose Medium or Low on Panels > 3D.
+True 3D draws at Medium quality unless High or Low is chosen on Panels > 3D
+> Render quality, on free and edge panels alike: High supersamples the scene
+(four times the pixels), which a weak graphics chip may not keep up with.
 Pedestals (the Pedestals page) are solids that face the viewer with their
 icon in 3D, and the same shapes painted with flat shading on a flat panel
 and in an opened folder; a theme package cannot yet provide its own pedestal
@@ -216,7 +217,12 @@ alike (an icon style with its own pedestal keeps it). A stand and its icon
 take more height than the icon alone. On an edge panel, flat or 3D, a stand
 is fitted inside the panel's thickness (as large as made, or 0.86 of the
 thickness); the icon floating over it, and a hologram's light, may reach
-past the panel. In 3D an edge panel's stands are slanted along the row so
+past the panel. On a 3D edge panel an Auto column stands at most 1.2 icon
+sizes tall (a free panel's up to 2): the edge panel's near camera would show a
+taller one as a spike running off the screen, its icon carried along. Other
+shapes are held to no height there: one made to reach almost to that camera
+(an Orb, or a wide Column, at a great Thickness) is still drawn over its icon.
+In 3D an edge panel's stands are slanted along the row so
 that each is drawn as the one straight in front of the camera is, and its
 glass bubbles and 3D icons are drawn as seen straight on; their highlights
 still follow where the eye really is, so a far icon's glints sit a little

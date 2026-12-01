@@ -60,7 +60,7 @@ QVariantMap PanelSettingsTransactionOutcome::toVariantMap() const
         serializedHostResults.append(result.toVariantMap());
     }
 
-    return {
+    QVariantMap result{
         {QStringLiteral("capabilityResolution"),
          capabilityResolution.has_value()
              ? capabilityResolution->toVariantMap()
@@ -77,6 +77,11 @@ QVariantMap PanelSettingsTransactionOutcome::toVariantMap() const
         {QStringLiteral("rolledBack"), rolledBack},
         {QStringLiteral("hostResults"), serializedHostResults},
     };
+    if (!errorField.isEmpty())
+    {
+        result.insert(QStringLiteral("errorField"), errorField);
+    }
+    return result;
 }
 
 std::optional<PanelSettingsTransactionDraft> PanelSettingsTransaction::prepare(

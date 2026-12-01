@@ -48,7 +48,7 @@
   "forbidden": {
     "everywhere": {"why": "PD-04: no renderer draws Appearance > Shape.", "fields": ["shape"]},
     "edge": {
-      "why": "An edge panel's applet lays its row out along its edge (plasma-dock-widget SceneDefinition.js); free placement, rotation, 3D and the folder shapes of ADREP-TASK-003 belong to free panels, except Fan opening: an edge panel's Fan opens that wide too.",
+      "why": "An edge panel's applet lays its row out along its edge (plasma-dock-widget SceneDefinition.js); free placement, rotation, 3D and the folder shapes of ADREP-TASK-003 belong to free panels, except Fan opening (an edge panel's Fan opens that wide too) and, on a 3D edge panel, its tilt, its render quality and its Auto stands' Pedestal height; the edge rows here are flat, and their tier lists still forbid them.",
       "fields": [
         "x",
         "y",
@@ -72,17 +72,14 @@
         "bakedTilt",
         "scene3DBand",
         "scene3DBend",
-        "scene3DCameraPitch",
         "scene3DCameraYaw",
         "scene3DFieldOfView",
         "scene3DFillLight",
         "scene3DFloat",
-        "scene3DIconElevation",
         "scene3DKeyLight",
         "scene3DPositionX",
         "scene3DPositionY",
         "scene3DPositionZ",
-        "scene3DQuality",
         "scene3DRoll",
         "scene3DScale",
         "scene3DScaleX",

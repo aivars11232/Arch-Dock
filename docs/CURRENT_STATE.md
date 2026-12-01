@@ -149,6 +149,61 @@ stands, stands on every edge, side placement, Ring), window list step,
 piece 4's moved-panel step counting the dock leaving the see-through window;
 window-interaction-smoke TIMEOUT 180.
 
+Piece 6 (faults 16, 18, 31, 32, 33, 34, 35, 39), what Panel Studio offers on
+edge panels and bars; free panels' rows unchanged unless named.
+`PanelWindow::panelSettingsEditorFields`: fault 16 counts every Empty panel
+as taking drops (`droppedContent`), so its drop and folder rows (and piece
+5's Fan opening) are offered, native dialog and profiles too; fault 31
+offers Notifications and Launch feedback on an Empty panel (free too) while
+`holdsOwnApplication` (PanelWindowEntries: a desktop entry file that is
+there, or an application id the model knows) and Indicators on edge
+Launcher content (`applicationContent`, not free, not Empty); fault 18
+offers ProceduralSurface `appearance` on a 3D edge plate
+(`!freeHost && generatedPlatform`), keeps Lightning's rows on Appearance
+there (the `panels-3d` section move only for free 3D), and SettingsPopup's
+`reset-3d-material` skips settings the panel is not offered; fault 32 hides
+`glowIntensity` for Neon and Aurora on a flat edge band (`bandWithoutLight`:
+PanelProcedural2D draws no halo on a band, Aurora's light is its curtains);
+faults 34 and 35 widen the edge 3D set to `scene3DCameraPitch`,
+`scene3DQuality`, `scene3DIconElevation` (SettingsPopup's edge 3D page picks
+Tilt and Render quality; Pedestal height on Pedestals > 3D while Auto, its
+maximum 1.2 on edges); fault 33 drops `!isNativePanel()` from
+`previewShowsHoverAnimation`; fault 39 reads hiding choices from the
+candidate's own record (`nativeVisibilityCapabilities(definition)`),
+`ProfileManager::profilePanels` lists `edgeHost`, and SettingsPopup's
+`profilePanelBar` and the trial's `auditionStatus.temporary` decide the
+bars-cannot-hide line; the "Visibility detail" and "Placement detail" notices
+are left out in profile mode (the empty results kept there read as problems).
+A refused draft names its field (`PanelSettingsTransactionOutcome::errorField`,
+in the map only when set); after a rebase SettingsPopup drops a refused pending
+change (`projectionRefusedField`) and projects the rest again, so a change to a
+setting an outside change took away no longer blocks Apply.
+`holdsOwnApplication` counts desktop entries of `Type=Application` only. Found with fault 34: under an edge panel's near camera
+a stand reaching toward the viewer was seen larger than its outline and
+covered its icon (Auto columns, and columns at a great Thickness):
+`PlatformGeometry.pedestalReachSeen` takes the outline through that camera
+(the row's slant as `edgeOnSight`; NaN for a stand within a tenth of the
+camera's distance, which keeps `standFootLift`), measured at the stand's
+motion's extreme so the icon stays still while the stand moves, the entry's
+`edgeStandLift` the larger of it and `standFootLift`, and
+`PanelScene3D.autoColumnHeight` holds an edge panel's Auto column at 1.2
+(taller it is seen as a spike off the screen). Tests: PanelWindowCapabilityTest
+`studioFolderShapeRows`, `emptyFreePanelShowsItsBehaviorPage` (edge part),
+`emptyPanelsOfferNotificationsWhileHoldingApplications`,
+`launcherEdgePanelsAndBarsOfferIndicators`, `edgePanelIn3DOffersItsOwnSettings`
+(was `edgePanelIn3DOffersItsTiltAlone`), `edgePanelIn3DWearsItsOwnPanelpaper`,
+`studioEdgePanelIn3DShowsItsPanelpaper` and `edgeAutoStandsIn3DOfferPedestalHeight`
+(also natively in runtime-ui-interaction-smoke), `edgeBandsOfferNoNeonOrAuroraGlow`,
+`studioPreviewPlaysHoverAnimations`, `studioEdgePreviewPlaysTheHoveredIconsAnimation`,
+`studioEdge3DPreviewPlaysHoverAnimations` and `studioEdge3DPageOffersRenderQuality`
+(real graphics, edge-panel-3d-smoke), `profilePanelsOfferTheirOwnVisibilityModes`,
+`newPanelTrialsOfferTheirBarsVisibilityModes`, `studioEdgePagePictures`
+(pictures only); RendererCapabilityTest `edgeStandsStandUnderTheirIcons` step G,
+`edgePanelDrawsAtItsRenderQuality`, `edgePlateWearsItsPanelpaper`;
+tst_PanelScene `test_edgeBandDrawsNoLookGlowForNeonOrAurora`; tst_PlatformGeometry
+`test_edgeStandReachSeenThroughTheNearCamera`; the truth matrix's `forbidden.edge`
+no longer lists the three edge 3D settings.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):
@@ -838,7 +893,8 @@ given out again"): a new free-N or panel-N is never given out again
   middle lies away from its lens along the edge's way, the light ends in its
   near half, the icons lie inside the drawn scene; at +35 the lenses draw
   toward the screen's edge and at -35 toward the middle; -80 is held at
-  -60. `PanelWindowCapabilityTest::edgePanelIn3DOffersItsTiltAlone`: the
+  -60. `PanelWindowCapabilityTest::edgePanelIn3DOffersItsTiltAlone` (since
+  edge-panel fixes piece 6 `edgePanelIn3DOffersItsOwnSettings`): the
   range -60 to 60, -35 saved.
 - From the owner's 0.1.1-53 pictures 1 and 2 (30 Oct): "all the holographic
   3D icons goes up, and i can't tilt negative". Pictures:

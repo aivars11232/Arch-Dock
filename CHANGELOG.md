@@ -94,6 +94,57 @@
   the screen's middle had its window list opened in the middle of the
   screen, beside the icon. It now opens on the icon.
 
+- **Empty edge panels and bars have their Behavior settings.** An Empty edge
+  panel or bar holds the folders, files and applications added to it, yet
+  Panels > Behavior offered only how it hides. Accept drops and the folder
+  settings (Folder layout, Fan opening, the folder animation, Expand folders
+  on click, Always show folder item names) are there now, as for a Launcher
+  panel, also in Plasma's own settings dialog and for a saved profile's
+  copy.
+
+- **Notifications and Indicators where they show.** Icons > Notifications
+  (badges, task progress, launch feedback) shows on an Empty panel while it
+  holds an application among its own items (not a link), free panels too.
+  A change to them still waiting in Panel Studio when the last application
+  is taken off the panel is dropped, instead of keeping Apply from working.
+  Icons > Indicators shows on Launcher edge panels and bars, whose running
+  applications are marked; not on Empty panels, whose items never run.
+
+- **3D edge panels and bars keep their Panelpaper list.** Drawn in 3D, an
+  edge panel's Appearance page showed the Panelpaper heading with no list
+  under it, and a Reset material button that did nothing. The list is back,
+  with the look's own settings beside it, as when the panel is flat, and the
+  panel's 3D plate wears the choice. Reset material is gone there: it had
+  nothing to reset.
+
+- **No Neon or Aurora glow on edge panels and bars.** Their flat look is a
+  band drawn without a halo, so Neon glow and Aurora glow changed nothing
+  there; they are no longer offered. Lightning, Plasma and Circuit glow
+  stay.
+
+- **The Studio preview plays hover animations on every panel.** On Icons >
+  Behavior the preview shows one icon as under the pointer, playing the
+  animation the pointer starts. It did so for free panels only; edge panels
+  and bars now too.
+
+- **Pedestal height for Auto stands on 3D edge panels.** On a 3D edge panel
+  or bar, Pedestals > 3D offers Pedestal height while Shape is Auto, up to
+  1.2 icon sizes (a free panel's goes to 2). A stand reaching toward the
+  viewer, such as a tall Auto column or a column at a great Thickness,
+  covered its icon; each icon now clears its stand as it is seen.
+
+- **Render quality on 3D edge panels.** A 3D edge panel's or bar's 3D page
+  offers Render quality under Tilt, as a free panel's does: Low, Medium (the
+  default since 26 November) or High.
+
+- **A saved profile's panel offers its own hiding choices.** Editing a
+  profile's edge panel that was not on the desktop offered only Always
+  visible. It now offers what its edge and its kind of panel offer, and for
+  a bar, while this Qt cannot hide bars, the orange line. The same for a
+  preset tried on a new panel. The empty orange "Visibility detail" and
+  "Placement detail" lines on a profile's panel, about a state of Plasma's
+  it has none of, are gone.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

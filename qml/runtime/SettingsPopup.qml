@@ -87,11 +87,11 @@ Window {
     property string previewPresentationState: "open"
     property int previewStateEntry: 1
     property string previewIconState: "normal"
-    // Icons > Behavior of a free panel with an animation the pointer starts.
+    // Icons > Behavior with an animation the pointer starts, on every panel:
+    // the preview takes no pointer, so one icon is shown as under it.
     readonly property bool previewShowsHoverAnimation: mainTabIndex === 2 && subTabIndex === 1
         && String(panelValue("iconAnimation", "none")) !== "none"
         && String(panelValue("animationTrigger", "hover")) === "hover"
-        && !isNativePanel()
     readonly property bool compactStudio: width < 820 || height < 600
     property bool expandedCompactPreview: false
 
@@ -130,6 +130,9 @@ Window {
     // Where the profile's panel is: "free", or its edge. A free panel's
     // editor values do not name it.
     property string profilePanelEdge: ""
+    // Whether the profile's panel is one of Arch Dock's bars, by its own
+    // record: the desktop may hold another panel of that number, or none.
+    property bool profilePanelBar: false
     readonly property var editedProfile: {
         for (const profile of profiles)
             if (profile.id === profileId) return profile;
@@ -448,7 +451,17 @@ Window {
                 // settings, and the desktop shows them so.
                 root.loadedSnapshotText = text;
                 root.editorSession = EditorModel.rebase(root.editorSession, snapshot);
-                root.refreshProjection();
+                // A change to a setting the outside change took away (an Empty
+                // panel's Notifications once its last application is gone)
+                // can no longer be applied: it is dropped, as one to a row the
+                // draft's own changes take away is, and the rest are shown.
+                for (let tries = 0; !root.refreshProjection() && tries < 16; ++tries) {
+                    const field = root.projectionRefusedField;
+                    if (field.length === 0 || root.editorSession.panelChanges[field] === undefined)
+                        break;
+                    root.editorSession = EditorModel.setPanelValue(root.editorSession, field,
+                        root.editorSession.panelBaseline[field]);
+                }
             } else {
                 root.loadedSnapshotText = text;
                 root.editorSession = EditorModel.withContentFeedback(root.editorSession, snapshot);
@@ -622,6 +635,7 @@ Window {
         const listed = Array.from(profilesService.profilePanels(profile) || [])
             .find(function(panel) { return String(panel.id) === id; });
         profilePanelEdge = listed ? String(listed.edge || "") : "";
+        profilePanelBar = listed ? String(listed.edgeHost || "") === "bar" : false;
         newPanelEdge = "";
         artifactDraft = {};
         internalPanelSelection = true;
@@ -649,6 +663,7 @@ Window {
         profileId = "";
         profileReturnPanelId = "";
         profilePanelEdge = "";
+        profilePanelBar = false;
         internalPanelSelection = true;
         selectedPanelId = back;
         internalPanelSelection = false;
@@ -863,6 +878,7 @@ Window {
                 panelValues, globalValues, "studio")
             : panelController.resolvePanelSettingsEditorDraft(editorSession.panelId, editorSession.revision,
                 panelValues, globalValues, "studio");
+        projectionRefusedField = String(projected && projected.errorField ? projected.errorField : "");
         if (!projected || projected.success !== true) {
             editorSession = EditorModel.retainFailure(editorSession, projected);
             studioError = qsTr("Draft validation failed: %1 (%2)").arg(String(projected && projected.status ? projected.status : "failed")).arg(String(projected && (projected.errorMessage || projected.errorCode) ? (projected.errorMessage || projected.errorCode) : qsTr("No details were returned.")));
@@ -877,6 +893,8 @@ Window {
             ? qsTr("Not shown on the desktop, and Apply refuses it: %1.").arg(projected.previewRefusal) : "";
         return true;
     }
+    // The setting the last refused draft named, if one.
+    property string projectionRefusedField: ""
     readonly property bool livePreviewAvailable: !profileMode
         && typeof panelController.previewPanelSettingsEditorDraft === "function"
     function editorSnapshot(panelId) {
@@ -1416,8 +1434,9 @@ Window {
                     : qsTr("Not on the desktop yet")));
         }
         // Only a placement Plasma refused is reported here; the notes and the
-        // raw placement result went.
-        if (isNativePanel() && PlacementStatus.isProblem(selectedPlacementResult))
+        // raw placement result went. A profile's copy has no placement of
+        // Plasma's to report.
+        if (isNativePanel() && !profileMode && PlacementStatus.isProblem(selectedPlacementResult))
             rows.push(notice(qsTr("Placement detail: %1").arg(PlacementStatus.problemText(selectedPlacementResult)), true));
         return rows;
     }
@@ -1627,10 +1646,10 @@ Window {
                 return fields.find(function(row) { return row.key === key; });
             }).filter(function(row) { return row !== undefined; });
         };
-        // An edge panel's one 3D setting: how far it tilts from the screen's
-        // edge toward the middle.
+        // An edge panel's 3D settings: how far it tilts from the screen's edge
+        // toward the middle, and the quality it is drawn at, as a free panel's.
         if (isNativePanel()) {
-            rows.push.apply(rows, pick(["scene3DCameraPitch"]));
+            rows.push.apply(rows, pick(["scene3DCameraPitch", "scene3DQuality"]));
             return rows;
         }
         // Moving and scaling are done by hand, on the desktop; the exact turn stays here.
@@ -1761,8 +1780,11 @@ Window {
     function panelBehaviorRows() {
         // While this Qt lacks the window part Arch Dock's bars hide with, a
         // bar's hiding choice would do nothing: one orange line stands in its
-        // place.
-        const barsStayShown = barSelected && panelController.barsCanHide === false;
+        // place. A profile's copy is a bar by its own record; a new panel a
+        // preset is tried on is always one of Arch Dock's bars.
+        const editedBar = profileMode ? profilePanelBar
+            : barSelected || (auditionActive && auditionStatus.temporary === true);
+        const barsStayShown = editedBar && panelController.barsCanHide === false;
         const rows = schemaSectionRows("panels-behavior", qsTr("Behavior"), qsTr("Visibility and interaction rules."))
             .filter(function(row) { return row.key !== "showTooltips"; })
             .map(function(row) {
@@ -1771,8 +1793,9 @@ Window {
                     : row;
             });
         insertAfterKey(rows, "visibilityMode", plasmaCutRows("behavior"));
-        // Only a visibility Plasma refused is reported, not the raw result.
-        if (isNativePanel() && VisibilityStatus.isProblem(selectedVisibilityResult))
+        // Only a visibility Plasma refused is reported, not the raw result; a
+        // profile's copy has no state of Plasma's to report.
+        if (isNativePanel() && !profileMode && VisibilityStatus.isProblem(selectedVisibilityResult))
             rows.push(notice(qsTr("Visibility detail: %1").arg(VisibilityStatus.problemText(selectedVisibilityResult)), true));
         return rows;
     }
@@ -2437,8 +2460,13 @@ Window {
             return;
         }
         if (action === "reset-3d-material") {
-            for (const key of ["scene3DColor", "scene3DMaterial", "scene3DTexture"])
-                editorSession = EditorModel.setPanelValue(editorSession, key, fieldDescriptor(key, "panel").defaultValue);
+            // Only the settings this panel is offered: an edge panel's 3D
+            // plate has none of these.
+            for (const key of ["scene3DColor", "scene3DMaterial", "scene3DTexture"]) {
+                const descriptor = fieldDescriptor(key, "panel");
+                if (descriptor)
+                    editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
+            }
             refreshProjection();
             return;
         }

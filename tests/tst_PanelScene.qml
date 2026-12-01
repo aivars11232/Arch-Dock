@@ -816,6 +816,34 @@ TestCase {
         }, extra || ({})))
     }
 
+    function test_edgeBandDrawsNoLookGlowForNeonOrAurora_data() {
+        return [{ tag: "neon", look: "neon" }, { tag: "aurora", look: "aurora" }]
+    }
+
+    // An edge panel's or a bar's flat look is a band drawn without a halo, so
+    // that its light stays in the panel: the flat renderer leaves the look's
+    // halo out wherever its look is drawn as a band (PanelProcedural2D, whose
+    // rule edgeBandsOfferNoNeonOrAuroraGlow holds). Neon's glow is all halo
+    // and Aurora's light is in its curtains, so neither glow changes the band,
+    // which is why Panel Studio offers neither there. A free panel's look is
+    // no band, and keeps its halo. (The offscreen grab draws no Canvas
+    // shadow, so the halo is told by the band it depends on, not by pixels.)
+    function test_edgeBandDrawsNoLookGlowForNeonOrAurora(data) {
+        for (const glow of [0, 2]) {
+            const band = createScene({
+                panelDefinition: definition({ appearance: data.look, glowIntensity: glow }), panelThickness: 44 })
+            verify(band.edgePanelBand)
+            tryCompare(band.visualPanel, "materialReady", true)
+            compare(band.visualPanel.lookGlow, glow)
+            verify(Number(band.visualPanel.geometry.bandWidth) > 0, data.look + ": the look is drawn as a band")
+        }
+        const free = createScene({ panelDefinition: definition({ appearance: data.look, glowIntensity: 2 }),
+                                   entryDelegateContext: { hostKind: "free" } })
+        verify(!free.edgePanelBand)
+        tryCompare(free.visualPanel, "materialReady", true)
+        verify(!(Number(free.visualPanel.geometry.bandWidth || 0) > 0), data.look + ": a free panel's look is no band")
+    }
+
     function test_edgeGlowIsDrawnPastThePanel_data() {
         return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
                 { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]

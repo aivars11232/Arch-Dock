@@ -118,7 +118,8 @@ look's own surface.
 The stands under the icons have their own page, **Pedestals**, in Panel
 Studio. A new panel has none. Under **Icon stands**, choose a **Shape**:
 None, Auto (a column in the panel's own material; on a 3D panel as tall as
-Panels > 3D > Pedestal height), or one of Column, Plate, Disc, Ring, Saucer,
+Pedestals > 3D > Pedestal height, up to 2 icon sizes, on an edge panel or a
+bar up to 1.2), or one of Column, Plate, Disc, Ring, Saucer,
 Cube, Hexagon, Octagon, Star, Cone, Pyramid, Dome, Orb, Bowl, Pillar,
 Tiered, Goblet, Hourglass, Crystal and Halo. Then its **Size** and
 **Thickness**, its **Float height** (the gap the icon floats above it), a

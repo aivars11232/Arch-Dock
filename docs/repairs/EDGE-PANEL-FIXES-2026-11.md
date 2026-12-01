@@ -813,3 +813,244 @@ motion's amounts read from PlatformGeometry, same values);
 `data/studio-truth-matrix.json`, `visibility-window.py`. Records: this
 report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
 `docs/KNOWN_LIMITATIONS.md`, `docs/INSTALL.md`, `docs/shared-renderer.md`.
+
+### Report 2
+
+Recheck of the pushed commit `fad4397` on a fresh clone of `origin/main`,
+built with one job (1908 seconds): the piece's thirteen tests passed
+(`dock-geometry-test`, `folder-expansion-test`, `window-preview-popup-test`,
+`platform-geometry-test`, `icon-scene-test`, `folder-easing-test`,
+`panel-window-capability-test`, `studio-truth-matrix-smoke`,
+`edge-panel-3d-smoke`, `folder-interaction-smoke`, `folder-anchor-smoke`,
+`window-interaction-smoke` and `rendering-import-smoke`, 1716 seconds).
+Of the 1147 committed files, 1138 are identical to the workspace's; the
+other nine are the files piece 6 was being written in while the recheck
+ran, and each of them in the clone is byte for byte the one in `fad4397`
+(`recheck-p5`).
+
+## 6. What Panel Studio offers on edge panels and bars (faults 16, 18, 31, 32, 33, 34, 35, 39)
+
+### Report 1
+
+Panel Studio shows a setting only where it acts. On edge panels and bars
+some settings that act were hidden, and some that do nothing were shown.
+This piece puts each one right. A free panel's pages are as they were,
+except for fault 31's Notifications, which the check names for free panels
+too.
+
+**Fault 16 (Empty edge panels and bars: no drop and folder settings).** An
+Empty panel counts as taking drops on every host now, not only a free one.
+Its Panels > Behavior page holds Accept drops, Folder layout, Fan opening
+(piece 5's rule), the folder animation's speed and easing, Expand folders on
+click and Always show folder item names, beside how it hides: the same rows
+as a Launcher panel. Plasma's own Configure dialog and a saved profile's
+copy take them as well, and a change made in either reaches the panel.
+
+**Fault 31 (Notifications and Indicators).** Icons > Notifications
+(badges, task progress, launch feedback) is offered on an Empty panel,
+edge, bar or free, while it holds an application among its own items (a
+desktop entry of an application it was given, or an application the dock
+knows; a link shortcut is none); with folders, files and links alone the
+page stays away, and the panel keeps its values for later. A change to them
+still waiting in Panel Studio when the panel's last application is taken off
+it on the desktop is dropped, and the panel's other waiting changes are
+kept, instead of Apply refusing them all. Icons > Indicators is offered on
+Launcher edge panels and bars, whose pinned applications are marked while
+they run; not on an Empty panel, whose own items never run, and not on a
+free panel, which draws no marks.
+
+**Fault 18 (3D edge panels and bars: no Panelpaper list, Reset material
+does nothing).** An edge panel's or a bar's 3D plate is made along its edge
+and wears the flat panelpaper. Its Appearance page now has the Panelpaper
+list again, under its heading, with the look's own settings (a Lightning
+look's background, colour and strike rate) beside it as when it is flat;
+the choice dresses the plate in 3D. A decoration worn in the plate's place
+greys the list out, as on a flat panel. Reset material, which reset a free
+panel's 3D look and found nothing here (a script error), is no longer
+offered there, and asked for anyway it does nothing and raises no error. A
+free 3D panel keeps its 3D Panelpaper and the button.
+
+**Fault 32 (Neon glow and Aurora glow on edge panels and bars).** An edge
+panel's or a bar's flat look is a band drawn without a halo, so that its
+light stays in the panel. Neon's light is all halo and Aurora's is in its
+curtains, so their glow row did nothing there; it is no longer offered on a
+flat edge panel or bar in those looks. A value set in another look is kept.
+Lightning, Plasma and Circuit glow stay; a 3D edge panel's looks keep their
+glow; free panels keep every glow.
+
+**Fault 33 (the preview's hover animation).** On Icons > Behavior the
+Studio's preview shows one icon as under the pointer playing the animation
+the pointer starts; it now does so for edge panels and bars as for free
+panels, flat and in 3D.
+
+**Fault 34 (Pedestal height for Auto stands on 3D edge panels).** Pedestals
+> 3D offers Pedestal height on a 3D edge panel or bar while Shape is Auto,
+as on a free panel; with another shape the value is kept unseen. Offering it
+showed what follows, which I fixed in this piece, since the setting would
+otherwise draw wrongly over most of its range:
+- An edge panel's camera stands very near its panel, so a stand reaching
+  toward the viewer (a stand lying on the tilted plate: an Auto column, or
+  a column made thick) is seen much larger and further out than its outline
+  from far away, by which the icon was placed. Above a Pedestal height of
+  about 0.6 (and a Column's Thickness above about 2, which edge panels have
+  offered since piece 2) the stand's top was drawn over its icon: at 1.2,
+  or Thickness 3, its lower half; at Thickness 4 all of it. Each icon now
+  clears its stand as it is seen (the larger of the two outlines). Stands
+  that were not that tall are where they were.
+- A column taller than about 1.8 icon sizes reaches almost to that camera
+  and is seen as a spike running off the screen, its icon carried along. A
+  free panel's camera is far away and shows no such thing.
+- A stand's own motion (Bob, Float, Pulse) still moves the stand alone: its
+  icon is held clear of the stand's highest bob and stays still.
+- A stand of another shape made to reach almost to the camera (an Orb, or a
+  wide Column, at a great Thickness) cannot be measured as seen: its icon
+  keeps the place its outline gives it, as before, and the stand still
+  covers it (written in the known limitations).
+
+**Fault 35 (3D quality on edge panels).** See the choices.
+
+**Fault 39 (a saved profile's edge panel offers only Always visible).** The
+hiding choices are worked out from the panel's own record now: its edge and
+whether Plasma or Arch Dock's bar host shows it. A profile's panel that is
+not on the desktop is offered what it would be offered there, with its own
+choice selected; a bar's copy, while this Qt cannot hide bars, shows the
+orange line in its place. The Profiles page's list says which panels are
+bars. A preset tried on a new panel (always one of Arch Dock's bars) is
+offered the bar's choices, and the one chosen is the kept bar's. A
+profile's edge panel also showed orange "Visibility detail:" (Behavior) and
+"Placement detail:" (General, the page it opens on) lines with nothing after
+them: the Studio read the empty state it keeps for a profile's copy as a
+problem (the old code did too). Both are gone.
+
+**Choices** (each can be changed later):
+- Fault 35, as the owner asked: I picked what matches free panels best.
+  A 3D edge panel's or bar's 3D page now offers **Render quality** under
+  Tilt, as a free panel's 3D page does: Low, Medium or High, Medium unless
+  chosen (the default since 26 November, breakage step 2). Nothing else of
+  a free panel's 3D page joins it there (the owner's 26 October words: one
+  3D option, a thin plate with Tilt). The other way, keeping Tilt alone and
+  correcting the texts, would have left edge panels without High.
+- Fault 34, mine: on edge panels and bars Pedestal height goes up to 1.2
+  icon sizes (a free panel's to 2), and a column saved taller (on a free
+  panel moved to an edge, say) stands 1.2 tall there. Up to 1.2 the edge
+  column looks as a free panel's does, its icon on top; taller, it becomes
+  the spike described above.
+
+**For the owner to know.**
+- Launcher edge panels and bars now have an Icons > Indicators tab, and
+  Empty panels holding an application an Icons > Notifications tab.
+- Pedestal height on edge panels goes to 1.2, not 2 (see the choices).
+- Tall stands on 3D edge panels (Thickness above about 2 on a Column) now
+  hold their icons further out, above their tops as seen; the panel's
+  window grows for them as for any icon past the panel.
+
+**Where the code differs from the check.** Fault 18: the list was hidden by
+the rule that a panel in 3D takes its look from its 3D page, which an edge
+panel's 3D page does not hold; Reset material's error was its reading of
+settings the panel is not offered. Fault 31: Launch feedback followed the
+same rule as Notifications, and goes with it. Fault 32: the glow acts on a
+3D edge panel's looks, so the rule is for flat bands only. Fault 39: a new
+panel a preset is tried on had the same fault, by the same cause.
+
+**Noticed, not fixed.**
+- Piece 5's report passed two things it noticed to this piece: on 3D panels
+  the folder stands' View angle and relief rows are offered but cannot act,
+  and Folder item stands is offered on content that holds no folders
+  (Tasks). Both are on free panels' pages too, and they are not among the
+  45 faults, so they are left for the owner to decide (free panels are the
+  reference).
+- The offscreen test renderer draws no Canvas shadow, so no offscreen
+  picture can show a flat look's halo at all; fault 32's guard checks the
+  band and the rule that leaves the halo out instead of pixels.
+
+**Tests.** New or changed in `panel-window-capability-test` (offscreen):
+- `studioFolderShapeRows`: the edge part also on an Empty top panel and an
+  Empty bar (Fan opening 125).
+- `emptyFreePanelShowsItsBehaviorPage`: an Empty top panel and an Empty bar,
+  flat and in 3D, have a Launcher panel's rows; Plasma's dialog offers them;
+  changes made behind the Studio's back, `setDockConfiguration` and a
+  profile's copy take them; a Tasks panel's page holds how it hides alone.
+- `emptyPanelsOfferNotificationsWhileHoldingApplications`: Empty top panel,
+  bar and free panel: nothing with folders, files and a link; all three rows
+  with an application, its badge, progress and launch feedback shown and
+  each switched off; the rows go with it and the values stay.
+- `studioDropsAChangeToASettingThatWent`; `launcherEdgePanelsAndBarsOfferIndicators`
+  (every content type on the bottom panel, a bar and a free panel; a running
+  pinned launcher marked; the switch reaching the applet).
+- `edgePanelIn3DOffersItsOwnSettings` (was `edgePanelIn3DOffersItsTiltAlone`):
+  the edge 3D set, Render quality as a free panel's, High, Low and Medium
+  applied and kept after a restart, a bar, a profile's copy.
+- `edgePanelIn3DWearsItsOwnPanelpaper`, `studioEdgePanelIn3DShowsItsPanelpaper`
+  and `edgeAutoStandsIn3DOfferPedestalHeight` (the last two also with real
+  graphics in `runtime-ui-interaction-smoke`; 0 to 1.2 on edges, 2 on a free
+  panel); `edgeBandsOfferNoNeonOrAuroraGlow` (with the flat renderer's halo
+  rule as a guard).
+- `studioPreviewPlaysHoverAnimations` (edge panel and bar now),
+  `studioEdgePreviewPlaysTheHoveredIconsAnimation`.
+- `profilePanelsOfferTheirOwnVisibilityModes` (Behavior and General of a
+  profile's panels; bars that cannot hide), `newPanelTrialsOfferTheirBarsVisibilityModes`.
+- `studioEdgePagePictures` (pictures only; skipped without an evidence folder).
+With real graphics in `edge-panel-3d-smoke`: `studioEdge3DPageOffersRenderQuality`
+(the preview's own view drawing High) and `studioEdge3DPreviewPlaysHoverAnimations`;
+`RendererCapabilityTest::edgeStandsStandUnderTheirIcons` steps G (a Column
+at Thickness 4, Auto at 0.3, 1.2 and a saved 2, on every edge) and H (a
+bobbing stand's icon still within half a pixel; an Orb at Thickness 4
+keeping its icon by the panel); `edgePanelDrawsAtItsRenderQuality` (each
+quality's size and smoothing, pictures against Medium drawn twice: 0 px
+apart, High and Low 15 000 and 19 000); `edgePlateWearsItsPanelpaper`.
+`tst_PanelScene::test_edgeBandDrawsNoLookGlowForNeonOrAurora` (a guard) and
+`tst_PlatformGeometry::test_edgeStandReachSeenThroughTheNearCamera`.
+
+**Old-code proof** (`p6-oldcode/run`): on the code before the piece
+(`fad4397`), with only the test files copied in, every new and changed
+check fails where it should: the fourteen Studio tests at their first
+check of the fault, the geometry test (no such function), the stands test
+at the Column of Thickness 4 and Auto at 1.2 (covered) and a saved 2 (seen
+as a spike), both real-graphics Studio tests and both native Studio pages.
+The guards pass there: the band draws no halo, and Render quality and the
+panelpaper already acted on edge views (so the offered rows act). The two
+Studio fixes the review led to were also shown failing with only that part
+taken out (`p6-focus/t9-without-fix`, `t11-without-fix`).
+
+**Pictures** (evidence folder; Panel Studio and the 3D stands in a private
+KWin; BEFORE = `fad4397`, AFTER = this piece; TEST VIEW banner):
+`p6-16-before-after.png`, `p6-31-before-after.png`, `p6-18-before-after.png`,
+`p6-32-before-after.png`, `p6-33-before-after.png` (the hover state; a still
+cannot show the turn), `p6-35-34-before-after.png`, `p6-39-before-after.png`,
+`p6-stands-before-after.png`.
+
+**Review.** A read-only review (workflow `wf_e4d02f49-700`: six reviewers,
+each finding checked apart by two skeptics, 32 helpers) gave 13 findings: 6
+confirmed, 1 plausible, 6 refuted (`p6-review.json`). Fixed:
+- a change to Notifications waiting in Panel Studio when the panel's last
+  application was taken off it kept Apply from working (a refused draft now
+  names its field; Panel Studio drops that change after an outside change);
+- a link shortcut counted as an application;
+- a tall stand's own motion moved its icon every frame;
+- a stand of another shape reaching the camera threw its icon far out;
+- the smoke's check for skipped Studio tests failed a build without 3D;
+- two tests that could not fail for the reason they named (the Render
+  quality test read back its own draft; the quality test computed its sizes
+  from the renderer's own values and had no picture control).
+Refuted: launch feedback on Empty panels (it does show), a Pedestal height
+above 1.2 shown as such (it is capped where it is drawn), a preset trial's
+detail lines, and two test doubts. The empty "Placement detail:" line was
+refuted as older than the piece; I fixed it with its twin on Behavior.
+
+**Complete suite** (`p6-suite`, serial, on the working tree): 157 of 158
+passed in 3569 seconds; `path-travel-smoke` failed at its interaction matrix,
+before the piece's code, as in every piece (the known gate, the same failure
+in `p5-suite`).
+
+**Files.** Code: `src/panel/PanelWindowSettings.cpp`, `PanelWindowEntries.cpp`,
+`PanelWindowNativePlacement.cpp`, `PanelWindow.h`, `PanelSettingsTransaction.h`
+and `.cpp`, `ProfileManager.cpp`; `qml/runtime/SettingsPopup.qml`;
+`qml/ArchDock/Rendering/PlatformGeometry.js`, `optional3d/PanelScene3D.qml`;
+`CMakeLists.txt` (a comment). Tests: `PanelWindowCapabilityTest.cpp`,
+`RendererCapabilityTest.cpp`, `tst_PanelScene.qml`, `tst_PlatformGeometry.qml`,
+`run-rendering-import-smoke.sh`, `visibility-window.py`,
+`data/studio-truth-matrix.json`. Records: this report (and piece 5's Report
+2), `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`,
+`docs/shared-renderer.md` (its quality table no longer matched the code),
+`docs/INSTALL.md` (Pedestal height is on Pedestals > 3D, and its edge
+maximum).

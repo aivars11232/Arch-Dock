@@ -2237,9 +2237,11 @@ if(BUILD_TESTING)
 
   # 3D edge panels and bars, with real graphics, in a private session of
   # their own: icons keep the pointer as their animation turns or moves them,
-  # stands stand small and even under their icons, icons are seen straight on
-  # along the whole panel, and the edge icon materials light them as the
-  # built-in ones do.
+  # stands stand small and even under their icons (tall ones too, as seen),
+  # icons are seen straight on along the whole panel, the edge icon
+  # materials light them as the built-in ones do, the panel is drawn at its
+  # render quality in its panelpaper, and Panel Studio's 3D page and hover
+  # preview of one.
   add_test(NAME edge-panel-3d-smoke
     COMMAND ${CMAKE_COMMAND} -E env
             ARCHDOCK_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}

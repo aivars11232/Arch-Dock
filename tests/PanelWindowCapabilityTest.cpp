@@ -1,4 +1,5 @@
 #include "model/PanelIconCapacity.h"
+#include "content/OverlayModel.h"
 #include "updates/ArchDockUpdates.h"
 #include "updates/UpdateHold.h"
 #include "model/PanelCapabilityResolver.h"
@@ -417,10 +418,15 @@ private slots:
     void studioChangesShowOnTheDesktopAtOnce();
     void profilePanelsAreEditedInTheProfileOnly();
     void studioEditsAProfilesPanel();
+    void profilePanelsOfferTheirOwnVisibilityModes();
     void studioPageWheelInput();
     void studioPanelMotionControls();
     void tiltEditorsFollowTheSelectedRenderer();
-    void edgePanelIn3DOffersItsTiltAlone();
+    void edgePanelIn3DOffersItsOwnSettings();
+    void edgePanelIn3DWearsItsOwnPanelpaper();
+    void studioEdgePanelIn3DShowsItsPanelpaper();
+    void edgeBandsOfferNoNeonOrAuroraGlow();
+    void edgeAutoStandsIn3DOfferPedestalHeight();
     void globalReducedMotionReachesEveryDock();
     void emptyEdgePanelHoldsItsOwnItems();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
@@ -446,7 +452,14 @@ private slots:
     void studioFolderShapeRows();
     void edgeFolderPopupsTakeTheirSettings();
     void emptyFreePanelShowsItsBehaviorPage();
+    void emptyPanelsOfferNotificationsWhileHoldingApplications();
+    void launcherEdgePanelsAndBarsOfferIndicators();
+    void studioDropsAChangeToASettingThatWent();
     void studioPreviewPlaysHoverAnimations();
+    void studioEdgePreviewPlaysTheHoveredIconsAnimation();
+    void studioEdge3DPreviewPlaysHoverAnimations();
+    void studioEdge3DPageOffersRenderQuality();
+    void studioEdgePagePictures();
     void standLooksLeaveOutPanelForms();
     void standsWearingTheDecorationHideColourAndOpacity();
     void meshSceneEditorIsGatedAndTransactional();
@@ -470,6 +483,7 @@ private slots:
     void removalReportsAndRefusals();
     void studioAddsBars();
     void presetTrialsOnANewPanelAreBars();
+    void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
     void studioWidgetsPageEditsTheBar();
     void studioShowsEachSettingOnce();
@@ -1389,6 +1403,171 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
     QVERIFY(!visibleItem(studio, QStringLiteral("studio-profile-edit")));
 }
 
+// A saved profile's edge panel or bar that is not on the desktop is offered
+// the ways it hides from its own record, as when it is there: every mode its
+// host has, with its own chosen, and for a bar, while this Qt cannot hide
+// bars, the orange line in their place. A free panel has none.
+void PanelWindowCapabilityTest::profilePanelsOfferTheirOwnVisibilityModes()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    QVERIFY(registry && profiles);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto modesOf = [](const QVariantMap &snapshot) {
+        return fieldByKey(snapshot.value("panelFields").toList(), "visibilityMode").value("choices").toStringList();
+    };
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString moved = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!left.isEmpty() && !bar.isEmpty() && !moved.isEmpty() && !free.isEmpty());
+    QVERIFY(apply(left, {{"visibilityMode", "auto-hide"}}));
+    QVERIFY(apply(bar, {{"visibilityMode", "dodge"}}));
+    // What a panel on the desktop is offered: the same for a bar.
+    const QStringList panelModes = modesOf(backend.panelSettingsEditorSnapshot(left, "studio"));
+    QCOMPARE(panelModes, backend.nativePanelVisibilityStatus(left).value("supportedModes").toStringList());
+    QCOMPARE(modesOf(backend.panelSettingsEditorSnapshot(bar, "studio")), panelModes);
+    QVERIFY(panelModes.contains(QStringLiteral("auto-hide")) && panelModes.contains(QStringLiteral("dodge")));
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Away"),
+        {*registry->panelDefinition(left), *registry->panelDefinition(bar), *registry->panelDefinition(moved),
+         *registry->panelDefinition(free)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto kept = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, kept->revision));
+    });
+    // The left panel and the bar leave the desktop; the right one becomes a
+    // bar there, its profile copy staying a Plasma panel.
+    registry->removePanel(left);
+    registry->removePanel(bar);
+    QVERIFY(!registry->panelIds().contains(left));
+    QVERIFY(!registry->panelIds().contains(bar));
+    QVERIFY(registry->updatePanelChecked(moved, {{"edgeHost", "bar"}}));
+    // The Profiles page says who shows each of the profile's panels.
+    QHash<QString, QString> hosts;
+    for (const QVariant &panel : profiles->profilePanels(profileId))
+        hosts.insert(panel.toMap().value("id").toString(), panel.toMap().value("edgeHost").toString());
+    QCOMPARE(hosts.value(left), QStringLiteral("plasma"));
+    QCOMPARE(hosts.value(bar), QStringLiteral("bar"));
+    QCOMPARE(hosts.value(moved), QStringLiteral("plasma"));
+    QVERIFY(hosts.contains(free));
+    QCOMPARE(hosts.value(free), QString{});
+    for (const auto &[id, mode] : {std::pair{left, QStringLiteral("auto-hide")}, std::pair{bar, QStringLiteral("dodge")}})
+    {
+        const QVariantMap snapshot = backend.profilePanelEditorSnapshot(profileId, id, "studio");
+        QVERIFY2(snapshot.value("success").toBool(), qPrintable(id));
+        QCOMPARE(modesOf(snapshot), panelModes);
+        QStringList values;
+        for (const QVariant &option : fieldByKey(snapshot.value("panelFields").toList(), "visibilityMode")
+                 .value("options").toList())
+            values.append(option.toMap().value("value").toString());
+        QCOMPARE(values, panelModes);
+        QCOMPARE(snapshot.value("panelValues").toMap().value("visibilityMode").toString(), mode);
+        const QVariantMap draft = backend.resolveProfilePanelEditorDraft(profileId, id, stored->revision,
+            {{"visibilityMode", "always"}}, "studio");
+        QVERIFY2(draft.value("success").toBool(), qPrintable(id));
+        QCOMPARE(modesOf(draft), panelModes);
+    }
+    QCOMPARE(modesOf(backend.profilePanelEditorSnapshot(profileId, moved, "studio")), panelModes);
+    QVERIFY(fieldByKey(backend.profilePanelEditorSnapshot(profileId, free, "studio").value("panelFields").toList(),
+                       "visibilityMode").isEmpty());
+
+    // Panel Studio's Behavior page of each, from the Profiles page.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"},
+        {"mainTabIndex", 5}, {"subTabIndex", 0}}));
+    QVERIFY(popup);
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    // "line" for the orange line, or the modes offered @ the one chosen.
+    const auto behavior = [&](const QString &id) {
+        QVariant opened;
+        QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+                                  Q_ARG(QVariant, profileId), Q_ARG(QVariant, id));
+        if (!opened.toBool())
+            return QStringLiteral("not opened");
+        popup->setProperty("subTabIndex", 3);
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        QStringList parts;
+        for (const QVariant &value : toList(rows))
+        {
+            const QVariantMap row = value.toMap();
+            if (row.value("kind").toString() == QStringLiteral("notice")
+                && row.value("text").toString().contains(QLatin1String("bars cannot hide")))
+                parts.append(QStringLiteral("line"));
+            // A profile's copy has no state of Plasma's: no "Visibility
+            // detail" line, which said nothing there.
+            if (row.value("kind").toString() == QStringLiteral("notice")
+                && row.value("text").toString().startsWith(QLatin1String("Visibility detail")))
+                parts.append(QStringLiteral("detail"));
+            if (row.value("key").toString() != QStringLiteral("visibilityMode"))
+                continue;
+            QStringList values;
+            for (const QVariant &option : toList(row.value("options")))
+                values.append(option.toMap().value("value").toString());
+            QVariant index;
+            QMetaObject::invokeMethod(popup.get(), "fieldOptionIndex", Q_RETURN_ARG(QVariant, index),
+                                      Q_ARG(QVariant, row));
+            const int chosen = index.toInt();
+            parts.append(values.join(',') + QLatin1Char('@')
+                + (chosen >= 0 && chosen < values.size() ? values.at(chosen) : QString{}));
+        }
+        return parts.join(QLatin1Char(' '));
+    };
+    const auto all = [&]() {
+        return behavior(bar) + QStringLiteral(" | ") + behavior(left) + QStringLiteral(" | ") + behavior(moved);
+    };
+    const QString modes = panelModes.join(',');
+    QCOMPARE(all(), modes + QStringLiteral("@dodge | ") + modes + QStringLiteral("@auto-hide | ")
+        + modes + QStringLiteral("@always"));
+    backend.setBarsCanHideForTesting(false);
+    const auto canHideAgain = qScopeGuard([&] { backend.setBarsCanHideForTesting(true); });
+    QCOMPARE(all(), QStringLiteral("line | ") + modes + QStringLiteral("@auto-hide | ") + modes
+        + QStringLiteral("@always"));
+    backend.setBarsCanHideForTesting(true);
+    // Panels > General, the page a profile's panel opens on, has no
+    // "Placement detail" line either: a profile's copy has no placement of
+    // Plasma's.
+    for (const QString &id : {left, bar, moved})
+    {
+        QVariant opened;
+        QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+                                  Q_ARG(QVariant, profileId), Q_ARG(QVariant, id));
+        QVERIFY2(opened.toBool(), qPrintable(id));
+        popup->setProperty("subTabIndex", 0);
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &value : toList(rows))
+            QVERIFY2(!value.toMap().value("text").toString().startsWith(QLatin1String("Placement detail")),
+                     qPrintable(id + QStringLiteral(": ") + value.toMap().value("text").toString()));
+    }
+    QVariant leftProfile;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "leaveProfileMode", Q_RETURN_ARG(QVariant, leftProfile)));
+    QVERIFY(leftProfile.toBool());
+    QVERIFY(!popup->property("profileMode").toBool());
+
+    // The mode offered is the one kept.
+    const QVariantMap kept = backend.applyProfilePanelSettings(profileId, left,
+        ArchDock::ProfileStore().load(profileId)->revision, {{"visibilityMode", "dodge"}});
+    QVERIFY2(kept.value("success").toBool(), qPrintable(kept.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, left)->visibility.hostMode, QStringLiteral("dodge"));
+    QVERIFY(!registry->panelIds().contains(left));
+}
+
 void PanelWindowCapabilityTest::studioIconTiles_data()
 {
     QTest::addColumn<bool>("native");
@@ -2015,11 +2194,13 @@ void PanelWindowCapabilityTest::tiltEditorsFollowTheSelectedRenderer()
         QVERIFY(reloaded.panelDefinition(panel)->surface.parameters3D.value("iconSolid").toBool());
 }
 
-// An edge panel drawn in 3D stands on a straight platform along its edge.
-// Its one 3D setting is its tilt from the screen's edge toward the middle,
-// 0 to 60 degrees; nothing else of the 3D page is offered, and the panel's
+// An edge panel drawn in 3D stands on a straight platform along its edge,
+// and the scene sets most of its 3D for it. What is its own is offered as on
+// a free panel: on its 3D page its tilt from the screen's edge toward the
+// middle, -60 to 60 degrees, and the quality it is drawn at; on Pedestals >
+// 3D its Auto stands' column height, shown while Shape is Auto. The panel's
 // own colour, which colours that platform, stays offered.
-void PanelWindowCapabilityTest::edgePanelIn3DOffersItsTiltAlone()
+void PanelWindowCapabilityTest::edgePanelIn3DOffersItsOwnSettings()
 {
     if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
         QSKIP("Qt Quick 3D is not built in");
@@ -2028,14 +2209,41 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsTiltAlone()
     auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
         ->contextProperty("panelRegistry").value<QObject *>());
     QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto fieldsOf = [&](const QString &id) {
+        return backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList();
+    };
+    // The 3D page's own rows; the look, its colour and its texture are on
+    // Appearance.
+    const auto ownKeys = [](const QVariantList &fields) {
+        QSet<QString> keys;
+        for (const QVariant &value : fields)
+        {
+            const QVariantMap field = value.toMap();
+            const QString key = field.value("key").toString();
+            if (field.value("section").toString() == QStringLiteral("panels-3d")
+                && key != QStringLiteral("scene3DColor") && key != QStringLiteral("scene3DMaterial")
+                && key != QStringLiteral("scene3DTexture"))
+                keys.insert(key);
+        }
+        return keys;
+    };
+    const QSet<QString> edgeOwn{QStringLiteral("scene3DCameraPitch"), QStringLiteral("scene3DQuality")};
     const QString panel = QStringLiteral("bottom");
-    auto fields = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList();
+    auto fields = fieldsOf(panel);
     QVERIFY(!fieldKeys(fields).contains("scene3DCameraPitch"));
-    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
-        {{"rendererTier", "true3d"}}).value("success").toBool());
+    QVERIFY(!fieldKeys(fields).contains("scene3DQuality"));
+    // Flat, a render quality is refused and nothing changes.
+    const QVariantMap flat = registry->panelDefinition(panel)->toPersistedMap();
+    QCOMPARE(apply(panel, {{"scene3DQuality", "high"}}).value("errorCode").toString(),
+             QStringLiteral("unavailable-panel-field"));
+    QCOMPARE(registry->panelDefinition(panel)->toPersistedMap(), flat);
+    QVERIFY(apply(panel, {{"rendererTier", "true3d"}}).value("success").toBool());
     QCOMPARE(backend.panelRendererConfiguration(panel).value("effectiveRendererTier").toString(),
              QStringLiteral("true3d"));
-    fields = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList();
+    fields = fieldsOf(panel);
     QStringList panel3D;
     for (const QVariant &value : fields)
     {
@@ -2044,19 +2252,561 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsTiltAlone()
         if (key.startsWith("scene3D") && field.value("section").toString() != QStringLiteral("icons-3d"))
             panel3D.append(key);
     }
-    QCOMPARE(panel3D, QStringList{QStringLiteral("scene3DCameraPitch")});
+    panel3D.sort();
+    QCOMPARE(panel3D, QStringList({QStringLiteral("scene3DCameraPitch"), QStringLiteral("scene3DIconElevation"),
+                                   QStringLiteral("scene3DQuality")}));
+    // The Auto column's height waits for Auto stands.
+    QVERIFY(fieldByKey(fields, "scene3DIconElevation").value("inactive").toBool());
+    QCOMPARE(ownKeys(fields), edgeOwn);
     const auto tilt = fieldByKey(fields, "scene3DCameraPitch");
     QCOMPARE(tilt.value("label").toString(), QStringLiteral("Tilt"));
     QCOMPARE(tilt.value("minimumValue").toDouble(), -60.0);
     QCOMPARE(tilt.value("maximumValue").toDouble(), 60.0);
     QVERIFY(fieldKeys(fields).contains("color"));
-    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
-        {{"scene3DCameraPitch", 45.0}}).value("success").toBool());
+    // Render quality as a free panel's: Low, Medium or High, Medium unless
+    // chosen.
+    const QVariantMap quality = fieldByKey(fields, "scene3DQuality");
+    QVERIFY(!quality.value("inactive").toBool());
+    QCOMPARE(quality.value("label").toString(), QStringLiteral("Render quality"));
+    QCOMPARE(quality.value("choices").toStringList(),
+             QStringList({QStringLiteral("low"), QStringLiteral("medium"), QStringLiteral("high")}));
+    QCOMPARE(quality.value("defaultValue").toString(), QStringLiteral("medium"));
+    QCOMPARE(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap()
+                 .value("scene3DQuality").toString(), QStringLiteral("medium"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    auto mesh = registry->themeCandidate(free, QStringLiteral("mesh-platform-cyan"), QStringLiteral("complete"))
+        .value(QStringLiteral("values")).toMap();
+    mesh.insert(QStringLiteral("rendererTier"), QStringLiteral("true3d"));
+    QVERIFY(apply(free, mesh).value("success").toBool());
+    const QVariantMap freeQuality = fieldByKey(fieldsOf(free), "scene3DQuality");
+    QVERIFY(!freeQuality.isEmpty());
+    for (const char *property : {"label", "choices", "defaultValue", "kind"})
+        QVERIFY2(quality.value(property) == freeQuality.value(property), property);
+    QVERIFY(apply(panel, {{"scene3DCameraPitch", 45.0}}).value("success").toBool());
     QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value("cameraPitch").toDouble(), 45.0);
     // It leans the other way too.
-    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
-        {{"scene3DCameraPitch", -35.0}}).value("success").toBool());
+    QVERIFY(apply(panel, {{"scene3DCameraPitch", -35.0}}).value("success").toBool());
     QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value("cameraPitch").toDouble(), -35.0);
+    for (const QString &value : {QStringLiteral("high"), QStringLiteral("low"), QStringLiteral("medium")})
+    {
+        QVERIFY2(apply(panel, {{"scene3DQuality", value}}).value("success").toBool(), qPrintable(value));
+        QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value("quality").toString(), value);
+        QCOMPARE(backend.panelRendererConfiguration(panel).value("scene3DQuality").toString(), value);
+        if (value == QStringLiteral("high"))
+        {
+            // Kept when Arch Dock starts again.
+            PanelRegistry reloaded;
+            QCOMPARE(reloaded.panelDefinition(panel)->surface.parameters3D.value("quality").toString(), value);
+        }
+    }
+    // A bar in 3D: the same.
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(apply(bar, {{"rendererTier", "true3d"}}).value("success").toBool());
+    QCOMPARE(ownKeys(fieldsOf(bar)), edgeOwn);
+    QVERIFY(apply(bar, {{"scene3DQuality", "high"}}).value("success").toBool());
+    QCOMPARE(registry->panelDefinition(bar)->surface.parameters3D.value("quality").toString(), QStringLiteral("high"));
+    // A saved profile's copy of the 3D panel: chosen there, the desktop's
+    // panel stays as it is.
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Edge 3D"),
+        {*registry->panelDefinition(panel)}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    QVERIFY(fieldKeys(backend.profilePanelEditorSnapshot(profileId, panel, "studio").value("panelFields").toList())
+        .contains("scene3DQuality"));
+    const QVariantMap desktop = registry->panelDefinition(panel)->toPersistedMap();
+    const QVariantMap kept = backend.applyProfilePanelSettings(profileId, panel, profile->revision,
+        {{"scene3DQuality", "high"}});
+    QVERIFY2(kept.value("success").toBool(), qPrintable(kept.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, panel)->surface.parameters3D.value("quality").toString(),
+             QStringLiteral("high"));
+    QCOMPARE(registry->panelDefinition(panel)->toPersistedMap(), desktop);
+}
+
+// An edge panel's or a bar's 3D plate is generated along its edge and wears
+// the flat panelpaper as its Default: its Appearance page keeps the
+// Panelpaper list and the look's own settings, as when it is flat, and a
+// decoration worn in its place greys the list out. A free 3D panel picks its
+// look on its 3D Panelpaper.
+void PanelWindowCapabilityTest::edgePanelIn3DWearsItsOwnPanelpaper()
+{
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto fieldsOf = [&](const QString &id) {
+        return backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList();
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!bar.isEmpty());
+    for (const QString &id : {QStringLiteral("bottom"), bar})
+    {
+        QVERIFY2(apply(id, {{"appearance", "lightning"}}).value("success").toBool(), qPrintable(id));
+        const QStringList flatChoices = fieldByKey(fieldsOf(id), "appearance").value("choices").toStringList();
+        QVERIFY2(flatChoices.contains(QStringLiteral("metallic")), qPrintable(id));
+        QVERIFY2(apply(id, {{"rendererTier", "true3d"}}).value("success").toBool(), qPrintable(id));
+        QCOMPARE(backend.panelRendererConfiguration(id).value("effectiveRendererTier").toString(),
+                 QStringLiteral("true3d"));
+        const QVariantList fields = fieldsOf(id);
+        const QVariantMap look = fieldByKey(fields, "appearance");
+        QVERIFY2(!look.isEmpty(), qPrintable(id));
+        QVERIFY(!look.value("inactive").toBool());
+        QCOMPARE(look.value("label").toString(), QStringLiteral("Panelpaper"));
+        QCOMPARE(look.value("section").toString(), QStringLiteral("panels-appearance"));
+        QCOMPARE(look.value("choices").toStringList(), flatChoices);
+        const QList<QPair<QString, QString>> lightningRows{
+            {QStringLiteral("panelLookBackground"), QStringLiteral("Lightning background")},
+            {QStringLiteral("panelLookColour"), QStringLiteral("Lightning colour")},
+            {QStringLiteral("lookMotionSpeed"), QStringLiteral("Strike rate")}};
+        for (const auto &[key, label] : lightningRows)
+        {
+            const QVariantMap field = fieldByKey(fields, key);
+            QVERIFY2(!field.isEmpty() && !field.value("inactive").toBool(), qPrintable(id + QStringLiteral(": ") + key));
+            QCOMPARE(field.value("label").toString(), label);
+            QCOMPARE(field.value("section").toString(), QStringLiteral("panels-appearance"));
+        }
+        // A free panel's 3D look settings are not an edge plate's.
+        for (const QString &key : {QStringLiteral("scene3DMaterial"), QStringLiteral("scene3DTexture"),
+                                   QStringLiteral("scene3DColor")})
+            QVERIFY2(fieldByKey(fields, key).isEmpty(), qPrintable(id + QStringLiteral(": ") + key));
+        QVERIFY(!fieldByKey(fields, "scene3DCameraPitch").isEmpty());
+        // Another panelpaper is taken, and the plate wears it in 3D.
+        const QVariantMap metal = apply(id, {{"appearance", "metallic"}});
+        QVERIFY2(metal.value("success").toBool(), qPrintable(id + QStringLiteral(": ")
+            + metal.value("errorCode").toString()));
+        const QVariantMap configuration = backend.panelRendererConfiguration(id);
+        QCOMPARE(configuration.value("appearance").toString(), QStringLiteral("metallic"));
+        QCOMPARE(configuration.value("scene3DMaterial").toString(), QStringLiteral("theme"));
+        QCOMPARE(configuration.value("scene3DTexture").toString(), QStringLiteral("theme"));
+        QCOMPARE(configuration.value("effectiveRendererTier").toString(), QStringLiteral("true3d"));
+        QCOMPARE(fieldByKey(fieldsOf(id), "panelLookColour").value("label").toString(), QStringLiteral("Metal finish"));
+        // A decoration stands in the plate's place: the list stays, greyed out.
+        QVERIFY(apply(id, {{"panelDecoration", "starship-red-core"}}).value("success").toBool());
+        const QVariantMap decorated = fieldByKey(fieldsOf(id), "appearance");
+        QVERIFY2(!decorated.isEmpty() && decorated.value("inactive").toBool(), qPrintable(id));
+        QVERIFY(apply(id, {{"panelDecoration", ""}}).value("success").toBool());
+        // Crystal's sparkle is drawn on a flat panel alone.
+        QVERIFY(apply(id, {{"appearance", "crystal"}}).value("success").toBool());
+        QVERIFY(fieldByKey(fieldsOf(id), "sparkleIntensity").isEmpty());
+        QVERIFY(apply(id, {{"appearance", "metallic"}}).value("success").toBool());
+    }
+    // A saved profile's copy of the 3D edge panel takes another panelpaper;
+    // the desktop's panel keeps its own.
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Edge 3D"),
+        {*registry->panelDefinition(QStringLiteral("bottom"))}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    QVERIFY(fieldKeys(backend.profilePanelEditorSnapshot(profileId, QStringLiteral("bottom"), "studio")
+        .value("panelFields").toList()).contains("appearance"));
+    const QVariantMap kept = backend.applyProfilePanelSettings(profileId, QStringLiteral("bottom"),
+        profile->revision, {{"appearance", "neon"}});
+    QVERIFY2(kept.value("success").toBool(), qPrintable(kept.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, QStringLiteral("bottom"))->surface.appearance, QStringLiteral("neon"));
+    QCOMPARE(registry->panelValue(QStringLiteral("bottom"), "appearance").toString(), QStringLiteral("metallic"));
+    // A free 3D panel's look is its 3D Panelpaper.
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"},
+                         {"scene3DMaterial", "lightning"}, {"scene3DTexture", "lightning"}}).value("success").toBool());
+    const QVariantList freeFields = fieldsOf(free);
+    QVERIFY(fieldByKey(freeFields, "appearance").isEmpty());
+    QVERIFY(fieldByKey(freeFields, "color").isEmpty());
+    QVERIFY(!fieldByKey(freeFields, "scene3DMaterial").isEmpty());
+    const QVariantMap freeColour = fieldByKey(freeFields, "panelLookColour");
+    QCOMPARE(freeColour.value("section").toString(), QStringLiteral("panels-3d"));
+    QCOMPARE(freeColour.value("label").toString(), QStringLiteral("Lightning colour"));
+}
+
+// Panel Studio's Appearance page of a 3D edge panel or bar shows its
+// panelpaper list under the Panelpaper heading, with the look's own settings
+// after its colour, and no Reset material, which has nothing to reset there
+// (asked for all the same, it does nothing and raises no error). A free 3D
+// panel keeps its 3D Panelpaper and the button.
+void PanelWindowCapabilityTest::studioEdgePanelIn3DShowsItsPanelpaper()
+{
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    QStringList typeErrors;
+    connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &warnings) {
+        for (const QQmlError &warning : warnings)
+        {
+            if (warning.url().path().contains(QStringLiteral("/qml/runtime/"))
+                && warning.toString().contains(QStringLiteral("TypeError")))
+                typeErrors.append(warning.toString());
+        }
+    });
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // The rows shown, the first one under the Panelpaper heading, and whether
+    // Reset material is offered.
+    struct Page {
+        int headings = 0;
+        QString firstUnderHeading;
+        QVariantMap firstRow;
+        QStringList shown;
+        bool reset = false;
+        QVariantList rows;
+    };
+    const auto read = [&](QObject *popup) {
+        Page page;
+        QVariant value;
+        QMetaObject::invokeMethod(popup, "rowsForCurrentPage", Q_RETURN_ARG(QVariant, value));
+        page.rows = toList(value);
+        bool underHeading = false;
+        for (const QVariant &item : page.rows)
+        {
+            const QVariantMap row = item.toMap();
+            const QString kind = row.value("kind").toString();
+            if (kind == QStringLiteral("section"))
+            {
+                underHeading = row.value("label").toString() == QStringLiteral("Panelpaper");
+                if (underHeading)
+                    ++page.headings;
+                continue;
+            }
+            for (const QVariant &action : toList(row.value("actions")))
+                if (action.toMap().value("action").toString() == QStringLiteral("reset-3d-material"))
+                    page.reset = true;
+            const QString key = row.value("key").toString();
+            if (key.isEmpty() || kind == QStringLiteral("readonly")
+                || (row.contains("available") && !row.value("available").toBool()))
+                continue;
+            page.shown.append(key);
+            if (underHeading && page.firstUnderHeading.isEmpty())
+            {
+                page.firstUnderHeading = key;
+                page.firstRow = row;
+            }
+        }
+        return page;
+    };
+    const auto open = [&](const QString &id) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
+        if (auto *window = qobject_cast<QQuickWindow *>(popup.get()))
+        {
+            window->show();
+            QTest::qWaitForWindowExposed(window);
+        }
+        return popup;
+    };
+    const auto resetMaterial = [&](QObject *popup) {
+        QMetaObject::invokeMethod(popup, "performStudioAction",
+            Q_ARG(QVariant, QStringLiteral("reset-3d-material")), Q_ARG(QVariant, QVariantMap{}));
+        QCoreApplication::processEvents();
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!bar.isEmpty());
+    for (const QString &id : {QStringLiteral("bottom"), bar})
+    {
+        QVERIFY2(apply(id, {{"appearance", "lightning"}}), qPrintable(id));
+        QVERIFY2(apply(id, {{"rendererTier", "true3d"}}), qPrintable(id));
+        std::unique_ptr<QObject> popup = open(id);
+        QVERIFY(popup);
+        if (popup->property("scene3DControlsAvailable").toBool())
+            QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+        const Page page = read(popup.get());
+        QCOMPARE(page.headings, 1);
+        QVERIFY2(page.firstUnderHeading == QStringLiteral("appearance"),
+                 qPrintable(id + QStringLiteral(": ") + page.firstUnderHeading));
+        QCOMPARE(page.firstRow.value("kind").toString(), QStringLiteral("combo"));
+        QStringList options;
+        for (const QVariant &option : toList(page.firstRow.value("options")))
+            options.append(option.toMap().value("value").toString());
+        QVERIFY2(options.contains(QStringLiteral("lightning")) && options.contains(QStringLiteral("metallic")),
+                 qPrintable(options.join(',')));
+        const qsizetype colour = page.shown.indexOf(QStringLiteral("color"));
+        QVERIFY2(colour >= 0, qPrintable(id + QStringLiteral(": ") + page.shown.join(',')));
+        for (const QString &key : {QStringLiteral("panelLookBackground"), QStringLiteral("panelLookColour"),
+                                   QStringLiteral("lookMotionSpeed")})
+            QVERIFY2(page.shown.indexOf(key) > colour, qPrintable(id + QStringLiteral(": ") + page.shown.join(',')));
+        QVERIFY2(!page.reset, qPrintable(id));
+        const qsizetype errors = typeErrors.size();
+        resetMaterial(popup.get());
+        QVERIFY2(typeErrors.size() == errors, qPrintable(typeErrors.join('\n')));
+        QVERIFY(!popup->property("hasPendingChanges").toBool());
+        // The list takes another panelpaper, and the panel stays in 3D.
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "appearance"}, {"scope", "panel"}})),
+            Q_ARG(QVariant, QStringLiteral("metallic"))));
+        QVERIFY(popup->property("hasPendingChanges").toBool());
+        QVariant applied;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+        QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+        QCOMPARE(registry->panelValue(id, "appearance").toString(), QStringLiteral("metallic"));
+        QCOMPARE(backend.panelRendererConfiguration(id).value("effectiveRendererTier").toString(),
+                 QStringLiteral("true3d"));
+    }
+    // A free 3D panel: its 3D Panelpaper, and Reset material puts it back.
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"},
+                         {"scene3DMaterial", "lightning"}, {"scene3DTexture", "lightning"}}));
+    std::unique_ptr<QObject> popup = open(free);
+    QVERIFY(popup);
+    const bool drawn3D = popup->property("scene3DControlsAvailable").toBool();
+    if (drawn3D)
+        QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+    const Page page = read(popup.get());
+    QVERIFY(!page.shown.contains(QStringLiteral("appearance")));
+    if (drawn3D)
+    {
+        bool material = false;
+        for (const QVariant &row : page.rows)
+            material = material || (row.toMap().value("key").toString() == QStringLiteral("scene3DMaterial")
+                && row.toMap().value("label").toString() == QStringLiteral("Panelpaper"));
+        QVERIFY(material);
+        QVERIFY(page.reset);
+    }
+    const qsizetype errors = typeErrors.size();
+    resetMaterial(popup.get());
+    QVERIFY2(typeErrors.size() == errors, qPrintable(typeErrors.join('\n')));
+    for (const QString &key : {QStringLiteral("scene3DMaterial"), QStringLiteral("scene3DTexture")})
+    {
+        QVariant staged;
+        QMetaObject::invokeMethod(popup.get(), "panelValue", Q_RETURN_ARG(QVariant, staged),
+                                  Q_ARG(QVariant, key), Q_ARG(QVariant, QVariant{}));
+        QCOMPARE(staged.toString(), QStringLiteral("theme"));
+    }
+    QMetaObject::invokeMethod(popup.get(), "cancelStudioChanges");
+}
+
+// An edge panel's or a bar's flat look is a band drawn without a halo, so
+// that its light stays in the panel: Neon's light is all halo and Aurora's
+// curtains do not take the setting, so neither offers a glow there, and a
+// value set in another look is kept, not changed. The looks whose light is
+// in the band offer theirs. A free panel's halo is drawn round it, so every
+// look offers its glow.
+void PanelWindowCapabilityTest::edgeBandsOfferNoNeonOrAuroraGlow()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto glowOf = [&](const QString &id) {
+        return fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList(),
+                          "glowIntensity");
+    };
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!left.isEmpty() && !bar.isEmpty() && !free.isEmpty());
+    const QHash<QString, QString> labels{{QStringLiteral("neon"), QStringLiteral("Neon glow")},
+        {QStringLiteral("aurora"), QStringLiteral("Aurora glow")},
+        {QStringLiteral("lightning"), QStringLiteral("Lightning glow")},
+        {QStringLiteral("plasma"), QStringLiteral("Plasma glow")},
+        {QStringLiteral("futuristic"), QStringLiteral("Circuit glow")}};
+    for (const QString &look : {QStringLiteral("neon"), QStringLiteral("aurora"), QStringLiteral("lightning"),
+                                QStringLiteral("plasma"), QStringLiteral("futuristic")})
+    {
+        for (const QString &id : {QStringLiteral("bottom"), left, bar, free})
+        {
+            const QString tag = id + QLatin1Char('/') + look;
+            QVERIFY2(apply(id, {{"appearance", look}}).value("success").toBool(), qPrintable(tag));
+            const QVariantMap field = glowOf(id);
+            const bool none = id != free && (look == QStringLiteral("neon") || look == QStringLiteral("aurora"));
+            QVERIFY2(field.isEmpty() == none, qPrintable(tag));
+            if (!none)
+                QCOMPARE(field.value("label").toString(), labels.value(look));
+        }
+    }
+    // A value set in another look is kept, and refused while it cannot act.
+    QVERIFY(apply("bottom", {{"appearance", "plasma"}, {"glowIntensity", 1.6}}).value("success").toBool());
+    QCOMPARE(backend.panelRendererConfiguration("bottom").value("glowIntensity").toDouble(), 1.6);
+    QVERIFY(apply("bottom", {{"appearance", "neon"}}).value("success").toBool());
+    QCOMPARE(registry->panelValue("bottom", "glowIntensity").toDouble(), 1.6);
+    const QVariantMap before = registry->panelDefinition("bottom")->toPersistedMap();
+    QCOMPARE(apply("bottom", {{"glowIntensity", 0.4}}).value("errorCode").toString(),
+             QStringLiteral("unavailable-panel-field"));
+    QCOMPARE(registry->panelDefinition("bottom")->toPersistedMap(), before);
+    // Panel Studio sends its whole snapshot: the value it was given passes.
+    QVERIFY(apply("bottom", {{"opacity", 0.8}, {"glowIntensity", 1.6}}).value("success").toBool());
+    QVERIFY(apply("bottom", {{"appearance", "plasma"}}).value("success").toBool());
+    QVERIFY(!glowOf("bottom").isEmpty());
+    QCOMPARE(backend.panelSettingsEditorSnapshot("bottom", "studio").value("panelValues").toMap()
+                 .value("glowIntensity").toDouble(), 1.6);
+    // A free panel's Neon glow acts.
+    QVERIFY(apply(free, {{"appearance", "neon"}}).value("success").toBool());
+    QVERIFY(apply(free, {{"glowIntensity", 0.4}}).value("success").toBool());
+    // Panel Studio's Appearance page.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto glowRows = [&](const QString &id, bool *offered) {
+        QStringList rows;
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
+        if (!studio)
+            return rows;
+        QVariant appearance;
+        QMetaObject::invokeMethod(studio.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, appearance));
+        for (const QVariant &row : toList(appearance))
+            if (row.toMap().value("key").toString() == QStringLiteral("glowIntensity"))
+                rows.append(row.toMap().value("label").toString());
+        QVariant isOffered;
+        QMetaObject::invokeMethod(studio.get(), "fieldOffered", Q_RETURN_ARG(QVariant, isOffered),
+                                  Q_ARG(QVariant, QStringLiteral("glowIntensity")));
+        *offered = isOffered.toBool();
+        return rows;
+    };
+    bool offered = true;
+    QVERIFY(apply("bottom", {{"appearance", "aurora"}}).value("success").toBool());
+    QCOMPARE(glowRows("bottom", &offered), QStringList{});
+    QVERIFY(!offered);
+    QVERIFY(apply("bottom", {{"appearance", "plasma"}}).value("success").toBool());
+    QCOMPARE(glowRows("bottom", &offered), QStringList{QStringLiteral("Plasma glow")});
+    QVERIFY(offered);
+    QVERIFY(apply(bar, {{"appearance", "neon"}}).value("success").toBool());
+    QCOMPARE(glowRows(bar, &offered), QStringList{});
+    QVERIFY(!offered);
+    // Why: the flat renderer draws a look's halo only round a look that is no
+    // band, and Aurora's light is in its curtains, before the moving light the
+    // glow brightens (tst_PanelScene shows the edge look is a band).
+    const QString flat = sourceText(QStringLiteral("qml/ArchDock/Rendering/renderers/PanelProcedural2D.qml"))
+        .simplified();
+    QVERIFY(!flat.isEmpty());
+    QVERIFY(flat.contains(QStringLiteral("context.shadowColor = root.lookGlow > 0 "
+                                         "&& !(Number(root.geometry.bandWidth || 0) > 0)")));
+    const qsizetype curtains = flat.indexOf(QStringLiteral("if (root.surfaceStyle.clearGround) return"));
+    QVERIFY(curtains >= 0);
+    QVERIFY(curtains < flat.indexOf(QStringLiteral("context.strokeStyle = \"rgba(225,250,255,\" + Math.min(1, root.lookGlow *")));
+}
+
+// On a 3D edge panel or bar an Auto stand is a column under its icon, as
+// tall as Pedestal height sets: the row is offered on Pedestals > 3D while
+// Shape is Auto, and kept, out of sight, with another shape.
+void PanelWindowCapabilityTest::edgeAutoStandsIn3DOfferPedestalHeight()
+{
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto heightOf = [&](const QString &id) {
+        return fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList(),
+                          "scene3DIconElevation");
+    };
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // Where 3D is drawn (the private session's native run), the page itself.
+    const bool drawn3D = qEnvironmentVariableIsSet("ARCHDOCK_NATIVE_UI_PROBE");
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    for (const QString &id : {QStringLiteral("bottom"), bar})
+    {
+        QVERIFY2(apply(id, {{"pedestalShape", "auto"}}), qPrintable(id));
+        QVERIFY2(heightOf(id).isEmpty(), qPrintable(id));
+        QVERIFY2(apply(id, {{"rendererTier", "true3d"}}), qPrintable(id));
+        QCOMPARE(backend.panelRendererConfiguration(id).value("effectiveRendererTier").toString(),
+                 QStringLiteral("true3d"));
+        QVariantMap height = heightOf(id);
+        QVERIFY2(!height.isEmpty() && !height.value("inactive").toBool(), qPrintable(id));
+        QCOMPARE(height.value("section").toString(), QStringLiteral("pedestals-3d"));
+        QCOMPARE(height.value("label").toString(), QStringLiteral("Pedestal height"));
+        QCOMPARE(height.value("minimumValue").toDouble(), 0.0);
+        // Up to 1.2 icon sizes: taller, the edge panel's near camera would
+        // show the column as a spike running off the screen.
+        QCOMPARE(height.value("maximumValue").toDouble(), 1.2);
+        QCOMPARE(height.value("defaultValue").toDouble(), 0.3);
+        QVERIFY2(apply(id, {{"scene3DIconElevation", 1.2}}), qPrintable(id));
+        QCOMPARE(registry->panelDefinition(id)->surface.parameters3D.value("iconElevation").toDouble(), 1.2);
+        QCOMPARE(backend.panelRendererConfiguration(id).value("scene3DIconElevation").toDouble(), 1.2);
+        for (const QString &shape : {QStringLiteral("auto"), QStringLiteral("disc")})
+        {
+            const QString tag = id + QLatin1Char('/') + shape;
+            QVERIFY2(apply(id, {{"pedestalShape", shape}}), qPrintable(tag));
+            std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+                {"selectedPanelId", id}, {"mainTabIndex", 4}, {"subTabIndex", 2}}));
+            QVERIFY2(popup, qPrintable(tag));
+            QVariant offered;
+            QMetaObject::invokeMethod(popup.get(), "fieldOffered", Q_RETURN_ARG(QVariant, offered),
+                                      Q_ARG(QVariant, QStringLiteral("scene3DIconElevation")));
+            QVERIFY2(offered.toBool() == (shape == QStringLiteral("auto")), qPrintable(tag));
+            if (!drawn3D)
+                continue;
+            auto *window = qobject_cast<QQuickWindow *>(popup.get());
+            QVERIFY(window);
+            window->show();
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+            QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+            QVariant rows;
+            QMetaObject::invokeMethod(popup.get(), "pedestal3DRows", Q_RETURN_ARG(QVariant, rows));
+            QStringList keys;
+            for (const QVariant &row : toList(rows))
+                if (!row.toMap().value("key").toString().isEmpty())
+                    keys.append(row.toMap().value("key").toString());
+            if (shape == QStringLiteral("auto"))
+            {
+                QVERIFY2(keys.count(QStringLiteral("scene3DIconElevation")) == 1, qPrintable(keys.join(',')));
+                QCOMPARE(keys.last(), QStringLiteral("scene3DIconElevation"));
+            }
+            else
+            {
+                QVERIFY2(!keys.contains(QStringLiteral("scene3DIconElevation")), qPrintable(keys.join(',')));
+            }
+        }
+        // With another shape the value is kept, and a change is still taken.
+        height = heightOf(id);
+        QVERIFY2(!height.isEmpty() && height.value("inactive").toBool(), qPrintable(id));
+        QCOMPARE(registry->panelDefinition(id)->surface.parameters3D.value("iconElevation").toDouble(), 1.2);
+        QVERIFY2(apply(id, {{"scene3DIconElevation", 0.8}}), qPrintable(id));
+    }
+    // A free panel's column still goes up to 2 icon sizes.
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"},
+                         {"pedestalShape", "auto"}}));
+    QCOMPARE(heightOf(free).value("maximumValue").toDouble(), 2.0);
 }
 
 // Reduced motion is one global setting: every dock, edge or free, is told of
@@ -3209,6 +3959,85 @@ void PanelWindowCapabilityTest::presetTrialsOnANewPanelAreBars()
     QCOMPARE(definition->host.nativePanelId, -1);
     QVERIFY(definition->host.nativeOwnershipToken.isEmpty());
     QCOMPARE(bars(), QStringList{kept});
+}
+
+// A preset tried on a new panel is tried on one of Arch Dock's bars, before
+// any is on the desktop: its Behavior page offers what such a bar hides with,
+// or, while this Qt cannot hide bars, the orange line in their place, and the
+// mode chosen is the kept bar's.
+void PanelWindowCapabilityTest::newPanelTrialsOfferTheirBarsVisibilityModes()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const QStringList modes = fieldByKey(backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"), "studio")
+        .value("panelFields").toList(), "visibilityMode").value("choices").toStringList();
+    QVERIFY(modes.contains(QStringLiteral("auto-hide")) && modes.contains(QStringLiteral("dodge")));
+    QCOMPARE(registry->panelValue(QStringLiteral("bottom"), "edgeHost").toString(), QStringLiteral("plasma"));
+    const QVariantMap began = session->beginPreview({{"kind", "panel"}, {"presetId", "obsidian-glass-dock"},
+        {"panelId", "bottom"}, {"newPanel", true}});
+    QVERIFY2(began.value("success").toBool(), qPrintable(began.value("errorCode").toString()));
+    const auto cancelTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    QVERIFY(session->status().value("temporary").toBool());
+    QVERIFY(!registry->panelIds().contains(session->status().value("panelId").toString()));
+    QCOMPARE(fieldByKey(session->status().value("editorProjection").toMap().value("panelFields").toList(),
+                        "visibilityMode").value("choices").toStringList(), modes);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+    QVERIFY(popup);
+    QVariant loaded;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "loadAuditionEditor", Q_RETURN_ARG(QVariant, loaded)));
+    QVERIFY(loaded.toBool());
+    popup->setProperty("mainTabIndex", 1);
+    popup->setProperty("subTabIndex", 3);
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    // The hiding row's modes, or "line" for the orange line.
+    const auto hiding = [&]() {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &value : toList(rows))
+        {
+            const QVariantMap row = value.toMap();
+            if (row.value("kind").toString() == QStringLiteral("notice")
+                && row.value("text").toString().contains(QLatin1String("bars cannot hide")))
+                return QStringLiteral("line");
+            if (row.value("key").toString() != QStringLiteral("visibilityMode"))
+                continue;
+            QStringList values;
+            for (const QVariant &option : toList(row.value("options")))
+                values.append(option.toMap().value("value").toString());
+            return values.join(',');
+        }
+        return QString{};
+    };
+    QCOMPARE(hiding(), modes.join(','));
+    backend.setBarsCanHideForTesting(false);
+    const auto canHideAgain = qScopeGuard([&] { backend.setBarsCanHideForTesting(true); });
+    QCOMPARE(hiding(), QStringLiteral("line"));
+    backend.setBarsCanHideForTesting(true);
+    QCOMPARE(hiding(), modes.join(','));
+    // The mode chosen is the kept bar's.
+    const QVariantMap drafted = session->updateDraft({{"visibilityMode", "dodge"}});
+    QVERIFY2(drafted.value("success").toBool(), qPrintable(drafted.value("errorCode").toString()));
+    const QString kept = session->status().value("panelId").toString();
+    const QVariantMap applied = session->applyAsActive();
+    QVERIFY2(applied.value("success").toBool(), qPrintable(applied.value("errorCode").toString()));
+    const auto definition = registry->panelDefinition(kept);
+    QVERIFY2(definition, qPrintable(kept));
+    QCOMPARE(definition->visibility.hostMode, QStringLiteral("dodge"));
+    QCOMPARE(definition->host.edgeHost, QStringLiteral("bar"));
 }
 
 void PanelWindowCapabilityTest::barWidgetsFollowTheirOperations()
@@ -7398,9 +8227,7 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
     // opens there as a fan offers Fan opening right under Folder layout, as a
     // free panel's Fan does; Grid, Ring and a saved Möbius do not, and Ring
     // size and how far a folder opens along the dock are never offered.
-    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
-    QVERIFY(!bar.isEmpty());
-    for (const QString &edgePanel : {QStringLiteral("bottom"), bar}) {
+    const auto edgeShapeRows = [&](const QString &edgePanel, int opening) {
         for (const QString &layout : {QStringLiteral("fan"), QStringLiteral("track"), QStringLiteral("arc"),
                                       QStringLiteral("grid"), QStringLiteral("ring"), QStringLiteral("mobius")}) {
             const QString tag = edgePanel + QLatin1Char('/') + layout;
@@ -7427,9 +8254,27 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
         QCOMPARE(edgeOpening.value(QStringLiteral("defaultValue")).toInt(), 90);
         QVERIFY2(fieldByKey(edgeFields, QStringLiteral("folderRingSize")).isEmpty(), qPrintable(edgePanel));
         QVERIFY2(fieldByKey(edgeFields, QStringLiteral("folderTrackReach")).isEmpty(), qPrintable(edgePanel));
+        QCOMPARE(fieldByKey(edgeFields, QStringLiteral("folderLayout")).value(QStringLiteral("choices")).toStringList(),
+                 QStringList({QStringLiteral("fan"), QStringLiteral("grid"), QStringLiteral("ring")}));
         // The value reaches the panel's applet.
-        QVERIFY2(setOn(edgePanel, {{"folderFanOpening", 140}}), qPrintable(edgePanel));
-        QCOMPARE(backend.panelRendererConfiguration(edgePanel).value(QStringLiteral("folderFanOpening")).toInt(), 140);
+        QVERIFY2(setOn(edgePanel, {{"folderFanOpening", opening}}), qPrintable(edgePanel));
+        QCOMPARE(backend.panelRendererConfiguration(edgePanel).value(QStringLiteral("folderFanOpening")).toInt(),
+                 opening);
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    for (const QString &edgePanel : {QStringLiteral("bottom"), bar}) {
+        edgeShapeRows(edgePanel, 140);
+        if (QTest::currentTestFailed()) return;
+    }
+    // An Empty edge panel and an Empty bar hold the folders dropped on them
+    // and open them in the same popup: the same rows.
+    const QString emptyTop = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!emptyTop.isEmpty());
+    QVERIFY(setOn(bar, {{"type", "empty"}}));
+    for (const QString &edgePanel : {emptyTop, bar}) {
+        edgeShapeRows(edgePanel, 125);
+        if (QTest::currentTestFailed()) return;
     }
 }
 
@@ -7487,10 +8332,10 @@ void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     struct Page { bool offered = false; QStringList keys; };
-    const auto behaviorPage = [&]() {
+    const auto behaviorPageOf = [&](const QString &id) {
         Page result;
         std::unique_ptr<QObject> studio(component.createWithInitialProperties({
-            {"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 3}}));
+            {"selectedPanelId", id}, {"mainTabIndex", 1}, {"subTabIndex", 3}}));
         if (!studio) return result;
         QVariant offered;
         QVariant rows;
@@ -7504,6 +8349,7 @@ void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
         }
         return result;
     };
+    const auto behaviorPage = [&]() { return behaviorPageOf(panel); };
     const QStringList expected{"acceptDrops", "folderLayout", "folderTrackReach", "folderSpeed",
         "folderEasing", "folderExpandOnClick", "folderShowNames"};
     for (const QString &tier : {QStringLiteral("procedural2d"), QStringLiteral("true3d")}) {
@@ -7531,6 +8377,386 @@ void PanelWindowCapabilityTest::emptyFreePanelShowsItsBehaviorPage()
     const QVariantList bottom = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"),
         QStringLiteral("studio")).value(QStringLiteral("panelFields")).toList();
     QVERIFY(!fieldByKey(bottom, QStringLiteral("visibilityMode")).isEmpty());
+
+    // An Empty edge panel and an Empty bar hold the folders, files and
+    // applications added to them too: the same drop and folder settings, with
+    // their popup's Fan opening, beside how the panel hides.
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!top.isEmpty());
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(setOn(bar, {{"type", "empty"}}).value("success").toBool());
+    const QStringList edgeExpected{"acceptDrops", "folderLayout", "folderFanOpening", "folderSpeed",
+        "folderEasing", "folderExpandOnClick", "folderShowNames"};
+    const auto withoutHiding = [](QStringList keys) {
+        keys.removeAll(QStringLiteral("visible"));
+        keys.removeAll(QStringLiteral("visibilityMode"));
+        return keys;
+    };
+    QStringList tiers{QStringLiteral("procedural2d")};
+    if (ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT)
+        tiers.append(QStringLiteral("true3d"));
+    for (const QString &id : {top, bar}) {
+        for (const QString &tier : tiers) {
+            const QString tag = id + QLatin1Char('/') + tier;
+            QVERIFY2(setOn(id, {{"rendererTier", tier}, {"folderLayout", "fan"}}).value("success").toBool(),
+                     qPrintable(tag));
+            const Page page = behaviorPageOf(id);
+            QVERIFY2(page.offered, qPrintable(tag));
+            QVERIFY2(withoutHiding(page.keys) == edgeExpected,
+                     qPrintable(tag + QStringLiteral(": ") + page.keys.join(QLatin1Char(','))));
+        }
+    }
+    const Page topPage = behaviorPageOf(top);
+    QVERIFY(topPage.keys.contains(QStringLiteral("visible")));
+    QVERIFY(topPage.keys.contains(QStringLiteral("visibilityMode")));
+    // The same rows as a Launcher panel's.
+    QVERIFY(setOn(QStringLiteral("bottom"), {{"type", "launcher"}, {"folderLayout", "fan"}}).value("success").toBool());
+    QCOMPARE(withoutHiding(behaviorPageOf(QStringLiteral("bottom")).keys), edgeExpected);
+    for (const QString &id : {top, bar}) {
+        // Plasma's own Configure dialog offers them as for a Launcher panel.
+        const QSet<QString> native = fieldKeys(backend.panelSettingsEditorSnapshot(id, QStringLiteral("native"))
+            .value(QStringLiteral("panelFields")).toList());
+        for (const QString &key : {QStringLiteral("acceptDrops"), QStringLiteral("folderLayout"),
+                                   QStringLiteral("folderSpeed"), QStringLiteral("folderEasing"),
+                                   QStringLiteral("folderExpandOnClick"), QStringLiteral("folderShowNames")})
+            QVERIFY2(native.contains(key), qPrintable(id + QStringLiteral(": ") + key));
+        QVERIFY2(!native.contains(QStringLiteral("folderFanOpening")), qPrintable(id));
+        QVERIFY2(!native.contains(QStringLiteral("showBadges")), qPrintable(id));
+        // Changed behind the Studio's back, the settings still take changes
+        // and reach the applet.
+        registry->setPanelValue(id, QStringLiteral("acceptDrops"), false);
+        const QVariantMap applied = setOn(id, {{"acceptDrops", true}, {"folderLayout", "grid"}, {"folderSpeed", 400}});
+        QVERIFY2(applied.value("success").toBool(), qPrintable(id + QStringLiteral(": ")
+            + applied.value("errorCode").toString()));
+        QVariantMap configuration = backend.panelRendererConfiguration(id);
+        QCOMPARE(configuration.value(QStringLiteral("acceptDrops")).toBool(), true);
+        QCOMPARE(configuration.value(QStringLiteral("folderLayout")).toString(), QStringLiteral("grid"));
+        QCOMPARE(configuration.value(QStringLiteral("folderSpeed")).toInt(), 400);
+        QVERIFY2(backend.setDockConfiguration(id, QStringLiteral("acceptDrops"), false), qPrintable(id));
+        configuration = backend.panelRendererConfiguration(id);
+        QCOMPARE(configuration.value(QStringLiteral("acceptDrops")).toBool(), false);
+    }
+    // A saved profile's copy of the Empty top panel takes them too, and the
+    // desktop's panel stays as it is.
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Edges"),
+        {*registry->panelDefinition(top)}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    const QVariantMap desktopTop = registry->panelDefinition(top)->toPersistedMap();
+    QVERIFY(!fieldByKey(backend.profilePanelEditorSnapshot(profileId, top, QStringLiteral("studio"))
+        .value(QStringLiteral("panelFields")).toList(), QStringLiteral("acceptDrops")).isEmpty());
+    const QVariantMap kept = backend.applyProfilePanelSettings(profileId, top, profile->revision,
+        {{"folderLayout", "ring"}});
+    QVERIFY2(kept.value("success").toBool(), qPrintable(kept.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, top)->content.folderLayout, QStringLiteral("ring"));
+    QCOMPARE(registry->panelDefinition(top)->toPersistedMap(), desktopTop);
+    // A panel of running applications along an edge takes no drops: its
+    // Behavior page holds how it hides alone, and a drop setting is refused.
+    QVERIFY(setOn(QStringLiteral("bottom"), {{"type", "tasks"}}).value("success").toBool());
+    QCOMPARE(behaviorPageOf(QStringLiteral("bottom")).keys,
+             QStringList({QStringLiteral("visible"), QStringLiteral("visibilityMode")}));
+    QCOMPARE(setOn(QStringLiteral("bottom"), {{"acceptDrops", false}}).value("errorCode").toString(),
+             QStringLiteral("unavailable-panel-field"));
+}
+
+// What an application reports (a count, its progress, a short launch status)
+// shows on its icon. An Empty panel, along an edge, a bar or free, offers
+// Icons > Notifications while it holds an application among its own items,
+// and the settings act on that icon; with folders and files alone it offers
+// none.
+void PanelWindowCapabilityTest::emptyPanelsOfferNotificationsWhileHoldingApplications()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QString folder = files.filePath(QStringLiteral("Projects"));
+    QVERIFY(QDir().mkpath(folder));
+    QFile note(files.filePath(QStringLiteral("note.txt")));
+    QVERIFY(note.open(QIODevice::WriteOnly));
+    note.write("note");
+    note.close();
+    QFile desktop(files.filePath(QStringLiteral("archdock-notify.desktop")));
+    QVERIFY(desktop.open(QIODevice::WriteOnly));
+    desktop.write("[Desktop Entry]\nType=Application\nName=Notify fixture\nExec=/bin/true\n");
+    desktop.close();
+    const QString desktopUrl = QUrl::fromLocalFile(desktop.fileName()).toString();
+    const QString desktopEntry = ArchDock::PanelContent::urlEntryId(desktopUrl);
+    auto *overlays = backend.findChild<ArchDock::OverlayModel *>();
+    QVERIFY(overlays);
+    const QString sender = QDBusConnection::sessionBus().isConnected()
+        ? QDBusConnection::sessionBus().baseService() : QStringLiteral(":1.42");
+    QVERIFY(overlays->ingest(sender, QStringLiteral("archdock-notify.desktop"),
+        {{"count", 3LL}, {"count-visible", true}, {"progress", 0.5}, {"progress-visible", true}}, 0));
+    QVERIFY(overlays->available());
+    const QStringList three{QStringLiteral("showBadges"), QStringLiteral("showProgress"),
+                            QStringLiteral("showTemporaryStatus")};
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto offeredKeys = [&](const QString &id) {
+        const QSet<QString> keys = fieldKeys(backend.panelSettingsEditorSnapshot(id, QStringLiteral("studio"))
+            .value(QStringLiteral("panelFields")).toList());
+        QStringList offered;
+        for (const QString &key : three)
+            if (keys.contains(key)) offered.append(key);
+        return offered;
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    struct Page { bool offered = false; QStringList keys; };
+    const auto notificationsPage = [&](const QString &id) {
+        Page result;
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 2}, {"subTabIndex", 3}}));
+        if (!studio) return result;
+        QVariant offered;
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, offered),
+            Q_ARG(QVariant, 2), Q_ARG(QVariant, 3));
+        QMetaObject::invokeMethod(studio.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        result.offered = offered.toBool();
+        for (const QVariant &row : rows.toList()) {
+            const QString key = row.toMap().value(QStringLiteral("key")).toString();
+            if (!key.isEmpty()) result.keys.append(key);
+        }
+        return result;
+    };
+    const auto notifyEntry = [&](const QString &id) {
+        for (const QVariant &value : backend.dockEntriesForPanel(id, QStringLiteral("empty"))) {
+            const QVariantMap entry = value.toMap();
+            if (entry.value(QStringLiteral("panelEntryId")).toString() == desktopEntry)
+                return entry;
+        }
+        return QVariantMap{};
+    };
+
+    const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!top.isEmpty());
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(setOn(bar, {{"type", "empty"}}).value("success").toBool());
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    QCOMPARE(registry->panelDefinition(free)->content.type, QStringLiteral("empty"));
+    // A link shortcut is a desktop entry too, but no application.
+    QFile link(files.filePath(QStringLiteral("archdock-link.desktop")));
+    QVERIFY(link.open(QIODevice::WriteOnly));
+    link.write("[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\nIcon=text-html\n");
+    link.close();
+    for (const QString &id : {top, bar, free}) {
+        // Folders, files and links alone: nothing of theirs reports.
+        QVERIFY2(backend.pinPanelUrls(id, {QUrl::fromLocalFile(folder).toString(),
+                                           QUrl::fromLocalFile(note.fileName()).toString(),
+                                           QUrl::fromLocalFile(link.fileName()).toString()}), qPrintable(id));
+        QVERIFY2(offeredKeys(id).isEmpty(), qPrintable(id + QStringLiteral(": ") + offeredKeys(id).join(',')));
+        QVERIFY2(!notificationsPage(id).offered, qPrintable(id));
+        QCOMPARE(setOn(id, {{"showBadges", false}}).value("errorCode").toString(),
+                 QStringLiteral("unavailable-panel-field"));
+        // An application among them.
+        QVERIFY2(backend.pinPanelUrls(id, {desktopUrl}), qPrintable(id));
+        QVERIFY2(offeredKeys(id) == three, qPrintable(id + QStringLiteral(": ") + offeredKeys(id).join(',')));
+        const Page page = notificationsPage(id);
+        QVERIFY2(page.offered, qPrintable(id));
+        QVERIFY2(page.keys == three, qPrintable(id + QStringLiteral(": ") + page.keys.join(',')));
+        // What it reports shows on its icon, and each setting acts on it.
+        QVariantMap entry = notifyEntry(id);
+        QVERIFY2(!entry.isEmpty(), qPrintable(id));
+        QCOMPARE(entry.value(QStringLiteral("badgeText")).toString(), QStringLiteral("3"));
+        QCOMPARE(entry.value(QStringLiteral("progress")).toDouble(), 0.5);
+        QVERIFY2(setOn(id, {{"showBadges", false}}).value("success").toBool(), qPrintable(id));
+        QCOMPARE(notifyEntry(id).value(QStringLiteral("badgeText")).toString(), QString{});
+        QVERIFY2(setOn(id, {{"showProgress", false}}).value("success").toBool(), qPrintable(id));
+        QCOMPARE(notifyEntry(id).value(QStringLiteral("progress")).toDouble(), -1.0);
+        overlays->setTemporaryStatus(QStringLiteral("archdock-notify.desktop"),
+                                     QStringLiteral("Launch request accepted"));
+        QCOMPARE(notifyEntry(id).value(QStringLiteral("temporaryStatus")).toString(),
+                 QStringLiteral("Launch request accepted"));
+        QVERIFY2(setOn(id, {{"showTemporaryStatus", false}}).value("success").toBool(), qPrintable(id));
+        QCOMPARE(notifyEntry(id).value(QStringLiteral("temporaryStatus")).toString(), QString{});
+        // Taken off the panel again, the rows go; the panel keeps its values.
+        QVERIFY2(backend.removePanelContent(id, desktopEntry), qPrintable(id));
+        QVERIFY2(offeredKeys(id).isEmpty(), qPrintable(id));
+        QCOMPARE(registry->panelValue(id, QStringLiteral("showBadges")).toBool(), false);
+    }
+    // Panels whose content is applications offer them as before, whatever
+    // they hold.
+    for (const QString &type : {QStringLiteral("launcher"), QStringLiteral("tasks")}) {
+        QVERIFY(setOn(QStringLiteral("bottom"), {{"type", type}}).value("success").toBool());
+        QCOMPARE(offeredKeys(QStringLiteral("bottom")), three);
+    }
+    const QString freeLauncher = registry->addFreePanel();
+    QVERIFY(!freeLauncher.isEmpty());
+    QVERIFY(setOn(freeLauncher, {{"type", "launcher"}}).value("success").toBool());
+    QVERIFY(backend.pinPanelUrls(freeLauncher, {QUrl::fromLocalFile(folder).toString()}));
+    QCOMPARE(offeredKeys(freeLauncher), three);
+}
+
+// Running marks show on the entries of an edge panel's or a bar's own row that
+// run: running tasks, both kinds, and a Launcher's pinned applications. So
+// Icons > Indicators is offered there, and not on an Empty panel, whose own
+// items never run, nor on a free panel, which draws no marks.
+void PanelWindowCapabilityTest::launcherEdgePanelsAndBarsOfferIndicators()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto indicatorsOffered = [&](const QString &id) {
+        return fieldKeys(backend.panelSettingsEditorSnapshot(id, QStringLiteral("studio"))
+            .value(QStringLiteral("globalFields")).toList()).contains(QStringLiteral("showIndicators"));
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto indicatorsPage = [&](const QString &id, QStringList *keys) {
+        std::unique_ptr<QObject> studio(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 2}, {"subTabIndex", 2}}));
+        if (!studio) return false;
+        QVariant offered;
+        QVariant rows;
+        QMetaObject::invokeMethod(studio.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, offered),
+            Q_ARG(QVariant, 2), Q_ARG(QVariant, 2));
+        QMetaObject::invokeMethod(studio.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &row : rows.toList()) {
+            const QString key = row.toMap().value(QStringLiteral("key")).toString();
+            if (!key.isEmpty()) keys->append(key);
+        }
+        return offered.toBool();
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    for (const QString &type : {QStringLiteral("launcher"), QStringLiteral("tasks"), QStringLiteral("hybrid"),
+                                QStringLiteral("empty")}) {
+        for (const QString &id : {QStringLiteral("bottom"), bar, free}) {
+            const QString tag = id + QLatin1Char('/') + type;
+            QVERIFY2(setOn(id, {{"type", type}}), qPrintable(tag));
+            QVERIFY2(indicatorsOffered(id) == (id != free && type != QStringLiteral("empty")), qPrintable(tag));
+        }
+    }
+    for (const QString &id : {QStringLiteral("bottom"), bar}) {
+        QVERIFY2(setOn(id, {{"type", "launcher"}}), qPrintable(id));
+        QStringList keys;
+        QVERIFY2(indicatorsPage(id, &keys), qPrintable(id));
+        QCOMPARE(keys, QStringList{QStringLiteral("showIndicators")});
+    }
+    // A Launcher's pinned application that runs is marked running, which is
+    // what the mark is drawn for, and the switch reaches the applet.
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QFile alpha(files.filePath(QStringLiteral("alpha.desktop")));
+    QVERIFY(alpha.open(QIODevice::WriteOnly));
+    alpha.write("[Desktop Entry]\nType=Application\nName=Alpha\nExec=/bin/true\n");
+    alpha.close();
+    const QUrl alphaUrl = QUrl::fromLocalFile(alpha.fileName());
+    QVERIFY(backend.pinDockUrls({alphaUrl.toString()}));
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(windows);
+    WindowItem running;
+    running.internalId = QStringLiteral("alpha-one");
+    running.desktopFileName = alphaUrl.toLocalFile();
+    running.caption = QStringLiteral("Alpha document");
+    running.canActivate = true;
+    windows->setWindows({running});
+    for (const QString &id : {QStringLiteral("bottom"), bar}) {
+        bool marked = false;
+        QStringList seen;
+        for (const QVariant &value : backend.dockEntriesForPanel(id, QStringLiteral("launcher"))) {
+            const QVariantMap entry = value.toMap();
+            seen.append(entry.value(QStringLiteral("displayName")).toString() + QLatin1Char('=')
+                + entry.value(QStringLiteral("appId")).toString() + QLatin1Char('/')
+                + entry.value(QStringLiteral("running")).toString());
+            // A running application shows its window's title.
+            if (entry.value(QStringLiteral("appId")).toString() == QFileInfo(alpha.fileName()).fileName())
+                marked = entry.value(QStringLiteral("running")).toBool();
+        }
+        QVERIFY2(marked, qPrintable(id + QStringLiteral(": ") + seen.join(QStringLiteral(", "))));
+    }
+    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision, {},
+        {{"showIndicators", false}}).value("success").toBool());
+    QCOMPARE(backend.panelRendererConfiguration(QStringLiteral("bottom")).value(QStringLiteral("showIndicators"))
+                 .toBool(), false);
+}
+
+// An Empty panel's Notifications go with its last application. A change to
+// them pending in Panel Studio when the application is taken off the panel
+// on the desktop can no longer be applied: it is dropped, the panel's other
+// pending changes are kept, and Apply saves them.
+void PanelWindowCapabilityTest::studioDropsAChangeToASettingThatWent()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QFile desktop(files.filePath(QStringLiteral("archdock-went.desktop")));
+    QVERIFY(desktop.open(QIODevice::WriteOnly));
+    desktop.write("[Desktop Entry]\nType=Application\nName=Went\nExec=/bin/true\n");
+    desktop.close();
+    const QString desktopUrl = QUrl::fromLocalFile(desktop.fileName()).toString();
+    QVERIFY(QDir().mkpath(files.filePath(QStringLiteral("Projects"))));
+    const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!top.isEmpty());
+    QVERIFY(backend.pinPanelUrls(top, {desktopUrl,
+                                       QUrl::fromLocalFile(files.filePath(QStringLiteral("Projects"))).toString()}));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+        {"selectedPanelId", top}, {"mainTabIndex", 2}, {"subTabIndex", 3}}));
+    auto *studio = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(studio);
+    studio->show();
+    QVERIFY(QTest::qWaitForWindowExposed(studio));
+    const auto set = [&](const QString &key, const QVariant &value) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value));
+    };
+    const auto pending = [&]() {
+        const QVariant session = popup->property("editorSession");
+        const QVariantMap values = session.metaType() == QMetaType::fromType<QJSValue>()
+            ? session.value<QJSValue>().toVariant().toMap() : session.toMap();
+        return values.value(QStringLiteral("panelChanges")).toMap();
+    };
+    QVERIFY(set(QStringLiteral("showTemporaryStatus"), false));
+    QVERIFY(set(QStringLiteral("folderSpeed"), 500));
+    QTRY_VERIFY(pending().contains(QStringLiteral("showTemporaryStatus")));
+    QVERIFY(pending().contains(QStringLiteral("folderSpeed")));
+    // On the desktop, the application is taken off the panel.
+    QVERIFY(backend.removePanelContent(top, ArchDock::PanelContent::urlEntryId(desktopUrl)));
+    QTRY_VERIFY2(!pending().contains(QStringLiteral("showTemporaryStatus")),
+                 qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(pending().value(QStringLiteral("folderSpeed")).toInt(), 500);
+    QCOMPARE(popup->property("studioError").toString(), QString{});
+    QVariant applied;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(registry->panelValue(top, QStringLiteral("folderSpeed")).toInt(), 500);
+    QCOMPARE(registry->panelValue(top, QStringLiteral("showTemporaryStatus")).toBool(), true);
 }
 
 // A stand's Look list leaves out the panel looks that draw a flat panel as
@@ -7635,7 +8861,8 @@ void PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity()
 
 // The Studio's preview takes no pointer, so on Icons > Behavior an icon
 // animation the pointer starts plays on one preview icon shown as under the
-// pointer; on other pages, or with another trigger, the preview is as it was.
+// pointer, on a free panel, an edge panel or a bar; on other pages, or with
+// another trigger, the preview is as it was.
 void PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations()
 {
     QQmlApplicationEngine engine;
@@ -7671,15 +8898,373 @@ void PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations()
     QVERIFY(shown(2, 1));
     QVERIFY(!shown(2, 0));
     QVERIFY(!shown(1, 3));
-    // A panel along a screen edge keeps its preview as it was.
-    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
-        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision,
-        {{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}).value("success").toBool());
-    QVERIFY(!shownFor(QStringLiteral("bottom"), 2, 1));
+    // A panel along a screen edge and a bar show it the same way.
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const QString bottom = QStringLiteral("bottom");
+    QVERIFY(setOn(bottom, {{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}));
+    QVERIFY(shownFor(bottom, 2, 1));
+    QVERIFY(!shownFor(bottom, 2, 0));
+    QVERIFY(!shownFor(bottom, 1, 3));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(setOn(bar, {{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}));
+    QVERIFY(shownFor(bar, 2, 1));
+    QVERIFY(setOn(bottom, {{"animationTrigger", "idle"}}));
+    QVERIFY(!shownFor(bottom, 2, 1));
+    QVERIFY(setOn(bottom, {{"iconAnimation", "none"}, {"animationTrigger", "hover"}}));
+    QVERIFY(!shownFor(bottom, 2, 1));
     QVERIFY(set({{"animationTrigger", "idle"}}));
     QVERIFY(!shown(2, 1));
     QVERIFY(set({{"iconAnimation", "none"}, {"animationTrigger", "hover"}}));
     QVERIFY(!shown(2, 1));
+}
+
+namespace
+{
+// Two applications pinned to the shared launchers, for previews of real icons.
+QStringList pinPreviewApplications(PanelWindow &backend, const QTemporaryDir &files)
+{
+    QStringList urls;
+    const QList<QPair<QString, QString>> applications{
+        {QStringLiteral("terminal"), QStringLiteral("utilities-terminal")},
+        {QStringLiteral("system"), QStringLiteral("applications-system")}};
+    for (const auto &[name, icon] : applications)
+    {
+        QFile file(files.filePath(QStringLiteral("archdock-preview-%1.desktop").arg(name)));
+        if (!file.open(QIODevice::WriteOnly))
+            return {};
+        file.write(QStringLiteral("[Desktop Entry]\nType=Application\nName=Preview %1\nIcon=%2\nExec=/bin/true\n")
+            .arg(name, icon).toUtf8());
+        file.close();
+        urls.append(QUrl::fromLocalFile(file.fileName()).toString());
+    }
+    return backend.pinDockUrls(urls) ? urls : QStringList{};
+}
+
+// How many animations the preview's icon at `index` plays now (-1: no icon).
+qsizetype previewIconAnimations(QObject *scene, int index)
+{
+    QVariant item;
+    QMetaObject::invokeMethod(scene, "entryItemAt", Q_RETURN_ARG(QVariant, item), Q_ARG(QVariant, index));
+    QObject *delegate = item.value<QObject *>();
+    QObject *motion = delegate ? delegate->property("motionController").value<QObject *>() : nullptr;
+    if (!motion)
+        return -1;
+    const QVariant ids = motion->property("activeProfileIds");
+    return ids.metaType() == QMetaType::fromType<QJSValue>()
+        ? ids.value<QJSValue>().toVariant().toList().size() : ids.toList().size();
+}
+
+QVariantList jsList(const QVariant &value)
+{
+    return value.metaType() == QMetaType::fromType<QJSValue>()
+        ? value.value<QJSValue>().toVariant().toList() : value.toList();
+}
+}
+
+// On Icons > Behavior the Studio's preview shows one of an edge panel's or a
+// bar's real icons as under the pointer, and that icon alone plays the
+// animation the pointer starts, as on a free panel's preview.
+void PanelWindowCapabilityTest::studioEdgePreviewPlaysTheHoveredIconsAnimation()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QStringList urls = pinPreviewApplications(backend, files);
+    QCOMPARE(urls.size(), 2);
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const QString free = registry->addFreePanel();
+    QVERIFY(!free.isEmpty());
+    QVERIFY(backend.pinPanelUrls(free, urls));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    for (const QString &id : {QStringLiteral("bottom"), bar, free})
+    {
+        QVERIFY2(setOn(id, {{"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}}), qPrintable(id));
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 2}, {"subTabIndex", 1}, {"width", 980}, {"height", 820}}));
+        auto *window = qobject_cast<QQuickWindow *>(popup.get());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QObject *preview = popup->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QVERIFY(preview);
+        QTRY_VERIFY2(jsList(preview->property("effectiveEntries")).size() >= 2, qPrintable(id));
+        // Real icons, not the bare panel's places.
+        QVERIFY2(!jsList(preview->property("effectiveEntries")).at(1).toMap().value("placeholder").toBool(),
+                 qPrintable(id));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QVERIFY(scene);
+        QTRY_VERIFY2(previewIconAnimations(scene, 1) > 0, qPrintable(id));
+        QCOMPARE(previewIconAnimations(scene, 0), qsizetype(0));
+    }
+}
+
+// The same on a 3D edge panel, drawn with real graphics (edge-panel-3d-smoke
+// runs it in the private session).
+void PanelWindowCapabilityTest::studioEdge3DPreviewPlaysHoverAnimations()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Drawn with real graphics in edge-panel-3d-smoke");
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|Binding loop|Cannot read property")));
+    QQmlApplicationEngine engine;
+    engine.addImportPath(qEnvironmentVariable("QML_IMPORT_PATH",
+        QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports")));
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QCOMPARE(pinPreviewApplications(backend, files).size(), 2);
+    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision,
+        {{"rendererTier", "true3d"}, {"iconAnimation", "slow-y-turn"}, {"animationTrigger", "hover"}})
+        .value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+        {"selectedPanelId", QStringLiteral("bottom")}, {"mainTabIndex", 2}, {"subTabIndex", 1},
+        {"width", 980}, {"height", 820}}));
+    auto *window = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+    QObject *preview = popup->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+    QVERIFY(preview);
+    QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+    QVERIFY(scene);
+    QCOMPARE(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"));
+    QTRY_VERIFY_WITH_TIMEOUT(previewIconAnimations(scene, 1) > 0, 10000);
+    QCOMPARE(previewIconAnimations(scene, 0), qsizetype(0));
+}
+
+// A 3D edge panel's 3D page, drawn with real graphics: its tilt and the
+// quality it is drawn at, Medium unless chosen, as a free panel's, and none
+// of a free panel's turning, lighting or bending. A quality chosen there is
+// the panel's on Apply.
+void PanelWindowCapabilityTest::studioEdge3DPageOffersRenderQuality()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Drawn with real graphics in edge-panel-3d-smoke");
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|Binding loop|Cannot read property")));
+    QQmlApplicationEngine engine;
+    engine.addImportPath(qEnvironmentVariable("QML_IMPORT_PATH",
+        QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports")));
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision, {{"rendererTier", "true3d"}})
+        .value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+        {"selectedPanelId", QStringLiteral("bottom")}, {"mainTabIndex", 1}, {"subTabIndex", 10},
+        {"width", 980}, {"height", 820}}));
+    auto *window = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+    const QStringList freeOnly{QStringLiteral("scene3DCameraYaw"), QStringLiteral("scene3DRoll"),
+        QStringLiteral("scene3DFieldOfView"), QStringLiteral("scene3DThickness"), QStringLiteral("scene3DKeyLight"),
+        QStringLiteral("scene3DFillLight"), QStringLiteral("scene3DTransitions"), QStringLiteral("scene3DFloat"),
+        QStringLiteral("scene3DBand"), QStringLiteral("scene3DBend"), QStringLiteral("scene3DFold")};
+    for (const char *rowsOf : {"panel3DRows", "rowsForCurrentPage"})
+    {
+        QVariant value;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), rowsOf, Q_RETURN_ARG(QVariant, value)));
+        QStringList keys;
+        QStringList actions;
+        QVariantMap qualityRow;
+        for (const QVariant &item : jsList(value))
+        {
+            const QVariantMap row = item.toMap();
+            const QString key = row.value("key").toString();
+            if (!key.isEmpty())
+                keys.append(key);
+            if (key == QStringLiteral("scene3DQuality"))
+                qualityRow = row;
+            for (const QVariant &action : jsList(row.value("actions")))
+                actions.append(action.toMap().value("action").toString());
+        }
+        const QString page = QString::fromLatin1(rowsOf) + QStringLiteral(": ") + keys.join(',');
+        for (const QString &key : {QStringLiteral("rendererTier"), QStringLiteral("scene3DCameraPitch"),
+                                   QStringLiteral("scene3DQuality")})
+            QVERIFY2(keys.contains(key), qPrintable(page));
+        QVERIFY2(keys.indexOf(QStringLiteral("scene3DCameraPitch")) < keys.indexOf(QStringLiteral("scene3DQuality")),
+                 qPrintable(page));
+        for (const QString &key : freeOnly)
+            QVERIFY2(!keys.contains(key), qPrintable(page));
+        QVERIFY2(!actions.contains(QStringLiteral("reset-3d-transform"))
+                 && !actions.contains(QStringLiteral("edit-3d-on-desktop")), qPrintable(actions.join(',')));
+        QStringList labels;
+        for (const QVariant &option : jsList(qualityRow.value("options")))
+            labels.append(option.toMap().value("label").toString());
+        QCOMPARE(labels, QStringList({QStringLiteral("Low"), QStringLiteral("Medium"), QStringLiteral("High")}));
+    }
+    QVariant shown;
+    QMetaObject::invokeMethod(popup.get(), "panelValue", Q_RETURN_ARG(QVariant, shown),
+                              Q_ARG(QVariant, QStringLiteral("scene3DQuality")), Q_ARG(QVariant, QString{}));
+    QCOMPARE(shown.toString(), QStringLiteral("medium"));
+    // The preview's 3D view draws at the chosen quality before Apply.
+    QObject *preview = popup->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+    QVERIFY(preview);
+    const auto drawnQuality = [&]() {
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QObject *renderer = scene ? scene->property("activeSurfaceRenderer").value<QObject *>() : nullptr;
+        return renderer ? renderer->property("effectiveQuality").toString() : QString{};
+    };
+    QCOMPARE(drawnQuality(), QStringLiteral("medium"));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "scene3DQuality"}, {"scope", "panel"}})),
+        Q_ARG(QVariant, QStringLiteral("high"))));
+    QTRY_COMPARE(drawnQuality(), QStringLiteral("high"));
+    QVariant applied;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+    QTRY_COMPARE(registry->panelDefinition(QStringLiteral("bottom"))->surface.parameters3D.value("quality").toString(),
+                 QStringLiteral("high"));
+}
+
+// With ARCHDOCK_SCENE_EVIDENCE_DIR set, Panel Studio's pages of an edge
+// panel's and a bar's settings (edge-panel fixes, piece 6) are saved for
+// the report's pictures, on the code before the fixes and after them.
+// Nothing is checked here; the other tests check.
+void PanelWindowCapabilityTest::studioEdgePagePictures()
+{
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    if (evidence.isEmpty())
+        QSKIP("Pictures only, with ARCHDOCK_SCENE_EVIDENCE_DIR set.");
+    QQmlApplicationEngine engine;
+    engine.addImportPath(qEnvironmentVariable("QML_IMPORT_PATH",
+        QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports")));
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values, const QVariantMap &globals = {}) {
+        backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values, globals);
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // The Studio on a page, as shown; a 3D page once its preview is drawn in
+    // 3D; with a list opened where one is named.
+    const auto picture = [&](const QString &name, const std::function<void(QObject *)> &open,
+                             int section, int tab, const QString &list = {}, int height = 820) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", "bottom"}, {"width", 980}, {"height", height}}));
+        auto *window = qobject_cast<QQuickWindow *>(popup.get());
+        if (!window)
+            return;
+        open(popup.get());
+        popup->setProperty("mainTabIndex", section);
+        popup->setProperty("subTabIndex", tab);
+        window->show();
+        if (!QTest::qWaitForWindowExposed(window))
+            return;
+        QElapsedTimer drawn;
+        drawn.start();
+        while (popup->property("scene3DControlsAvailable").toBool()
+               && !popup->property("scene3DQualityVisible").toBool() && drawn.elapsed() < 8000)
+            QTest::qWait(100);
+        QTest::qWait(1200);
+        if (!list.isEmpty())
+        {
+            if (QQuickItem *combo = visibleItem(window, list))
+            {
+                if (QObject *menu = combo->property("popup").value<QObject *>())
+                    QMetaObject::invokeMethod(menu, "open");
+                QTest::qWait(600);
+            }
+        }
+        window->grabWindow().save(QDir(evidence).filePath(name + QStringLiteral(".png")));
+    };
+    const auto select = [](const QString &id) {
+        return [id](QObject *popup) { popup->setProperty("selectedPanelId", id); };
+    };
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QVERIFY(QDir().mkpath(files.filePath(QStringLiteral("Projects"))));
+    QFile desktop(files.filePath(QStringLiteral("archdock-notify.desktop")));
+    QVERIFY(desktop.open(QIODevice::WriteOnly));
+    desktop.write("[Desktop Entry]\nType=Application\nName=Notify\nIcon=utilities-terminal\nExec=/bin/true\n");
+    desktop.close();
+    // Two applications on the edge panels, so that their previews show icons.
+    QCOMPARE(pinPreviewApplications(backend, files).size(), 2);
+
+    // Fault 16: an Empty top panel's Behavior page.
+    const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!top.isEmpty());
+    backend.pinPanelUrls(top, {QUrl::fromLocalFile(files.filePath(QStringLiteral("Projects"))).toString()});
+    picture(QStringLiteral("p6-16-empty-top-behavior"), select(top), 1, 3);
+    // Fault 31: the same panel holding an application that reports a count,
+    // on Icons > Notifications; the bottom panel as Launcher on Icons >
+    // Indicators.
+    backend.pinPanelUrls(top, {QUrl::fromLocalFile(desktop.fileName()).toString()});
+    if (auto *overlays = backend.findChild<ArchDock::OverlayModel *>())
+        overlays->ingest(QDBusConnection::sessionBus().isConnected()
+            ? QDBusConnection::sessionBus().baseService() : QStringLiteral(":1.42"),
+            QStringLiteral("archdock-notify.desktop"), {{"count", 3LL}, {"count-visible", true}}, 0);
+    picture(QStringLiteral("p6-31-empty-top-notifications"), select(top), 2, 3);
+    apply(QStringLiteral("bottom"), {{"type", "launcher"}});
+    picture(QStringLiteral("p6-31-launcher-bottom-indicators"), select(QStringLiteral("bottom")), 2, 2);
+    // Fault 32: the bottom panel in Neon, its Appearance page.
+    apply(QStringLiteral("bottom"), {{"appearance", "neon"}});
+    picture(QStringLiteral("p6-32-neon-bottom-appearance"), select(QStringLiteral("bottom")), 1, 2);
+    // Fault 33: Icons > Behavior with an animation the pointer starts.
+    apply(QStringLiteral("bottom"), {{"appearance", "glass"}, {"iconAnimation", "slow-y-turn"},
+                                     {"animationTrigger", "hover"}});
+    picture(QStringLiteral("p6-33-bottom-icon-behavior"), select(QStringLiteral("bottom")), 2, 1);
+    apply(QStringLiteral("bottom"), {{"iconAnimation", "none"}});
+    // Faults 18, 35, 34: the bottom panel in 3D in Lightning: Appearance, the
+    // 3D page, and Pedestals > 3D with Auto stands.
+    apply(QStringLiteral("bottom"), {{"appearance", "lightning"}});
+    apply(QStringLiteral("bottom"), {{"rendererTier", "true3d"}});
+    picture(QStringLiteral("p6-18-3d-bottom-appearance"), select(QStringLiteral("bottom")), 1, 2);
+    picture(QStringLiteral("p6-35-3d-bottom-3d-page"), select(QStringLiteral("bottom")), 1, 10);
+    apply(QStringLiteral("bottom"), {{"pedestalShape", "auto"}});
+    picture(QStringLiteral("p6-34-3d-bottom-stands-3d"), select(QStringLiteral("bottom")), 4, 2);
+    // Fault 39: a saved profile's left panel, which hides, edited from the
+    // Profiles page while it is not on the desktop: its Behavior page with
+    // the hiding list open.
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!left.isEmpty());
+    apply(left, {{"visibilityMode", "auto-hide"}});
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Away"), {*registry->panelDefinition(left)},
+                                                        &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto kept = ArchDock::ProfileStore().load(profileId))
+            ArchDock::ProfileStore().remove(profileId, kept->revision);
+    });
+    registry->removePanel(left);
+    picture(QStringLiteral("p6-39-profile-left-behavior"), [&](QObject *popup) {
+        popup->setProperty("mainTabIndex", 5);
+        QMetaObject::invokeMethod(popup, "editProfilePanel", Q_ARG(QVariant, profileId), Q_ARG(QVariant, left));
+    }, 1, 3, QStringLiteral("studio-combo-visibilityMode"), 1060);
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

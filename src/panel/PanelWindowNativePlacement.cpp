@@ -325,6 +325,18 @@ ArchDock::NativeVisibilityCapabilities PanelWindow::nativeVisibilityCapabilities
     return {true, true, m_windowWatcher.available()};
 }
 
+ArchDock::NativeVisibilityCapabilities PanelWindow::nativeVisibilityCapabilities(
+    const ArchDock::PanelDefinition &definition) const
+{
+    if (definition.host.kind != ArchDock::PanelHostKind::NativeEdge
+        || !isNativeDockPanelEdge(definition.placement.edge))
+    {
+        return {};
+    }
+
+    return {true, true, m_windowWatcher.available()};
+}
+
 ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
     const QString &panelId,
     ArchDock::PanelVisibilityMode mode,

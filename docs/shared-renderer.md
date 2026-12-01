@@ -142,9 +142,12 @@ crashing; restoring valid inputs can select the mesh scene again.
 
 | Quality | Render scale | Maximum target axis | Antialiasing |
 | --- | ---: | ---: | --- |
-| low | 0.5 | 1024 | off |
-| medium | 0.75 | 1536 | 2 samples |
-| high | 1.0 | 2048 | 4 samples |
+| low | 0.75 | 1024 | off |
+| medium (the default) | 1.0 | 2048 | multisampling, High |
+| high | 1.0 | 2048 | supersampling, Very high (four times the pixels) |
+
+Free panels and edge panels and bars in 3D offer the same three on Panels >
+3D (an edge panel's 3D page holds its Tilt and its Render quality).
 
 Both target axes are at least one pixel and retain the scene's aspect ratio
 under the cap. Texture decoding is capped at 1024 by 1024; texture caching is

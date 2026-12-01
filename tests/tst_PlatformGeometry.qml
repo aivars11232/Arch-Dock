@@ -719,6 +719,48 @@ TestCase {
         near(right.bottom, bottom.bottom, "a level disc on a right panel reaches as far back")
     }
 
+    // A stand on an edge panel's plate is seen through the panel's near
+    // camera: its near part larger and further out than its outline from far
+    // away, which a tall stand's icon must clear. From far away the two agree,
+    // every edge sees the same, and the row's slant does not move it away from
+    // the edge.
+    function test_edgeStandReachSeenThroughTheNearCamera() {
+        const t = 25 * Math.PI / 180, s = Math.sin(t), c = Math.cos(t)
+        const edges = [{ name: "bottom", face: [0, s, c], way: [0, 1], row: [1, 0] },
+                       { name: "top", face: [0, -s, c], way: [0, -1], row: [1, 0] },
+                       { name: "left", face: [s, 0, c], way: [1, 0], row: [0, 1] },
+                       { name: "right", face: [-s, 0, c], way: [-1, 0], row: [0, 1] }]
+        const reach = function(edge, kind, scale, depth, camera, slope) {
+            return PlatformGeometry.pedestalReachSeen(kind, edge.face, scale, depth, [0, 0, 0], edge.row,
+                                                      slope || 0, camera, edge.way)
+        }
+        for (const edge of edges) {
+            // A column twice as tall as it is wide, 10 units across.
+            const outline = PlatformGeometry.pedestalExtentsToward("column", 2, edge.face, edge.way,
+                                                                   edge.face[0], edge.face[1], c)
+            const far = reach(edge, "column", 10, 20, [0, 0, 1e7])
+            verify(Math.abs(far - outline.top * 10) < 1e-3, edge.name + ": from far away " + far
+                   + " against the outline's " + outline.top * 10)
+            const seen = reach(edge, "column", 10, 20, [0, 0, 40])
+            verify(seen > outline.top * 10 + 1, edge.name + ": the near camera sees it reach " + seen
+                   + ", further than " + outline.top * 10)
+            fuzzyCompare(seen, reach(edges[0], "column", 10, 20, [0, 0, 40]), 1e-9)
+            compare(reach(edge, "column", 10, 20, [0, 0, 40], 0.5), seen)
+            // A short disc is seen nearly as its outline.
+            const disc = PlatformGeometry.pedestalExtentsToward("disc", 1, edge.face, edge.way,
+                                                                edge.face[0], edge.face[1], c)
+            const discSeen = reach(edge, "disc", 10, 10, [0, 0, 400])
+            verify(Math.abs(discSeen - disc.top * 10) < 0.05 * disc.top * 10, edge.name + ": a disc seen at "
+                   + discSeen + " against its outline's " + disc.top * 10)
+        }
+        // A stand reaching within a tenth of the camera's distance, where the
+        // scene stops following its sight lines, is seen too large to tell;
+        // short of that it is told.
+        verify(isNaN(reach(edges[0], "column", 10, 500, [0, 0, 40])))
+        verify(isNaN(reach(edges[0], "column", 10, 40 / c, [0, 0, 40])))
+        verify(isFinite(reach(edges[0], "column", 10, 30, [0, 0, 40])))
+    }
+
     // An icon seen off the view's middle is slid across its line of sight as
     // turned stretch over a turn: together exactly the slide, every depth
     // kept; with no slope, nothing.

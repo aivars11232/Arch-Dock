@@ -806,6 +806,51 @@ function pedestalExtentsToward(kind, stretch, axis, way, rightZ, upZ, forwardZ) 
     return pedestalExtents(kind, stretch, [a[0], a[1], finite(axis[2], 0)], n[0], n[1], forwardZ)
 }
 
+// How far a stand's outline is seen to reach along `way` (a direction on
+// the screen) through a near camera, in the icon's frame: x right, y up the
+// screen, z toward the viewer, the entry's place at 0. The stand is `kind`'s
+// shape turned so its axis is `axis`, `scale` per unit of its radius across
+// and `depth` per unit of its height up, its foot at `foot`. Each of its
+// points is slid along the row by `slope` times its depth, as an edge
+// panel's slant slides it (`row` the row's direction), and taken where its
+// line of sight from `camera` crosses the icon's depth (0). The outline
+// pedestalExtents gives is the stand's as seen from far away: under an edge
+// panel's near camera a tall stand's near part is seen larger and further
+// out than that. A stand reaching within a tenth of the camera's distance
+// (where the scene stops following its sight lines, edgeAhead) is seen too
+// large to tell: NaN.
+function pedestalReachSeen(kind, axis, scale, depth, foot, row, slope, camera, way) {
+    const spec = pedestalSpec(kind)
+    const a = normalized([finite(axis[0], 0), finite(axis[1], 1), finite(axis[2], 0)])
+    let u = crossProduct(a, [0, 0, 1])
+    if (Math.hypot(u[0], u[1], u[2]) < 1e-6) u = [1, 0, 0]
+    u = normalized(u)
+    const w = normalized(crossProduct(a, u))
+    const points = spec.star
+        ? [[spec.star.outer, 0], [spec.star.outer, spec.height]]
+        : spec.profile
+    const across = Math.max(0, finite(scale, 1)), tall = Math.max(0, finite(depth, 1))
+    const fx = finite(foot[0], 0), fy = finite(foot[1], 0), fz = finite(foot[2], 0)
+    const rx = finite(row[0], 1), ry = finite(row[1], 0), lean = finite(slope, 0)
+    const cx = finite(camera[0], 0), cy = finite(camera[1], 0), cz = Math.max(1e-6, finite(camera[2], 1))
+    const wx = finite(way[0], 0), wy = finite(way[1], 1)
+    let reach = -Infinity
+    for (const point of points) {
+        for (let step = 0; step < 16; ++step) {
+            const turn = step / 16 * Math.PI * 2
+            const c = Math.cos(turn), s = Math.sin(turn)
+            const z = fz + a[2] * point[1] * tall + (u[2] * c + w[2] * s) * point[0] * across
+            const x = fx + a[0] * point[1] * tall + (u[0] * c + w[0] * s) * point[0] * across - rx * lean * z
+            const y = fy + a[1] * point[1] * tall + (u[1] * c + w[1] * s) * point[0] * across - ry * lean * z
+            if (cz - z < 0.1 * cz)
+                return NaN
+            const seen = cz / (cz - z)
+            reach = Math.max(reach, (cx + (x - cx) * seen) * wx + (cy + (y - cy) * seen) * wy)
+        }
+    }
+    return reach
+}
+
 // A slant along a row, x' = x - slope * z (x along the row, z toward the
 // viewer), as a node can draw it: turn(after) * stretch * turn(before),
 // where turn(a) turns x toward z by a degrees in their plane and the

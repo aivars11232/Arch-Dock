@@ -2002,6 +2002,12 @@ private slots:
     void edgeIconsAreSeenStraightOn_data();
     void edgeIconsAreSeenStraightOn();
     void edgeIconMaterialsMatchTheBuiltInLook();
+    // The render quality a 3D edge panel is offered sets the size its view
+    // is drawn at and how its edges are smoothed, as a free panel's.
+    void edgePanelDrawsAtItsRenderQuality_data();
+    void edgePanelDrawsAtItsRenderQuality();
+    void edgePlateWearsItsPanelpaper_data();
+    void edgePlateWearsItsPanelpaper();
     // A flat 3D icon's view loads, and every node in it stands directly in
     // its scene: the hologram's glow beside the solid, not inside it.
     void flatIconSolidViewKeepsEveryNodeInItsScene();
@@ -5960,6 +5966,213 @@ void RendererCapabilityTest::edgePanelGlowAgreesWithTheView()
             || plainValue(scene->property("edgeGlowFade")).isNull());
 }
 
+namespace
+{
+// A 3D edge panel of six entries for the quality and panelpaper checks,
+// drawn in a window of its own; null if it could not be made.
+struct EdgeView
+{
+    QQmlEngine engine;
+    QQmlComponent component{&engine};
+    QQuickWindow window;
+    std::unique_ptr<QObject> object;
+    QQuickItem *scene = nullptr;
+    QObject *renderer = nullptr;
+};
+
+bool showEdgeView(EdgeView &view, const QString &edge, const QVariantMap &definition)
+{
+    view.engine.addImportPath(importRoot());
+    view.component.setData(QByteArray(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: Array.from({length: 6}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index}
+            })
+        }
+    )"), QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeQualityConsumer.qml")));
+    if (!view.component.isReady())
+        return false;
+    view.window.setColor(QColor(QStringLiteral("#1b2333")));
+    view.object.reset(view.component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition},
+        {QStringLiteral("panelThickness"), 60}}));
+    view.scene = qobject_cast<QQuickItem *>(view.object.get());
+    if (!view.scene)
+        return false;
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    view.scene->setParentItem(view.window.contentItem());
+    view.scene->setSize(standing ? QSizeF(96, 760) : QSizeF(760, 96));
+    view.scene->setPosition(QPointF(120, 120));
+    view.window.resize(qCeil(view.scene->width()) + 240, qCeil(view.scene->height()) + 240);
+    view.window.show();
+    return QTest::qWaitForWindowExposed(&view.window);
+}
+
+// The definition of a 3D edge panel on `edge`, as the dock builds it.
+QVariantMap edgeView3D(const QString &edge, const QVariantMap &extra)
+{
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    QVariantMap made{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+        {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+        {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+        {QStringLiteral("screenEdge"), edge}, {QStringLiteral("iconSize"), 48},
+        {QStringLiteral("layoutPadding"), 10}, {QStringLiteral("appearance"), QStringLiteral("glass")},
+        {QStringLiteral("scene3DTransitions"), false}, {QStringLiteral("scene3DCameraPitch"), 25}};
+    for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+        made.insert(it.key(), it.value());
+    return made;
+}
+}
+
+void RendererCapabilityTest::edgePanelDrawsAtItsRenderQuality_data()
+{
+    QTest::addColumn<QString>("edge");
+    for (const char *edge : {"bottom", "left"})
+        QTest::newRow(edge) << QString::fromLatin1(edge);
+}
+
+void RendererCapabilityTest::edgePanelDrawsAtItsRenderQuality()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // An edge panel is drawn in 3D only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QVariantMap disc{{QStringLiteral("pedestalShape"), QStringLiteral("disc")}};
+    EdgeView view;
+    QVERIFY2(showEdgeView(view, edge, edgeView3D(edge, disc)), qPrintable(view.component.errorString()));
+    QTRY_COMPARE_WITH_TIMEOUT(view.scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    view.renderer = objectValue(view.scene->property("activeSurfaceRenderer"));
+    QVERIFY(view.renderer);
+    QObject *view3D = objectValue(view.renderer->property("viewport"));
+    QVERIFY(view3D);
+    // An enum property's value by its name.
+    const auto named = [](QObject *object, const char *property) {
+        const QMetaProperty meta = object->metaObject()->property(object->metaObject()->indexOfProperty(property));
+        return QString::fromLatin1(meta.enumerator().valueToKey(object->property(property).toInt()));
+    };
+    const QHash<QString, QPair<QString, QString>> smoothing{
+        {QStringLiteral("low"), {QStringLiteral("NoAA"), QStringLiteral("High")}},
+        {QStringLiteral("medium"), {QStringLiteral("MSAA"), QStringLiteral("High")}},
+        {QStringLiteral("high"), {QStringLiteral("SSAA"), QStringLiteral("VeryHigh")}}};
+    // Each quality's render scale and largest texture side, as
+    // docs/shared-renderer.md lists them.
+    const QHash<QString, QPair<double, double>> sizing{
+        {QStringLiteral("low"), {0.75, 1024.0}}, {QStringLiteral("medium"), {1.0, 2048.0}},
+        {QStringLiteral("high"), {1.0, 2048.0}}};
+    // How many pixels two pictures of the window differ in.
+    const auto differing = [](const QImage &one, const QImage &other) {
+        const QImage a = one.convertToFormat(QImage::Format_RGB32);
+        const QImage b = other.convertToFormat(QImage::Format_RGB32);
+        if (a.size() != b.size())
+            return std::numeric_limits<int>::max();
+        int count = 0;
+        for (int y = 0; y < a.height(); ++y)
+        {
+            const auto *left = reinterpret_cast<const QRgb *>(a.constScanLine(y));
+            const auto *right = reinterpret_cast<const QRgb *>(b.constScanLine(y));
+            for (int x = 0; x < a.width(); ++x)
+                count += left[x] != right[x];
+        }
+        return count;
+    };
+    QList<QPair<QString, QImage>> pictures;
+    for (const QString &quality : {QStringLiteral("medium"), QStringLiteral("high"), QStringLiteral("low"),
+                                   QStringLiteral("medium")})
+    {
+        QVariantMap extra = disc;
+        extra.insert(QStringLiteral("scene3DQuality"), quality);
+        view.scene->setProperty("panelDefinition", edgeView3D(edge, extra));
+        QTRY_COMPARE_WITH_TIMEOUT(view.renderer->property("effectiveQuality").toString(), quality, 5000);
+        const double width = view.renderer->property("viewWidth").toDouble();
+        const double height = view.renderer->property("viewHeight").toDouble();
+        const double scale = std::min(sizing.value(quality).first,
+            sizing.value(quality).second / std::max({1.0, width, height}));
+        const QVariantMap state = plainValue(view.renderer->property("qualityState")).toMap();
+        QCOMPARE(state.value(QStringLiteral("targetWidth")).toInt(), std::max(1, int(std::ceil(width * scale))));
+        QCOMPARE(state.value(QStringLiteral("targetHeight")).toInt(), std::max(1, int(std::ceil(height * scale))));
+        QObject *environment = objectValue(view3D->property("environment"));
+        QVERIFY(environment);
+        QCOMPARE(named(environment, "antialiasingMode"), smoothing.value(quality).first);
+        QCOMPARE(named(environment, "antialiasingQuality"), smoothing.value(quality).second);
+        QTest::qWait(500);
+        pictures.append({quality, view.window.grabWindow()});
+    }
+    // Each quality is drawn as it says: the same quality drawn again is (all
+    // but) the same picture, another one a different picture.
+    const int again = differing(pictures.at(0).second, pictures.at(3).second);
+    const int high = differing(pictures.at(0).second, pictures.at(1).second);
+    const int low = differing(pictures.at(0).second, pictures.at(2).second);
+    printf("Edge render quality (%s): medium against medium %d px, high %d px, low %d px\n",
+           qPrintable(edge), again, high, low);
+    QVERIFY2(high > 4 * again + 50, qPrintable(QStringLiteral("high differs from medium in %1 px, medium "
+        "drawn again in %2").arg(high).arg(again)));
+    QVERIFY2(low > 4 * again + 50, qPrintable(QStringLiteral("low differs from medium in %1 px, medium "
+        "drawn again in %2").arg(low).arg(again)));
+}
+
+void RendererCapabilityTest::edgePlateWearsItsPanelpaper_data()
+{
+    QTest::addColumn<QString>("edge");
+    for (const char *edge : {"bottom", "left"})
+        QTest::newRow(edge) << QString::fromLatin1(edge);
+}
+
+// An edge panel's 3D plate wears the panelpaper chosen on Appearance: glass
+// and metal draw different plates.
+void RendererCapabilityTest::edgePlateWearsItsPanelpaper()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // An edge panel is drawn in 3D only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QVariantMap plain{{QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+        {QStringLiteral("panelGlow"), 0.0}};
+    EdgeView view;
+    QVERIFY2(showEdgeView(view, edge, edgeView3D(edge, plain)), qPrintable(view.component.errorString()));
+    QTRY_COMPARE_WITH_TIMEOUT(view.scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    view.renderer = objectValue(view.scene->property("activeSurfaceRenderer"));
+    QVERIFY(view.renderer);
+    // The plate's mean colour where the panel is drawn.
+    const auto meanColour = [&]() {
+        const QRect area = view.scene->mapRectToScene(QRectF(QPointF(0, 0), view.scene->size())).toAlignedRect();
+        const QImage image = view.window.grabWindow().copy(area).convertToFormat(QImage::Format_RGB32);
+        double red = 0, green = 0, blue = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+            {
+                const QRgb pixel = image.pixel(x, y);
+                red += qRed(pixel);
+                green += qGreen(pixel);
+                blue += qBlue(pixel);
+            }
+        const double count = std::max(1, image.width() * image.height());
+        return QVector3D(red / count, green / count, blue / count);
+    };
+    QHash<QString, QVector3D> colours;
+    for (const QString &look : {QStringLiteral("glass"), QStringLiteral("metallic")})
+    {
+        QVariantMap extra = plain;
+        extra.insert(QStringLiteral("appearance"), look);
+        view.scene->setProperty("panelDefinition", edgeView3D(edge, extra));
+        QTRY_COMPARE_WITH_TIMEOUT(view.renderer->property("effectiveMaterialLook").toString(), look, 5000);
+        QCOMPARE(view.renderer->property("textureMaterial").toString(), look);
+        QTest::qWait(600);
+        colours.insert(look, meanColour());
+    }
+    const QVector3D difference = colours.value(QStringLiteral("glass")) - colours.value(QStringLiteral("metallic"));
+    const double apart = std::abs(difference.x()) + std::abs(difference.y()) + std::abs(difference.z());
+    printf("Edge plate panelpaper (%s): glass and metal %.1f apart\n", qPrintable(edge), apart);
+    QVERIFY2(apart > 6, qPrintable(QStringLiteral("glass and metal plates differ by %1").arg(apart)));
+}
+
 void RendererCapabilityTest::edgeStandsStandUnderTheirIcons_data()
 {
     QTest::addColumn<QString>("edge");
@@ -6032,8 +6245,10 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
     QVERIFY(scene);
     scene->setParentItem(window.contentItem());
     scene->setSize(free ? QSizeF(420, 420) : standing ? QSizeF(96, 760) : QSizeF(760, 96));
-    scene->setPosition(QPointF(120, 120));
-    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    // Room round the panel for icons held over tall stands, as the dock's
+    // own window grows for them, so that the pictures show them whole.
+    scene->setPosition(QPointF(320, 320));
+    window.resize(qCeil(scene->width()) + 640, qCeil(scene->height()) + 640);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
@@ -6252,6 +6467,60 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
     check(QStringLiteral("disc with Auto facing at Tilt -40"), !renderer->property("pedestalOnPanel").toBool(),
           true, false, false);
 
+    // G: Auto stands are columns as tall as Pedestal height sets: taller,
+    // they reach further from the screen's edge, under their icons all the
+    // same: each icon clears its stand as the near camera sees it, which an
+    // outline measured as from far away missed for a tall stand. With
+    // ARCHDOCK_SCENE_EVIDENCE_DIR set, the tall stands are pictured first.
+    const QString standPictures = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    const auto picture = [&](const QString &name) {
+        if (!standPictures.isEmpty())
+            window.grabWindow().save(QDir(standPictures).filePath(QStringLiteral("%1-%2.png").arg(name, edge)));
+    };
+    const auto reaches = [&]() {
+        QList<double> spans;
+        for (int index = 0; index < count; ++index)
+        {
+            const auto span = spread(hull(index, false), away);
+            spans.append(span.second - span.first);
+        }
+        return spans;
+    };
+    // A column at its greatest Thickness, lying on the plate, reaches far
+    // toward the near camera, and clears its icon.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("column")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("pedestalThickness"), 4.0}});
+    picture(QStringLiteral("p6-stands-column-thickness-4"));
+    check(QStringLiteral("column at Thickness 4"), false, true, true, false);
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("auto")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("scene3DIconElevation"), 0.3}});
+    check(QStringLiteral("Auto at 0.3"), false, true, true, false);
+    const QList<double> shortColumns = reaches();
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("auto")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("scene3DIconElevation"), 1.2}});
+    picture(QStringLiteral("p6-stands-auto-1.2"));
+    check(QStringLiteral("Auto at 1.2"), false, true, true, false);
+    const QList<double> tallColumns = reaches();
+    // Taller than 1.2 the near camera would show a spike running off the
+    // screen: a column saved taller (on a free panel, say) stands 1.2 tall.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("auto")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("scene3DIconElevation"), 2.0}});
+    picture(QStringLiteral("p6-stands-auto-2"));
+    check(QStringLiteral("Auto at 2"), false, true, true, false);
+    const QList<double> savedTaller = reaches();
+    if (QTest::currentTestFailed())
+        return;
+    for (int index = 0; index < count; ++index)
+    {
+        QVERIFY2(tallColumns.at(index) - shortColumns.at(index) > 0.25 * square(index).width(),
+                 qPrintable(QStringLiteral("Auto stand %1 reaches %2 px at 0.3 and %3 px at 1.2")
+                     .arg(index).arg(shortColumns.at(index)).arg(tallColumns.at(index))));
+        QVERIFY2(std::abs(savedTaller.at(index) - tallColumns.at(index)) <= 1,
+                 qPrintable(QStringLiteral("Auto stand %1 saved at 2 reaches %2 px, at 1.2 %3 px")
+                     .arg(index).arg(savedTaller.at(index)).arg(tallColumns.at(index))));
+    }
+    printf("Auto stands (%s): %.1f px at 0.3, %.1f px at 1.2\n", qPrintable(edge), shortColumns.value(0),
+           tallColumns.value(0));
     // E: holograms on stands; the light leaves the lens as drawn.
     for (const QString &shape : {QStringLiteral("column"), QStringLiteral("projector")})
     {
@@ -6301,6 +6570,45 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
                              .arg(index).arg(reach).arg(along(away, gap))));
             }
         }
+    }
+
+    // H, last, since an Orb reaching the camera leaves the view at its
+    // largest for a while. A tall stand's own motion moves the stand, not its
+    // icon: the icon is held clear of the stand's highest bob.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("auto")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("scene3DIconElevation"), 1.2},
+           {QStringLiteral("pedestalAnimation"), QStringLiteral("bob")}});
+    // Each stand bobs at its own moment, nearer the camera or not: their
+    // widths as seen differ while they move.
+    check(QStringLiteral("Auto at 1.2, bobbing"), false, false, false, false);
+    const QRectF still = square(0);
+    const auto standNow = [&]() { return spread(hull(0, false), away); };
+    const auto bobFrom = standNow();
+    bool standMoved = false;
+    for (int sample = 0; sample < 12; ++sample)
+    {
+        QTest::qWait(90);
+        QVERIFY2(QLineF(square(0).center(), still.center()).length() < 0.5,
+                 qPrintable(QStringLiteral("a bobbing stand's icon moved from (%1, %2) to (%3, %4)")
+                     .arg(still.center().x()).arg(still.center().y()).arg(square(0).center().x())
+                     .arg(square(0).center().y())));
+        standMoved = standMoved || std::abs(standNow().second - bobFrom.second) > 0.5;
+    }
+    QVERIFY2(standMoved, "the stand bobs");
+    // A stand reaching almost to the near camera (an Orb at its greatest
+    // Thickness) cannot be measured as seen: its icon keeps to the panel,
+    // where its outline from far away puts it, instead of being thrown far
+    // out into the screen.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("orb")}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+           {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("pedestalThickness"), 4.0},
+           {QStringLiteral("pedestalAnimation"), QStringLiteral("none")}});
+    picture(QStringLiteral("p6-stands-orb-thickness-4"));
+    {
+        const auto plateAway = spread(plate(), away);
+        const QRectF icon = square(0);
+        QVERIFY2(along(away, icon.center()) - plateAway.second < 3 * icon.width(),
+                 qPrintable(QStringLiteral("an Orb at Thickness 4 puts its icon %1 px past the plate")
+                     .arg(along(away, icon.center()) - plateAway.second)));
     }
 }
 

@@ -72,6 +72,8 @@ struct PanelSettingsTransactionOutcome
     quint64 rollbackRevision = 0;
     QString errorCode;
     QString errorMessage;
+    // The setting a refused change named, where one did (unavailable-panel-field).
+    QString errorField;
     bool rolledBack = false;
     std::optional<CapabilityResolution> capabilityResolution;
     QList<PanelSettingsHostResult> hostResults;

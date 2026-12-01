@@ -320,6 +320,8 @@ QVariantList ProfileManager::profilePanels(const QString &id) const
             {QStringLiteral("name"), panel.identity.name},
             {QStringLiteral("builtIn"), panel.identity.builtIn},
             {QStringLiteral("edge"), free ? QStringLiteral("free") : panel.placement.edge},
+            // Who shows an edge panel: Plasma, or Arch Dock's own bar host.
+            {QStringLiteral("edgeHost"), free ? QString{} : panel.host.edgeHost},
             {QStringLiteral("layout"), panel.layout.pathType},
             {QStringLiteral("look"), panel.surface.completeThemeId.isEmpty()
                 ? panel.surface.appearance : panel.surface.completeThemeId},

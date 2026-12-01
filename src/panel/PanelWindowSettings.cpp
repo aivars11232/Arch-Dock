@@ -643,11 +643,25 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     // Content that holds applications: launchers, running tasks or both.
     const bool applicationContent = content == QStringLiteral("launcher") ||
         content == QStringLiteral("tasks") || content == QStringLiteral("hybrid");
+    // An Empty panel, free, along an edge or a bar, holds the folders, files
+    // and applications added to it.
+    const bool emptyContent = content == QStringLiteral("empty");
     // Content filled by dropping applications, folders and files on it:
-    // launchers, both kinds, and the own items an Empty free panel holds.
+    // launchers, both kinds, and every Empty panel's own items.
     const bool droppedContent = content == QStringLiteral("launcher") ||
-        content == QStringLiteral("hybrid") ||
-        (freeHost && content == QStringLiteral("empty"));
+        content == QStringLiteral("hybrid") || emptyContent;
+    // Whether an Empty panel holds an application among its own items: what
+    // applications report shows on those alone. Looked up once, and only when
+    // a Notifications row asks.
+    std::optional<bool> heldApplication;
+    const auto holdsApplication = [&]()
+    {
+        if (!heldApplication.has_value())
+        {
+            heldApplication = emptyContent && holdsOwnApplication(candidate);
+        }
+        return *heldApplication;
+    };
     const auto controlAvailable = [&resolution](const QString &id)
     {
         for (const ArchDock::CapabilityDecision &decision : resolution.controls)
@@ -834,16 +848,17 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         }
         case ArchDock::EditorCapability::ApplicationOverlays:
             // Badges and progress come from the applications on this panel,
-            // when the system reports them.
-            available = applicationContent && m_overlayModel.available();
+            // when the system reports them: an Empty panel's while it holds
+            // one.
+            available = m_overlayModel.available() && (applicationContent || holdsApplication());
             break;
         case ArchDock::EditorCapability::LaunchFeedback:
-            available = applicationContent;
+            available = applicationContent || holdsApplication();
             break;
         case ArchDock::EditorCapability::DropInput:
         case ArchDock::EditorCapability::FolderContent:
         {
-            // Launcher and hybrid content and an Empty free panel take drops,
+            // Launcher and hybrid content and every Empty panel take drops,
             // and folders arrive by being dropped.
             available = droppedContent;
             // A free panel opens its folders as a fan or a ring of its own,
@@ -1012,8 +1027,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         case ArchDock::EditorCapability::DynamicTint:
             // A theme's 2D tint capability does not tint its native mesh.
             // Native colour is the live material control on Panels > 3D. An
-            // edge panel's 3D page holds its tilt alone: the panel's own
-            // colour still colours the platform generated for it.
+            // edge panel's 3D page holds its tilt and its render quality: the
+            // panel's own colour still colours the platform generated for it.
             available = (tier != ArchDock::RendererTier::True3D || (!freeHost && generatedPlatform))
                 && controlAvailable(descriptor->editor.capability);
             // A picture covers the whole band in its own colours, and a
@@ -1041,8 +1056,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // light of its own only in an energy look.
             const bool lit = tier == ArchDock::RendererTier::Skinned2D
                 || tier == ArchDock::RendererTier::Baked2_5D || tier == ArchDock::RendererTier::True3D;
+            // An edge panel's or a bar's flat look is a band as deep as the
+            // panel, drawn without a halo so that its light stays in the
+            // panel (PanelProcedural2D). Neon's light is all halo and
+            // Aurora's curtains do not take the setting, so neither has a
+            // light there for it to scale; Lightning's strikes and Plasma's
+            // and Circuit's moving light still do.
+            const bool bandWithoutLight = !freeHost && tier == ArchDock::RendererTier::Procedural2D
+                && (energy == QStringLiteral("neon") || energy == QStringLiteral("aurora"));
             available = tier.has_value() && (lit ? controlAvailable(descriptor->editor.capability)
-                                                 : names.contains(energy));
+                                                 : names.contains(energy) && !bandWithoutLight);
             if (available && names.contains(energy))
                 field.insert(QStringLiteral("label"), names.value(energy));
             // A decoration is drawn with its own lights in the look's place.
@@ -1180,10 +1203,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 resolution.rendererChoices.cend(), [](const auto &choice) {
                     return choice.tier == ArchDock::RendererTier::True3D && choice.available;
                 });
-            // An edge panel in 3D has one setting of its own: its tilt, how
-            // far it leans from the screen's edge toward the middle.
+            // An edge panel in 3D has settings of its own: its tilt, how far
+            // it leans from the screen's edge toward the middle, the quality
+            // it is drawn at, and the height of its Auto stands' column, as a
+            // free panel's. The scene sets the rest of its 3D for it.
             const bool edgeTilt = !freeHost && key == QStringLiteral("scene3DCameraPitch");
-            available = (freeHost || edgeTilt) && resolution.available
+            static const QSet<QString> edgeOwn{QStringLiteral("scene3DCameraPitch"),
+                                               QStringLiteral("scene3DQuality"),
+                                               QStringLiteral("scene3DIconElevation")};
+            const bool edgeOffered = !freeHost && edgeOwn.contains(key);
+            available = (freeHost || edgeOffered) && resolution.available
                 && resolution.renderer.effectiveTier == ArchDock::RendererTier::True3D
                 && renderer != resolution.rendererChoices.cend();
             if (available)
@@ -1218,6 +1247,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     && candidate.surface.parameters3D.value(QStringLiteral("pedestalShape"),
                            QStringLiteral("none")).toString() != QStringLiteral("auto"))
                     inactive = true;
+                // An edge panel's near camera sees a taller column as a spike
+                // running off the screen, so there it goes up to 1.2 icon
+                // sizes (PanelScene3D.autoColumnHeight).
+                if (available && !freeHost && key == QStringLiteral("scene3DIconElevation"))
+                    field.insert(QStringLiteral("maximumValue"), 1.2);
                 // The platform colour does nothing under a picture or a
                 // decoration.
                 if (available && key == QStringLiteral("scene3DColor")
@@ -1254,7 +1288,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             break;
         }
         case ArchDock::EditorCapability::ProceduralSurface:
-            available = tier == ArchDock::RendererTier::Procedural2D;
+            // An edge panel's or a bar's 3D plate is generated along its edge
+            // and wears the flat panelpaper as its Default (PanelScene3D); its
+            // 3D page holds its own few settings, so the list stays on
+            // Appearance. A free 3D panel picks its look in its 3D Panelpaper.
+            available = tier == ArchDock::RendererTier::Procedural2D
+                || (key == QStringLiteral("appearance") && !freeHost && generatedPlatform);
             if (key == QStringLiteral("sparkleIntensity"))
                 available = available && (candidate.surface.appearance == QStringLiteral("crystal")
                     || candidate.surface.appearance == QStringLiteral("plasma"));
@@ -1505,8 +1544,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         case ArchDock::EditorCapability::Lightning:
         {
             // How much of the dark storm shows behind a lightning look's
-            // bolts, only where something is drawn in lightning; on a 3D
-            // panel beside its material on the 3D page.
+            // bolts, only where something is drawn in lightning; on a free 3D
+            // panel beside its material on the 3D page, on an edge panel's or
+            // a bar's beside its panelpaper on Appearance.
             available = true;
             const bool stand = key.startsWith(QStringLiteral("pedestal"));
             const bool drawn = candidate.surface.parameters3D.value(QStringLiteral("pedestalShape"),
@@ -1571,7 +1611,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             }
             if (stand)
                 inactive = inactive || !drawn;
-            else if (tier == ArchDock::RendererTier::True3D)
+            else if (tier == ArchDock::RendererTier::True3D && freeHost)
                 field.insert(QStringLiteral("section"), QStringLiteral("panels-3d"));
             // A decoration is drawn in the panel's look's place.
             if (!stand && panelWearsDecoration(candidate, tier, generatedPlatform))
@@ -1579,10 +1619,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             break;
         }
         case ArchDock::EditorCapability::GlobalRenderer:
-            // Running-application indicators belong to edge panels whose
-            // content shows running applications.
-            available = key != QStringLiteral("showIndicators") ||
-                (!freeHost && (content == QStringLiteral("tasks") || content == QStringLiteral("hybrid")));
+            // Running-application indicators belong to edge panels and bars
+            // whose entries carry running state: running tasks, both kinds,
+            // and launchers, which mark those of theirs that run. An Empty
+            // panel's own items never run; a free panel offers none.
+            available = key != QStringLiteral("showIndicators") || (!freeHost && applicationContent);
             break;
         case ArchDock::EditorCapability::Count:
             break;
@@ -1741,9 +1782,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         }
         else if (key == QStringLiteral("visibilityMode") && !freeHost)
         {
+            // The ways its host hides, from the panel's own record: a saved
+            // profile's copy of a panel not on the desktop, or a new panel a
+            // preset is tried on, is offered what it will have there.
             const QStringList supportedModes =
                 ArchDock::supportedNativeVisibilityModes(
-                    nativeVisibilityCapabilities(candidate.identity.id));
+                    nativeVisibilityCapabilities(candidate));
             QStringList supportedChoices;
             for (const QString &choice : choices)
             {
@@ -2204,6 +2248,7 @@ PanelWindow::preparePanelSettingsDraftOn(
                 outcome->errorMessage = QStringLiteral(
                     "the field '%1' is unavailable for the resolved candidate")
                     .arg(it.key());
+                outcome->errorField = it.key();
             }
             return std::nullopt;
         }

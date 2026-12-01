@@ -122,9 +122,10 @@ Item {
     // The screen edge an edge panel stands on (Plasma's panel or an Arch
     // Dock bar), empty for a free panel. An edge panel stands on a straight
     // platform as large as the panel, tilted about the screen's edge so its
-    // far side goes into the screen toward the middle; its tilt is its one 3D
-    // setting, and nothing else of the 3D page acts on it. A free panel's
-    // scene is not touched by any of this.
+    // far side goes into the screen toward the middle; its tilt and its
+    // render quality are its settings on Panel Studio's 3D page, and its
+    // turn, place, size, field of view, thickness, bend and fold are set for
+    // it here. A free panel's scene is not touched by any of this.
     property string screenEdge: ""
     readonly property bool edgePanel: ["top", "bottom", "left", "right"].includes(screenEdge)
     readonly property bool edgeStanding: screenEdge === "left" || screenEdge === "right"
@@ -525,10 +526,16 @@ Item {
     readonly property var materialLooks: ["glass", "crystal", "neon", "minimal", "plasma", "lightning", "aurora", "lime",
         "floating-glass", "metallic", "futuristic", "organic", "platform", "plate", "pedestal", "river", "magma", "picture"]
     readonly property string pedestalShape: String((sceneDefinition || ({})).pedestalShape || "none").toLowerCase()
+    // An Auto stand's column height, in icon sizes: Pedestal height. An edge
+    // panel's near camera sees a column reaching toward it ever larger: past
+    // 1.2 icon sizes it would be seen as a spike running off the screen with
+    // its icon carried along, so there it stands at most that tall (Panel
+    // Studio offers it up to there).
+    readonly property real autoColumnHeight: bounded("iconElevation", 0.3, 0, edgePanel ? 1.2 : 2)
     readonly property string pedestalKind: pedestalShape === "auto" ? "column"
         : PlatformGeometry.pedestalShapes.includes(pedestalShape) ? pedestalShape : "none"
     readonly property bool pedestalDrawn: pedestalKind !== "none"
-        && (pedestalShape !== "auto" || bounded("iconElevation", 0.3, 0, 2) > 0)
+        && (pedestalShape !== "auto" || autoColumnHeight > 0)
     readonly property real pedestalSize: bounded("pedestalSize", 1, 0.2, 4)
     readonly property real pedestalThickness: bounded("pedestalThickness", 1, 0.2, 4)
     readonly property real pedestalLift: bounded("pedestalLift", 0.3, 0, 2)
@@ -1061,7 +1068,7 @@ Item {
     // On an edge panel the outline is measured away from the screen's edge
     // (edgeHologramWay).
     readonly property real pedestalStretch: pedestalShape === "auto"
-        ? bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, 0.18 * pedestalShownSize)
+        ? autoColumnHeight / Math.max(1e-6, 0.18 * pedestalShownSize)
         : pedestalKind === "column" ? 0.4 * pedestalThickness / 0.18 : pedestalThickness
     readonly property var pedestalExtentsUnit: edgeHologramWay
         ? PlatformGeometry.pedestalExtentsToward(pedestalDrawn ? pedestalKind : "column", pedestalStretch,
@@ -1162,7 +1169,7 @@ Item {
             others += 2 // Glyph.
             if (visual && !visual.tileRenderingEnabled) continue
             others += tileMeshes[index] ? tileMeshes[index].indexes.length / 3 : 2
-            if (!generatedSpec && bounded("iconElevation", 0.3, 0, 2) > 0) others += iconResource.triangleCount
+            if (!generatedSpec && autoColumnHeight > 0) others += iconResource.triangleCount
             if (!visual || !visual.customTileActive) others += partTriangles(entryParts)
         }
         return { others: others, stands: pedestalDrawn ? entryGeometry.length : 0 }
@@ -3182,7 +3189,7 @@ Item {
                 readonly property var tileMotion: root.motionAllowed && entry ? entry.tileMotion : ({})
                 readonly property real size: Number(rect.width || 1)
                 readonly property real hoverScale: entry ? Number(entry.visualScale || 1) : 1
-                readonly property real elevation: root.bounded("iconElevation", 0.3, 0, 2)
+                readonly property real elevation: root.autoColumnHeight
                 // The stand, in the viewer's frame (x right, y up the screen,
                 // z toward the viewer): its foot's middle on the platform at
                 // the icon's place, turned by Stand facing; its width per
@@ -3251,9 +3258,30 @@ Item {
                 // (pedestalTop is measured along it there), centred across the
                 // stand's top, and it grows about that side.
                 readonly property bool edgeOnStand: root.edgeHologramWay !== null && root.pedestalDrawn && !hologramLightShown
+                // The outline as the edge panel's near camera sees it: a stand
+                // reaching toward the viewer (a tall Auto column, a thick
+                // column lying on the plate) is seen larger and further out
+                // than pedestalTop, and would cover its icon. Its foot is
+                // where the hologram's lens is measured from (edgeLensDrawn),
+                // the stand at the top of its bob or float and the height of
+                // its pulse, so that the icon stays still while it moves. One
+                // reaching almost to the camera cannot be told (NaN): its icon
+                // keeps the outline's place.
+                readonly property real edgeStandReach: edgeOnStand ? PlatformGeometry.pedestalReachSeen(
+                    root.pedestalKind, [root.pedestalAxis.x, root.pedestalAxis.y, root.pedestalAxis.z],
+                    pedestalScale * (root.pedestalAnimation === "pulse" ? 1.06 : 1), pedestalDepth,
+                    [root.pedestalAxis.x * edgeFootRise, root.pedestalAxis.y * edgeFootRise,
+                     root.pedestalAxis.z * edgeFootRise],
+                    root.edgeStanding ? [0, 1] : [1, 0], edgeSlope, [edgeCamera.x, edgeCamera.y, edgeCamera.z],
+                    [root.edgeHologramWay.x, root.edgeHologramWay.y]) : 0
+                readonly property real edgeFootRise: size * (root.pedestalAnimation === "bob" ? 0.06
+                    : root.pedestalAnimation === "float" ? 0.04 : 0)
+                    - (root.pedestalOnPanel ? baseLift + tileLift : 0)
+                readonly property real edgeStandLift: edgeOnStand && isFinite(edgeStandReach)
+                    ? Math.max(standFootLift, edgeStandReach + Math.max(0, pedestalGap - size * 0.07)) : standFootLift
                 readonly property vector2d edgeStandMiddle: edgeOnStand ? Qt.vector2d(
-                    root.edgeHologramWay.x * (standFootLift + size / 2) + root.edgeHologramWay.y * pedestalTopX,
-                    root.edgeHologramWay.y * (standFootLift + size / 2) - root.edgeHologramWay.x * pedestalTopX)
+                    root.edgeHologramWay.x * (edgeStandLift + size / 2) + root.edgeHologramWay.y * pedestalTopX,
+                    root.edgeHologramWay.y * (edgeStandLift + size / 2) - root.edgeHologramWay.x * pedestalTopX)
                     : Qt.vector2d(0, 0)
                 readonly property bool edgeAway: edgeHologram || edgeOnStand
                 readonly property vector2d edgeHologramMiddle: edgeHologram ? Qt.vector2d(
@@ -4665,7 +4693,7 @@ Item {
                 // How much deeper than wide a stand is drawn (its depth over
                 // its width per unit, as each entry sizes it).
                 depthRatio: root.pedestalShape === "auto"
-                    ? root.bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, root.pedestalShapeScale * root.pedestalShownSize)
+                    ? root.autoColumnHeight / Math.max(1e-6, root.pedestalShapeScale * root.pedestalShownSize)
                     : root.pedestalKind === "column" ? 0.4 * root.pedestalThickness / Math.max(1e-6, root.pedestalShapeScale)
                     : root.pedestalThickness
                 panelDecoration: platformDecoration

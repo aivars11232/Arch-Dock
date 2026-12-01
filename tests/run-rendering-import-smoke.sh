@@ -668,6 +668,35 @@ run_private_session() {
                     return 1
                 }
         sed -n '/Edge glow fade/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log"
+        printf 'Checking 3D edge panels drawn at their render quality and wearing their panelpaper under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgePanelDrawsAtItsRenderQuality edgePlateWearsItsPanelpaper \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log" >&2
+                    return 1
+                }
+        sed -n '/Edge render quality/p;/Edge plate panelpaper/p;/^Totals:/p' \
+            "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log"
+        # Panel Studio drawn with real graphics: a 3D edge panel's 3D page
+        # and the preview's hovered icon in 3D.
+        printf 'Checking Panel Studio'"'"'s 3D page and hover preview of a 3D edge panel under private KWin.\n'
+        ARCHDOCK_TEST_EDGE_3D=1 \
+            "$ARCHDOCK_RENDERING_ICON_PROPERTIES_INTERACTION_TEST" \
+                studioEdge3DPageOffersRenderQuality studioEdge3DPreviewPlaysHoverAnimations \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log" >&2
+                    return 1
+                }
+        # A build without Qt Quick 3D skips them as having no 3D; without the
+        # private session's setting they would skip as drawn elsewhere.
+        if rg -q '^SKIP.*Drawn with real graphics' "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log"; then
+            printf 'A Panel Studio check of the 3D edge panel was skipped.\n' >&2
+            tail -n 40 "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log" >&2
+            return 1
+        fi
+        sed -n '/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log"
         return 0
     fi
 
@@ -1732,7 +1761,8 @@ run_outer() {
         # A 3D scene made anew at every count of a new window's numbering.
         session_seconds=420
     elif [[ "${ARCHDOCK_RENDERING_EDGE_3D:-}" == '1' ]]; then
-        # Four tests of 3D edge panels, each over all four edges.
+        # The tests of 3D edge panels, most over all four edges, and Panel
+        # Studio's pages of one.
         session_seconds=420
     elif [[ "${ARCHDOCK_RENDERING_TRAVEL:-}" == '1' ]]; then
         session_seconds=420

@@ -26,6 +26,12 @@
 
 namespace
 {
+// A desktop entry file, by its name as KDE's launcher takes it.
+bool desktopEntryFile(const QFileInfo &info)
+{
+    return info.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0;
+}
+
 // One panel-specific free entry built from a local URL. A desktop file also
 // records the desktop identity it launches, so a running instance of the same
 // application can be merged into this entry on a hybrid panel.
@@ -42,7 +48,7 @@ QVariantMap freeUrlEntry(const QUrl &url,
         // Match Dolphin, including .directory artwork and special-folder icons.
         iconName = KFileItem(url).iconName();
     }
-    else if (info.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0)
+    else if (desktopEntryFile(info))
     {
         // KDE's reader follows the Desktop Entry rules; a generic INI reader
         // splits a name at its commas.
@@ -93,6 +99,38 @@ QVariantMap freeUrlEntry(const QUrl &url,
 QVariantList PanelWindow::dockEntries(const QString &panelType) const
 {
     return m_dockModel.panelEntries(panelType);
+}
+
+// Whether a panel holding its own entries holds an application among them,
+// as freePanelEntries shows them: a desktop entry file of an application
+// that is there (not a link or a folder shortcut), or an application the
+// model knows by the id an older record kept (not a file or folder kept by
+// its path).
+bool PanelWindow::holdsOwnApplication(const ArchDock::PanelDefinition &definition) const
+{
+    for (const QString &entryId : definition.content.canonicalEntryOrder())
+    {
+        if (!ArchDock::PanelContent::isUrlEntryId(entryId))
+        {
+            if (!entryId.startsWith(QStringLiteral("file:")) && !m_dockModel.applicationEntry(entryId).isEmpty())
+            {
+                return true;
+            }
+            continue;
+        }
+        const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
+        if (!url.isLocalFile())
+        {
+            continue;
+        }
+        const QFileInfo info(url.toLocalFile());
+        if (info.isFile() && desktopEntryFile(info)
+            && KDesktopFile(info.absoluteFilePath()).hasApplicationType())
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The content of a panel that holds its own entries (a free panel, or an
