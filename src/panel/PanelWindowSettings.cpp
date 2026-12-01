@@ -856,10 +856,26 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             };
             if (available && shapeSettings.contains(key))
             {
-                available = freeHost;
-                if (candidate.content.folderLayout != shapeSettings.value(key))
+                if (freeHost)
                 {
-                    inactive = true;
+                    if (candidate.content.folderLayout != shapeSettings.value(key))
+                    {
+                        inactive = true;
+                    }
+                }
+                else
+                {
+                    // An edge panel's or a bar's popup opens every saved
+                    // layout but Grid, Ring and Möbius as a fan, Fan opening
+                    // wide, as a free panel's Fan opens. Ring size and how
+                    // far a folder opens along the dock belong to free panels.
+                    const QString &layout = candidate.content.folderLayout;
+                    available = key == QStringLiteral("folderFanOpening");
+                    if (available && (layout == QStringLiteral("grid") || layout == QStringLiteral("ring")
+                                      || layout == QStringLiteral("mobius")))
+                    {
+                        inactive = true;
+                    }
                 }
             }
             // A ring the size of the panel needs a dock with a radius: the

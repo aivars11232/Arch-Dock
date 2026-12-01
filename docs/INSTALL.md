@@ -138,7 +138,8 @@ one seen face-on. No stand or icon sinks into a 3D platform at any camera
 angle.
 
 **Folder item stands** gives the items of an opened folder the icons' own
-stand (Same), none, or a shape of their own. With **Own settings** on they
+stand (Same), none, or a shape of their own: on a free panel's openings and
+in an edge panel's or a bar's folder popup. With **Own settings** on they
 take their own size, thickness, float height, view angle, material,
 texture, colour, opacity, glow and motion; with it off they follow the icon
 stands.
@@ -898,7 +899,9 @@ faces out of it:
   (the dock's own radius, offered on panels that have one).
 
 Fan opening and Ring size appear only while their layout is chosen, and
-Along the dock reach while Along the dock is. Scrolling over the contents moves them along their path: one wheel
+Along the dock reach while Along the dock is. On an edge panel or a bar Fan
+opening appears whenever its folders open as a fan (Fan, and a saved Arc or
+Along the dock); Ring size and Along the dock reach are free panels' own. Scrolling over the contents moves them along their path: one wheel
 notch, or one child's distance of touchpad scrolling, moves them one place,
 and a child that leaves one end comes back at the other; on a ring they go
 round. In Grid one notch moves one row. On a free panel with a curved layout,
@@ -912,9 +915,13 @@ of the screen, from the dock's rim there, and is lowered or raised to stay
 on the screen; a stack lies against the dock's side nearest the folder,
 upright or level, centred on the dock and no longer than it, the rest of its
 items scrolling in.
-An edge panel's folders open in a popup beside the folder, as before, and
-scroll one child or one row per notch; in a popup you can also hold the left
-mouse button and drag the contents, and releasing that drag opens nothing.
+An edge panel's or a bar's folders open in a popup beside the folder: its
+Fan opens Fan opening wide, centred on the way out of the panel and clear of
+the panel's icons; its Ring is the free panel's small ring (six named
+children at once, a second circle round the first without names). Both move
+one child per notch, from the first child to the last; a Grid scrolls one
+row per notch. In a popup you can also hold the left mouse button and drag
+the contents, and releasing that drag opens nothing.
 
 **Folder easing** chooses how a folder opens and closes, over **Folder
 animation duration**: outCubic glides out and settles, outBack goes a little

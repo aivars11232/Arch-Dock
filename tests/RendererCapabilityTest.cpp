@@ -6082,6 +6082,15 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
         return;
     }
 
+    // A folder opened on an edge panel or a bar stands its children on
+    // stands seen as the panel's own are: the scene says at what angle, in
+    // whole degrees.
+    const QVariant axisTilt = renderer->property("pedestalAxisTilt");
+    QVERIFY(axisTilt.isValid());
+    QTRY_VERIFY(std::isfinite(scene->property("standSeenAngle").toDouble()));
+    QCOMPARE(scene->property("standSeenAngle").toDouble(),
+             double(qRound(renderer->property("pedestalAxisTilt").toDouble())));
+
     // Away from the screen's edge on the screen (y down), and along the row.
     const QPointF away = edge == QStringLiteral("top") ? QPointF(0, 1)
         : edge == QStringLiteral("bottom") ? QPointF(0, -1)

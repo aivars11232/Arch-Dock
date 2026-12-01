@@ -173,6 +173,14 @@ def instrument_interaction_stage(stage):
                 }
 ''')
     insert("main.qml", "id: panelScene", '''
+                // How often the dock has left the see-through window for its
+                // panel: a panel Plasma moves is put back at once, so the
+                // moment it is drawn in itself may be shorter than a sample.
+                property int observedInside: 0
+                Connections {
+                    target: overflowHost
+                    function onHostingChanged() { if (!overflowHost.hosting) ++panelScene.observedInside; }
+                }
                 Timer {
                     interval: 100; running: true; repeat: true
                     property int sample: 0
@@ -252,6 +260,7 @@ def instrument_interaction_stage(stage):
                             nativeState: root.nativeHostState,
                             rect: [host.x, host.y, host.width, host.height], concealed: representation.hostConcealed,
                             overflowHosting: overflowHost.hosting,
+                            insideCount: panelScene.observedInside,
                             panelThickness: root.panelCrossSize,
                             cell: root.baseCellSize, swell: root.motionScaleHeadroom, hop: root.motionHeadroom,
                             overflowReach: overflowHost.reach,
@@ -401,7 +410,17 @@ def instrument_interaction_stage(stage):
         }
 ''')
     insert("FolderExpansionHost.qml", "id: root", '\n    property string observedPanelId: ""\n    property bool observedActive: false'
-           + capture_property)
+           + '\n    property var observedFolderAtOpen: null' + capture_property)
+    # Where the folder stood, on the screen and in its own window, when its
+    # popup was attached to it.
+    insert("FolderExpansionHost.qml", "        attach()\n", '''        observedFolderAtOpen = (function() {
+            const corner = folderItem.mapToGlobal(0, 0);
+            const inWindow = folderItem.mapToItem(null, 0, 0);
+            const window = folderItem.Window.window;
+            return {corner: [corner.x, corner.y], size: folderItem.width, inWindow: [inWindow.x, inWindow.y],
+                    window: window ? [window.width, window.height] : null};
+        })();
+''')
     insert("FolderExpansionHost.qml", "id: content", '''
         Timer {
             interval: 100; running: true; repeat: true
@@ -413,19 +432,56 @@ def instrument_interaction_stage(stage):
                 const items = {};
                 const names = {};
                 const shown = [];
+                // Children shown whole inside the popup's view.
+                const inView = [];
+                // Each child's stand (its outline, without the glow's margin),
+                // icon and name, in the popup's own pixels.
+                const stands = {};
+                const viewport = content.contentItem.children.find(item => item.objectName === "folderViewport");
+                function named(item, name) {
+                    if (item.objectName === name) return item;
+                    for (const child of item.children) {
+                        const found = named(child, name);
+                        if (found) return found;
+                    }
+                    return null;
+                }
+                function box(target, inset) {
+                    const corner = target.mapToItem(content, inset, inset);
+                    return [corner.x, corner.y, target.width - 2 * inset, target.height - 2 * inset];
+                }
                 function visit(item) {
                     if (!item.visible) return;
                     if (item.objectName.startsWith("folder-child-")) {
                         const point = item.mapToItem(null, item.width / 2, 28);
                         items[item.objectName] = [point.x, point.y];
-                        if (item.opacity > 0.999) shown.push(item.objectName);
+                        const layer = named(item, "icon-layer-pedestal");
+                        const visual = named(item, "icon-visual-layer");
+                        const label = named(item, "folder-name-" + item.objectName.slice(13));
+                        let scene = layer;
+                        while (scene && scene.pedestalKind === undefined) scene = scene.parent;
+                        if (layer && visual)
+                            stands[item.objectName] = {drawn: layer.visible === true,
+                                stand: box(layer, layer.margin !== undefined ? layer.margin : 0),
+                                icon: box(visual, 0), name: label && label.visible ? box(label, 0) : null,
+                                look: layer.look !== undefined ? layer.look : null,
+                                tint: layer.tint !== undefined ? String(layer.tint) : null,
+                                kind: scene ? scene.pedestalKind : null,
+                                size: content.geometry.iconSize};
+                        if (item.opacity > 0.999) {
+                            shown.push(item.objectName);
+                            const corner = viewport ? item.mapToItem(viewport, 0, 0) : null;
+                            if (corner && corner.x >= -0.5 && corner.y >= -0.5
+                                    && corner.x + item.width <= viewport.width + 0.5
+                                    && corner.y + item.height <= viewport.height + 0.5)
+                                inView.push(item.objectName);
+                        }
                     }
                     if (item.objectName.startsWith("folder-name-"))
                         names[item.objectName] = item.text;
                     for (const child of item.children) visit(child);
                 }
                 if (root.visible) visit(content);
-                const viewport = content.contentItem.children.find(item => item.objectName === "folderViewport");
                 const captureKey = root.observedPanelId + "-" + content.geometry.layout
                     + "-" + content.entries.length + "-" + root.showNames;
                 if (!root.visible) { captured = ""; captureStatus = {}; }
@@ -463,6 +519,26 @@ def instrument_interaction_stage(stage):
                         contentWidth: viewport.contentWidth, contentHeight: viewport.contentHeight,
                         dragging: viewport.dragging, moving: viewport.moving} : {},
                     rect: [root.x, root.y, root.width, root.height], items: items, shown: shown,
+                    inView: inView,
+                    folder: root.observedFolderAtOpen, side: root.expansionSide, gap: root.folderGap,
+                    contentHeight: content.height,
+                    stands: stands,
+                    standAppearance: content.standAppearance !== undefined ? content.standAppearance : null,
+                    fan: (function() {
+                        const g = content.geometry;
+                        if (!viewport || !g || !g.followsPath) return null;
+                        const side = g.side;
+                        const ax = side === "top" || side === "bottom" ? g.anchor.x : side === "right" ? 0 : g.width;
+                        const ay = side === "top" ? Math.min(viewport.height, g.height)
+                            : side === "bottom" ? 0 : g.anchor.y;
+                        const apex = viewport.mapToItem(null, ax, ay);
+                        const folder = content.mapToItem(null, content.expansionOrigin.x, content.expansionOrigin.y);
+                        return {apex: [apex.x, apex.y], folder: [folder.x, folder.y],
+                            folderSize: root.folderItem ? root.folderItem.width : 0,
+                            cell: [g.cellWidth, g.cellHeight],
+                            opening: content.fanOpening !== undefined ? content.fanOpening : null,
+                            dockReach: root.dockReach !== undefined ? root.dockReach : null};
+                    })(),
                     path: {radiusX: content.path.radiusX, radiusY: content.path.radiusY,
                         capacity: content.path.capacity, side: content.geometry.side}}));
             }
@@ -565,7 +641,10 @@ def instrument_interaction_stage(stage):
                 if (root.visible) visit(preview);
                 const value = JSON.stringify({kind: "popup", panel: root.observedPanelId,
                     visible: root.visible, windows: root.windowEntries, items: items,
-                    rect: [root.x, root.y, root.width, root.height]});
+                    rect: [root.x, root.y, root.width, root.height],
+                    // The side it opens on and the way its icon faces.
+                    location: root.location, edge: root.panelEdge,
+                    normal: root.outwardNormal ? [root.outwardNormal.x, root.outwardNormal.y] : null});
                 if (value !== previous) { previous = value; console.warn("ArchDockInteraction " + value); }
             }
         }
@@ -1240,8 +1319,11 @@ def run_interaction_matrix(free_panel):
             call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
                  (f"panelById({native_id}).location = '{location}';",))
 
+        # Arch Dock puts a panel Plasma moved back where it saved it, at once:
+        # the dock's move into its panel is counted rather than sampled.
+        inside_before = host().get("insideCount", 0)
         plasma_location("top" if edge_now != "top" else "bottom")
-        wait_for(lambda: host().get("overflowHosting") is False,
+        wait_for(lambda: host().get("insideCount", 0) > inside_before,
                  "a panel Plasma moved elsewhere draws its dock in itself")
         plasma_location(edge_now)
         wait_for(lambda: host().get("overflowHosting") is True, "put back, it is drawn past the panel again")
@@ -2110,6 +2192,70 @@ def run_interaction_matrix(free_panel):
             run_folder_anchor_matrix()
             return
 
+        def on_path(panel):
+            state = folder_popup(panel)
+            names = sorted(state.get("shown", []), key=lambda name: int(name.rsplit("-", 1)[1]))
+            return [(name, state["items"][name]) for name in names if name in state.get("items", {})]
+
+        def assert_edge_fan(panel, points, opening, clear_of=0):
+            # An edge panel's Fan: every child on a circle's arc about the
+            # folder's point on the popup's near edge, at most Fan opening wide
+            # and centred on the way out, its ends standing out of the near
+            # edge, every child's near edge well past the folder (and `clear_of`
+            # past it, beyond the dock's icons drawn past their cells).
+            state = folder_popup(panel)
+            shape, fan = state["path"], state["fan"]
+            side = shape.get("side")
+            width, height = fan["cell"]
+            out = {"top": (0, -1), "bottom": (0, 1), "left": (-1, 0), "right": (1, 0)}[side]
+            assert len(points) == shape["capacity"] and len(points) >= 1, (points, shape)
+            radius = shape["radiusX"]
+            apex = fan["apex"]
+            folder_edge = [fan["folder"][0] + out[0] * fan["folderSize"] / 2,
+                           fan["folder"][1] + out[1] * fan["folderSize"] / 2]
+
+            def depth(point, origin):
+                return (point[0] - origin[0]) * out[0] + (point[1] - origin[1]) * out[1]
+            angles = []
+            for _, probe in points:
+                # The probe stands 28 px down the cell's middle; the arc runs
+                # through the cell's near-edge middle.
+                x, y = probe[0], probe[1] - 28
+                point = {"top": (x, y + height), "bottom": (x, y), "right": (x - width / 2, y + height / 2),
+                         "left": (x + width / 2, y + height / 2)}[side]
+                dx, dy = point[0] - apex[0], point[1] - apex[1]
+                assert abs(math.hypot(dx, dy) - radius) < 1.5, (point, apex, radius, side)
+                angles.append(math.degrees(math.atan2(dx * -out[1] + dy * out[0], dx * out[0] + dy * out[1])))
+                past = depth(point, folder_edge)
+                assert past >= depth(apex, folder_edge) + radius * math.cos(math.radians(opening / 2)) - 1.5 \
+                    and past > 20, (point, past, apex, folder_edge, radius, opening)
+                assert past >= clear_of - 1.5, (point, past, clear_of)
+            assert abs(angles[0] + angles[-1]) < 0.5, (angles, shape)
+            assert max(abs(angle) for angle in angles) <= opening / 2 + 0.25, (angles, opening)
+
+        # An edge panel's Fan keeps clear of the dock's icons drawn past their
+        # cells: a top panel's icons hang below their stands, toward the Fan.
+        placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+            "edge": "top", "dynamic": False, "width": 720, "height": 92})))
+        assert placed["success"], placed
+        configure("bottom", {"panelThemeId": "", "completeThemeId": "", "rendererTier": "procedural2d"})
+        configure("bottom", {"folderLayout": "fan", "pedestalShape": "column", "folderShowNames": False,
+                             "folderFanOpening": 160})
+        assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+        wait_for(lambda: entry("bottom") and opened("bottom"), "fan folder owner ready")
+        click_entry("bottom", "top", 272)
+        state = wait_for(lambda: folder_popup("bottom") if folder_popup("bottom").get("visible")
+                         and not folder_popup("bottom").get("opening") and folder_popup("bottom").get("layout") == "fan"
+                         and len(folder_popup("bottom").get("items", {})) == 5 else None, "the top panel's fan open")
+        reach = (state.get("fan") or {}).get("dockReach")
+        assert reach and reach > 0, state.get("fan")
+        assert_edge_fan("bottom", wait_for(lambda: on_path("bottom") or None, "fan children shown"), 160,
+                        clear_of=reach + 4)
+        escape()
+        wait_for(lambda: not folder_popup("bottom").get("visible"), "fan closed")
+        configure("bottom", {"pedestalShape": "none", "folderShowNames": True, "folderFanOpening": 90})
+        print(f"PASS: folder bottom/fan/top: the Fan opens 160 degrees wide, clear of icons {reach} px past their cells",
+              flush=True)
         for panel in ("bottom", free_panel):
             for index, layout in enumerate(layouts):
                 edge = ["bottom", "top", "left", "right", "bottom"][index] if panel == "bottom" else None
@@ -2135,6 +2281,9 @@ def run_interaction_matrix(free_panel):
                     and not folder_popup(panel).get("opening")
                     and folder_popup(panel).get("layout") == shown_shape(layout, edge is None)
                     and len(folder_popup(panel).get("items", {})) == 5 else None, "five real folder children")
+                if edge and shown_shape(layout, False) == "fan":
+                    # An edge Fan opens Fan opening wide (90 by default).
+                    assert_edge_fan(panel, wait_for(lambda: on_path(panel) or None, "edge fan children shown"), 90)
                 assert current["reducedMotion"] == panel_call("panelRendererConfiguration", "(s)", (panel,))["reducedMotion"]
                 assert current["background"] == 0 and current["colorAlpha"] == 0, current
                 origin = folder_point(panel)
@@ -2199,6 +2348,229 @@ def run_interaction_matrix(free_panel):
                 configure(panel, {"folderExpandOnClick": True})
                 print(f"PASS: folder {panel}/{layout}: Expand folders on click off opens the folder; "
                       f"Show contents opens {layout}", flush=True)
+        # Folder item stands on an edge panel: an opened folder stands its
+        # children on them, as a free panel's opening does, on every edge; with
+        # Same, on the panel's own shape. A free panel's popup has none.
+        def assert_stands(panel, count, label, red=True, kind=None):
+            state = wait_for(lambda: folder_popup(panel) if folder_popup(panel).get("visible")
+                             and not folder_popup(panel).get("opening")
+                             and len(folder_popup(panel).get("items", {})) == count
+                             and len(folder_popup(panel).get("stands", {})) == count else None,
+                             f"{label}: {count} children open")
+            picture = QImage(str(verify_capture(panel, count, True)))
+            shown = [name for name in state["shown"] if name in state["stands"]]
+            assert shown, (label, state.get("shown"))
+            for name in shown:
+                stand = state["stands"][name]
+                assert stand["drawn"], (label, name, stand)
+                sx, sy, sw, sh = stand["stand"]
+                ix, iy, iw, ih = stand["icon"]
+                assert abs((sx + sw / 2) - (ix + iw / 2)) <= 1.5, (label, name, "centred", stand)
+                assert sy >= iy + ih - 0.07 * stand["size"] - 1.5, (label, name, "under its icon", stand)
+                if stand["name"]:
+                    assert stand["name"][1] >= sy + sh - 1.5, (label, name, "the name under the stand", stand)
+                if kind:
+                    assert stand["kind"] == kind, (label, name, stand["kind"])
+                if red:
+                    assert stand["look"] == state["standAppearance"], (label, name, stand["look"],
+                                                                         state["standAppearance"])
+                    # Drawn in the popup's picture: red stand faces.
+                    reds = total = 0
+                    for y in range(max(0, int(sy)), min(picture.height(), int(sy + sh))):
+                        for x in range(max(0, int(sx)), min(picture.width(), int(sx + sw))):
+                            total += 1
+                            colour = picture.pixelColor(x, y)
+                            if colour.alpha() > 200 and colour.red() > 2 * colour.green() \
+                                    and colour.red() > 2 * colour.blue():
+                                reds += 1
+                    assert total and reds >= 0.35 * total, (label, name, reds, total, stand)
+            escape()
+            wait_for(lambda: not folder_popup(panel).get("visible"), f"{label}: closed")
+
+        stand_keys = ("folderPedestalShape", "folderPedestalOwnStyle", "folderPedestalMaterial",
+                      "folderPedestalTexture", "folderPedestalColor", "folderPedestalGlow",
+                      "folderPedestalAnimation", "pedestalShape", "folderLayout")
+        stands_before = {panel: {key: value for key, value in panel_call("dockConfiguration", "(s)", (panel,)).items()
+                                 if key in stand_keys} for panel in ("bottom", free_panel)}
+        stands_edge = str(panel_call("dockConfiguration", "(s)", ("bottom",)).get("edge", "bottom"))
+        red_cubes = {"folderLayout": "grid", "folderPedestalShape": "cube", "folderPedestalOwnStyle": True,
+                     "folderPedestalMaterial": "panel", "folderPedestalTexture": "none",
+                     "folderPedestalColor": "#ff2020", "folderPedestalGlow": 0.0, "folderPedestalAnimation": "none"}
+        for edge in ("bottom", "top", "left", "right"):
+            vertical = edge in ("left", "right")
+            placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+                "edge": edge, "dynamic": False, "width": 92 if vertical else 720, "height": 600 if vertical else 92})))
+            assert placed["success"], placed
+            configure("bottom", dict(red_cubes, panelThemeId="", completeThemeId="", rendererTier="procedural2d"))
+            assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+            wait_for(lambda: entry("bottom") and opened("bottom"), "stands folder owner ready")
+            click_entry("bottom", edge, 272)
+            assert_stands("bottom", 5, f"stands on the {edge} edge")
+        placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+            "edge": "bottom", "dynamic": False, "width": 720, "height": 92})))
+        assert placed["success"], placed
+        configure("bottom", {"folderLayout": "fan", "folderPedestalShape": "same", "folderPedestalOwnStyle": False,
+                             "pedestalShape": "disc"})
+        assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+        wait_for(lambda: entry("bottom") and opened("bottom"), "stands folder owner ready")
+        click_entry("bottom", "bottom", 272)
+        assert_stands("bottom", 5, "Same as the panel's stands", red=False, kind="disc")
+        # A free panel's popup (Grid on a flat or baked panel) has no stands.
+        configure(free_panel, red_cubes)
+        assert panel_call("requestPanelPresentation", "(ss)", (free_panel, "open"))
+        wait_for(lambda: entry(free_panel) and opened(free_panel), "free folder owner ready")
+        click_entry(free_panel, None, 272)
+        state = wait_for(lambda: folder_popup(free_panel) if folder_popup(free_panel).get("visible")
+                         and not folder_popup(free_panel).get("opening")
+                         and len(folder_popup(free_panel).get("stands", {})) == 5 else None, "free popup open")
+        assert not any(stand["drawn"] for stand in state["stands"].values()), state["stands"]
+        escape()
+        wait_for(lambda: not folder_popup(free_panel).get("visible"), "free popup closed")
+        for panel in ("bottom", free_panel):
+            configure(panel, stands_before[panel])
+            now = panel_call("dockConfiguration", "(s)", (panel,))
+            assert all(now.get(key) == value for key, value in stands_before[panel].items()), (panel, now)
+        vertical = stands_edge in ("left", "right")
+        placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+            "edge": stands_edge, "dynamic": False, "width": 92 if vertical else 720,
+            "height": 600 if vertical else 92})))
+        assert placed["success"], placed
+        print("PASS: edge popup stands: bottom, top, left, right, Same; a free panel's popup has none", flush=True)
+
+        # On a side panel a folder's popup opens on its folder whatever was
+        # opened before it, and a folder clicked while another's popup is still
+        # shown opens on itself.
+        def assert_opens_on_folder(panel, label, count):
+            state = wait_for(lambda: folder_popup(panel) if folder_popup(panel).get("visible")
+                             and not folder_popup(panel).get("opening")
+                             and len(folder_popup(panel).get("items", {})) == count
+                             and folder_popup(panel).get("folder")
+                             # The window has its contents' size: placed at its final size.
+                             and abs(folder_popup(panel)["rect"][2] - folder_popup(panel)["contentWidth"]) < 1
+                             and abs(folder_popup(panel)["rect"][3] - folder_popup(panel)["contentHeight"]) < 1
+                             else None, f"{label}: {count} children open")
+            # Where KWin shows the popup.
+            x, y = folder_point(panel)
+            width, height = state["rect"][2], state["rect"][3]
+            folder, gap, side = state["folder"], state["gap"], state["side"]
+            fx, fy = folder["corner"]
+            size = folder["size"]
+            near = {"right": x - (fx + size + gap), "left": x + width - (fx - gap),
+                    "top": y + height - (fy - gap), "bottom": y - (fy + size + gap)}[side]
+            assert abs(near) <= 1.5, (label, "against the folder", near, [x, y, width, height], folder)
+            vertical = side in ("top", "bottom")
+            middle = (fx if vertical else fy) + size / 2
+            extent = width if vertical else height
+            reach = screen_width if vertical else screen_height
+            expected = min(max(middle - state["anchorAcross"], 0), reach - extent)
+            start = x if vertical else y
+            assert abs(start - expected) <= 2, (label, "on the folder along the panel", start, expected,
+                                                middle, state["anchorAcross"], [x, y, width, height])
+            return state
+
+        def open_folder(edge, app_id, label, count):
+            folder_app_ids["bottom"] = app_id
+            assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+            wait_for(lambda: entry("bottom") and opened("bottom"), f"{label}: folder owner ready")
+            click_entry("bottom", edge, 272)
+            return assert_opens_on_folder("bottom", label, count)
+
+        taller = root / "Folder fixture B"
+        taller.mkdir()
+        for index in range(9):
+            (taller / f"Document {index}.txt").write_text("Private folder placement document.\n")
+        assert panel_call("pinDockUrls", "(as)", ([taller.as_uri()],))
+        first_id = folder_app_ids["bottom"]
+        taller_id = next(row["appId"] for row in panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))
+                         if row.get("isFolder") and row["displayName"] == taller.name)
+        placement_edge = str(panel_call("dockConfiguration", "(s)", ("bottom",)).get("edge", "bottom"))
+        for edge in ("left", "right"):
+            placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+                "edge": edge, "dynamic": False, "width": 92, "height": 600})))
+            assert placed["success"], placed
+            configure("bottom", {"panelThemeId": "", "completeThemeId": "", "rendererTier": "procedural2d",
+                                 "folderLayout": "grid", "folderShowNames": True})
+            open_folder(edge, first_id, f"{edge}: the folder", 5)
+            escape()
+            wait_for(lambda: not folder_popup("bottom").get("visible"), "folder closed")
+            open_folder(edge, taller_id, f"{edge}: a taller folder after it", 9)
+            escape()
+            wait_for(lambda: not folder_popup("bottom").get("visible"), "taller folder closed")
+            state = open_folder(edge, first_id, f"{edge}: the folder after the taller one", 5)
+            hosting = observations.get(("host", "bottom", ""), {}).get("overflowHosting")
+            # The taller folder, clicked while the first one's popup is shown.
+            folder_app_ids["bottom"] = taller_id
+            click_entry("bottom", edge, 272)
+            assert_opens_on_folder("bottom", f"{edge}: the taller folder clicked while the other is open", 9)
+            escape()
+            wait_for(lambda: not folder_popup("bottom").get("visible"), "taller folder closed")
+            print(f"PASS: folder bottom/grid/{edge}: popups open on their folders after another size and while "
+                  f"another is open (dock in the see-through window: {hosting})", flush=True)
+        folder_app_ids["bottom"] = first_id
+        # Unpinned again, so the steps below see the dock as before.
+        assert panel_call("togglePinnedDockEntry", "(s)", (taller_id,))
+        wait_for(lambda: not any(row["appId"] == taller_id
+                                 for row in panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))),
+                 "the taller folder unpinned")
+        vertical = placement_edge in ("left", "right")
+        placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+            "edge": placement_edge, "dynamic": False, "width": 92 if vertical else 720,
+            "height": 600 if vertical else 92})))
+        assert placed["success"], placed
+
+        # An edge panel's Ring opens as a small ring beside its folder, every
+        # child whole in the popup, on every edge; a saved Mobius opens there
+        # as this ring.
+        def write_documents(count):
+            for child in folder.iterdir():
+                child.unlink()
+            for index in range(count):
+                (folder / f"Document {index}.txt").write_text("Private folder acceptance document.\n")
+
+        def place_bottom(edge):
+            vertical = edge in ("left", "right")
+            placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values({
+                "edge": edge, "dynamic": False, "width": 92 if vertical else 720,
+                "height": 600 if vertical else 92})))
+            assert placed["success"], placed
+
+        def ring_in_view(edge, count, layout):
+            assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+            wait_for(lambda: entry("bottom") and opened("bottom"), "ring folder owner ready")
+            click_entry("bottom", edge, 272)
+            state = wait_for(lambda: folder_popup("bottom") if folder_popup("bottom").get("visible")
+                             and not folder_popup("bottom").get("opening")
+                             and folder_popup("bottom").get("layout") == "ring"
+                             and len(folder_popup("bottom").get("items", {})) == count else None,
+                             f"{layout} on the {edge} edge: a ring of {count} open")
+            in_view = sorted(state.get("inView", []), key=lambda name: int(name.rsplit("-", 1)[1]))
+            assert in_view == [f"folder-child-{index}" for index in range(count)], \
+                (edge, count, layout, in_view, state.get("shown"), state.get("viewport"), state.get("rect"))
+            origin = folder_point("bottom")
+            assert 0 <= origin[0] <= screen_width - state["rect"][2], (edge, count, origin, state["rect"])
+            assert 0 <= origin[1] <= screen_height - state["rect"][3], (edge, count, origin, state["rect"])
+            assert state["showNames"] and len(state["names"]) == count, state
+            escape()
+            wait_for(lambda: not folder_popup("bottom").get("visible"), "ring closed")
+
+        ring_edge = str(panel_call("dockConfiguration", "(s)", ("bottom",)).get("edge", "bottom"))
+        for edge in ("bottom", "top", "left", "right"):
+            place_bottom(edge)
+            configure("bottom", {"panelThemeId": "", "completeThemeId": "", "rendererTier": "procedural2d",
+                                 "folderLayout": "ring", "folderShowNames": True, "folderSpeed": 80,
+                                 "folderEasing": "outCubic"})
+            for count in (2, 4, 6):
+                write_documents(count)
+                ring_in_view(edge, count, "ring")
+            print(f"PASS: folder bottom/ring/{edge}: rings of 2, 4 and 6 stand whole in their popup", flush=True)
+        place_bottom("bottom")
+        configure("bottom", {"folderLayout": "mobius"})
+        write_documents(4)
+        ring_in_view("bottom", 4, "mobius")
+        print("PASS: folder bottom/mobius/bottom: a saved Mobius opens as the ring, all four whole", flush=True)
+        write_documents(5)
+        configure("bottom", {"folderLayout": "fan"})
+        place_bottom(ring_edge)
         for index in range(5, 48):
             (folder / f"Document {index}.txt").write_text("Private folder scroll document.\n")
         wait_for(lambda: 16 in devices, "native folder scroll capability ready")
@@ -2260,51 +2632,24 @@ def run_interaction_matrix(free_panel):
                 assert current["viewport"]["contentHeight"] > current["viewport"]["height"], current
                 verify_capture(panel, 48, True)
 
-                def on_path():
-                    state = folder_popup(panel)
-                    names = sorted(state.get("shown", []), key=lambda name: int(name.rsplit("-", 1)[1]))
-                    return [(name, state["items"][name]) for name in names if name in state.get("items", {})]
-
-                def assert_half_circle(points):
-                    # First and last on one diameter beside the folder, every child
-                    # on the half circle the folder declares - a half ellipse when
-                    # the popup is short - bulging away from the folder by its
-                    # radius: no straight tail. The popup's side gives the frame.
-                    shape = folder_popup(panel)["path"]
-                    out_radius, across_radius = shape["radiusX"], shape["radiusY"]
-                    assert len(points) >= 3 and len(points) == shape["capacity"], (points, shape)
-                    vertical = shape.get("side") in ("top", "bottom")
-                    sign = -1 if shape.get("side") in ("top", "left") else 1
-                    def frame(point):
-                        # (along the diameter, out from it)
-                        return (point[0], point[1]) if vertical else (point[1], point[0])
-                    (a0, o0), (a1, o1) = frame(points[0][1]), frame(points[-1][1])
-                    middle = (a0 + a1) / 2
-                    assert abs(o0 - o1) < 1.5 and abs((a1 - a0) / 2 - across_radius) < 1.5, (points, shape)
-                    assert out_radius > 40 and across_radius > 40, shape
-                    for _, point in points:
-                        along, out = frame(point)
-                        assert abs(math.hypot((out - o0) / out_radius, (along - middle) / across_radius) - 1) < 0.02, (points, shape)
-                        assert sign * (out - o0) >= -1.5, (points, shape)
-                    assert max(sign * (frame(point)[1] - o0) for _, point in points) > out_radius * 0.8, (points, shape)
-
-                resting = wait_for(lambda: on_path() if on_path() and on_path()[0][0] == "folder-child-0" else None,
-                                   "dense folder rests on its first child")
-                assert_half_circle(resting)
+                resting = wait_for(lambda: on_path(panel) if on_path(panel) and on_path(panel)[0][0] == "folder-child-0"
+                                   else None, "dense folder rests on its first child")
+                assert_edge_fan(panel, resting, 90)
                 point = folder_point(panel, "folder-child-0")
                 # EIS positive Y scrolls down, like the existing Studio probe;
                 # QtTest's synthetic angleDelta uses the opposite sign.
                 wheel(point, 0, 120, discrete=True)
                 wait_for(lambda: folder_popup(panel)["viewport"]["contentY"] > 0, "real downward folder wheel")
-                moved = wait_for(lambda: on_path() if on_path() and on_path()[0][0] == "folder-child-1"
-                                 and len(on_path()) == len(resting) else None,
+                moved = wait_for(lambda: on_path(panel) if on_path(panel) and on_path(panel)[0][0] == "folder-child-1"
+                                 and len(on_path(panel)) == len(resting) else None,
                                  "one wheel notch moves the folder one child along the curve")
-                assert_half_circle(moved)
+                assert_edge_fan(panel, moved, 90)
                 for (_, before), (_, after) in zip(resting, moved):
                     assert abs(before[0] - after[0]) < 1.5 and abs(before[1] - after[1]) < 1.5, (resting, moved)
                 wheel(point, 0, -120, discrete=True)
                 wait_for(lambda: folder_popup(panel)["viewport"]["contentY"] == 0, "real upward folder wheel")
-                wait_for(lambda: on_path() and on_path()[0][0] == "folder-child-0", "the folder returns along the curve")
+                wait_for(lambda: on_path(panel) and on_path(panel)[0][0] == "folder-child-0",
+                         "the folder returns along the curve")
                 start = folder_point(panel, "folder-child-0")
                 # Upward, as far as the screen allows: a child near its top
                 # edge still gets a drag of some length.
@@ -2313,6 +2658,19 @@ def run_interaction_matrix(free_panel):
                 assert not marker.exists() and folder_popup(panel)["visible"], "scroll drag opened a child"
                 escape()
                 wait_for(lambda: not folder_popup(panel).get("visible"), "dense folder dismissed")
+                # Fan opening reaches the edge Fan.
+                configure(panel, {"folderFanOpening": 160})
+                click_entry(panel, button=272)
+                wait_for(lambda: folder_popup(panel) if folder_popup(panel).get("visible")
+                         and not folder_popup(panel).get("opening")
+                         and (folder_popup(panel).get("fan") or {}).get("opening") == 160 else None,
+                         "the edge fan opens 160 degrees wide")
+                wide = wait_for(lambda: on_path(panel) if on_path(panel) and on_path(panel)[0][0] == "folder-child-0"
+                                else None, "the wide fan rests on its first child")
+                assert_edge_fan(panel, wide, 160)
+                escape()
+                wait_for(lambda: not folder_popup(panel).get("visible"), "wide fan dismissed")
+                configure(panel, {"folderFanOpening": 90})
             configure(panel, {"folderShowNames": False})
             click_entry(panel, button=272)
             current = wait_for(lambda: folder_popup(panel) if folder_popup(panel).get("visible")
@@ -3730,6 +4088,162 @@ def run_interaction_matrix(free_panel):
         configure("bottom", {"iconAnimation": growth_before.get("iconAnimation", "scale")})
         configure_global({"magnificationEnabled": bool(growth_before.get("magnificationEnabled", True))})
 
+        # On an edge panel an icon's window list opens on its icon even when
+        # the icon stands near the screen's middle: Plasma moved such a list
+        # to the middle of the screen when it was attached to a narrow point.
+        def window_lists_stay_on_their_icons():
+            current = panel_call("dockConfiguration", "(s)", ("bottom",))
+            kept = {key: current[key] for key in ("visibilityMode", "iconAnimation", "type", "rendererTier",
+                                                   "panelThemeId", "completeThemeId", "presentationMode")
+                    if key in current}
+            shared = {key: current[key] for key in ("magnification", "magnificationEnabled") if key in current}
+            fixtures = {}
+            records = []
+
+            def along(edge):
+                return 0 if edge in ("top", "bottom") else 1
+
+            def icon_centre(edge, after):
+                # The icon's centre on the screen, from an observation made
+                # after `after`, once two of them agree.
+                def settled():
+                    samples = []
+                    for _ in range(2):
+                        current = entry("bottom")
+                        if not current.get("hostSize") or current.get("sample", 0) <= after \
+                                or len(current.get("windows", [])) != 2:
+                            return None
+                        samples.append(native_point(current["hostSize"], current["center"], edge=edge,
+                            current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["center"])))
+                        time.sleep(0.15)
+                        pump()
+                    return samples[-1] if all(abs(a - b) <= 1 for a, b in zip(*samples)) else None
+                return wait_for(settled, f"the window icon on the {edge} edge settled")
+
+            def measure_list(edge, centre, label):
+                def placed():
+                    state = popup("bottom")
+                    if not state.get("visible") or len(state.get("windows", [])) != 2:
+                        return None
+                    first = native_point(state["rect"][2:], [0, 0],
+                                         current_target=lambda: (popup("bottom")["rect"][2:], [0, 0]))
+                    time.sleep(0.15)
+                    pump()
+                    second = native_point(popup("bottom")["rect"][2:], [0, 0],
+                                          current_target=lambda: (popup("bottom")["rect"][2:], [0, 0]))
+                    if any(abs(a - b) > 1 for a, b in zip(first, second)):
+                        return None
+                    return second, popup("bottom")["rect"][2:]
+                (left, top), (width, height) = wait_for(placed, f"{label}: the window list shown and still")
+                axis = along(edge)
+                size = (width, height)[axis]
+                middle = (left + width / 2, top + height / 2)[axis]
+                offset = centre[axis] - (screen_width, screen_height)[axis] / 2
+                outward = {"bottom": top + height <= centre[1], "top": top >= centre[1],
+                           "left": left >= centre[0], "right": left + width <= centre[0]}[edge]
+                state = popup("bottom")
+                # The screen as shown, for the evidence when it is asked for.
+                evidence = os.environ.get("ARCHDOCK_SCENE_EVIDENCE_DIR")
+                if evidence:
+                    import subprocess
+                    pathlib.Path(evidence).mkdir(parents=True, exist_ok=True)
+                    picture = pathlib.Path(evidence) / ("window-list-" + label.replace(", ", "-").replace(" ", "-") + ".png")
+                    subprocess.run(["spectacle", "-b", "-n", "-o", str(picture)], timeout=20,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                records.append({"case": label, "offset": round(offset, 1), "listSize": size,
+                                "oldRuleApplies": abs(offset) <= size / 2 - 12,
+                                "onIcon": abs(middle - centre[axis]) <= 3, "outward": outward,
+                                "list": [left, top, width, height], "icon": centre,
+                                "location": state.get("location"), "edge": state.get("edge"),
+                                "normal": state.get("normal")})
+
+            configure("bottom", {"type": "hybrid", "rendererTier": "procedural2d", "panelThemeId": "",
+                                 "completeThemeId": "", "presentationMode": "open", "iconAnimation": "none",
+                                 "visibilityMode": "always"})
+            for magnified in (False, True):
+                configure_global({"magnificationEnabled": magnified, **({"magnification": 2.4} if magnified else {})})
+                for edge in ("bottom", "top", "left", "right"):
+                    label = f"{edge}, {'in the see-through window' if magnified else 'in its panel'}"
+                    after = entry("bottom").get("sample", 0)
+                    host_before = observations.get(("host", "bottom", ""), {}).get("at", 0)
+                    placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})",
+                                        ("bottom", values({"edge": edge, "dynamic": True})))
+                    assert placed["success"], placed
+                    assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
+
+                    # A sample taken after the move, from a window on this edge,
+                    # with the dock in the window asked for.
+                    def placed_here(edge=edge, magnified=magnified, host_before=host_before):
+                        host = observations.get(("host", "bottom", ""), {})
+                        x, y, width, height = host.get("rect") or [0, 0, 0, 0]
+                        on_edge = {"bottom": abs(y + height - screen_height) <= 1 and width > height,
+                                   "top": abs(y) <= 1 and width > height,
+                                   "left": abs(x) <= 1 and height > width,
+                                   "right": abs(x + width - screen_width) <= 1 and height > width}[edge]
+                        return opened("bottom") and host.get("at", 0) > host_before and on_edge \
+                            and host.get("mode") == "always" and host.get("magnifying") is magnified \
+                            and host.get("overflowHosting") is magnified
+                    wait_for(placed_here, f"{label}: the dock where it is asked for")
+                    centre = icon_centre(edge, after)
+                    offset = centre[along(edge)] - (screen_width, screen_height)[along(edge)] / 2
+                    # Launchers pinned before the window's icon move it along
+                    # the panel half a cell at a time, until it stands just
+                    # beside the screen's middle.
+                    if edge == "bottom" and not magnified:
+                        while not 12 <= abs(offset) <= 45:
+                            assert len(fixtures) < 8, ("the icon never came beside the middle", offset, centre)
+                            number = len(fixtures) + 1
+                            name = "List fixture " + str(number)
+                            path = root / "data/applications" / f"org.archdock.listfixture{number}.desktop"
+                            path.write_text("[Desktop Entry]\nType=Application\nName=" + name
+                                            + "\nExec=/usr/bin/true\nIcon=applications-system\n")
+                            after = entry("bottom").get("sample", 0)
+                            assert panel_call("pinDockUrls", "(as)", ([path.as_uri()],))
+                            fixtures[name] = path
+                            wait_for(lambda: any(row["displayName"] == name for row in
+                                                 panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))),
+                                     "list fixture pinned")
+                            time.sleep(0.5)
+                            centre = icon_centre(edge, after)
+                            offset = centre[along(edge)] - (screen_width, screen_height)[along(edge)] / 2
+                    assert 12 <= abs(offset) <= 45, (label, "the icon beside the screen's middle", offset, centre)
+                    # Opened from the icon's menu.
+                    click_entry("bottom", edge)
+                    wait_for(lambda: entry("bottom").get("menu")
+                             and "showWindowPreviewAction" in entry("bottom").get("actions", {}), f"{label}: menu open")
+                    click(native_point(entry("bottom")["menuSize"],
+                                       entry("bottom")["actions"]["showWindowPreviewAction"], True))
+                    measure_list(edge, centre, label + ", from the menu")
+                    escape()
+                    wait_for(lambda: not popup("bottom").get("visible"), f"{label}: list closed")
+                    if edge == "bottom" and not magnified:
+                        # Opened by resting the pointer on the icon.
+                        current = entry("bottom")
+                        motion(native_point(current["hostSize"], current["inputPoint"], edge="bottom",
+                            current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["inputPoint"])))
+                        measure_list(edge, centre, label + ", by hover")
+                        motion([320, 100])
+                        wait_for(lambda: not popup("bottom").get("visible"), f"{label}: hover list closed")
+            names = set(fixtures)
+            for row in panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid")):
+                if row["displayName"] in names:
+                    assert panel_call("togglePinnedDockEntry", "(s)", (row["appId"],))
+            wait_for(lambda: not any(row["displayName"] in names for row in
+                                     panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))),
+                     "list fixtures unpinned")
+            configure_global(shared)
+            configure("bottom", kept)
+            print("WINDOW LISTS: " + json.dumps(records), flush=True)
+            # Top and right panels still take their icons' outward side as
+            # bottom and left panels do, so their lists can open over the
+            # panel: along the edge every list is held to its icon, across it
+            # only those of bottom and left panels.
+            assert len(records) == 9 and all(r["oldRuleApplies"] and r["onIcon"] for r in records) \
+                and all(r["outward"] for r in records if r["edge"] in ("bottom", "left")), json.dumps(records)
+            print("PASS: window lists stay on their icons near the screen's middle on all four edges, in the panel "
+                  "and in the see-through window, opened from the menu and by hover", flush=True)
+
+        window_lists_stay_on_their_icons()
         for panel, layout in [("bottom", edge) for edge in ("bottom", "top", "left", "right")] + [
                 (free_panel, "ring"), (free_panel, "arc")]:
             if panel == "bottom":

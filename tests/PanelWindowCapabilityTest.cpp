@@ -444,6 +444,7 @@ private slots:
     void studioIconAppearanceOptionsAreTransactional();
     void studioTileParametersAreTransactional();
     void studioFolderShapeRows();
+    void edgeFolderPopupsTakeTheirSettings();
     void emptyFreePanelShowsItsBehaviorPage();
     void studioPreviewPlaysHoverAnimations();
     void standLooksLeaveOutPanelForms();
@@ -7330,10 +7331,11 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
         ->contextProperty("panelRegistry").value<QObject *>());
     QVERIFY(registry);
     const QString panel = registry->addFreePanel();
-    const auto set = [&](const QVariantMap &values) {
-        return backend.applyPanelSettingsTransaction(panel,
-            registry->panelDefinition(panel)->settingsRevision, values).value("success").toBool();
+    const auto setOn = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id,
+            registry->panelDefinition(id)->settingsRevision, values).value("success").toBool();
     };
+    const auto set = [&](const QVariantMap &values) { return setOn(panel, values); };
     QVERIFY(set({{"type", "launcher"}, {"layout", "circular"}, {"panelRotationMode", "none"}}));
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -7346,9 +7348,9 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
         return result;
     };
     // The Behavior page, wherever it is: the one with Folder layout.
-    const auto behaviour = [&]() {
+    const auto behaviourOf = [&](const QString &id) {
         std::unique_ptr<QObject> studio(component.createWithInitialProperties({
-            {"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 0}}));
+            {"selectedPanelId", id}, {"mainTabIndex", 1}, {"subTabIndex", 0}}));
         for (int subtab = 0; studio && subtab < 11; ++subtab) {
             studio->setProperty("subTabIndex", subtab);
             QVariant value;
@@ -7358,6 +7360,7 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
         }
         return QStringList{};
     };
+    const auto behaviour = [&]() { return behaviourOf(panel); };
     const QStringList shapeKeys{"folderFanOpening", "folderRingSize", "folderTrackReach"};
     const QList<QPair<QString, QString>> cases{{"track", "folderTrackReach"}, {"fan", "folderFanOpening"},
         {"grid", ""}, {"arc", ""}, {"ring", "folderRingSize"}};
@@ -7391,10 +7394,75 @@ void PanelWindowCapabilityTest::studioFolderShapeRows()
     // A row of icons has no radius: Small is its only ring, not a choice.
     QVERIFY(set({{"layout", "horizontal"}}));
     QVERIFY(!behaviour().contains(QStringLiteral("folderRingSize")));
-    // An edge panel's folders open a popup: none of the three is offered.
-    const QVariantMap edge = backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"), QStringLiteral("studio"));
-    for (const QString &key : shapeKeys)
-        QVERIFY2(fieldByKey(edge.value(QStringLiteral("panelFields")).toList(), key).isEmpty(), qPrintable(key));
+    // An edge panel's or a bar's folders open a popup. Every layout that
+    // opens there as a fan offers Fan opening right under Folder layout, as a
+    // free panel's Fan does; Grid, Ring and a saved Möbius do not, and Ring
+    // size and how far a folder opens along the dock are never offered.
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    for (const QString &edgePanel : {QStringLiteral("bottom"), bar}) {
+        for (const QString &layout : {QStringLiteral("fan"), QStringLiteral("track"), QStringLiteral("arc"),
+                                      QStringLiteral("grid"), QStringLiteral("ring"), QStringLiteral("mobius")}) {
+            const QString tag = edgePanel + QLatin1Char('/') + layout;
+            QVERIFY2(setOn(edgePanel, {{"folderLayout", layout}}), qPrintable(tag));
+            const QStringList page = behaviourOf(edgePanel);
+            QVERIFY2(!page.isEmpty(), qPrintable(tag));
+            QStringList shown;
+            for (const QString &key : page)
+                if (shapeKeys.contains(key)) shown.append(key);
+            const bool fan = layout == QStringLiteral("fan") || layout == QStringLiteral("track")
+                || layout == QStringLiteral("arc");
+            QVERIFY2(shown == (fan ? QStringList{QStringLiteral("folderFanOpening")} : QStringList{}),
+                     qPrintable(tag + QStringLiteral(": ") + shown.join(QLatin1Char(','))));
+            if (fan)
+                QCOMPARE(page.indexOf(QStringLiteral("folderFanOpening")),
+                         page.indexOf(QStringLiteral("folderLayout")) + 1);
+        }
+        QVERIFY(setOn(edgePanel, {{"folderLayout", "fan"}}));
+        const QVariantList edgeFields = backend.panelSettingsEditorSnapshot(edgePanel, QStringLiteral("studio"))
+            .value(QStringLiteral("panelFields")).toList();
+        const QVariantMap edgeOpening = fieldByKey(edgeFields, QStringLiteral("folderFanOpening"));
+        QCOMPARE(edgeOpening.value(QStringLiteral("minimumValue")).toInt(), 40);
+        QCOMPARE(edgeOpening.value(QStringLiteral("maximumValue")).toInt(), 160);
+        QCOMPARE(edgeOpening.value(QStringLiteral("defaultValue")).toInt(), 90);
+        QVERIFY2(fieldByKey(edgeFields, QStringLiteral("folderRingSize")).isEmpty(), qPrintable(edgePanel));
+        QVERIFY2(fieldByKey(edgeFields, QStringLiteral("folderTrackReach")).isEmpty(), qPrintable(edgePanel));
+        // The value reaches the panel's applet.
+        QVERIFY2(setOn(edgePanel, {{"folderFanOpening", 140}}), qPrintable(edgePanel));
+        QCOMPARE(backend.panelRendererConfiguration(edgePanel).value(QStringLiteral("folderFanOpening")).toInt(), 140);
+    }
+}
+
+void PanelWindowCapabilityTest::edgeFolderPopupsTakeTheirSettings()
+{
+    // An edge panel's or a bar's folder popup opens its Fan Fan opening wide,
+    // its ends clear of the dock's icons drawn past their cells (on stands or
+    // in a hologram's light), and stands its children on Folder item stands;
+    // a free panel's popup keeps its half circle and has no stands.
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
+    const QString host = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/FolderExpansionHost.qml"))
+        .simplified();
+    QVERIFY(!applet.isEmpty() && !host.isEmpty());
+    const qsizetype start = applet.indexOf(QStringLiteral("FolderExpansionHost {"));
+    const qsizetype end = applet.indexOf(QStringLiteral("FolderTrackHost {"), start);
+    QVERIFY(start >= 0 && end > start);
+    const QString popup = applet.mid(start, end - start);
+    for (const QString &code : {
+             QStringLiteral("fanOpening: Number(root.configuration.folderFanOpening || 90)"),
+             QStringLiteral("dockReaches: panelScene.pedestalHeadroom"),
+             QStringLiteral("standAppearance: panelScene.appearance")})
+        QVERIFY2(popup.contains(code), qPrintable(code));
+    // Its children stand on Folder item stands, as a free panel's opening's
+    // do, with the same settings.
+    QCOMPARE(applet.count(QStringLiteral("pedestalSettings: root.folderStandsSeenAt(panelScene.standSeenAngle)")), 2);
+    QVERIFY(popup.contains(QStringLiteral("pedestalSettings: root.folderStandsSeenAt(panelScene.standSeenAngle)")));
+    for (const QString &code : {
+             QStringLiteral("fanOpening: root.panelEdge === \"free\" ? 0 : root.fanOpening"),
+             QStringLiteral("fanClearance: root.panelEdge === \"free\" ? 0 "
+                            ": Math.max(0, root.dockReach + 4 - root.folderGap - content.padding)"),
+             QStringLiteral("pedestalSettings: root.panelEdge === \"free\" ? ({}) : root.pedestalSettings"),
+             QStringLiteral("standAppearance: root.standAppearance")})
+        QVERIFY2(host.contains(code), qPrintable(code));
 }
 
 // An Empty free panel holds the folders, files and applications dropped on

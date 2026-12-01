@@ -24,6 +24,17 @@ TestCase {
             Item { objectName: "previewAnchor"; x: 468; y: 268; width: 64; height: 64 }
         }
     }
+    // Shaped like the dock's own point for a window list: one pixel on the
+    // icon's outward side.
+    Component {
+        id: pointWindowComponent
+        Window {
+            width: 1000; height: 600
+            flags: Qt.Tool | Qt.FramelessWindowHint
+            visible: true
+            Item { objectName: "previewPoint"; x: 500; y: 300; width: 1; height: 1 }
+        }
+    }
     Component {
         id: thumbnailAdapter
         Item {
@@ -262,6 +273,99 @@ TestCase {
                 && host.x + host.width <= screen.virtualX + screen.width
                 && host.y + host.height <= screen.virtualY + screen.height
         })
+        host.closePreview()
+        tryCompare(host, "visible", false)
+        window.close()
+    }
+
+    // On an edge panel or a bar the list is attached to a line through the
+    // icon's point along the edge, a screen's length past it either way, and
+    // the point itself across the edge: Plasma's rule that moves a popup to
+    // the screen's middle cannot apply. A free panel's list keeps the point.
+    function test_listIsAttachedAlongItsEdge_data() { return test_hostLocations_data() }
+    function test_listIsAttachedAlongItsEdge(data) {
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const point = findChild(window, "previewPoint")
+        verify(waitForRendering(point))
+        const host = createTemporaryObject(hostComponent, testCase, {
+            anchorItem: point, panelEdge: data.edge, outwardNormal: data.normal,
+            windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(host.openPreview(false), "the list opens against the icon's point")
+        tryCompare(host, "visible", true)
+        compare(host.location, data.location)
+        if (data.edge === "free") {
+            compare(host.visualParent, point, "a free panel's list keeps its icon's point")
+            host.closePreview()
+            return
+        }
+        function checkLine(tag) {
+            const line = host.visualParent
+            verify(line !== null && line !== point && line.parent === point, tag + ": a line through the point")
+            const middle = line.mapToItem(point, line.width / 2, line.height / 2)
+            fuzzyCompare(middle.x, 0.5, 0.001)
+            fuzzyCompare(middle.y, 0.5, 0.001)
+            const alongWidth = host.location === PlasmaCore.Types.TopEdge
+                || host.location === PlasmaCore.Types.BottomEdge
+            compare(alongWidth ? line.height : line.width, 1, tag + ": across the edge the line is the point")
+            const length = alongWidth ? line.width : line.height
+            const longest = Math.max(point.Screen.width, point.Screen.height)
+            verify(length >= 2 * longest, tag + ": a screen's length either way, " + length)
+            return length
+        }
+        const length = checkLine(data.tag)
+        const alongWidth = data.edge === "top" || data.edge === "bottom"
+        verify(length >= 1.5 * (alongWidth ? host.width : host.height), "Plasma's centring rule cannot apply")
+        host.closePreview()
+        tryCompare(host, "visible", false)
+        // Moved to an edge of the other kind, the line turns with it.
+        host.panelEdge = alongWidth ? "left" : "bottom"
+        host.outwardNormal = alongWidth ? ({ x: 1, y: 0 }) : ({ x: 0, y: -1 })
+        checkLine(data.tag + " turned")
+    }
+    // The real list, on the disposable Wayland session: an icon 60 pixels past
+    // the screen's middle keeps its list on itself, where Plasma moved the
+    // list to the middle before.
+    function test_liveListStaysOnItsIconOffTheMiddle_data() { return test_hostLocations_data().slice(0, 4) }
+    function test_liveListStaysOnItsIconOffTheMiddle(data) {
+        if (Qt.platform.pluginName !== "wayland")
+            skip("requires the disposable Wayland rendering-import-smoke session")
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const point = findChild(window, "previewPoint")
+        verify(waitForRendering(point))
+        const screen = point.Screen
+        const origin = window.contentItem.mapToGlobal(0, 0)
+        const alongWidth = data.edge === "top" || data.edge === "bottom"
+        if (alongWidth) {
+            point.x = screen.virtualX + screen.width / 2 + 60 - origin.x
+            point.y = data.edge === "bottom" ? window.height - 40 : 40
+        } else {
+            point.y = screen.virtualY + screen.height / 2 + 60 - origin.y
+            point.x = data.edge === "right" ? window.width - 40 : 40
+        }
+        verify(point.x >= 0 && point.x < window.width && point.y >= 0 && point.y < window.height,
+               "the point lies in its window")
+        const host = createTemporaryObject(hostComponent, testCase, {
+            anchorItem: point, panelEdge: data.edge, outwardNormal: data.normal,
+            windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(host.openPreview(true))
+        tryCompare(host, "visible", true)
+        verify(waitForRendering(host.mainItem))
+        verify((alongWidth ? host.width : host.height) / 2 > 75, "Plasma's old rule would have moved this list")
+        tryVerify(function() {
+            const centre = point.mapToGlobal(0.5, 0.5)
+            const middle = alongWidth ? host.x + host.width / 2 : host.y + host.height / 2
+            const dx = host.x + host.width / 2 - centre.x
+            const dy = host.y + host.height / 2 - centre.y
+            return Math.abs(middle - (alongWidth ? centre.x : centre.y)) <= 1
+                && dx * data.normal.x + dy * data.normal.y > 0
+        }, 3000, data.tag + ": the list stays on its icon, " + JSON.stringify([host.x, host.y, host.width,
+                 host.height, point.mapToGlobal(0.5, 0.5).x, point.mapToGlobal(0.5, 0.5).y]))
         host.closePreview()
         tryCompare(host, "visible", false)
         window.close()

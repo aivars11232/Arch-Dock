@@ -462,8 +462,8 @@ const QVector<Descriptor> &schemaFields()
                        "radial", "vertical", "horizontal", "elastic", "physics"}, false, true,
               editor("panels-behavior", "Folder layout", "combo", {"studio", "native"},
                      "folder-content")),
-        // A free panel's folder shapes:
-        // each is shown while its layout is chosen.
+        // A free panel's folder shapes: each is shown while its layout is
+        // chosen. Fan opening also shapes an edge panel's or a bar's Fan.
         panel("folderFanOpening", Access::Editor, Type::Integer,
               Normalization::IntegerRange, 90, "content.folderFanOpening", 40, 160, {}, false, true,
               editor("panels-behavior", "Fan opening", "spin", {"studio"}, "folder-content", {},

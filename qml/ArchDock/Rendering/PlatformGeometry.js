@@ -553,6 +553,31 @@ function pedestalOutline(kind, thickness, tilt) {
     return { top: top, bottom: bottom, reach: pedestalShapeReach(kind) }
 }
 
+// How much a stand's own motion moves a flat stand (IconScene's stand layer):
+// "lift" raises and lowers it by that share of the icon's size (Bob, Float),
+// "grow" grows it about its foot by that share (Pulse), "tip" tips it about
+// its foot by up to that many degrees (Sway).
+function pedestalMotionAmount(animation, kind) {
+    if (kind === "lift")
+        return animation === "bob" ? 0.04 : animation === "float" ? 0.03 : 0;
+    if (kind === "grow")
+        return animation === "pulse" ? 0.06 : 0;
+    if (kind === "tip")
+        return animation === "sway" ? 8 : 0;
+    return 0;
+}
+
+// How far that motion takes a stand of `layout` (pedestalLayout()) past its
+// place, for an icon of `size`: below its foot (lowered, or its foot's
+// corners tipped down) and to either side (grown, or its top tipped out).
+function pedestalMotionReach(animation, layout, size) {
+    const width = Math.max(0, Number(layout && layout.width) || 0);
+    const height = Math.max(0, Number(layout && layout.height) || 0);
+    const tip = pedestalMotionAmount(animation, "tip") * Math.PI / 180;
+    return { below: pedestalMotionAmount(animation, "lift") * size + width / 2 * Math.sin(tip),
+             across: width / 2 * pedestalMotionAmount(animation, "grow") + height * Math.sin(tip) };
+}
+
 // A flat stand's measures in pixels for an icon of `size` (the flat
 // painter's and a folder opening's): the stand seen `pedestalViewAngle`
 // degrees from above (default `pedestalTilt2D`), or `pedestalSeenAngle`

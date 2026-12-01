@@ -65,6 +65,35 @@
   reaches past the panel, and offers "Make it an Arch Dock bar", which
   hides the same way and shows them whole.
 
+- **Ring folders on edge panels show every item.** A folder opened as a
+  Ring on an edge panel or an Arch Dock bar opened a large see-through box
+  showing only some of its items. It now opens as a free panel's small
+  ring beside the folder, every item whole: six named items at once on one
+  ring, the others brought round by the wheel, the keys or a drag; without
+  names a second ring round the first. A saved Möbius opens as this ring.
+
+- **The edge Fan opens as wide as Fan opening.** An edge panel's or a bar's
+  Fan was a half circle whose end items stood level with the folder, on a
+  bottom panel their names on the panel's edge. It is now the free panel's
+  Fan: Fan opening wide (90 degrees by default), centred on the way out of
+  the panel, its ends clear of the panel's icons. Panel Studio offers Fan
+  opening on edge panels and bars.
+
+- **Folder item stands on edge panels and bars.** Pedestals > Folder item
+  stands acted on free panels only. A folder opened on an edge panel or a
+  bar now stands its items on them as a free panel's does: the same shape,
+  look, colour, glow and motion, and on a 3D panel seen as the panel's own
+  stands are.
+
+- **Folders on side panels open on their folder.** On a left or right edge
+  panel or bar a folder opened along the panel away from itself, placed by
+  the height of the folder opened before it; a folder clicked while another
+  one's was open opened on the first. Each now opens on its own folder.
+
+- **Window lists stay on their icon.** On an edge panel or bar, an icon near
+  the screen's middle had its window list opened in the middle of the
+  screen, beside the icon. It now opens on the icon.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

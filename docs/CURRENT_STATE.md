@@ -115,6 +115,40 @@ hop-disc-bottom-25 row; visibility-window.py `grown_icons_past_the_panel`,
 see-through strip's edge by its long side; window-interaction-smoke's
 fault-1 step runs with Magnification off.
 
+Piece 5 (faults 6, 8, 12, 13, 44), the edge popup (FolderExpansionHost +
+FolderExpansion, laid out by `LayoutEngine.expansionGeometry`); free panels'
+openings unchanged. Fault 6: `folderCurvePitch`, `smallRingSteps`,
+`smallRingRadius`, `ringChordFit` shared with `folderShapePlanned` (moved
+unchanged); `expansionRing` (the free small ring at the first size fitting the
+popup's room, giving way for very large items) and the ring branch of
+`expansionGeometry` (box = cells unless the ring is windowed;
+`geometry.ring`); FolderExpansion `roomHeight`, `ring`/`travels`/`ringTrack`
+(`folderTrackLayout`, travel `-pathOffset`) and an opacity read from the point
+alone. Fault 13: `fanAtSmallest` (shared), `fanHold`, `fanRadius`, the
+`fanOpening`/`fanClearance` options (`pathOpening`, `pathAcrossCentre`) sized
+to `roomHeight`, `expansionPath` shrinking a short view's fan about the
+folder, `acrossCentre` in `expansionPathPoint`; the host's `fanOpening` and
+`fanClearance` from `dockReaches` (`panelScene.pedestalHeadroom`);
+PanelWindowSettings offers Fan opening on edge panels and bars (inactive with
+Grid, Ring, Möbius). Fault 12: cells hold `standAbove`/`standBelow`/
+`standWidth` plus the stand's motion (`PlatformGeometry.pedestalMotionReach`,
+whose `pedestalMotionAmount` IconScene's stand layer now reads); the popup's
+IconScene takes `tileSettings`/`standAppearance`, its icon at
+`standLayout.above`, the name under the stand as drawn, no opening rise on
+stands; main.qml passes `folderStandsSeenAt(panelScene.standSeenAngle)` and
+`panelScene.appearance`. Fault 8: `FolderExpansion.layOut()` before
+`attach()` and a shown popup's `visualParent` set again (`edgeHeld`). Fault
+44: WindowPreviewHost `anchorItem` and a line along the edge as its
+`visualParent` (a screen's longer side either way, the point across).
+Tests: tst_DockGeometry, tst_FolderExpansion, tst_WindowPreviewPopup (live
+Wayland rows in rendering-import-smoke), tst_PlatformGeometry;
+PanelWindowCapabilityTest `studioFolderShapeRows` (edge part),
+`edgeFolderPopupsTakeTheirSettings`, the truth matrix; RendererCapabilityTest
+`standSeenAngle` guard; visibility-window.py folder steps (top-panel Fan with
+stands, stands on every edge, side placement, Ring), window list step,
+piece 4's moved-panel step counting the dock leaving the see-through window;
+window-interaction-smoke TIMEOUT 180.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import "MotionChannels.js" as MotionChannels
+import "PlatformGeometry.js" as PlatformGeometry
 
 // Shared presentation only; the panel backend revalidates every selected ID.
 QQC2.Pane {
@@ -36,16 +37,51 @@ QQC2.Pane {
     // original frame, opening to the right.
     property string expansionSide: ""
     property real expansionLean: 0
+    // An edge panel's or a bar's Fan opens this many degrees wide, as a free
+    // panel's Fan does, its ends at least `fanClearance` out of the near edge;
+    // 0 keeps the half circle.
+    property real fanOpening: 0
+    property real fanClearance: 0
+    // The stands under the children (an edge panel's or a bar's Folder item
+    // stands), and the panel's look that stands in the panel's look wear;
+    // none by default.
+    property var pedestalSettings: ({})
+    property string standAppearance: "glass"
+    // Measured at the size the children are drawn (16 to 128), not from
+    // `geometry`, which these measures feed.
+    readonly property var standLayout: PlatformGeometry.pedestalLayout(pedestalSettings,
+        Math.max(16, Math.min(128, childIconSize)))
+    // How far the stands' own motion takes them past their place: the view
+    // keeps that room, as a free panel's opening keeps a margin round its items.
+    readonly property var standMotion: standLayout.drawn
+        ? PlatformGeometry.pedestalMotionReach(String(pedestalSettings.pedestalAnimation || "none"),
+                                               standLayout, Math.max(16, Math.min(128, childIconSize)))
+        : ({ below: 0, across: 0 })
     readonly property var entries: (snapshot.entries || []).slice(0, 48)
+    // The height the view may take: the popup's, less the line naming the
+    // selected child (names off) and the notice of a long folder. Measured by
+    // the font rather than by those lines, whose wrapping follows the view.
+    readonly property real roomHeight: Math.max(56, maximumHeight - padding * 2
+        - (entries.length > 0 && !showNames ? Math.ceil(nameMetrics.height) + column.spacing : 0)
+        - (snapshot.truncated === true ? Math.ceil(nameMetrics.height) + column.spacing : 0))
     readonly property var geometry: LayoutEngine.expansionGeometry(
         layout, entries.length, childIconSize, 6, 140, Math.ceil(Math.sqrt(entries.length)), {
             maximumWidth: Math.max(56, maximumWidth - padding * 2),
             maximumHeight: Math.max(56, maximumHeight - padding * 2),
+            roomHeight: roomHeight,
             labelWidth: showNames ? 108 : 0,
             labelHeight: showNames ? nameMetrics.height * 2 + 4 : 0,
             compactPath: true,
             side: expansionSide,
-            lean: expansionLean
+            lean: expansionLean,
+            fanOpening: fanOpening,
+            fanClearance: fanClearance,
+            // A stand's picture keeps 2 pixels below it (IconScene's stand
+            // layer); the name starts under it and keeps its two lines inside
+            // the cell.
+            standAbove: standLayout.above,
+            standBelow: standLayout.drawn ? standLayout.below + 2 + standMotion.below : 0,
+            standWidth: standLayout.drawn ? standLayout.width + 2 * standMotion.across : 0
         })
     readonly property bool expansionVertical: geometry.side === "top" || geometry.side === "bottom"
     // Where the folder stands along the popup edge nearest it, in this
@@ -54,15 +90,24 @@ QQC2.Pane {
         ? padding + viewport.x + Math.max(0, Math.min(geometry.anchor.x, viewport.width))
         : padding + viewport.y + Math.max(0, Math.min(geometry.anchor.y, viewport.height))
     // A compact Fan or Arc holds as many children as stand on its half circle
-    // and moves the rest along it: one wheel notch is one child.
+    // and moves the rest along it; a ring holds as many as its circles do and
+    // brings the rest round them: one wheel notch is one child.
     readonly property real pathScrollStep: 20 * Math.max(1, Qt.styleHints.wheelScrollLines)
-    // How far one wheel notch scrolls: one child along a path, one row of
-    // a grid or a ring, one column sideways.
-    readonly property real notchHeight: geometry.followsPath ? pathScrollStep : geometry.cellHeight + 6
+    // How far one wheel notch scrolls: one child along a path or round a
+    // ring, one row of a grid, one column sideways.
+    readonly property real notchHeight: travels ? pathScrollStep : geometry.cellHeight + 6
     readonly property real notchWidth: geometry.cellWidth + 6
     readonly property var path: LayoutEngine.expansionPath(geometry, viewport.height)
-    readonly property int pathTarget: geometry.followsPath
-        ? Math.max(0, Math.min(path.maximumOffset,
+    // A ring's circles (LayoutEngine.expansionRing()), fitted to the view.
+    readonly property var ring: geometry.ring || null
+    // Children that travel rather than scroll: along a path or round a ring,
+    // from the first child to the last.
+    readonly property bool travels: geometry.followsPath || ring !== null
+    readonly property int travelCapacity: ring ? ring.slots : path.capacity
+    readonly property int travelMaximum: ring ? ring.maximumOffset : path.maximumOffset
+    readonly property real travelPitch: ring ? ring.pitch : geometry.pathPitch
+    readonly property int pathTarget: travels
+        ? Math.max(0, Math.min(travelMaximum,
             Math.round(viewport.contentY / pathScrollStep))) : 0
     // The path rests on whole children, so both ends of the curve stay filled
     // wherever a drag happens to let go.
@@ -71,6 +116,18 @@ QQC2.Pane {
         enabled: root.opened && !root.openingInProgress && !root.reducedMotion
             && !root.keyboardSelection
         NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+    }
+    // Where each child of a ring stands once it has travelled `pathOffset`
+    // children round it: the next ones come in at the circles' end as the
+    // first ones leave beside the folder.
+    readonly property var ringTrack: ring ? LayoutEngine.folderTrackLayout(ring.samples,
+        entries.length, ring.pitch, -pathOffset, { closed: true, capacity: ring.capacity,
+            rings: ring.rings, ringLimits: ring.limits }) : null
+    function ringPlace(index) {
+        const placed = ringTrack ? ringTrack.entries[index] : null
+        return placed ? { x: placed.x, y: placed.y, onPath: placed.onTrack === true,
+                          visibility: placed.visibility }
+                      : { x: 0, y: 0, onPath: false, visibility: 0 }
     }
     readonly property var openingProfiles: [{
         id: "folder-open", target: "icon", trigger: "panel-reveal",
@@ -147,6 +204,12 @@ QQC2.Pane {
         }
         runPhase(0)
     }
+    // Lays the contents out now. A Column places its children, and learns its
+    // own height, only when its window draws a frame; a hidden popup draws
+    // none, so measured before this it still has the last folder's height.
+    function layOut() {
+        column.forceLayout()
+    }
     // Opened again while it was closing: it opens from where it has got to.
     function reopen() {
         if (!closing) return
@@ -170,13 +233,10 @@ QQC2.Pane {
         if (opened) {
             if (!reducedMotion) runPhase(1)
             viewport.cancelFlick()
-            // A ring starts beside the folder: when it is larger than the
-            // popup, the folder's end of it is shown first.
-            const fromFolder = geometry.layout === "ring"
-            viewport.contentX = fromFolder && geometry.side === "left"
-                ? Math.max(0, viewport.contentWidth - viewport.width) : 0
-            viewport.contentY = fromFolder && geometry.side === "top"
-                ? Math.max(0, viewport.contentHeight - viewport.height) : 0
+            // Every opening starts at its first children: a ring's first one
+            // stands beside the folder.
+            viewport.contentX = 0
+            viewport.contentY = 0
             selectedChildId = entries.length ? String(entries[0].id) : ""
             keyboardSelection = false
         }
@@ -201,10 +261,11 @@ QQC2.Pane {
         const index = Math.max(0, Math.min(entries.length - 1, indexForId(selectedChildId) + delta))
         selectedChildId = String(entries[index].id)
         viewport.cancelFlick()
-        if (geometry.followsPath) {
-            // Bring the selected child onto the path with the least travel.
-            const offset = Math.max(index - (path.capacity - 1), Math.min(index, pathTarget))
-            viewport.contentY = Math.max(0, Math.min(path.maximumOffset, offset)) * pathScrollStep
+        if (travels) {
+            // Bring the selected child onto the path or the ring with the
+            // least travel.
+            const offset = Math.max(index - (travelCapacity - 1), Math.min(index, pathTarget))
+            viewport.contentY = Math.max(0, Math.min(travelMaximum, offset)) * pathScrollStep
             return
         }
         const point = geometry.entries[index]
@@ -260,10 +321,10 @@ QQC2.Pane {
                             return total + (label.visible ? label.implicitHeight + column.spacing : 0)
                         }, 0))) : 0
             contentWidth: root.geometry.width
-            // A path does not scroll as a list: the view only supplies how far
-            // the folder has moved along it.
-            contentHeight: root.geometry.followsPath
-                ? height + root.path.maximumOffset * root.pathScrollStep
+            // A path or a ring does not scroll as a list: the view only
+            // supplies how far the folder has moved along it.
+            contentHeight: root.travels
+                ? height + root.travelMaximum * root.pathScrollStep
                 : root.geometry.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -278,9 +339,9 @@ QQC2.Pane {
                 flickables: [viewport]
                 verticalNotch: root.notchHeight
                 horizontalNotch: root.notchWidth
-                // A touchpad moves a path one child per pitch of travel.
-                verticalPixelScale: root.geometry.followsPath
-                    ? root.pathScrollStep / Math.max(1, root.geometry.pathPitch) : 1
+                // A touchpad moves a path or a ring one child per pitch of travel.
+                verticalPixelScale: root.travels
+                    ? root.pathScrollStep / Math.max(1, root.travelPitch) : 1
                 sensitivity: root.scrollSensitivity
             }
             Repeater {
@@ -292,38 +353,51 @@ QQC2.Pane {
                     readonly property var point: root.geometry.followsPath
                         ? LayoutEngine.expansionPathPoint(root.geometry, root.path,
                                                           index, root.pathOffset)
+                        : root.ring ? root.ringPlace(index)
                         : root.geometry.entries[index] || ({ x: 0, y: 0 })
                     readonly property bool onPath:
-                        !root.geometry.followsPath || point.onPath === true
+                        !root.travels || point.onPath === true
                     objectName: "folder-child-" + index
                     // The curve stays where it is while the view moves under
                     // it: wheel, held dragging and keys all walk the same path.
                     x: point.x
-                    y: root.geometry.followsPath ? viewport.contentY + point.y : point.y
+                    y: root.travels ? viewport.contentY + point.y : point.y
                     width: root.geometry.cellWidth
                     height: root.geometry.cellHeight
                     // A child beyond either end stays in the scene for
-                    // assistive tools but is neither drawn nor pressed.
-                    opacity: root.geometry.followsPath ? point.visibility : 1
+                    // assistive tools but is neither drawn nor pressed. A
+                    // child on a path or a ring carries how much of it is
+                    // shown; a laid-out child is shown whole. Read from the
+                    // point alone, so a change of layout never pairs the new
+                    // layout with the old point.
+                    opacity: point.visibility !== undefined ? point.visibility : 1
                     Accessible.role: Accessible.Button
                     Accessible.name: String(modelData.displayName || modelData.name || "")
                     Accessible.onPressAction: root.selectChild(String(modelData.id))
                     IconMotionController {
                         id: motion
                         objectName: "folder-motion-" + child.index
-                        profiles: root.openingProfiles
+                        // An item on a stand does not rise into its place: it
+                        // would pass over its stand. A free panel's opening
+                        // does not raise its items either.
+                        profiles: root.standLayout.drawn ? [] : root.openingProfiles
                         reducedMotion: root.reducedMotion
                         revealed: root.opened
                         sceneVisible: root.visible && root.opened
                         entryIndex: child.index
                     }
                     IconScene {
+                        id: iconView
                         x: (parent.width - width) / 2
+                        // Risen over its stand, as on a free panel's opening.
+                        y: root.standLayout.above
                         width: root.geometry.iconSize
                         height: width
                         entry: child.modelData
                         logicalSize: root.geometry.iconSize
                         iconStyleDefinition: root.iconStyleDefinition
+                        tileSettings: root.pedestalSettings
+                        standAppearance: root.standAppearance
                         showIndicator: false
                         disabled: child.modelData.selectable !== true
                         hovered: pointer.containsMouse || (root.keyboardSelection
@@ -337,7 +411,11 @@ QQC2.Pane {
                         // sharp: the desktop label is drawn through its
                         // shadow's picture.
                         x: Math.round(child.x - viewport.contentX) - (child.x - viewport.contentX)
-                        y: Math.round(child.y - viewport.contentY + root.geometry.iconSize + 4)
+                        // Under the icon and under its stand as drawn.
+                        y: Math.round(child.y - viewport.contentY
+                                      + Math.max(root.geometry.iconSize + root.standLayout.above
+                                                     + root.standLayout.below,
+                                                 iconView.y + iconView.standDrawnBottom) + 4)
                             - (child.y - viewport.contentY)
                         width: parent.width
                         height: Math.max(0, root.geometry.cellHeight - y)

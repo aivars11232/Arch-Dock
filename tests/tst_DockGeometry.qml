@@ -1,6 +1,7 @@
 import QtQuick 2.15
 import QtTest 1.3
 import ArchDock.Rendering 1.0
+import "../qml/ArchDock/Rendering/PlatformGeometry.js" as PlatformGeometry
 
 TestCase {
     name: "DockGeometry"
@@ -1446,6 +1447,342 @@ TestCase {
                 compare(JSON.stringify(right.entries), JSON.stringify(before.entries),
                         layout + ": opening to the right is the original frame")
             compare(before.side, "right")
+        }
+    }
+
+    // An edge panel's or a bar's ring opens in its popup as a free panel's
+    // small ring: the same circles, from the point nearest the folder,
+    // clockwise, small enough to fit the popup, every child whole in it.
+    function test_edgeRingIsTheFreePanelsSmallRing_data() {
+        const rows = []
+        for (const side of ["top", "bottom", "left", "right"]) {
+            for (const count of [2, 3, 4, 5, 6])
+                rows.push({ tag: side + "/" + count, side: side, count: count, named: true })
+            rows.push({ tag: side + "/12-icons", side: side, count: 12, named: false })
+        }
+        return rows
+    }
+    function test_edgeRingIsTheFreePanelsSmallRing(data) {
+        const labelWidth = data.named ? 108 : 0, labelHeight = data.named ? 36.65625 : 0
+        const value = LayoutEngine.expansionGeometry("ring", data.count, 48, 6, 140, 4, {
+            maximumWidth: 620, maximumHeight: 400, labelWidth: labelWidth,
+            labelHeight: labelHeight, compactPath: true, side: data.side })
+        const out = { top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 },
+                      left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[data.side]
+        const free = LayoutEngine.folderShape("ring", {
+            folder: { x: 0, y: 0 }, outward: out, fromEdge: true, iconSize: 48,
+            cellWidth: data.named ? 108 : 48, cellHeight: 48 + labelHeight, gap: 6,
+            count: data.count, ringSize: "small", obstacles: [],
+            screen: { x: -5000, y: -5000, width: 10000, height: 10000 } })
+        compare(free.turn, 0, "the free ring opens straight out")
+        compare(free.fewer, 0, "the free ring is at its largest")
+        const laid = LayoutEngine.folderTrackLayout(free.samples, data.count, free.pitch, 0, {
+            closed: true, capacity: free.capacity, rings: free.rings || [],
+            ringLimits: free.ringCapacities || [] })
+        verify(value.width <= 620 && value.height <= 400,
+               data.tag + ": fits the popup, " + value.width + "x" + value.height)
+        verify(value.ring, data.tag + ": a ring's circles")
+        fuzzyCompare(value.ring.radius, free.radius, 0.01)
+        fuzzyCompare(value.ring.outerRadius, free.outerRadius || 0, 0.01)
+        compare(value.ring.slots, laid.capacity)
+        for (let index = 0; index < data.count; ++index) {
+            const entry = value.entries[index]
+            verify(entry.onPath === true && entry.visibility === 1, data.tag + ": child " + index + " is shown")
+            verify(entry.x >= -0.001 && entry.x + value.cellWidth <= value.width + 0.001
+                   && entry.y >= -0.001 && entry.y + value.cellHeight <= value.height + 0.001,
+                   data.tag + ": child " + index + " lies whole in the popup")
+            // Its icon's middle about the circles' centre, as on the free ring.
+            fuzzyCompare(entry.x + value.cellWidth / 2 - value.ring.centre.x,
+                         laid.entries[index].x - free.centre.x, 0.5)
+            fuzzyCompare(entry.y + 24 - value.ring.centre.y,
+                         laid.entries[index].y - free.centre.y, 0.5)
+        }
+        if (data.named) {
+            // The folder stands on the near edge; the first child is beside it.
+            const vertical = data.side === "top" || data.side === "bottom"
+            const near = { right: 0, left: value.width, top: value.height, bottom: 0 }[data.side]
+            fuzzyCompare(vertical ? value.anchor.y : value.anchor.x, near, 0.001)
+            const distance = e => Math.hypot(e.x + value.cellWidth / 2 - value.anchor.x,
+                                             e.y + value.cellHeight / 2 - value.anchor.y)
+            const nearest = value.entries.reduce((best, e, index) =>
+                distance(e) < distance(value.entries[best]) ? index : best, 0)
+            compare(nearest, 0, data.tag + ": the first child stands beside the folder")
+        }
+    }
+
+    // A ring keeps to its popup's room: more named children than its one
+    // circle holds come round it, a second circle only where it fits, and
+    // very large children give way to the room.
+    function test_edgeRingKeepsToItsPopupsRoom() {
+        const named = { labelWidth: 108, labelHeight: 36.65625, compactPath: true }
+        function ring(count, size, extra) {
+            return LayoutEngine.expansionGeometry("ring", count, size, 6, 140, 4,
+                Object.assign({ maximumWidth: 620, maximumHeight: 400, side: "top" }, extra || {}))
+        }
+        function inside(value) {
+            for (const entry of value.entries)
+                verify(entry.x >= -0.001 && entry.x + value.cellWidth <= value.width + 0.001
+                       && entry.y >= -0.001 && entry.y + value.cellHeight <= value.height + 0.001,
+                       "every cell lies in the popup")
+        }
+        const twelve = ring(12, 48, named)
+        compare(twelve.ring.outerRadius, 0, "no second circle fits with names")
+        compare(twelve.ring.rings.length, 0)
+        compare(twelve.ring.slots, 6)
+        compare(twelve.ring.maximumOffset, 6)
+        fuzzyCompare(twelve.ring.radius, Math.hypot(108, 84.65625) + 6, 0.01)
+        for (let index = 0; index < 12; ++index) {
+            compare(twelve.entries[index].onPath, index < 6, "child " + index + " on the ring at rest")
+            compare(twelve.entries[index].visibility, index < 6 ? 1 : 0)
+        }
+        inside(twelve)
+        const roomy = ring(12, 48, Object.assign({}, named, { maximumWidth: 2000, maximumHeight: 2000 }))
+        compare(roomy.ring.rings.length, 1, "with room, a second circle round the first")
+        compare(roomy.ring.slots, 12)
+        fuzzyCompare(roomy.ring.outerRadius - roomy.ring.radius, 108 + 6, 0.01)
+        const lower = ring(6, 48, Object.assign({}, named, { roomHeight: 360 }))
+        verify(lower.height <= 360, "a lower room: " + lower.height)
+        compare(lower.ring.slots, 4)
+        compare(lower.ring.maximumOffset, 2)
+        inside(lower)
+        // Huge children (128 pixels): one is one cell, as before.
+        const one = ring(1, 128, named)
+        compare(one.width, 128)
+        compare(one.height, Math.ceil(128 + 36.65625))
+        const two = ring(2, 128, named)
+        verify(two.height <= 400, "two huge children fit: " + two.height)
+        compare(two.ring.slots, 2)
+        verify(two.entries[0].onPath && two.entries[1].onPath)
+        fuzzyCompare(two.entries[0].y + two.cellHeight, two.height, 1)
+        fuzzyCompare(two.entries[0].x + two.cellWidth / 2, two.width / 2, 1)
+        inside(two)
+        const four = ring(4, 128, named)
+        verify(four.width <= 620 && four.height <= 400, "four huge children: " + four.width + "x" + four.height)
+        compare(four.ring.slots, 2)
+        compare(four.ring.maximumOffset, 2)
+        inside(four)
+        const bare = ring(4, 128, { compactPath: true, roomHeight: 375 })
+        verify(bare.height <= 375, "huge icons alone: " + bare.height)
+        compare(bare.ring.slots, 4)
+        inside(bare)
+    }
+
+    // An edge panel's or a bar's Fan opens Fan opening wide, centred on the
+    // way out, as a free panel's Fan does: the same radius, pitch and number
+    // of children at once, its ends out of the near edge, a lone child
+    // straight out.
+    function edgeFanSides() {
+        return { top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 },
+                 left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }
+    }
+    // A child's arc point (the middle of its cell's near edge) and the fan's
+    // apex (the folder's point on the popup's near edge).
+    function edgeFanPoints(value, path) {
+        const side = value.side
+        const apex = side === "top" ? { x: value.anchor.x, y: value.height }
+            : side === "bottom" ? { x: value.anchor.x, y: 0 }
+            : side === "right" ? { x: 0, y: value.anchor.y } : { x: value.width, y: value.anchor.y }
+        const points = []
+        for (let index = 0; index < path.capacity; ++index) {
+            const cell = LayoutEngine.expansionPathPoint(value, path, index, 0)
+            const w = value.cellWidth, h = value.cellHeight
+            const point = side === "top" ? { x: cell.x + w / 2, y: cell.y + h }
+                : side === "bottom" ? { x: cell.x + w / 2, y: cell.y }
+                : side === "right" ? { x: cell.x, y: cell.y + h / 2 } : { x: cell.x + w, y: cell.y + h / 2 }
+            const out = edgeFanSides()[side]
+            point.depth = (point.x - apex.x) * out.x + (point.y - apex.y) * out.y
+            point.angle = Math.atan2((point.x - apex.x) * -out.y + (point.y - apex.y) * out.x, point.depth)
+            point.cell = cell
+            points.push(point)
+        }
+        return { apex: apex, points: points }
+    }
+    function test_edgeFanIsTheFreePanelsFan_data() {
+        const rows = []
+        for (const side of ["top", "bottom", "left", "right"])
+            for (const opening of [40, 90, 160])
+                for (const named of [true, false])
+                    for (const count of [1, 3, 24])
+                        rows.push({ tag: side + "/" + opening + "/" + (named ? "named" : "icons") + "/" + count,
+                                    side: side, opening: opening, named: named, count: count })
+        return rows
+    }
+    function test_edgeFanIsTheFreePanelsFan(data) {
+        const value = LayoutEngine.expansionGeometry("fan", data.count, 48, 6, 140, 7, {
+            maximumWidth: 1880, maximumHeight: 1040, labelWidth: data.named ? 108 : 0,
+            labelHeight: data.named ? 34 : 0, compactPath: true, side: data.side, fanOpening: data.opening })
+        const path = LayoutEngine.expansionPath(value, value.height)
+        const free = LayoutEngine.folderShape("fan", {
+            folder: { x: 2000, y: 2000 }, outward: edgeFanSides()[data.side], iconSize: 48,
+            cellWidth: value.cellWidth, cellHeight: value.cellHeight, gap: 6, count: data.count,
+            fanOpening: data.opening, screen: { x: 0, y: 0, width: 4000, height: 4000 } })
+        const freeLayout = LayoutEngine.folderTrackLayout(free.samples, data.count, free.pitch, 0,
+                                                          { capacity: free.capacity })
+        const opening = data.opening * Math.PI / 180
+        compare(value.pathRadiusX, value.pathRadiusY, "a circle")
+        fuzzyCompare(path.radiusX, free.radius, 0.01)
+        fuzzyCompare(value.pathPitch, free.pitch, 1e-9)
+        compare(path.capacity, Math.min(data.count, freeLayout.capacity), "as many at once as the free Fan")
+        const fan = edgeFanPoints(value, path)
+        const radius = path.radiusX
+        for (let index = 0; index < fan.points.length; ++index) {
+            const point = fan.points[index]
+            fuzzyCompare(Math.hypot(point.x - fan.apex.x, point.y - fan.apex.y), radius, 0.01)
+            if (index > 0)
+                fuzzyCompare(Math.abs(point.angle - fan.points[index - 1].angle), value.pathPitch / radius, 1e-6)
+            verify(point.cell.x >= -0.001 && point.cell.x + value.cellWidth <= value.width + 0.001
+                   && point.cell.y >= -0.001 && point.cell.y + value.cellHeight <= value.height + 0.001,
+                   data.tag + ": child " + index + " fits the popup")
+        }
+        const first = fan.points[0], last = fan.points[fan.points.length - 1]
+        fuzzyCompare(first.angle, -last.angle, 1e-9)
+        verify((path.capacity - 1) * path.step <= opening + 1e-9, data.tag + ": no wider than Fan opening")
+        if (data.count === 24)
+            verify((path.capacity - 1) * path.step >= opening - path.step, data.tag + ": fills Fan opening")
+        if (data.count === 1) {
+            fuzzyCompare(first.depth, radius, 0.01)
+            verify(first.depth > 40, data.tag + ": a lone child stands straight out")
+        } else {
+            verify(first.depth >= radius * Math.cos(opening / 2) - 0.01 && first.depth > 20,
+                   data.tag + ": the ends stand out of the near edge, " + first.depth)
+        }
+    }
+    // Its ends keep clear of the dock's icons drawn past their cells: the fan
+    // grows only as far as that needs, and where its popup stops it, its
+    // spread narrows instead. Without Fan opening it is the half circle.
+    function test_edgeFanKeepsClearOfTheDock_data() {
+        const rows = [
+            { tag: "few-clear", side: "top", count: 3, clearance: 30, height: 1040 },
+            { tag: "few-grown", side: "top", count: 3, clearance: 40, height: 1040 },
+            { tag: "capped-left", side: "left", count: 24, clearance: 60, height: 300 },
+            { tag: "capped-top", side: "top", count: 24, clearance: 60, height: 200 },
+            { tag: "no-opening", side: "top", count: 24, clearance: 60, height: 1040, opening: 0 }
+        ]
+        for (const side of ["top", "bottom", "left", "right"])
+            rows.push({ tag: "many-" + side, side: side, count: 24, clearance: 60, height: 1040 })
+        return rows
+    }
+    function test_edgeFanKeepsClearOfTheDock(data) {
+        const opening = data.opening === undefined ? 160 : data.opening
+        const value = LayoutEngine.expansionGeometry("fan", data.count, 48, 6, 140, 7, {
+            maximumWidth: 1880, maximumHeight: data.height, compactPath: true, side: data.side,
+            fanOpening: opening, fanClearance: data.clearance })
+        const path = LayoutEngine.expansionPath(value, value.height)
+        const fan = edgeFanPoints(value, path)
+        const ends = Math.min(fan.points[0].depth, fan.points[fan.points.length - 1].depth)
+        const half = (path.capacity - 1) * path.step / 2
+        if (opening === 0) {
+            fuzzyCompare((path.capacity - 1) * path.step, Math.PI, 1e-6)
+            verify(Math.abs(LayoutEngine.expansionPathPoint(value, path, 0, 0).y
+                            + value.cellHeight - value.height) < 0.01, "the half circle's ends lie on the near edge")
+            return
+        }
+        if (data.tag === "few-clear") {
+            fuzzyCompare(path.radiusX, 62, 0.01)
+            verify(ends >= 30, "already clear: " + ends)
+        } else if (data.tag === "few-grown") {
+            verify(path.radiusX > 62 && path.radiusX <= 80, "grown a little: " + path.radiusX)
+            verify(ends >= 40, "clear: " + ends)
+        } else if (data.tag === "capped-left") {
+            fuzzyCompare(path.radiusX, (300 - 48) / 2 / Math.sin(80 * Math.PI / 180), 0.01)
+            verify(half < 80 * Math.PI / 180 && ends >= 60 - 0.01, "narrowed to stay clear: " + ends)
+        } else if (data.tag === "capped-top") {
+            // A popup 200 pixels high holds a radius of 200 less a cell.
+            fuzzyCompare(path.radiusX, 200 - 48, 0.01)
+            verify(half < 80 * Math.PI / 180 && ends >= 60 - 0.01, "narrowed to stay clear: " + ends)
+        } else {
+            verify(ends >= 60, data.tag + ": clear of the dock, " + ends)
+            verify(path.radiusX > 133 && path.radiusX < 60 / Math.cos(80 * Math.PI / 180),
+                   data.tag + ": grown only as far as needed, " + path.radiusX)
+            for (const point of fan.points)
+                verify(point.cell.x >= -0.001 && point.cell.x + value.cellWidth <= value.width + 0.001
+                       && point.cell.y >= -0.001 && point.cell.y + value.cellHeight <= value.height + 0.001,
+                       data.tag + ": every child fits")
+        }
+    }
+
+    // An edge panel's or a bar's popup stands its children on Folder item
+    // stands, as a free panel's opening does: each cell holds the icon risen
+    // over its stand and the stand below and across it. Without stands
+    // nothing changes.
+    // A side panel's Fan stays on its folder when its view is shorter than the
+    // popup's (the line naming the selected child with names off, the notice
+    // of a long folder): it is sized to the view, and a still shorter view
+    // shrinks it about the folder.
+    function test_edgeFanStaysOnItsFolderInAShortView() {
+        for (const side of ["left", "right"]) {
+            for (const size of [96, 128]) {
+                const value = LayoutEngine.expansionGeometry("fan", 5, size, 6, 140, 7, {
+                    maximumWidth: 620, maximumHeight: 400, roomHeight: 373, compactPath: true,
+                    side: side, fanOpening: 90 })
+                const tag = side + "/" + size
+                verify(value.height <= 373, tag + ": sized to the view, " + value.height)
+                for (const view of [value.height, value.height - 30]) {
+                    const path = LayoutEngine.expansionPath(value, view)
+                    fuzzyCompare(path.acrossCentre + value.cellHeight / 2, value.anchor.y, 0.01)
+                    for (let index = 0; index < path.capacity; ++index) {
+                        const point = LayoutEngine.expansionPathPoint(value, path, index, 0)
+                        verify(point.y >= -0.01 && point.y + value.cellHeight <= view + 0.01,
+                               tag + "/" + view + ": child " + index + " fits the view")
+                    }
+                }
+            }
+        }
+    }
+
+    function test_folderExpansionCellsHoldTheirStands() {
+        const base = { maximumWidth: 640, maximumHeight: 420, labelWidth: 108, labelHeight: 40, compactPath: true }
+        for (const side of ["top", "left"]) {
+            for (const layout of ["fan", "grid", "arc", "ring"]) {
+                for (const count of [1, 8, 48]) {
+                    const tag = side + "/" + layout + "/" + count
+                    const plain = LayoutEngine.expansionGeometry(layout, count, 48, 6, 140, 7,
+                        Object.assign({ side: side }, base))
+                    const none = LayoutEngine.expansionGeometry(layout, count, 48, 6, 140, 7,
+                        Object.assign({ side: side, standAbove: 0, standBelow: 0, standWidth: 0 }, base))
+                    compare(JSON.stringify(none), JSON.stringify(plain), tag + ": no stands, no change")
+                    const stood = LayoutEngine.expansionGeometry(layout, count, 48, 6, 140, 7,
+                        Object.assign({ side: side, standAbove: 22, standBelow: 12, standWidth: 130 }, base))
+                    compare(stood.cellHeight, 48 + 22 + 12 + 40, tag + ": the cell holds the stand")
+                    compare(stood.cellWidth, 130, tag + ": as wide as the stand")
+                    if (layout === "grid" || layout === "ring") {
+                        for (const entry of stood.entries)
+                            verify(entry.x >= -0.001 && entry.x + stood.cellWidth <= stood.width + 0.001
+                                   && entry.y >= -0.001 && entry.y + stood.cellHeight <= stood.height + 0.001,
+                                   tag + ": every cell lies in the popup")
+                    }
+                    if (layout === "grid" && count > 1) {
+                        const rows = Array.from(new Set(stood.entries.map(e => e.y))).sort((a, b) => a - b)
+                        for (let index = 1; index < rows.length; ++index)
+                            verify(rows[index] - rows[index - 1] >= stood.cellHeight + 6 - 0.001,
+                                   tag + ": rows a cell and a gap apart")
+                    }
+                    const narrow = LayoutEngine.expansionGeometry(layout, count, 48, 6, 140, 7,
+                        Object.assign({ side: side, standAbove: 22, standBelow: 12, standWidth: 60 }, base))
+                    compare(narrow.cellWidth, 108, tag + ": a narrower stand keeps the name's width")
+                }
+            }
+        }
+        // Rings of named children on stands still fit their popup, a step
+        // smaller where they must.
+        const stands = [
+            { settings: { pedestalShape: "disc" }, most: 6 },
+            { settings: { pedestalShape: "cube", pedestalLift: 0.5 }, most: 5 }
+        ]
+        for (const stand of stands) {
+            const layout = PlatformGeometry.pedestalLayout(stand.settings, 48)
+            verify(layout.drawn, JSON.stringify(stand.settings))
+            for (const side of ["top", "bottom", "left", "right"]) {
+                for (let count = 2; count <= stand.most; ++count) {
+                    const value = LayoutEngine.expansionGeometry("ring", count, 48, 6, 140, 4, {
+                        maximumWidth: 620, maximumHeight: 400, labelWidth: 108, labelHeight: 36.65625,
+                        compactPath: true, side: side, standAbove: layout.above,
+                        standBelow: layout.below + 2, standWidth: layout.width })
+                    verify(value.width <= 620 && value.height <= 400,
+                           stand.settings.pedestalShape + "/" + side + "/" + count + ": the ring fits, "
+                           + value.width + "x" + value.height)
+                }
+            }
         }
     }
 

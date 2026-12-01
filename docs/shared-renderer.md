@@ -899,12 +899,32 @@ opens away from its screen edge; a free panel opens along the folder's outward
 normal and flips only without screen room. Free panels measure that normal from
 the drawn centre (`PanelScene.drawnCentre()`, the projected platform in 3D). The
 popup is attached to an item on the folder icon, placed once from the
-popup's final size, so the anchor lands on the folder. The item is twice as
+popup's size when it opens, so the anchor lands on the folder. An edge
+panel's or a bar's popup is laid out first (`FolderExpansion.layOut()`: a
+hidden window draws no frame, so its Column still had the last folder's
+height), and a popup still shown for another folder is placed again on the
+new one (its `visualParent` set anew); a free panel's Grid popup is measured
+as before. The item is twice as
 long as the popup across its side: `PlasmaQuick::Dialog::popupPosition` moves
 an `AppletPopup` to the middle of the screen when that middle lies inside the
 popup and the attachment is narrow (it compares the distance with half the
 popup's width less a third of the attachment's), which once threw wide
 folders on the middle of the screen. `FolderTrackHost` attaches the same way.
+An edge panel's or a bar's window list (WindowPreviewHost) is attached for the
+same reason to a line through its icon's point along the edge, a screen's
+longer side either way and the point itself across the edge.
+
+An edge popup's Fan (`fanOpening`, `fanClearance`) is the free Fan:
+`fanAtSmallest()` (shared with `folderShapePlanned`) gives its radius and
+children at once, `fanRadius()` grows it only until its ends clear the dock's
+icons drawn past their cells (`PanelScene.pedestalHeadroom`), `fanHold()` says
+how many stand on it and how far round, and `expansionPath()` turns it about
+the folder's point (`acrossCentre`), shrinking a short view's fan about that
+point. Its Ring is `expansionRing()`: the free small ring (`smallRingSteps`,
+`smallRingRadius`, `ringChordFit`, `folderCurvePitch`, shared) at the first size
+whose circles fit the popup's room, its children laid out and moved by
+`folderTrackLayout()`. Folder item stands enlarge the cells by the stand and
+its motion (`PlatformGeometry.pedestalMotionReach`).
 
 ### Along the dock — ADFIX-TASK-001
 

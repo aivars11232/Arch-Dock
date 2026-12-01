@@ -882,4 +882,24 @@ TestCase {
             }
         }
     }
+
+    // How far a stand's own motion takes it: Bob and Float lower it by a
+    // share of the icon, Pulse grows it about its foot, Sway tips it.
+    function test_pedestalMotionReach() {
+        const layout = { width: 50, height: 20 }
+        compare(PlatformGeometry.pedestalMotionAmount("bob", "lift"), 0.04)
+        compare(PlatformGeometry.pedestalMotionAmount("float", "lift"), 0.03)
+        compare(PlatformGeometry.pedestalMotionAmount("pulse", "grow"), 0.06)
+        compare(PlatformGeometry.pedestalMotionAmount("sway", "tip"), 8)
+        compare(PlatformGeometry.pedestalMotionAmount("spin", "lift"), 0)
+        fuzzyCompare(PlatformGeometry.pedestalMotionReach("bob", layout, 96).below, 3.84, 1e-9)
+        fuzzyCompare(PlatformGeometry.pedestalMotionReach("float", layout, 96).below, 2.88, 1e-9)
+        fuzzyCompare(PlatformGeometry.pedestalMotionReach("pulse", layout, 96).across, 1.5, 1e-9)
+        const sway = PlatformGeometry.pedestalMotionReach("sway", layout, 96)
+        fuzzyCompare(sway.below, 25 * Math.sin(8 * Math.PI / 180), 1e-9)
+        fuzzyCompare(sway.across, 20 * Math.sin(8 * Math.PI / 180), 1e-9)
+        const still = PlatformGeometry.pedestalMotionReach("none", layout, 96)
+        compare(still.below, 0)
+        compare(still.across, 0)
+    }
 }

@@ -727,11 +727,11 @@ Item {
             // Its top edge at its place in the frame: the Lift gap, or a
             // hologram's light, under the icon.
             y: standFrame.height / 2 + root.standTop - margin + bob
-            readonly property real bob: root.pedestalAnimation === "bob" ? beat * root.logicalSize * 0.04
-                : root.pedestalAnimation === "float" ? beat * root.logicalSize * 0.03 : 0
+            readonly property real bob: beat * root.logicalSize
+                * PlatformGeometry.pedestalMotionAmount(root.pedestalAnimation, "lift")
             opacity: wearsBody ? 1 : root.pedestalOpacity
-            scale: root.pedestalAnimation === "pulse" ? 1 + beat * 0.06 : 1
-            rotation: root.pedestalAnimation === "sway" ? beat * 8 : 0
+            scale: 1 + beat * PlatformGeometry.pedestalMotionAmount(root.pedestalAnimation, "grow")
+            rotation: beat * PlatformGeometry.pedestalMotionAmount(root.pedestalAnimation, "tip")
             transformOrigin: Item.Bottom
             // A picture the user imported for the stands.
             readonly property string ownPicture: String(root.tileSettings.pedestalPicture || "")

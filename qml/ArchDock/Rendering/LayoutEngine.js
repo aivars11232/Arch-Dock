@@ -1559,8 +1559,103 @@ function expansionVertical(side) {
     return side === "top" || side === "bottom";
 }
 
+// How far apart a folder's children stand on a curve: a name's diagonal and
+// a gap, so no two names touch whichever way the curve runs, or the dock's
+// pitch for icons alone. A free panel's shapes and an edge panel's popup
+// ring both measure by it.
+function folderCurvePitch(size, cellWidth, cellHeight, gap) {
+    const named = cellWidth > size + 0.5 || cellHeight > size + 0.5;
+    return named ? Math.hypot(cellWidth, cellHeight) + gap : size + 14;
+}
+
+// The sizes a small ring tries, largest first. At its smallest it holds six
+// children; a folder with more has a second circle round it, a child's cell
+// further out, for the rest (with `second`: only the ring does). Where the
+// screen is short the first circle holds four, then three, still inside a
+// second one; then the ring does without the second circle and holds six,
+// four, then three; the others come round with the wheel.
+function smallRingSteps(count, second) {
+    const steps = [];
+    const inner = Math.min(count, 6);
+    if (second && count > inner)
+        for (const shown of [inner, 4, 3])
+            if (shown <= inner && !steps.some(function(step) { return step.shown === shown; }))
+                steps.push({ shown: shown, second: true });
+    for (const shown of [inner, 4, 3]) {
+        const held = Math.max(Math.min(count, 3), Math.min(inner, shown));
+        if (!steps.some(function(step) { return !step.second && step.shown === held; }))
+            steps.push({ shown: held, second: false });
+    }
+    return steps;
+}
+
+// Neighbours on a circle stand a chord apart, a little less than the arc
+// between them: the small ring is just wide enough for that chord to be a
+// pitch between `shown` children, and never narrower than a little over an
+// icon.
+function smallRingRadius(shown, pitch, size) {
+    return Math.max(1.2 * size, shown >= 2 ? pitch / (2 * Math.sin(Math.PI / shown)) : 0);
+}
+
+// As many children at once as keep a chord of a pitch apart on a circle of
+// radius `around`.
+function ringChordFit(pitch, around) {
+    return Math.max(1, Math.floor(Math.PI / Math.asin(Math.min(1, pitch / (2 * around))) + 1e-6));
+}
+
+// A folder's ring in a popup (an edge panel's or a bar's; a saved Möbius
+// opens there as this ring): a free panel's small ring, at the first of its
+// sizes whose circles fit the popup's `room`. Where even its smallest does
+// not fit (very large children) its one circle gives way to the room, as the
+// popup's Fan does, and holds as many as stand a pitch apart on it.
+// `samples` are a child's cell top-left with its icon's middle on the circle,
+// about the circle's centre, from the point nearest the folder (straight
+// back against `out`), clockwise on the screen, as a free ring's are.
+function expansionRing(count, size, cellWidth, cellHeight, gap, out, room) {
+    const pitch = folderCurvePitch(size, cellWidth, cellHeight, gap);
+    const back = { x: -out.x, y: -out.y };
+    function circle(around) {
+        const points = [];
+        for (let index = 0; index < 96; ++index) {
+            const turn = 2 * Math.PI * index / 96, c = Math.cos(turn), s = Math.sin(turn);
+            points.push({ x: (back.x * c - back.y * s) * around - cellWidth / 2,
+                          y: (back.x * s + back.y * c) * around - size / 2 });
+        }
+        return points;
+    }
+    // Measured as the popup's box will be rounded, so its view never comes
+    // out a pixel short.
+    function fits(reach) {
+        return Math.ceil(2 * reach + cellWidth - 1e-6) <= room.width
+            && Math.ceil(2 * reach + cellHeight - 1e-6) <= room.height;
+    }
+    let radius = 0, outerRadius = 0, fitted = false;
+    for (const step of smallRingSteps(count, true)) {
+        radius = Math.min(320, smallRingRadius(step.shown, pitch, size));
+        outerRadius = step.second ? radius + Math.max(cellWidth, cellHeight) + gap : 0;
+        if (fits(Math.max(radius, outerRadius))) {
+            fitted = true;
+            break;
+        }
+    }
+    if (!fitted) {
+        // The last size tried has one circle: it shrinks to the room.
+        outerRadius = 0;
+        radius = Math.max(1, Math.floor(Math.min(radius, (room.width - cellWidth) / 2,
+                                                 (room.height - cellHeight) / 2)));
+    }
+    // Neighbours nearer than a cell's diagonal would overlap: then one at a time.
+    const capacity = 2 * radius + 0.5 >= Math.hypot(cellWidth, cellHeight)
+        ? ringChordFit(pitch, radius) : 1;
+    return { pitch: pitch, radius: radius, outerRadius: outerRadius, capacity: capacity,
+             samples: circle(radius), rings: outerRadius > 0 ? [circle(outerRadius)] : [],
+             limits: outerRadius > 0 ? [capacity, ringChordFit(pitch, outerRadius)] : [] };
+}
+
 // Folder expansion shares the canonical positions and their measured bounds.
 // Large pages may scroll; they never shrink icons into unreadable hit targets.
+// A ring is a free panel's small ring fitted to the popup (expansionRing());
+// its children travel round it rather than scrolling.
 // `anchor` is the point of the contents the clicked folder stands against.
 function expansionGeometry(layout, count, iconSize, spacing, radius, rows, options) {
     // A popup draws no band: a Möbius opening is its ring there.
@@ -1571,13 +1666,18 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
     const size = clamp(finite(iconSize, 48), 16, 128);
     const gap = clamp(finite(spacing, 8), 0, 32);
     const presentation = options || {};
-    const oriented = ["left", "right", "top", "bottom"].includes(presentation.side);
     const side = expansionSide(presentation.side);
     const vertical = expansionVertical(side);
     // How far the folder's outward direction leans along "across".
     const lean = clamp(finite(presentation.lean, 0), -1, 1);
-    const cellWidth = Math.max(size, clamp(finite(presentation.labelWidth, 0), 0, 256));
-    const cellHeight = size + clamp(finite(presentation.labelHeight, 0), 0, 128);
+    // A cell holds the icon risen over its square and the stand reaching
+    // below and across it, as a free panel's opening sizes its cells; nothing
+    // more without stands.
+    const standAbove = Math.max(0, finite(presentation.standAbove, 0));
+    const standBelow = Math.max(0, finite(presentation.standBelow, 0));
+    const standWidth = Math.max(0, finite(presentation.standWidth, 0));
+    const cellWidth = Math.max(size, standWidth, clamp(finite(presentation.labelWidth, 0), 0, 256));
+    const cellHeight = size + standAbove + standBelow + clamp(finite(presentation.labelHeight, 0), 0, 128);
     const cellAcross = vertical ? cellWidth : cellHeight;
     const availableWidth = Math.max(cellWidth, finite(presentation.maximumWidth, 0));
     const bounded = finite(presentation.maximumWidth, 0) > 0;
@@ -1589,10 +1689,9 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
         ? size : Math.sqrt(cellWidth * cellWidth + cellHeight * cellHeight);
     let distance = clamp(finite(radius, 120), size * 1.2, 4096);
     if (safeCount > 1) {
-        const step = resolved === "ring" ? 2 * Math.PI / safeCount
-            : 144 * Math.PI / 180 / (safeCount - 1);
+        const step = 144 * Math.PI / 180 / (safeCount - 1);
         const needed = (extent + gap) / (2 * Math.sin(step / 2));
-        if (resolved === "ring" || resolved === "arc" || resolved === "fan")
+        if (resolved === "arc" || resolved === "fan")
             distance = Math.max(distance, needed / (resolved === "fan" ? 0.82 : 1));
     }
     // A compact Fan or Arc is an exact half circle that opens away from the
@@ -1601,7 +1700,14 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
     // to hold every child and never straightened: expansionPath() says how
     // many children stand on it at once, and the rest are reached along the
     // curve. pathRadiusX runs out from the folder, pathRadiusY across it.
-    const pathPitch = extent + gap;
+    // An edge panel's or a bar's Fan opens Fan opening wide (`fanOpening`, in
+    // degrees), as a free panel's Fan does, its ends at least `fanClearance`
+    // out of the near edge, clear of the dock's icons drawn past their cells.
+    const fanOpening = followsPath && resolved === "fan" && finite(presentation.fanOpening, 0) > 0
+        ? clamp(finite(presentation.fanOpening, 0), 40, 160) * Math.PI / 180 : 0;
+    const fanClearance = fanOpening > 0 ? Math.max(0, finite(presentation.fanClearance, 0)) : 0;
+    const namedCells = cellWidth > size + 0.5 || cellHeight > size + 0.5;
+    const pathPitch = fanOpening > 0 ? folderCurvePitch(size, cellWidth, cellHeight, gap) : extent + gap;
     const pathClearance = cellAcross + gap;
     const heightLimit = finite(presentation.maximumHeight, 0);
     const outLimit = vertical ? (heightLimit > 0 ? heightLimit - cellHeight : Infinity)
@@ -1609,20 +1715,38 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
     const acrossLimit = vertical ? (availableWidth - cellWidth) / 2
         : (heightLimit > 0 ? (heightLimit - cellHeight) / 2 : Infinity);
     let pathRadiusX = 0, pathRadiusY = 0;
-    if (followsPath && safeCount > 1) {
+    // How far the path reaches across, either side of the folder's point.
+    let acrossRadius = 0;
+    if (followsPath && safeCount >= 1 && fanOpening > 0) {
+        // Sized to the view the popup really has (less the line naming the
+        // selected child and the notice of a long folder), so the view never
+        // has to shrink the fan.
+        const fanHeight = finite(presentation.roomHeight, 0) > 0 ? finite(presentation.roomHeight, 0) : heightLimit;
+        const fanOut = vertical ? (fanHeight > 0 ? fanHeight - cellHeight : Infinity) : outLimit;
+        const fanAcross = vertical ? acrossLimit : (fanHeight > 0 ? (fanHeight - cellHeight) / 2 : Infinity);
+        const limit = Math.min(fanOut, fanAcross / Math.sin(fanOpening / 2));
+        pathRadiusX = pathRadiusY = fanRadius(
+            fanAtSmallest(fanOpening, safeCount, namedCells, pathPitch, size, 0).radius,
+            fanOpening, pathPitch, safeCount, fanClearance, limit);
+        acrossRadius = pathRadiusX
+            * Math.sin(fanHold(pathRadiusX, fanOpening, pathPitch, safeCount, fanClearance).half);
+    } else if (followsPath && safeCount > 1) {
         const nominal = clamp(finite(radius, 120), size * 1.2, 4096);
         const wanted = Math.min(nominal, Math.max(size * 1.2, pathClearance / 2,
             (safeCount - 1) * pathPitch / Math.PI));
         pathRadiusX = Math.max(0, Math.min(wanted, outLimit));
         pathRadiusY = Math.max(0, Math.min(wanted, acrossLimit));
+        acrossRadius = pathRadiusY;
     }
-    const pathWidth = Math.ceil(vertical ? 2 * pathRadiusY + cellWidth : pathRadiusX + cellWidth);
-    const pathHeight = Math.ceil(vertical ? pathRadiusX + cellHeight : 2 * pathRadiusY + cellHeight);
+    const pathAcrossCentre = fanOpening > 0 ? acrossRadius : undefined;
+    const pathWidth = Math.ceil(vertical ? 2 * acrossRadius + cellWidth : pathRadiusX + cellWidth);
+    const pathHeight = Math.ceil(vertical ? pathRadiusX + cellHeight : 2 * acrossRadius + cellHeight);
     const pathShape = {
         count: safeCount, side: side, cellWidth: cellWidth, cellHeight: cellHeight,
         width: pathWidth, height: pathHeight, pathPitch: pathPitch,
         pathClearance: pathClearance, pathRadiusX: pathRadiusX,
-        pathRadiusY: pathRadiusY
+        pathRadiusY: pathRadiusY, pathOpening: fanOpening, fanClearance: fanClearance,
+        pathAcrossCentre: pathAcrossCentre
     };
     const restingPath = followsPath ? expansionPath(pathShape, pathHeight) : null;
     // A frame direction in screen axes. Offsets are scaled by the cell, as
@@ -1630,6 +1754,16 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
     const frame = vertical
         ? { out: { x: 0, y: side === "top" ? -1 : 1 }, across: { x: 1, y: 0 } }
         : { out: { x: side === "left" ? -1 : 1, y: 0 }, across: { x: 0, y: 1 } };
+    // A ring at rest: its children spread round its circles from the point
+    // nearest the folder; those beyond what the circles hold wait there.
+    const ring = resolved === "ring" && safeCount > 0
+        ? expansionRing(safeCount, size, cellWidth, cellHeight, gap, frame.out, {
+              width: bounded ? availableWidth : Infinity,
+              height: finite(presentation.roomHeight, 0) > 0 ? finite(presentation.roomHeight, 0)
+                    : heightLimit > 0 ? heightLimit : Infinity })
+        : null;
+    const ringRest = ring ? folderTrackLayout(ring.samples, safeCount, ring.pitch, 0, {
+        closed: true, capacity: ring.capacity, rings: ring.rings, ringLimits: ring.limits }) : null;
     const points = [];
     let minimumX = Infinity, minimumY = Infinity;
     let maximumX = -Infinity, maximumY = -Infinity;
@@ -1651,12 +1785,10 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
         } else if (bounded && resolved === "grid") {
             point = { x: (index % columns) * (cellWidth + gap),
                       y: Math.floor(index / columns) * (cellHeight + gap) };
-        } else if (oriented && resolved === "ring") {
-            // A ring begins beside the folder and turns once around.
-            const turn = Math.PI + index * 2 * Math.PI / Math.max(1, safeCount);
-            const out = distance * Math.cos(turn), across = distance * Math.sin(turn);
-            point = { x: (frame.out.x * out + frame.across.x * across) * cellWidth / size,
-                      y: (frame.out.y * out + frame.across.y * across) * cellHeight / size };
+        } else if (ring) {
+            const placed = ringRest.entries[index];
+            point = { x: placed.x, y: placed.y, onPath: placed.onTrack === true,
+                      visibility: placed.visibility };
         } else {
             point = expansionOffset(resolved, index, safeCount, size, gap, distance, rows);
             point = { x: point.x * cellWidth / size, y: point.y * cellHeight / size };
@@ -1667,22 +1799,47 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
         maximumX = Math.max(maximumX, point.x);
         maximumY = Math.max(maximumY, point.y);
     }
+    // Children that come round a ring pass every place on its circles; a
+    // ring holding them all keeps to their cells, so one child is one cell.
+    if (ringRest && ringRest.windowed) {
+        for (const loop of [ring.samples].concat(ring.rings))
+            for (const point of loop) {
+                minimumX = Math.min(minimumX, point.x);
+                minimumY = Math.min(minimumY, point.y);
+                maximumX = Math.max(maximumX, point.x);
+                maximumY = Math.max(maximumY, point.y);
+            }
+    }
     if (safeCount === 0) {
         minimumX = minimumY = maximumX = maximumY = 0;
     }
-    const width = followsPath ? pathWidth : Math.ceil(maximumX - minimumX + cellWidth);
-    const height = followsPath ? pathHeight : Math.ceil(maximumY - minimumY + cellHeight);
+    // A ring was fitted to its room as rounded here (expansionRing()).
+    const width = followsPath ? pathWidth
+        : Math.ceil(maximumX - minimumX + cellWidth - (ring ? 1e-6 : 0));
+    const height = followsPath ? pathHeight
+        : Math.ceil(maximumY - minimumY + cellHeight - (ring ? 1e-6 : 0));
     const entries = points.map(function(point, index) {
-        return followsPath ? { index: index, x: point.x, y: point.y }
-            : { index: index, x: point.x - minimumX, y: point.y - minimumY };
+        if (followsPath)
+            return { index: index, x: point.x, y: point.y };
+        const entry = { index: index, x: point.x - minimumX, y: point.y - minimumY };
+        if (ring) {
+            entry.onPath = point.onPath;
+            entry.visibility = point.visibility;
+        }
+        return entry;
     });
+    function shifted(loop) {
+        return loop.map(function(point) {
+            return { x: point.x - minimumX, y: point.y - minimumY };
+        });
+    }
     // The folder stands against the edge nearest it. Across that edge it is
     // centred, or toward the side its outward direction leans, so the
     // contents lean away from the dock with it.
     const acrossExtent = vertical ? width : height;
     let anchorAcross = acrossExtent / 2 - lean * Math.max(0, acrossExtent / 2 - cellAcross / 2);
     if (followsPath)
-        anchorAcross = pathRadiusY + cellAcross / 2 - lean * pathRadiusY;
+        anchorAcross = acrossRadius + cellAcross / 2 - lean * acrossRadius;
     const anchorOut = side === "left" ? width : side === "top" ? height : 0;
     return {
         layout: resolved,
@@ -1699,12 +1856,25 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
         pathClearance: pathClearance,
         pathRadiusX: pathRadiusX,
         pathRadiusY: pathRadiusY,
+        pathOpening: fanOpening,
+        fanClearance: fanClearance,
+        pathAcrossCentre: pathAcrossCentre,
         width: width,
         height: height,
         anchor: vertical ? { x: anchorAcross, y: anchorOut } : { x: anchorOut, y: anchorAcross },
         origin: followsPath ? { x: size / 2, y: size / 2 }
                             : { x: size / 2 - minimumX, y: size / 2 - minimumY },
-        entries: entries
+        entries: entries,
+        // A ring's circles in the popup's own coordinates, for its children
+        // to travel round (folderTrackLayout()); `centre` is the circles'
+        // centre, where a child's icon middle would stand.
+        ring: ring ? {
+            pitch: ring.pitch, radius: ring.radius, outerRadius: ring.outerRadius,
+            capacity: ring.capacity, limits: ring.limits,
+            samples: shifted(ring.samples), rings: ring.rings.map(shifted),
+            slots: ringRest.capacity, maximumOffset: ringRest.maximumOffset,
+            centre: { x: -minimumX, y: -minimumY }
+        } : null
     };
 }
 
@@ -2362,7 +2532,7 @@ function folderShapePlanned(shape, options) {
     const standFoot = clamp(finite(value.standFoot, size / 2), 0, cellHeight);
     // Neighbours on a curve stand a name's diagonal apart, so no two names
     // touch whichever way the curve runs; icons alone keep the dock's pitch.
-    const curvePitch = named ? Math.hypot(cellWidth, cellHeight) + gap : size + 14;
+    const curvePitch = folderCurvePitch(size, cellWidth, cellHeight, gap);
     const obstacleSize = Math.max(0, finite(value.obstacleSize, size));
     const obstacles = value.fromEdge === true ? [] : [{ x: folder.x, y: folder.y }];
     for (const point of value.obstacles || [])
@@ -2565,26 +2735,10 @@ function folderShapePlanned(shape, options) {
     // A ring's circles do not depend on which way it opens: worked out once
     // for each number of children it holds.
     const ringSizes = {};
-    // A small ring at its smallest holds six children; a folder with more
-    // has a second circle round it, a child's cell further out, for the
-    // rest (only the ring does). Where the screen is short the first circle
-    // holds four, then three, still inside a second one; then the ring does
-    // without the second circle and holds six, four, then three; the others
-    // come round with the wheel. A ring the size of the panel keeps its
-    // radius and one circle.
-    const ringSteps = [];
-    if (ringLike && !panelSized) {
-        const inner = Math.min(count, 6);
-        if (kind === "ring" && count > inner)
-            for (const shown of [inner, 4, 3])
-                if (shown <= inner && !ringSteps.some(function(step) { return step.shown === shown; }))
-                    ringSteps.push({ shown: shown, second: true });
-        for (const shown of [inner, 4, 3]) {
-            const held = Math.max(Math.min(count, 3), Math.min(inner, shown));
-            if (!ringSteps.some(function(step) { return !step.second && step.shown === held; }))
-                ringSteps.push({ shown: held, second: false });
-        }
-    }
+    // A small ring tries its sizes in turn (smallRingSteps()); a Möbius band
+    // has no second circle. A ring the size of the panel keeps its radius
+    // and one circle.
+    const ringSteps = ringLike && !panelSized ? smallRingSteps(count, kind === "ring") : [];
     if (ringSteps.length === 0)
         ringSteps.push({ shown: count, second: false });
 
@@ -2596,11 +2750,8 @@ function folderShapePlanned(shape, options) {
             const opening = clamp(finite(value.fanOpening, 90), 40, 160) * Math.PI / 180;
             const apex = fromEdge ? { x: folder.x, y: folder.y }
                 : along(folder, direction, squareReach(size, direction) + 6);
-            // A small panel at its smallest: three named children at once at
-            // a right angle (four without names), more the wider it opens;
-            // the rest come in with the wheel.
-            const shown = Math.max(2, Math.min(count, clamp(Math.round(
-                opening / (Math.PI / 2) * (named ? 3 : 4)), 2, 12)) - fewer);
+            const smallest = fanAtSmallest(opening, count, named, curvePitch, size, fewer);
+            const shown = smallest.shown;
             const hug = project && value.hug && typeof value.hug.rimAt === "function" ? value.hug : null;
             if (hug) {
                 // On a plane the fan hugs the panel: its children stand on a
@@ -2668,7 +2819,7 @@ function folderShapePlanned(shape, options) {
                 // arc, and its tip stays at the panel's rim: the whole fan moves
                 // out only as far as keeps every child clear of the panel.
                 let radius = project ? Math.max(1.2 * size, (shown - 1) * curvePitch / opening)
-                    : Math.max(curvePitch, 1.2 * size, (shown - 1) * curvePitch / opening);
+                    : smallest.radius;
                 // On a plane the children along the arc stand a pitch apart at
                 // the size each is drawn there.
                 const roomy = function(tip, around) {
@@ -2912,8 +3063,7 @@ function folderShapePlanned(shape, options) {
             // that chord to be a pitch between all its children, or between
             // fewer of them where the screen is short.
             const step = ringSteps[Math.min(fewer, ringSteps.length - 1)];
-            const fitting = Math.max(1.2 * size, step.shown >= 2
-                ? curvePitch / (2 * Math.sin(Math.PI / step.shown)) : 0);
+            const fitting = smallRingRadius(step.shown, curvePitch, size);
             let radius = Math.min(largest / 2, panelSized && panelRadius > 0
                 ? Math.max(1.2 * size, panelRadius) : fitting);
             // A circle of `around` from its point nearest the folder, clockwise.
@@ -3015,9 +3165,7 @@ function folderShapePlanned(shape, options) {
             result.samples = ring.points;
             result.closed = true;
             // As many children at once as keep a chord of a pitch apart.
-            const chordFit = function(around) {
-                return Math.max(1, Math.floor(Math.PI / Math.asin(Math.min(1, curvePitch / (2 * around))) + 1e-6));
-            };
+            const chordFit = function(around) { return ringChordFit(curvePitch, around); };
             result.capacity = project && !panelSized ? step.shown : chordFit(radius);
             result.outline = { closed: true, points: ring.points, loops: ring.outer ? [ring.outer] : [] };
             if (ring.outer) {
@@ -3234,16 +3382,88 @@ function expansionPathLength(radiusX, radiusY, from, to) {
     return total * width / 3;
 }
 
+// A fan at its smallest: three named children at once at a right angle (four
+// without names), more the wider it opens, `fewer` where the screen is
+// short; the rest come in with the wheel. Its radius holds them a pitch apart
+// along its arc, at least a pitch and a little over an icon.
+function fanAtSmallest(opening, count, named, pitch, size, fewer) {
+    const shown = Math.max(2, Math.min(count, clamp(Math.round(
+        opening / (Math.PI / 2) * (named ? 3 : 4)), 2, 12)) - fewer);
+    return { shown: shown, radius: Math.max(pitch, 1.2 * size, (shown - 1) * pitch / opening) };
+}
+
+// How many children a fan of `radius` holds at once, `opening` wide and a
+// pitch apart along its arc, centred on the way out, and how far round they
+// spread either side (`half`). With a `clearance` they keep at least that far
+// out of the near edge: the spread narrows where the ends would come nearer.
+function fanHold(radius, opening, pitch, count, clearance) {
+    let half = opening / 2;
+    if (clearance > 0)
+        half = Math.min(half, clearance < radius ? Math.acos(clearance / radius) : 0);
+    const fit = radius > 0 ? Math.floor(2 * half * radius / pitch + 0.01) + 1 : 1;
+    const capacity = Math.max(Math.min(1, count), Math.min(count, fit));
+    const step = capacity > 1 ? pitch / radius : 0;
+    return { capacity: capacity, step: step, half: (capacity - 1) * step / 2 };
+}
+
+// An edge panel's Fan: the free Fan's smallest radius, grown in the free
+// Fan's 4-pixel steps only while the children standing on it would end
+// nearer than `clearance` to the near edge, and never past `limit`: there the
+// fan stops, and fanHold() narrows its spread to keep the clearance.
+function fanRadius(smallest, opening, pitch, count, clearance, limit) {
+    const most = Math.min(Math.max(0, limit), 640);
+    let radius = Math.min(Math.max(0, smallest), most);
+    while (clearance > 0 && radius < most
+           && radius * Math.cos(fanHold(radius, opening, pitch, count, 0).half) < clearance)
+        radius = Math.min(most, radius + 4);
+    return radius;
+}
+
 // The compact folder path inside the height it is really given. The radius
 // that runs up and down the screen gives way first, so a short popup shows a
 // half ellipse. Children are spread over exactly 180 degrees, as many as keep
 // one pitch between neighbours along the path and one cell between its ends.
+// An edge panel's Fan (`pathOpening`) is a circle's arc about the folder's
+// point on the near edge instead, Fan opening wide and centred on the way
+// out, as a free panel's Fan is; a popup too short for it shrinks it.
 function expansionPath(geometry, viewportHeight) {
     const value = geometry || {};
     const count = Math.max(0, Math.floor(finite(value.count, 0)));
     const cellHeight = Math.max(0, finite(value.cellHeight, 0));
     const pitch = Math.max(1, finite(value.pathPitch, 1));
     const height = finite(viewportHeight, finite(value.height, 0));
+    const opening = finite(value.pathOpening, 0);
+    if (opening > 0) {
+        const vertical = expansionVertical(value.side);
+        const clearance = Math.max(0, finite(value.fanClearance, 0));
+        let radius = Math.max(0, finite(value.pathRadiusX, 0));
+        let hold = fanHold(radius, opening, pitch, count, clearance);
+        // The folder's point across the popup, where the popup is attached.
+        const given = Number(value.pathAcrossCentre);
+        const centre = isFinite(given) ? given : radius * Math.sin(hold.half);
+        // How far the children may reach either side of it in the view: a
+        // shorter view shrinks the fan about the folder rather than moving it.
+        const span = Math.max(0, Math.min(centre, height - cellHeight - centre));
+        const room = vertical ? height - cellHeight
+            : radius * Math.sin(hold.half) <= span + 1e-6 ? radius
+            : span / Math.sin(opening / 2);
+        if (radius > room) {
+            radius = Math.max(0, room);
+            hold = fanHold(radius, opening, pitch, count, clearance);
+        }
+        return {
+            radiusX: radius,
+            radiusY: radius,
+            capacity: hold.capacity,
+            windowed: count > hold.capacity,
+            maximumOffset: Math.max(0, count - hold.capacity),
+            step: hold.step,
+            startAngle: -hold.half,
+            // Where the folder's point stands across the popup.
+            acrossCentre: isFinite(given) ? given : radius * Math.sin(hold.half),
+            viewHeight: height
+        };
+    }
     let radiusX = Math.max(0, finite(value.pathRadiusX, 0));
     let radiusY = Math.max(0, finite(value.pathRadiusY, 0));
     if (expansionVertical(value.side))
@@ -3286,8 +3506,12 @@ function expansionPathPoint(geometry, path, index, offset) {
     const angle = finite(shape.startAngle, -Math.PI / 2)
         + clamp(slot, -1, last + 1) * finite(shape.step, 0);
     // Out from the near edge and across it, then into the popup's own axes.
+    // An edge Fan turns about the folder's point; a half circle runs from
+    // one end of the near edge to the other.
     const out = finite(shape.radiusX, 0) * Math.cos(angle);
-    const across = finite(shape.radiusY, 0) * (1 + Math.sin(angle));
+    const centre = finite(shape.acrossCentre, NaN);
+    const across = isFinite(centre) ? centre + finite(shape.radiusY, 0) * Math.sin(angle)
+        : finite(shape.radiusY, 0) * (1 + Math.sin(angle));
     const value = geometry || {};
     const side = expansionSide(value.side);
     const cellWidth = finite(value.cellWidth, 0), cellHeight = finite(value.cellHeight, 0);

@@ -614,3 +614,202 @@ shader); tests `tests/tst_PanelScene.qml`, `tst_DockWindowPolicy.qml`,
 `PanelWindowCapabilityTest.cpp`, `RendererCapabilityTest.cpp`,
 `visibility-window.py`, `run-rendering-import-smoke.sh`; records: this
 report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
+
+### Report 2
+
+Recheck of the pushed commit `d37aecf` on a fresh clone of `origin/main`,
+built with one job (2013 seconds): the piece's twelve tests passed
+(`dock-window-policy-test`, `motion-channels-test`, `icon-scene-test`,
+`dock-entry-test`, `panel-scene-test`, `overflow-host-test`,
+`visibility-status-test`, `panel-window-capability-test`,
+`edge-panel-3d-smoke`, `folder-interaction-smoke`,
+`window-interaction-smoke` and `rendering-import-smoke`), and all 1147
+committed files are identical to the workspace's (`recheck-p4`).
+
+## 5. Opened folders and window lists on edge panels (faults 6, 8, 12, 13, 44)
+
+### Report 1
+
+A folder on an edge panel or an Arch Dock bar opens in a popup beside it;
+a free panel opens shapes of its own on the desktop. This piece makes the
+popup's Ring and Fan the free panel's, draws Folder item stands in it,
+opens it on its folder on side panels, and keeps an icon's window list on
+the icon. Free panels' own openings and popups are unchanged.
+
+**Fault 6 (Ring folders show only some items).** The edge Ring is now the
+free panel's small ring, at the first of its sizes that fits the popup:
+four named items stand on a ring about 310 px across beside the folder, all
+of them whole (before: two of four, the others outside the popup with
+nothing to show they were there). Up to six named items share one ring;
+with more, six are shown and the wheel, the keys or a drag bring the others
+round, one item a notch, from the first to the last. Without names a second
+ring round the first holds up to seventeen at once. Very large items (the
+folder's Icons set to Huge) give way to the popup: two at once with names,
+five without. A saved Möbius opens as this ring, as before.
+
+**Fault 13 (the edge Fan is a half circle).** The edge Fan is now the free
+panel's Fan: it opens Fan opening wide (90 degrees by default, 40 to 160),
+centred on the way out of the panel, with the free Fan's size and number of
+items at once, and its end items stand out of the panel's line (before: a
+half circle whose end items stood level with the folder, on a bottom panel
+their names on the panel's edge). Where the panel's icons are drawn past
+their places (on stands, or in a hologram's light), the Fan's ends keep
+4 px clear of them, and the Fan grows only as far as that needs. A folder
+of one item stands it straight out. Panel Studio now offers Fan opening on
+edge panels and bars, right under Folder layout, whenever their folders
+open as a fan (Fan, and a saved Arc or Along the dock), and hides it with
+Grid, Ring and Möbius; Ring size and how far a folder opens along the dock
+stay free-panel settings.
+
+**Fault 12 (folder item stands), the owner's choice: drawn as free panels
+draw them.** An edge panel's or a bar's popup now stands its items on
+Folder item stands as a free panel's opening does: the shape, Same or Own
+settings, look, colour, opacity, glow and motion, in the panel's look where
+the stand wears it, and on a 3D panel seen at the panel's own stand angle.
+Each item's place grows by its stand and its stand's motion; the name
+stands under the stand.
+
+**Fault 8 (side panels: a folder opens away from itself).** The popup is
+now laid out before it is measured, so it opens on its folder whatever was
+opened before it (before: a side panel's popup was placed by the height of
+the folder opened before it, up to about 150 px along the panel). A folder
+clicked while another folder's popup is still shown now opens on itself too
+(before: on the first folder, on every edge).
+
+**Fault 44 (window lists jump to the screen's middle).** An icon's window
+list on an edge panel or bar is attached to a line through the icon along
+the edge, so Plasma no longer moves it to the middle of the screen when the
+icon stands near it (before: up to half the list's length beside its icon;
+32 px in the pictures). Across the edge it opens where it did.
+
+**Choices.** Fault 12 is the owner's choice (stands drawn like free
+panels). One more choice of mine, which the owner can change: an item on a
+stand does not rise into its place as the popup opens (it would pass over
+its stand); a free panel's opening does not raise its items either. Items
+without stands keep their rise.
+
+**For the owner to know.**
+- Fan is the default folder layout, so every edge panel's and bar's Fan
+  changes from a half circle to a 90-degree fan: three named items at once
+  instead of four (four icons alone instead of up to nine); the rest come
+  with the wheel.
+- On top and right panels a Ring now turns clockwise, like the free ring.
+- Edge panels and bars with icon stands now show stands in their opened
+  folders by default (Folder item stands is Same by default), and their
+  popups are taller by the stand.
+- The stands' glow is cut at the popup's edge, where a free panel's opening
+  keeps 12 px round its items.
+- Free panels' own popups (a Grid on a flat panel, or a folder whose path
+  cannot be traced) keep their old ways, by the rule that free panels are
+  the reference: no stands, the half-circle Fan, and a side popup placed by
+  the folder opened before it; a free panel's window lists can still be
+  moved to the screen's middle by Plasma.
+
+**Where the code differs from the check.** Fault 6: the stretch was not the
+only cause: the popup's ring never went below a 140 px radius either, about
+twice the free ring's; with names a second ring never fits the popup, so
+"a second round it" happens without names, and with names six are shown at
+once (the free ring's own step for a short screen). Fault 8: a folder
+clicked while another's popup was shown also opened on the first folder, on
+every edge; Plasma's own left and right placement is not at fault. Fault
+13: the opening was already centred and Fan opening was already in the
+widget's settings; Panel Studio's rule, not the schema, kept it from edge
+panels. Fault 44: "the middle" is the screen's own middle, whatever room
+panels take; side panels were hit too.
+
+**Noticed, not fixed.**
+- On top and right panels the icons take their outward side as on bottom
+  and left panels (fault 23, piece 10), so their window lists can open over
+  the panel; the private-desktop check holds every list to its icon along
+  the edge, and across it on bottom and left panels only.
+- A panel moved in Plasma's own way is put back on its saved edge within a
+  fraction of a second (fault 30, piece 11). Piece 4's private-desktop step
+  for that case caught the dock in its panel only in that moment and failed
+  once the new steps ran before it; it now counts the dock leaving
+  Arch Dock's window over the panel instead of sampling it.
+- Animated folder stands (here and on free panels) keep moving in a closed
+  popup until another folder opens: recorded for the queued light RAM/GPU
+  task.
+- Folder stands set to Same do not take the panel's stand glow colour, its
+  glowing looks' palette or its Lightning background (on free panels too).
+- On 3D panels Panel Studio offers the folder stands' View angle and relief
+  rows, which cannot act there; Folder item stands is offered on content
+  that holds no folders (Tasks). For piece 6.
+
+**Tests.** New: in `dock-geometry-test`, the edge Ring against the free
+small ring on every side (2 to 6 named, 12 without names) and kept to its
+popup's room (12 named, a second ring with room, a lower room, Huge items),
+the edge Fan against the free Fan (72 rows: four sides, three openings,
+names on and off, 1, 3 and 24 items), its clearance from the dock's icons,
+its centre in a short view, and cells holding their stands; in
+`folder-expansion-test`, every child of an edge Ring whole on every edge
+(also Möbius and Huge), the ring turning with the wheel and the keys, the
+edge Fan Fan opening wide on every edge (also one item, a free panel's
+popup, large icons with names off, a long folder at 160) and clear of the
+dock's icons, stands under the items on every layout and side, at the
+panel's 3D angle, with room for their motion and no rise, the host passing
+them on every edge and not on free panels, a side popup opening on its
+folder after folders of other sizes and a shown popup moving onto another
+folder; in `window-preview-popup-test`, the window list's line along every
+edge and, on the private Wayland session, a list beside the screen's middle
+staying on its icon; in `platform-geometry-test`, the stand motion's
+amounts; in `panel-window-capability-test`, Panel Studio's Fan opening row
+on the bottom panel and a bar for every saved layout and the popup's
+wiring; in `edge-panel-3d-smoke`, the stand angle a 3D edge panel gives its
+folders; in `folder-interaction-smoke`, a top panel's Fan clear of its
+icons on stands, stands drawn red on every edge (counted in the popup's
+picture), Same, a free panel's popup without them, side popups on their
+folders, rings of 2, 4 and 6 whole on every edge and a saved Möbius, the
+five-item and 48-item Fans on their arcs; in `window-interaction-smoke`, a
+window list near the screen's middle on its icon on every edge, in the
+panel and in Arch Dock's window over it, from the menu and by hover.
+
+**Old-code proof** (`p5-oldcode/run`): on the code before the piece
+(`d37aecf`, only the new tests copied in) every new check fails; the guards
+pass. The private-desktop sessions, with the earlier new steps cut out one by
+one, fail at each new step in turn: Apply refuses Fan opening on an edge
+panel; the five-item Fan's end items lie on the panel's line; no stand is
+drawn; the left panel's popup lands 156 px off its folder; a Ring of two
+shows one; the window list's middle is the screen's middle.
+
+**Pictures** (evidence folder; the owner's three edge panels on the private
+test desktop, test folders only; before = the code of `d37aecf`):
+`p5-ring-before-after.png`, `p5-ring-counts-before-after.png` (2, 6, 12 and
+12 without names), `p5-fan-before-after.png` (bottom, top, side; 160; the
+top panel with stands), `p5-folder-stands-before-after.png` (bottom, top,
+Same, 3D), `p5-side-placement-before-after.png`, `p5-bar-before-after.png`
+(the bottom panel made a bar) and `p5-window-lists-before-after.png` (from
+the private window session). Runs `p5-pictures-before`,
+`p5-pictures-after`, `p5-window-lists-before`, `p5-window-lists-after`; the
+owner's files untouched.
+
+**Review.** A read-only review (workflow `wf_2b68cc09-e77`: one helper each
+for the Ring, the Fan and Panel Studio, the stands, side placement and window
+lists, and the tests, every finding checked by a second helper) made four
+findings; three held and were fixed: a side panel's Fan moved off its
+folder when the popup's view was shorter than the popup (large icons with
+names off, or a long folder's notice), now sized to the view and shrunk
+about the folder; moving stands (Bob, Float, Pulse, Sway) were cut at the
+popup's edge, now given room for their motion (the motion's amounts are
+now read from one place by the stands on panels and in folders, with the
+same values); and the window-list check could take a sample from the edge
+before. Refuted: animated stands moving in a closed popup (free openings
+do the same; noted above).
+
+**Complete suite** (`p5-suite`, serial, on the working tree): 157 of 158
+passed in 58 minutes; `path-travel-smoke` failed as it does before this
+piece (the known gate, the same failure in `p4-suite`).
+
+**Files.** Code: `qml/ArchDock/Rendering/LayoutEngine.js`,
+`FolderExpansion.qml`, `PlatformGeometry.js`, `IconScene.qml` (the stand
+motion's amounts read from PlatformGeometry, same values);
+`plasma-dock-widget/contents/ui/FolderExpansionHost.qml`,
+`WindowPreviewHost.qml`, `main.qml`; `src/panel/PanelWindowSettings.cpp`,
+`src/model/PanelSettingsSchema.cpp` (a comment); `CMakeLists.txt`
+(window-interaction-smoke's time limit 120 -> 180 s). Tests:
+`tst_DockGeometry.qml`, `tst_FolderExpansion.qml`,
+`tst_WindowPreviewPopup.qml`, `tst_PlatformGeometry.qml`,
+`PanelWindowCapabilityTest.cpp`, `RendererCapabilityTest.cpp`,
+`data/studio-truth-matrix.json`, `visibility-window.py`. Records: this
+report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
+`docs/KNOWN_LIMITATIONS.md`, `docs/INSTALL.md`, `docs/shared-renderer.md`.

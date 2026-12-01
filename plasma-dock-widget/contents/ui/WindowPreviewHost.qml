@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ArchDock.Rendering 1.0
 import org.kde.plasma.core as PlasmaCore
 
@@ -22,6 +23,38 @@ PlasmaCore.Dialog {
     property string thumbnailUnavailableReason: "not-probed"
     signal windowSelected(string windowId)
     signal windowActionRequested(string windowId, string action)
+    // The hovered icon's point on its outward side, in its panel's scene: the
+    // list opens against it.
+    property Item anchorItem: null
+    // Plasma moves an applet popup to the middle of the screen when that
+    // middle lies within half the popup's length, less a third of its
+    // attachment's length, of the popup's own middle
+    // (PlasmaQuick::Dialog::popupPosition). Along an edge panel or a bar the
+    // list is attached to a line through its point that reaches a screen's
+    // length past it on both sides along the edge, so it stays on its icon;
+    // across the edge the line is the point itself, so the list stands where
+    // it did. A free panel's list keeps its point.
+    readonly property bool alongEdge: ["top", "bottom", "left", "right"].includes(panelEdge)
+    readonly property bool alongWidth: location === PlasmaCore.Types.TopEdge
+        || location === PlasmaCore.Types.BottomEdge
+    property Item placementItem: null
+    // A Dialog's default property is its main item, so the line's component
+    // is a property.
+    readonly property Component placementComponent: Component {
+        Item {
+            readonly property int reach: Math.ceil(Math.max(1, Screen.width, Screen.height))
+            x: root.alongWidth ? -reach : 0
+            y: root.alongWidth ? 0 : -reach
+            width: (parent ? parent.width : 1) + (root.alongWidth ? 2 * reach : 0)
+            height: (parent ? parent.height : 1) + (root.alongWidth ? 0 : 2 * reach)
+        }
+    }
+    onAnchorItemChanged: {
+        if (placementItem) placementItem.destroy()
+        placementItem = anchorItem ? placementComponent.createObject(anchorItem) : null
+    }
+    Component.onDestruction: if (placementItem) placementItem.destroy()
+    visualParent: alongEdge ? placementItem : anchorItem
 
     objectName: "windowPreviewHost"
     // AppletPopup supplies Plasma's Wayland role above the owning dock.

@@ -5,6 +5,7 @@ import QtTest
 import ArchDock.Rendering 1.0
 import org.kde.plasma.core as PlasmaCore
 import "../plasma-dock-widget/contents/ui" as DockUi
+import "../qml/ArchDock/Rendering/PlatformGeometry.js" as PlatformGeometry
 
 TestCase {
     id: testCase
@@ -144,22 +145,68 @@ TestCase {
         item.reducedMotion = true
         tryCompare(controller, "activeTracks", [])
     }
-    function test_horizontalWheelAndShiftRespectBounds() {
-        // A ring of 48 is wider than its popup.
-        const item = popup("ring", 48)
+    // A ring fits its popup: as many children as its circles hold stand whole
+    // on them, and the wheel and the keys bring the rest round, one child a
+    // notch, from the first to the last; nothing scrolls sideways.
+    function test_ringFitsItsPopupAndTurnsWithTheWheel() {
+        const item = createTemporaryObject(component, testCase, {
+            layout: "ring", reducedMotion: true, folderTitle: "Documents", expansionSide: "top",
+            snapshot: { status: "ready", entries: rows(48), truncated: true }
+        })
+        verify(item !== null)
+        item.width = item.implicitWidth
+        item.height = item.implicitHeight
+        verify(waitForRendering(item))
+        selection.target = item; selection.clear()
         const viewport = findChild(item, "folderViewport")
-        verify(viewport.contentWidth > viewport.width)
+        verify(viewport.contentWidth <= viewport.width + 0.5,
+               "nothing to scroll sideways: " + viewport.contentWidth + " in " + viewport.width)
+        verify(item.geometry.height <= viewport.height + 0.5,
+               "the ring fits its view: " + item.geometry.height + " in " + viewport.height)
+        const slots = item.geometry.ring.slots
+        verify(slots >= 3 && slots < 48, slots + " children at once")
+        function whole(child) {
+            const corner = child.mapToItem(viewport, 0, 0)
+            return corner.x >= -0.5 && corner.y >= -0.5 && corner.x + child.width <= viewport.width + 0.5
+                && corner.y + child.height <= viewport.height + 0.5
+        }
+        const places = []
+        for (let index = 0; index < 48; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            if (index < slots) {
+                compare(child.opacity, 1, "child " + index + " is shown")
+                verify(whole(child), "child " + index + " lies whole in the view")
+                places.push(child.mapToItem(viewport, 0, 0))
+            } else {
+                compare(child.opacity, 0, "child " + index + " waits for its turn")
+            }
+        }
+        // One notch brings the next child in as the first leaves.
+        mouseWheel(viewport, 100, 20, 0, -120)
+        tryCompare(item, "pathOffset", 1)
+        for (let index = 0; index + 1 < slots; ++index) {
+            const corner = findChild(item, "folder-child-" + (index + 1)).mapToItem(viewport, 0, 0)
+            fuzzyCompare(corner.x, places[index].x, 0.5)
+            fuzzyCompare(corner.y, places[index].y, 0.5)
+        }
+        compare(findChild(item, "folder-child-0").opacity, 0, "the first child has left")
+        compare(findChild(item, "folder-child-" + slots).opacity, 1, "the next one has come in")
         mouseWheel(viewport, 100, 20, -120, 0)
-        tryVerify(function() { return viewport.contentX > 0 }, 500)
-        tryCompare(viewport, "moving", false, 1000)
-        const x = viewport.contentX
         mouseWheel(viewport, 100, 20, 0, -120, Qt.NoButton, Qt.ShiftModifier)
-        tryVerify(function() { return viewport.contentX > x }, 500)
-        viewport.contentX = viewport.contentWidth - viewport.width
-        const end = viewport.contentX
-        mouseWheel(viewport, 100, 20, -120, 0)
         wait(100)
-        compare(viewport.contentX, end)
+        compare(viewport.contentX, 0)
+        compare(item.pathOffset, 1)
+        mouseWheel(viewport, 100, 20, 0, 120)
+        tryCompare(item, "pathOffset", 0)
+        // The keys reach the last child.
+        item.forceActiveFocus()
+        for (let index = 0; index < 47; ++index)
+            keyClick(Qt.Key_Right)
+        compare(item.selectedChildId, "child-47")
+        const last = findChild(item, "folder-child-47")
+        tryCompare(last, "opacity", 1)
+        verify(whole(last), "the last child is brought onto the ring")
+        compare(selection.count, 0, "travel launches nothing")
         const small = popup("grid", 1)
         const fitted = findChild(small, "folderViewport")
         mouseWheel(fitted, 20, 20, -120, 0)
@@ -412,6 +459,10 @@ TestCase {
         compare(host.expansionSide, data.side)
         const content = host.mainItem
         compare(content.geometry.side, data.side)
+        // A free panel's popup keeps its side's own placement and attachment.
+        if (data.edge === "free" && (data.side === "left" || data.side === "right"))
+            compare(host.location, data.side === "left" ? PlasmaCore.Types.RightEdge : PlasmaCore.Types.LeftEdge)
+        compare(host.visualParent, host.placementItem)
         const corner = icon.mapToGlobal(0, 0)
         const centre = icon.mapToGlobal(icon.width / 2, icon.height / 2)
         const gap = host.folderGap
@@ -448,6 +499,528 @@ TestCase {
             return Math.abs(content.expansionOrigin.x - (centre.x - host.x - content.x)) <= 1
                 && Math.abs(content.expansionOrigin.y - (centre.y - host.y - content.y)) <= 1
         }, 3000, "the opening animation starts at the folder icon")
+        host.closeFolder()
+    }
+    // An edge panel's or a bar's Ring opens as a small ring beside the folder,
+    // every child whole in the popup, the first one next to the folder. A
+    // saved Möbius opens there as this ring; huge children give way to it.
+    function test_edgeRingShowsEveryChild_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"])
+            for (let count = 2; count <= 6; ++count)
+                rows.push({ tag: edge + "/" + count, edge: edge, count: count, layout: "ring", size: 48 })
+        rows.push({ tag: "bottom/4/mobius", edge: "bottom", count: 4, layout: "mobius", size: 48 })
+        rows.push({ tag: "bottom/2/huge", edge: "bottom", count: 2, layout: "ring", size: 128 })
+        return rows
+    }
+    function test_edgeRingShowsEveryChild(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = data.edge === "left" ? 0 : data.edge === "right" ? screen.width - icon.width
+            : screen.width / 2 - icon.width / 2
+        icon.y = data.edge === "top" ? 0 : data.edge === "bottom" ? screen.height - icon.height
+            : screen.height / 2 - icon.height / 2
+        const host = createTemporaryObject(hostComponent, testCase, {
+            folderItem: icon, reducedMotion: true, folderLayout: data.layout,
+            panelEdge: data.edge, childIconSize: data.size,
+            snapshot: { status: "ready", entries: rows(data.count) }
+        })
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible }, 3000)
+        const content = host.mainItem
+        const viewport = findChild(content, "folderViewport")
+        compare(content.geometry.layout, "ring")
+        tryVerify(function() {
+            return content.width <= content.maximumWidth && content.height <= content.maximumHeight
+        }, 3000, "the popup keeps to its size: " + content.width + "x" + content.height)
+        for (let index = 0; index < data.count; ++index) {
+            const child = findChild(content, "folder-child-" + index)
+            compare(child.opacity, 1, data.tag + ": child " + index + " is shown")
+            const corner = child.mapToItem(viewport, 0, 0)
+            verify(corner.x >= -0.5 && corner.y >= -0.5 && corner.x + child.width <= viewport.width + 0.5
+                   && corner.y + child.height <= viewport.height + 0.5,
+                   data.tag + ": child " + index + " lies whole in the popup, "
+                   + JSON.stringify([corner.x, corner.y, child.width, child.height, viewport.width, viewport.height]))
+        }
+        // The first child stands on the edge nearest the folder, on the
+        // folder's line across it.
+        const first = findChild(content, "folder-child-0")
+        const corner = first.mapToItem(viewport, 0, 0)
+        if (data.edge === "bottom") fuzzyCompare(corner.y + first.height, viewport.height, 1)
+        else if (data.edge === "top") fuzzyCompare(corner.y, 0, 1)
+        else if (data.edge === "left") fuzzyCompare(corner.x, 0, 1)
+        else fuzzyCompare(corner.x + first.width, viewport.width, 1)
+        const vertical = data.edge === "bottom" || data.edge === "top"
+        const middle = first.mapToItem(content, first.width / 2, first.height / 2)
+        fuzzyCompare(vertical ? middle.x : middle.y, content.anchorAcross, 1)
+        // On the screen the popup stands against the folder.
+        const iconCorner = icon.mapToGlobal(0, 0)
+        const gap = host.folderGap
+        tryVerify(function() {
+            if (data.edge === "bottom") return Math.abs(host.y + host.height - (iconCorner.y - gap)) <= 1
+            if (data.edge === "top") return Math.abs(host.y - (iconCorner.y + icon.height + gap)) <= 1
+            if (data.edge === "left") return Math.abs(host.x - (iconCorner.x + icon.width + gap)) <= 1
+            return Math.abs(host.x + host.width - (iconCorner.x - gap)) <= 1
+        }, 3000, data.tag + ": the popup opens against the folder, "
+                 + JSON.stringify([host.x, host.y, host.width, host.height, iconCorner.x, iconCorner.y]))
+        host.closeFolder()
+    }
+    // An edge panel's or a bar's popup is laid out before it is measured, so
+    // it opens on its folder whatever was opened before it: on a side panel
+    // it opened up or down the panel by half the difference in height.
+    function sidePanelIcon(edge, along) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        const shift = along || 0
+        icon.x = edge === "left" ? 10 : edge === "right" ? screen.width - 66 : screen.width / 2 - 28 + shift
+        icon.y = edge === "top" ? 10 : edge === "bottom" ? screen.height - 66 : screen.height / 2 - 28 + shift
+        return { window: window, icon: icon, screen: screen }
+    }
+    function outwardOf(edge) {
+        return { bottom: { x: 0, y: -1 }, top: { x: 0, y: 1 }, left: { x: 1, y: 0 }, right: { x: -1, y: 0 } }[edge]
+    }
+    // Where Plasma puts the popup against its attachment (PlasmaQuick::Dialog::popupPosition
+    // without its centring rule), and checks that it lands on the folder.
+    function checkLanding(host, icon, size, anchorAcross, placement, corner, tag) {
+        const side = host.expansionSide
+        const vertical = side === "top" || side === "bottom"
+        const ax = corner.x + placement.x, ay = corner.y + placement.y
+        const x = vertical ? ax + (placement.width - size.width) / 2
+            : side === "right" ? ax + placement.width : ax - size.width
+        const y = vertical ? (side === "top" ? ay - size.height : ay + placement.height)
+            : ay + (placement.height - size.height) / 2
+        const middle = icon.mapToGlobal(icon.width / 2, icon.height / 2)
+        fuzzyCompare((vertical ? x : y) + anchorAcross, vertical ? middle.x : middle.y, 1)
+        const screen = host.expansionScreen
+        verify(x >= -0.5 && y >= -0.5 && x + size.width <= screen.width + 0.5 && y + size.height <= screen.height + 0.5,
+               tag + ": the expected popup lies on the screen, " + JSON.stringify([x, y, size.width, size.height]))
+        verify((vertical ? placement.width : placement.height) >= 1.5 * (vertical ? size.width : size.height),
+               tag + ": the attachment outlasts Plasma's centring rule")
+    }
+    function landsOnFolder(host, icon) {
+        const side = host.expansionSide
+        const content = host.mainItem
+        const corner = icon.mapToGlobal(0, 0)
+        const middle = icon.mapToGlobal(icon.width / 2, icon.height / 2)
+        const gap = host.folderGap
+        const along = side === "top" || side === "bottom" ? host.x + content.anchorAcross - middle.x
+            : host.y + content.anchorAcross - middle.y
+        const near = side === "top" ? host.y + host.height - (corner.y - gap)
+            : side === "bottom" ? host.y - (corner.y + icon.height + gap)
+            : side === "left" ? host.x + host.width - (corner.x - gap) : host.x - (corner.x + icon.width + gap)
+        return Math.abs(along) <= 1 && Math.abs(near) <= 1.5
+    }
+    function test_edgeHostOpensOnTheFolderAfterAnotherSize_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"]) {
+            rows.push({ tag: edge + "/fan-grid-ring", edge: edge, steps: [["fan", 4], ["grid", 2], ["ring", 6]] })
+            rows.push({ tag: edge + "/grid-fan-grid", edge: edge, steps: [["grid", 2], ["fan", 4], ["grid", 9]] })
+        }
+        return rows
+    }
+    function test_edgeHostOpensOnTheFolderAfterAnotherSize(data) {
+        const placed = sidePanelIcon(data.edge)
+        const icon = placed.icon
+        const host = createTemporaryObject(hostComponent, testCase, {
+            folderItem: icon, reducedMotion: true, panelEdge: data.edge, outwardNormal: outwardOf(data.edge)
+        })
+        const content = host.mainItem
+        let previous = content.height
+        for (const [layout, count] of data.steps) {
+            const tag = data.tag + "/" + layout + count
+            host.folderLayout = layout
+            host.snapshot = { status: "ready", entries: rows(count) }
+            verify(host.openFolder())
+            // As measured when it was attached, before it has drawn a frame.
+            const measured = { width: content.width, height: content.height }
+            const anchorAcross = content.anchorAcross
+            const placement = host.placement
+            const corner = icon.mapToGlobal(0, 0)
+            tryCompare(host, "visible", true)
+            verify(waitForRendering(content))
+            verify(Math.abs(content.height - previous) > 20, tag + ": another size than the folder before")
+            fuzzyCompare(measured.width, content.width, 0.5)
+            fuzzyCompare(measured.height, content.height, 0.5)
+            checkLanding(host, icon, measured, anchorAcross, placement, corner, tag)
+            tryVerify(function() { return landsOnFolder(host, icon) }, 3000,
+                      tag + ": the popup opens on its folder, " + JSON.stringify([host.x, host.y, host.width,
+                      host.height, content.anchorAcross, icon.mapToGlobal(0, 0).x, icon.mapToGlobal(0, 0).y]))
+            previous = content.height
+            host.closeFolder()
+            tryCompare(host, "visible", false)
+        }
+    }
+    // A folder clicked while another's popup is still shown opens on itself:
+    // the shown popup is placed again on the new folder.
+    function test_edgeHostFollowsAnotherFolderWhileShown_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"]) {
+            rows.push({ tag: edge + "/same", edge: edge, first: ["fan", 4], second: ["fan", 4] })
+            rows.push({ tag: edge + "/other", edge: edge, first: ["grid", 1], second: ["grid", 9] })
+        }
+        return rows
+    }
+    function test_edgeHostFollowsAnotherFolderWhileShown(data) {
+        const placed = sidePanelIcon(data.edge, -60)
+        const icon = placed.icon
+        const host = createTemporaryObject(hostComponent, testCase, {
+            folderItem: icon, reducedMotion: true, panelEdge: data.edge, outwardNormal: outwardOf(data.edge),
+            folderLayout: data.first[0], snapshot: { status: "ready", entries: rows(data.first[1]) }
+        })
+        verify(host.openFolder())
+        tryCompare(host, "visible", true)
+        verify(waitForRendering(host.mainItem))
+        // The other folder, further along the panel.
+        if (data.edge === "left" || data.edge === "right") icon.y += 120
+        else icon.x += 120
+        host.folderLayout = data.second[0]
+        host.snapshot = { status: "ready", entries: rows(data.second[1]) }
+        verify(host.openFolder())
+        verify(host.visible, "the popup was never hidden")
+        tryVerify(function() { return landsOnFolder(host, icon) }, 3000,
+                  data.tag + ": the shown popup moves onto the new folder, " + JSON.stringify([host.x, host.y,
+                  host.width, host.height, host.mainItem.anchorAcross, icon.mapToGlobal(0, 0).x, icon.mapToGlobal(0, 0).y]))
+        compare(host.visualParent, host.placementItem)
+        host.closeFolder()
+    }
+    // An edge host's folder icon at its edge of the screen, or in the
+    // screen's middle facing up for a free panel.
+    function edgeHost(edge, layout, count, extra) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = edge === "left" ? 0 : edge === "right" ? screen.width - icon.width
+            : screen.width / 2 - icon.width / 2
+        icon.y = edge === "top" ? 0 : edge === "bottom" ? screen.height - icon.height
+            : screen.height / 2 - icon.height / 2
+        const host = createTemporaryObject(hostComponent, testCase, Object.assign({
+            folderItem: icon, reducedMotion: true, folderLayout: layout, panelEdge: edge,
+            outwardNormal: { x: 0, y: -1 }, snapshot: { status: "ready", entries: rows(count) }
+        }, extra || {}))
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible }, 3000)
+        return host
+    }
+    // The shown children's arc points (their cells' near-edge middles) about
+    // the fan's apex (the folder's point on the near edge), in the view.
+    function edgeFan(host) {
+        const content = host.mainItem
+        const viewport = findChild(content, "folderViewport")
+        const geometry = content.geometry
+        const side = geometry.side
+        const apex = side === "top" ? { x: geometry.anchor.x, y: Math.min(viewport.height, geometry.height) }
+            : side === "bottom" ? { x: geometry.anchor.x, y: 0 }
+            : side === "right" ? { x: 0, y: geometry.anchor.y } : { x: geometry.width, y: geometry.anchor.y }
+        const out = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[side]
+        const points = []
+        for (let index = 0; index < content.entries.length; ++index) {
+            const child = findChild(content, "folder-child-" + index)
+            if (!child || child.opacity < 0.999)
+                continue
+            const local = side === "top" ? [child.width / 2, child.height]
+                : side === "bottom" ? [child.width / 2, 0]
+                : side === "right" ? [0, child.height / 2] : [child.width, child.height / 2]
+            const point = child.mapToItem(viewport, local[0], local[1])
+            points.push({ x: point.x, y: point.y,
+                          depth: (point.x - apex.x) * out[0] + (point.y - apex.y) * out[1],
+                          distance: Math.hypot(point.x - apex.x, point.y - apex.y) })
+        }
+        return { apex: apex, points: points, path: content.path,
+                 span: (content.path.capacity - 1) * content.path.step }
+    }
+    function test_edgeFanOpensFanOpeningWide_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"])
+            for (const opening of [90, 160])
+                rows.push({ tag: edge + "/" + opening, edge: edge, opening: opening, count: 8 })
+        rows.push({ tag: "free", edge: "free", opening: 90, count: 8 })
+        rows.push({ tag: "one-child", edge: "bottom", opening: 90, count: 1 })
+        // Views shorter than the popup: large icons with the selected child's
+        // name line, a long folder's notice.
+        rows.push({ tag: "left/large-names-off", edge: "left", opening: 90, count: 5,
+                    extra: { childIconSize: 96, showNames: false } })
+        rows.push({ tag: "right/long-folder-160", edge: "right", opening: 160, count: 48, truncated: true })
+        return rows
+    }
+    function test_edgeFanOpensFanOpeningWide(data) {
+        const extra = Object.assign({ fanOpening: data.opening }, data.extra || {})
+        if (data.truncated)
+            extra.snapshot = { status: "ready", entries: rows(data.count), truncated: true }
+        const host = edgeHost(data.edge, "fan", data.count, extra)
+        const content = host.mainItem
+        const free = data.edge === "free"
+        compare(content.fanOpening, free ? 0 : data.opening)
+        let fan = edgeFan(host)
+        if (free) {
+            fuzzyCompare(fan.span, Math.PI, 1e-6)
+            host.closeFolder()
+            return
+        }
+        const opening = data.opening * Math.PI / 180
+        const radius = fan.path.radiusX
+        for (const point of fan.points)
+            fuzzyCompare(point.distance, radius, 0.5)
+        if (data.count === 1) {
+            compare(fan.points.length, 1)
+            fuzzyCompare(fan.points[0].depth, radius, 0.5)
+            verify(fan.points[0].depth > 40, "a lone child stands straight out: " + fan.points[0].depth)
+            host.closeFolder()
+            return
+        }
+        verify(fan.span <= opening + 1e-6 && fan.span >= opening - fan.path.step,
+               data.tag + ": Fan opening wide, " + fan.span * 180 / Math.PI)
+        const ends = [fan.points[0], fan.points[fan.points.length - 1]]
+        for (const end of ends)
+            verify(end.depth >= radius * Math.cos(opening / 2) - 0.5 && end.depth > 20,
+                   data.tag + ": the ends stand out of the near edge, " + end.depth)
+        // Fan opening set anew applies at the next opening.
+        host.closeFolder()
+        tryVerify(function() { return !host.visible }, 3000)
+        host.fanOpening = 40
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible }, 3000)
+        fan = edgeFan(host)
+        verify(fan.span <= 40 * Math.PI / 180 + 1e-6, data.tag + ": 40 degrees, " + fan.span * 180 / Math.PI)
+        host.closeFolder()
+    }
+    // The Fan's ends keep clear of the dock's icons drawn past their cells
+    // (on stands or in a hologram's light), 4 pixels beyond them.
+    function test_edgeFanKeepsClearOfTheDocksIcons_data() {
+        const reaches = { top: 60, bottom: 60, left: 60, right: 60 }
+        return [
+            { tag: "bottom", edge: "bottom", reaches: reaches },
+            { tag: "top", edge: "top", reaches: reaches },
+            { tag: "control", edge: "bottom", reaches: ({}) },
+            { tag: "free", edge: "free", reaches: reaches }
+        ]
+    }
+    function test_edgeFanKeepsClearOfTheDocksIcons(data) {
+        const host = edgeHost(data.edge, "fan", 8, { fanOpening: 160, showNames: false,
+                                                     dockReaches: data.reaches })
+        const content = host.mainItem
+        const fan = edgeFan(host)
+        if (data.edge === "free") {
+            compare(content.fanClearance, 0)
+            fuzzyCompare(fan.span, Math.PI, 1e-6)
+            host.closeFolder()
+            return
+        }
+        const clearance = 60 + 4 - host.folderGap - content.padding
+        if (data.tag === "control") {
+            compare(host.dockReach, 0)
+            compare(content.fanClearance, 0)
+            verify(Math.min(fan.points[0].depth, fan.points[fan.points.length - 1].depth) < clearance,
+                   "without icons past their cells the ends stand nearer")
+        } else {
+            compare(host.dockReach, 60)
+            compare(content.fanClearance, clearance)
+            for (const point of fan.points)
+                verify(point.depth >= clearance - 0.5, data.tag + ": clear of the dock's icons, " + point.depth)
+        }
+        host.closeFolder()
+    }
+    // Folder item stands in an edge panel's or a bar's popup: each child
+    // stands on its stand as on a free panel's opening, centred under its
+    // icon, its name under the stand, and does not rise over it as the popup
+    // opens. Red cubes in the panel's look (Neon) here.
+    readonly property var redCubes: ({ pedestalShape: "cube", pedestalMaterial: "panel",
+        pedestalColor: "#ff2020", pedestalGlow: 0.4, pedestalLift: 0.5, pedestalFacing: "viewer" })
+    // Assigned only where the popup has them, so the code before them still
+    // reaches the checks.
+    function standsOn(object, settings, appearance) {
+        if ("pedestalSettings" in object) object.pedestalSettings = settings
+        if (appearance !== undefined && "standAppearance" in object) object.standAppearance = appearance
+    }
+    function standPopup(layout, side, names, reduced) {
+        const item = createTemporaryObject(component, testCase, {
+            layout: layout, reducedMotion: reduced === undefined ? true : reduced, folderTitle: "Documents",
+            expansionSide: side, showNames: names, snapshot: { status: "ready", entries: rows(5) } })
+        verify(item !== null)
+        return item
+    }
+    function fitted(item) {
+        item.width = item.implicitWidth
+        item.height = item.implicitHeight
+        verify(waitForRendering(item))
+        return item
+    }
+    // The icon scene a part of a child belongs to.
+    function sceneOf(item) {
+        let node = item
+        while (node && node.pedestalLayout === undefined) node = node.parent
+        return node
+    }
+    function test_popupStandsItsItemsOnTheirStands_data() {
+        const result = []
+        for (const layout of ["fan", "grid", "arc", "ring"])
+            for (const side of ["top", "bottom", "left", "right"])
+                for (const names of [true, false])
+                    result.push({ tag: layout + "/" + side + "/" + (names ? "names" : "icons"),
+                                  layout: layout, side: side, names: names })
+        result.push({ tag: "no-stands", layout: "grid", side: "top", names: true, guard: true })
+        return result
+    }
+    function test_popupStandsItsItemsOnTheirStands(data) {
+        const twin = fitted(standPopup(data.layout, data.side, data.names))
+        const item = standPopup(data.layout, data.side, data.names)
+        if (!data.guard)
+            standsOn(item, redCubes, "neon")
+        fitted(item)
+        const viewport = findChild(item, "folderViewport")
+        if (data.guard) {
+            compare(JSON.stringify(item.geometry), JSON.stringify(twin.geometry), "no stands, no change")
+            for (let index = 0; index < 5; ++index) {
+                verify(!findChild(findChild(item, "folder-child-" + index), "icon-layer-pedestal").visible)
+                fuzzyCompare(findChild(item, "folder-name-" + index).y, item.geometry.iconSize + 4, 0.5)
+            }
+            return
+        }
+        const stand = item.standLayout
+        verify(stand && stand.drawn, data.tag + ": the stands are drawn")
+        fuzzyCompare(item.geometry.cellHeight, twin.geometry.cellHeight + stand.above + stand.below + 2, 0.001)
+        verify(item.geometry.cellWidth >= stand.width - 0.001, data.tag + ": the cell is as wide as the stand")
+        let shown = 0
+        for (let index = 0; index < 5; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            if (child.opacity < 0.999)
+                continue
+            ++shown
+            const tag = data.tag + ": child " + index
+            const layer = findChild(child, "icon-layer-pedestal")
+            const visual = findChild(child, "icon-visual-layer")
+            verify(layer.visible, tag + " stands on its stand")
+            compare(layer.look, "neon")
+            compare(String(layer.tint).toLowerCase(), "#ff2020")
+            fuzzyCompare(layer.glowStrength, 0.4, 1e-6)
+            const standMiddle = layer.mapToItem(child, layer.width / 2, 0).x
+            fuzzyCompare(standMiddle, child.width / 2, 0.5)
+            fuzzyCompare(visual.mapToItem(child, visual.width / 2, 0).x, child.width / 2, 0.5)
+            // The icon risen to the cell's top, its stand under it.
+            fuzzyCompare(visual.mapToItem(child, 0, 0).y, 0, 0.5)
+            const standTop = layer.mapToItem(child, 0, layer.margin).y
+            const iconFoot = visual.mapToItem(child, 0, visual.height).y - 0.07 * item.geometry.iconSize
+            verify(standTop >= iconFoot - 0.5, tag + ": the stand is under its icon, " + standTop + " " + iconFoot)
+            verify(standMiddle - layer.standWidth / 2 >= -0.5 && standMiddle + layer.standWidth / 2 <= child.width + 0.5,
+                   tag + ": the stand lies across inside its cell")
+            const layerBottom = layer.mapToItem(child, 0, layer.height).y
+            verify(layerBottom <= item.geometry.iconSize + stand.above + stand.below + 2 + 0.5,
+                   tag + ": the stand's picture keeps inside its cell, " + layerBottom)
+            if (data.names) {
+                const name = findChild(item, "folder-name-" + index)
+                const nameTop = name.mapToItem(child, 0, 0).y
+                verify(nameTop >= layerBottom - 0.5, tag + ": the name lies under the stand")
+                verify(nameTop + name.height <= child.height + 0.5, tag + ": the name keeps inside its cell")
+                const onPixels = name.y + child.y - viewport.contentY
+                fuzzyCompare(onPixels, Math.round(onPixels), 0.01)
+                verify(!name.truncated && name.lineCount === 1, tag + ": the name is whole")
+            }
+        }
+        verify(shown >= 1, data.tag + ": children are shown")
+        // On a 3D panel the stands are seen at the panel's own stand angle.
+        standsOn(item, Object.assign({}, redCubes, { pedestalSeenAngle: 64 }))
+        compare(item.standLayout.tilt, 64)
+        for (let index = 0; index < 5; ++index)
+            compare(sceneOf(findChild(findChild(item, "folder-child-" + index), "icon-layer-pedestal"))
+                    .pedestalLayout.tilt, 64)
+    }
+    function test_popupItemsOnStandsDoNotRise() {
+        const plain = standPopup("grid", "top", true, false)
+        plain.opened = false
+        const stood = standPopup("grid", "top", true, false)
+        standsOn(stood, redCubes, "neon")
+        stood.opened = false
+        plain.opened = true
+        stood.opened = true
+        tryCompare(findChild(plain, "folder-motion-0"), "activeProfileIds", ["folder-open"])
+        for (let index = 0; index < 5; ++index)
+            compare(findChild(stood, "folder-motion-" + index).activeProfileIds, [],
+                    "an item on a stand does not rise over it")
+    }
+    // A stand's own motion (Bob, Float, Pulse, Sway) stays inside its cell:
+    // the popup's view would cut it off at its edge.
+    function test_movingStandsKeepTheirRoom_data() {
+        return ["bob", "float", "pulse", "sway"].map(motion => ({ tag: motion, motion: motion }))
+    }
+    function test_movingStandsKeepTheirRoom(data) {
+        const item = standPopup("grid", "top", false)
+        item.childIconSize = 96
+        standsOn(item, Object.assign({}, redCubes, { pedestalShape: "disc", pedestalAnimation: data.motion }), "neon")
+        fitted(item)
+        const stand = item.standLayout
+        const reach = PlatformGeometry.pedestalMotionReach(data.motion, stand, 96)
+        verify(reach.below > 0 || reach.across > 0, data.tag + ": the motion moves the stand")
+        const child = findChild(item, "folder-child-0")
+        const layer = findChild(child, "icon-layer-pedestal")
+        const middle = layer.mapToItem(child, layer.width / 2, 0).x
+        const bottom = layer.mapToItem(child, 0, layer.height).y
+        verify(bottom + reach.below <= child.height + 0.5, data.tag + ": room below, "
+               + (bottom + reach.below) + " in " + child.height)
+        verify(middle - layer.standWidth / 2 - reach.across >= -0.5
+               && middle + layer.standWidth / 2 + reach.across <= child.width + 0.5,
+               data.tag + ": room either side, " + JSON.stringify([middle, layer.standWidth, reach.across, child.width]))
+    }
+    // On an edge panel and a bar the host passes the stands to its popup on
+    // every edge; a free panel's popup stays without.
+    function test_hostStandsItsItemsOnEveryEdge_data() {
+        return [
+            { tag: "bottom", edge: "bottom", normal: { x: 0, y: -1 }, side: "top" },
+            { tag: "top", edge: "top", normal: { x: 0, y: 1 }, side: "bottom" },
+            { tag: "left", edge: "left", normal: { x: 1, y: 0 }, side: "right" },
+            { tag: "right", edge: "right", normal: { x: -1, y: 0 }, side: "left" },
+            { tag: "free", edge: "free", normal: { x: 0, y: -1 }, side: "top" }
+        ]
+    }
+    function test_hostStandsItsItemsOnEveryEdge(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = screen.width / 2 - icon.width / 2
+        icon.y = screen.height / 2 - icon.height / 2
+        const host = createTemporaryObject(hostComponent, testCase, {
+            folderItem: icon, reducedMotion: true, folderLayout: "grid", panelEdge: data.edge,
+            outwardNormal: data.normal, snapshot: { status: "ready", entries: rows(3) }
+        })
+        standsOn(host, redCubes, "neon")
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible }, 3000)
+        const content = host.mainItem
+        compare(content.geometry.side, data.side)
+        if (data.edge === "free") {
+            verify(!content.standLayout || !content.standLayout.drawn, "a free panel's popup has no stands")
+            for (let index = 0; index < 3; ++index) {
+                verify(!findChild(findChild(content, "folder-child-" + index), "icon-layer-pedestal").visible)
+                fuzzyCompare(findChild(content, "folder-name-" + index).y, content.geometry.iconSize + 4, 0.5)
+            }
+            host.closeFolder()
+            return
+        }
+        verify(content.standLayout && content.standLayout.drawn, data.tag + ": the stands reach the popup")
+        for (let index = 0; index < 3; ++index) {
+            const child = findChild(content, "folder-child-" + index)
+            const layer = findChild(child, "icon-layer-pedestal")
+            const visual = findChild(child, "icon-visual-layer")
+            verify(layer.visible, data.tag + ": child " + index + " stands on its stand")
+            fuzzyCompare(layer.mapToItem(child, layer.width / 2, 0).x,
+                         visual.mapToItem(child, visual.width / 2, 0).x, 0.5)
+        }
+        const corner = icon.mapToGlobal(0, 0)
+        const gap = host.folderGap
+        tryVerify(function() {
+            if (data.side === "top") return Math.abs(host.y + host.height - (corner.y - gap)) <= 1
+            if (data.side === "bottom") return Math.abs(host.y - (corner.y + icon.height + gap)) <= 1
+            if (data.side === "left") return Math.abs(host.x + host.width - (corner.x - gap)) <= 1
+            return Math.abs(host.x - (corner.x + icon.width + gap)) <= 1
+        }, 3000, data.tag + ": the popup opens against the folder, on its outward side")
         host.closeFolder()
     }
     // "Along the dock": a third of a circle of radius 160 around (350, 250),

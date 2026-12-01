@@ -500,7 +500,25 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   closes the folder rather than reaching the dock underneath.
 - Folder scrolling follows Scroll sensitivity on free panels with a curved
   layout, where Panel Studio offers it; elsewhere one notch moves one child or
-  one row. Edge-panel folders keep their popup shapes (PD-23).
+  one row.
+- An edge panel's or a bar's folder opens in a popup beside it, without a
+  drawn fan or ring. Its Fan opens Fan opening wide and its Ring is a free
+  panel's small ring (six named children at once; a second circle only
+  without names); the children beyond those stop at the first and the last
+  instead of coming round again.
+- In an edge panel's or a bar's opened folder the children stand on Folder
+  item stands as made, not fitted to the panel's thickness (on a 3D panel
+  seen as the panel's own stands are); their glow is cut at the popup's edge,
+  where a free panel's opening keeps 12 px round its children; children on
+  stands do not rise into place as the folder opens; and the stands do not
+  wear the panel's decoration. A free panel's own popups (Grid on a flat or
+  baked panel, or a folder whose path cannot be traced) show no stands, keep
+  the half-circle Fan, and facing left or right are placed by the folder
+  opened before them; a free panel's window lists can still be moved to the
+  screen's middle by Plasma.
+- On top and right edge panels an icon's window list can open over the
+  panel: their icons still take their outward side as on bottom and left
+  panels (fault 23 of the edge-panel check, still open).
 - On a flat or baked free panel Grid keeps its popup beside the folder. On a
   tilted baked ring a neighbouring icon can stand on that side and the popup
   covers it; the anchoring test records it (one of five positions on the

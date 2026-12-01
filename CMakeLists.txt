@@ -2160,9 +2160,11 @@ if(BUILD_TESTING)
             ARCHDOCK_QMLTESTRUNNER=$<TARGET_FILE:Qt6::qmltestrunner>
             ARCHDOCK_RENDERING_INTERACTIONS=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
+  # About 75 s: the window lists near the screen's middle on four edges,
+  # twice, add some 40 s to the rest.
   set_tests_properties(
     window-interaction-smoke
-    PROPERTIES DEPENDS rendering-import-smoke TIMEOUT 120)
+    PROPERTIES DEPENDS rendering-import-smoke TIMEOUT 180)
 
   add_test(NAME folder-interaction-smoke
     COMMAND ${CMAKE_COMMAND} -E env

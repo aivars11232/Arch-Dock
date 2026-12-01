@@ -22,7 +22,21 @@ PlasmaCore.Dialog {
     property var iconStyleDefinition: ({})
     property real scrollSensitivity: 1
     property string panelEdge: "bottom"
+    // An edge panel or an Arch Dock bar; a free panel passes "free".
+    readonly property bool edgeHeld: ["top", "bottom", "left", "right"].indexOf(panelEdge) >= 0
     property var outwardNormal: ({ x: 0, y: -1 })
+    // An edge panel's or a bar's Fan opens Fan opening wide, as a free panel's
+    // Fan does; a free panel's popup keeps its half circle.
+    property int fanOpening: 90
+    // How far the dock's icons are drawn past their cells on each side (on
+    // stands or in a hologram's light): the Fan's ends keep clear of them.
+    property var dockReaches: ({})
+    readonly property real dockReach: Math.max(0, Number((dockReaches || ({}))[expansionSide]) || 0)
+    // An edge panel's or a bar's Folder item stands, drawn under the children
+    // as a free panel's opening draws them, and the panel's look that stands
+    // in the panel's look wear.
+    property var pedestalSettings: ({})
+    property string standAppearance: "glass"
     // The clicked folder's drawn icon square, in its panel's scene.
     property Item folderItem: null
     property bool requested: false
@@ -41,8 +55,10 @@ PlasmaCore.Dialog {
     // Where the popup is attached, relative to the folder icon. Plasma puts
     // the popup against this rectangle's edge and centres it across the
     // rectangle, so the contents' anchor lands on the folder. It is set when
-    // the folder opens, from the popup's final size: a live binding would
-    // move the attachment while Plasma sizes and places the popup.
+    // the folder opens, from the popup's size then: an edge panel's popup is
+    // laid out first (openFolder()), so that is its final size. A live
+    // binding would move the attachment while Plasma sizes and places the
+    // popup.
     property rect placement: Qt.rect(0, 0, 1, 1)
     signal childSelected(string childId)
     objectName: "folderExpansionHost"
@@ -116,7 +132,19 @@ PlasmaCore.Dialog {
     function openFolder() {
         if (!interactionAllowed || !folderItem || !placementItem) return false
         chooseSide()
+        // A hidden popup draws no frame, so its contents are not laid out and
+        // it still has the last folder's height: an edge panel's popup is
+        // laid out first and measured at its own size.
+        if (edgeHeld)
+            content.layOut()
         attach()
+        // Plasma places a popup that is already shown again only when its
+        // size or its attachment item changes, not when that item moves: a
+        // popup still shown for the folder clicked before is placed on this one.
+        if (edgeHeld && visible) {
+            visualParent = null
+            visualParent = Qt.binding(function() { return root.placementItem })
+        }
         // Opened again while it was closing: it opens again from where it is.
         if (requested && content.closing) content.reopen()
         requested = true
@@ -149,6 +177,16 @@ PlasmaCore.Dialog {
         opened: root.visible
         expansionSide: root.expansionSide
         expansionLean: root.expansionLean
+        fanOpening: root.panelEdge === "free" ? 0 : root.fanOpening
+        // The popup stands the gap and its padding past the folder; the Fan's
+        // ends keep 4 pixels clear of the dock's icons beyond that, as a free
+        // panel's Fan keeps clear of its dock's.
+        fanClearance: root.panelEdge === "free" ? 0
+            : Math.max(0, root.dockReach + 4 - root.folderGap - content.padding)
+        // A free panel's popup (Grid on a flat panel, or a folder whose path
+        // cannot be traced) stays as it was, without stands.
+        pedestalSettings: root.panelEdge === "free" ? ({}) : root.pedestalSettings
+        standAppearance: root.standAppearance
         expansionOrigin: {
             const anchor = root.folderItem
                 ? root.folderItem.mapToGlobal(root.folderItem.width / 2,

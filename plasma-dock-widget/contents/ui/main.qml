@@ -1423,6 +1423,12 @@ PlasmoidItem {
                 panelEdge: root.freeSurface ? "free" : String(root.configuration.edge || "bottom")
                 outwardNormal: representation.folderAnchorData
                     ? representation.folderAnchorData.outwardNormal : ({ x: 0, y: -1 })
+                fanOpening: Number(root.configuration.folderFanOpening || 90)
+                dockReaches: panelScene.pedestalHeadroom
+                // The children stand on Folder item stands, as on a free
+                // panel's opening: on a 3D panel seen as its own stands are.
+                pedestalSettings: root.folderStandsSeenAt(panelScene.standSeenAngle)
+                standAppearance: panelScene.appearance
                 interactionAllowed: representation.authoritativeHost && dockService.registered
                     && root.sceneInputEnabled && !root.plasmaEditMode
                     && !root.entryDragActive && !root.requestFailed
@@ -1493,6 +1499,8 @@ PlasmoidItem {
                     [root.panelId, representation.folderAppId, childId], root.refreshEntries)
             }
 
+            // The hovered icon's point on its outward side; its window list
+            // opens against it.
             Item {
                 id: previewAnchor
                 parent: panelScene
@@ -1504,7 +1512,7 @@ PlasmoidItem {
 
             WindowPreviewHost {
                 id: windowPreview
-                visualParent: previewAnchor
+                anchorItem: previewAnchor
                 windowEntries: representation.previewEntry.windowPreviews || []
                 applicationTitle: String(representation.previewEntry.displayName || "")
                 panelEdge: root.freeSurface ? "free" : String(root.configuration.edge || "bottom")
