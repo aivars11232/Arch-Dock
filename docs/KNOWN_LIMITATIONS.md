@@ -186,8 +186,14 @@ icon in 3D, and the same shapes painted with flat shading on a flat panel
 and in an opened folder; a theme package cannot yet provide its own pedestal
 mesh. New panels have none; Auto is a column stand on flat and 3D panels
 alike (an icon style with its own pedestal keeps it). A stand and its icon
-take more height than the icon alone: on a thin edge panel a tall stand at
-a large Size can reach past the panel's edge. The flat painter draws
+take more height than the icon alone. On an edge panel, flat or 3D, a stand
+is fitted inside the panel's thickness (as large as made, or 0.86 of the
+thickness); the icon floating over it, and a hologram's light, may reach
+past the panel. In 3D an edge panel's stands are slanted along the row so
+that each is drawn as the one straight in front of the camera is, and its
+glass bubbles and 3D icons are drawn as seen straight on; their highlights
+still follow where the eye really is, so a far icon's glints sit a little
+differently from a middle one's. The flat painter draws
 twenty to a few hundred small faces per stand; a Spin, Float or Wobble
 repaints a stand at each step of its turn (120 a turn) or wobble, once for
 all the stands drawn alike, and a Bob, Pulse or Sway moves the painted

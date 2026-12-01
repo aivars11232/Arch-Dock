@@ -517,6 +517,16 @@ function pedestalShapeReach(kind) {
     return widest
 }
 
+// How far a shape's own outline reaches from its axis, in its own units,
+// as pedestalOutline and pedestalExtents measure it: a rounded square's
+// sides (its corners reach pedestalShapeReach), a faceted shape's corners,
+// a star's points.
+function pedestalShapeWidest(kind) {
+    const spec = pedestalSpec(kind)
+    if (spec.star) return spec.star.outer
+    return Math.max(...spec.profile.map(function(point) { return point[0] }))
+}
+
 // How many icon sizes one unit of a shape is, at Size 1.
 function pedestalShapeScale(kind) {
     return pedestalSpec(kind).scale
@@ -721,6 +731,85 @@ function pedestalExtents(kind, stretch, axis, rightZ, upZ, forwardZ) {
     }
     return { top: top, bottom: bottom, topX: a[0] * height * stretchValue,
              topY: a[1] * height * stretchValue, lowest: lowest }
+}
+
+// An icon seen away from the view's middle, drawn as it is seen straight
+// on. Its line of sight runs `slopeX` to the right and `slopeY` up per unit
+// of depth (the camera's own axes, z toward the viewer). Slid across that
+// line, every point keeping its depth, by its depth before a plane through
+// the icon times the slope (x' = x - z * slopeX, y' = y - z * slopeY), it is
+// drawn exactly as it would be on the view's middle, and the points in that
+// plane stay where they are: what a shift lens does for something off the
+// middle of a picture. Qt's nodes only turn and stretch along their own
+// axes, so the slide comes as a turned stretch (`outer`, `scale`) over a
+// turn (`inner`), turns as quaternions [w, x, y, z]; a slope of nothing
+// leaves all three still.
+function straightOnTurns(slopeX, slopeY) {
+    const x = finite(slopeX, 0), y = finite(slopeY, 0)
+    const slope = Math.hypot(x, y)
+    if (!(slope > 1e-6))
+        return { outer: [1, 0, 0, 0], scale: [1, 1, 1], inner: [1, 0, 0, 0] }
+    // In the plane through the line of sight and the slope the slide
+    // stretches by half + slope / 2 one way and shrinks as much the other
+    // (half - slope / 2 = 1 / (half + slope / 2)), the two ways turned about
+    // that plane's normal; the way across the plane stays.
+    const half = Math.sqrt(1 + slope * slope / 4)
+    const lean = Math.atan(slope / 2)
+    const way = Math.atan2(y, x) / 2
+    const before = (lean / 2 - Math.PI / 4) / 2, after = (lean / 2 + Math.PI / 4) / 2
+    const cw = Math.cos(way), sw = Math.sin(way)
+    const cb = Math.cos(before), sb = Math.sin(before)
+    const ca = Math.cos(after), sa = Math.sin(after)
+    return {
+        outer: [cw * cb, sw * sb, -cw * sb, sw * cb],
+        scale: [half + slope / 2, 1, half - slope / 2],
+        inner: [ca * cw, sa * sw, -cw * sa, -ca * sw]
+    }
+}
+
+// pedestalExtents for a stand on an edge panel, whose icon lies away from
+// the screen's edge: the same outline measured with `way` (a unit
+// direction in the viewer's frame, x right, y up the screen) as its up.
+// `top` is how far it reaches that way, `bottom` how far back, `topX`
+// where its top's middle lies across that way (to the way's right),
+// `lowest` as there. With way (0, 1) it is pedestalExtents itself.
+function pedestalExtentsToward(kind, stretch, axis, way, rightZ, upZ, forwardZ) {
+    const wx = finite(way[0], 0), wy = finite(way[1], 1)
+    const turned = function(x, y) { return [x * wy - y * wx, x * wx + y * wy] }
+    const a = turned(finite(axis[0], 0), finite(axis[1], 1))
+    const n = turned(finite(rightZ, 0), finite(upZ, 0))
+    return pedestalExtents(kind, stretch, [a[0], a[1], finite(axis[2], 0)], n[0], n[1], forwardZ)
+}
+
+// A slant along a row, x' = x - slope * z (x along the row, z toward the
+// viewer), as a node can draw it: turn(after) * stretch * turn(before),
+// where turn(a) turns x toward z by a degrees in their plane and the
+// stretch is `stretch` along x and `squeeze` along z (their product is 1).
+// It is the slant's singular value decomposition, in closed form.
+function slantParts(slope) {
+    const half = finite(slope, 0) / 2
+    const middle = Math.sqrt(1 + half * half), spread = Math.abs(half)
+    const across = Math.atan2(-half, 0), round = Math.atan2(half, 1)
+    return { before: (round - across) * 90 / Math.PI, after: (round + across) * 90 / Math.PI,
+             stretch: middle + spread, squeeze: middle - spread }
+}
+
+// The Euler angles, in degrees, a Node takes for the turn (w, x, y, z),
+// as [about x, about y, about z]: it turns about z, then x, then y, as
+// QQuaternion::fromEulerAngles builds a turn. Turned straight up or down
+// about x, the turns about y and z are one, and y takes it.
+function eulerDegrees(w, x, y, z) {
+    const length = Math.hypot(w, x, y, z) || 1
+    const qw = w / length, qx = x / length, qy = y / length, qz = z / length
+    const sine = -2 * (qy * qz - qw * qx)
+    const ahead = 2 * (qx * qz + qw * qy), back = 1 - 2 * (qx * qx + qy * qy)
+    const level = Math.hypot(ahead, back)
+    const degrees = 180 / Math.PI
+    if (level > 1e-9)
+        return [Math.atan2(sine, level) * degrees, Math.atan2(ahead, back) * degrees,
+                Math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz)) * degrees]
+    return [Math.atan2(sine, level) * degrees,
+            Math.atan2((sine > 0 ? 2 : -2) * (qx * qy - qw * qz), 1 - 2 * (qy * qy + qz * qz)) * degrees, 0]
 }
 
 // The platform's shape for a layout, or null when the layout has no exact 3D

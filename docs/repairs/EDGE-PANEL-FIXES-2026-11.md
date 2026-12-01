@@ -119,3 +119,148 @@ the old code (`p1-pam`).
 `src/inputs/WindowInputShape.h`, `tests/visibility-window.py`,
 `tests/RendererCapabilityTest.cpp`; records: this report, `CHANGELOG.md`,
 `docs/CURRENT_STATE.md`.
+
+### Report 2
+
+Recheck of the pushed commit `32a7e75` on a fresh clone of `origin/main`,
+built with one job (1982 seconds): the piece's seven tests passed
+(`window-interaction-smoke` with the new step, `folder-interaction-smoke`,
+`runtime-ui-interaction-smoke`, both renderer capability tests,
+`bar-host-smoke`, `overflow-host-test`). Every committed file of the
+piece is identical to the workspace's; the 14 files that differ are the
+next piece's work in progress (`recheck-p1` in the evidence folder).
+
+## 2. 3D edge panels: stands, bubbles and 3D icons, hover, the hologram light (faults 2, 9, 10, 25, 37)
+
+### Report 1
+
+**What was wrong.** An edge panel or bar tilted in 3D is seen through a
+camera very close to its thin plate, so the icons toward the panel's ends
+are seen far from straight ahead (up to about 70 degrees).
+- *Stands* (fault 2, the one the owner said must be fixed) were each turned
+  to face that camera along their own line of sight, a rule written for
+  free panels, where the angles stay small. Toward the ends they stood on
+  their rims and were drawn up to six times too big, overlapping and
+  running past the panel; on a top panel the icons on them were pushed off
+  the screen, on side panels they drifted along the panel.
+- *Glass bubbles and 3D icons* (fault 9) were stretched into wide ovals
+  toward the ends, and 3D icons there were seen from the side.
+- *Hover animations* (fault 10, and the turning holograms of fault 25)
+  lost the pointer as they turned or moved the icon, snapped back and
+  started again; hops were shorter and leaned into the plate; the Glow
+  animation lit nothing. Free panels had been given the right way on
+  29 November, behind gates that kept edge panels out.
+- *The hologram light* (fault 37) started about 20 px above its stand's
+  lens on a 3D top panel.
+
+**What changed** (edge panels and bars only; free panels compute exactly
+the same values as before):
+- *Stands.* Every stand is now slanted along the row, so that it is drawn
+  exactly as the stand straight in front of the camera is, only moved
+  along the row: lying on the plate under its icon and lit as the plate is.
+  Stands are fitted to the plate's thickness as on a flat edge panel (as
+  large as made, or 0.86 of the thickness), a stand lying on the plate
+  stands on the plate's real face, and an icon on a stand floats past it
+  away from the screen's edge: below it on a top panel, beside it toward
+  the screen's middle on a side panel, above it on a bottom panel (where
+  the icons stand as before).
+- *Bubbles and 3D icons.* Each icon's bubble and 3D icon is slid across its
+  line of sight about the plane its picture rests in (what a camera's
+  shift lens does), so it is drawn round and as large as the middle one,
+  seen straight on; its picture and its pointer square stay where they
+  were. The glass and the 3D icon are lit with the surface directions they
+  had before that slide, through a material that draws exactly what the
+  built-in ones draw where nothing is slid (measured: no difference at all).
+- *Hover.* Edge panels take the free panels' way: the pointer finds an
+  icon where it rests, whatever its animation does to it; hops go across
+  and up the screen at their full length; the Glow animation lights the
+  icon. On a long panel the room kept round the view for that glow stops
+  where the view would pass its texture size, so a long panel never drops
+  to a lower resolution because Glow is chosen.
+- *The hologram light* leaves the lens as it is drawn on the slanted stand,
+  and the icon floats from where that lens is seen.
+
+**The stands' look, chosen.** The design work compared three ways on a
+model of the owner's kind of panel (60 px plate, ten 52 px icons): today's
+discs ran 58 to 323 px wide, up to 145 px off their icons; stands simply
+laid flat came out 49 to 87 px, with columns leaning 34 px off their icons;
+turned and narrowed stands were 47 to 49 px but lit very unevenly at the
+ends; slanted stands are 48.5 px on every stand, centred under their
+icons, every top lit as the plate is. The slant was built. Should the
+owner prefer stands literally laid flat, one value (the slope) set to
+nothing gives that look.
+
+**Choices the owner can change later.**
+- With Glow chosen as the icon animation (or reduced motion on), a 3D edge
+  panel keeps its glow ready and the room round it, as free panels do, so
+  that a hover never resizes the panel's window and loses the pointer. It
+  costs some drawing at rest; the lighter way is to light the glow only
+  while an icon glows.
+- An icon's highlights still follow where the eye really is, so the glints
+  on a far icon sit a little differently from a middle one's, as on real
+  glass seen from aside; only the stretching was a fault.
+
+**Noticed, left for their own pieces.** On a 3D bottom panel with stands an
+icon fills the panel's own room, so Jump has no room to hop there
+(fault 7, piece 4). Jump on top and right panels still hops toward the
+screen's edge, as on flat panels (fault 23, piece 10). A top panel tilted
+below 0 with Stand facing Auto changes its stands' direction at Tilt -50,
+where Auto lays them on the plate's face; that is the rule free panels
+follow to keep stands upright.
+
+**Measured on the private desktop.** With Slow y turn on Hover and the test
+pointer resting on one icon of the copy of the owner's bottom panel, the
+hover switched 14 times in 13 seconds in 3D before and 4 times after, the
+same as on the flat panel (`p2-hover-counts.txt`).
+
+**Tests.** A new private-session test, `edge-panel-3d-smoke`, runs four new
+checks on all four edges (about 110 seconds):
+`edgePanelIconsKeepThePointerAsTheyMove` (28 rows: turns, hops, Glow, a
+long Low-quality panel, holograms, stands, a bar, a negative tilt),
+`edgeStandsStandUnderTheirIcons` (every stand as wide as the others, under
+its icon, on the plate, its top parallel to the plate; icons past their
+stands; a free ring left exactly as it was),
+`edgeIconsAreSeenStraightOn` (bubbles round and as large as the middle one,
+3D icons and their light seen straight on, pictures where they rest, the
+edge materials in place) and `edgeIconMaterialsMatchTheBuiltInLook` (the
+new material draws exactly what the built-in ones do; a ball seen far
+aside is lit 2.7/255 off the middle one on average, 17.3/255 without the
+light undone). Five new checks of the geometry helpers are in
+`platform-geometry-test`, and the free ring's bubble test now checks that
+free panels get none of this. On the old drawing code every new check
+fails (23 of the 28 hover rows, the five resting rows passing as they
+should; all stand, straight-on and helper checks), so they catch the
+faults (`p2-oldcode`).
+
+**Pictures** (evidence folder): `p2-stands-before-after.png` and
+`p2-stands-side-before-after.png` (stands on the bottom, top and side
+panels, discs and columns, Tilt 25 and 60), `p2-bubbles-before-after.png`
+(glass bubbles, bubbles with 3D icons, 3D icons alone),
+`p2-hologram-light-before-after.png` (the light from each lens on the top
+panel). Glows, decorations, holograms (except the light's picture) and
+animations are off in all of them.
+
+**Review.** A read-only review (workflow `wf_771efb4b-00d`: one helper each
+for the stands, the icons and their materials, the hover, the tests, every
+finding checked by a second helper) made 16 findings; two were refuted.
+Acted on: a stand tall enough to reach the near camera could have thrown a
+hologram icon far off (now clamped); several checks were made stricter or
+could not fail before (the blended stand's lean, the edge materials
+actually in place, hover measured while the icon glows, a firmer material
+control); comments corrected. Left as notes: the unreachable old branch of
+the pointer test (removed in the final cleanup), and the choices above.
+
+**Complete suite.** 157 of 158 on the final code (`p2-suite`; one more test
+than before, the new `edge-panel-3d-smoke`); `path-travel-smoke` is the known
+failure of every suite since October.
+
+**Files.** `qml/ArchDock/Rendering/optional3d/PanelScene3D.qml`,
+`qml/ArchDock/Rendering/PlatformGeometry.js`, new
+`qml/ArchDock/Rendering/optional3d/EdgeIconSurface.qml` and
+`edge-icon-surface.frag`, the light's undo in `IconSurface.qml`,
+`icon-surface.frag`, `HologramSolid.qml`, `hologram-solid.vert/.frag`,
+`HologramObject.qml`, `hologram-object.vert/.frag`; `CMakeLists.txt` (the
+new files, the new test); tests `tests/RendererCapabilityTest.cpp`,
+`tests/tst_PlatformGeometry.qml`, `tests/run-rendering-import-smoke.sh`;
+records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
+`docs/KNOWN_LIMITATIONS.md`.

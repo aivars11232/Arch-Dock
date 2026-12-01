@@ -19,6 +19,10 @@ CustomMaterial {
     property real brightness: 1.3
     // How many scan lines cross the icon from its foot to its top.
     property real lineCount: 26
+    // The slide PanelScene3D gives an edge panel's icon so that it is seen
+    // straight on, in the scene's frame (none elsewhere): undone here, the
+    // icon is measured, outlined and lit as it is seen straight on.
+    property vector3d straightOnSlide: Qt.vector3d(0, 0, 0)
 
     shadingMode: CustomMaterial.Unshaded
     depthDrawMode: Material.NeverDepthDraw

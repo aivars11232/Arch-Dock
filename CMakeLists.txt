@@ -277,6 +277,8 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/IconSurface.qml
     optional3d/icon-surface.vert
     optional3d/icon-surface.frag
+    optional3d/EdgeIconSurface.qml
+    optional3d/edge-icon-surface.frag
     optional3d/PictureRelief.qml
     optional3d/picture-relief.vert
     optional3d/picture-relief.frag
@@ -2228,6 +2230,21 @@ if(BUILD_TESTING)
             ARCHDOCK_RENDERING_WINDOW_MOVES=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(window-move-3d-smoke
+    PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 480)
+
+  # 3D edge panels and bars, with real graphics, in a private session of
+  # their own: icons keep the pointer as their animation turns or moves them,
+  # stands stand small and even under their icons, icons are seen straight on
+  # along the whole panel, and the edge icon materials light them as the
+  # built-in ones do.
+  add_test(NAME edge-panel-3d-smoke
+    COMMAND ${CMAKE_COMMAND} -E env
+            ARCHDOCK_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
+            ARCHDOCK_QML_INSTALL_DIR=${ARCHDOCK_QML_INSTALL_DIR}
+            ARCHDOCK_QMLTESTRUNNER=$<TARGET_FILE:Qt6::qmltestrunner>
+            ARCHDOCK_RENDERING_EDGE_3D=1
+            bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
+  set_tests_properties(edge-panel-3d-smoke
     PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 480)
 
   # The Studio truth matrix drawn with a private compositor's

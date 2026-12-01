@@ -688,6 +688,162 @@ TestCase {
         compare(PlatformGeometry.standDirection("top", true).name, "up", "a free panel's path keeps its icons up")
     }
 
+    // A stand on any edge panel's plate, measured away from that panel's
+    // screen edge, reaches exactly as the same stand on a bottom panel does.
+    function test_edgeStandsMeasureAwayFromTheEdge() {
+        const t = 25 * Math.PI / 180, s = Math.sin(t), c = Math.cos(t)
+        const near = function(actual, expected, what) {
+            verify(Math.abs(actual - expected) < 1e-9, what + ": " + actual + " against " + expected)
+        }
+        for (const kind of ["disc", "column", "star", "projector"]) {
+            const reference = PlatformGeometry.pedestalExtents(kind, 2, [0, s, c], 0, s, c)
+            for (const edge of [{ name: "bottom", face: [0, s, c], way: [0, 1] },
+                                { name: "top", face: [0, -s, c], way: [0, -1] },
+                                { name: "left", face: [s, 0, c], way: [1, 0] },
+                                { name: "right", face: [-s, 0, c], way: [-1, 0] }]) {
+                const seen = PlatformGeometry.pedestalExtentsToward(kind, 2, edge.face, edge.way,
+                                                                    edge.face[0], edge.face[1], c)
+                const what = kind + " on a " + edge.name + " panel"
+                near(seen.top, reference.top, what + " reaches as far")
+                near(seen.bottom, reference.bottom, what + " reaches as far back")
+                near(seen.lowest, reference.lowest, what + " reaches as low")
+                near(seen.topX, 0, what + " has its top's middle on its axis")
+            }
+        }
+        // A level disc standing away from a right panel's edge reaches as far
+        // as a bottom panel's level disc.
+        const v = 20 * Math.PI / 180
+        const bottom = PlatformGeometry.pedestalExtents("disc", 2, [0, Math.cos(v), Math.sin(v)], 0, s, c)
+        const right = PlatformGeometry.pedestalExtentsToward("disc", 2, [-Math.cos(v), 0, Math.sin(v)], [-1, 0], -s, 0, c)
+        near(right.top, bottom.top, "a level disc on a right panel reaches as far")
+        near(right.bottom, bottom.bottom, "a level disc on a right panel reaches as far back")
+    }
+
+    // An icon seen off the view's middle is slid across its line of sight as
+    // turned stretch over a turn: together exactly the slide, every depth
+    // kept; with no slope, nothing.
+    function test_straightOnTurnsSlideAcrossTheLineOfSight() {
+        const matrix = function(q) {
+            const w = q[0], x = q[1], y = q[2], z = q[3]
+            return [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                    [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                    [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+        }
+        const times = function(a, b) {
+            const made = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+            for (let row = 0; row < 3; ++row)
+                for (let column = 0; column < 3; ++column)
+                    for (let k = 0; k < 3; ++k)
+                        made[row][column] += a[row][k] * b[k][column]
+            return made
+        }
+        for (const slope of [[2.75, 0], [-2.75, 0.03], [0, 1.7], [0.4, -0.9], [-4.8, 0.2], [2e-4, -1e-4],
+                             [12, 0], [-12, 0], [0, 12], [0, -12], [6, -6], [-2.75, -0]]) {
+            const parts = PlatformGeometry.straightOnTurns(slope[0], slope[1])
+            for (const turn of [parts.outer, parts.inner])
+                verify(Math.abs(Math.hypot(turn[0], turn[1], turn[2], turn[3]) - 1) < 1e-12, "the turns are whole turns")
+            compare(parts.scale[1], 1)
+            verify(Math.abs(parts.scale[0] * parts.scale[2] - 1) < 1e-12, "the stretch keeps the volume")
+            const made = times(times(matrix(parts.outer),
+                [[parts.scale[0], 0, 0], [0, parts.scale[1], 0], [0, 0, parts.scale[2]]]), matrix(parts.inner))
+            const wanted = [[1, 0, -slope[0]], [0, 1, -slope[1]], [0, 0, 1]]
+            const allowed = 1e-9 * (1 + Math.hypot(slope[0], slope[1]))
+            for (let row = 0; row < 3; ++row)
+                for (let column = 0; column < 3; ++column)
+                    verify(Math.abs(made[row][column] - wanted[row][column]) < allowed,
+                           "slope " + JSON.stringify(slope) + " slides exactly: " + JSON.stringify(made))
+        }
+        const none = JSON.stringify({ outer: [1, 0, 0, 0], scale: [1, 1, 1], inner: [1, 0, 0, 0] })
+        compare(JSON.stringify(PlatformGeometry.straightOnTurns(0, 0)), none)
+        compare(JSON.stringify(PlatformGeometry.straightOnTurns(NaN, undefined)), none)
+    }
+
+    // A stand is fitted by its own round outline: a projector by its sides,
+    // which its rounded corners reach past.
+    function test_shapesFitByTheirOwnOutline() {
+        compare(PlatformGeometry.pedestalShapeWidest("projector"), 1)
+        verify(Math.abs(PlatformGeometry.pedestalShapeReach("projector") - 1.28) < 0.01,
+               "a projector's corners reach about 1.28")
+        for (const kind of PlatformGeometry.pedestalShapes) {
+            if (kind === "projector") continue
+            compare(PlatformGeometry.pedestalShapeWidest(kind), PlatformGeometry.pedestalShapeReach(kind),
+                    kind + " reaches as far as its own outline")
+        }
+    }
+
+    // A slant along a row taken apart into a turn, a stretch and a turn, as
+    // nodes can draw it, gives the slant back.
+    function test_slantPartsTakeTheSlantApart() {
+        const turn = function(degrees) {
+            const a = degrees * Math.PI / 180
+            return [[Math.cos(a), -Math.sin(a)], [Math.sin(a), Math.cos(a)]]
+        }
+        const times = function(a, b) {
+            return [[a[0][0] * b[0][0] + a[0][1] * b[1][0], a[0][0] * b[0][1] + a[0][1] * b[1][1]],
+                    [a[1][0] * b[0][0] + a[1][1] * b[1][0], a[1][0] * b[0][1] + a[1][1] * b[1][1]]]
+        }
+        for (const slope of [0, 1e-9, -1e-9, 0.3, -0.7, 3.3, -4.1, 10]) {
+            const parts = PlatformGeometry.slantParts(slope)
+            const made = times(times(turn(parts.after), [[parts.stretch, 0], [0, parts.squeeze]]), turn(parts.before))
+            const wanted = [[1, -slope], [0, 1]]
+            for (let row = 0; row < 2; ++row)
+                for (let column = 0; column < 2; ++column)
+                    verify(Math.abs(made[row][column] - wanted[row][column]) < 1e-9,
+                           "slope " + slope + " gives back " + JSON.stringify(made))
+            verify(Math.abs(parts.stretch * parts.squeeze - 1) < 1e-9, "the stretch keeps the area")
+            verify(parts.stretch >= 1, "the stretch is the larger part")
+        }
+        const none = PlatformGeometry.slantParts(0)
+        compare(none.before, 0)
+        compare(none.after, 0)
+    }
+
+    // The Euler angles a node takes rebuild the turn they come from, also
+    // turned (nearly) straight up or down.
+    function test_eulerDegreesRebuildTheTurn() {
+        const times = function(a, b) {
+            return [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+                    a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+                    a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+                    a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]]
+        }
+        const about = function(degrees, axis) {
+            const h = degrees * Math.PI / 360
+            return [Math.cos(h), axis === 0 ? Math.sin(h) : 0, axis === 1 ? Math.sin(h) : 0, axis === 2 ? Math.sin(h) : 0]
+        }
+        // Qt's order: about z, then x, then y.
+        const fromEuler = function(x, y, z) { return times(times(about(y, 1), about(x, 0)), about(z, 2)) }
+        const matrix = function(q) {
+            const l = Math.hypot(q[0], q[1], q[2], q[3])
+            const w = q[0] / l, x = q[1] / l, y = q[2] / l, z = q[3] / l
+            return [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+                    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
+        }
+        let seed = 12345
+        const next = function() {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            return seed / 2147483648
+        }
+        const turns = []
+        for (let index = 0; index < 2000; ++index)
+            turns.push([next() * 2 - 1, next() * 2 - 1, next() * 2 - 1, next() * 2 - 1])
+        for (let index = 0; index < 200; ++index) {
+            const off = Math.pow(10, -14 + 13 * next())
+            turns.push(fromEuler((index % 2 ? 90 : -90) - (next() < 0.5 ? off : -off),
+                                 360 * next() - 180, 360 * next() - 180))
+        }
+        let worst = 0
+        for (const q of turns) {
+            const angles = PlatformGeometry.eulerDegrees(q[0], q[1], q[2], q[3])
+            const rebuilt = matrix(fromEuler(angles[0], angles[1], angles[2]))
+            const wanted = matrix(q)
+            for (let k = 0; k < 9; ++k)
+                worst = Math.max(worst, Math.abs(rebuilt[k] - wanted[k]))
+        }
+        verify(worst < 1e-6, "every turn rebuilt within " + worst)
+    }
+
     function test_hologramIconFloatsInItsLight() {
         compare(PlatformGeometry.hologramLayout({}, 52, false, "bottom").on, false, "no hologram by default")
         compare(PlatformGeometry.hologramLayout({ hologramIcons: true, hologramBeam: false }, 52, false, "bottom").on,

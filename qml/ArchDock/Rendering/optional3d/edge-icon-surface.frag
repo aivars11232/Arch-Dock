@@ -1,0 +1,30 @@
+// An edge panel's glass bubble or 3D icon (EdgeIconSurface), drawn as the
+// built-in materials draw it elsewhere and lit with the normal it has
+// before PanelScene3D slid it to be seen straight on (straightOnSlide, in
+// the scene's frame): the glass in one colour, see-through; a 3D icon in
+// its picture's colours made linear as built-in materials make them, its
+// see-through parts cut away, `own` of its colours shown besides the light.
+void MAIN()
+{
+    vec3 colour = surfaceColour.rgb;
+    float alpha = surfaceColour.a * surfaceOpacity;
+    vec3 glow = vec3(0.0);
+    if (usePicture > 0.5) {
+        vec4 texel = texture(picture, UV0);
+        if (texel.a < alphaCut)
+            discard;
+        vec3 c = texel.rgb;
+        colour = c * (c * (c * 0.305306011 + vec3(0.682171111)) + vec3(0.012522878));
+        alpha = 1.0;
+        glow = colour * own;
+    }
+    BASE_COLOR = vec4(colour, alpha);
+    EMISSIVE_COLOR = glow;
+    METALNESS = 0.0;
+    ROUGHNESS = roughness;
+    SPECULAR_AMOUNT = specularAmount;
+    // Slid to be seen straight on, it is lit with the normal it had before:
+    // n = n' - v (s . n'), v toward the viewer.
+    if (dot(straightOnSlide, straightOnSlide) > 0.0)
+        NORMAL = normalize(NORMAL + normalize(CAMERA_DIRECTION) * dot(straightOnSlide, NORMAL));
+}

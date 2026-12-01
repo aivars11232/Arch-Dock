@@ -11,6 +11,17 @@
   window now takes the pointer over its whole area, measured again after
   every size change.
 
+- **3D edge panels: stands, bubbles, 3D icons and hover.** On a panel along
+  a screen edge tilted in 3D, stands are now small and even under each
+  icon along the whole panel, lying on the panel and lit as it is, instead
+  of standing on their rims several icons wide; they fit the panel's
+  thickness, and icons on them stay on the screen, away from the screen's
+  edge. Glass bubbles and 3D icons toward the panel's ends are drawn round
+  and as seen straight on, no longer stretched. Hover animations keep the
+  pointer as they turn or move an icon, hops have their full length, and
+  the Glow animation lights the icon. A hologram's light leaves its stand's
+  lens. The same for Arch Dock's own bars in 3D.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

@@ -17,6 +17,27 @@ whole-window mask for Plasma to replace (libplasma places popups by
 restores the hints. Tests: the "Growth fixture" step of
 window-interaction-smoke (fails on the old widget),
 `RendererCapabilityTest::windowInputShapeLetsGoAsAsked`.
+Piece 2 (faults 2, 9, 10, 25, 37), PanelScene3D edge branches: stands are
+slanted along the row (`edgeRowSlant`, per entry `edgeSlope`/`edgeSlant`,
+`PlatformGeometry.slantParts`/`eulerDegrees`; `mesh-stand-panel-N` and
+`mesh-stand-frame-N` take turn and stretch, the inner node the other turn),
+fitted to the plate (`edgeStandFit` -> `pedestalShownSize`), the lying axis
+from the plate's real face (`pedestalAxis`), icons on stands placed away
+from the screen edge (`edgeOnStand`, `edgeStandMiddle`, `edgeAway`,
+`PlatformGeometry.pedestalExtentsToward`), the lens as drawn
+(`edgeLensDrawn`, `edgeLensSeen`, `edgeOnSight` clamped by `edgeAhead`).
+Icon bodies sit in `mesh-icon-straight-on-N`/`-turn-N` (shear about
+`restSpot.z`, `PlatformGeometry.straightOnTurns`); `EdgeIconSurface`
+(optional3d, shaded CustomMaterial) replaces the bubble glass and
+`litMaterial` on edges; `straightOnSlide` undoes the shear's normals in it
+and in IconSurface/HologramSolid/HologramObject shaders. Hover: the seven
+`!edgePanel` gates of f2eeb96 lifted; `edgeAlongPadding` caps the glow room
+along long edge views at the texture limit. Tests: ctest
+`edge-panel-3d-smoke` (RendererCapabilityTest
+`edgePanelIconsKeepThePointerAsTheyMove`, `edgeStandsStandUnderTheirIcons`,
+`edgeIconsAreSeenStraightOn`, `edgeIconMaterialsMatchTheBuiltInLook`), five
+helper checks in tst_PlatformGeometry, free-ring guards in
+`tileBubblesPlacementAndOrbitRenderUnderRhi`.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

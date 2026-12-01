@@ -28,10 +28,16 @@
 #include <QVector3D>
 #include <QWheelEvent>
 #include <QWindow>
+#include <QMatrix4x4>
+#include <QPolygonF>
+#include <QQuaternion>
+#include <QVector2D>
 #include <QtTest>
 #include <QElapsedTimer>
 
+#include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
 
 namespace
@@ -1969,6 +1975,8 @@ private slots:
     // its resting square. Its moves go across and up the screen, and the Glow
     // animation lights the icon's own glow, the view's glow pass kept ready.
     void freePanelIconsKeepThePointerAsTheyMove();
+    void edgePanelIconsKeepThePointerAsTheyMove_data();
+    void edgePanelIconsKeepThePointerAsTheyMove();
     // Light glow tames the hologram light where it is brightest, where it
     // leaves the panel: with none, far fewer pixels burn near white; Light
     // glow reach widens the view's glow while the light glows.
@@ -1986,6 +1994,11 @@ private slots:
     // the light reaches into their near part. The panel leans either way.
     void edgeHologramsFloatAwayFromTheEdge_data();
     void edgeHologramsFloatAwayFromTheEdge();
+    void edgeStandsStandUnderTheirIcons_data();
+    void edgeStandsStandUnderTheirIcons();
+    void edgeIconsAreSeenStraightOn_data();
+    void edgeIconsAreSeenStraightOn();
+    void edgeIconMaterialsMatchTheBuiltInLook();
     // A flat 3D icon's view loads, and every node in it stands directly in
     // its scene: the hologram's glow beside the solid, not inside it.
     void flatIconSolidViewKeepsEveryNodeInItsScene();
@@ -3884,6 +3897,25 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
     turning.insert("iconTilesEnabled", false);
     scene->setProperty("tileValues", turning);
     QTRY_VERIFY(qAbs(body->property("eulerRotation").value<QVector3D>().y()) > 0.5);
+    // On a free panel an icon is never slid to be seen straight on: its two
+    // straight-on nodes stand still, nothing is undone in its materials, and
+    // its bubble and 3D icon keep their built-in materials.
+    {
+        auto *straight = renderer->findChild<QObject *>("mesh-icon-straight-on-0");
+        auto *straightTurn = renderer->findChild<QObject *>("mesh-icon-straight-on-turn-0");
+        auto *entryNode = renderer->findChild<QObject *>("mesh-entry-0");
+        QVERIFY(straight && straightTurn && entryNode);
+        for (QObject *node : {straight, straightTurn})
+        {
+            QCOMPARE(node->property("position").value<QVector3D>(), QVector3D());
+            QVERIFY(qFuzzyCompare(node->property("rotation").value<QQuaternion>(), QQuaternion()));
+            QCOMPARE(node->property("scale").value<QVector3D>(), QVector3D(1, 1, 1));
+            QCOMPARE(node->property("pivot").value<QVector3D>(), QVector3D());
+        }
+        QCOMPARE(entryNode->property("sightSlope").value<QVector2D>(), QVector2D());
+        QCOMPARE(entryNode->property("straightOnSlide").value<QVector3D>(), QVector3D());
+        QCOMPARE(bubble->property("reliefMaterial").value<QObject *>(), nullptr);
+    }
     // The icon stands in its bubble's middle, a hologram too, a little
     // smaller in a bubble with straight sides than in a ball; the pointer
     // keeps its whole picture square.
@@ -3898,6 +3930,13 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
         QTRY_VERIFY(solid->property("visible").toBool() && bubble->property("visible").toBool());
         QTRY_VERIFY2(qAbs(bubble->property("position").value<QVector3D>().z()
             - solid->property("position").value<QVector3D>().z()) < 0.05, hologram ? "hologram" : "solid");
+        // A free panel's 3D icon keeps its built-in material.
+        if (!hologram)
+        {
+            QQmlListReference materials(solid, "materials");
+            QTRY_VERIFY(materials.count() > 0);
+            QVERIFY(materials.at(0) != solid->property("edgeLitMaterial").value<QObject *>());
+        }
     }
     const double straight = picture->property("scale").value<QVector3D>().x();
     // The pointer still finds the icon near its whole picture square's
@@ -5146,11 +5185,15 @@ void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
     QCOMPARE(renderer->property("bloomLevels").toInt(), 3);
     const double roomX = renderer->property("overflowX").toDouble();
     const double roomY = renderer->property("overflowY").toDouble();
+    // The view is measured again while the icon glows, so the room it
+    // keeps is checked against a hovered measurement.
+    const int hoverRevision = renderer->property("overflowRevision").toInt();
     scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), true},
         {QStringLiteral("hoveredEntry"), 0}});
     QTRY_VERIFY(entryNode->property("iconGlowShown").toDouble() > 0.2);
     QCOMPARE(renderer->property("motionGlowCount").toInt(), 1);
     QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3 + qRound(4 * 0.75));
+    QTRY_VERIFY(renderer->property("overflowRevision").toInt() != hoverRevision);
     QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
     QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
     QObject *solidGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-glow-0"));
@@ -5159,14 +5202,356 @@ void RendererCapabilityTest::freePanelIconsKeepThePointerAsTheyMove()
     QTRY_VERIFY((solidGlow && solidGlow->property("visible").toBool())
         || (pictureGlow && pictureGlow->property("visible").toBool()));
     QVERIFY(renderer->property("bloomWanted").toBool());
+    const int leaveRevision = renderer->property("overflowRevision").toInt();
     scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), false},
         {QStringLiteral("hoveredEntry"), -1}});
     QTRY_COMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
     QVERIFY(renderer->property("bloomWanted").toBool());
     QTRY_COMPARE(renderer->property("motionGlowCount").toInt(), 0);
     QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3);
+    QTRY_VERIFY(renderer->property("overflowRevision").toInt() != leaveRevision);
     QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
     QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
+}
+
+void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove_data()
+{
+    QTest::addColumn<QString>("part");
+    QTest::addColumn<QString>("edge");
+    QTest::addColumn<double>("tilt");
+    QTest::addColumn<bool>("bar");
+    QTest::addColumn<QString>("stands");
+    QTest::addColumn<bool>("holograms");
+    QTest::addColumn<QString>("quality");
+    QTest::addColumn<int>("length");
+    const auto row = [](const QString &name, const QString &part, const QString &edge, double tilt,
+                        bool bar = false, const QString &stands = QStringLiteral("none"), bool holograms = false,
+                        const QString &quality = QStringLiteral("high"), int length = 360) {
+        QTest::newRow(qPrintable(name)) << part << edge << tilt << bar << stands << holograms << quality << length;
+    };
+    for (const QString &part : {QStringLiteral("turn"), QStringLiteral("hop")})
+    {
+        row(part + QStringLiteral("-bottom-25"), part, QStringLiteral("bottom"), 25);
+        row(part + QStringLiteral("-top-40"), part, QStringLiteral("top"), 40);
+        row(part + QStringLiteral("-left-25"), part, QStringLiteral("left"), 25);
+        row(part + QStringLiteral("-right-40"), part, QStringLiteral("right"), 40);
+        row(part + QStringLiteral("-bottom-minus-40"), part, QStringLiteral("bottom"), -40);
+        row(part + QStringLiteral("-bar-bottom-25"), part, QStringLiteral("bottom"), 25, true);
+        // On a bottom panel an icon on a stand fills the panel's own box, so
+        // a hop up has no room there; the hop's stand row is a top panel's.
+        if (part == QStringLiteral("turn"))
+            row(part + QStringLiteral("-disc-bottom-25"), part, QStringLiteral("bottom"), 25, false, QStringLiteral("disc"));
+        row(part + QStringLiteral("-disc-top-40"), part, QStringLiteral("top"), 40, false, QStringLiteral("disc"));
+    }
+    row(QStringLiteral("glow-bottom-25"), QStringLiteral("glow"), QStringLiteral("bottom"), 25);
+    row(QStringLiteral("glow-right-40"), QStringLiteral("glow"), QStringLiteral("right"), 40);
+    row(QStringLiteral("glow-bar-bottom-25"), QStringLiteral("glow"), QStringLiteral("bottom"), 25, true);
+    row(QStringLiteral("glow-long-low"), QStringLiteral("glow"), QStringLiteral("bottom"), 25, false,
+        QStringLiteral("none"), false, QStringLiteral("low"), 1000);
+    row(QStringLiteral("hologram-bottom-25"), QStringLiteral("hologram"), QStringLiteral("bottom"), 25, false,
+        QStringLiteral("none"), true);
+    row(QStringLiteral("hologram-top-40"), QStringLiteral("hologram"), QStringLiteral("top"), 40, false,
+        QStringLiteral("none"), true);
+    row(QStringLiteral("hologram-left-25"), QStringLiteral("hologram"), QStringLiteral("left"), 25, false,
+        QStringLiteral("none"), true);
+    row(QStringLiteral("hologram-right-40"), QStringLiteral("hologram"), QStringLiteral("right"), 40, false,
+        QStringLiteral("none"), true);
+    row(QStringLiteral("rest-disc-bottom-25"), QStringLiteral("rest"), QStringLiteral("bottom"), 25, false,
+        QStringLiteral("disc"));
+    row(QStringLiteral("rest-disc-top-40"), QStringLiteral("rest"), QStringLiteral("top"), 40, false,
+        QStringLiteral("disc"));
+    row(QStringLiteral("rest-disc-left-25"), QStringLiteral("rest"), QStringLiteral("left"), 25, false,
+        QStringLiteral("disc"));
+    row(QStringLiteral("rest-disc-right-40"), QStringLiteral("rest"), QStringLiteral("right"), 40, false,
+        QStringLiteral("disc"));
+    row(QStringLiteral("rest-disc-hologram-top-40"), QStringLiteral("rest"), QStringLiteral("top"), 40, false,
+        QStringLiteral("disc"), true);
+}
+
+void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove()
+{
+    QFETCH(QString, part);
+    QFETCH(QString, edge);
+    QFETCH(double, tilt);
+    QFETCH(bool, bar);
+    QFETCH(QString, stands);
+    QFETCH(bool, holograms);
+    QFETCH(QString, quality);
+    QFETCH(int, length);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // A 3D edge panel is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    // The definition as the dock builds it (SceneDefinition.build): the row
+    // is laid out along the bottom or the left, and screenEdge is the edge
+    // the panel really stands on.
+    QVariantMap definition{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+        {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+        {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+        {QStringLiteral("screenEdge"), edge},
+        {QStringLiteral("iconSize"), 40}, {QStringLiteral("layoutPadding"), 10},
+        {QStringLiteral("appearance"), QStringLiteral("glass")},
+        {QStringLiteral("scene3DQuality"), quality}, {QStringLiteral("scene3DTransitions"), false},
+        {QStringLiteral("scene3DCameraPitch"), tilt}, {QStringLiteral("iconTilesEnabled"), false},
+        {QStringLiteral("pedestalShape"), stands}};
+    if (holograms)
+    {
+        definition.insert(QStringLiteral("hologramIcons"), true);
+        definition.insert(QStringLiteral("hologramIconTurning"),
+                          part == QStringLiteral("hologram") ? QStringLiteral("turn") : QStringLiteral("still"));
+        definition.insert(QStringLiteral("hologramIconFloat"), false);
+    }
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            required property int count
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: Array.from({length: count}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeMovingIconsConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    // A bar gives its scene the band's thickness and no panel thickness, as
+    // the dock does inside a bar. An edge view is as long as its icons, so a
+    // long panel holds enough of them to fill it.
+    const int count = length >= 1000 ? 20 : 4;
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition},
+        {QStringLiteral("panelThickness"), bar ? 0 : 64},
+        {QStringLiteral("surfaceSpanThickness"), bar ? 64 : 0},
+        {QStringLiteral("count"), count},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setSize(standing ? QSizeF(96, length) : QSizeF(length, 96));
+    scene->setPosition(QPointF(120, 120));
+    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QVERIFY(renderer->property("edgePanel").toBool());
+    QCOMPARE(renderer->property("screenEdge").toString(), edge);
+    QTRY_COMPARE(plainValue(renderer->property("projectedEntryGeometry")).toList().size(), count);
+
+    // The second icon, once its square holds still.
+    QPointF middle;
+    double width = 0;
+    const auto entryRect = [&]() {
+        return plainValue(renderer->property("projectedEntryGeometry")).toList().value(1).toMap();
+    };
+    const auto settle = [&]() {
+        QVariantMap before = entryRect();
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 4000)
+        {
+            QTest::qWait(200);
+            const QVariantMap now = entryRect();
+            if (!now.isEmpty() && now == before)
+            {
+                middle = QPointF(now.value(QStringLiteral("centerX")).toDouble(),
+                                 now.value(QStringLiteral("centerY")).toDouble());
+                width = now.value(QStringLiteral("width")).toDouble();
+                return width > 10;
+            }
+            before = now;
+        }
+        return false;
+    };
+    QVERIFY(settle());
+    const auto pointerFinds = [&](const QPointF &point) {
+        QVariant found;
+        QMetaObject::invokeMethod(renderer, "entryPointVisible", Q_RETURN_ARG(QVariant, found),
+            Q_ARG(QVariant, QVariant(1)), Q_ARG(QVariant, QVariant::fromValue(point)));
+        return found.toBool();
+    };
+    const auto restIsStill = [&]() {
+        const QVariantMap now = entryRect();
+        return std::abs(now.value(QStringLiteral("centerX")).toDouble() - middle.x()) < 0.5
+            && std::abs(now.value(QStringLiteral("centerY")).toDouble() - middle.y()) < 0.5;
+    };
+    const auto place = [](QObject *node) { return node->property("scenePosition").value<QVector3D>(); };
+    const auto projected = [&](const QVector3D &point) {
+        QVariant value;
+        QMetaObject::invokeMethod(renderer, "projectScenePoint", Q_RETURN_ARG(QVariant, value),
+            Q_ARG(QVariant, QVariant::fromValue(point)));
+        return plainValue(value).value<QVector3D>();
+    };
+    const auto edgeOn = [](QObject *node) {
+        const double angle = std::fmod(std::abs(node->property("eulerRotation").value<QVector3D>().y()), 180.0);
+        return angle > 80 && angle < 100;
+    };
+    // Toward the camera's middle line, where an icon turned edge-on about its
+    // upright axis is drawn narrowest; and the way the flat panel's hop goes
+    // for the row the dock lays out (up from the bottom, right from the left).
+    const QPointF toAxis(middle.x() < renderer->property("width").toDouble() / 2 ? 1 : -1, 0);
+    const QPointF flatOut = standing ? QPointF(1, 0) : QPointF(0, -1);
+    const auto along = [](const QPointF &direction, const QPointF &step) {
+        return direction.x() * step.x() + direction.y() * step.y();
+    };
+    QVERIFY(pointerFinds(middle));
+    QObject *entryNode = renderer->findChild<QObject *>(QStringLiteral("mesh-entry-1"));
+    QVERIFY(entryNode);
+
+    if (part == QStringLiteral("turn"))
+    {
+        scene->setProperty("animationProfiles", QVariantMap{
+            {QStringLiteral("animationProfile"), builtinAnimationProfile(QStringLiteral("slow-y-turn"))},
+            {QStringLiteral("animationTrigger"), QStringLiteral("idle")}});
+        QObject *picture = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-1"));
+        QVERIFY(picture);
+        QTRY_VERIFY_WITH_TIMEOUT(edgeOn(picture), 6000);
+        QVERIFY2(pointerFinds(middle + toAxis * 0.3 * width), "an edge-on icon keeps its pointer");
+        QVERIFY(pointerFinds(middle));
+        QVERIFY(restIsStill());
+    }
+    else if (part == QStringLiteral("hop"))
+    {
+        QObject *icon = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-1"));
+        QVERIFY(icon);
+        // Against the icon's own resting place: on an edge panel the icon
+        // lies inside the move along the line of sight, its input anchor
+        // outside it.
+        const QVector3D restPlace = place(icon);
+        const QVector3D still = projected(restPlace);
+        scene->setProperty("animationProfiles", QVariantMap{
+            {QStringLiteral("animationProfile"), builtinAnimationProfile(QStringLiteral("jump"))},
+            {QStringLiteral("animationTrigger"), QStringLiteral("idle")}});
+        QVector3D movedPlace, moved;
+        QPointF motion;
+        const auto hopSeen = [&]() {
+            movedPlace = place(icon);
+            moved = projected(movedPlace);
+            const QVariantMap offsets = plainValue(entryNode->property("iconMotion")).toMap();
+            motion = QPointF(offsets.value(QStringLiteral("x")).toDouble(), offsets.value(QStringLiteral("y")).toDouble());
+            return std::hypot(moved.x() - still.x(), moved.y() - still.y()) > 0.15 * width;
+        };
+        QElapsedTimer hopTimer;
+        hopTimer.start();
+        double farthest = 0;
+        QPointF farthestMotion;
+        while (hopTimer.elapsed() < 4000 && !hopSeen())
+        {
+            const double now = std::hypot(moved.x() - still.x(), moved.y() - still.y());
+            if (now > farthest) { farthest = now; farthestMotion = motion; }
+            QTest::qWait(20);
+        }
+        QVERIFY2(hopSeen(), qPrintable(QStringLiteral("the hop reached only %1 px (icon %2 px), motion (%3, %4), "
+            "allowance %5").arg(farthest).arg(width).arg(farthestMotion.x()).arg(farthestMotion.y())
+            .arg(QString::fromUtf8(QJsonDocument::fromVariant(plainValue(entryNode->property("iconMotion"))).toJson(QJsonDocument::Compact)))));
+        const QPointF step(moved.x() - still.x(), moved.y() - still.y());
+        const double cosine = along(motion, step) / std::max(1e-6, std::hypot(step.x(), step.y())
+            * std::hypot(motion.x(), motion.y()));
+        QVERIFY2(cosine > 0.95, qPrintable(QStringLiteral("the hop goes the way the flat panel's goes: "
+            "drawn (%1, %2), motion (%3, %4)").arg(step.x()).arg(step.y()).arg(motion.x()).arg(motion.y())));
+        QVERIFY(along(flatOut, step) > 0);
+        QVERIFY2(std::abs(moved.z() - still.z()) < 0.1 * (movedPlace - restPlace).length(),
+                 qPrintable(QStringLiteral("the hop stays across the screen, not into it: depth %1 -> %2 over %3")
+                     .arg(still.z()).arg(moved.z()).arg((movedPlace - restPlace).length())));
+        QVERIFY(restIsStill());
+        QVERIFY2(pointerFinds(middle - flatOut * 0.4 * width), "the part a hop uncovers keeps the pointer");
+    }
+    else if (part == QStringLiteral("glow"))
+    {
+        const double scale0 = renderer->property("boundedScale").toDouble();
+        scene->setProperty("animationProfiles", QVariantMap{
+            {QStringLiteral("animationProfile"), builtinAnimationProfile(QStringLiteral("glow"))},
+            {QStringLiteral("animationTrigger"), QStringLiteral("hover")}});
+        QTRY_VERIFY(renderer->property("bloomWanted").toBool());
+        QCOMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+        QTest::qWait(300);
+        QCOMPARE(renderer->property("motionGlowCount").toInt(), 0);
+        QCOMPARE(renderer->property("bloomLevels").toInt(), 3);
+        const double roomX = renderer->property("overflowX").toDouble();
+        const double roomY = renderer->property("overflowY").toDouble();
+        // Choosing Glow never lowers the panel's resolution.
+        QCOMPARE(renderer->property("boundedScale").toDouble(), scale0);
+        if (quality == QStringLiteral("low"))
+        {
+            qInfo().noquote() << QStringLiteral("Edge glow room: overflow %1 x %2, along %3, texture %4 at %5, "
+                "glow room %6 (besides motion %7), view %8 x %9")
+                .arg(roomX).arg(roomY).arg(renderer->property("edgeAlong").toDouble())
+                .arg(renderer->property("textureLimit").toInt()).arg(renderer->property("resolutionScale").toDouble())
+                .arg(renderer->property("glowRoom").toDouble()).arg(renderer->property("glowRoomBesidesMotion").toDouble())
+                .arg(renderer->property("viewWidth").toDouble()).arg(renderer->property("viewHeight").toDouble());
+            QCOMPARE(renderer->property("boundedScale").toDouble(), 0.75);
+            QVERIFY2(roomX > 0 && roomX < roomY, qPrintable(QStringLiteral(
+                "a long panel keeps less room along than across: %1 and %2").arg(roomX).arg(roomY)));
+        }
+        // The view is measured again while the icon glows, so the room it
+        // keeps is checked against a hovered measurement.
+        const int hoverRevision = renderer->property("overflowRevision").toInt();
+        scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), true},
+            {QStringLiteral("hoveredEntry"), 1}});
+        QTRY_VERIFY(entryNode->property("iconGlowShown").toDouble() > 0.2);
+        QCOMPARE(renderer->property("motionGlowCount").toInt(), 1);
+        QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3 + qRound(4 * 0.75));
+        QTRY_VERIFY(renderer->property("overflowRevision").toInt() != hoverRevision);
+        QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
+        QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
+        QCOMPARE(renderer->property("boundedScale").toDouble(), scale0);
+        QObject *solidGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-glow-1"));
+        QObject *pictureGlow = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-glow-1"));
+        QVERIFY(solidGlow || pictureGlow);
+        QTRY_VERIFY((solidGlow && solidGlow->property("visible").toBool())
+            || (pictureGlow && pictureGlow->property("visible").toBool()));
+        QVERIFY(renderer->property("bloomWanted").toBool());
+        const int leaveRevision = renderer->property("overflowRevision").toInt();
+        scene->setProperty("runtimeState", QVariantMap{{QStringLiteral("hovered"), false},
+            {QStringLiteral("hoveredEntry"), -1}});
+        QTRY_COMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+        QVERIFY(renderer->property("bloomWanted").toBool());
+        QTRY_COMPARE(renderer->property("motionGlowCount").toInt(), 0);
+        QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3);
+        QTRY_VERIFY(renderer->property("overflowRevision").toInt() != leaveRevision);
+        QCOMPARE(renderer->property("overflowX").toDouble(), roomX);
+        QCOMPARE(renderer->property("overflowY").toDouble(), roomY);
+    }
+    else if (part == QStringLiteral("hologram"))
+    {
+        QObject *body = renderer->findChild<QObject *>(QStringLiteral("mesh-icon-body-1"));
+        QVERIFY(body);
+        QTRY_VERIFY_WITH_TIMEOUT(edgeOn(body), 10000);
+        QVERIFY2(pointerFinds(middle + toAxis * 0.4 * width), "a hologram turned edge-on keeps its pointer");
+        QVERIFY(pointerFinds(middle));
+        QVERIFY(restIsStill());
+    }
+    else
+    {
+        // At rest the icon is drawn on its resting square at its full width,
+        // and the pointer finds it where it is drawn.
+        QObject *picture = renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-1"));
+        QVERIFY(picture);
+        const QVector3D centre = projected(place(picture));
+        QVector3D leftScene, rightScene;
+        QVERIFY(QMetaObject::invokeMethod(picture, "mapPositionToScene", Q_RETURN_ARG(QVector3D, leftScene),
+                                          Q_ARG(QVector3D, QVector3D(-50, 0, 0))));
+        QVERIFY(QMetaObject::invokeMethod(picture, "mapPositionToScene", Q_RETURN_ARG(QVector3D, rightScene),
+                                          Q_ARG(QVector3D, QVector3D(50, 0, 0))));
+        const QVector3D a = projected(leftScene), b = projected(rightScene);
+        QVERIFY2(std::hypot(centre.x() - middle.x(), centre.y() - middle.y()) <= 1, qPrintable(QStringLiteral(
+            "the icon is drawn on its resting square: (%1, %2) against (%3, %4)")
+            .arg(centre.x()).arg(centre.y()).arg(middle.x()).arg(middle.y())));
+        QVERIFY2(std::abs(std::abs(b.x() - a.x()) - width) <= 1, qPrintable(QStringLiteral(
+            "the icon is drawn %1 px wide on a %2 px square").arg(std::abs(b.x() - a.x())).arg(width)));
+        QVERIFY(pointerFinds(QPointF(centre.x(), centre.y())));
+    }
 }
 
 void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge_data()
@@ -5330,6 +5715,871 @@ void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge()
     }
     scene->setProperty("panelDefinition", definition(-80));
     QTRY_COMPARE(renderer->property("edgeTilt").toDouble(), -60.0);
+}
+
+void RendererCapabilityTest::edgeStandsStandUnderTheirIcons_data()
+{
+    QTest::addColumn<QString>("edge");
+    for (const char *edge : {"top", "bottom", "left", "right", "free"})
+        QTest::newRow(edge) << QString::fromLatin1(edge);
+}
+
+void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // An edge panel is drawn in 3D only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const bool free = edge == QStringLiteral("free");
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    const int count = free ? 8 : 12;
+    // The definition as the dock builds it (SceneDefinition.build).
+    const QVariantMap base = free
+        ? QVariantMap{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+              {QStringLiteral("layout"), QStringLiteral("circular")}, {QStringLiteral("layoutRadius"), 150},
+              {QStringLiteral("iconSize"), 48}, {QStringLiteral("layoutPadding"), 10},
+              {QStringLiteral("appearance"), QStringLiteral("glass")}, {QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+              {QStringLiteral("scene3DTransitions"), false}, {QStringLiteral("panelRotationMode"), QStringLiteral("none")}}
+        : QVariantMap{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+              {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+              {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+              {QStringLiteral("screenEdge"), edge}, {QStringLiteral("iconSize"), 48}, {QStringLiteral("layoutPadding"), 10},
+              {QStringLiteral("appearance"), QStringLiteral("glass")}, {QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+              {QStringLiteral("scene3DTransitions"), false}};
+    const auto definition = [&base](const QVariantMap &extra) {
+        QVariantMap made = base;
+        for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+            made.insert(it.key(), it.value());
+        return made;
+    };
+    const QVariantMap discPanel{{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+        {QStringLiteral("pedestalFacing"), QStringLiteral("panel")}, {QStringLiteral("scene3DCameraPitch"), 25}};
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            required property string host
+            required property int count
+            entryDelegateContext: ({hostKind: host})
+            orderedEntries: Array.from({length: count}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )"), QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeStandsConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition(discPanel)},
+        {QStringLiteral("panelThickness"), free ? 0 : 60},
+        {QStringLiteral("host"), free ? QStringLiteral("free") : QStringLiteral("native")},
+        {QStringLiteral("count"), count},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setSize(free ? QSizeF(420, 420) : standing ? QSizeF(96, 760) : QSizeF(760, 96));
+    scene->setPosition(QPointF(120, 120));
+    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QTRY_COMPARE(plainValue(renderer->property("projectedEntryGeometry")).toList().size(), count);
+    const auto apply = [&](const QVariantMap &extra) {
+        scene->setProperty("panelDefinition", definition(extra));
+        QTest::qWait(600);
+    };
+    const auto named = [&](const QString &name) { return renderer->findChild<QObject *>(name); };
+    const auto near = [](const QQuaternion &a, const QQuaternion &b) {
+        return std::abs(QQuaternion::dotProduct(a.normalized(), b.normalized())) > 1 - 1e-5;
+    };
+
+    if (free)
+    {
+        // A free panel's stands keep their transforms exactly as before.
+        QCOMPARE(renderer->property("edgeStandFit").toDouble(), 1.0);
+        QCOMPARE(renderer->property("pedestalShownSize").toDouble(), renderer->property("pedestalSize").toDouble());
+        for (int index = 0; index < count; ++index)
+        {
+            QObject *panelNode = named(QStringLiteral("mesh-stand-panel-%1").arg(index));
+            QObject *stand = named(QStringLiteral("mesh-pedestal-%1").arg(index));
+            QObject *entryNode = named(QStringLiteral("mesh-entry-%1").arg(index));
+            QVERIFY(panelNode && stand && entryNode);
+            QCOMPARE(panelNode->property("scale").value<QVector3D>(), QVector3D(1, 1, 1));
+            QCOMPARE(panelNode->property("x").toDouble(), 0.0);
+            QCOMPARE(panelNode->property("y").toDouble(), 0.0);
+            QVERIFY(near(panelNode->property("rotation").value<QQuaternion>(),
+                         entryNode->property("panelStandRotation").value<QQuaternion>()));
+            QCOMPARE(stand->property("eulerRotation").value<QVector3D>(), QVector3D(0, 0, 0));
+        }
+        apply({{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+               {QStringLiteral("pedestalFacing"), QStringLiteral("viewer")}});
+        for (int index = 0; index < count; ++index)
+        {
+            QObject *frame = named(QStringLiteral("mesh-stand-frame-%1").arg(index));
+            QObject *entryNode = named(QStringLiteral("mesh-entry-%1").arg(index));
+            QVERIFY(frame && entryNode);
+            QCOMPARE(frame->property("scale").value<QVector3D>(), QVector3D(1, 1, 1));
+            QVERIFY(near(frame->property("rotation").value<QQuaternion>(),
+                         entryNode->property("facing").value<QQuaternion>()));
+        }
+        QCOMPARE(renderer->property("edgeStandFit").toDouble(), 1.0);
+        return;
+    }
+
+    // Away from the screen's edge on the screen (y down), and along the row.
+    const QPointF away = edge == QStringLiteral("top") ? QPointF(0, 1)
+        : edge == QStringLiteral("bottom") ? QPointF(0, -1)
+        : edge == QStringLiteral("left") ? QPointF(1, 0) : QPointF(-1, 0);
+    const QPointF row = standing ? QPointF(0, 1) : QPointF(1, 0);
+    const auto along = [](const QPointF &direction, const QPointF &point) {
+        return direction.x() * point.x() + direction.y() * point.y();
+    };
+    const auto projected = [&](const QVector3D &point) {
+        QVariant value;
+        QMetaObject::invokeMethod(renderer, "projectScenePoint", Q_RETURN_ARG(QVariant, value),
+            Q_ARG(QVariant, QVariant::fromValue(point)));
+        const QVector3D seen = plainValue(value).value<QVector3D>();
+        return QPointF(seen.x(), seen.y());
+    };
+    // Every point of a stand as drawn, on the screen.
+    const auto hull = [&](int index, bool facing) {
+        QList<QPointF> points;
+        QObject *node = named(QString::fromLatin1(facing ? "mesh-pedestal-facing-%1" : "mesh-pedestal-%1").arg(index));
+        if (!node) return points;
+        const QMatrix4x4 transform = node->property("sceneTransform").value<QMatrix4x4>();
+        const QVariantList positions = plainValue(renderer->property("pedestalShownMesh")).toMap()
+            .value(QStringLiteral("positions")).toList();
+        for (const QVariant &vertex : positions)
+        {
+            const QVariantList p = vertex.toList();
+            if (p.size() < 3) continue;
+            points.append(projected(transform.map(QVector3D(p.at(0).toFloat(), p.at(1).toFloat(), p.at(2).toFloat()))));
+        }
+        return points;
+    };
+    const auto spread = [&along](const QList<QPointF> &points, const QPointF &direction) {
+        double low = std::numeric_limits<double>::max(), high = -low;
+        for (const QPointF &point : points)
+        {
+            low = std::min(low, along(direction, point));
+            high = std::max(high, along(direction, point));
+        }
+        return std::make_pair(low, high);
+    };
+    const auto square = [&](int index) {
+        const QVariantMap rect = plainValue(renderer->property("projectedEntryGeometry")).toList().value(index).toMap();
+        return QRectF(rect.value(QStringLiteral("x")).toDouble(), rect.value(QStringLiteral("y")).toDouble(),
+                      rect.value(QStringLiteral("width")).toDouble(), rect.value(QStringLiteral("height")).toDouble());
+    };
+    const auto corners = [](const QRectF &rect) {
+        return QList<QPointF>{rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()};
+    };
+    // The plate as drawn: its box's corners, projected.
+    const auto plate = [&]() {
+        QList<QPointF> points;
+        QObject *platform = named(QStringLiteral("mesh-platform"));
+        const QVariantList box = plainValue(renderer->property("platformBox")).toList();
+        if (!platform || box.size() != 6) return points;
+        const QMatrix4x4 transform = platform->property("sceneTransform").value<QMatrix4x4>();
+        for (int corner = 0; corner < 8; ++corner)
+            points.append(projected(transform.map(QVector3D(box.at(corner & 1 ? 3 : 0).toFloat(),
+                box.at(corner & 2 ? 4 : 1).toFloat(), box.at(corner & 4 ? 5 : 2).toFloat()))));
+        return points;
+    };
+    const auto normalOf = [&](QObject *node) {
+        const QMatrix3x3 matrix = node->property("sceneTransform").value<QMatrix4x4>().normalMatrix();
+        return QVector3D(matrix(0, 2), matrix(1, 2), matrix(2, 2)).normalized();
+    };
+    const auto check = [&](const QString &what, bool facingStands, bool shapes, bool lying, bool fitted) {
+        const QRectF drawn = renderer->property("drawnBounds").toRectF();
+        const QList<QPointF> platePoints = plate();
+        QVERIFY2(!platePoints.isEmpty(), qPrintable(what + ": the plate is measured"));
+        const auto plateAlong = spread(platePoints, row);
+        const auto plateAway = spread(platePoints, away);
+        QList<double> widths;
+        for (int index = 0; index < count; ++index)
+        {
+            const QList<QPointF> points = hull(index, facingStands);
+            QVERIFY2(!points.isEmpty(), qPrintable(what + QStringLiteral(": stand %1 is measured").arg(index)));
+            const QRectF icon = square(index);
+            const auto rowSpan = spread(points, row);
+            const auto awaySpan = spread(points, away);
+            widths.append(rowSpan.second - rowSpan.first);
+            // The stand stands under its icon along the row.
+            const double middle = (rowSpan.first + rowSpan.second) / 2;
+            QVERIFY2(std::abs(middle - along(row, icon.center())) < 0.1 * icon.width(),
+                     qPrintable(what + QStringLiteral(": stand %1's middle lies %2 px from its icon along the row")
+                         .arg(index).arg(middle - along(row, icon.center()))));
+            // The icon floats past it away from the screen's edge.
+            const double standMiddle = (awaySpan.first + awaySpan.second) / 2;
+            QVERIFY2(along(away, icon.center()) - standMiddle > 0.5 * icon.width(),
+                     qPrintable(what + QStringLiteral(": icon %1 lies %2 px past its stand's middle")
+                         .arg(index).arg(along(away, icon.center()) - standMiddle)));
+            double nearSide = std::numeric_limits<double>::max();
+            for (const QPointF &corner : corners(icon))
+                nearSide = std::min(nearSide, along(away, corner));
+            QVERIFY2(nearSide >= awaySpan.second - 0.07 * icon.width(),
+                     qPrintable(what + QStringLiteral(": icon %1's near side %2 against its stand's far side %3")
+                         .arg(index).arg(nearSide).arg(awaySpan.second)));
+            if (edge == QStringLiteral("top"))
+                QVERIFY2(icon.top() >= spread(platePoints, QPointF(0, 1)).first - 1,
+                         qPrintable(what + QStringLiteral(": icon %1 stays on the screen").arg(index)));
+            QVERIFY2(drawn.adjusted(-1, -1, 1, 1).contains(icon),
+                     qPrintable(what + QStringLiteral(": icon %1 is drawn whole").arg(index)));
+            for (const QPointF &point : points)
+                QVERIFY2(drawn.adjusted(-1, -1, 1, 1).contains(point),
+                         qPrintable(what + QStringLiteral(": stand %1 is drawn whole").arg(index)));
+            QVERIFY2(rowSpan.first >= plateAlong.first - 2 && rowSpan.second <= plateAlong.second + 2,
+                     qPrintable(what + QStringLiteral(": stand %1 stays within the plate's ends").arg(index)));
+            if (fitted)
+                QVERIFY2(awaySpan.second - awaySpan.first <= plateAway.second - plateAway.first + 2,
+                         qPrintable(what + QStringLiteral(": stand %1 is %2 px deep on a %3 px plate").arg(index)
+                             .arg(awaySpan.second - awaySpan.first).arg(plateAway.second - plateAway.first)));
+            if (lying)
+            {
+                QObject *stand = named(QStringLiteral("mesh-pedestal-%1").arg(index));
+                QObject *platform = named(QStringLiteral("mesh-platform"));
+                const double angle = qRadiansToDegrees(std::acos(std::clamp(
+                    double(QVector3D::dotProduct(normalOf(stand), normalOf(platform))), -1.0, 1.0)));
+                QVERIFY2(angle < 1, qPrintable(what + QStringLiteral(": stand %1's top lies %2 degrees off the plate")
+                    .arg(index).arg(angle)));
+            }
+        }
+        if (shapes)
+        {
+            const auto [low, high] = std::minmax_element(widths.cbegin(), widths.cend());
+            QVERIFY2(*high / std::max(1e-6, *low) <= 1.05, qPrintable(what + QStringLiteral(
+                ": stands are drawn %1 to %2 px wide").arg(*low).arg(*high)));
+        }
+    };
+
+    // A: discs lying on the plate, Size 1, at three tilts.
+    for (const int tilt : {25, 60, -35})
+    {
+        apply({{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+               {QStringLiteral("pedestalFacing"), QStringLiteral("panel")}, {QStringLiteral("scene3DCameraPitch"), tilt}});
+        check(QStringLiteral("disc at Tilt %1").arg(tilt), false, true, true, false);
+    }
+    // B: columns lying on the plate.
+    for (const int tilt : {25, 60})
+    {
+        apply({{QStringLiteral("pedestalShape"), QStringLiteral("column")},
+               {QStringLiteral("pedestalFacing"), QStringLiteral("panel")}, {QStringLiteral("scene3DCameraPitch"), tilt}});
+        check(QStringLiteral("column at Tilt %1").arg(tilt), false, true, true, false);
+    }
+    // C: discs facing the viewer.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+           {QStringLiteral("pedestalFacing"), QStringLiteral("viewer")}, {QStringLiteral("scene3DCameraPitch"), 25}});
+    check(QStringLiteral("disc facing the viewer"), true, true, false, false);
+    // D: a large disc fits the thin plate.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("disc")}, {QStringLiteral("pedestalSize"), 2},
+           {QStringLiteral("pedestalFacing"), QStringLiteral("panel")}, {QStringLiteral("scene3DCameraPitch"), 25}});
+    check(QStringLiteral("disc at Size 2"), false, true, true, true);
+    // F: Auto inside its blend keeps the stand on the side away from the edge.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+           {QStringLiteral("pedestalFacing"), QStringLiteral("auto")}, {QStringLiteral("scene3DCameraPitch"), -40}});
+    {
+        const QVector3D axis = renderer->property("pedestalAxis").value<QVector3D>();
+        const QVector2D way = renderer->property("edgeHologramWay").value<QVector2D>();
+        QVERIFY2(axis.x() * way.x() + axis.y() * way.y() > 0.5, qPrintable(QStringLiteral(
+            "a blended stand leans away from the edge, not end-on: %1").arg(axis.x() * way.x() + axis.y() * way.y())));
+    }
+    check(QStringLiteral("disc with Auto facing at Tilt -40"), !renderer->property("pedestalOnPanel").toBool(),
+          true, false, false);
+
+    // E: holograms on stands; the light leaves the lens as drawn.
+    for (const QString &shape : {QStringLiteral("column"), QStringLiteral("projector")})
+    {
+        for (const int tilt : {35, -35})
+        {
+            apply({{QStringLiteral("pedestalShape"), shape}, {QStringLiteral("pedestalFacing"), QStringLiteral("panel")},
+                   {QStringLiteral("scene3DCameraPitch"), tilt}, {QStringLiteral("hologramIcons"), true},
+                   {QStringLiteral("hologramIconTurning"), QStringLiteral("still")},
+                   {QStringLiteral("hologramIconFloat"), false}});
+            const QString what = QStringLiteral("%1 with a hologram at Tilt %2").arg(shape).arg(tilt);
+            for (int index = 0; index < count; ++index)
+            {
+                QObject *lens = named(QStringLiteral("mesh-hologram-opening-panel-%1").arg(index));
+                QObject *light = named(QStringLiteral("mesh-hologram-light-%1").arg(index));
+                QVERIFY2(lens && light && light->property("visible").toBool(), qPrintable(what + ": the light is shown"));
+                const QPointF lensPoint = projected(lens->property("scenePosition").value<QVector3D>());
+                QVector3D start, end, left, right;
+                QVERIFY(QMetaObject::invokeMethod(light, "mapPositionToScene", Q_RETURN_ARG(QVector3D, start),
+                                                  Q_ARG(QVector3D, QVector3D(0, -50, 0))));
+                QVERIFY(QMetaObject::invokeMethod(light, "mapPositionToScene", Q_RETURN_ARG(QVector3D, end),
+                                                  Q_ARG(QVector3D, QVector3D(0, 50, 0))));
+                QVERIFY(QMetaObject::invokeMethod(light, "mapPositionToScene", Q_RETURN_ARG(QVector3D, left),
+                                                  Q_ARG(QVector3D, QVector3D(-50, -50, 0))));
+                QVERIFY(QMetaObject::invokeMethod(light, "mapPositionToScene", Q_RETURN_ARG(QVector3D, right),
+                                                  Q_ARG(QVector3D, QVector3D(50, -50, 0))));
+                const QPointF from = projected(start), to = projected(end);
+                const QPointF leftPoint = projected(left), rightPoint = projected(right);
+                QVERIFY2(QLineF(lensPoint, from).length() <= 2, qPrintable(what + QStringLiteral(
+                    ": light %1 starts %2 px from its lens").arg(index).arg(QLineF(lensPoint, from).length())));
+                const QPointF middle = (leftPoint + rightPoint) / 2;
+                QVERIFY2(QLineF(middle, from).length() <= 2,
+                         qPrintable(what + QStringLiteral(": light %1 starts square across its lens").arg(index)));
+                const QLineF width(leftPoint, rightPoint), run(from, to);
+                const double turn = std::abs(std::fmod(std::abs(width.angleTo(run)), 180.0) - 90);
+                QVERIFY2(turn <= 3, qPrintable(what + QStringLiteral(": light %1 is %2 degrees off square").arg(index).arg(turn)));
+                const QRectF icon = square(index);
+                const QPointF gap = icon.center() - lensPoint;
+                const QPointF acrossWay(away.y(), -away.x());
+                QVERIFY2(along(away, gap) > 0.6 * icon.width(),
+                         qPrintable(what + QStringLiteral(": icon %1 floats %2 px past its lens").arg(index).arg(along(away, gap))));
+                QVERIFY2(std::abs(along(acrossWay, gap)) < 0.2 * icon.width(),
+                         qPrintable(what + QStringLiteral(": icon %1 lies %2 px aside of its lens").arg(index)
+                             .arg(along(acrossWay, gap))));
+                const double reach = along(away, to - lensPoint);
+                QVERIFY2(reach > along(away, gap) - 0.4 * icon.width() && reach < along(away, gap) + 0.1 * icon.width(),
+                         qPrintable(what + QStringLiteral(": light %1 reaches %2 px, its icon's middle lies %3 px on")
+                             .arg(index).arg(reach).arg(along(away, gap))));
+            }
+        }
+    }
+}
+
+void RendererCapabilityTest::edgeIconsAreSeenStraightOn_data()
+{
+    QTest::addColumn<QString>("edge");
+    for (const char *edge : {"top", "bottom", "left", "right"})
+        QTest::newRow(edge) << QString::fromLatin1(edge);
+}
+
+void RendererCapabilityTest::edgeIconsAreSeenStraightOn()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // A 3D edge panel is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    const int count = 11, middleIndex = 5;
+    const auto definition = [&](double tilt, const QVariantMap &extra) {
+        QVariantMap made{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+            {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+            {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+            {QStringLiteral("screenEdge"), edge}, {QStringLiteral("iconSize"), 40}, {QStringLiteral("layoutPadding"), 10},
+            {QStringLiteral("appearance"), QStringLiteral("glass")}, {QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+            {QStringLiteral("scene3DTransitions"), false}, {QStringLiteral("scene3DCameraPitch"), tilt},
+            {QStringLiteral("iconTilesEnabled"), true}, {QStringLiteral("iconTileMode"), QStringLiteral("custom")},
+            {QStringLiteral("iconShape"), QStringLiteral("circle")}, {QStringLiteral("scene3DIconSolid"), true},
+            {QStringLiteral("scene3DIconDepth"), 0.6}, {QStringLiteral("scene3DIconTurn"), 0}};
+        for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+            made.insert(it.key(), it.value());
+        return made;
+    };
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            entryDelegateContext: ({hostKind: "native"})
+            panelThickness: 64
+            orderedEntries: Array.from({length: 11}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeStraightOnConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition(25, {})},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setSize(standing ? QSizeF(96, 720) : QSizeF(720, 96));
+    scene->setPosition(QPointF(120, 120));
+    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QTRY_COMPARE(plainValue(renderer->property("projectedEntryGeometry")).toList().size(), count);
+    const auto named = [&](const QString &name) { return renderer->findChild<QObject *>(name); };
+    const auto projected = [&](const QVector3D &point) {
+        QVariant value;
+        QMetaObject::invokeMethod(renderer, "projectScenePoint", Q_RETURN_ARG(QVariant, value),
+            Q_ARG(QVariant, QVariant::fromValue(point)));
+        const QVector3D seen = plainValue(value).value<QVector3D>();
+        return QPointF(seen.x(), seen.y());
+    };
+    const auto seenAt = [&](QObject *node, const QVector3D &local) {
+        QVector3D scenePoint;
+        QMetaObject::invokeMethod(node, "mapPositionToScene", Q_RETURN_ARG(QVector3D, scenePoint),
+                                  Q_ARG(QVector3D, local));
+        return projected(scenePoint);
+    };
+    const auto distance = [](const QPointF &a, const QPointF &b) { return std::hypot(a.x() - b.x(), a.y() - b.y()); };
+    const auto meshPoints = [](QObject *entryNode) {
+        return plainValue(entryNode->property("bubbleMesh")).toMap().value(QStringLiteral("positions")).toList();
+    };
+
+    for (const int tilt : {25, 60, -35})
+    {
+        scene->setProperty("panelDefinition", definition(tilt, {}));
+        QTest::qWait(600);
+        const QString what = QStringLiteral("Tilt %1").arg(tilt);
+        QTRY_VERIFY_WITH_TIMEOUT([&]() {
+            for (int index = 0; index < count; ++index)
+            {
+                QObject *bubble = named(QStringLiteral("mesh-tile-bubble-%1").arg(index));
+                QObject *solid = named(QStringLiteral("mesh-icon-solid-%1").arg(index));
+                if (!bubble || !solid || !bubble->property("visible").toBool() || !solid->property("visible").toBool())
+                    return false;
+            }
+            return true;
+        }(), 5000);
+        QList<QRectF> rings;
+        for (int index = 0; index < count; ++index)
+        {
+            QObject *entryNode = named(QStringLiteral("mesh-entry-%1").arg(index));
+            QObject *body = named(QStringLiteral("mesh-icon-body-%1").arg(index));
+            QObject *bubble = named(QStringLiteral("mesh-tile-bubble-%1").arg(index));
+            QObject *solid = named(QStringLiteral("mesh-icon-solid-%1").arg(index));
+            QObject *picture = named(QStringLiteral("mesh-glyph-%1").arg(index));
+            QObject *rest = named(QStringLiteral("mesh-icon-rest-picture-%1").arg(index));
+            QVERIFY(entryNode && body && bubble && solid && picture && rest);
+            const double size = entryNode->property("size").toDouble();
+            // Seen straight on, each line through the icon along its depth
+            // is seen as one point.
+            const QPointF bodyMiddle = seenAt(body, QVector3D(0, size / 2, 0.01 * size));
+            for (const double depth : {0.6, -0.6})
+                QVERIFY2(distance(bodyMiddle, seenAt(body, QVector3D(0, size / 2, (0.01 + depth) * size))) <= 0.75,
+                         qPrintable(what + QStringLiteral(": icon %1's body is seen from its side").arg(index)));
+            double deepest = 0;
+            for (const QVariant &vertex : meshPoints(entryNode))
+                deepest = std::max(deepest, std::abs(vertex.toList().value(2).toDouble()));
+            QVERIFY(deepest > 0);
+            const QPointF bubbleMiddle = seenAt(bubble, QVector3D(0, 0, 0));
+            for (const double sign : {1.0, -1.0})
+                QVERIFY2(distance(bubbleMiddle, seenAt(bubble, QVector3D(0, 0, float(sign * deepest)))) <= 0.75,
+                         qPrintable(what + QStringLiteral(": bubble %1 is seen from its side").arg(index)));
+            const QPointF solidMiddle = seenAt(solid, QVector3D(0, 0, 0));
+            for (const double depth : {30.0, -30.0})
+                QVERIFY2(distance(solidMiddle, seenAt(solid, QVector3D(0, 0, float(depth)))) <= 0.75,
+                         qPrintable(what + QStringLiteral(": 3D icon %1 is seen from its side").arg(index)));
+            // The picture stays where it rests.
+            QVERIFY2(distance(seenAt(picture, QVector3D(0, 0, 0)), seenAt(rest, QVector3D(0, 0, 0))) <= 0.25,
+                     qPrintable(what + QStringLiteral(": icon %1's picture left its resting place").arg(index)));
+            // The bubble and the 3D icon are drawn with the materials that
+            // light them as they are seen straight on, with this icon's slide.
+            const QVector3D slide = entryNode->property("straightOnSlide").value<QVector3D>();
+            QObject *glass = objectValue(bubble->property("reliefMaterial"));
+            QVERIFY2(glass, qPrintable(what + QStringLiteral(": bubble %1 keeps its built-in glass").arg(index)));
+            QCOMPARE(glass->property("straightOnSlide").value<QVector3D>(), slide);
+            QQmlListReference solidMaterials(solid, "materials");
+            QVERIFY(solidMaterials.count() > 0);
+            QObject *lit = solidMaterials.at(0);
+            QVERIFY2(lit == objectValue(solid->property("edgeLitMaterial"))
+                         || lit == objectValue(solid->property("surfaceMaterial")),
+                     qPrintable(what + QStringLiteral(": 3D icon %1 keeps its built-in material").arg(index)));
+            QCOMPARE(lit->property("straightOnSlide").value<QVector3D>(), slide);
+            // The bubble's widest ring as drawn.
+            QPolygonF ring;
+            for (const QVariant &vertex : meshPoints(entryNode))
+            {
+                const QVariantList p = vertex.toList();
+                if (p.size() >= 3 && std::abs(p.at(2).toDouble()) < 1e-6)
+                    ring << seenAt(bubble, QVector3D(p.at(0).toFloat(), p.at(1).toFloat(), 0));
+            }
+            QVERIFY2(ring.size() >= 8, qPrintable(what + QStringLiteral(": bubble %1's ring is measured").arg(index)));
+            rings.append(ring.boundingRect());
+        }
+        // The far ends are really tested.
+        const double viewMiddle = standing ? renderer->property("height").toDouble() / 2
+                                           : renderer->property("width").toDouble() / 2;
+        QObject *lastRest = named(QStringLiteral("mesh-icon-rest-picture-%1").arg(count - 1));
+        const QPointF last = seenAt(lastRest, QVector3D(0, 0, 0));
+        QVERIFY2(std::abs((standing ? last.y() : last.x()) - viewMiddle) > 150,
+                 qPrintable(what + QStringLiteral(": the last icon lies only %1 px off the middle")
+                     .arg(std::abs((standing ? last.y() : last.x()) - viewMiddle))));
+        // Round bubbles, all as large as the middle one.
+        const QRectF middle = rings.at(middleIndex);
+        for (int index = 0; index < count; ++index)
+        {
+            const QRectF ring = rings.at(index);
+            QVERIFY2(std::abs(ring.width() / middle.width() - 1) <= 0.02 && std::abs(ring.height() / middle.height() - 1) <= 0.02,
+                     qPrintable(what + QStringLiteral(": bubble %1 is drawn %2 x %3 against the middle's %4 x %5")
+                         .arg(index).arg(ring.width()).arg(ring.height()).arg(middle.width()).arg(middle.height())));
+            QVERIFY2(std::abs(ring.width() / ring.height() - 1) <= 0.02,
+                     qPrintable(what + QStringLiteral(": bubble %1 is drawn %2 x %3").arg(index)
+                         .arg(ring.width()).arg(ring.height())));
+        }
+    }
+
+    // A 3D hologram's shaders undo the same slide.
+    scene->setProperty("panelDefinition", definition(25, {{QStringLiteral("hologramIcons"), true},
+        {QStringLiteral("hologramIconTurning"), QStringLiteral("still")}, {QStringLiteral("hologramIconFloat"), false}}));
+    QTest::qWait(600);
+    double steepest = 0;
+    for (int index = 0; index < count; ++index)
+    {
+        QObject *entryNode = named(QStringLiteral("mesh-entry-%1").arg(index));
+        QObject *solid = named(QStringLiteral("mesh-icon-solid-%1").arg(index));
+        QVERIFY(entryNode && solid);
+        QQmlListReference materials(solid, "materials");
+        QTRY_VERIFY(materials.count() > 0 && materials.at(0)
+            && materials.at(0)->objectName() == QStringLiteral("mesh-icon-solid-hologram-%1").arg(index));
+        const QVector3D slide = materials.at(0)->property("straightOnSlide").value<QVector3D>();
+        const QVector2D slope = entryNode->property("sightSlope").value<QVector2D>();
+        QVERIFY2(std::abs(slide.x() - slope.x()) < 1e-4 && std::abs(slide.y() - slope.y()) < 1e-4 && std::abs(slide.z()) < 1e-4,
+                 qPrintable(QStringLiteral("hologram %1 undoes (%2, %3, %4) for a slope of (%5, %6)").arg(index)
+                     .arg(slide.x()).arg(slide.y()).arg(slide.z()).arg(slope.x()).arg(slope.y())));
+        steepest = std::max(steepest, double(slope.length()));
+    }
+    QVERIFY2(steepest > 1, qPrintable(QStringLiteral("the end icons are seen at a slope of only %1").arg(steepest)));
+
+    // The light round the end icons and the middle one, logged for the
+    // report (and their pictures saved when ARCHDOCK_SCENE_EVIDENCE_DIR is
+    // set); the light itself is checked in edgeIconMaterialsMatchTheBuiltInLook.
+    QObject *viewport = objectValue(renderer->property("viewport"));
+    QVERIFY(viewport);
+    for (const bool solid : {false, true})
+    {
+        scene->setProperty("panelDefinition", definition(25, {{QStringLiteral("scene3DIconSolid"), solid}}));
+        QTest::qWait(900);
+        const QImage pixels = panelPixels(qobject_cast<QQuickItem *>(viewport));
+        QVERIFY(!pixels.isNull());
+        if (qEnvironmentVariableIsSet("ARCHDOCK_SCENE_EVIDENCE_DIR"))
+            pixels.save(QDir(qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR"))
+                .filePath(QStringLiteral("edge-straight-on-%1-%2.png").arg(edge, solid ? "3d" : "flat")));
+        // The picture is the 3D view's own box, in which the icons are
+        // projected (projectScenePoint).
+        const double scale = pixels.width() / std::max(1.0, renderer->property("width").toDouble());
+        struct Light { double mean; double split; double r, g, b; };
+        const auto lightOf = [&](int index) {
+            QObject *rest = named(QStringLiteral("mesh-icon-rest-picture-%1").arg(index));
+            const QPointF centre = seenAt(rest, QVector3D(0, 0, 0)) * scale;
+            const QVariantMap rect = plainValue(renderer->property("projectedEntryGeometry")).toList()
+                .value(index).toMap();
+            const int half = qMax(4, qRound(rect.value(QStringLiteral("width")).toDouble() * scale / 2));
+            double sum = 0, first = 0, second = 0, r = 0, g = 0, b = 0;
+            int n = 0, nFirst = 0, nSecond = 0;
+            for (int y = qRound(centre.y()) - half; y < qRound(centre.y()) + half; ++y)
+                for (int x = qRound(centre.x()) - half; x < qRound(centre.x()) + half; ++x)
+                {
+                    if (x < 0 || y < 0 || x >= pixels.width() || y >= pixels.height()) continue;
+                    const QColor c = pixels.pixelColor(x, y);
+                    const double l = 0.299 * c.redF() + 0.587 * c.greenF() + 0.114 * c.blueF();
+                    sum += l; r += c.redF(); g += c.greenF(); b += c.blueF(); ++n;
+                    const bool firstHalf = standing ? y < centre.y() : x < centre.x();
+                    (firstHalf ? first : second) += l;
+                    ++(firstHalf ? nFirst : nSecond);
+                }
+            return Light{sum / qMax(1, n), first / qMax(1, nFirst) - second / qMax(1, nSecond),
+                         r / qMax(1, n), g / qMax(1, n), b / qMax(1, n)};
+        };
+        const Light middle = lightOf(middleIndex);
+        // Logged for the report only: a crop round an icon also holds the
+        // see-through glass's background, which at the row's ends is the
+        // plate's slanted end; the light itself is checked on its own in
+        // edgeIconMaterialsMatchTheBuiltInLook.
+        for (const int index : {0, count - 1})
+        {
+            const Light end = lightOf(index);
+            qInfo().noquote() << QStringLiteral("Straight on light: %1 %2 icon %3 mean %4 (middle %5) split %6 (middle %7)")
+                .arg(edge, solid ? QStringLiteral("3D") : QStringLiteral("flat")).arg(index).arg(end.mean, 0, 'f', 3)
+                .arg(middle.mean, 0, 'f', 3).arg(end.split, 0, 'f', 3).arg(middle.split, 0, 'f', 3);
+        }
+    }
+}
+
+void RendererCapabilityTest::edgeIconMaterialsMatchTheBuiltInLook()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // Materials are drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // The glass of a bubble and a picture lit as a 3D icon, under the
+    // scene's own three lights, each drawn with the built-in material and
+    // with the edge material that stands in for it on edge panels.
+    component.setData(R"(
+        import QtQuick
+        import QtQuick3D
+        import "../PlatformGeometry.js" as PlatformGeometry
+        Item {
+            id: probe
+            width: 320; height: 160
+            required property string glyph
+            property bool edge: false
+            property real modelOpacity: 1
+            property real lighting: 0.5
+            property real glassCheck: 0
+            readonly property color tint: "#334155"
+            View3D {
+                anchors.fill: parent
+                environment: SceneEnvironment {
+                    backgroundMode: SceneEnvironment.Transparent
+                    antialiasingMode: SceneEnvironment.NoAA
+                }
+                PerspectiveCamera { z: 300; fieldOfView: 40 }
+                DirectionalLight { eulerRotation: Qt.vector3d(-35, -35, 0); brightness: 1; ambientColor: "#202630" }
+                DirectionalLight { eulerRotation: Qt.vector3d(25, 140, 0); brightness: 0.4; color: "#78c8ff" }
+                DirectionalLight { eulerRotation: Qt.vector3d(-35, 145, 0); brightness: 0.85; ambientColor: "#000000" }
+                IconStyle3D {
+                    id: bubble
+                    x: -70
+                    scale: Qt.vector3d(55, 55, 55)
+                    opacity: probe.modelOpacity
+                    meshData: PlatformGeometry.bubble({ shape: "circle", height: 0.9, diameter: 0.92 })
+                    materialData: ({ format: "org.archdock.material",
+                        baseColor: Qt.rgba(0.62 + 0.38 * probe.tint.r, 0.62 + 0.38 * probe.tint.g,
+                                           0.62 + 0.38 * probe.tint.b, 1),
+                        metalness: 0, roughness: 0.06, opacity: 0.32, surfaceOpacity: 1,
+                        emissiveColor: "#000000", emissiveStrength: 0, look: "glass" })
+                    property Material glass: EdgeIconSurface {
+                        surfaceColour: bubble.materialData.baseColor
+                        surfaceOpacity: bubble.materialData.opacity + probe.glassCheck
+                        roughness: bubble.materialData.roughness
+                        sourceBlend: CustomMaterial.SrcAlpha
+                        destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                        sourceAlphaBlend: CustomMaterial.One
+                        destinationAlphaBlend: CustomMaterial.OneMinusSrcAlpha
+                        depthDrawMode: Material.AlwaysDepthDraw
+                    }
+                    reliefMaterial: probe.edge ? glass : null
+                }
+                Model {
+                    x: 70
+                    source: "#Sphere"
+                    scale: Qt.vector3d(1.1, 1.1, 1.1)
+                    opacity: probe.modelOpacity
+                    Texture { id: pictureTexture; source: probe.glyph }
+                    property Material lit: PrincipledMaterial {
+                        lighting: PrincipledMaterial.FragmentLighting
+                        baseColorMap: pictureTexture
+                        emissiveMap: pictureTexture
+                        emissiveFactor: Qt.vector3d(0.5 * (1 - probe.lighting), 0.5 * (1 - probe.lighting),
+                                                    0.5 * (1 - probe.lighting))
+                        alphaMode: PrincipledMaterial.Mask
+                        alphaCutoff: 0.25
+                        roughness: 0.7 - 0.5 * probe.lighting
+                        metalness: 0
+                        cullMode: Material.BackFaceCulling
+                    }
+                    property Material edgeLit: EdgeIconSurface {
+                        readonly property bool fading: probe.modelOpacity < 1
+                        usePicture: 1
+                        picture.texture: pictureTexture
+                        alphaCut: 0.25
+                        own: 0.5 * (1 - probe.lighting)
+                        roughness: 0.7 - 0.5 * probe.lighting
+                        sourceBlend: fading ? CustomMaterial.SrcAlpha : CustomMaterial.NoBlend
+                        destinationBlend: fading ? CustomMaterial.OneMinusSrcAlpha : CustomMaterial.NoBlend
+                        sourceAlphaBlend: fading ? CustomMaterial.One : CustomMaterial.NoBlend
+                        destinationAlphaBlend: fading ? CustomMaterial.OneMinusSrcAlpha : CustomMaterial.NoBlend
+                    }
+                    materials: [probe.edge ? edgeLit : lit]
+                }
+            }
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/ArchDock/Rendering/optional3d/EdgeMaterialsProbe.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *probe = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(probe);
+    probe->setParentItem(window.contentItem());
+    window.resize(320, 160);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const auto grab = [&]() {
+        QTest::qWait(400);
+        return window.grabWindow().convertToFormat(QImage::Format_RGBA8888);
+    };
+    const auto worst = [](const QImage &a, const QImage &b) {
+        int most = 0;
+        for (int y = 0; y < std::min(a.height(), b.height()); ++y)
+            for (int x = 0; x < std::min(a.width(), b.width()); ++x)
+            {
+                const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+                most = std::max({most, std::abs(qRed(p) - qRed(q)), std::abs(qGreen(p) - qGreen(q)),
+                                 std::abs(qBlue(p) - qBlue(q)), std::abs(qAlpha(p) - qAlpha(q))});
+            }
+        return most;
+    };
+    // The comparison sees a difference when there is one: the edge glass made
+    // more opaque on purpose.
+    probe->setProperty("edge", false);
+    const QImage plain = grab();
+    probe->setProperty("edge", true);
+    probe->setProperty("glassCheck", 0.6);
+    QVERIFY2(worst(plain, grab()) > 10, "the comparison sees a changed glass");
+    probe->setProperty("glassCheck", 0.0);
+    for (const double opacity : {1.0, 0.5})
+    {
+        for (const double lighting : {0.0, 0.5, 1.0})
+        {
+            probe->setProperty("modelOpacity", opacity);
+            probe->setProperty("lighting", lighting);
+            probe->setProperty("edge", false);
+            const QImage builtIn = grab();
+            probe->setProperty("edge", true);
+            const QImage edge = grab();
+            const int difference = worst(builtIn, edge);
+            qInfo().noquote() << QStringLiteral("Edge materials: opacity %1 lighting %2 differ by %3/255")
+                .arg(opacity).arg(lighting).arg(difference);
+            QVERIFY2(difference <= 2, qPrintable(QStringLiteral(
+                "at opacity %1 and Icon lighting %2 the edge materials differ from the built-in ones by %3/255")
+                .arg(opacity).arg(lighting).arg(difference)));
+        }
+    }
+
+    // Seen far off the view's middle and slid to be seen straight on, a ball
+    // is lit exactly as the same ball on the middle: its light is undone
+    // with the slide. The slide moves it a whole number of pixels, so the two
+    // pictures line up; highlights are off (they follow the real eye).
+    QQmlComponent aside(&engine);
+    aside.setData(R"(
+        import QtQuick
+        import QtQuick3D
+        import "../PlatformGeometry.js" as PlatformGeometry
+        Item {
+            id: probe
+            width: 1000; height: 200
+            property real undo: 1
+            // 330 px aside at the ball's depth: the focal length is
+            // 100 / tan(20 degrees) px, the ball 300 units ahead.
+            readonly property real slope: 330 / (100 / Math.tan(20 * Math.PI / 180))
+            readonly property var turns: PlatformGeometry.straightOnTurns(slope, 0)
+            View3D {
+                anchors.fill: parent
+                environment: SceneEnvironment {
+                    backgroundMode: SceneEnvironment.Transparent
+                    antialiasingMode: SceneEnvironment.NoAA
+                }
+                PerspectiveCamera { z: 300; fieldOfView: 40 }
+                DirectionalLight { eulerRotation: Qt.vector3d(-35, -35, 0); brightness: 1; ambientColor: "#202630" }
+                DirectionalLight { eulerRotation: Qt.vector3d(25, 140, 0); brightness: 0.4; color: "#78c8ff" }
+                DirectionalLight { eulerRotation: Qt.vector3d(-35, 145, 0); brightness: 0.85; ambientColor: "#000000" }
+                Model {
+                    source: "#Sphere"
+                    materials: EdgeIconSurface { surfaceColour: "#8fb3d9"; roughness: 0.4; specularAmount: 0 }
+                }
+                Node {
+                    x: 300 * probe.slope
+                    Node {
+                        rotation: Qt.quaternion(probe.turns.outer[0], probe.turns.outer[1],
+                                                probe.turns.outer[2], probe.turns.outer[3])
+                        scale: Qt.vector3d(probe.turns.scale[0], probe.turns.scale[1], probe.turns.scale[2])
+                        Node {
+                            rotation: Qt.quaternion(probe.turns.inner[0], probe.turns.inner[1],
+                                                    probe.turns.inner[2], probe.turns.inner[3])
+                            Model {
+                                source: "#Sphere"
+                                materials: EdgeIconSurface {
+                                    surfaceColour: "#8fb3d9"; roughness: 0.4; specularAmount: 0
+                                    straightOnSlide: Qt.vector3d(probe.slope * probe.undo, 0, 0)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/ArchDock/Rendering/optional3d/EdgeLightProbe.qml")));
+    QVERIFY2(aside.isReady(), qPrintable(aside.errorString()));
+    QQuickWindow wide;
+    std::unique_ptr<QObject> asideObject(aside.create());
+    QVERIFY2(asideObject != nullptr, qPrintable(aside.errorString()));
+    auto *asideProbe = qobject_cast<QQuickItem *>(asideObject.get());
+    QVERIFY(asideProbe);
+    asideProbe->setParentItem(wide.contentItem());
+    wide.resize(1000, 200);
+    wide.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&wide));
+    // The mean difference over the ball short of its rim: the light that
+    // depends on where the eye really is (Qt's highlights and its
+    // view-dependent diffuse term) grows toward the rim, where the far ball,
+    // seen from aside, keeps glints of its own, as a real one would; the
+    // light the slide would turn is undone everywhere.
+    const auto litDifference = [&]() {
+        QTest::qWait(400);
+        const QImage seen = wide.grabWindow().convertToFormat(QImage::Format_RGBA8888);
+        const double ratio = seen.width() / 1000.0;
+        const int shift = qRound(330 * ratio), cx = qRound(500 * ratio), cy = qRound(100 * ratio);
+        const int radius = qRound(45.8 * 0.85 * ratio);
+        double sum = 0;
+        int count = 0;
+        for (int y = cy - radius; y <= cy + radius; ++y)
+            for (int x = cx - radius; x <= cx + radius; ++x)
+            {
+                if (std::hypot(x - cx, y - cy) > radius) continue;
+                const QRgb middle = seen.pixel(x, y), side = seen.pixel(x + shift, y);
+                if (qAlpha(middle) < 255 || qAlpha(side) < 255) continue;
+                sum += (std::abs(qRed(middle) - qRed(side)) + std::abs(qGreen(middle) - qGreen(side))
+                        + std::abs(qBlue(middle) - qBlue(side))) / 3.0;
+                ++count;
+            }
+        return count ? sum / count : 255.0;
+    };
+    const double undone = litDifference();
+    {
+        // Where on the ball the light differs, for the report.
+        const QImage seen = wide.grabWindow().convertToFormat(QImage::Format_RGBA8888);
+        const double ratio = seen.width() / 1000.0;
+        const int shift = qRound(330 * ratio), cx = qRound(500 * ratio), cy = qRound(100 * ratio);
+        QStringList rings;
+        for (const double share : {0.2, 0.4, 0.6, 0.8, 0.95})
+        {
+            int most = 0;
+            const int radius = qRound(45.8 * share * ratio);
+            for (int y = cy - radius; y <= cy + radius; ++y)
+                for (int x = cx - radius; x <= cx + radius; ++x)
+                {
+                    if (std::hypot(x - cx, y - cy) > radius) continue;
+                    const QRgb middle = seen.pixel(x, y), side = seen.pixel(x + shift, y);
+                    most = std::max({most, std::abs(qRed(middle) - qRed(side)), std::abs(qGreen(middle) - qGreen(side)),
+                                     std::abs(qBlue(middle) - qBlue(side))});
+                }
+            rings << QStringLiteral("%1: %2").arg(share).arg(most);
+        }
+        qInfo().noquote() << QStringLiteral("Edge light aside by radius: ") + rings.join(QStringLiteral(", "));
+        if (qEnvironmentVariableIsSet("ARCHDOCK_SCENE_EVIDENCE_DIR"))
+            seen.save(QDir(qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR")).filePath(QStringLiteral("edge-light-aside.png")));
+    }
+    asideProbe->setProperty("undo", 0.0);
+    const double kept = litDifference();
+    qInfo().noquote() << QStringLiteral("Edge light aside: %1/255 on average with the light undone, %2/255 without")
+        .arg(undone, 0, 'f', 2).arg(kept, 0, 'f', 2);
+    QVERIFY2(undone <= 8, qPrintable(QStringLiteral("a ball seen straight on far aside is lit %1/255 off the middle one")
+        .arg(undone)));
+    QVERIFY2(kept >= 3 * undone && kept > 15, qPrintable(QStringLiteral(
+        "undoing the light helps too little: %1/255 against %2/255 without").arg(undone).arg(kept)));
 }
 
 void RendererCapabilityTest::flatIconSolidViewKeepsEveryNodeInItsScene()

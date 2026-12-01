@@ -769,13 +769,13 @@ Item {
     readonly property bool panelGlowing: glowIntensity > 1.001
         && (Number(platformMaterial.rimEmissiveStrength || 0) > 0
             || Number(platformMaterial.emissiveStrength || 0) > 0)
-    // A free panel's icons whose animation lights their glow now, and
-    // whether the chosen animation can light it at all: the glow pass is
-    // kept ready while it can, so it is not switched at every hover; the
-    // halo reaches as far as an icon's glow only while one glows.
+    // The icons whose animation lights their glow now, and whether the
+    // chosen animation can light it at all: the glow pass is kept ready
+    // while it can, so it is not switched at every hover; the halo reaches
+    // as far as an icon's glow only while one glows.
     property int motionGlowCount: 0
     property bool iconMotionMayGlow: false
-    readonly property bool iconMotionGlows: !edgePanel && iconMotionMayGlow || motionGlowCount > 0
+    readonly property bool iconMotionGlows: iconMotionMayGlow || motionGlowCount > 0
     readonly property bool bloomWanted: pedestalGlowAmount > 0 || panelGlowing || panelGlowAmount > 0
         || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
         || hologramShown || iconMotionGlows
@@ -798,8 +798,22 @@ Item {
     // The room kept round the view for the halo: as far as the farthest
     // glow lit now, or that the icons' animation may light, so a glow lit
     // by the pointer never resizes the view.
-    readonly property real glowRoomReach: Math.max(bloomReach, !edgePanel && iconMotionMayGlow ? iconGlowReach : 0)
+    readonly property real glowRoomReach: Math.max(bloomReach, iconMotionMayGlow ? iconGlowReach : 0)
     readonly property real glowRoom: bloomWanted ? 12 * Math.pow(2, 1 + Math.round(4 * glowRoomReach)) : 0
+    // The same for every glow but the icons' animation's (bloomWanted and
+    // bloomReach without it). An edge panel's view keeps this room along
+    // its length whatever the animation does (edgeAlongPadding).
+    readonly property bool glowLitBesidesMotion: pedestalGlowAmount > 0 || panelGlowing || panelGlowAmount > 0
+        || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
+        || hologramShown
+    readonly property real glowReachBesidesMotion: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
+                                                            panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
+                                                            iconGlowAmount > 0 ? iconGlowReach : 0,
+                                                            tileGlowAmount > 0 ? tileGlowReach : 0,
+                                                            iconHologram.beam && iconHologram.beamGlow > 0
+                                                                ? iconHologram.beamGlowReach : 0)
+    readonly property real glowRoomBesidesMotion: glowLitBesidesMotion
+        ? 12 * Math.pow(2, 1 + Math.round(4 * glowReachBesidesMotion)) : 0
     readonly property bool pedestalOwnTexture: pedestalDrawn && (pedestalPanelTexture.length > 0
         || pedestalTextureLook !== "panel" && pedestalTextureLook !== "none")
     readonly property url pedestalTextureSource: pedestalPanelTexture.length
@@ -884,7 +898,8 @@ Item {
     // high in it, only it leaves its lens away from the screen's edge (in the
     // icons' frame: x right, y up the screen; PlatformGeometry.standDirection):
     // a top panel's icons hang from their light and a side panel's float
-    // beside it, toward the screen's middle. Null on a free panel, whose
+    // beside it, toward the screen's middle. Icons on stands float that way
+    // too, and level stands stand that way. Null on a free panel, whose
     // light rises.
     readonly property var edgeHologramWay: {
         if (!edgePanel) return null
@@ -955,11 +970,25 @@ Item {
         : Math.max(0, Math.min(1, (60 - panelElevation) / 20))
     readonly property vector3d pedestalAxis: {
         const t = pedestalViewAngle * Math.PI / 180
-        const level = Qt.vector3d(0, Math.cos(t), Math.sin(t))
+        // On an edge panel a level stand stands away from the screen's edge,
+        // as a flat edge panel's does, and a stand lying on the plate stands
+        // on the plate's own face, which on a top panel (or a bottom one
+        // tilted below 0) faces down the screen. While Auto blends the two,
+        // that face is kept on the side away from the edge, as a free panel
+        // keeps it upright, so the blend never turns end-on.
+        const way = edgeHologramWay
+        const level = way ? Qt.vector3d(way.x * Math.cos(t), way.y * Math.cos(t), Math.sin(t))
+            : Qt.vector3d(0, Math.cos(t), Math.sin(t))
+        const share = pedestalPanelShare
         // The platform's normal as the viewer sees it, kept upright on the
         // screen where the camera looks from the other side.
-        const lying = Qt.vector3d(iconRight.z, Math.abs(iconUp.z), Math.abs(iconForward.z))
-        const share = pedestalPanelShare
+        let lying = Qt.vector3d(iconRight.z, Math.abs(iconUp.z), Math.abs(iconForward.z))
+        if (way) {
+            const face = Qt.vector3d(iconRight.z, iconUp.z, iconForward.z)
+            const toward = face.x * way.x + face.y * way.y
+            lying = share >= 0.999 || toward >= 0 ? face
+                : Qt.vector3d(face.x - 2 * toward * way.x, face.y - 2 * toward * way.y, face.z)
+        }
         const mixed = level.times(1 - share).plus(lying.length() > 1e-6 ? lying.normalized().times(share) : level.times(share))
         return mixed.length() > 1e-6 ? mixed.normalized() : level
     }
@@ -994,16 +1023,74 @@ Item {
     }
     readonly property vector3d cameraInEntries: toEntryFrame(camera.scenePosition)
     readonly property vector3d sightCentreInEntries: toEntryFrame(Qt.vector3d(0, 0, 0))
+    // An edge panel's near camera sees a long row's ends from up to 73
+    // degrees aside, and draws whatever has depth there stretched along the
+    // row: stands seen nearly from their side came out several icons wide.
+    // A part slanted along the row by its slope (how far aside it is seen:
+    // its distance along the row from the camera's axis over its distance
+    // ahead) times how far each point comes toward the viewer is drawn
+    // exactly as the same part on the camera's axis, only moved along the
+    // row, and its faces keep their directions to the panel, so a stand still
+    // lies on the plate and is lit as the plate is. A node turns and scales
+    // but does not slant, so the slant is taken apart
+    // (PlatformGeometry.slantParts): `after` the node's turn, `scale` its
+    // stretch, `before` the turn of the node inside it (`beforeAngles` as
+    // Euler angles), each turn in the plane of the row and the line of sight,
+    // about the viewer's y on a top or bottom panel, its x on a side panel.
+    function edgeRowSlant(slope) {
+        const parts = PlatformGeometry.slantParts(slope)
+        // Turns the row's direction toward the viewer by `degrees`.
+        const turn = function(degrees) {
+            const half = degrees * Math.PI / 360
+            return edgeStanding ? Qt.quaternion(Math.cos(half), Math.sin(half), 0, 0)
+                : Qt.quaternion(Math.cos(half), 0, -Math.sin(half), 0)
+        }
+        return {
+            after: turn(parts.after),
+            before: turn(parts.before),
+            beforeAngles: edgeStanding ? Qt.vector3d(parts.before, 0, 0) : Qt.vector3d(0, -parts.before, 0),
+            scale: edgeStanding ? Qt.vector3d(1, parts.stretch, parts.squeeze)
+                : Qt.vector3d(parts.stretch, 1, parts.squeeze)
+        }
+    }
     readonly property real pedestalAxisTilt: Math.asin(Math.max(-1, Math.min(1, pedestalAxis.z))) * 180 / Math.PI
     readonly property real pedestalAxisLean: Math.atan2(pedestalAxis.x, pedestalAxis.y) * 180 / Math.PI
     // How tall a stand is per unit of its width, and its outline for its
     // axis per unit: how far it reaches up the screen, where its top's
     // middle is, how far it would reach below the platform's plane.
+    // On an edge panel the outline is measured away from the screen's edge
+    // (edgeHologramWay).
     readonly property real pedestalStretch: pedestalShape === "auto"
-        ? bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, 0.18 * pedestalSize)
+        ? bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, 0.18 * pedestalShownSize)
         : pedestalKind === "column" ? 0.4 * pedestalThickness / 0.18 : pedestalThickness
-    readonly property var pedestalExtentsUnit: PlatformGeometry.pedestalExtents(pedestalDrawn ? pedestalKind : "column",
-        pedestalStretch, [pedestalAxis.x, pedestalAxis.y, pedestalAxis.z], iconRight.z, iconUp.z, iconForward.z)
+    readonly property var pedestalExtentsUnit: edgeHologramWay
+        ? PlatformGeometry.pedestalExtentsToward(pedestalDrawn ? pedestalKind : "column", pedestalStretch,
+            [pedestalAxis.x, pedestalAxis.y, pedestalAxis.z], [edgeHologramWay.x, edgeHologramWay.y],
+            iconRight.z, iconUp.z, iconForward.z)
+        : PlatformGeometry.pedestalExtents(pedestalDrawn ? pedestalKind : "column",
+            pedestalStretch, [pedestalAxis.x, pedestalAxis.y, pedestalAxis.z], iconRight.z, iconUp.z, iconForward.z)
+    // An edge panel's stands fit its thin plate, as a flat edge panel's fit
+    // the panel (IconScene.standFit): as large as made, or as 0.86 of the
+    // plate's width across allows. A stand lying on the plate, and Auto's
+    // column, whose height is the Pedestal height whatever its width, are
+    // measured by their width across the plate (the shape's own round
+    // outline: a projector's sides, not its corners); a level stand by how
+    // far it is seen to reach away from the screen's edge. Every measure of a
+    // stand's size reads the fit through pedestalShownSize.
+    readonly property real edgeStandFit: {
+        if (!edgeHologramWay || !pedestalDrawn) return 1
+        let across = 2 * PlatformGeometry.pedestalShapeWidest(pedestalKind)
+        if (!pedestalOnPanel && pedestalShape !== "auto") {
+            const stretch = pedestalKind === "column" ? 0.4 * pedestalThickness / 0.18 : pedestalThickness
+            const seen = PlatformGeometry.pedestalExtentsToward(pedestalKind, stretch,
+                [pedestalAxis.x, pedestalAxis.y, pedestalAxis.z], [edgeHologramWay.x, edgeHologramWay.y],
+                iconRight.z, iconUp.z, iconForward.z)
+            across = seen.top - seen.bottom
+        }
+        const made = across * iconCellSize * pedestalShapeScale * pedestalSize
+        return Math.max(0.05, Math.min(1, edgeAcross * 0.86 / Math.max(1e-6, made)))
+    }
+    readonly property real pedestalShownSize: edgeStandFit < 1 ? pedestalSize * edgeStandFit : pedestalSize
     // A picture is worn as it is: in its own colours and solid, with no
     // tint, vertex shades, metal sheen or look glow laid over it. The rim
     // keeps the look's own colour and glow.
@@ -1692,16 +1779,16 @@ Item {
     // with the projection from before the view last changed shape until it
     // renders again, and a static scene keeps that answer: on the desktop a
     // panel whose view had just grown round it took no wheel over its icons.
-    // On a free panel the pointer finds an icon at its picture's resting
-    // square, as on a flat panel: an icon that turns, moves or grows with
-    // its animation never slips out from under the pointer that started it.
+    // The pointer finds an icon at its picture's resting square, as on a
+    // flat panel: an icon that turns, moves or grows with its animation, or
+    // turns as a hologram, never slips out from under the pointer.
     function pictureHits(point) {
         const hits = []
         for (let index = 0; index < worldEntries.count; ++index) {
             const node = worldEntries.objectAt(index)
             if (!node || !node.visible || !node.glyphModel || !node.glyphModel.visible) continue
             let distance
-            if (!edgePanel && node.restPicture) {
+            if (node.restPicture) {
                 distance = meshHitDistance(node.restPicture, pictureQuad, point, pictureTriangles)
             } else {
                 const shrunk = node.iconShare < 1
@@ -2342,15 +2429,32 @@ Item {
         // nothing while it stays inside: a ring that fits its box still
         // needs room for its glow's light.
         const limitX = Math.max(width, Screen.width), limitY = Math.max(height, Screen.height)
-        overflowX = steppedOverflow(overflowX, lost ? limitX : Math.min(limitX, Math.max(-left, right - width)))
-        overflowY = steppedOverflow(overflowY, lost ? limitY : Math.min(limitY, Math.max(-top, bottom - height)))
+        const reachX = lost ? limitX : Math.min(limitX, Math.max(-left, right - width))
+        const reachY = lost ? limitY : Math.min(limitY, Math.max(-top, bottom - height))
+        overflowX = steppedOverflow(overflowX, reachX,
+            edgePanel && !edgeStanding ? edgeAlongPadding(reachX) : overflowPadding)
+        overflowY = steppedOverflow(overflowY, reachY,
+            edgePanel && edgeStanding ? edgeAlongPadding(reachY) : overflowPadding)
+    }
+    // An edge panel's view runs the panel's whole length. Along it the room
+    // is that of every glow but the icons' animation's, and the animation's
+    // glow, kept ready or lit, gets room only as far as the view still fits
+    // the texture its quality draws at (textureLimit): a long panel is never
+    // drawn at a lower resolution for a glow the pointer may light, and its
+    // view keeps its size when the pointer lights one. Across the panel,
+    // where the see-through window or a bar's window follows the view, the
+    // room is overflowPadding, as on a free panel.
+    function edgeAlongPadding(reach) {
+        const fit = (textureLimit / resolutionScale - edgeAlong) / 2 - Math.max(0, reach)
+            - 12 - 2 * overflowStep
+        return 12 + Math.max(glowRoomBesidesMotion, Math.min(glowRoom, fit))
     }
     // A margin with room for `reach` and the padding round it: none while
     // nothing reaches out and nothing glows (a larger view costs every frame
     // its pixels), room for the light as soon as something glows, grown in
     // steps with one to spare, given back only once two are free.
-    function steppedOverflow(current, reach) {
-        const needed = reach > 0.5 || glowRoom > 0 ? reach + overflowPadding : 0
+    function steppedOverflow(current, reach, padding) {
+        const needed = reach > 0.5 || padding > 12 ? reach + padding : 0
         const stepped = needed > 0.5 ? (Math.ceil(needed / overflowStep) + 1) * overflowStep : 0
         return needed > current || needed <= current - 2 * overflowStep ? stepped : current
     }
@@ -3085,9 +3189,9 @@ Item {
                 // unit and its height (Thickness stretches it; Auto's column is
                 // the 3D page's Pedestal height tall). The icon floats its
                 // Float height above the stand's top, centred over it.
-                readonly property real pedestalScale: size * root.pedestalShapeScale * root.pedestalSize
+                readonly property real pedestalScale: size * root.pedestalShapeScale * root.pedestalShownSize
                 readonly property real pedestalDepth: root.pedestalShape === "auto" ? size * elevation
-                    : root.pedestalKind === "column" ? size * 0.4 * root.pedestalSize * root.pedestalThickness
+                    : root.pedestalKind === "column" ? size * 0.4 * root.pedestalShownSize * root.pedestalThickness
                     : pedestalScale * root.pedestalThickness
                 readonly property real pedestalTop: root.pedestalDrawn ? root.pedestalExtentsUnit.top * pedestalScale : 0
                 readonly property real pedestalTopX: root.pedestalDrawn ? root.pedestalExtentsUnit.topX * pedestalScale : 0
@@ -3109,9 +3213,28 @@ Item {
                 // wide, and the icon floating its Light height over it.
                 readonly property var openingSpot: root.pedestalDrawn ? PlatformGeometry.pedestalOpening(root.pedestalKind)
                     : ({ radius: 0, height: 0, hole: false })
+                // On an edge panel the light leaves the lens as it is drawn on
+                // the slanted stand: up the stand's axis from its foot (on the
+                // plate under a stand lying on it), slanted as the stand is;
+                // `edgeLensSeen` is where that lens is seen in the icon's plane,
+                // which the icon floats from (the lens itself without a stand).
+                readonly property real edgeLensHeight: (openingSpot.height + 0.004) * pedestalDepth + pedestalReliefRise
+                readonly property vector3d edgeLensDrawn: {
+                    if (!edgeSlant) return Qt.vector3d(0, 0, 0)
+                    const lens = root.pedestalAxis.times(pedestalBob + edgeLensHeight
+                        - (root.pedestalOnPanel ? baseLift + tileLift : 0))
+                    const row = root.edgeStanding ? Qt.vector3d(0, 1, 0) : Qt.vector3d(1, 0, 0)
+                    return lens.minus(row.times(edgeSlope * lens.z))
+                }
                 readonly property vector3d openingInIcon: root.pedestalDrawn
-                    ? root.pedestalAxis.times(openingSpot.height * pedestalDepth + pedestalReliefRise + pedestalBob)
+                    ? (edgeSlant ? edgeLensDrawn
+                       : root.pedestalAxis.times(openingSpot.height * pedestalDepth + pedestalReliefRise + pedestalBob))
                     : facing.inverted().times(Qt.vector3d(0, 0, -(baseLift + tileLift)))
+                readonly property vector2d edgeLensSeen: {
+                    if (!edgeSlant) return Qt.vector2d(openingInIcon.x, openingInIcon.y)
+                    const seen = edgeOnSight(edgeLensDrawn, 0)
+                    return Qt.vector2d(seen.x, seen.y)
+                }
                 readonly property real openingRadius: root.pedestalDrawn ? openingSpot.radius * pedestalScale : size * 0.4
                 readonly property bool hologramLightShown: root.iconHologram.beam && visual !== null
                 // On an edge panel an icon without a stand is centred on its
@@ -3122,18 +3245,29 @@ Item {
                 // opening, the way the light leaves it: its middle half an
                 // icon further on.
                 readonly property bool edgeHologram: hologramLightShown && root.edgeHologramWay !== null
+                // On an edge panel an icon on a stand floats past it away from
+                // the screen's edge, as a flat edge panel's does: its near side
+                // the Float height past the stand's outline that way
+                // (pedestalTop is measured along it there), centred across the
+                // stand's top, and it grows about that side.
+                readonly property bool edgeOnStand: root.edgeHologramWay !== null && root.pedestalDrawn && !hologramLightShown
+                readonly property vector2d edgeStandMiddle: edgeOnStand ? Qt.vector2d(
+                    root.edgeHologramWay.x * (standFootLift + size / 2) + root.edgeHologramWay.y * pedestalTopX,
+                    root.edgeHologramWay.y * (standFootLift + size / 2) - root.edgeHologramWay.x * pedestalTopX)
+                    : Qt.vector2d(0, 0)
+                readonly property bool edgeAway: edgeHologram || edgeOnStand
                 readonly property vector2d edgeHologramMiddle: edgeHologram ? Qt.vector2d(
-                    openingInIcon.x + root.edgeHologramWay.x * (root.hologramLift + 0.5) * size,
-                    openingInIcon.y + root.edgeHologramWay.y * (root.hologramLift + 0.5) * size)
+                    edgeLensSeen.x + root.edgeHologramWay.x * (root.hologramLift + 0.5) * size,
+                    edgeLensSeen.y + root.edgeHologramWay.y * (root.hologramLift + 0.5) * size)
                     : Qt.vector2d(0, 0)
                 readonly property real footLift: edgeHologram ? edgeHologramMiddle.y - size / 2
                     : hologramLightShown ? openingInIcon.y + root.hologramLift * size
-                    : edgeCentred ? -size / 2 : standFootLift
+                    : edgeCentred ? -size / 2 : edgeOnStand ? edgeStandMiddle.y - size / 2 : standFootLift
                 readonly property real iconX: edgeHologram ? edgeHologramMiddle.x
-                    : hologramLightShown ? openingInIcon.x : pedestalTopX
-                // There it grows about its side nearest the light, from its
-                // foot's middle, so it stays hanging from it or beside it.
-                readonly property vector2d edgeHologramHold: edgeHologram
+                    : hologramLightShown ? openingInIcon.x : edgeOnStand ? edgeStandMiddle.x : pedestalTopX
+                // There it grows about its side nearest its light or stand, from
+                // its foot's middle, so it stays hanging from it or beside it.
+                readonly property vector2d edgeHologramHold: edgeAway
                     ? Qt.vector2d(-root.edgeHologramWay.x * size / 2, (1 - root.edgeHologramWay.y) * size / 2)
                     : Qt.vector2d(0, 0)
                 // The lens the hologram's light leaves, in its colour or its
@@ -3191,6 +3325,32 @@ Item {
                 readonly property vector3d facingRight: riding ? surfaceTurn.inverted().times(root.iconRight) : root.iconRight
                 readonly property vector3d facingUp: riding ? surfaceTurn.inverted().times(root.iconUp) : root.iconUp
                 readonly property vector3d facingForward: riding ? surfaceTurn.inverted().times(root.iconForward) : root.iconForward
+                // On an edge panel with stands: how far aside this entry is seen
+                // along the row, as a slope (root.edgeRowSlant), and its stand's
+                // slant about the entry's place, so the stand and its icon stay
+                // together as the middle ones do; and the camera in the icon's
+                // frame (x right, y up, z toward the viewer, the entry's place
+                // at 0), with a point at a given depth on its line of sight
+                // through another. None elsewhere.
+                readonly property real edgeSlope: {
+                    if (!root.edgePanel || !root.pedestalDrawn) return 0
+                    const away = position.minus(root.cameraInEntries)
+                    const ahead = -away.dotProduct(root.iconForward)
+                    return ahead > 1e-6 ? away.dotProduct(root.edgeStanding ? root.iconUp : root.iconRight) / ahead : 0
+                }
+                readonly property var edgeSlant: root.edgePanel && root.pedestalDrawn ? root.edgeRowSlant(edgeSlope) : null
+                readonly property vector3d edgeCamera: edgeSlant
+                    ? facing.inverted().times(root.cameraInEntries.minus(position)) : Qt.vector3d(0, 0, 1)
+                // A point no nearer than a tenth of the camera's distance is
+                // taken as there: a stand tall enough to reach the near camera
+                // would otherwise throw its lens's sight line far off.
+                function edgeAhead(depth) {
+                    return Math.max(0.1 * edgeCamera.z, edgeCamera.z - depth)
+                }
+                function edgeOnSight(point, depth) {
+                    return edgeCamera.plus(point.minus(edgeCamera)
+                        .times((edgeCamera.z - depth) / edgeAhead(point.z)))
+                }
                 // How far the stand and its icon move along the line of sight,
                 // as a share of their distance from the camera: moved so, each
                 // of their points stays exactly where it is seen and as large,
@@ -3356,6 +3516,35 @@ Item {
                 readonly property bool facesViewer: tileShown && bubbleMesh !== null
                 readonly property real iconShare: facesViewer && visual
                     ? root.bubbleIconShare(visual.resolvedIconStyle.iconShape) : 1
+                // On an edge panel the camera stands close to a long panel, so
+                // an icon toward its ends is seen far from the view's middle,
+                // and what of it has depth - its glass bubble, a 3D icon -
+                // would show its side and be drawn wider along the line from
+                // the middle. It is drawn as it is seen straight on instead:
+                // slid across its line of sight, each point keeping its depth,
+                // as far as it lies before or behind the plane its picture
+                // rests in (PlatformGeometry.straightOnTurns) - what a shift
+                // lens does for something off the middle of a picture. The
+                // picture, in that plane, stays where it is. Nothing of this on
+                // a free panel. (Its stand is slanted the same way: edgeSlant.)
+                // Where the picture rests, in the icon's frame (x right, y up
+                // the screen, z toward the viewer): the pointer's square
+                // (restPicture) and the slide go by it.
+                readonly property vector3d restSpot: Qt.vector3d(iconX, footLift + size / 2, size * 0.01)
+                // The slope of the line of sight to it, per unit of depth.
+                readonly property vector2d sightSlope: {
+                    if (!root.edgePanel) return Qt.vector2d(0, 0)
+                    const seen = facing.inverted().times(position.minus(root.cameraInEntries)).plus(restSpot)
+                    return seen.z < -1e-6 ? Qt.vector2d(seen.x / -seen.z, seen.y / -seen.z) : Qt.vector2d(0, 0)
+                }
+                readonly property real straightOnPlane: root.edgePanel ? restSpot.z : 0
+                readonly property var straightOn: PlatformGeometry.straightOnTurns(sightSlope.x, sightSlope.y)
+                // The same slide in the scene's own frame, for the materials
+                // that light the icon as it is seen straight on.
+                readonly property vector3d straightOnSlide: root.edgePanel
+                    ? camera.sceneRotation.times(Qt.vector3d(sightSlope.x, sightSlope.y, 0)) : Qt.vector3d(0, 0, 0)
+                // A turn [w, x, y, z] as a quaternion.
+                function turnOf(parts) { return Qt.quaternion(parts[0], parts[1], parts[2], parts[3]) }
                 // Where the entry stands. On a generated platform the layout's
                 // own position, carried onto the platform's centre line: the
                 // platform is that layout's path. On a theme's mesh, its
@@ -3379,7 +3568,7 @@ Item {
                 // panel's orientation as seen at the panel's centre, and the
                 // lift that keeps its tilted foot on the platform.
                 readonly property real panelStandTilt: {
-                    if (!root.pedestalOnPanel) return 0
+                    if (!root.pedestalOnPanel || root.edgePanel) return 0
                     const centre = root.cameraInEntries.minus(root.sightCentreInEntries).normalized()
                     const own = root.cameraInEntries.minus(position).normalized()
                     return Math.atan2(centre.crossProduct(own).length(), centre.dotProduct(own))
@@ -3387,7 +3576,9 @@ Item {
                 readonly property quaternion panelStandRotation: {
                     const half = function(angle) { return angle / 2 }
                     let view = Qt.quaternion(1, 0, 0, 0)
-                    if (root.pedestalOnPanel) {
+                    // On an edge panel the stand is slanted along the row
+                    // instead (edgeSlant): no turn to its line of sight.
+                    if (root.pedestalOnPanel && !root.edgePanel) {
                         const centre = root.cameraInEntries.minus(root.sightCentreInEntries).normalized()
                         const own = root.cameraInEntries.minus(position).normalized()
                         const axis = centre.crossProduct(own)
@@ -3410,6 +3601,21 @@ Item {
                         .times(Qt.quaternion(Math.cos(sway / 2), Math.sin(sway / 2), 0, 0))
                         .times(Qt.quaternion(Math.cos(wobble / 2), 0, Math.sin(wobble / 2), 0))
                 }
+                // A stand lying on an edge panel's plate, slanted about the
+                // entry's place (edgeSlant): where its foot comes to lie, slid
+                // along the row on the plate, and its own turn (its path, Spin,
+                // Sway, Wobble) after the slant's turn before, as the Euler
+                // angles its node takes.
+                readonly property vector3d edgeFootSlide: edgeSlant
+                    ? (root.edgeStanding ? root.iconUp : root.iconRight)
+                        .times(-edgeSlope * (pedestalBob - baseLift - tileLift) * root.iconForward.z)
+                    : Qt.vector3d(0, 0, 0)
+                readonly property vector3d edgeStandAngles: {
+                    if (!edgeSlant) return Qt.vector3d(0, 0, 0)
+                    const turn = edgeSlant.before.times(facing.inverted()).times(panelStandRotation)
+                    const angles = PlatformGeometry.eulerDegrees(turn.scalar, turn.x, turn.y, turn.z)
+                    return Qt.vector3d(angles[0], angles[1], angles[2])
+                }
                 readonly property var standPoint: {
                     // On a Möbius strip, as high as its strand is there.
                     const lift = root.generatedPlatform
@@ -3427,12 +3633,11 @@ Item {
                 property alias standFacing: standFacing
                 readonly property real glow: Math.max(root.number(iconMotion, "glow", 0),
                     root.number(glyphMotion, "glow", 0), root.number(tileMotion, "glow", 0))
-                // On a free panel an animation's glow lights the icon's own
-                // glow (Icons > Glow) too, as on a flat panel, and the view
-                // keeps its glow pass while any icon is lit by one.
-                readonly property real iconGlowShown: root.edgePanel ? root.iconGlowAmount
-                    : Math.max(root.iconGlowAmount, Math.min(1, glow))
-                readonly property bool motionGlowing: !root.edgePanel && glow > 0
+                // An animation's glow lights the icon's own glow (Icons >
+                // Glow) too, as on a flat panel, and the view keeps its glow
+                // pass while any icon is lit by one.
+                readonly property real iconGlowShown: Math.max(root.iconGlowAmount, Math.min(1, glow))
+                readonly property bool motionGlowing: glow > 0
                 // Whether this entry is in root.motionGlowCount: kept beside
                 // the count so an entry is counted once, whenever it starts
                 // glowing, and let go of once.
@@ -3527,16 +3732,30 @@ Item {
                 // icon share the move toward the viewer.
                 // Panel: the stand lies on the platform at the icon's place,
                 // part of the panel, turned with its path there, its foot on
-                // the platform's top whatever moves the icon.
+                // the platform's top whatever moves the icon. On an edge panel
+                // it is slanted along the row about the entry's place instead
+                // of turned to its line of sight (edgeSlant).
                 Node {
                     objectName: "mesh-stand-panel-" + entryNode.index
                     visible: root.pedestalOnPanel
+                    // On an edge panel slanted about the entry's place: its
+                    // foot slid along the row, this node's turn and stretch the
+                    // slant's, the stand's own turn after the slant's other one
+                    // (edgeStandAngles).
+                    x: entryNode.edgeFootSlide.x
+                    y: entryNode.edgeFootSlide.y
                     z: -(entryNode.baseLift + entryNode.tileLift) + entryNode.pedestalBob
                         + entryNode.pedestalScale * root.pedestalShapeReach * Math.sin(entryNode.panelStandTilt)
-                    rotation: entryNode.panelStandRotation
+                    rotation: entryNode.edgeSlant ? entryNode.facing.times(entryNode.edgeSlant.after)
+                        : entryNode.panelStandRotation
+                    scale: entryNode.edgeSlant ? entryNode.edgeSlant.scale : Qt.vector3d(1, 1, 1)
                     IconStyle3D {
                         id: standOnPanel
                         objectName: "mesh-pedestal-" + entryNode.index
+                        // A stand has no theme part's turn of its own
+                        // (IconStyle3D's eulerRotation is a part's); on an edge
+                        // panel it takes the slant's.
+                        eulerRotation: entryNode.edgeSlant ? entryNode.edgeStandAngles : Qt.vector3d(0, 0, 0)
                         underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
                         meshData: root.pedestalShownMesh
                         materialData: root.pedestalMaterialData
@@ -3578,12 +3797,20 @@ Item {
                 Node {
                     objectName: "mesh-stand-frame-" + entryNode.index
                     position: entryNode.facingForward.times(entryNode.clearanceTravel)
-                    rotation: entryNode.facing
+                    // On an edge panel slanted along the row as a stand lying
+                    // on the plate is (edgeSlant): this node's turn and stretch,
+                    // the slant's other turn in the node below.
+                    rotation: entryNode.edgeSlant ? entryNode.facing.times(entryNode.edgeSlant.after) : entryNode.facing
+                    scale: entryNode.edgeSlant ? entryNode.edgeSlant.scale : Qt.vector3d(1, 1, 1)
                     visible: root.pedestalDrawn && !root.pedestalOnPanel
                     Node {
-                        position: Qt.vector3d(root.pedestalAxis.x * entryNode.pedestalBob,
-                                              root.pedestalAxis.y * entryNode.pedestalBob,
-                                              root.pedestalAxis.z * entryNode.pedestalBob)
+                        position: entryNode.edgeSlant
+                            ? entryNode.edgeSlant.before.times(root.pedestalAxis.times(entryNode.pedestalBob))
+                            : Qt.vector3d(root.pedestalAxis.x * entryNode.pedestalBob,
+                                          root.pedestalAxis.y * entryNode.pedestalBob,
+                                          root.pedestalAxis.z * entryNode.pedestalBob)
+                        eulerRotation.x: entryNode.edgeSlant ? entryNode.edgeSlant.beforeAngles.x : 0
+                        eulerRotation.y: entryNode.edgeSlant ? entryNode.edgeSlant.beforeAngles.y : 0
                         eulerRotation.z: -root.pedestalAxisLean + entryNode.pedestalSway
                         Node {
                             eulerRotation.x: -90 + root.pedestalAxisTilt + entryNode.pedestalWobble
@@ -3670,19 +3897,19 @@ Item {
                     }
                 }
                 // The icon's picture square where it rests, never drawn: the
-                // pointer finds a free panel's icon there (pictureHits), so an
-                // icon turned, moved or grown by its animation keeps its
-                // pointer as on a flat panel. Kept beside the icon here, it
-                // moves with it along the line of sight (depthPush).
+                // pointer finds the icon there (pictureHits), so an icon
+                // turned, moved or grown by its animation keeps its pointer as
+                // on a flat panel. Kept beside the icon here, it moves with it
+                // along the line of sight (depthPush).
                 Node {
                     rotation: entryNode.facing
                     position: entryNode.facingForward.times(entryNode.clearanceTravel)
                     Node {
                         id: restPicture
                         objectName: "mesh-icon-rest-picture-" + entryNode.index
-                        x: entryNode.iconX
-                        y: entryNode.footLift + entryNode.size / 2
-                        z: entryNode.size * 0.01
+                        x: entryNode.restSpot.x
+                        y: entryNode.restSpot.y
+                        z: entryNode.restSpot.z
                         scale: Qt.vector3d(entryNode.size / 100, entryNode.size / 100, 1)
                     }
                 }
@@ -3693,14 +3920,12 @@ Item {
                     objectName: "mesh-icon-" + entryNode.index
                     rotation: entryNode.facing
                     // The icon's own motion offsets, on the icon alone, and the
-                    // stand's move toward the viewer. On a free panel they go
-                    // across and up the screen, as on a flat panel; on an edge
-                    // panel along the panel.
-                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(root.edgePanel
-                        ? Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
-                                      -root.number(entryNode.iconMotion, "y", 0), 0)
-                        : entryNode.facingRight.times(root.number(entryNode.iconMotion, "x", 0)).plus(
-                              entryNode.facingUp.times(-root.number(entryNode.iconMotion, "y", 0))))
+                    // stand's move toward the viewer. They go across and up the
+                    // screen, as on a flat panel; on an edge panel too, not
+                    // along its tilted plate.
+                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(
+                        entryNode.facingRight.times(root.number(entryNode.iconMotion, "x", 0)).plus(
+                            entryNode.facingUp.times(-root.number(entryNode.iconMotion, "y", 0))))
                     // The hologram's light, a strip facing the viewer from its
                     // lens up into the icon's near part.
                     Model {
@@ -3709,17 +3934,40 @@ Item {
                         source: "#Rectangle"
                         pickable: false
                         visible: entryNode.hologramLightShown
-                        readonly property vector3d from: entryNode.openingInIcon
                         // On an edge panel the light runs the way it leaves the
                         // lens, as far into the icon's near part.
                         readonly property var edgeWay: entryNode.edgeHologram ? root.edgeHologramWay : null
-                        readonly property vector3d to: edgeWay
+                        // Over an edge panel's stand it lies flat, facing the
+                        // viewer, at the lens's depth (or the icon's, where the
+                        // lens lies behind it): from the lens as drawn to as far
+                        // into the icon's near part as the icon floats from where
+                        // that lens is seen, each end on its line of sight, and as
+                        // wide at each end as it would be drawn there. Running
+                        // between the two depths under the near camera its width
+                        // would slant across the screen; starting behind the lens,
+                        // the stand would hide it.
+                        readonly property bool onStand: edgeWay !== null && root.pedestalDrawn
+                        readonly property real edgeDepth: onStand ? Math.max(0, entryNode.openingInIcon.z) : 0
+                        readonly property real nearer: onStand
+                            ? entryNode.edgeCamera.z / entryNode.edgeAhead(edgeDepth) : 1
+                        readonly property real lensNearer: onStand
+                            ? entryNode.edgeCamera.z / entryNode.edgeAhead(entryNode.openingInIcon.z) : 1
+                        readonly property vector3d from: onStand
+                            ? entryNode.edgeOnSight(entryNode.openingInIcon, edgeDepth) : entryNode.openingInIcon
+                        readonly property vector3d to: onStand
+                            ? entryNode.edgeOnSight(Qt.vector3d(
+                                  entryNode.edgeLensSeen.x + edgeWay.x * (root.hologramLift + 0.42) * entryNode.size,
+                                  entryNode.edgeLensSeen.y + edgeWay.y * (root.hologramLift + 0.42) * entryNode.size, 0),
+                                  edgeDepth)
+                            : edgeWay
                             ? Qt.vector3d(from.x + edgeWay.x * (root.hologramLift + 0.42) * entryNode.size,
                                           from.y + edgeWay.y * (root.hologramLift + 0.42) * entryNode.size, 0)
                             : Qt.vector3d(entryNode.iconX, entryNode.footLift + entryNode.size * 0.42, 0)
                         readonly property real length: edgeWay ? Math.max(1, to.minus(from).length())
                             : Math.max(1, Math.hypot(to.y - from.y, to.z - from.z))
-                        readonly property real sheet: 2 * Math.max(entryNode.openingRadius * 1.04, entryNode.size * 0.59)
+                        readonly property real sheet: onStand
+                            ? 2 * Math.max(entryNode.openingRadius * 1.04 * lensNearer, entryNode.size * 0.59) / nearer
+                            : 2 * Math.max(entryNode.openingRadius * 1.04, entryNode.size * 0.59)
                         position: edgeWay ? from.plus(to).times(0.5)
                             : Qt.vector3d(from.x, (from.y + to.y) / 2, (from.z + to.z) / 2)
                         // There the strip is rolled about the line of sight to the
@@ -3742,8 +3990,13 @@ Item {
                             motion: Qt.vector4d(root.hologramLightFlags.rise, root.hologramLightFlags.drift,
                                                 root.hologramLightFlags.pulse, root.hologramLightFlags.sweep)
                             time: root.hologramLightFlags.moving ? root.iconHologramTime : 0
-                            startHalf: entryNode.openingRadius * 0.95 / hologramLightStrip.sheet
-                            endHalf: entryNode.size * 0.59 / hologramLightStrip.sheet
+                            startHalf: hologramLightStrip.onStand
+                                ? entryNode.openingRadius * 0.95 * hologramLightStrip.lensNearer
+                                    / (hologramLightStrip.sheet * hologramLightStrip.nearer)
+                                : entryNode.openingRadius * 0.95 / hologramLightStrip.sheet
+                            endHalf: hologramLightStrip.onStand
+                                ? entryNode.size * 0.59 / (hologramLightStrip.sheet * hologramLightStrip.nearer)
+                                : entryNode.size * 0.59 / hologramLightStrip.sheet
                             streaks: 30
                             sparks: 0.1
                             seed: entryNode.index * 0.37
@@ -3752,18 +4005,38 @@ Item {
                             glow: root.iconHologram.beamGlow
                         }
                     }
+                    // The body seen straight on (entryNode.straightOn): on an
+                    // edge panel it slides across its line of sight about the
+                    // plane its picture rests in - a turned stretch here over a
+                    // turn below, the slide as Qt's nodes take it - so its
+                    // bubble and its 3D icon are drawn as on the view's middle.
+                    // Its picture lies in that plane and stays where it is; the
+                    // light above stays outside, its ends placed as drawn. On a
+                    // free panel both stand still. Plain nodes made with the
+                    // entry; nothing in them comes or goes on its own.
+                    Node {
+                        objectName: "mesh-icon-straight-on-" + entryNode.index
+                        position: Qt.vector3d(0, 0, entryNode.straightOnPlane)
+                        rotation: entryNode.turnOf(entryNode.straightOn.outer)
+                        scale: Qt.vector3d(entryNode.straightOn.scale[0], entryNode.straightOn.scale[1],
+                                           entryNode.straightOn.scale[2])
+                    Node {
+                        objectName: "mesh-icon-straight-on-turn-" + entryNode.index
+                        pivot: Qt.vector3d(0, 0, entryNode.straightOnPlane)
+                        rotation: entryNode.turnOf(entryNode.straightOn.inner)
                     Node {
                         objectName: "mesh-icon-body-" + entryNode.index
                         // Its foot floats over the stand's top, centred on it,
-                        // or over its hologram's light; on an edge panel by its
-                        // light, grown about its side nearest it.
-                        x: entryNode.iconX - (entryNode.edgeHologram
+                        // or over its hologram's light; on an edge panel past its
+                        // light or its stand, away from the screen's edge, grown
+                        // about its side nearest them.
+                        x: entryNode.iconX - (entryNode.edgeAway
                             ? (entryNode.hoverScale * root.number(entryNode.iconMotion, "scale", 1)
                                * root.number(entryNode.iconMotion, "scaleX", 1) - 1) * entryNode.edgeHologramHold.x : 0)
                         y: entryNode.footLift + entryNode.hologramFloat - (entryNode.edgeCentred
                             ? (entryNode.hoverScale * root.number(entryNode.iconMotion, "scale", 1)
                                * root.number(entryNode.iconMotion, "scaleY", 1) - 1) * entryNode.size / 2 : 0)
-                            - (entryNode.edgeHologram
+                            - (entryNode.edgeAway
                             ? (entryNode.hoverScale * root.number(entryNode.iconMotion, "scale", 1)
                                * root.number(entryNode.iconMotion, "scaleY", 1) - 1) * entryNode.edgeHologramHold.y : 0)
                         // Hover magnification and icon motion grow the icon about
@@ -3841,6 +4114,21 @@ Item {
                                 root.number(entryNode.glyphMotion, "scale", 1))
                             meshData: entryNode.bubbleMesh
                             materialData: entryNode.bubbleMaterial
+                            // On an edge panel its glass is lit as it is seen
+                            // straight on (EdgeIconSurface): the same glass the
+                            // body material IconStyle3D gives it elsewhere.
+                            property Material edgeGlass: EdgeIconSurface {
+                                surfaceColour: entryNode.bubbleMaterial.baseColor
+                                surfaceOpacity: entryNode.bubbleMaterial.opacity
+                                roughness: entryNode.bubbleMaterial.roughness
+                                straightOnSlide: entryNode.straightOnSlide
+                                sourceBlend: CustomMaterial.SrcAlpha
+                                destinationBlend: CustomMaterial.OneMinusSrcAlpha
+                                sourceAlphaBlend: CustomMaterial.One
+                                destinationAlphaBlend: CustomMaterial.OneMinusSrcAlpha
+                                depthDrawMode: Material.AlwaysDepthDraw
+                            }
+                            reliefMaterial: root.edgePanel ? edgeGlass : null
                             // Drawn after the icon inside it, whose middle it
                             // shares, so the glass lies over the picture and never
                             // hides it (see-through parts are drawn furthest first,
@@ -3984,6 +4272,7 @@ Item {
                             property Material surfaceMaterial: IconSurface {
                                 roughness: 0.7 - 0.5 * root.iconLighting
                                 own: 0.5 * (1 - root.iconLighting)
+                                straightOnSlide: entryNode.straightOnSlide
                             }
                             property Material litMaterial: PrincipledMaterial {
                                 lighting: PrincipledMaterial.FragmentLighting
@@ -4005,6 +4294,26 @@ Item {
                                 roughness: 0.7 - 0.5 * root.iconLighting
                                 metalness: 0
                                 cullMode: Material.BackFaceCulling
+                            }
+                            // On an edge panel the same, lit as it is seen
+                            // straight on (EdgeIconSurface): its picture, cut
+                            // where it is see-through, as much of its own
+                            // brightness kept as Icon lighting says. Whole it
+                            // hides what lies behind it; drawn less than whole
+                            // (fading in or out) it lets that through by as much,
+                            // as litMaterial does.
+                            property Material edgeLitMaterial: EdgeIconSurface {
+                                readonly property bool fading: entryNode.opacity * solidModel.opacity < 1
+                                usePicture: 1
+                                picture.texture: glyphTexture
+                                alphaCut: 0.25
+                                own: 0.5 * (1 - root.iconLighting)
+                                roughness: 0.7 - 0.5 * root.iconLighting
+                                straightOnSlide: entryNode.straightOnSlide
+                                sourceBlend: fading ? CustomMaterial.SrcAlpha : CustomMaterial.NoBlend
+                                destinationBlend: fading ? CustomMaterial.OneMinusSrcAlpha : CustomMaterial.NoBlend
+                                sourceAlphaBlend: fading ? CustomMaterial.One : CustomMaterial.NoBlend
+                                destinationAlphaBlend: fading ? CustomMaterial.OneMinusSrcAlpha : CustomMaterial.NoBlend
                             }
                             // As a flat hologram's thin card: its picture drawn
                             // as light.
@@ -4034,6 +4343,7 @@ Item {
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
                                 brightness: 1 + 0.6 * root.iconHologram.glow
+                                straightOnSlide: entryNode.straightOnSlide
                             }
                             // An object as a 3D hologram: made of light from its own
                             // colours (HologramObject).
@@ -4047,8 +4357,10 @@ Item {
                                 flicker: solidModel.solidHologramMaterial.flicker
                                 seed: entryNode.index * 1.37
                                 brightness: solidModel.solidHologramMaterial.brightness
+                                straightOnSlide: entryNode.straightOnSlide
                             }
-                            materials: !root.iconHologram.on ? (twoSided ? [surfaceMaterial] : [litMaterial])
+                            materials: !root.iconHologram.on
+                                ? (twoSided ? [surfaceMaterial] : [root.edgePanel ? edgeLitMaterial : litMaterial])
                                 : threeD ? [twoSided ? objectHologramMaterial : solidHologramMaterial] : [hologramMaterial]
                             // A 3D icon's glows (Icons > Glow, a hologram's glow):
                             // its own solid a little larger, seen only from inside,
@@ -4218,21 +4530,19 @@ Item {
                             }
                         }
                     }
+                    }
+                    }
                 }
                 }
                 // The icon's resting square, untouched by hover, motion and
                 // the move along the line of sight: its projection is the
                 // entry's input rectangle, so the rectangle does not breathe
                 // under the pointer, and the folder openings stand where the
-                // icon stands. (On an edge panel it still follows the icon's
-                // moves.)
+                // icon stands.
                 Node {
                     objectName: "mesh-icon-rest-" + entryNode.index
                     rotation: entryNode.facing
-                    position: entryNode.facingForward.times(entryNode.clearanceTravel).plus(root.edgePanel
-                        ? Qt.vector3d(root.number(entryNode.iconMotion, "x", 0),
-                                      -root.number(entryNode.iconMotion, "y", 0), 0)
-                        : Qt.vector3d(0, 0, 0))
+                    position: entryNode.facingForward.times(entryNode.clearanceTravel)
                     Node {
                         id: inputAnchor
                         objectName: "mesh-input-anchor-" + entryNode.index
@@ -4348,14 +4658,14 @@ Item {
                 decoration: root.standsWearDecoration || root.standHologramWearsDecoration ? root.decoration : ""
                 choices: root.decorationChoices
                 halfWidth: Math.max(6, root.iconCellSize / 1.7)
-                standUnit: root.iconCellSize * root.pedestalShapeScale * root.pedestalSize
+                standUnit: root.iconCellSize * root.pedestalShapeScale * root.pedestalShownSize
                 standReach: root.pedestalShapeReach
                 topHeight: root.pedestalBox ? root.pedestalBox[5] : 0
                 meshStep: root.pedestalShapeReach / Math.max(1, Number((root.pedestalDecorationMesh || ({})).topCuts) || 1)
                 // How much deeper than wide a stand is drawn (its depth over
                 // its width per unit, as each entry sizes it).
                 depthRatio: root.pedestalShape === "auto"
-                    ? root.bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, root.pedestalShapeScale * root.pedestalSize)
+                    ? root.bounded("iconElevation", 0.3, 0, 2) / Math.max(1e-6, root.pedestalShapeScale * root.pedestalShownSize)
                     : root.pedestalKind === "column" ? 0.4 * root.pedestalThickness / Math.max(1e-6, root.pedestalShapeScale)
                     : root.pedestalThickness
                 panelDecoration: platformDecoration

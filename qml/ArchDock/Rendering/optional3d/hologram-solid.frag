@@ -43,8 +43,14 @@ void MAIN()
         discard;
     vec3 colour = c.rgb / max(a, 1e-3);
     float lum = luminance(colour);
-    vec3 toEye = normalize(CAMERA_POSITION - worldPoint);
-    vec3 normal = normalize(worldNormal);
+    // An edge panel's icon slid to be seen straight on (straightOnSlide) is
+    // outlined and lit as it is seen so: the way to the eye and its normal
+    // as they are before that slide. Nothing changes elsewhere.
+    vec3 toViewer = -normalize(CAMERA_DIRECTION);
+    vec3 eyeWay = CAMERA_POSITION - worldPoint;
+    eyeWay += straightOnSlide * dot(toViewer, eyeWay);
+    vec3 toEye = normalize(eyeWay);
+    vec3 normal = normalize(worldNormal - toViewer * dot(straightOnSlide, worldNormal));
     float facing = dot(normal, toEye);
     // The far side, seen through the near one, faces away from the eye:
     // only its outline shows there, never its inner lines over the near

@@ -10,4 +10,9 @@ void MAIN()
     METALNESS = 0.0;
     ROUGHNESS = roughness;
     EMISSIVE_COLOR = pointColour * own;
+    // An edge panel's icon slid to be seen straight on (straightOnSlide,
+    // PanelScene3D) is lit with the normal it has before that slide;
+    // nothing changes elsewhere.
+    if (dot(straightOnSlide, straightOnSlide) > 0.0)
+        NORMAL = normalize(NORMAL + normalize(CAMERA_DIRECTION) * dot(straightOnSlide, NORMAL));
 }

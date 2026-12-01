@@ -617,6 +617,51 @@ run_private_session() {
         return 0
     fi
 
+    if [[ "${ARCHDOCK_RENDERING_EDGE_3D:-}" == '1' ]]; then
+        # 3D edge panels and bars on all four edges: icons keep the pointer as
+        # their animation turns or moves them (a bar, stands and a long panel
+        # too, each part in its own row), stands stand under their icons,
+        # icons are seen straight on, and the edge icon materials light them
+        # as the built-in ones do.
+        printf 'Checking 3D edge panels'"'"' and bars'"'"' icons keeping the pointer as their animation moves them under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgePanelIconsKeepThePointerAsTheyMove \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/moving-icons-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/moving-icons-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/moving-icons-edge-3d.log" >&2
+                    return 1
+                }
+        sed -n '/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/moving-icons-edge-3d.log"
+        printf 'Checking stands on 3D edge panels standing under their icons under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeStandsStandUnderTheirIcons \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/stand-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/stand-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/stand-edge-3d.log" >&2
+                    return 1
+                }
+        sed -n '/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/stand-edge-3d.log"
+        printf 'Checking icons on 3D edge panels seen straight on under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeIconsAreSeenStraightOn \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/straight-on-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/straight-on-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/straight-on-edge-3d.log" >&2
+                    return 1
+                }
+        sed -n '/Straight on light:/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/straight-on-edge-3d.log"
+        printf 'Checking the edge icon materials against the built-in ones under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeIconMaterialsMatchTheBuiltInLook \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/edge-materials-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/edge-materials-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/edge-materials-3d.log" >&2
+                    return 1
+                }
+        sed -n '/Edge materials:/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/edge-materials-3d.log"
+        return 0
+    fi
+
     if [[ "${ARCHDOCK_RENDERING_TILES:-}" == '1' ]]; then
         printf 'Running ADREP-TASK-005 tile pixels, solid depth and upright orbit under private KWin.\n'
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
@@ -1676,6 +1721,9 @@ run_outer() {
         session_seconds=900
     elif [[ "${ARCHDOCK_RENDERING_WINDOW_MOVES:-}" == '1' ]]; then
         # A 3D scene made anew at every count of a new window's numbering.
+        session_seconds=420
+    elif [[ "${ARCHDOCK_RENDERING_EDGE_3D:-}" == '1' ]]; then
+        # Four tests of 3D edge panels, each over all four edges.
         session_seconds=420
     elif [[ "${ARCHDOCK_RENDERING_TRAVEL:-}" == '1' ]]; then
         session_seconds=420
