@@ -30,17 +30,28 @@ geometry/recovery integration. Plasma controls the host; Arch Dock renders
 and animates within it. Ownership tokens and unrelated-panel/widget safeguards
 apply to both native and free hosts.
 
-An edge panel whose stands, holograms or their light reach past it is drawn
-in a see-through window of Arch Dock's own over the Plasma panel, tied to the
-same screen edge; it takes the pointer only over the panel and over what it
-shows past it. This is done for panels that are always visible: on a panel
-that hides itself Plasma would neither hide it while that window shows nor
-let Arch Dock see when it hides, so such a panel keeps its stands and
-holograms inside the panel, cut at its edge. In Plasma's edit mode the
-window keeps drawing and takes no pointer, so a top panel's hanging icons
-can cover Plasma's edit toolbar, which still takes the clicks. Two panels
-side by side on one edge are not possible while the edge panels are Plasma
-panels, which Plasma stacks.
+An edge panel whose stands, holograms or their light, grown or moving icons
+(Magnification, an animation's swell, turn or hop) or glow reach past it is
+drawn in a see-through window of Arch Dock's own over the Plasma panel, tied
+to the same screen edge; it takes the pointer only over the panel and over
+what it shows past it, and a right-click between the icons opens Plasma's
+own menu for the widget. With Magnification on, as it is at first, that is
+most panels always shown. The window takes no keyboard, so Plasma's
+shortcut that focuses a panel, then Tab, does not reach its icons. It is
+used for panels that are always visible and stand where Arch Dock put them:
+on a panel that hides itself Plasma would neither hide it while that window
+shows nor let Arch Dock see when it hides, so such a panel keeps its stands
+and holograms inside the panel, cut at its edge (Panel Studio says so and
+offers "Make it an Arch Dock bar"), grows and moves its icons only as far as
+it holds them whole, and fades a flat glow out at its edge (a 3D glow stays
+cut there). A panel set to hide in Plasma's own panel settings is not
+followed (Arch Dock's Visibility is). A panel wearing a skin or baked
+artwork keeps grown icons and its glow inside it until those looks are
+fitted to the panel. In Plasma's edit mode the window keeps drawing and
+takes no pointer, so a top panel's hanging icons can cover Plasma's edit
+toolbar, which still takes the clicks. Two panels side by side on one edge
+are not possible while the edge panels are Plasma panels, which Plasma
+stacks.
 
 A panel switched off (Panels > Behavior > Visible) draws its dock in its
 Plasma panel, which Plasma hides with it.
@@ -72,10 +83,12 @@ decoration a clock's text can reach the decoration's side edge, Plasma's
 clock drawing no smaller than its smallest font. Live window previews in a bar need the installed entry
 `org.archdock.ArchDock.Bars.desktop`, by which KWin grants the bar host the
 interfaces they use; a bar host run from a build tree runs without them.
-A bar whose dock has stands or holograms, hiding or always shown, makes its
-own window that much deeper, so they are not cut and hide with the bar; the
-tooltips of the bar's widgets may open past what hangs off the bar, where
-their popups open at the bar. An edge panel that hides draws its stands and
+A bar whose dock has stands or holograms, grown or moving icons or a glow
+reaching past it, hiding or always shown, makes its own window that much
+deeper, so they are not cut and hide with the bar; the tooltips of the bar's
+widgets may open past what reaches off the bar, where their popups open at
+the bar. A bar standing off the screen's edge by its margin has its glow cut
+on its screen-edge side. An edge panel that hides draws its stands and
 holograms inside itself, cut at its edge. Over a full-screen window KWin keeps
 its screen edges shut, so a bar hidden by it comes back only when the window
 leaves full screen, as Plasma's own panels do.

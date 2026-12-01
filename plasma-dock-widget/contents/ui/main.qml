@@ -138,22 +138,79 @@ PlasmoidItem {
     readonly property real iconSize: Number(configuration.iconSize || 52)
     readonly property real spacing: Number(configuration.spacing || 8)
     readonly property real baseCellSize: iconSize + Math.max(4, spacing)
-    // Icons on stands, or floating as holograms, reach past their panel,
-    // which would cut them. A Plasma edge panel always shown draws its dock
-    // in Arch Dock's own window over the panel (OverflowHost); one that
-    // hides at times, or is switched off (Panels > Behavior > Visible),
-    // draws it in itself, so that Plasma can hide it (DockWindowPolicy.js). An Arch Dock
-    // bar never uses that window: its own window reaches past the bar
-    // (barReach), as deep as the stands and holograms need. That the dock
-    // stands in a Plasma panel is known from its first frame.
+    // Icons on stands, floating as holograms, or grown, swollen and hopping
+    // past their panel reach past it, which would cut them. A Plasma edge
+    // panel always shown draws its dock in Arch Dock's own window over the
+    // panel (OverflowHost); one that hides at times, or is switched off
+    // (Panels > Behavior > Visible), draws it in itself, so that Plasma can
+    // hide it (DockWindowPolicy.js), and holds its icons whole there. An Arch
+    // Dock bar never uses that window: its own window reaches past the bar
+    // (barReach), as deep as the dock needs. That the dock stands in a
+    // Plasma panel is known from its first frame.
     readonly property bool standsOrHolograms: String(configuration.pedestalShape || "none") !== "none"
         || configuration.hologramIcons === true
+    // Settings Arch Dock has sent, not the built-in ones the widget starts
+    // with: growth counts only from those, as stands arrive.
+    readonly property bool settingsAnswered: configuration.builtInDefaults !== true
+    // The edge Plasma holds the panel at: one moved in Plasma's own edit
+    // mode stands elsewhere than Arch Dock put it.
+    readonly property string plasmaEdge: Plasmoid.location === PlasmaCore.Types.TopEdge ? "top"
+        : Plasmoid.location === PlasmaCore.Types.LeftEdge ? "left"
+        : Plasmoid.location === PlasmaCore.Types.RightEdge ? "right"
+        : Plasmoid.location === PlasmaCore.Types.BottomEdge ? "bottom" : ""
+    // How much farther the chosen animation makes an icon reach (1: not at
+    // all): its swell, and its turn of a square tile's corners.
+    readonly property real motionScaleHeadroom: configuration.reducedMotion ? 1
+        : MotionChannels.maximumScale(activeAnimationProfiles, Number(configuration.animationIntensity || 1))
+          * MotionChannels.maximumTurnReach(activeAnimationProfiles, Number(configuration.animationIntensity || 1))
+    // The thickness the window rule reads, held while Plasma's edit mode
+    // drags it, so the dock does not move between windows at every step.
+    readonly property real edgeThickness: drawsBarSurface ? barSurfaceThickness : panelCrossSize
+    property real gateThickness: 0
+    Binding on gateThickness {
+        when: !root.plasmaEditMode
+        value: root.edgeThickness
+        restoreMode: Binding.RestoreNone
+    }
+    // Whether grown icons and a glow may be drawn past the panel: once Arch
+    // Dock has answered, on a bar, or on a Plasma panel standing where Arch
+    // Dock put it and wearing a look fitted to it (a skin or baked artwork
+    // keeps them inside the panel until it is fitted to the panel).
+    readonly property bool pastPanelAllowed: settingsAnswered && !freeSurface
+        && (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== "skinned2d"
+                                && effectiveRendererTier !== "baked2.5d"
+                                && plasmaEdge === String(configuration.edge || "bottom")))
+    // How far an icon's tile reaches from its middle at rest, the widest of
+    // the dock's (a round or hexagonal tile reaches past its cell).
+    readonly property real tileReach: {
+        let widest = 0
+        const scene = activeDockRepresentation ? activeDockRepresentation.scene : null
+        for (let index = 0; scene && index < scene.entryCount; ++index) {
+            const item = scene.entryItemAt(index)
+            const entry = item ? item.delegateItem : null
+            if (entry)
+                widest = Math.max(widest, Number(entry.restReach) || 0)
+        }
+        return widest
+    }
+    // Icons grown, swollen or hopping past the panel.
+    readonly property bool growthReachesPast: pastPanelAllowed
+        && DockWindowPolicy.iconReachPast(gateThickness, Math.max(baseCellSize, 2 * tileReach),
+               configuration.magnificationEnabled ? magnification : 1, motionScaleHeadroom, motionHeadroom) > 0.5
+    // The panel's own glow, or its holographic panel's, drawn round it.
+    readonly property bool panelGlowsPast: pastPanelAllowed && activeDockRepresentation !== null
+        && activeDockRepresentation.glowsPast === true
+    readonly property bool reachesPastPanel: standsOrHolograms || growthReachesPast || panelGlowsPast
     readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted(
-        plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode, configuration.visible)
-    // Read by the bar: how far past its inner side this dock's stands and
-    // holograms reach, and where they show there, in the dock's own
-    // coordinates.
-    readonly property real barReach: DockWindowPolicy.barReachWanted(drawsBarSurface, standsOrHolograms)
+        plasmaPanel !== null, reachesPastPanel, configuration.visibilityMode, configuration.visible)
+    // Where no window reaches past an edge panel (a Plasma panel that draws
+    // its dock in itself, or a bar whose dock stays inside it), its icons
+    // grow and hop only as far as the panel holds them whole.
+    readonly property bool growthKeptInPanel: !freeSurface
+        && (plasmaPanel !== null ? !dockReachesPastPanel : drawsBarSurface && !reachesPastPanel)
+    // Read by the bar: how far past its inner side this dock reaches, and
+    // where its icons show there, in the dock's own coordinates.
+    readonly property real barReach: DockWindowPolicy.barReachWanted(drawsBarSurface, reachesPastPanel)
         && activeDockRepresentation ? Math.max(0, Math.ceil(activeDockRepresentation.reachPast || 0)) : 0
     readonly property var barShownRects: barReach > 0 ? activeDockRepresentation.shownPast || [] : []
     // How thick the edge panel is across its edge: the widget's own size
@@ -325,7 +382,19 @@ PlasmoidItem {
         });
     }
 
+    // Plasma's item for the panel holding this widget, which opens the
+    // widget's own menu (ContainmentItem.openContextMenu).
+    function plasmaContainmentItem() {
+        for (let item = root.parent; item; item = item.parent) {
+            if (typeof item.openContextMenu === "function")
+                return item
+        }
+        return null
+    }
+
+    // The built-in settings the widget starts with, until Arch Dock answers.
     property var configuration: ({
+        builtInDefaults: true,
         iconSize: 52,
         spacing: 8,
         opacity: 0.9,
@@ -1531,6 +1600,8 @@ PlasmoidItem {
                 root.activeDockRepresentation === representation
             // How far past the panel the dock is drawn and where it shows
             // something there (read by the bar it stands in).
+            // Whether the panel's glow is drawn, which reaches past the panel.
+            readonly property bool glowsPast: panelScene.panelGlows
             readonly property real reachPast: overflowHost.reach
             readonly property var shownPast: overflowHost.shownRects
 
@@ -1566,9 +1637,9 @@ PlasmoidItem {
             Item {
                 id: dockContent
 
-                parent: overflowHost.hosting ? overflowHost.contentItem : representation
-                x: overflowHost.hosting ? overflowHost.dockPlace.x : 0
-                y: overflowHost.hosting ? overflowHost.dockPlace.y : 0
+                parent: overflowHost.hosting ? overflowHost.dockLayer : representation
+                x: overflowHost.hosting ? overflowHost.layerPlace.x : 0
+                y: overflowHost.hosting ? overflowHost.layerPlace.y : 0
                 width: representation.width
                 height: representation.height
 
@@ -1580,6 +1651,69 @@ PlasmoidItem {
                     id: panelHover
 
                     onHoveredChanged: root.panelPointerInside = hovered
+                }
+
+                // In Arch Dock's window over the panel, a right-click on the
+                // dock's empty space opens the widget's menu, as it does in
+                // the panel itself: its own entries, and Plasma's panel
+                // options. Below everything else, so an icon's own menu comes
+                // first.
+                MouseArea {
+                    objectName: "dock-plasma-menu-area"
+                    anchors.fill: parent
+                    z: -1
+                    enabled: overflowHost.hosting && !root.plasmaEditMode
+                    acceptedButtons: Qt.RightButton
+                    onPressed: mouse => {
+                        const at = mapToGlobal(mouse.x, mouse.y)
+                        widgetMenu.openedAt = Qt.point(at.x, at.y)
+                        // At the click: Qt does not know the pointer's place
+                        // over this window on its own.
+                        widgetMenu.x = mouse.x
+                        widgetMenu.y = mouse.y
+                        widgetMenu.open()
+                    }
+                }
+
+                QQC2.Menu {
+                    id: widgetMenu
+                    objectName: "dock-widget-menu"
+                    // Where it was opened, for Plasma's own panel menu.
+                    property point openedAt: Qt.point(0, 0)
+                    popupType: QQC2.Popup.Window
+                    QQC2.MenuItem {
+                        text: startArchDockAction.text
+                        icon.name: "media-playback-start"
+                        visible: startArchDockAction.visible
+                        onTriggered: startArchDockAction.trigger()
+                    }
+                    QQC2.MenuItem {
+                        text: moveIntoBarAction.text
+                        icon.name: "transform-move"
+                        visible: moveIntoBarAction.visible
+                        onTriggered: moveIntoBarAction.trigger()
+                    }
+                    QQC2.MenuItem {
+                        text: removePanelAction.text
+                        icon.name: "delete"
+                        visible: removePanelAction.visible
+                        onTriggered: removePanelAction.trigger()
+                    }
+                    QQC2.MenuItem {
+                        text: configurePanelStudioAction.text
+                        icon.name: "configure"
+                        onTriggered: configurePanelStudioAction.trigger()
+                    }
+                    QQC2.MenuSeparator {}
+                    QQC2.MenuItem {
+                        text: qsTr("Panel Options")
+                        icon.name: "configure-toolbars"
+                        onTriggered: {
+                            const containment = root.plasmaContainmentItem()
+                            if (containment)
+                                containment.openContextMenu(widgetMenu.openedAt)
+                        }
+                    }
                 }
 
                 // The reveal zone is the strip the panel keeps when it is
@@ -1700,6 +1834,18 @@ PlasmoidItem {
                                                                             : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     panelThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.panelCrossSize
+                    motionKeptInPanel: root.growthKeptInPanel
+                    // Whether a window reaches past the panel: the see-through
+                    // window for a Plasma panel, the bar's own deeper window.
+                    roomPastPanel: root.freeSurface
+                        || (root.drawsBarSurface ? root.reachesPastPanel : overflowHost.hosting)
+                    // The Plasma panel's window round the dock, in the scene's
+                    // own coordinates: a glow that cannot pass it fades at its
+                    // edge.
+                    hostWindowRect: Window.window && !overflowHost.hosting && !root.freeSurface
+                        ? Qt.rect(-Kirigami.ScenePosition.x, -Kirigami.ScenePosition.y,
+                                  Window.window.width, Window.window.height)
+                        : Qt.rect(0, 0, 0, 0)
                     panelDefinition: root.scenePanelDefinition
                     runtimeState: root.sceneRuntimeState
                     orderedEntries: root.entries
@@ -1976,6 +2122,9 @@ PlasmoidItem {
                 // Plasma's edit mode handles the panel and its widgets: the
                 // dock is still drawn here, and every press goes to Plasma.
                 takesPointer: !root.plasmaEditMode
+                // Grown icons alone are drawn no further along the edge than
+                // the panel; stands, holograms and a glow are not cut.
+                clipsAlong: !root.standsOrHolograms && !root.panelGlowsPast
                 // How far the dock is drawn past the panel, away from the
                 // screen edge (the scene's own drawn bounds), and where.
                 reach: {
@@ -2017,6 +2166,9 @@ PlasmoidItem {
             baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize)
             entryGeometry: parent.sceneGeometry
             magnification: root.magnification
+            growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0
+            growthSwell: root.motionScaleHeadroom
+            growthHop: root.motionHeadroom
             magnificationEnabled: root.configuration.magnificationEnabled
             magnificationRadius: Number(
                 root.configuration.magnificationRadius || 1.0)

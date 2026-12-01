@@ -140,8 +140,22 @@ Item {
     readonly property real influence: !magnificationEnabled || hoveredIndex < 0
         ? 0 : MotionChannels.magnificationInfluence(
             indexDistance, magnificationRadius, magnificationFalloff)
+    // An edge panel with no window past it (one that hides, or a bar whose
+    // dock stays inside it) holds its icons whole: half its thickness from
+    // its middle (0: no limit), with the swell of the chosen animation and
+    // the hop it leaves room for. The icon grows only as far as its tile at
+    // rest still fits there; neighbours follow the smaller peak.
+    property real growthRoom: 0
+    property real growthSwell: 1
+    property real growthHop: 0
+    // How far the icon reaches from its middle at rest, its tile included.
+    readonly property real restReach: Number(visual.restReach) || 0
+    readonly property real shownMagnification: growthRoom > 0
+        ? MotionChannels.magnificationWithin(2 * growthRoom, baseSize, restReach,
+                                             magnification, growthSwell, growthHop)
+        : magnification
     readonly property real hoverScale: MotionChannels.magnificationScale(
-        magnification, influence)
+        shownMagnification, influence)
     property bool clickPulse: false
     property bool dragging: false
     // Another icon of this panel nearest a point on the screen, within twice
@@ -197,14 +211,27 @@ Item {
     // safe default is an upright, unbounded entry so a host that supplies
     // nothing still renders.
     property var entryGeometry: ({})
+    // Where the panel holds its icons whole, an icon hops across it only as
+    // far as its tile, grown and swollen, still fits: a tile larger than its
+    // cell (a round or hexagonal one) hops less.
+    readonly property real heldHopRoom: growthRoom > 0
+        ? Math.max(0, growthRoom / Math.max(1, shownMagnification) - restReach * growthSwell) : Infinity
+    readonly property var heldAllowance: {
+        const room = entryGeometry && entryGeometry.effectAllowance ? entryGeometry.effectAllowance : null
+        if (!room || !isFinite(heldHopRoom))
+            return room
+        const held = Object.assign({}, room)
+        for (const side of vertical ? ["left", "right"] : ["top", "bottom"])
+            held[side] = Math.min(Number(room[side] || 0), heldHopRoom)
+        return held
+    }
     readonly property var motionContext: ({
         size: baseSize,
         normal: entryGeometry && entryGeometry.outwardNormal
             ? entryGeometry.outwardNormal : ({ x: 0, y: -1 }),
         tangentAngle: entryGeometry && entryGeometry.tangentAngle !== undefined
             ? Number(entryGeometry.tangentAngle) : 0,
-        allowance: entryGeometry && entryGeometry.effectAllowance
-            ? entryGeometry.effectAllowance : null
+        allowance: heldAllowance
     })
     readonly property var iconMotion: MotionChannels.motionFor(
         motionController.channels, "icon", motionContext)

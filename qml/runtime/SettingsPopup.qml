@@ -229,6 +229,17 @@ Window {
         const revision = panelRevision;
         return String(panelRegistry.panelValue(selectedPanelId, "edgeHost") || "") === "bar";
     }
+    // What Plasma cuts of the panel in the draft: on a Plasma-held edge
+    // panel that hides at times, its icons over their stands or its
+    // holographic icons (VisibilityStatus.plasmaCut). Not for a profile's
+    // copy or a preview, whose host cannot be told.
+    readonly property string plasmaCut: profileMode || auditionBusy ? "" : VisibilityStatus.plasmaCut({
+        plasmaHeld: isNativePanel() && !barSelected,
+        visible: panelValue("visible", true),
+        visibilityMode: panelValue("visibilityMode", "always"),
+        pedestalShape: panelValue("pedestalShape", "none"),
+        hologramIcons: panelValue("hologramIcons", false) === true,
+        hologramBeam: panelValue("hologramBeam", true) })
     // The bar's widgets in their order along it, read while its page is shown.
     readonly property var selectedBarWidgets: {
         const revision = panelRevision;
@@ -1108,6 +1119,36 @@ Window {
         };
     }
 
+    // One orange line saying what Plasma cuts of a Plasma-held edge panel
+    // that hides, and the panel menu's own offer under it: as an Arch Dock
+    // bar it hides the same way and shows them whole. On Panels > Behavior,
+    // Pedestals (while the icons have stands) and Icons > Hologram (while
+    // they float in their light).
+    function plasmaCutRows(page) {
+        if (plasmaCut.length === 0
+                || (page === "stands" && String(panelValue("pedestalShape", "none")) === "none")
+                || (page === "holograms" && plasmaCut !== "holograms"))
+            return [];
+        const barHides = panelController.barsCanHide !== false;
+        const cut = plasmaCut === "holograms"
+            ? qsTr("This panel hides at times, so Plasma cuts off whatever reaches past its edge: holographic icons, which float out of the panel, show only in part or not at all.")
+            : qsTr("This panel hides at times, so Plasma cuts off whatever reaches past its edge: icons over their stands show only the part inside the panel.");
+        const rows = [notice(barHides ? cut + " " + qsTr("As an Arch Dock bar it hides the same way and shows them whole.") : cut, true)];
+        if (barHides && !hasPendingChanges)
+            rows.push({kind: "action", action: "move-into-bar", label: qsTr("Arch Dock bar"),
+                description: qsTr("The Plasma panel is replaced by a bar of Arch Dock's own; its Plasma widgets move with it, with their settings, except the system tray, which starts afresh."),
+                buttonText: qsTr("Make it an Arch Dock bar"), icon: "transform-move"});
+        return rows;
+    }
+    // Puts the rows right after the row of `key`, or at the end.
+    function insertAfterKey(rows, key, extra) {
+        if (extra.length === 0)
+            return rows;
+        const at = rows.findIndex(function(row) { return row.key === key; });
+        rows.splice.apply(rows, [at >= 0 ? at + 1 : rows.length, 0].concat(extra));
+        return rows;
+    }
+
     // One Look for each surface. The first key is shown
     // as Look; setting it sets its pair, which is not shown.
     readonly property var lookPairs: ({
@@ -1729,6 +1770,7 @@ Window {
                     ? notice(qsTr("Arch Dock's bars cannot hide with this Qt version, so they stay shown. Ask for a rebuilt Arch Dock; once it is published, Panel Studio > Updates installs it."), true)
                     : row;
             });
+        insertAfterKey(rows, "visibilityMode", plasmaCutRows("behavior"));
         // Only a visibility Plasma refused is reported, not the raw result.
         if (isNativePanel() && VisibilityStatus.isProblem(selectedVisibilityResult))
             rows.push(notice(qsTr("Visibility detail: %1").arg(VisibilityStatus.problemText(selectedVisibilityResult)), true));
@@ -1851,6 +1893,7 @@ Window {
             if (pedestal3DKeys.includes(rows[index].key))
                 rows.splice(index, 1);
         }
+        insertAfterKey(rows, "pedestalShape", plasmaCutRows("stands"));
         rows.push.apply(rows, glowRows("pedestals-glow",
             qsTr("Light round each stand: how strong, how far it reaches, and its colour (the stand's when empty).")));
         rows.push(section(qsTr("Folder item stands"),
@@ -1903,6 +1946,8 @@ Window {
         };
         rows.push(section(titles[part], descriptions[part], true));
         add(part === "Icon" ? "hologramIcons" : part === "Panel" ? "hologramPanel" : "hologramPedestals");
+        if (part === "Icon")
+            rows.push.apply(rows, plasmaCutRows("holograms"));
         if (!byKey[prefix + "Colours"])
             return rows;
         const setName = String(panelValue(prefix + "Colours", "original"));
@@ -2347,6 +2392,16 @@ Window {
     }
 
     function performStudioAction(action, data) {
+        if (action === "move-into-bar") {
+            // The saved panel, held by Plasma and cut there (plasmaCutRows);
+            // bars that cannot hide would end its hiding.
+            if (hasPendingChanges || auditionBusy || profileMode || plasmaCut.length === 0
+                    || panelController.barsCanHide === false)
+                return;
+            if (!panelController.moveEdgePanelIntoBar(selectedPanelId))
+                studioError = qsTr("%1 could not be made an Arch Dock bar.").arg(panelRegistry.panelName(selectedPanelId));
+            return;
+        }
         if (action === "reset-icon-tile-options") {
             for (const key of ["iconTileTexture", "iconTileThickness", "iconTileIconOffsetX",
                               "iconTileIconOffsetY", "iconTileIconScale", "iconTileBevel",

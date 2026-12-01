@@ -411,3 +411,206 @@ shorter than its thickness) and edge names the settings do not know
 `tests/PanelRegistryTest.cpp`, `tests/tst_DockWindowPolicy.qml`,
 `tests/visibility-window.py`; records: this report, `CHANGELOG.md`,
 `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
+
+### Report 2
+
+Recheck of the pushed commit `2f423e2` on a fresh clone of `origin/main`,
+built with one job (2054 seconds): the piece's nine tests passed
+(`panel-settings-transaction-test`, `preset-preview-session-test`,
+`settings-editor-model-test`, `dock-window-policy-test`,
+`panel-registry-test`, `panel-window-capability-test`,
+`folder-interaction-smoke`, `studio-truth-matrix-smoke` and
+`bar-host-smoke`), and all 1146 committed files are identical to the
+workspace's (`recheck-p3`).
+
+## 4. Room past the panel: hiding panels, grown icons, glows, skins (faults 5, 7, 19, 29)
+
+### Report 1
+
+An edge panel shows only what lies inside its window. An always-shown
+Plasma-held panel can draw its dock in Arch Dock's own see-through window
+over the panel, and a bar's own window can reach past the bar; until now
+both were used only for stands and holograms. This piece gives them one
+rule for everything that reaches past a panel, and makes a panel with no
+such window hold what it draws whole.
+
+**Fault 7 (grown and moving icons cut flat).** Icons grown by
+Magnification, swollen by their animation (Pulse, Enlarge), turned by it
+(Spin, Swing) or hopping (Jump) now count as reaching past the panel when
+they do. How far is measured from the widest icon tile as drawn (a round or
+hexagonal tile reaches past its cell), the magnification, the animation's
+largest swell and turn, and its hop, on the thickness the panel has (held
+while Plasma's edit mode drags it). An always-shown Plasma-held panel whose
+icons reach past it is drawn in the see-through window, which then cuts
+nothing across the panel; it still takes the pointer only over the panel,
+and grown icons alone are not drawn past the panel's own ends. A bar gets
+its deeper window. Growth counts only once Arch Dock has sent the panel's
+settings, only while the panel stands on the edge Arch Dock put it on (a
+panel moved in Plasma's own edit mode draws its dock in itself), and not on
+a panel wearing a skin or baked artwork until fault 15 fits those to the
+panel. A right-click between the icons in the see-through window opens
+Plasma's own menu for the widget (Make it an Arch Dock bar, Remove,
+Configure, Start Arch Dock), as it does in the panel itself.
+
+Where no window reaches past the panel (a Plasma-held panel that hides:
+Auto-hide, Dodge windows, Hide for maximized windows), each icon grows only
+as far as the panel holds its tile whole, its swell, turn and hop
+included, and hops only as far as its tile still fits. **The owner's own
+bottom panel is set to Auto-hide, so its hovered icons now grow only a
+little (at 76 px thick, about a quarter, or hardly at all with the Scale
+animation's swell) instead of growing large and being cut flat**: that is
+the check's proposed fix for panels that hide. Full growth there comes with
+"Make it an Arch Dock bar" (fault 5). On a 3D edge panel with stands, Jump
+hopped by 0 px (its room was measured from the icon over its stand, which
+fills the panel's box); it is now measured from the cell, as on a flat
+panel, and the icon hops.
+
+**Fault 19 (glows cut at the panel's edge).** The panel's glow (Panels >
+Glow) and the holographic panel's glow now count as reaching past the
+panel, read from the settings as each look draws them (a 3D panel as its
+view does), under the same conditions as growth. On a flat panel the
+window past it is made as deep as the glow's halo reaches (the effect's
+own 8 to 64 px blur); a 3D view already keeps its glow's room; the glow is
+not cut along the panel's ends either. A flat Plasma-held panel that hides,
+where no window can reach past it, now fades its glow out over the last
+3 px before Plasma's panel window ends, instead of cutting it in a straight
+line there. A 3D panel that hides keeps the cut (no fade over a 3D view);
+always shown, or as an Arch Dock bar, its glow is whole. The approved glow
+look (its bloom values) is unchanged.
+
+**Fault 29 (skinned panels: no room for icons over stands or holograms).**
+A skin's margins are only the skin's own, so the see-through window over an
+always-shown skinned top or bottom panel ended where the skin's art ended,
+cutting holograms and icons over their stands. Their room is now part of
+where the panel is drawn, for Plasma-held edge panels only; a flat look, a
+bar and free panels already had it and are drawn exactly as before. This
+does not wait for fault 15 (the skin's size, piece 9): the room is added
+where fault 15 will not undo it.
+
+**Fault 5 (hiding panels cut stands and holograms).** The check's first
+choice: Panel Studio now says it in one orange line on a Plasma-held edge
+panel that hides, with stands or with holographic icons floating in their
+light, on Panels > Behavior (under Visibility mode), Pedestals (under
+Shape) and Icons > Hologram (under Holographic icons), and offers the panel
+menu's own "Make it an Arch Dock bar" under it: as a bar it hides the same
+way and shows them whole (its Plasma widgets go with it, with their
+settings, except the system tray, which starts afresh). Nothing is said on
+a panel always shown, switched off, a bar or a free panel; there is no
+offer while a change waits for Apply, or when bars cannot hide with the Qt
+that runs (until a bar has answered, that is told from Qt's own version).
+What the hiding panel draws is unchanged (the check's smaller second
+choice, keeping icon and stand inside the panel, needs the owner, because
+of the 30 October hologram ruling).
+
+**Choices.** None of the owner's three open choices belongs to this piece.
+For the owner to know: the owner's Auto-hide bottom panel now grows its
+icons only as far as it holds them (above); default always-shown panels
+(Magnification on) are now drawn in the see-through window, which, like the
+window for stands, takes no keyboard (Plasma's shortcut that focuses a
+panel and then Tab no longer reach their icons) and does not follow a
+panel set to hide in Plasma's own panel settings (fault 30, piece 11).
+
+**Where the code differs from the check.** Fault 5: the conversion is the
+panel menu's moveEdgePanelIntoBar (the check named it only by its menu
+words); holographic icons are lost wholly only with the projector light on
+and a light height above about 0.77; "only their lower part" holds on a
+bottom panel (a top panel's icons hang under their stands). Fault 19: bars
+lost their glow room on 21 October (33cfd63), Plasma-held panels on 27
+October (dad2e11); in 3D it is the window, not the view, that cut the glow.
+Fault 29: at the default Magnification much of the cut is hidden by fault
+15's oversized skin; side panels have no skin with sideways art and fall
+back to the flat look, which already had the room.
+
+**Noticed, not fixed.** A 3D holographic panel's Glow reach is not used
+(its room is the base bloom's); a bar floating off the screen's edge has
+its glow cut on its screen-edge side; Panels > Glow is offered by a rule
+that counts the "theme" look as glowing on panels whose look then draws
+none. Also found while testing: the session's content checks leave the
+"bottom" panel on the right edge and segmented, which earlier steps assumed
+otherwise; the new steps ask for the panel's real edge.
+
+**Tests.** New: in `panel-scene-test`, skinned edge panels drawn as far as
+their stands and holograms reach (fault 29, with a guard that free panels,
+bars and flat edge panels are drawn as before), hops kept inside a hiding
+panel, the glow rule on every look, the halo in the drawn area on every
+edge and in bars, the fade on every edge, at Plasma's real window edge, and
+nowhere else; in `dock-window-policy-test`, how far a grown icon reaches
+past its panel and that Panel Studio's line follows the dock's own window
+rule in every combination; in `motion-channels-test`, an animation's swell
+and turn and the growth a panel can hold; in `icon-scene-test`, the tile's
+reach at rest; in `dock-entry-test`, the hold and the hop room of a held
+icon; in `overflow-host-test`, the dock's layer along the panel on every
+edge; in `visibility-status-test`, what Plasma cuts; in
+`panel-window-capability-test`, `studioSaysWhatPlasmaCutsOnAHidingPanel`
+(the line and the offer on every page and edge, every hiding mode, never on
+bars, free panels, panels always shown or switched off, nothing done while
+bars cannot hide or a change waits, the menu's own move) and the window
+rule's wiring; in `edge-panel-3d-smoke`, the glow fading on a hiding panel
+(pixels on every edge), 3D glows counted as their view draws them, and Jump
+on a 3D bottom panel with stands (the row held back since piece 2), its hop
+never held; and two private-desktop steps in `folder-interaction-smoke`:
+grown icons drawn past an always-shown panel and held whole in one that
+hides (checked at the hovered icon), a panel Plasma moved drawing in
+itself, and a glowing panel drawn past itself as far as its glow reaches,
+fading in one that hides. The fault 1 step of `window-interaction-smoke`
+runs with Magnification off, so that it still measures the Plasma panel
+itself. On the code before the piece (`2f423e2`, only the new tests copied
+in) every new check fails, the guard passes (`p4-oldcode`).
+
+**Pictures** (evidence folder): `p4-grown-icons-before-after.png`
+(Magnification 2.4 on the bottom, top and side panels: cut flat before,
+whole after), `p4-hiding-panel-before-after.png` (the bottom panel hiding:
+grown and cut before, held whole after, at the owner's settings and at 2.4;
+and its cut stands, then whole after "Make it an Arch Dock bar"),
+`p4-glow-before-after.png` (an always-shown panel's glow cut in a line, then
+whole; a hiding panel's glow cut in a line, then fading over 3 px at
+Plasma's window edge; a 3D panel's glow cut in a box, then whole),
+`p4-skin-room-before-after.png` (holographic icons on a skinned panel, cut
+before, whole after; icons over stands at the default lift fit in both),
+`p4-studio-line-before-after.png` (Panel Studio's Pedestals and Icons >
+Hologram pages, drawn by the test) and `p4-right-click-menu.png` (after
+only: the widget's own menu over the see-through window; it opens beside
+the panel's start rather than under the pointer, where the compositor
+places it). Runs `p4-pictures-before` (the build and widget of `2f423e2`),
+`p4-pictures-after` and, after the fixes the pictures found,
+`p4-pictures-after2` to `after5`; the owner's files untouched.
+
+**Review.** The pictures found two faults in the first version: a hiding
+panel's glow faded at the dock's edge, inside Plasma's taller window, losing
+most of the glow Plasma had shown (it now fades at the window's real edge),
+and a 3D glow was cut at the panel's ends (only grown icons alone are kept
+within the panel's length now). A read-only review (workflow
+`wf_f55d3649-a61`: one helper each for growth, glows, the drawn area,
+Panel Studio and the tests, every finding checked by a second helper) made
+20 findings; two were refuted. Acted on: default always-shown panels, now
+in the see-through window, lost Plasma's right-click menu over the dock
+(a right-click between the icons now opens the widget's own menu, with
+Plasma's panel options); a glowing panel Plasma moved, or one wearing a skin,
+went into the window like grown icons should not (one shared condition
+now); the window rule measured half a cell while the hold measured the
+tile; turning animations and larger tiles could still poke past a hiding
+panel; a decoration's glow was cut at its ends on a hiding panel; Panel
+Studio could promise that bars hide before any bar had answered (now told
+from Qt's version until one does); the offer's words about the system tray;
+and six test weaknesses. Refuted: a wording point, and a stale observation
+that could not reach the asked value (the step was made stricter anyway).
+A binding loop the fixes made (the tile's reach followed the motion it
+limits) was found by the private-desktop checks and removed.
+
+**Complete suite.** 157 of 158 on the final code (`p4-suite`);
+`path-travel-smoke` is the known failure of every suite since October.
+
+**Files.** `plasma-dock-widget/contents/ui/main.qml`, `DockEntry.qml`,
+`DockWindowPolicy.js`, `OverflowHost.qml`; `qml/ArchDock/Rendering/PanelScene.qml`,
+`PanelSurfaceLoader.qml`, `IconScene.qml`, `MotionChannels.js`, new
+`shaders/window-fade.frag`; `qml/runtime/SettingsPopup.qml`,
+`VisibilityStatus.js`; `src/panel/BarHostSupervisor.h/.cpp`; comments in
+`plasma-bar-containment/contents/ui/main.qml`,
+`plasma-bar-shell/contents/views/Bar.qml` and
+`plasma-bar-shell/contents/applet/CompactApplet.qml`; `CMakeLists.txt` (the
+shader); tests `tests/tst_PanelScene.qml`, `tst_DockWindowPolicy.qml`,
+`tst_MotionChannels.qml`, `tst_IconScene.qml`, `tst_DockEntry.qml`,
+`tst_OverflowHost.qml`, `tst_VisibilityStatus.qml`,
+`PanelWindowCapabilityTest.cpp`, `RendererCapabilityTest.cpp`,
+`visibility-window.py`, `run-rendering-import-smoke.sh`; records: this
+report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.

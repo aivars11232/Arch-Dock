@@ -10,6 +10,23 @@ function hasValue(map, key) {
         && Object.prototype.hasOwnProperty.call(map, key)
 }
 
+// What Plasma cuts of an edge panel it holds for Arch Dock: "holograms",
+// "stands" or "" (nothing). Such a panel that hides at times draws its dock
+// inside Plasma's panel window, cut where the panel ends (overlayWanted and
+// standsOrHolograms in plasma-dock-widget main.qml); a switched-off one shows
+// nothing. A hologram floats in its light over its stand's lens, so
+// "holograms" wins over "stands"; without its light it stays in its cell.
+function plasmaCut(values) {
+    const v = values || ({})
+    if (v.plasmaHeld !== true || v.visible === false)
+        return ""
+    if (["auto-hide", "dodge", "cover"].indexOf(canonicalMode(v.visibilityMode)) < 0)
+        return ""
+    if (v.hologramIcons === true && v.hologramBeam !== false)
+        return "holograms"
+    return String(v.pedestalShape || "none").toLowerCase() !== "none" ? "stands" : ""
+}
+
 function canonicalMode(value) {
     const mode = String(value || "").trim().toLowerCase()
     if (mode === "always" || mode === "none" || mode === "always-visible")

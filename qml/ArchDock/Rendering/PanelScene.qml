@@ -342,6 +342,35 @@ Item {
             : [String(definition.appearance || "glass")]
         return looks.every(function(look) { return LayoutEngine.glowFitsLook(look) })
     }
+    // Whether the panel's own glow, or its holographic panel's, is drawn:
+    // light round its shape, which reaches past an edge panel. Read from
+    // the settings alone, as each look draws it (a 3D panel as its view
+    // does), so that a 3D view made anew elsewhere cannot change it.
+    readonly property bool panelGlows: {
+        if (segmentedScene && !inBar) return false
+        const hologram = surfaceLoader.panelHologram
+        if (hologram.on) return hologram.glow > 0
+        const d = panelDefinition || ({})
+        if (!(Number(d.panelGlow || 0) > 0)) return false
+        const theme3D = (themeDefinition || ({})).scene3D || ({})
+        const decorated = panelDecoration.length > 0 && Boolean(DecorationCatalogue.decoration(panelDecoration))
+        const tier = resolvedRendererTier
+        if (tier === "true3d") {
+            // A decoration stands in a generated platform's place.
+            if (decorated && theme3D.generated) return false
+            const own = function(value) {
+                const v = String(value || "theme")
+                return v === "picture" && !picture.length ? "theme" : v
+            }
+            const material = own(d.scene3DMaterial), texture = own(d.scene3DTexture)
+            const look = texture === "none" ? "" : texture !== "theme" ? texture
+                : material !== "theme" ? material
+                : theme3D.generated && !theme3D.texture ? LayoutEngine.themeStyle(appearance, "", 48).material : ""
+            return LayoutEngine.glowFitsLook(look)
+        }
+        if (tier === "skinned2d" || tier === "baked2.5d") return glowFitsPanel
+        return glowFitsPanel && !decorated
+    }
     readonly property color tintColor:
         customColor.length > 0 ? customColor : "#78e9f4"
     readonly property string themeId: String(definitionValue(
@@ -945,19 +974,71 @@ Item {
         height: surfaceMetrics.height + surfaceMetrics.effectTop
             + surfaceMetrics.effectBottom
     })
+    // How far an edge panel's icons over their stands and its holograms are
+    // drawn round the box its icons are laid out in (pedestalHeadroom: away
+    // from the screen's edge, a little toward it and to the sides). A flat
+    // look's margins hold this already; a skin's margins are only the skin's
+    // own. None on a free panel or in a bar, which keep their own room.
+    readonly property var edgeIconRoom: {
+        const room = pedestalHeadroom
+        if (freeHost || inBar || !(panelThickness > 0)
+                || room.top + room.bottom + room.left + room.right <= 0)
+            return null
+        const box = contentBounds
+        return ({ x: box.x - room.left, y: box.y - room.top,
+                  width: box.width + room.left + room.right,
+                  height: box.height + room.top + room.bottom })
+    }
+    // How far a flat edge panel's or bar's glow is drawn round its look:
+    // the halo its effect draws round the look's shape, the band an edge
+    // panel draws or the whole box. None on a free panel, a preview or a 3D
+    // panel (its view keeps its glow's room itself).
+    readonly property rect edgeGlowBounds: {
+        const halo = !freeHost && (inBar || panelThickness > 0) && resolvedRendererTier !== "true3d" && panelGlows
+            ? surfaceLoader.glowHalo : 0
+        if (!(halo > 0)) return Qt.rect(0, 0, 0, 0)
+        const box = surfaceBox, grow = surfaceLoader.glowScale, side = verticalLayout
+        // A decoration draws past its box: its glow lies round all it draws.
+        if (surfaceLoader.decorationActive) {
+            const reach = surfaceLoader.decorationReach || ({})
+            const left = Number(reach.left || 0), right = Number(reach.right || 0)
+            const top = Number(reach.top || 0), bottom = Number(reach.bottom || 0)
+            return Qt.rect(box.x - left - halo, box.y - top - halo,
+                           box.width + left + right + 2 * halo, box.height + top + bottom + 2 * halo)
+        }
+        const boxAcross = side ? box.width : box.height, boxAlong = side ? box.height : box.width
+        const shape = skinSpansBar ? boxAcross : surfaceSpanned ? surfaceBand
+            : edgePanelBand ? Number(edgePanelGeometry.bandWidth) : boxAcross
+        const across = shape * grow / 2 + halo, along = boxAlong * grow / 2 + halo
+        const middleX = box.x + box.width / 2, middleY = box.y + box.height / 2
+        return side ? Qt.rect(middleX - across, middleY - along, 2 * across, 2 * along)
+                    : Qt.rect(middleX - along, middleY - across, 2 * along, 2 * across)
+    }
     // Where the panel is drawn, in its own coordinates: its box with the
-    // effects' margins, and as far as a 3D scene reaches out of the box -
-    // scaled, tilted or moved, nothing of it is cut at the box. The host lets
-    // input reach it there; the widget's own size stays the box's.
+    // effects' margins, as far as a 3D scene reaches out of the box -
+    // scaled, tilted or moved, nothing of it is cut at the box - and, on an
+    // edge panel, as far as its icons over their stands, its holograms and
+    // its glow are drawn. The host lets input reach it there; the widget's
+    // own size stays the box's.
     readonly property rect drawnBounds: {
         const effect = effectBounds
-        const scene = surfaceLoader.true3DReady && surfaceLoader.true3DItem
-            ? surfaceLoader.true3DItem.drawnBounds : null
-        if (!scene) return Qt.rect(effect.x, effect.y, effect.width, effect.height)
-        const left = Math.min(effect.x, scene.x), top = Math.min(effect.y, scene.y)
-        return Qt.rect(left, top,
-                       Math.max(effect.x + effect.width, scene.x + scene.width) - left,
-                       Math.max(effect.y + effect.height, scene.y + scene.height) - top)
+        const parts = [effect]
+        if (surfaceLoader.true3DReady && surfaceLoader.true3DItem)
+            parts.push(surfaceLoader.true3DItem.drawnBounds)
+        const glow = edgeGlowBounds
+        if (glow.width > 0 && glow.height > 0)
+            parts.push(glow)
+        // Only room that really reaches past the margins counts, so a panel
+        // whose margins hold it already is drawn exactly as before.
+        const room = edgeIconRoom
+        if (room && (room.x < effect.x - 0.01 || room.y < effect.y - 0.01
+                     || room.x + room.width > effect.x + effect.width + 0.01
+                     || room.y + room.height > effect.y + effect.height + 0.01))
+            parts.push(room)
+        if (parts.length === 1)
+            return Qt.rect(effect.x, effect.y, effect.width, effect.height)
+        const box = LayoutEngine.unitedBounds(parts)
+        return Qt.rect(box.x, box.y, box.width, box.height)
     }
     // Where the panel is seen, in its own coordinates: on a 3D panel the
     // scene alone, which may stand away from the widget's box; elsewhere
@@ -1425,6 +1506,41 @@ Item {
     // In an Arch Dock bar: told by the bar's depth alone, which nothing in
     // this scene's own size feeds back into.
     readonly property bool inBar: surfaceSpanThickness > 0
+    // An edge panel that holds its icons whole (no window reaches past it)
+    // keeps their motion inside it, across its row.
+    property bool motionKeptInPanel: false
+    readonly property bool motionWithinPanel: motionKeptInPanel && !freeHost && !inBar && panelThickness > 0
+    // Whether a window reaches past the panel for what the dock draws there
+    // (the host says; true where it does not). A Plasma-held flat panel
+    // without one fades its glow out over the last pixels before its
+    // window's inner edge, as a decoration fades at a window's edge.
+    property bool roomPastPanel: true
+    // The window round the scene, in the scene's own coordinates, where the
+    // host knows it (a Plasma panel's window, taller than the dock where
+    // Plasma keeps margins); empty where it does not.
+    property rect hostWindowRect: Qt.rect(0, 0, 0, 0)
+    readonly property real edgeWindowFade: 3
+    readonly property var edgeGlowFade: {
+        if (roomPastPanel || !edgePanelBand || !(surfaceLoader.glowHalo > 0)) return null
+        const side = verticalLayout, extent = side ? width : height, thickness = panelThickness
+        const inward = screenEdge === "bottom" || screenEdge === "right" ? 1 : -1
+        // The panel window's inner edge: where the host says it is, else the
+        // panel's thickness centred in the scene.
+        const known = hostWindowRect.width > 0 && hostWindowRect.height > 0
+        const windowStart = side ? hostWindowRect.x : hostWindowRect.y
+        const windowEnd = windowStart + (side ? hostWindowRect.width : hostWindowRect.height)
+        const gone = known ? (inward > 0 ? Math.ceil(windowStart) : Math.floor(windowEnd))
+            : inward > 0 ? Math.ceil((extent - thickness) / 2) : Math.floor((extent + thickness) / 2)
+        const whole = gone + inward * edgeWindowFade
+        const drawn = drawnBounds
+        const alongStart = Math.floor(side ? drawn.y : drawn.x)
+        const alongEnd = Math.ceil(side ? drawn.y + drawn.height : drawn.x + drawn.width)
+        const acrossStart = inward > 0 ? gone : Math.floor(side ? drawn.x : drawn.y)
+        const acrossEnd = inward > 0 ? Math.ceil(side ? drawn.x + drawn.width : drawn.y + drawn.height) : gone
+        return ({ gone: gone, whole: whole, acrossX: side,
+                  rect: side ? Qt.rect(acrossStart, alongStart, acrossEnd - acrossStart, alongEnd - alongStart)
+                             : Qt.rect(alongStart, acrossStart, alongEnd - alongStart, acrossEnd - acrossStart) })
+    }
     // Along a side bar the bar runs down the screen.
     property bool barVertical: false
     // The groups of icons a bar lays out among its widgets, each as far as
@@ -1774,7 +1890,10 @@ Item {
             entryBounds: {x: rect.x, y: rect.y, width: rect.width, height: rect.height},
             projectedWidth: rect.width, projectedHeight: rect.height, rotation: 0,
             depthOrder: -rect.depth,
-            effectAllowance: entryEffectAllowance(rect)
+            // An edge panel's icons hop by their row's room, measured from
+            // the cell as on a flat panel; the 3D view measures the hop it
+            // draws.
+            effectAllowance: freeHost ? entryEffectAllowance(rect) : base.effectAllowance
         })
     }
     // `travel` places the entry as if the entries had travelled that far; by
@@ -1848,11 +1967,22 @@ Item {
         const top = Number(bounds.y || 0)
         const right = left + Number(bounds.width || 0)
         const bottom = top + Number(bounds.height || 0)
+        // Across its row, an edge panel that holds its icons whole lets them
+        // move only within its band: its thickness, in the middle of the box
+        // the scene centres on the panel.
+        const across = motionWithinPanel
+            ? (verticalLayout ? { start: (width - panelThickness) / 2, end: (width + panelThickness) / 2 }
+                              : { start: (height - panelThickness) / 2, end: (height + panelThickness) / 2 })
+            : null
+        const fromX = across && verticalLayout ? across.start : effectBounds.x
+        const toX = across && verticalLayout ? across.end : effectBounds.x + effectBounds.width
+        const fromY = across && !verticalLayout ? across.start : effectBounds.y
+        const toY = across && !verticalLayout ? across.end : effectBounds.y + effectBounds.height
         return {
-            left: Math.max(0, left - effectBounds.x),
-            top: Math.max(0, top - effectBounds.y),
-            right: Math.max(0, effectBounds.x + effectBounds.width - right),
-            bottom: Math.max(0, effectBounds.y + effectBounds.height - bottom)
+            left: Math.max(0, left - fromX),
+            top: Math.max(0, top - fromY),
+            right: Math.max(0, toX - right),
+            bottom: Math.max(0, toY - bottom)
         }
     }
 
@@ -2241,6 +2371,9 @@ Item {
         height: root.surfaceBox.height
         visible: !root.segmentedScene || root.surfaceSpanned
         requestedRendererTier: root.resolvedRendererTier
+        // Set only on an edge panel's own box (not along a bar), where the
+        // loader's pixels are the scene's.
+        glowFade: root.edgeGlowFade
         themeId: root.themeId
         themeSource: root.themeSource
         themeDefinition: root.themeDefinition

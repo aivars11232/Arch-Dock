@@ -476,6 +476,7 @@ private slots:
     void studioTruthMatrixHarnessIsTheApplet();
     void dockWindowsAndBarPopupsFollowTheirRules();
     void studioUpdatesFollowTheUpdater();
+    void studioSaysWhatPlasmaCutsOnAHidingPanel();
     void studioSwitchedOffControlsLookSwitchedOff();
     void updateGuardHoldsEveryChange();
     void updateControlsStayOffTheBus();
@@ -8295,10 +8296,45 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     for (const QString &code : {
              QStringLiteral("import \"DockWindowPolicy.js\" as DockWindowPolicy"),
              QStringLiteral("readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted( "
-                            "plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode, "
+                            "plasmaPanel !== null, reachesPastPanel, configuration.visibilityMode, "
                             "configuration.visible)"),
              QStringLiteral("readonly property real barReach: DockWindowPolicy.barReachWanted(drawsBarSurface, "
-                            "standsOrHolograms)"),
+                            "reachesPastPanel)"),
+             QStringLiteral("readonly property bool reachesPastPanel: standsOrHolograms || growthReachesPast "
+                            "|| panelGlowsPast"),
+             QStringLiteral("readonly property bool panelGlowsPast: pastPanelAllowed && activeDockRepresentation !== null "
+                            "&& activeDockRepresentation.glowsPast === true"),
+             QStringLiteral("readonly property bool glowsPast: panelScene.panelGlows"),
+             QStringLiteral("roomPastPanel: root.freeSurface || (root.drawsBarSurface ? root.reachesPastPanel "
+                            ": overflowHost.hosting)"),
+             QStringLiteral("readonly property bool settingsAnswered: configuration.builtInDefaults !== true"),
+             QStringLiteral("readonly property bool pastPanelAllowed: settingsAnswered && !freeSurface "
+                            "&& (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== \"skinned2d\" "
+                            "&& effectiveRendererTier !== \"baked2.5d\" "
+                            "&& plasmaEdge === String(configuration.edge || \"bottom\")))"),
+             QStringLiteral("readonly property bool growthReachesPast: pastPanelAllowed "
+                            "&& DockWindowPolicy.iconReachPast(gateThickness, Math.max(baseCellSize, 2 * tileReach),"),
+             QStringLiteral("widest = Math.max(widest, Number(entry.restReach) || 0)"),
+             QStringLiteral("* MotionChannels.maximumTurnReach(activeAnimationProfiles, "),
+             QStringLiteral("x: overflowHost.hosting ? overflowHost.layerPlace.x : 0"),
+             QStringLiteral("y: overflowHost.hosting ? overflowHost.layerPlace.y : 0"),
+             QStringLiteral("objectName: \"dock-plasma-menu-area\""),
+             QStringLiteral("enabled: overflowHost.hosting && !root.plasmaEditMode acceptedButtons: Qt.RightButton"),
+             QStringLiteral("widgetMenu.openedAt = Qt.point(at.x, at.y)"),
+             QStringLiteral("widgetMenu.x = mouse.x widgetMenu.y = mouse.y widgetMenu.open()"),
+             QStringLiteral("text: moveIntoBarAction.text icon.name: \"transform-move\" "
+                            "visible: moveIntoBarAction.visible onTriggered: moveIntoBarAction.trigger()"),
+             QStringLiteral("containment.openContextMenu(widgetMenu.openedAt)"),
+             QStringLiteral("Binding on gateThickness { when: !root.plasmaEditMode value: root.edgeThickness"),
+             QStringLiteral("readonly property bool growthKeptInPanel: !freeSurface "
+                            "&& (plasmaPanel !== null ? !dockReachesPastPanel : drawsBarSurface && !reachesPastPanel)"),
+             QStringLiteral("growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0"),
+             QStringLiteral("motionKeptInPanel: root.growthKeptInPanel"),
+             QStringLiteral("clipsAlong: !root.standsOrHolograms && !root.panelGlowsPast"),
+             QStringLiteral("hostWindowRect: Window.window && !overflowHost.hosting && !root.freeSurface "
+                            "? Qt.rect(-Kirigami.ScenePosition.x, -Kirigami.ScenePosition.y, "
+                            "Window.window.width, Window.window.height) : Qt.rect(0, 0, 0, 0)"),
+             QStringLiteral("parent: overflowHost.hosting ? overflowHost.dockLayer : representation"),
              QStringLiteral("const target = DockWindowPolicy.freeTarget(command.requested, "
                             "container.layout.mapToItem(null, 0, 0), command.requested.space);"),
              QStringLiteral("container.x += target.x - position.x;"),
@@ -9504,6 +9540,250 @@ void PanelWindowCapabilityTest::studioEdgeMoveKeepsTheThickness()
     QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("top"));
     QCOMPARE(registry->panelValue("top", "width").toInt(), 720);
     QCOMPARE(registry->panelValue("top", "height").toInt(), 76);
+}
+
+// On a Plasma-held edge panel that hides at times, Panel Studio says in one
+// orange line what Plasma cuts (icons over their stands, holographic icons
+// in their light), on Panels > Behavior, Pedestals and Icons > Hologram, and
+// offers the panel menu's own "Make it an Arch Dock bar" under it. Never on
+// a panel always shown, switched off, a bar or a free panel.
+void PanelWindowCapabilityTest::studioSaysWhatPlasmaCutsOnAHidingPanel()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto apply = [&](const QString &panel, const QVariantMap &values) {
+        const QVariantMap result = backend.applyPanelSettingsTransaction(
+            panel, registry->panelDefinition(panel)->settingsRevision, values);
+        if (!result.value("success").toBool())
+            qWarning() << "refused" << panel << values << result.value("errorCode").toString();
+        return result.value("success").toBool();
+    };
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    const auto rowsOf = [&](QObject *popup) {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup, "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        return toList(rows);
+    };
+    const auto pageRows = [&](const QString &panel, int section, int tab) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", panel}, {"mainTabIndex", section}, {"subTabIndex", tab}}));
+        return popup ? rowsOf(popup.get()) : QVariantList{};
+    };
+    struct Line { int index = -1; QString text; bool offered = false; };
+    const auto lineIn = [](const QVariantList &rows) {
+        Line found;
+        int count = 0;
+        for (int index = 0; index < rows.size(); ++index)
+        {
+            const QVariantMap row = rows.at(index).toMap();
+            if (row.value("kind").toString() == QLatin1String("notice") && row.value("warning").toBool()
+                && row.value("text").toString().contains(QLatin1String("Plasma cuts off")))
+            {
+                ++count;
+                found.index = index;
+                found.text = row.value("text").toString();
+                const QVariantMap next = rows.value(index + 1).toMap();
+                found.offered = next.value("kind").toString() == QLatin1String("action")
+                    && next.value("action").toString() == QLatin1String("move-into-bar")
+                    && next.value("buttonText").toString() == QLatin1String("Make it an Arch Dock bar");
+            }
+        }
+        if (count > 1) found.index = -2;
+        return found;
+    };
+    const auto keyIndex = [](const QVariantList &rows, const QString &key) {
+        for (int index = 0; index < rows.size(); ++index)
+            if (rows.at(index).toMap().value("key").toString() == key)
+                return index;
+        return -1;
+    };
+    // Panels > Behavior, Pedestals, Icons > Hologram.
+    const int behaviorSection = 1, behaviorTab = 3, standsSection = 4, standsTab = 0, hologramSection = 2,
+              hologramTab = 6;
+
+    // With ARCHDOCK_SCENE_EVIDENCE_DIR set, the bottom panel's pages are saved
+    // as Panel Studio shows them, hiding with stands and with holograms, for
+    // the report's pictures.
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    if (!evidence.isEmpty())
+    {
+        const auto save = [&](const QString &name, int section, int tab) {
+            std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+                {"selectedPanelId", "bottom"}, {"mainTabIndex", section}, {"subTabIndex", tab}}));
+            auto *window = qobject_cast<QQuickWindow *>(popup.get());
+            if (!window) return;
+            window->show();
+            if (!QTest::qWaitForWindowExposed(window)) return;
+            QTest::qWait(600);
+            window->grabWindow().save(QDir(evidence).filePath(name + QStringLiteral(".png")));
+        };
+        QVERIFY(apply("bottom", {{"visible", true}, {"visibilityMode", "dodge"}, {"pedestalShape", "disc"},
+                                 {"hologramIcons", false}}));
+        save(QStringLiteral("studio-behavior-stands"), behaviorSection, behaviorTab);
+        save(QStringLiteral("studio-pedestals-stands"), standsSection, standsTab);
+        QVERIFY(apply("bottom", {{"hologramIcons", true}}));
+        save(QStringLiteral("studio-hologram-icons"), hologramSection, hologramTab);
+        QVERIFY(apply("bottom", {{"hologramIcons", false}}));
+    }
+
+    // Each edge, hiding, with stands: the same line on Behavior and
+    // Pedestals, right after the setting it is about, with the offer.
+    QString firstText;
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!left.isEmpty());
+    for (const QString &panel : {QStringLiteral("bottom"), QStringLiteral("top"), left})
+    {
+        QVERIFY(apply(panel, {{"visible", true}, {"visibilityMode", "dodge"}, {"pedestalShape", "disc"},
+                              {"hologramIcons", false}}));
+        const QVariantList behavior = pageRows(panel, behaviorSection, behaviorTab);
+        const Line onBehavior = lineIn(behavior);
+        QVERIFY2(onBehavior.index >= 0, qPrintable(panel + QStringLiteral(": no single line on Behavior")));
+        QCOMPARE(onBehavior.index, keyIndex(behavior, "visibilityMode") + 1);
+        QVERIFY(onBehavior.text.contains(QLatin1String("icons over their stands")));
+        QVERIFY(onBehavior.text.contains(QLatin1String("As an Arch Dock bar")));
+        QVERIFY(onBehavior.offered);
+        if (firstText.isEmpty()) firstText = onBehavior.text;
+        QCOMPARE(onBehavior.text, firstText);
+        const QVariantList stands = pageRows(panel, standsSection, standsTab);
+        const Line onStands = lineIn(stands);
+        QVERIFY2(onStands.index >= 0, qPrintable(panel + QStringLiteral(": no single line on Pedestals")));
+        QCOMPARE(onStands.index, keyIndex(stands, "pedestalShape") + 1);
+        QVERIFY(onStands.offered);
+        QCOMPARE(lineIn(pageRows(panel, hologramSection, hologramTab)).index, -1);
+    }
+
+    // Holographic icons in their light: on all three pages; without stands,
+    // not on Pedestals; without their light and stands, nowhere.
+    QVERIFY(apply("bottom", {{"hologramIcons", true}}));
+    for (const auto &[section, tab] : {std::pair{behaviorSection, behaviorTab}, std::pair{standsSection, standsTab},
+                                       std::pair{hologramSection, hologramTab}})
+    {
+        const Line line = lineIn(pageRows("bottom", section, tab));
+        QVERIFY2(line.index >= 0 && line.text.contains(QLatin1String("holographic icons")),
+                 qPrintable(QStringLiteral("page %1,%2: %3").arg(section).arg(tab).arg(line.text)));
+    }
+    const QVariantList hologramPage = pageRows("bottom", hologramSection, hologramTab);
+    QCOMPARE(lineIn(hologramPage).index, keyIndex(hologramPage, "hologramIcons") + 1);
+    QVERIFY(apply("bottom", {{"pedestalShape", "none"}}));
+    QCOMPARE(lineIn(pageRows("bottom", standsSection, standsTab)).index, -1);
+    QVERIFY(lineIn(pageRows("bottom", behaviorSection, behaviorTab)).index >= 0);
+    QVERIFY(apply("bottom", {{"hologramBeam", false}}));
+    QCOMPARE(lineIn(pageRows("bottom", behaviorSection, behaviorTab)).index, -1);
+    QCOMPARE(lineIn(pageRows("bottom", hologramSection, hologramTab)).index, -1);
+    QVERIFY(apply("bottom", {{"hologramBeam", true}, {"hologramIcons", false}, {"pedestalShape", "disc"}}));
+
+    // Every mode that hides; none while always shown or switched off.
+    for (const QString &mode : {QStringLiteral("auto-hide"), QStringLiteral("cover")})
+    {
+        QVERIFY(apply("bottom", {{"visibilityMode", mode}}));
+        QVERIFY2(lineIn(pageRows("bottom", behaviorSection, behaviorTab)).index >= 0, qPrintable(mode));
+    }
+    QVERIFY(apply("bottom", {{"visibilityMode", "always"}}));
+    QCOMPARE(lineIn(pageRows("bottom", behaviorSection, behaviorTab)).index, -1);
+    QVERIFY(apply("bottom", {{"visibilityMode", "dodge"}, {"visible", false}}));
+    QCOMPARE(lineIn(pageRows("bottom", behaviorSection, behaviorTab)).index, -1);
+    QVERIFY(apply("bottom", {{"visible", true}}));
+
+    // A bar and a free panel: no line; the action does nothing there.
+    const QString bar = backend.createBar("top", "launcher");
+    QVERIFY(!bar.isEmpty());
+    const QString free = registry->addFreePanel();
+    for (const QString &panel : {bar, free})
+    {
+        QVERIFY(apply(panel, {{"visibilityMode", "dodge"}, {"pedestalShape", "disc"}}) || panel == free);
+        QCOMPARE(lineIn(pageRows(panel, behaviorSection, behaviorTab)).index, -1);
+        QCOMPARE(lineIn(pageRows(panel, standsSection, standsTab)).index, -1);
+    }
+    {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", free}}));
+        QVERIFY(popup);
+        const auto revision = registry->panelDefinition(free)->settingsRevision;
+        QMetaObject::invokeMethod(popup.get(), "performStudioAction", Q_ARG(QVariant, "move-into-bar"),
+                                  Q_ARG(QVariant, QVariantMap{}));
+        QVERIFY(popup->property("studioError").toString().isEmpty());
+        QCOMPARE(registry->panelDefinition(free)->settingsRevision, revision);
+    }
+
+    // Bars that cannot hide: the line says only what is cut, with no offer,
+    // and the action does nothing.
+    backend.setBarsCanHideForTesting(false);
+    {
+        const Line line = lineIn(pageRows("bottom", behaviorSection, behaviorTab));
+        QVERIFY(line.index >= 0);
+        QVERIFY(!line.text.contains(QLatin1String("As an Arch Dock bar")));
+        QVERIFY(!line.offered);
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+        QVERIFY(popup);
+        const auto revision = registry->panelDefinition("bottom")->settingsRevision;
+        QMetaObject::invokeMethod(popup.get(), "performStudioAction", Q_ARG(QVariant, "move-into-bar"),
+                                  Q_ARG(QVariant, QVariantMap{}));
+        QVERIFY(popup->property("studioError").toString().isEmpty());
+        QCOMPARE(registry->panelDefinition("bottom")->settingsRevision, revision);
+        QCOMPARE(registry->panelValue("bottom", "edgeHost").toString(), QStringLiteral("plasma"));
+    }
+    backend.setBarsCanHideForTesting(true);
+
+    // A hiding mode chosen in Panel Studio shows the line at once, without
+    // the offer while the change waits for Apply; the action does nothing
+    // then. Set back, the line goes.
+    QVERIFY(apply("bottom", {{"visibilityMode", "always"}}));
+    {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", "bottom"}, {"mainTabIndex", behaviorSection}, {"subTabIndex", behaviorTab}}));
+        QVERIFY(popup);
+        QCOMPARE(lineIn(rowsOf(popup.get())).index, -1);
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "visibilityMode"}, {"scope", "panel"}})), Q_ARG(QVariant, "auto-hide")));
+        QVERIFY(popup->property("hasPendingChanges").toBool());
+        const Line drafted = lineIn(rowsOf(popup.get()));
+        QVERIFY(drafted.index >= 0);
+        QVERIFY(!drafted.offered);
+        const auto revision = registry->panelDefinition("bottom")->settingsRevision;
+        QMetaObject::invokeMethod(popup.get(), "performStudioAction", Q_ARG(QVariant, "move-into-bar"),
+                                  Q_ARG(QVariant, QVariantMap{}));
+        QVERIFY(popup->property("studioError").toString().isEmpty());
+        QCOMPARE(registry->panelDefinition("bottom")->settingsRevision, revision);
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "visibilityMode"}, {"scope", "panel"}})), Q_ARG(QVariant, "always")));
+        QCOMPARE(lineIn(rowsOf(popup.get())).index, -1);
+    }
+    QVERIFY(apply("bottom", {{"visibilityMode", "dodge"}}));
+
+    // The offer calls the panel menu's own move (never the new-bar path):
+    // here, with no Plasma panel to move, it says it could not.
+    {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+        QVERIFY(popup);
+        const auto revision = registry->panelDefinition("bottom")->settingsRevision;
+        QMetaObject::invokeMethod(popup.get(), "performStudioAction", Q_ARG(QVariant, "move-into-bar"),
+                                  Q_ARG(QVariant, QVariantMap{}));
+        QCOMPARE(popup->property("studioError").toString(), QStringLiteral("%1 could not be made an Arch Dock bar.")
+                     .arg(registry->panelName("bottom")));
+        QCOMPARE(registry->panelValue("bottom", "edgeHost").toString(), QStringLiteral("plasma"));
+        QCOMPARE(registry->panelDefinition("bottom")->settingsRevision, revision);
+    }
+    const QString popupSource = sourceText(QStringLiteral("qml/runtime/SettingsPopup.qml")).simplified();
+    QVERIFY(popupSource.contains(QStringLiteral("panelController.moveEdgePanelIntoBar(selectedPanelId)")));
+    QCOMPARE(popupSource.count(QStringLiteral("showEdgePanelAsBar(")), 1);
+
+    // Moved into a bar, the line and the offer go.
+    {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", left}, {"mainTabIndex", behaviorSection}, {"subTabIndex", behaviorTab}}));
+        QVERIFY(popup);
+        QVERIFY(lineIn(rowsOf(popup.get())).index >= 0);
+        QVERIFY(registry->updatePanelChecked(left, {{"edgeHost", "bar"}}));
+        QTRY_COMPARE(lineIn(rowsOf(popup.get())).index, -1);
+    }
 }
 
 #include "PanelWindowCapabilityTest.moc"

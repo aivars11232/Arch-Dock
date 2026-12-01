@@ -253,6 +253,49 @@ TestCase {
         compare(item.logicalInputRegion.height, 60)
     }
 
+    // On an edge panel that holds its icons whole, a hovered icon grows only
+    // as far as its tile at rest still fits within the room; with no room
+    // given it grows as set.
+    function test_growthKeptInsideItsRoom() {
+        const rounded = createEntry({ baseSize: 62, magnification: 2.4, hoveredIndex: 1, growthRoom: 38 })
+        fuzzyCompare(rounded.visualScale, 38 / 31, 0.01)
+        const circle = createEntry({ baseSize: 62, magnification: 2.4, hoveredIndex: 1, growthRoom: 38,
+                                     tileShape: "circle" })
+        verify(circle.restReach > 31, "a round tile reaches past its cell: " + circle.restReach)
+        fuzzyCompare(circle.visualScale, 38 / circle.restReach, 0.01)
+        verify(circle.visualScale < rounded.visualScale)
+        verify(circle.visualScale * circle.restReach <= 38.5)
+        const swollen = createEntry({ baseSize: 62, magnification: 2.4, hoveredIndex: 1, growthRoom: 38,
+                                      growthSwell: 1.16 })
+        fuzzyCompare(swollen.visualScale, 38 / (31 * 1.16), 0.01)
+        const free = createEntry({ baseSize: 62, magnification: 2.4, hoveredIndex: 1, growthRoom: 0 })
+        fuzzyCompare(free.visualScale, 2.4, 0.001)
+        // A neighbour grows less than the held peak.
+        const neighbour = createEntry({ baseSize: 62, magnification: 2.4, hoveredIndex: 2, growthRoom: 38,
+                                        magnificationRadius: 2 })
+        verify(neighbour.visualScale > 1 && neighbour.visualScale < rounded.visualScale,
+               "the neighbour " + neighbour.visualScale + " against the peak " + rounded.visualScale)
+    }
+
+    // Held whole by its panel, an icon hops across it only as far as its
+    // grown tile still fits; along the panel, and with no hold, its room is
+    // the scene's.
+    function test_heldIconsHopOnlyAsFarAsTheirTileFits() {
+        const geometry = { outwardNormal: { x: 0, y: -1 }, tangentAngle: 0,
+                           effectAllowance: { left: 50, right: 50, top: 8, bottom: 8 } }
+        const circle = createEntry({ baseSize: 60, magnification: 1.65, growthRoom: 38, tileShape: "circle",
+                                     entryGeometry: geometry })
+        verify(circle.restReach > 30)
+        const room = Math.max(0, 38 / circle.shownMagnification - circle.restReach)
+        fuzzyCompare(circle.motionContext.allowance.top, Math.min(8, room), 0.001)
+        fuzzyCompare(circle.motionContext.allowance.bottom, Math.min(8, room), 0.001)
+        compare(circle.motionContext.allowance.left, 50)
+        verify(circle.motionContext.allowance.top < 8, "a round tile hops less than its cell would")
+        const free = createEntry({ baseSize: 60, magnification: 1.65, growthRoom: 0, tileShape: "circle",
+                                   entryGeometry: geometry })
+        compare(free.motionContext.allowance.top, 8)
+    }
+
     // An entry's name can come from another application's window caption
     // (a running app with no desktop file). The tooltip shows it as typed:
     // markup in a name must not become rich text, which can format the

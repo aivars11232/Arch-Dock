@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../QtBuildCheck.h"
+
 #include <QDBusServiceWatcher>
 #include <QList>
 #include <QObject>
@@ -31,8 +33,11 @@ public:
 
     [[nodiscard]] bool running() const;
     // Whether the bars can hide with the Qt they run with: asked after each
-    // start of the host, true until the host says otherwise (an older host
-    // that cannot be asked counts as able).
+    // start of the host (an older host that cannot be asked counts as able).
+    // Until a host has answered, and with no bar to show none runs, it is
+    // what the Qt says: the bars may stay shown only with another Qt minor
+    // version than the one Arch Dock was built for (QtBuildCheck.h).
+    [[nodiscard]] static bool canHideByQt() { return ArchDock::qtBuildMismatch().isEmpty(); }
     [[nodiscard]] bool canHide() const { return m_canHide; }
 #ifdef ARCHDOCK_TESTING
     void setCanHideForTesting(bool canHide)
@@ -64,7 +69,7 @@ private:
 
     bool m_wanted = false;
     bool m_stopped = false;
-    bool m_canHide = true;
+    bool m_canHide = canHideByQt();
     bool m_autostartKnown = false;
     QDBusServiceWatcher m_watcher;
     QTimer m_restart;

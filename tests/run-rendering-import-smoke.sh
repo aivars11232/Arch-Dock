@@ -659,6 +659,15 @@ run_private_session() {
                     return 1
                 }
         sed -n '/Edge materials:/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/edge-materials-3d.log"
+        printf 'Checking edge panels'"'"' glow fading before a window it cannot pass, and 3D glows counted as the view draws them, under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeGlowFadesWhereNoWindowReaches edgePanelGlowAgreesWithTheView \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log" >&2
+                    return 1
+                }
+        sed -n '/Edge glow fade/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log"
         return 0
     fi
 

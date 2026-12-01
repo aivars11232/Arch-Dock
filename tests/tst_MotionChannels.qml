@@ -322,4 +322,76 @@ TestCase {
                        tracks: [{ property: "translate-y", from: 0, to: -9 }] }],
                     1), 0)
     }
+
+    // How much the chosen animations swell an icon: the largest scale they
+    // reach, the icon's own scale wrapping its tile's and its picture's.
+    // Pulse, Jump and Enlarge as the built-in animations define them
+    // (data/animation-profiles/builtin-animation-profiles.json).
+    function test_maximumScaleReservesRoomForSwells() {
+        const pulse = { id: "pulse", target: "icon",
+            tracks: [{ property: "scale", from: 1, to: 1.16 }] }
+        const jump = { id: "jump", target: "icon",
+            tracks: [{ property: "translate-normal", from: 0, to: 0.28 },
+                     { property: "scale-y", from: 1, to: 1.06 },
+                     { property: "scale-x", from: 1, to: 0.97 }] }
+        const enlarge = { id: "enlarge", target: "icon",
+            tracks: [{ target: "tile", property: "scale", from: 1, to: 1.12 },
+                     { target: "glyph", property: "scale", from: 1, to: 1.18 }] }
+        fuzzy(MotionChannels.maximumScale([pulse], 1), 1.16, "pulse")
+        fuzzy(MotionChannels.maximumScale([pulse], 0.5), 1.08, "pulse at half intensity")
+        fuzzy(MotionChannels.maximumScale([pulse], 2.5), 1.4, "pulse at 2.5")
+        fuzzy(MotionChannels.maximumScale([jump], 1), 1.06, "jump")
+        fuzzy(MotionChannels.maximumScale([enlarge], 1), 1.18, "enlarge")
+        fuzzy(MotionChannels.maximumScale([{ id: "both", target: "icon", tracks: [
+            { property: "scale", from: 1, to: 1.1 },
+            { target: "glyph", property: "scale", from: 1, to: 1.2 }] }], 1), 1.32, "icon and picture")
+        compare(MotionChannels.maximumScale([], 1), 1)
+        compare(MotionChannels.maximumScale([{ id: "broken", valid: false,
+            tracks: [{ property: "scale", from: 1, to: 3 }] }], 1), 1)
+        compare(MotionChannels.maximumScale([{ id: "shrink",
+            tracks: [{ property: "scale", from: 1, to: 0.8 }] }], 1), 1)
+    }
+
+    // An icon on a panel that holds it whole grows no further than keeps its
+    // tile, swollen and hopped, within half the panel's thickness.
+    function test_magnificationWithinKeepsTheTileInside() {
+        fuzzy(MotionChannels.magnificationWithin(76, 62, 31, 1.65, 1, 0), 76 / 62, "a rounded tile")
+        fuzzy(MotionChannels.magnificationWithin(76, 62, 31, 1.65, 1.16, 0), 38 / 35.96, "swollen by Pulse")
+        fuzzy(MotionChannels.magnificationWithin(76, 62, 34.1, 1.65, 1, 0), 38 / 34.1, "a round tile")
+        compare(MotionChannels.magnificationWithin(76, 62, 31, 1.65, 1, 30), 1, "a hop filling the room")
+        compare(MotionChannels.magnificationWithin(200, 62, 31, 1.65, 1, 0), 1.65, "room enough")
+        compare(MotionChannels.magnificationWithin(60, 62, 31, 1.65, 1, 0), 1, "a cell thicker than the panel")
+        compare(MotionChannels.magnificationWithin(0, 62, 31, 1.65, 1, 0), 1.65, "no thickness yet")
+        for (const thickness of [48, 60, 76, 96, 140]) {
+            for (const reach of [20, 31, 36]) {
+                for (const swell of [1, 1.16, 1.4]) {
+                    for (const hop of [0, 5, 20]) {
+                        const shown = MotionChannels.magnificationWithin(thickness, 40, reach, 2.4, swell, hop)
+                        const room = Math.min(hop, Math.max(0, (thickness - 40) / 2))
+                        if (shown > 1)
+                            verify(shown * (Math.max(reach, 20) * swell + room) <= thickness / 2 + 1e-9,
+                                   [thickness, reach, swell, hop, shown].join(" "))
+                    }
+                }
+            }
+        }
+    }
+
+    // How much farther a turn makes a square tile reach: Spin and Idle
+    // rotate the whole way round, Swing by 14 degrees; a picture turning on
+    // its tile leaves the tile where it is.
+    function test_maximumTurnReachCountsTurns() {
+        const spin = { id: "spin", target: "icon", tracks: [{ property: "rotate-z", from: 0, to: 360 }] }
+        const swing = { id: "swing", target: "icon", tracks: [{ property: "rotate-z", from: -14, to: 14 }] }
+        const glyphOnly = { id: "turning-picture", target: "icon",
+            tracks: [{ target: "glyph", property: "rotate-z", from: 0, to: 360 }] }
+        fuzzy(MotionChannels.maximumTurnReach([spin], 1), Math.SQRT2, "a whole turn")
+        const fourteen = 14 * Math.PI / 180
+        fuzzy(MotionChannels.maximumTurnReach([swing], 1), Math.cos(fourteen) + Math.sin(fourteen), "swing")
+        fuzzy(MotionChannels.maximumTurnReach([swing], 2), Math.cos(2 * fourteen) + Math.sin(2 * fourteen),
+              "swing at twice the intensity")
+        compare(MotionChannels.maximumTurnReach([glyphOnly], 1), 1)
+        compare(MotionChannels.maximumTurnReach([], 1), 1)
+        compare(MotionChannels.maximumTurnReach([{ id: "broken", valid: false, tracks: spin.tracks }], 1), 1)
+    }
 }

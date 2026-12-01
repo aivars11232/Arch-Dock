@@ -17,9 +17,10 @@ Item {
     // set by the bar host. The bar's + stands there, outside the bar.
     property int editRoomBefore: 0
     property int editRoomAfter: 0
-    // How deep the bar is across its edge, set by the bar host. With stands
-    // or holograms its window reaches past the bar's inner side, as far as
-    // the bar asks: the containment keeps the bar's depth at the edge.
+    // How deep the bar is across its edge, set by the bar host. With stands,
+    // holograms or grown icons its window reaches past the bar's inner side,
+    // as far as the bar asks: the containment keeps the bar's depth at the
+    // edge.
     property int barThickness: 0
     // While the bar hides at times off the screen's edge, its window also
     // covers that gap, set by the bar host: the containment keeps its place

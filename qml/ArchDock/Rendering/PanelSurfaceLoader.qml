@@ -43,6 +43,26 @@ Item {
     readonly property bool panelHologramMoving: panelHologramDrawn && visible && !reducedMotion && !sceneConcealed
         && !sceneResting
     property bool holdingHologramClock: false
+    // The halo the panel's glow draws round its look, in pixels, as the
+    // effects draw it (GlowEffect: a blur of 8 to 64 px; HologramEffect: 16
+    // to 64 px), and how much a glow scales the look: what an edge panel's
+    // glow reaches past the panel.
+    // Whichever flat look is drawn carries the glow as its layer effect (the
+    // looks' own conditions, so that it holds while the panel is not shown).
+    readonly property bool flatLookDrawn: skinnedReady || bakedReady
+        || (!true3DReady && !decorationActive)
+    readonly property bool glowLayerShown: ((flatGlowActive || panelHologramDrawn) && flatLookDrawn)
+        || (panelHologramDrawn && decorationActive)
+    readonly property real glowHalo: !glowLayerShown ? 0
+        : panelHologramDrawn ? (panelHologram.glow > 0 ? Math.round(16 + 48 * panelHologram.glowReach) : 0)
+        : Math.round(8 + 56 * Math.max(0, Math.min(1, panelGlowReach)))
+    readonly property real glowScale: glowLayerShown && !panelHologramDrawn
+        ? 1 + 0.03 * Math.max(0, Math.min(1, panelGlowReach)) : 1
+    // Where an edge panel's glow fades out before the edge of a window it
+    // cannot reach past (PanelScene.edgeGlowFade), or none: then the flat
+    // look is drawn as it always was.
+    property var glowFade: null
+    readonly property bool glowFades: glowFade !== null && glowFade !== undefined
     function holdHologramClock(wanted) {
         if (wanted === holdingHologramClock)
             return
@@ -506,15 +526,68 @@ Item {
         holdHologramClock(panelHologramMoving)
     }
 
-    Loader {
-        id: proceduralRenderer
-        objectName: "procedural-surface-fallback"
+    // The flat look and its decoration, in a holder that fades them out
+    // over the last pixels before a window's edge they cannot pass; while
+    // nothing fades it is this loader's own box with no layer.
+    Item {
+        id: glowFadeHolder
+        objectName: "panel-glow-fade"
 
-        anchors.fill: parent
-        sourceComponent: proceduralComponent
-        visible: !root.skinnedReady && !root.bakedReady && !root.true3DReady && !root.decorationActive
-        layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
-        layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
+        x: root.glowFades ? root.glowFade.rect.x : 0
+        y: root.glowFades ? root.glowFade.rect.y : 0
+        width: root.glowFades ? root.glowFade.rect.width : root.width
+        height: root.glowFades ? root.glowFade.rect.height : root.height
+        layer.enabled: root.glowFades
+        layer.effect: ShaderEffect {
+            readonly property real holderStart: !root.glowFades ? 0
+                : root.glowFade.acrossX ? glowFadeHolder.x : glowFadeHolder.y
+            readonly property real holderSize: Math.max(1, !root.glowFades ? 1
+                : root.glowFade.acrossX ? glowFadeHolder.width : glowFadeHolder.height)
+            property real gone: !root.glowFades ? 0 : (root.glowFade.gone - holderStart) / holderSize
+            property real whole: !root.glowFades ? 1 : (root.glowFade.whole - holderStart) / holderSize
+            property real acrossX: root.glowFades && root.glowFade.acrossX ? 1 : 0
+            fragmentShader: Qt.resolvedUrl("shaders/window-fade.frag.qsb")
+        }
+
+        Loader {
+            id: proceduralRenderer
+            objectName: "procedural-surface-fallback"
+
+            x: -glowFadeHolder.x
+            y: -glowFadeHolder.y
+            width: root.width
+            height: root.height
+            sourceComponent: proceduralComponent
+            visible: !root.skinnedReady && !root.bakedReady && !root.true3DReady && !root.decorationActive
+            layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
+            layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
+        }
+
+        // A decoration lights itself; a holographic panel's is drawn as
+        // light through this layer, which takes in all the decoration draws:
+        // it reaches past the panel's box, and a layer leaves out whatever
+        // lies outside its item.
+        Item {
+            objectName: "panel-decoration-layer"
+            x: -root.decorationReach.left - glowFadeHolder.x
+            y: -root.decorationReach.top - glowFadeHolder.y
+            width: root.width + root.decorationReach.left + root.decorationReach.right
+            height: root.height + root.decorationReach.top + root.decorationReach.bottom
+            layer.enabled: root.panelHologramDrawn && decorationRenderer.visible && root.decorationActive
+            layer.effect: panelHologramEffect
+
+            Loader {
+                id: decorationRenderer
+                objectName: "panel-decoration-renderer"
+
+                x: root.decorationReach.left
+                y: root.decorationReach.top
+                width: root.width
+                height: root.height
+                active: root.decorationActive
+                sourceComponent: decorationComponent
+            }
+        }
     }
 
     Loader {
@@ -526,32 +599,6 @@ Item {
         visible: root.skinnedReady
         layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
         layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
-    }
-
-    // A decoration lights itself; a holographic panel's is drawn as light
-    // through this layer, which takes in all the decoration draws: it
-    // reaches past the panel's box, and a layer leaves out whatever lies
-    // outside its item.
-    Item {
-        objectName: "panel-decoration-layer"
-        x: -root.decorationReach.left
-        y: -root.decorationReach.top
-        width: root.width + root.decorationReach.left + root.decorationReach.right
-        height: root.height + root.decorationReach.top + root.decorationReach.bottom
-        layer.enabled: root.panelHologramDrawn && decorationRenderer.visible && root.decorationActive
-        layer.effect: panelHologramEffect
-
-        Loader {
-            id: decorationRenderer
-            objectName: "panel-decoration-renderer"
-
-            x: root.decorationReach.left
-            y: root.decorationReach.top
-            width: root.width
-            height: root.height
-            active: root.decorationActive
-            sourceComponent: decorationComponent
-        }
     }
 
     Loader {

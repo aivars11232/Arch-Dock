@@ -75,6 +75,46 @@ existing panel to the preset's own edge; a preset trial on an existing bar
 is refused (`invalid-preview-record`: bars have no Plasma ownership token,
 which `PresetPreviewRecord` requires for a trial on an existing panel).
 
+Piece 4 (faults 5, 7, 19, 29), one rule for what reaches past an edge panel
+(plasma-dock-widget main.qml): `reachesPastPanel = standsOrHolograms ||
+growthReachesPast || panelGlowsPast`, the last two under `pastPanelAllowed`
+(settings answered, a bar, or a Plasma panel on its saved edge per
+`Plasmoid.location` and not skinned2d/baked2.5d). `growthReachesPast` uses
+`DockWindowPolicy.iconReachPast` on `gateThickness` (held in Plasma's edit
+mode) with the widest tile (`tileReach` from the delegates' `restReach`),
+Magnification, `MotionChannels.maximumScale` x `maximumTurnReach` and the
+hop. It feeds `overlayWanted` (see-through window, `OverflowHost`) and
+`barReachWanted`. Where no window reaches past (`growthKeptInPanel`), DockEntry
+caps the hovered icon (`growthRoom`, `MotionChannels.magnificationWithin`
+with `IconScene.restReach`), limits its hop across the panel
+(`heldHopRoom`), and PanelScene measures hops against the panel's band
+(`motionKeptInPanel`); 3D edge entries use the flat cell's allowance.
+`OverflowHost.dockLayer` clips along the panel only when growth alone
+reaches past (`clipsAlong`); a right-button MouseArea in the dock content
+(only while hosted) calls the panel's `ContainmentItem.openContextMenu`.
+Fault 19: `PanelScene.panelGlows` (settings only, mirroring PanelScene3D's
+material/texture rule; hologram panel; not segmented Plasma panels),
+`PanelSurfaceLoader.glowHalo/glowScale` (the effects' 8-64 px blur, from the
+looks' own drawn conditions), `edgeGlowBounds` united into `drawnBounds`
+(round the decoration when one is drawn), `roomPastPanel` and
+`hostWindowRect` from main.qml, `edgeGlowFade` + the loader's
+`glowFadeHolder` (procedural look and decoration layer moved into it) with
+`shaders/window-fade.frag`: a 3 px fade before Plasma's window's inner edge
+on a hiding flat panel. Fault 29: `PanelScene.edgeIconRoom`
+(`pedestalHeadroom` round `contentBounds`) in `drawnBounds` for Plasma-held
+edge panels. Fault 5: `VisibilityStatus.plasmaCut`, SettingsPopup
+`plasmaCut`, `plasmaCutRows` (Behavior, Pedestals, Icons > Hologram),
+action "move-into-bar" -> `moveEdgePanelIntoBar`. `BarHostSupervisor` starts
+from `canHideByQt()` (QtBuildCheck) until a bar host answers. Tests:
+tst_PanelScene, tst_DockWindowPolicy, tst_MotionChannels, tst_IconScene,
+tst_DockEntry, tst_OverflowHost, tst_VisibilityStatus; PanelWindowCapabilityTest
+`studioSaysWhatPlasmaCutsOnAHidingPanel` and wiring pins; RendererCapabilityTest
+`edgeGlowFadesWhereNoWindowReaches`, `edgePanelGlowAgreesWithTheView`, the
+hop-disc-bottom-25 row; visibility-window.py `grown_icons_past_the_panel`,
+`glowing_panel_reaches_past` (content matrix), `native_point` telling a
+see-through strip's edge by its long side; window-interaction-smoke's
+fault-1 step runs with Magnification off.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

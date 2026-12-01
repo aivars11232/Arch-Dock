@@ -2,29 +2,41 @@
 
 // Which window the dock is drawn in, and how a free panel's place is set.
 
-// Stands and holograms reach past a panel, which would cut them. In a Plasma
-// edge panel that is always shown the dock is drawn in Arch Dock's own
-// see-through window over the panel; Plasma hides an auto-hiding panel through
-// the compositor, unseen by its widgets, so such a panel draws its dock in
-// itself. A panel switched off (Visible) is hidden by Plasma the same way, and
-// Plasma keeps a panel shown while that window over it shows, so a
-// switched-off panel draws its dock in itself too and goes with it; switched
-// on again, it is drawn in the window again. Until Arch Dock has answered, a
-// panel counts as switched on, as it counts as always shown. An Arch Dock bar
-// never uses that window: the bar's own window reaches past the bar instead
-// (barReachWanted).
-function overlayWanted(inPlasmaPanel, standsOrHolograms, visibilityMode, visible) {
-    return Boolean(inPlasmaPanel) && Boolean(standsOrHolograms)
+// Stands, holograms, icons grown, swollen or hopping past the panel, and a
+// glow reach past a panel, which would cut them. In a Plasma edge panel that
+// is always shown the dock is drawn in Arch Dock's own see-through window
+// over the panel; Plasma hides an auto-hiding panel through the compositor,
+// unseen by its widgets, so such a panel draws its dock in itself. A panel
+// switched off (Visible) is hidden by Plasma the same way, and Plasma keeps a
+// panel shown while that window over it shows, so a switched-off panel draws
+// its dock in itself too and goes with it; switched on again, it is drawn in
+// the window again. Until Arch Dock has answered, a panel counts as switched
+// on, as it counts as always shown. An Arch Dock bar never uses that window:
+// the bar's own window reaches past the bar instead (barReachWanted).
+function overlayWanted(inPlasmaPanel, reachesPast, visibilityMode, visible) {
+    return Boolean(inPlasmaPanel) && Boolean(reachesPast)
         && String(visibilityMode || "always") === "always"
         && visible !== false;
 }
 
 // A bar's dock fills the bar under the bar's widgets, so a second window over
-// it took the clicks of one or the other. Every bar with stands or holograms
+// it took the clicks of one or the other. Every bar whose dock reaches past it
 // reaches past itself in its own window, made that much deeper, whether it
 // hides at times or not.
-function barReachWanted(inBar, standsOrHolograms) {
-    return Boolean(inBar) && Boolean(standsOrHolograms);
+function barReachWanted(inBar, reachesPast) {
+    return Boolean(inBar) && Boolean(reachesPast);
+}
+
+// How far an icon reaches past its panel's inner side when grown by the
+// magnification, swollen by its animation and moved by its hop, in pixels:
+// the panel's thickness centred on the icons' row. `cell` is an icon's cell
+// across the panel. The room is the same on both sides, so it is the same
+// on every edge. A panel without a thickness yet counts as reached past.
+function iconReachPast(thickness, cell, magnification, scale, shift) {
+    const grown = Math.max(1, Number(magnification) || 1);
+    const half = grown * ((Number(cell) || 0) / 2 * Math.max(1, Number(scale) || 1)
+                          + Math.max(0, Number(shift) || 0));
+    return Math.max(0, half - Math.max(0, Number(thickness) || 0) / 2);
 }
 
 // Where a free panel's widget goes in Plasma's widget area, for a place asked

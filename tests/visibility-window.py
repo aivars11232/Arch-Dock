@@ -252,6 +252,21 @@ def instrument_interaction_stage(stage):
                             nativeState: root.nativeHostState,
                             rect: [host.x, host.y, host.width, host.height], concealed: representation.hostConcealed,
                             overflowHosting: overflowHost.hosting,
+                            panelThickness: root.panelCrossSize,
+                            cell: root.baseCellSize, swell: root.motionScaleHeadroom, hop: root.motionHeadroom,
+                            overflowReach: overflowHost.reach,
+                            glowFade: panelScene.edgeGlowFade !== null && panelScene.edgeGlowFade !== undefined,
+                            panelGlows: panelScene.panelGlows, segmented: panelScene.segmentedScene,
+                            glowSetting: Number((panelScene.panelDefinition || {}).panelGlow || 0),
+                            glowReach: Number((panelScene.panelDefinition || {}).panelGlowReach || 0),
+                            magnifying: Boolean(root.configuration.magnificationEnabled),
+                            magnification: Number(root.magnification),
+                            mode: String(root.configuration.visibilityMode || ""),
+                            animation: String(root.configuration.iconAnimation || ""),
+                            tier: panelScene.resolvedRendererTier,
+                            shownInside: (overflowHost.shownRects || []).every(function(r) {
+                                return r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= representation.width + 0.5
+                                    && r.y + r.height <= representation.height + 0.5; }),
                             dropPoint: (() => { const p = panelDropArea.mapToItem(null,
                                 panelDropArea.width / 2, panelDropArea.height / 2); return [p.x, p.y]; })(),
                             dropEnabled: panelDropArea.enabled && panelDropArea.visible,
@@ -517,6 +532,8 @@ def instrument_interaction_stage(stage):
                 presentation: root.observedPresentation, profile: root.observedProfile.id,
                 hovered: hoverArea.containsMouse,
                 pointerAccepted: hoverArea.contains(Qt.point(hoverArea.mouseX, hoverArea.mouseY)),
+                visualScale: root.visualScale, restReach: root.restReach, growthRoom: root.growthRoom,
+                baseSize: root.baseSize,
                 actions: actions});
             console.warn("ArchDockInteraction " + value);
         }
@@ -976,17 +993,21 @@ def run_interaction_matrix(free_panel):
                           and window["popup"] == is_menu
                           and abs(window["width"] - size[0]) < 2
                           and abs(window["height"] - size[1]) < 2]
+            if edge:
+                # Two windows of one size (see-through windows on the top and
+                # bottom edges) are told apart by the edge they stand at.
+                # A see-through window spans its edge's whole length, so it
+                # touches the two edges beside it too: its long side says
+                # which edge it lies along.
+                def nearest_edge(window):
+                    if window["width"] >= window["height"]:
+                        return "top" if window["y"] <= screen_height - window["y"] - window["height"] else "bottom"
+                    return "left" if window["x"] <= screen_width - window["x"] - window["width"] else "right"
+                candidates = [window for window in candidates if nearest_edge(window) == edge]
             assert len(candidates) <= 1, (size, candidates)
             if not candidates:
                 return None
-            window = candidates[0]
-            if edge:
-                distances = {"left": window["x"], "top": window["y"],
-                             "right": screen_width - window["x"] - window["width"],
-                             "bottom": screen_height - window["y"] - window["height"]}
-                if min(distances, key=distances.get) != edge:
-                    return None
-            return window
+            return candidates[0]
 
         try:
             window = wait_for(mapped_window, "matching compositor window mapped")
@@ -1015,6 +1036,14 @@ def run_interaction_matrix(free_panel):
         expected = panel_call("panelRendererConfiguration", "(s)", (panel,))["presentationProfile"]["id"]
         wait_for(lambda: observations.get(("host", panel, ""), {}).get("profile") == expected,
                  "applet applied the configured presentation profile")
+
+    # Arch Dock's shared settings (Magnification is the whole dock's), sent
+    # with the bottom panel's transaction.
+    def configure_global(mapping):
+        current = panel_call("dockConfiguration", "(s)", ("bottom",))
+        result = panel_call("applyPanelSettingsTransaction", "(sta{sv}a{sv})",
+                            ("bottom", current["settingsRevision"], {}, values(mapping)))
+        assert result["success"], result
 
     def visibility_discriminator():
         def evidence():
@@ -1075,10 +1104,152 @@ def run_interaction_matrix(free_panel):
                  and any(window["id"] == window_id and not window["hidden"]
                          for window in kwin_geometry()["windows"]),
                  "switched on, the panel shows and its stands are drawn past it again")
+        # Without stands, and with no icon growing past the panel, the dock
+        # is drawn in its panel.
+        growth = panel_call("dockConfiguration", "(s)", ("bottom",)).get("magnificationEnabled", True)
+        configure_global({"magnificationEnabled": False})
         configure("bottom", {"pedestalShape": "none"})
         wait_for(lambda: drawn_over_panel() is False, "without stands the dock is drawn in its panel")
+        configure_global({"magnificationEnabled": bool(growth)})
         print("PASS: a switched-off panel with stands hides with its Plasma panel; switched on, "
               "it is drawn past the panel again", flush=True)
+
+    # A glowing always-shown panel is drawn in the see-through window, as
+    # deep as its glow reaches; one that hides fades its glow at its edge.
+    def glowing_panel_reaches_past():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        keys = ("visibilityMode", "rendererTier", "panelThemeId", "completeThemeId", "appearance",
+                "panelDecoration", "hologramPanel", "pedestalShape", "hologramIcons", "iconAnimation",
+                "panelGlow", "panelGlowReach", "segments")
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in keys if before.get(key) is not None}
+        growth = bool(before.get("magnificationEnabled", True))
+        configure_global({"magnificationEnabled": False})
+        configure("bottom", {"visibilityMode": "always", "rendererTier": "procedural2d", "panelThemeId": "",
+                             "completeThemeId": "", "appearance": "glass", "panelDecoration": "",
+                             "hologramPanel": False, "pedestalShape": "none", "hologramIcons": False,
+                             "iconAnimation": "none", "panelGlow": 1.0, "panelGlowReach": 1.0,
+                             # One inherited segment: the panel's own surface, unsegmented.
+                             "segments": [{"id": "main", "source": "inherited", "order": 0, "entryIds": [],
+                                           "background": "inherited", "corners": "inherited",
+                                           "padding": -1, "spacing": -1, "presentation": "open",
+                                           "motionProfile": ""}]})
+        wide = wait_for(lambda: host() if host().get("glowSetting") == 1 and host().get("glowReach") == 1
+                        and host().get("panelGlows") is True and host().get("segmented") is False
+                        and host().get("magnifying") is False and host().get("overflowHosting") is True
+                        and host().get("overflowReach", 0) >= 50 and host().get("glowFade") is False else None,
+                        "a glowing panel drawn past itself as far as its glow reaches")
+        configure("bottom", {"panelGlowReach": 0.25})
+        wait_for(lambda: abs(host().get("glowReach", 0) - 0.25) < 0.001 and host().get("overflowHosting") is True
+                 and 0 < host().get("overflowReach", 0) < wide["overflowReach"], "the glow's reach sets how far")
+        configure("bottom", {"visibilityMode": "dodge"})
+        wait_for(lambda: host().get("mode") == "dodge" and host().get("overflowHosting") is False
+                 and host().get("glowFade") is True, "a panel that hides fades its glow at its edge")
+        configure("bottom", {"visibilityMode": "always", "panelGlow": 0.0})
+        wait_for(lambda: host().get("mode") == "always" and host().get("glowSetting") == 0
+                 and host().get("overflowHosting") is False and host().get("glowFade") is False,
+                 "without a glow the dock is drawn in its panel")
+        configure("bottom", kept)
+        configure_global({"magnificationEnabled": growth})
+        print("PASS: a glowing panel is drawn past itself as far as its glow reaches; one that hides fades it",
+              flush=True)
+
+    # Icons grown past an always-shown edge panel are drawn whole in Arch
+    # Dock's see-through window, which takes the pointer only over the panel;
+    # a panel that hides holds its icons whole inside itself; a panel Plasma
+    # moved elsewhere draws its dock in itself.
+    def grown_icons_past_the_panel():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("visibilityMode", "iconAnimation", "pedestalShape", "hologramIcons")
+                if before.get(key) is not None}
+        shared = {key: before.get(key) for key in ("magnification", "magnificationEnabled")
+                  if before.get(key) is not None}
+        configure("bottom", {"visibilityMode": "always", "pedestalShape": "none", "hologramIcons": False,
+                             "iconAnimation": "none"})
+        configure_global({"magnificationEnabled": True, "magnification": 2.4})
+
+        # An observation of the settings asked for, not of the ones before.
+        def shows(mode, magnifying, animation):
+            current = host()
+            return (current.get("mode") == mode and current.get("magnifying") is magnifying
+                    and current.get("animation") == animation
+                    and (not magnifying or abs(current.get("magnification", 0) - 2.4) < 0.01))
+
+        wait_for(lambda: shows("always", True, "none") and host().get("overflowHosting") is True
+                 and host().get("shownInside") is True,
+                 "grown icons drawn past an always-shown panel, which takes the pointer only over itself")
+
+        configure("bottom", {"visibilityMode": "dodge"})
+        wait_for(lambda: shows("dodge", True, "none") and host().get("overflowHosting") is False,
+                 "a panel that hides draws its icons in itself")
+        # The matrix may have left the panel on another edge.
+        edge_now = str(panel_call("dockConfiguration", "(s)", ("bottom",)).get("edge", "bottom"))
+
+        def hovered():
+            current = entry("bottom")
+            if not current.get("inputPoint"):
+                return None
+            motion(native_point(current["hostSize"], current["inputPoint"], edge=edge_now,
+                                current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["inputPoint"])))
+            sample = entry("bottom").get("sample", 0)
+            observed = wait_for(lambda: entry("bottom") if entry("bottom").get("sample", 0) > sample else None,
+                                "fresh observation of the hovered icon")
+            return observed if observed.get("hovered") and observed.get("visualScale", 1) > 1.001 else None
+
+        first = wait_for(hovered, "an icon of a panel that hides grows when hovered")
+        room = first["growthRoom"]
+        held = min(2.4, room / max(first["baseSize"] / 2, first["restReach"]))
+        assert room > 0, first
+
+        # It grows over its animation; once grown it is as large as its panel
+        # holds it whole.
+        def settled():
+            current = hovered()
+            return current if current and abs(current["visualScale"] - held) < 0.02 else None
+
+        grown = wait_for(settled, f"the hovered icon grown to {held:.3f}, as far as its panel holds it")
+        assert grown["visualScale"] * grown["restReach"] <= room + 0.5, grown
+        motion([320, 100])
+
+        configure("bottom", {"visibilityMode": "always"})
+        configure_global({"magnificationEnabled": False})
+        wait_for(lambda: shows("always", False, "none") and host().get("overflowHosting") is False,
+                 "icons that do not grow stay in the panel")
+        configure("bottom", {"iconAnimation": "jump"})
+        # Jump hops 0.28 of a cell and stretches 1.06: past the panel when
+        # that reaches past half its thickness (DockWindowPolicy.iconReachPast).
+        jumping = wait_for(lambda: host() if shows("always", False, "jump") and host().get("hop", 0) > 0 else None,
+                           "the hop's room known")
+        thickness = float(jumping["panelThickness"])
+        hops_past = jumping["cell"] / 2 * jumping["swell"] + jumping["hop"] - thickness / 2 > 0.5
+        wait_for(lambda: host().get("overflowHosting") is hops_past,
+                 f"a hop drawn past a {thickness:.0f} px panel only when it reaches past it ({hops_past})")
+
+        configure("bottom", {"iconAnimation": "none"})
+        configure_global({"magnificationEnabled": True, "magnification": 2.4})
+        wait_for(lambda: shows("always", True, "none") and host().get("overflowHosting") is True,
+                 "grown again past the panel")
+        native_id = int(panel_call("dockConfiguration", "(s)", ("bottom",))["nativePanelId"])
+
+        def plasma_location(location):
+            call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                 (f"panelById({native_id}).location = '{location}';",))
+
+        plasma_location("top" if edge_now != "top" else "bottom")
+        wait_for(lambda: host().get("overflowHosting") is False,
+                 "a panel Plasma moved elsewhere draws its dock in itself")
+        plasma_location(edge_now)
+        wait_for(lambda: host().get("overflowHosting") is True, "put back, it is drawn past the panel again")
+
+        configure_global(shared or {"magnificationEnabled": True, "magnification": 1.65})
+        configure("bottom", kept)
+        print("PASS: grown icons are drawn past an always-shown panel and held whole in one that hides; "
+              "a panel Plasma moved draws in itself", flush=True)
 
     folder_app_ids = {}
 
@@ -2529,6 +2700,8 @@ def run_interaction_matrix(free_panel):
             wait_for(lambda: not overlay(panel).get("temporary"), "temporary backend outcome expires")
         print("PASS: source disconnect removes native/free feedback and controls; temporary status expires", flush=True)
         switched_off_panel_with_stands()
+        grown_icons_past_the_panel()
+        glowing_panel_reaches_past()
 
     def run_runtime_ui_matrix():
         import subprocess
@@ -3482,11 +3655,18 @@ def run_interaction_matrix(free_panel):
         # a panel window's pointer area when it asks for a new size, before
         # the window has that size; with the panel's background turned off
         # nothing read it again, so only the panel's old length reacted.
+        # The dock is drawn in its Plasma panel for this: nothing grows or
+        # moves past the panel, so no window past it is used.
+        growth_before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        configure_global({"magnificationEnabled": False})
+        configure("bottom", {"iconAnimation": "none"})
         placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})",
                             ("bottom", values({"edge": "bottom", "dynamic": True})))
         assert placed["success"], placed
         assert panel_call("requestPanelPresentation", "(ss)", ("bottom", "open"))
-        wait_for(lambda: opened("bottom") and entry("bottom").get("hostSize"), "bottom panel's icons shown")
+        wait_for(lambda: opened("bottom") and entry("bottom").get("hostSize")
+                 and observations.get(("host", "bottom", ""), {}).get("overflowHosting") is False,
+                 "bottom panel's icons shown in the panel")
 
         # The width of the panel window, as the fixture's icon in it reports it.
         def bottom_width():
@@ -3547,6 +3727,8 @@ def run_interaction_matrix(free_panel):
                                  panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid")))
                  and abs(bottom_width() - width_before) <= 2 and settled_width(),
                  "bottom panel back to its old length")
+        configure("bottom", {"iconAnimation": growth_before.get("iconAnimation", "scale")})
+        configure_global({"magnificationEnabled": bool(growth_before.get("magnificationEnabled", True))})
 
         for panel, layout in [("bottom", edge) for edge in ("bottom", "top", "left", "right")] + [
                 (free_panel, "ring"), (free_panel, "arc")]:

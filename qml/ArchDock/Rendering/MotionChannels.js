@@ -264,6 +264,92 @@ function maximumDisplacement(profiles, intensity) {
     return largest;
 }
 
+// The most an icon is swollen by the chosen animations, as a factor of its
+// size: the counterpart of maximumDisplacement for the scale tracks. A
+// track's end is scaled by the intensity as AnimationProfileRuntime scales
+// it; a track that shrinks counts as 1. The icon's own scale wraps its tile
+// and its picture, so theirs multiply it.
+function maximumScale(profiles, intensity) {
+    var list = profiles || [];
+    var strength = clamp(number(intensity, 1), 0, 10);
+    var largest = 1;
+    for (var index = 0; index < list.length; ++index) {
+        var profile = list[index];
+        if (!profile || profile.valid === false)
+            continue;
+        // Per target: the largest whole scale times the largest one-way one.
+        var whole = {}, oneWay = {};
+        var tracks = profile.tracks || [];
+        for (var trackIndex = 0; trackIndex < tracks.length; ++trackIndex) {
+            var track = tracks[trackIndex];
+            var property = track ? String(track.property) : "";
+            if (property !== "scale" && property !== "scale-x" && property !== "scale-y")
+                continue;
+            var target = String(track.target || profile.target || "icon");
+            var trackScale = clamp(number(track.intensityScale, 1), 0, 10);
+            var end = Math.max(number(track.from, 1), number(track.to, 1));
+            var swell = 1 + Math.max(0, end - 1) * strength * trackScale;
+            var into = property === "scale" ? whole : oneWay;
+            into[target] = Math.max(into[target] || 1, swell);
+        }
+        var scaleOf = function(name) { return (whole[name] || 1) * Math.max(oneWay[name] || 1, 1); };
+        largest = Math.max(largest, scaleOf("icon") * Math.max(scaleOf("tile"), scaleOf("glyph"), 1));
+    }
+    return largest;
+}
+
+// How much farther a tile reaches when the chosen animations turn it, as a
+// factor of its reach: a square tile turned by an angle reaches its cosine
+// plus its sine of its half size, the square root of two at 45 degrees and
+// beyond (a whole turn). Turns of the icon or of its tile count; the picture
+// turning on its tile leaves the tile where it is.
+function maximumTurnReach(profiles, intensity) {
+    var list = profiles || [];
+    var strength = clamp(number(intensity, 1), 0, 10);
+    var widest = 0;
+    for (var index = 0; index < list.length; ++index) {
+        var profile = list[index];
+        if (!profile || profile.valid === false)
+            continue;
+        var tracks = profile.tracks || [];
+        for (var trackIndex = 0; trackIndex < tracks.length; ++trackIndex) {
+            var track = tracks[trackIndex];
+            if (!track || String(track.property) !== "rotate-z")
+                continue;
+            var target = String(track.target || profile.target || "icon");
+            if (target !== "icon" && target !== "tile")
+                continue;
+            var trackScale = clamp(number(track.intensityScale, 1), 0, 10);
+            var amplitude = Math.max(Math.abs(number(track.from, 0)), Math.abs(number(track.to, 0)));
+            widest = Math.max(widest, amplitude * strength * trackScale);
+        }
+    }
+    if (widest >= 45)
+        return Math.SQRT2;
+    var turn = widest * Math.PI / 180;
+    return Math.cos(turn) + Math.sin(turn);
+}
+
+// How far an icon may grow when its panel must hold its tile whole: the
+// magnification asked for, no more than keeps the grown tile, swollen by
+// its animation and moved by its hop, within half the panel's thickness
+// from the panel's middle. `reach` is how far the tile reaches from its
+// middle at rest (at least half its cell); the hop is the room the panel
+// leaves it. A panel without a thickness holds no limit.
+function magnificationWithin(thickness, cell, reach, magnification, scale, shift) {
+    var set = Math.max(1, number(magnification, 1));
+    var depth = number(thickness, 0);
+    if (!(depth > 0))
+        return set;
+    var size = Math.max(0, number(cell, 0));
+    var half = Math.max(size / 2, number(reach, 0));
+    var hop = Math.min(Math.max(0, number(shift, 0)), Math.max(0, (depth - size) / 2));
+    var grownHalf = half * Math.max(1, number(scale, 1)) + hop;
+    if (!(grownHalf > 0))
+        return set;
+    return Math.max(1, Math.min(set, depth / 2 / grownHalf));
+}
+
 // The four folder motions: how far a folder has opened, 0 shut and 1
 // open, at time `t` through its animation, 0 to 1. An opening runs t up and a
 // closing runs it down, so the closing plays the same motion backwards.

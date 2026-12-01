@@ -226,10 +226,11 @@ void BarHostSupervisor::startHost()
 
 void BarHostSupervisor::hostGone()
 {
-    // Without a host nothing is known about hiding; the next one is asked.
-    if (!m_canHide)
+    // Without a host only the Qt is known about hiding; the next host is
+    // asked.
+    if (m_canHide != canHideByQt())
     {
-        m_canHide = true;
+        m_canHide = canHideByQt();
         Q_EMIT canHideChanged();
     }
     if (m_wanted && !m_stopped)

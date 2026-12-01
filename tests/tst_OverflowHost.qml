@@ -66,6 +66,40 @@ TestCase {
 
     // As deep as the panel's window, which reaches the screen's edge across
     // a floating panel's gap, and the dock's reach past it, on every edge.
+    function test_growthAloneIsDrawnWithinThePanelsLength_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+    }
+
+    // The dock is drawn in a layer as long as the panel's window along the
+    // edge and as deep as this window across it. Grown icons alone are cut
+    // at the panel's ends there; the dock lies over its placeholder either
+    // way.
+    function test_growthAloneIsDrawnWithinThePanelsLength(data) {
+        const host = makeHost(data.edge, 40)
+        const panelWindow = testCase.Window.window
+        const layer = host.dockLayer
+        verify(layer)
+        verify(!layer.clip, "stands and holograms are not cut")
+        host.clipsAlong = true
+        verify(layer.clip)
+        if (data.edge === "bottom" || data.edge === "top") {
+            compare(layer.x, panelWindow.x - host.origin.x)
+            compare(layer.width, panelWindow.width)
+            compare(layer.y, 0)
+            compare(layer.height, host.height)
+        } else {
+            compare(layer.y, panelWindow.y - host.origin.y)
+            compare(layer.height, panelWindow.height)
+            compare(layer.x, 0)
+            compare(layer.width, host.width)
+        }
+        compare(Qt.point(host.layerPlace.x + layer.x, host.layerPlace.y + layer.y), host.dockPlace)
+        host.clipsAlong = false
+        verify(!layer.clip)
+        compare(Qt.point(host.layerPlace.x + layer.x, host.layerPlace.y + layer.y), host.dockPlace)
+    }
+
     function test_asDeepAsThePanelWindowAndTheReach_data() {
         return [
             { tag: "bottom", edge: "bottom", across: "height" },

@@ -203,8 +203,8 @@ PlasmaCore.ToolTipArea {
         }
         return null;
     }
-    // While the bar's window reaches past the bar (its dock's stands or
-    // holograms hang there), Plasma would open a popup past all the window
+    // While the bar's window reaches past the bar (its dock's stands,
+    // holograms or grown icons reach there), Plasma would open a popup past all the window
     // takes the pointer in, beyond what hangs past the bar. The popup is then
     // placed against this item alone: as long as the widget along the bar,
     // as deep as the bar across it, following both as they move, so the

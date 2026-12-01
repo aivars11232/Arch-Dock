@@ -847,4 +847,26 @@ TestCase {
         compare(scene.indicatorItem.pulseEnabled, false)
         compare(scene.indicatorItem.indicatorColor.toString(), "#ff3344")
     }
+
+    // How far an icon reaches from its middle at rest, as an edge panel that
+    // holds its icons whole grows them by: its tile with the tile's own
+    // options, none of its motion.
+    function test_restReachIsTheTileAtRest() {
+        const rounded = createScene({ logicalSize: 62 })
+        fuzzyCompare(rounded.restReach, 31, 0.001)
+        const circle = createScene({ logicalSize: 62, tileShape: "circle" })
+        verify(circle.restReach > 32 && circle.restReach < 31 * 1.5,
+               "a round tile holds its picture whole: " + circle.restReach)
+        const larger = createScene({ logicalSize: 62, tileShape: "circle",
+                                     tileSettings: ({ iconTileIconScale: 150 }) })
+        verify(larger.restReach > circle.restReach,
+               "a larger picture on its tile: " + larger.restReach + " against " + circle.restReach)
+        // A turning picture grows the tile as drawn, not the tile at rest.
+        const turning = createScene({ logicalSize: 62, tileShape: "circle" })
+        const still = turning.restReach, resting = turning.restingReach
+        turning.glyphMotion = ({ rotateZ: 45 })
+        wait(0)
+        fuzzyCompare(turning.restReach, still, 0.001)
+        verify(turning.restingReach > resting, "turned, the picture needs more of its tile")
+    }
 }

@@ -1996,6 +1996,9 @@ private slots:
     void edgeHologramsFloatAwayFromTheEdge();
     void edgeStandsStandUnderTheirIcons_data();
     void edgeStandsStandUnderTheirIcons();
+    void edgeGlowFadesWhereNoWindowReaches_data();
+    void edgeGlowFadesWhereNoWindowReaches();
+    void edgePanelGlowAgreesWithTheView();
     void edgeIconsAreSeenStraightOn_data();
     void edgeIconsAreSeenStraightOn();
     void edgeIconMaterialsMatchTheBuiltInLook();
@@ -5237,10 +5240,9 @@ void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove_data()
         row(part + QStringLiteral("-right-40"), part, QStringLiteral("right"), 40);
         row(part + QStringLiteral("-bottom-minus-40"), part, QStringLiteral("bottom"), -40);
         row(part + QStringLiteral("-bar-bottom-25"), part, QStringLiteral("bottom"), 25, true);
-        // On a bottom panel an icon on a stand fills the panel's own box, so
-        // a hop up has no room there; the hop's stand row is a top panel's.
-        if (part == QStringLiteral("turn"))
-            row(part + QStringLiteral("-disc-bottom-25"), part, QStringLiteral("bottom"), 25, false, QStringLiteral("disc"));
+        // On a bottom panel an icon on a stand fills the panel's own box: its
+        // hop is measured from its cell, as on a flat panel, so it has room.
+        row(part + QStringLiteral("-disc-bottom-25"), part, QStringLiteral("bottom"), 25, false, QStringLiteral("disc"));
         row(part + QStringLiteral("-disc-top-40"), part, QStringLiteral("top"), 40, false, QStringLiteral("disc"));
     }
     row(QStringLiteral("glow-bottom-25"), QStringLiteral("glow"), QStringLiteral("bottom"), 25);
@@ -5455,6 +5457,17 @@ void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove()
         QVERIFY2(hopSeen(), qPrintable(QStringLiteral("the hop reached only %1 px (icon %2 px), motion (%3, %4), "
             "allowance %5").arg(farthest).arg(width).arg(farthestMotion.x()).arg(farthestMotion.y())
             .arg(QString::fromUtf8(QJsonDocument::fromVariant(plainValue(entryNode->property("iconMotion"))).toJson(QJsonDocument::Compact)))));
+        // Not held back by its room anywhere on its way up and down.
+        QElapsedTimer hopWatch;
+        hopWatch.start();
+        bool held = false;
+        while (hopWatch.elapsed() < 300)
+        {
+            held = held || plainValue(entryNode->property("iconMotion")).toMap()
+                               .value(QStringLiteral("clamped")).toBool();
+            QTest::qWait(10);
+        }
+        QVERIFY2(!held, "the hop is not held back by its room");
         const QPointF step(moved.x() - still.x(), moved.y() - still.y());
         const double cosine = along(motion, step) / std::max(1e-6, std::hypot(step.x(), step.y())
             * std::hypot(motion.x(), motion.y()));
@@ -5715,6 +5728,236 @@ void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge()
     }
     scene->setProperty("panelDefinition", definition(-80));
     QTRY_COMPARE(renderer->property("edgeTilt").toDouble(), -60.0);
+}
+
+void RendererCapabilityTest::edgeGlowFadesWhereNoWindowReaches_data()
+{
+    QTest::addColumn<QString>("edge");
+    QTest::addColumn<bool>("hologram");
+    for (const QString &edge : {QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("left"),
+                                QStringLiteral("right")})
+        QTest::newRow(qPrintable(QStringLiteral("flat-") + edge)) << edge << false;
+    QTest::newRow("hologram-flat-bottom") << QStringLiteral("bottom") << true;
+}
+
+// A flat edge panel with no window past it (one that hides, drawn in
+// Plasma's panel window) fades its glow out over the last pixels before the
+// window's inner edge: nothing is drawn past that edge, the glow is faint
+// just inside it, and the band and the glow along the dock's ends are drawn
+// as with a window past the panel.
+void RendererCapabilityTest::edgeGlowFadesWhereNoWindowReaches()
+{
+    QFETCH(QString, edge);
+    QFETCH(bool, hologram);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI"))
+        return; // A shader effect is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const bool side = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    QVariantMap definition{{QStringLiteral("rendererTier"), QStringLiteral("procedural2d")},
+        {QStringLiteral("layout"), side ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+        {QStringLiteral("edge"), side ? QStringLiteral("left") : QStringLiteral("bottom")},
+        {QStringLiteral("screenEdge"), edge}, {QStringLiteral("iconSize"), 48}, {QStringLiteral("layoutPadding"), 10},
+        {QStringLiteral("appearance"), QStringLiteral("glass")}, {QStringLiteral("reducedMotion"), true},
+        {QStringLiteral("panelGlow"), hologram ? 0.0 : 1.0}, {QStringLiteral("panelGlowReach"), 1.0},
+        {QStringLiteral("panelGlowColor"), QStringLiteral("#ff2020")}};
+    if (hologram)
+    {
+        definition.insert(QStringLiteral("hologramPanel"), true);
+        definition.insert(QStringLiteral("hologramPanelGlow"), 1.0);
+        definition.insert(QStringLiteral("hologramPanelGlowReach"), 1.0);
+    }
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: Array.from({length: 8}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index}
+            })
+        }
+    )"), QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeGlowConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition},
+        {QStringLiteral("animationProfiles"), QVariantMap{{QStringLiteral("reducedMotion"), true}}},
+        {QStringLiteral("panelThickness"), 60}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    for (const char *name : {"roomPastPanel", "edgeGlowFade", "panelGlows"})
+        QVERIFY2(scene->metaObject()->indexOfProperty(name) >= 0, name);
+    scene->setParentItem(window.contentItem());
+    // Inside the private session's 1280 x 720 output, past the dock's end too.
+    scene->setSize(side ? QSizeF(96, 440) : QSizeF(760, 96));
+    const QPointF at(120, 120);
+    scene->setPosition(at);
+    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_VERIFY_WITH_TIMEOUT(scene->property("panelGlows").toBool(), 5000);
+    const auto settle = [&]() {
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            window.update();
+            QTest::qWait(120);
+        }
+    };
+    scene->setProperty("roomPastPanel", true);
+    settle();
+    const QImage open = window.grabWindow();
+    scene->setProperty("roomPastPanel", false);
+    QTRY_VERIFY_WITH_TIMEOUT(!scene->property("edgeGlowFade").isNull(), 2000);
+    settle();
+    const QImage faded = window.grabWindow();
+    const QVariantMap fade = plainValue(scene->property("edgeGlowFade")).toMap();
+    const double gone = fade.value(QStringLiteral("gone")).toDouble();
+    const bool inward = edge == QStringLiteral("bottom") || edge == QStringLiteral("right");
+    const double outward = inward ? -1 : 1;
+    // Columns (rows on a side panel) midway between two icons.
+    const QVariantList rects = plainValue(scene->property("entryRects")).toList();
+    QVERIFY(rects.size() >= 4);
+    const QVariantMap first = rects.at(2).toMap(), second = rects.at(3).toMap();
+    const double along = side ? (first.value(QStringLiteral("y")).toDouble() + first.value(QStringLiteral("height")).toDouble()
+                                 + second.value(QStringLiteral("y")).toDouble()) / 2
+                              : (first.value(QStringLiteral("x")).toDouble() + first.value(QStringLiteral("width")).toDouble()
+                                 + second.value(QStringLiteral("x")).toDouble()) / 2;
+    bool sampledOutside = false;
+    const auto pixel = [&](const QImage &image, double acrossAt, double alongAt) {
+        const QPointF point = side ? QPointF(at.x() + acrossAt, at.y() + alongAt) : QPointF(at.x() + alongAt, at.y() + acrossAt);
+        const qreal scale = image.devicePixelRatio();
+        const QPoint place(qFloor(point.x() * scale), qFloor(point.y() * scale));
+        if (!image.rect().contains(place))
+        {
+            sampledOutside = true;
+            return QColor();
+        }
+        return image.pixelColor(place);
+    };
+    const QColor background(QStringLiteral("#1b2333"));
+    // How much brighter than the background, in its brightest channel.
+    const auto redAbove = [&](const QColor &colour) {
+        return std::max({colour.red() - background.red(), colour.green() - background.green(),
+                         colour.blue() - background.blue()});
+    };
+    const auto close = [](const QColor &a, const QColor &b) {
+        return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2 && std::abs(a.blue() - b.blue()) <= 2;
+    };
+    // Past the window's inner edge: nothing where no window reaches, the
+    // halo where one does.
+    const double past = gone + outward * 1.5;
+    const QColor pastFaded = pixel(faded, past, along), pastOpen = pixel(open, past, along);
+    QVERIFY2(close(pastFaded, background), qPrintable(QStringLiteral("drawn past the window's edge: %1")
+        .arg(pastFaded.name())));
+    QVERIFY2(redAbove(pastOpen) > 20, qPrintable(QStringLiteral("no halo there with a window past the panel: %1")
+        .arg(pastOpen.name())));
+    // Just inside it the glow is faint.
+    const double inside = gone - outward * 0.5;
+    const int insideFaded = redAbove(pixel(faded, inside, along)), insideOpen = redAbove(pixel(open, inside, along));
+    QVERIFY2(insideOpen > 0 && insideFaded <= 0.4 * insideOpen,
+             qPrintable(QStringLiteral("the glow just inside the edge: %1 faded against %2").arg(insideFaded).arg(insideOpen)));
+    // Inside the band, and along past the dock's end, nothing changes.
+    const double band = gone - outward * 8;
+    QVERIFY2(close(pixel(faded, band, along), pixel(open, band, along)), "the band is drawn as before");
+    const double length = side ? scene->height() : scene->width();
+    const double middle = (side ? scene->width() : scene->height()) / 2;
+    QVERIFY2(close(pixel(faded, middle, length + 10), pixel(open, middle, length + 10)),
+             "the glow past the dock's end is drawn as before");
+    QVERIFY2(!sampledOutside, "every sample lies inside the window's grab");
+    qInfo().noquote() << QStringLiteral("Edge glow fade %1: past %2 / %3, inside %4 / %5")
+        .arg(QString::fromLatin1(QTest::currentDataTag())).arg(pastFaded.name(), pastOpen.name())
+        .arg(insideFaded).arg(insideOpen);
+}
+
+// A 3D edge panel's glow counts as reaching past the panel exactly when its
+// view draws it, so that the window past the panel opens for it.
+void RendererCapabilityTest::edgePanelGlowAgreesWithTheView()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // An edge panel is drawn in 3D only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QVariantMap base{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+        {QStringLiteral("layout"), QStringLiteral("horizontal")}, {QStringLiteral("edge"), QStringLiteral("bottom")},
+        {QStringLiteral("screenEdge"), QStringLiteral("bottom")}, {QStringLiteral("iconSize"), 48},
+        {QStringLiteral("layoutPadding"), 10}, {QStringLiteral("appearance"), QStringLiteral("glass")},
+        {QStringLiteral("scene3DQuality"), QStringLiteral("high")}, {QStringLiteral("scene3DTransitions"), false},
+        {QStringLiteral("scene3DCameraPitch"), 25}, {QStringLiteral("panelGlow"), 1.0},
+        {QStringLiteral("panelGlowReach"), 1.0}};
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: Array.from({length: 6}, function(unused, index) {
+                return {id: "entry-" + index, displayName: "Entry " + index}
+            })
+        }
+    )"), QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeGlowViewConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), base},
+        {QStringLiteral("panelThickness"), 60}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setSize(QSizeF(760, 96));
+    scene->setPosition(QPointF(120, 220));
+    window.resize(1000, 420);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    const QList<QPair<QString, QVariantMap>> looks{
+        {QStringLiteral("glass"), {{QStringLiteral("scene3DMaterial"), QStringLiteral("glass")}}},
+        {QStringLiteral("river"), {{QStringLiteral("scene3DTexture"), QStringLiteral("river")}}},
+        {QStringLiteral("organic without texture"), {{QStringLiteral("scene3DMaterial"), QStringLiteral("organic")},
+            {QStringLiteral("scene3DTexture"), QStringLiteral("none")}}},
+        {QStringLiteral("theme on organic"), {{QStringLiteral("appearance"), QStringLiteral("organic")}}},
+        {QStringLiteral("holographic panel"), {{QStringLiteral("panelGlow"), 0.0},
+            {QStringLiteral("hologramPanel"), true}}}};
+    for (const auto &look : looks)
+    {
+        QVariantMap definition = base;
+        for (auto it = look.second.cbegin(); it != look.second.cend(); ++it)
+            definition.insert(it.key(), it.value());
+        scene->setProperty("panelDefinition", definition);
+        QTest::qWait(300);
+        const bool drawn = renderer->property("panelGlowAmount").toDouble() > 0
+            || renderer->property("panelHologramShown").toBool();
+        QVERIFY2(scene->property("panelGlows").toBool() == drawn,
+                 qPrintable(QStringLiteral("%1: counted %2, drawn %3").arg(look.first)
+                     .arg(scene->property("panelGlows").toBool()).arg(drawn)));
+    }
+    // With the glow drawn, the panel is drawn past its inner edge by the
+    // glow's room, and no layer fades it where no window reaches.
+    scene->setProperty("panelDefinition", base);
+    QTRY_VERIFY_WITH_TIMEOUT(renderer->property("panelGlowAmount").toDouble() > 0, 3000);
+    // The view grows its margins in steps after it is drawn.
+    QTRY_VERIFY2_WITH_TIMEOUT(-scene->property("drawnBounds").toRectF().top()
+                                  >= renderer->property("glowRoom").toDouble() - 1,
+        qPrintable(QStringLiteral("drawn %1 px above the panel for a glow room of %2")
+            .arg(-scene->property("drawnBounds").toRectF().top()).arg(renderer->property("glowRoom").toDouble())),
+        5000);
+    scene->setProperty("roomPastPanel", false);
+    QVERIFY(scene->property("edgeGlowFade").isNull() || !scene->property("edgeGlowFade").isValid()
+            || plainValue(scene->property("edgeGlowFade")).isNull());
 }
 
 void RendererCapabilityTest::edgeStandsStandUnderTheirIcons_data()

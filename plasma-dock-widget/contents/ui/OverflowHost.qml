@@ -5,8 +5,9 @@ import org.kde.kirigami as Kirigami
 import ArchDock.Input 1.0
 
 // An edge panel's dock drawn past its panel. Plasma cuts what a panel draws
-// at the panel window's edge, so an edge panel whose stands, holograms or
-// their light reach past it is drawn in this clear window instead: a strip
+// at the panel window's edge, so an edge panel whose stands, holograms,
+// their light or its grown icons reach past it is drawn in this clear
+// window instead: a strip
 // along the same screen edge, as long as the screen and as deep as the dock
 // reaches, kept above windows as the panel is. The panel itself stays where
 // it is, at its edge, reserving its room; its widget is left as an empty
@@ -28,6 +29,10 @@ Window {
     // (not while Plasma's own edit mode handles the panel).
     property bool wanted: false
     property bool takesPointer: true
+    // Whether what the dock draws is kept within the panel's length along
+    // the edge: icons grown past the panel reach past it only across it,
+    // while stands and holograms are drawn wherever they stand.
+    property bool clipsAlong: false
 
     readonly property var panelWindow: placeholder ? placeholder.Window.window : null
     readonly property bool hosting: wanted && panelWindow !== null && panelWindow.visible
@@ -54,6 +59,9 @@ Window {
     readonly property point dockPlace: panelWindow
         ? Qt.point(panelWindow.x + placeholderInPanel.x - origin.x, panelWindow.y + placeholderInPanel.y - origin.y)
         : Qt.point(0, 0)
+    // The item the dock is drawn in, and where the dock lies in it.
+    readonly property Item dockLayer: dockLayerItem
+    readonly property point layerPlace: Qt.point(dockPlace.x - dockLayerItem.x, dockPlace.y - dockLayerItem.y)
 
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
@@ -81,6 +89,19 @@ Window {
     // this window's to keep clear of.
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
+
+    // Along the edge as long as the panel's window (the whole window
+    // without one), across the whole depth; it cuts what lies past the
+    // panel's ends when asked.
+    Item {
+        id: dockLayerItem
+
+        clip: host.clipsAlong
+        x: host.alongWidth && host.panelWindow ? host.panelWindow.x - host.origin.x : 0
+        y: !host.alongWidth && host.panelWindow ? host.panelWindow.y - host.origin.y : 0
+        width: host.alongWidth && host.panelWindow ? host.panelWindow.width : host.width
+        height: !host.alongWidth && host.panelWindow ? host.panelWindow.height : host.height
+    }
 
     // The pointer is taken over the panel and over what the dock shows past
     // it.

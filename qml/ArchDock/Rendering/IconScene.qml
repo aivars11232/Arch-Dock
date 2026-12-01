@@ -176,6 +176,13 @@ Item {
         panelTileDrawn ? Math.max(Math.max(0, logicalSize - 2 * Math.max(1, logicalSize * 0.04)) / Math.max(1, logicalSize)
                                   * Number(resolvedIconStyle.diameter || 1), tileHolding) : 1,
         styleDrawsTile ? styleTileGrowth : 1)
+    // How far the icon reaches from its middle at rest as drawn: its tile
+    // with its own options and none of its motion, as a 3D bubble is sized.
+    // An edge panel that holds its icons whole grows them by this.
+    readonly property real restReach: logicalSize / 2 * Math.max(1,
+        panelTileDrawn ? Math.max(Math.max(0, logicalSize - 2 * Math.max(1, logicalSize * 0.04)) / Math.max(1, logicalSize)
+                                  * Number(resolvedIconStyle.diameter || 1), tileHoldingShare(false, true)) : 1,
+        styleDrawsTile ? Math.max(1, tileHoldingShare(false, true) / Math.max(1e-6, tileHoldingShare(true))) : 1)
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && !reducedMotion && visible
     // One loop of the stand's motion is one step of its phase; Float's
@@ -325,18 +332,26 @@ Item {
     // margin for the outline, as a 3D panel's bubble holds its icon
     // (PlatformGeometry.containingScale()). `atRest` leaves the tile options
     // and the motion out: the picture as the icon style lays it out.
-    function tileHoldingShare(atRest) {
-        const glyphMotion = resolvedGlyphMotion, tileMotion = resolvedTileMotion
-        const swell = atRest ? 1 : Math.max(1, glyphMotion.scale * Math.max(glyphMotion.scaleX, glyphMotion.scaleY)
+    // `still`: the tile with its own options (the picture's size and place
+    // on it) but none of the motion.
+    function tileHoldingShare(atRest, still) {
+        // The motion is read only when it counts, so that what is measured
+        // without it does not follow it (an entry's hop room reads restReach).
+        const moving = !atRest && !still
+        const glyphMotion = moving ? resolvedGlyphMotion : null
+        const tileMotion = moving ? resolvedTileMotion : null
+        const swell = !moving ? 1 : Math.max(1, glyphMotion.scale * Math.max(glyphMotion.scaleX, glyphMotion.scaleY)
             / Math.max(1e-6, tileMotion.scale * Math.min(tileMotion.scaleX, tileMotion.scaleY)))
-        const turn = atRest ? 0 : (glyphMotion.rotateZ - tileMotion.rotateZ) * Math.PI / 180
+        const turn = !moving ? 0 : (glyphMotion.rotateZ - tileMotion.rotateZ) * Math.PI / 180
         const spin = Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn))
         const onTile = atRest || !tileRenderingEnabled ? 1 : tileValue("iconTileIconScale", 100, 25, 150) / 100
         const stateScale = styleState.glyphScale === undefined ? 1 : Number(styleState.glyphScale)
         const picture = Math.max(glyph.width, glyph.height) * stateScale * onTile
         const cell = Math.max(1, logicalSize)
-        const shiftX = atRest ? 0 : tileValue("iconTileIconOffsetX", 0, -40, 40) + glyphMotion.x - tileMotion.x
-        const shiftY = atRest ? 0 : tileValue("iconTileIconOffsetY", 0, -40, 40) + glyphMotion.y - tileMotion.y
+        const shiftX = atRest ? 0 : tileValue("iconTileIconOffsetX", 0, -40, 40)
+            + (moving ? glyphMotion.x - tileMotion.x : 0)
+        const shiftY = atRest ? 0 : tileValue("iconTileIconOffsetY", 0, -40, 40)
+            + (moving ? glyphMotion.y - tileMotion.y : 0)
         return 1.08 * PlatformGeometry.containingScale(resolvedIconStyle.iconShape || tileShape,
             picture / cell * swell * spin, 2 * shiftX / cell, 2 * shiftY / cell)
     }

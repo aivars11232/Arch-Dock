@@ -100,4 +100,27 @@ TestCase {
             "readback-mismatch | always-visible fallback=ownership-denied "
                 + "| rollback=script-failure")
     }
+
+    // What Plasma cuts of an edge panel it holds that hides at times: the
+    // icons over their stands, or holographic icons floating in their light.
+    function test_plasmaCutsWhatHangsPastAHidingPanel() {
+        const base = { plasmaHeld: true, visible: true, visibilityMode: "dodge", pedestalShape: "disc" }
+        const with_ = function(extra) { return Object.assign({}, base, extra) }
+        compare(VisibilityStatus.plasmaCut(base), "stands")
+        for (const mode of ["auto-hide", "cover", "autohide", "dodge-windows", "hide-maximized"])
+            compare(VisibilityStatus.plasmaCut(with_({ visibilityMode: mode })), "stands", mode)
+        compare(VisibilityStatus.plasmaCut(with_({ visibilityMode: "always" })), "")
+        compare(VisibilityStatus.plasmaCut(with_({ visibilityMode: "" })), "", "an unknown mode counts as always shown")
+        compare(VisibilityStatus.plasmaCut(with_({ visible: false })), "", "switched off, nothing is shown")
+        compare(VisibilityStatus.plasmaCut(with_({ visible: undefined })), "stands", "on until Arch Dock answers")
+        compare(VisibilityStatus.plasmaCut(with_({ plasmaHeld: false })), "", "a bar or a free panel")
+        compare(VisibilityStatus.plasmaCut(with_({ plasmaHeld: undefined })), "")
+        compare(VisibilityStatus.plasmaCut(with_({ pedestalShape: "none" })), "")
+        compare(VisibilityStatus.plasmaCut(with_({ hologramIcons: true })), "holograms")
+        compare(VisibilityStatus.plasmaCut(with_({ hologramIcons: true, pedestalShape: "none" })), "holograms")
+        compare(VisibilityStatus.plasmaCut(with_({ hologramIcons: true, hologramBeam: false, pedestalShape: "none" })), "",
+                "without its light a hologram stays in its cell")
+        compare(VisibilityStatus.plasmaCut(with_({ hologramIcons: true, hologramBeam: false })), "stands")
+        compare(VisibilityStatus.plasmaCut(undefined), "")
+    }
 }

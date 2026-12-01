@@ -40,6 +40,31 @@
   off, it now hides with its Plasma panel; switched on, its stands and
   holograms reach past the panel again.
 
+- **Grown and moving icons are no longer cut flat.** On an edge panel always
+  shown, icons that Magnification grows, or that their animation swells,
+  turns or makes hop past the panel were cut in a straight line at the
+  panel's inner edge; they are now drawn whole in Arch Dock's window over
+  the panel, and a bar's window grows for them. A right-click between the
+  icons still opens Plasma's menu for the widget. A panel that hides
+  (Auto-hide, Dodge windows, Hide for maximized windows) cannot reach past
+  itself: its icons now grow and hop only as far as it holds them whole. On
+  a 3D panel with stands, Jump hops again.
+
+- **Glows reach past the panel.** Panels > Glow and a holographic panel's
+  glow were cut at the panel's inner edge. They are drawn whole on a panel
+  always shown and on Arch Dock's bars; on a flat panel that hides they fade
+  out at the panel's edge instead of stopping in a straight line.
+
+- **Skinned panels show their holograms and icons over stands whole.** On an
+  always-shown top or bottom panel wearing a skin, holographic icons and
+  icons over their stands were cut where the skin's art ended.
+
+- **Panel Studio says what a hiding panel cuts.** On an edge panel that
+  hides, with stands or holographic icons, one orange line on Panels >
+  Behavior, Pedestals and Icons > Hologram says that Plasma cuts what
+  reaches past the panel, and offers "Make it an Arch Dock bar", which
+  hides the same way and shows them whole.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel
