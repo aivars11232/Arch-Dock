@@ -42,6 +42,20 @@ can cover Plasma's edit toolbar, which still takes the clicks. Two panels
 side by side on one edge are not possible while the edge panels are Plasma
 panels, which Plasma stacks.
 
+A panel switched off (Panels > Behavior > Visible) draws its dock in its
+Plasma panel, which Plasma hides with it.
+
+A panel moved between a top or bottom edge and a side edge keeps its
+thickness and length. A change sent by a script that moves a panel and
+sets one size to exactly its own old value, leaving the other out, is read
+as leaving that size alone (Panel Studio sends both sizes, already turned).
+A panel made too thick by an older version's move is put right by moving it
+back only when it is over 256 px thick; a thinner one keeps that thickness
+when moved, as any panel does, and is set right on the Size page. Trying a
+preset on an existing panel moves the panel to the
+preset's own edge until the trial is kept or cancelled, and a preset cannot
+yet be tried on an existing Arch Dock bar (only on a new panel).
+
 Arch Dock's own bars, which can stand side by side on one edge, are shown by
 Arch Dock's bar host (`arch-dock-bars`) and are being built in steps
 (`docs/repairs/OWNER-LIST-PIECE-9.md`). So far: Panel Studio adds edge panels

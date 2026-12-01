@@ -33,6 +33,7 @@ private slots:
     void sessionIconIsolationAndUserActions();
     void sessionInterruptionsKeepRecoverableEvidence();
     void sessionSceneEditDraftsCommitsAndRecovers();
+    void anEdgeChangedInATrialTurnsThePresetsSize();
 };
 
 void PresetPreviewSessionTest::panelPreparationPreservesIndependentIcons()
@@ -889,6 +890,36 @@ void PresetPreviewSessionTest::sessionInterruptionsKeepRecoverableEvidence()
     QVERIFY(!session.beginPreview(harness.request()).value(QStringLiteral("success")).toBool());
     QVERIFY(session.recoverInterruptedPreview().value(QStringLiteral("success")).toBool());
     QCOMPARE(session.state(), QStringLiteral("IDLE"));
+}
+
+// A preset tried with its Edge changed between a top or bottom edge and a
+// side edge: the preset's width and height trade places, so the panel keeps
+// the preset's thickness and length. A size the trial sets stays as set.
+void PresetPreviewSessionTest::anEdgeChangedInATrialTurnsThePresetsSize()
+{
+    const auto panel = PanelPresetDefinition::fromVariantMap(PresetTestSupport::panelPresetMap());
+    QVERIFY(panel);
+    const int length = panel->panel.configuration.placement.width;
+    const int thickness = panel->panel.configuration.placement.height;
+    QVERIFY(thickness < length);
+    const auto before = PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+                                                  QStringLiteral("bottom"), true).normalized();
+    const auto side = PresetApplication::preparePanel(before, {}, *panel,
+        {{QStringLiteral("edge"), QStringLiteral("left")}}, {});
+    QVERIFY(side);
+    QCOMPARE(side->candidatePanel.placement.edge, QStringLiteral("left"));
+    QCOMPARE(side->candidatePanel.placement.width, thickness);
+    QCOMPARE(side->candidatePanel.placement.height, length);
+    const auto sized = PresetApplication::preparePanel(before, {}, *panel,
+        {{QStringLiteral("edge"), QStringLiteral("left")}, {QStringLiteral("width"), 64}}, {});
+    QVERIFY(sized);
+    QCOMPARE(sized->candidatePanel.placement.width, 64);
+    QCOMPARE(sized->candidatePanel.placement.height, length);
+    const auto top = PresetApplication::preparePanel(before, {}, *panel,
+        {{QStringLiteral("edge"), QStringLiteral("top")}}, {});
+    QVERIFY(top);
+    QCOMPARE(top->candidatePanel.placement.width, length);
+    QCOMPARE(top->candidatePanel.placement.height, thickness);
 }
 
 QTEST_GUILESS_MAIN(PresetPreviewSessionTest)

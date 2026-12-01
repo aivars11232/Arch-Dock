@@ -264,3 +264,150 @@ new files, the new test); tests `tests/RendererCapabilityTest.cpp`,
 `tests/tst_PlatformGeometry.qml`, `tests/run-rendering-import-smoke.sh`;
 records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
 `docs/KNOWN_LIMITATIONS.md`.
+
+### Report 2
+
+Recheck of the pushed commit `f9ffee5` on a fresh clone of `origin/main`,
+built with one job (1978 seconds): the piece's eight tests passed
+(`edge-panel-3d-smoke`, `decoration-3d-smoke`, `rendering-import-smoke`,
+`window-move-3d-smoke`, `platform-geometry-test`, `icon-scene-test` and
+both renderer capability tests), and all 1145 committed files are
+identical to the workspace's (`recheck-p2`).
+
+## 3. Moving between edges; a switched-off panel (faults 3, 4)
+
+### Report 1
+
+**What was wrong (fault 3).** A panel keeps its size as a width and a
+height on the screen: along a top or bottom edge the width is its length
+and the height its thickness, along a side edge the other way round.
+Nothing turned the two when a panel moved between the two kinds of edge,
+so Panels > General > Edge moving the top panel (720 long, 76 thick) to the
+left made a left panel 720 px thick, its icons floating far from the
+screen's edge, with Plasma keeping that much of the screen for it. The
+same for bars, for a saved profile's panel, for a preset tried with its
+Edge changed, and for the old settings putting the bottom panel back on
+their edge.
+
+**What was done.** One shared rule (`src/model/PanelEdgeSize.h`): a panel
+moved between a top or bottom edge and a side edge keeps its thickness and
+length, as Plasma's own panel does; its width and height trade places. It
+is used wherever a panel's edge is changed: the settings change every
+Panel Studio Apply, profile edit and D-Bus call goes through (it comes
+first there, so that "a length set by hand ends Fit content" and "a
+thickness set by hand takes the icons along" read the sizes on the edge
+the panel goes to; a length the move carried over does not end Fit
+content), the placement draft (bars and Plasma panels), preset trials, the
+old settings' bottom panel and Arch Dock's first start from old settings.
+A width or height set to a new value in the same change stays as set, so a
+panel moved and sized at once gets the size asked for; a change that gives
+both sizes and sets either anew keeps both as given. Panel Studio turns its
+own draft as the Edge is chosen, so its Size page shows at once the sizes
+Apply will save, a thickness set before the move stays the thickness, and a
+length typed on the new edge stays as typed.
+
+A panel already made too thick by the old behaviour (one whose saved
+thickness is more than its length and past any panel's thickness, over
+256 px) is left as it is when moved, by the backend and by Panel Studio
+alike: moving it back to the edge it came from puts it right, without a
+question to the owner, and its icons keep the size they had. The owner's
+own panels are all healthy (bottom and top 720 long and 76 thick, the side
+panel 76 thick and 420 long).
+
+**What was wrong (fault 4).** An edge panel always shown with stands or
+holographic icons is drawn in Arch Dock's see-through window over its
+Plasma panel. The rule that chooses that window looked only at the
+Visibility mode, never at Visible, so a panel switched off with Panels >
+Behavior > Visible stayed drawn at the screen's edge, over windows, taking
+clicks there, also after a Plasma restart or a login (the window kept
+showing, and Plasma keeps a panel shown while that window shows).
+
+**What was done.** The rule now takes the panel's Visible value
+(`DockWindowPolicy.overlayWanted`): a switched-off panel's dock is drawn in
+its Plasma panel, which Plasma then hides with it; switched on again, its
+stands and holograms are drawn past the panel again. Until Arch Dock has
+answered (a moment after Plasma starts) a panel counts as switched on, as
+before. Switching Visible off in Panel Studio takes effect on Apply, as
+before: the preview leaves the panel shown.
+
+**Choices.** None of the owner's three open choices belongs to this piece.
+
+**Noticed, not fixed** (not among the 45 faults): a preset tried on an
+existing panel moves the panel to the preset's own edge (most presets are
+made for the bottom edge) until the trial is kept or cancelled; and a
+preset cannot be tried on an existing Arch Dock bar at all: the trial is
+refused ("invalid-preview-record"), because its recovery record needs the
+Plasma panel's ownership token, which a bar does not have. Trying a preset
+on a new panel (a bar) works. Also, a change sent by a script that moves a
+panel and sets one size to exactly its own old value, leaving the other
+out, is read as leaving that size alone; Panel Studio sends both sizes,
+turned by itself, so it is never misread.
+
+**Tests.** New: `movesAcrossKeepThicknessAndLength` in
+`panel-settings-transaction-test` (the rule itself: sizes carried and set,
+both sizes given, records never turned, the 256 px line);
+`anEdgeChangedInATrialTurnsThePresetsSize` in `preset-preview-session-test`;
+`test_edgeMovedAcrossTurnsWidthAndHeight` in `settings-editor-model-test`
+(Panel Studio's draft, a record never turned, a newer saved Edge); in
+`panel-window-capability-test`, `edgeMovesKeepThicknessAndLength` (a
+settings change, Panel Studio's whole draft, a saved profile's panel, moved
+and sized at once, a bar by its settings and by the placement draft, a
+preset tried on a new panel with its Edge changed, the old settings, a
+record never turned put right with its icons) and
+`studioEdgeMoveKeepsTheThickness` (the real Panel Studio window: a thickness
+set before the move, a length typed after it, a record never turned put
+right), and a switched-off block in `dockWindowsAndBarPopupsFollowTheirRules`;
+the old settings' first import in `panel-registry-test`;
+`test_aSwitchedOffPanelDrawsInItsPanel` in `dock-window-policy-test`; and a
+private-desktop check at the end of `folder-interaction-smoke`'s content
+check: the bottom panel with stands, switched off, draws its dock in its
+hidden Plasma panel, and switched on, past the panel again. The Studio
+truth matrix's side-edge case now starts from a side panel as moving one
+there leaves it (it was made 720 px thick directly in the settings, the
+kind of record this piece puts right). On the code before the piece (the pushed `f9ffee5`, only the new tests
+copied in) every new check fails at the fault: the move gives 720×76 where
+76×720 belongs, the preset trial keeps 860 wide where the turned 88
+belongs, Panel Studio shows a width of 720, the first import saves the
+right panel 720 wide, the window rule keeps the see-through window for a
+switched-off panel, and on the private desktop the switched-off bottom
+panel with stands never hides (`p3-oldcode`).
+
+**Pictures** (evidence folder): `p3-move-edge-before-after.png` (the top
+panel moved to the left edge: 720 px thick before, 76 after; Arch Dock's
+record and Plasma's panel are logged in each run's `steps.log`) and
+`p3-switched-off-before-after.png` (the bottom panel switched off with
+stands, with holographic icons and with 3D stands: still drawn before,
+gone after; switched on again, its stands reach past the panel again, in
+`V2` and `V7` of the run). Runs `p3-pictures-before` (the build and widget
+of `f9ffee5`) and `p3-pictures-after`; the owner's files untouched.
+
+**Review.** A read-only review (workflow `wf_6e9d08a2-526`: one helper
+each for the rule in the backend, Panel Studio, the switched-off panel and
+the tests, every finding checked by a second helper) made 13 findings; two
+were refuted. Acted on: Panel Studio turned the sizes of a record never
+turned, so moving it back in Studio saved it 720 px thick on the top edge
+(Studio now leaves such sizes, as the backend does); a length or thickness
+typed equal to a saved size was replaced on Apply (a change that gives both
+sizes and sets either anew now keeps both); a record never turned, put
+right, scaled its icons by the 720 px it was saved with; a draft's Edge
+replaced by a newer saved one kept its turned sizes; a test check that
+could not fail, a missing test of the first import, and a trial a failed
+check would leave open. Refuted and left: drawing the line for records
+never turned lower than 256 px (a fitted side panel's hidden length can be
+shorter than its thickness) and edge names the settings do not know
+(nothing sends them). The switched-off panel had no findings.
+
+**Complete suite.** 157 of 158 on the final code (`p3-suite`);
+`path-travel-smoke` is the known failure of every suite since October.
+
+**Files.** `src/model/PanelEdgeSize.h` (new), `src/panel/PanelWindowSettings.cpp`,
+`src/panel/PanelWindowNativePlacement.cpp`, `src/panel/PanelWindow.cpp`,
+`src/PanelRegistry.cpp`, `src/presets/PresetApplication.cpp`,
+`qml/runtime/SettingsEditorModel.js`, `qml/runtime/SettingsPopup.qml`,
+`plasma-dock-widget/contents/ui/DockWindowPolicy.js`,
+`plasma-dock-widget/contents/ui/main.qml`, `CMakeLists.txt`; tests
+`tests/PanelSettingsTransactionTest.cpp`, `tests/PresetPreviewSessionTest.cpp`,
+`tests/tst_SettingsEditorModel.qml`, `tests/PanelWindowCapabilityTest.cpp`,
+`tests/PanelRegistryTest.cpp`, `tests/tst_DockWindowPolicy.qml`,
+`tests/visibility-window.py`; records: this report, `CHANGELOG.md`,
+`docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.

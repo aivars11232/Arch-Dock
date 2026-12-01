@@ -251,6 +251,7 @@ def instrument_interaction_stage(stage):
                             windowVisible: host.visible, windowVisibility: panelScene.Window.visibility,
                             nativeState: root.nativeHostState,
                             rect: [host.x, host.y, host.width, host.height], concealed: representation.hostConcealed,
+                            overflowHosting: overflowHost.hosting,
                             dropPoint: (() => { const p = panelDropArea.mapToItem(null,
                                 panelDropArea.width / 2, panelDropArea.height / 2); return [p.x, p.y]; })(),
                             dropEnabled: panelDropArea.enabled && panelDropArea.visible,
@@ -1055,6 +1056,29 @@ def run_interaction_matrix(free_panel):
         assert len(concealed_reports) == 1, concealed_reports
         print(f"PASS: native hide -> KWin hidden -> one concealed report in {after['time'] - before['time']:.3f}s; widget IDs unchanged", flush=True)
         return observed["windowId"]
+
+    # An edge panel always shown with stands draws its dock in Arch Dock's
+    # see-through window over the panel, and Plasma keeps a panel shown while
+    # that window shows. Switched off, the dock is drawn in its Plasma panel
+    # again, which Plasma then hides with it; switched on, it is drawn past
+    # the panel again.
+    def switched_off_panel_with_stands():
+        def drawn_over_panel():
+            return observations.get(("host", "bottom", ""), {}).get("overflowHosting")
+
+        configure("bottom", {"visibilityMode": "always", "pedestalShape": "column"})
+        wait_for(lambda: drawn_over_panel() is True, "stands drawn in the see-through window")
+        window_id = visibility_discriminator()
+        wait_for(lambda: drawn_over_panel() is False, "a switched-off panel's dock drawn in its hidden panel")
+        assert panel_call("setPanelVisible", "(sb)", ("bottom", True))
+        wait_for(lambda: drawn_over_panel() is True and opened("bottom")
+                 and any(window["id"] == window_id and not window["hidden"]
+                         for window in kwin_geometry()["windows"]),
+                 "switched on, the panel shows and its stands are drawn past it again")
+        configure("bottom", {"pedestalShape": "none"})
+        wait_for(lambda: drawn_over_panel() is False, "without stands the dock is drawn in its panel")
+        print("PASS: a switched-off panel with stands hides with its Plasma panel; switched on, "
+              "it is drawn past the panel again", flush=True)
 
     folder_app_ids = {}
 
@@ -2504,6 +2528,7 @@ def run_interaction_matrix(free_panel):
             assert not {"showBadges", "showProgress"} & fields(panel).keys(), "unavailable controls remain exposed"
             wait_for(lambda: not overlay(panel).get("temporary"), "temporary backend outcome expires")
         print("PASS: source disconnect removes native/free feedback and controls; temporary status expires", flush=True)
+        switched_off_panel_with_stands()
 
     def run_runtime_ui_matrix():
         import subprocess

@@ -39,6 +39,42 @@ along long edge views at the texture limit. Tests: ctest
 helper checks in tst_PlatformGeometry, free-ring guards in
 `tileBubblesPlacementAndOrbitRenderUnderRhi`.
 
+Piece 3 (faults 3, 4): `src/model/PanelEdgeSize.h` (header only:
+`isSideEdge`, `isTopOrBottomEdge`, `edgeTurnsAcross`, `sizesNeverTurned`,
+`keepThicknessAcrossEdges`) turns width and height when the edge changes
+between top/bottom and left/right: a size left out or sent as stored is
+carried (width := stored height, height := stored width), one set to
+another value is kept, and a change giving both sizes with either set anew
+keeps both; a stored record whose thickness is over 256 and more than its
+length (never turned, from before) is left as it is, so moving it back
+heals it. Called first in `PanelWindow::preparePanelSettingsDraftOn` (the
+Fit-content and icon-size rules then read keys on the new edge; a carried
+length does not end Fit content; a healing move reads the old thickness on
+the new edge), in `applyNativePanelPlacementDraft`,
+`PresetApplication::preparePanel` (the preset's own values against the
+trial's Edge), `syncRegistryFromLegacySettings` and the first-run legacy
+import in `PanelRegistry::load`. Panel Studio turns its own full draft
+(`SettingsEditorModel.setPanelEdge` from `SettingsPopup.setFieldValue`,
+with the same never-turned check on the saved baseline; `rebase` drops
+sizes turned with an Edge change a newer one replaced). Fault 4:
+`DockWindowPolicy.overlayWanted` takes the panel's Visible
+(`configuration.visible`; undefined counts as on), so a switched-off
+Plasma-held panel draws its dock in its Plasma panel, which Plasma hides.
+Tests: PanelSettingsTransactionTest `movesAcrossKeepThicknessAndLength`,
+PresetPreviewSessionTest `anEdgeChangedInATrialTurnsThePresetsSize`,
+tst_SettingsEditorModel `test_edgeMovedAcrossTurnsWidthAndHeight`,
+PanelWindowCapabilityTest `edgeMovesKeepThicknessAndLength`,
+`studioEdgeMoveKeepsTheThickness` and the switched-off block of
+`dockWindowsAndBarPopupsFollowTheirRules`, PanelRegistryTest
+`migratesLegacyBottomPanelSettings` (sizes), tst_DockWindowPolicy
+`test_aSwitchedOffPanelDrawsInItsPanel`, and visibility-window.py
+`switched_off_panel_with_stands` (end of the content matrix in
+folder-interaction-smoke). studioTruthMatrix's side-edge base now has the
+bottom panel's sizes turned. Noticed, not fixed: a preset trial moves an
+existing panel to the preset's own edge; a preset trial on an existing bar
+is refused (`invalid-preview-record`: bars have no Plasma ownership token,
+which `PresetPreviewRecord` requires for a trial on an existing panel).
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

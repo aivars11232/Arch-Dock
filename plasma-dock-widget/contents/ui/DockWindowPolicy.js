@@ -6,11 +6,17 @@
 // edge panel that is always shown the dock is drawn in Arch Dock's own
 // see-through window over the panel; Plasma hides an auto-hiding panel through
 // the compositor, unseen by its widgets, so such a panel draws its dock in
-// itself. An Arch Dock bar never uses that window: the bar's own window
-// reaches past the bar instead (barReachWanted).
-function overlayWanted(inPlasmaPanel, standsOrHolograms, visibilityMode) {
+// itself. A panel switched off (Visible) is hidden by Plasma the same way, and
+// Plasma keeps a panel shown while that window over it shows, so a
+// switched-off panel draws its dock in itself too and goes with it; switched
+// on again, it is drawn in the window again. Until Arch Dock has answered, a
+// panel counts as switched on, as it counts as always shown. An Arch Dock bar
+// never uses that window: the bar's own window reaches past the bar instead
+// (barReachWanted).
+function overlayWanted(inPlasmaPanel, standsOrHolograms, visibilityMode, visible) {
     return Boolean(inPlasmaPanel) && Boolean(standsOrHolograms)
-        && String(visibilityMode || "always") === "always";
+        && String(visibilityMode || "always") === "always"
+        && visible !== false;
 }
 
 // A bar's dock fills the bar under the bar's widgets, so a second window over

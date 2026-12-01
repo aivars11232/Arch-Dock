@@ -141,14 +141,15 @@ PlasmoidItem {
     // Icons on stands, or floating as holograms, reach past their panel,
     // which would cut them. A Plasma edge panel always shown draws its dock
     // in Arch Dock's own window over the panel (OverflowHost); one that
-    // hides at times draws it in itself (DockWindowPolicy.js). An Arch Dock
+    // hides at times, or is switched off (Panels > Behavior > Visible),
+    // draws it in itself, so that Plasma can hide it (DockWindowPolicy.js). An Arch Dock
     // bar never uses that window: its own window reaches past the bar
     // (barReach), as deep as the stands and holograms need. That the dock
     // stands in a Plasma panel is known from its first frame.
     readonly property bool standsOrHolograms: String(configuration.pedestalShape || "none") !== "none"
         || configuration.hologramIcons === true
     readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted(
-        plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode)
+        plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode, configuration.visible)
     // Read by the bar: how far past its inner side this dock's stands and
     // holograms reach, and where they show there, in the dock's own
     // coordinates.

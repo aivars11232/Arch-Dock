@@ -15,6 +15,22 @@ TestCase {
         verify(!DockWindowPolicy.overlayWanted(false, true, "always"), "a bar or a free panel")
     }
 
+    // A Plasma edge panel switched off (Panels > Behavior > Visible) is
+    // hidden by Plasma as an auto-hiding one is, and Plasma keeps a panel
+    // shown while Arch Dock's window over it shows: its dock is drawn in the
+    // panel and goes with it. Switched on again, it is drawn over the panel
+    // again. Until Arch Dock answers, a panel counts as switched on. Bars and
+    // free panels never use that window, switched on or off.
+    function test_aSwitchedOffPanelDrawsInItsPanel() {
+        verify(!DockWindowPolicy.overlayWanted(true, true, "always", false), "switched off")
+        verify(DockWindowPolicy.overlayWanted(true, true, "always", true), "switched on again")
+        verify(DockWindowPolicy.overlayWanted(true, true, "always", undefined), "before Arch Dock answers")
+        verify(!DockWindowPolicy.overlayWanted(true, true, "auto-hide", true))
+        verify(!DockWindowPolicy.overlayWanted(true, false, "always", true), "no stands or holograms")
+        verify(!DockWindowPolicy.overlayWanted(false, true, "always", true), "a bar or a free panel")
+        verify(!DockWindowPolicy.overlayWanted(false, true, "always", false), "a bar or a free panel switched off")
+    }
+
     // Every bar with stands or holograms reaches past itself in its own
     // window, whether it hides at times or not.
     function test_everyBarWithStandsOrHologramsReachesPast() {

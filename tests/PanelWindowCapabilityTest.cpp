@@ -464,6 +464,8 @@ private slots:
     void studioArtworkPersistenceFailure();
     void studioEditsOnePanelAtATime();
     void barsFollowTheirRecords();
+    void edgeMovesKeepThicknessAndLength();
+    void studioEdgeMoveKeepsTheThickness();
     void removalReportsAndRefusals();
     void studioAddsBars();
     void presetTrialsOnANewPanelAreBars();
@@ -8282,17 +8284,19 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
 {
     // Which window draws a dock's stands and holograms, and where a free
     // panel's widget goes, are decided in DockWindowPolicy.js
-    // (tst_DockWindowPolicy.qml); the dock widget must ask it. Only a Plasma
-    // panel draws its dock in Arch Dock's window over the panel: in a bar
-    // that window lay over the bar's widgets and took their clicks. A bar's
-    // launcher icons are drawn once per widget, not anew each time the bar
-    // sends its list of widgets (on every hover).
+    // (tst_DockWindowPolicy.qml); the dock widget must ask it, with the
+    // panel's Visible. Only a Plasma panel draws its dock in Arch Dock's
+    // window over the panel: in a bar that window lay over the bar's widgets
+    // and took their clicks, and over a switched-off panel it kept the panel
+    // on the screen. A bar's launcher icons are drawn once per widget, not
+    // anew each time the bar sends its list of widgets (on every hover).
     const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
     QVERIFY(!applet.isEmpty());
     for (const QString &code : {
              QStringLiteral("import \"DockWindowPolicy.js\" as DockWindowPolicy"),
              QStringLiteral("readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted( "
-                            "plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode)"),
+                            "plasmaPanel !== null, standsOrHolograms, configuration.visibilityMode, "
+                            "configuration.visible)"),
              QStringLiteral("readonly property real barReach: DockWindowPolicy.barReachWanted(drawsBarSurface, "
                             "standsOrHolograms)"),
              QStringLiteral("const target = DockWindowPolicy.freeTarget(command.requested, "
@@ -8328,6 +8332,27 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     QVERIFY(!compact.contains(QStringLiteral("dialog.topMargin")));
     // A closed popup takes no input, as in Plasma's own popup container.
     QVERIFY(compact.contains(QStringLiteral("enabled: dialog.visible")));
+
+    // The dock reads Visible as saved: a Panel Studio draft that switches the
+    // panel off leaves the dock where it is drawn until Apply saves it.
+    {
+        QQmlApplicationEngine engine;
+        PanelWindow backend(engine);
+        auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+            ->contextProperty("panelRegistry").value<QObject *>());
+        QVERIFY(registry);
+        const auto revision = [&] { return registry->panelDefinition("bottom")->settingsRevision; };
+        QVERIFY(backend.applyPanelSettingsTransaction("bottom", revision(), {{"visible", true}})
+                    .value("success").toBool());
+        QCOMPARE(backend.panelRendererConfiguration("bottom").value("visible").toBool(), true);
+        QVERIFY(backend.previewPanelSettingsEditorDraft("bottom", revision(), {{"visible", false}}, {}, "studio")
+                    .value("success").toBool());
+        QCOMPARE(backend.panelRendererConfiguration("bottom").value("visible").toBool(), true);
+        backend.clearPanelSettingsPreview();
+        QVERIFY(backend.applyPanelSettingsTransaction("bottom", revision(), {{"visible", false}})
+                    .value("success").toBool());
+        QCOMPARE(backend.panelRendererConfiguration("bottom").value("visible").toBool(), false);
+    }
 }
 
 void PanelWindowCapabilityTest::studioTruthMatrix_data()
@@ -8364,6 +8389,14 @@ void PanelWindowCapabilityTest::studioTruthMatrix()
         base.insert(QStringLiteral("layout"), layout);
     else
         base.insert(QStringLiteral("edge"), combination.value(QStringLiteral("edge")));
+    // A side panel as moving the bottom panel there leaves it: as thick as
+    // that is, and as long as that is wide (src/model/PanelEdgeSize.h).
+    if (vertical) {
+        const auto bottom = registry->panelDefinition(panel);
+        QVERIFY(bottom);
+        base.insert(QStringLiteral("width"), bottom->placement.height);
+        base.insert(QStringLiteral("height"), bottom->placement.width);
+    }
     const QString theme = combination.value(QStringLiteral("theme")).toString();
     base.insert(QStringLiteral("rendererTier"), combination.value(QStringLiteral("tier")));
     base.insert(QStringLiteral("panelThemeId"), theme);
@@ -9229,6 +9262,248 @@ void PanelWindowCapabilityTest::openingStudioChecksRestartNeeded()
     backend.showSettings();
     QTRY_COMPARE(updates->property("state").toString(), QStringLiteral("restart-needed"));
     QVERIFY(updates->property("attention").toBool());
+}
+
+
+// A panel moved between a top or bottom edge and a side edge keeps its
+// thickness and length, as Plasma's own panel does, on every way a panel is
+// moved: a settings change, Panel Studio's whole draft, a saved profile's
+// panel, a bar (by its settings and by the placement draft), a preset tried
+// with its Edge changed, and the old settings putting the bottom panel back.
+void PanelWindowCapabilityTest::edgeMovesKeepThicknessAndLength()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto size = [&](const QString &panel) {
+        const auto definition = registry->panelDefinition(panel);
+        return definition ? QStringLiteral("%1x%2").arg(definition->placement.width).arg(definition->placement.height)
+                          : QString{};
+    };
+    const auto apply = [&](const QString &panel, const QVariantMap &values) {
+        const QVariantMap result = backend.applyPanelSettingsTransaction(
+            panel, registry->panelDefinition(panel)->settingsRevision, values);
+        if (!result.value("success").toBool())
+            qWarning() << "refused" << panel << values << result.value("errorCode").toString();
+        return result.value("success").toBool();
+    };
+    const auto studioDraft = [&](const QString &panel, const QString &edge) {
+        QVariantMap draft = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap();
+        draft.insert("edge", edge);
+        return draft;
+    };
+
+    // The top panel: 720 long, 76 thick, fitted to its content.
+    QCOMPARE(size("top"), QStringLiteral("720x76"));
+    QVERIFY(registry->panelDefinition("top")->placement.dynamic);
+    const int icons = registry->panelDefinition("top")->iconStyle.size;
+    // The Edge alone, to the left and back.
+    QVERIFY(apply("top", {{"edge", "left"}}));
+    QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("left"));
+    QCOMPARE(size("top"), QStringLiteral("76x720"));
+    QVERIFY(registry->panelDefinition("top")->placement.dynamic);
+    QCOMPARE(registry->panelDefinition("top")->iconStyle.size, icons);
+    QVERIFY(apply("top", {{"edge", "top"}}));
+    QCOMPARE(size("top"), QStringLiteral("720x76"));
+    // Panel Studio's whole draft.
+    QVERIFY(apply("top", studioDraft("top", "right")));
+    QCOMPARE(size("top"), QStringLiteral("76x720"));
+    QVERIFY(apply("top", studioDraft("top", "top")));
+    QCOMPARE(size("top"), QStringLiteral("720x76"));
+
+    // A saved profile's panel turns in the profile; the desktop's stays.
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Edges"),
+        {*registry->panelDefinition("top")}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    QVariantMap profileDraft = backend.profilePanelEditorSnapshot(profileId, "top", "studio")
+        .value("panelValues").toMap();
+    profileDraft.insert("edge", "left");
+    const QVariantMap saved = backend.applyProfilePanelSettings(profileId, "top", profile->revision, profileDraft);
+    QVERIFY2(saved.value("success").toBool(), qPrintable(saved.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, "top")->placement.edge, QStringLiteral("left"));
+    QCOMPARE(storedProfilePanel(profileId, "top")->placement.width, 76);
+    QCOMPARE(storedProfilePanel(profileId, "top")->placement.height, 720);
+    QCOMPARE(size("top"), QStringLiteral("720x76"));
+
+    // Moved and sized at once: the thickness set on the new edge takes the
+    // icons along; a length set by hand ends fitting to content.
+    QVERIFY(apply("top", {{"edge", "left"}, {"width", 60}}));
+    QCOMPARE(size("top"), QStringLiteral("60x720"));
+    QVERIFY(registry->panelDefinition("top")->placement.dynamic);
+    const int thinner = registry->panelDefinition("top")->iconStyle.size;
+    QVERIFY(thinner < icons);
+    QVERIFY(apply("top", {{"edge", "top"}, {"width", 640}}));
+    QCOMPARE(size("top"), QStringLiteral("640x60"));
+    QVERIFY(!registry->panelDefinition("top")->placement.dynamic);
+    QCOMPARE(registry->panelDefinition("top")->iconStyle.size, thinner);
+
+    // A bar, by its settings and by the placement draft: the bar host's
+    // record keeps the thickness and the length.
+    const QString bar = backend.createBar("top", "launcher");
+    QVERIFY(!bar.isEmpty());
+    const auto barRecordOf = [&](const QString &id) {
+        for (const QJsonValue &value : QJsonDocument::fromJson(backend.barHostRecordsJson().toUtf8()).array())
+            if (value.toObject().value("id").toString() == id)
+                return value.toObject();
+        return QJsonObject{};
+    };
+    const auto barRecord = [&] { return barRecordOf(bar); };
+    const int thickness = barRecord().value("thickness").toInt();
+    const int length = barRecord().value("fixedLength").toInt();
+    QVERIFY(thickness > 0 && thickness < length);
+    QVERIFY(apply(bar, {{"edge", "left"}}));
+    QCOMPARE(barRecord().value("edge").toString(), QStringLiteral("left"));
+    QCOMPARE(barRecord().value("thickness").toInt(), thickness);
+    QCOMPARE(barRecord().value("fixedLength").toInt(), length);
+    const QVariantMap placed = backend.applyNativePanelPlacementDraft(bar, {{"edge", "top"}});
+    QVERIFY2(placed.value("success").toBool(), qPrintable(placed.value("errorCode").toString()));
+    QCOMPARE(barRecord().value("edge").toString(), QStringLiteral("top"));
+    QCOMPARE(barRecord().value("thickness").toInt(), thickness);
+    QCOMPARE(barRecord().value("fixedLength").toInt(), length);
+
+    // A preset tried on a new panel (a bar the bar host shows before it is
+    // kept), its Edge changed in the trial: the preset's own width and
+    // height trade places.
+    QVariantMap trial = session->beginPreview({{"kind", "panel"}, {"presetId", "obsidian-glass-dock"},
+                                               {"panelId", "bottom"}, {"newPanel", true}});
+    QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+    // A failed check below still ends the trial, so it is not left for the
+    // next test to recover.
+    const auto endTrial = qScopeGuard([&] { if (session->active()) session->cancel(); });
+    const QString tried = session->status().value("panelId").toString();
+    QVERIFY(session->previewDefinition(tried));
+    const QString presetEdge = session->previewDefinition(tried)->placement.edge;
+    QVERIFY2(presetEdge == QStringLiteral("bottom") || presetEdge == QStringLiteral("top"), qPrintable(presetEdge));
+    const int presetLength = session->previewDefinition(tried)->placement.width;
+    const int presetThickness = session->previewDefinition(tried)->placement.height;
+    QVERIFY(presetThickness > 0 && presetThickness < presetLength);
+    trial = session->updateDraft({{"edge", "right"}});
+    QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+    QCOMPARE(session->previewDefinition(tried)->placement.edge, QStringLiteral("right"));
+    QCOMPARE(session->previewDefinition(tried)->placement.width, presetThickness);
+    QCOMPARE(session->previewDefinition(tried)->placement.height, presetLength);
+    QCOMPARE(barRecordOf(tried).value("edge").toString(), QStringLiteral("right"));
+    QCOMPARE(barRecordOf(tried).value("thickness").toInt(), presetThickness);
+    QCOMPARE(barRecordOf(tried).value("fixedLength").toInt(), presetLength);
+    QVERIFY(session->cancel().value("success").toBool());
+    QVERIFY(barRecordOf(tried).isEmpty());
+
+    // The old settings put the bottom panel back on their edge: as thick as
+    // it was there.
+    const auto bottom = *registry->panelDefinition("bottom");
+    QCOMPARE(bottom.placement.edge, QStringLiteral("bottom"));
+    QVERIFY(apply("bottom", {{"edge", "left"}}));
+    QCOMPARE(size("bottom"), QStringLiteral("%1x%2").arg(bottom.placement.height).arg(bottom.placement.width));
+    backend.applyProfile(QStringLiteral("waybar"));
+    QCOMPARE(registry->panelValue("bottom", "edge").toString(), QStringLiteral("bottom"));
+    QCOMPARE(size("bottom"), QStringLiteral("%1x%2").arg(bottom.placement.width).arg(bottom.placement.height));
+
+    // A panel moved across before sizes turned (a left panel 720 thick and
+    // 76 long) is put right by moving it back, and its icons follow the
+    // thickness it really had, 76, not the 720 it was saved with.
+    QVERIFY(apply("top", {{"edge", "top"}, {"width", 720}, {"height", 76}}));
+    const int iconsAt76 = registry->panelDefinition("top")->iconStyle.size;
+    QVERIFY(apply("top", {{"height", 80}}));
+    const int iconsAt80 = registry->panelDefinition("top")->iconStyle.size;
+    QVERIFY(iconsAt80 != iconsAt76);
+    QVERIFY(registry->updatePanelChecked("top", {{"edge", "left"}, {"width", 720}, {"height", 76},
+                                                 {"iconSize", iconsAt76}}));
+    QCOMPARE(size("top"), QStringLiteral("720x76"));
+    QVERIFY(apply("top", {{"edge", "top"}, {"height", 80}}));
+    QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("top"));
+    QCOMPARE(size("top"), QStringLiteral("720x80"));
+    QCOMPARE(registry->panelDefinition("top")->iconStyle.size, iconsAt80);
+}
+
+// In Panel Studio a thickness set before the panel is moved across stays its
+// thickness: the draft turns its sizes as the Edge is chosen, so the Size
+// page shows the sizes Apply saves.
+void PanelWindowCapabilityTest::studioEdgeMoveKeepsTheThickness()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup;
+    const auto open = [&] {
+        popup.reset(component.createWithInitialProperties({{"selectedPanelId", "top"}}));
+        auto *studio = qobject_cast<QQuickWindow *>(popup.get());
+        if (!studio) return false;
+        studio->show();
+        return QTest::qWaitForWindowExposed(studio);
+    };
+    QVERIFY(open());
+    const auto value = [&](const QString &key) {
+        QVariant result;
+        QMetaObject::invokeMethod(popup.get(), "panelValue", Q_RETURN_ARG(QVariant, result),
+                                  Q_ARG(QVariant, key), Q_ARG(QVariant, QVariant()));
+        return result.toInt();
+    };
+    const auto set = [&](const QString &key, const QVariant &to) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, to));
+    };
+    const auto apply = [&] {
+        QVariant applied;
+        QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied));
+        return applied.toBool();
+    };
+    QTRY_COMPARE(value("width"), 720);
+    QCOMPARE(value("height"), 76);
+    // Made thicker on the top edge, then moved to the left.
+    QVERIFY(set("height", 90));
+    QVERIFY(set("edge", "left"));
+    QCOMPARE(value("width"), 90);
+    QCOMPARE(value("height"), 720);
+    QVERIFY2(apply(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("left"));
+    QCOMPARE(registry->panelValue("top", "width").toInt(), 90);
+    QCOMPARE(registry->panelValue("top", "height").toInt(), 720);
+    // From side to side nothing turns; back on top it turns again, and back
+    // where it was saved there is nothing to apply.
+    QVERIFY(set("edge", "right"));
+    QCOMPARE(value("width"), 90);
+    QVERIFY(set("edge", "top"));
+    QCOMPARE(value("width"), 720);
+    QCOMPARE(value("height"), 90);
+    QVERIFY(set("edge", "left"));
+    QVERIFY(!popup->property("hasPendingChanges").toBool());
+    // A length set on the new edge equal to a saved size stays as set.
+    QVERIFY(set("edge", "top"));
+    QVERIFY(set("width", 90));
+    QCOMPARE(value("width"), 90);
+    QCOMPARE(value("height"), 90);
+    QVERIFY2(apply(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("top"));
+    QCOMPARE(registry->panelValue("top", "width").toInt(), 90);
+    QCOMPARE(registry->panelValue("top", "height").toInt(), 90);
+
+    // A panel saved before sizes turned (a left panel 720 thick and 76
+    // long) is put right in Panel Studio by moving it back.
+    popup.reset();
+    QVERIFY(registry->updatePanelChecked("top", {{"edge", "left"}, {"width", 720}, {"height", 76}}));
+    QVERIFY(open());
+    QTRY_COMPARE(value("width"), 720);
+    QCOMPARE(value("height"), 76);
+    QVERIFY(set("edge", "top"));
+    QCOMPARE(value("width"), 720);
+    QCOMPARE(value("height"), 76);
+    QVERIFY2(apply(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(registry->panelValue("top", "edge").toString(), QStringLiteral("top"));
+    QCOMPARE(registry->panelValue("top", "width").toInt(), 720);
+    QCOMPARE(registry->panelValue("top", "height").toInt(), 76);
 }
 
 #include "PanelWindowCapabilityTest.moc"

@@ -552,6 +552,7 @@ qt_add_executable(
   src/model/IconEntryIdentity.cpp
   src/model/PanelSettingsSchema.h
   src/model/PanelSettingsSchema.cpp
+  src/model/PanelEdgeSize.h
   src/model/PanelCapabilityResolver.h
   src/model/PanelCapabilityResolver.cpp
   src/model/PanelRuntimeState.h

@@ -241,6 +241,46 @@ function stagePanelValues(session, values) {
     return result;
 }
 
+// Whether a panel moved from one edge to another turns across: from a top
+// or bottom edge to a side edge, or back (src/model/PanelEdgeSize.h). A free
+// panel has no edge to turn.
+function edgeTurnsAcross(from, to) {
+    const side = edge => edge === "left" || edge === "right";
+    const along = edge => edge === "top" || edge === "bottom";
+    const a = String(from), b = String(to);
+    return (side(a) && along(b)) || (along(a) && side(b));
+}
+
+// Whether saved sizes were never turned: a panel moved across before sizes
+// turned is thicker than it is long and past any panel's thickness
+// (src/model/PanelEdgeSize.h). Its width and height already fit the other
+// kind of edge.
+function sizesNeverTurned(edge, width, height) {
+    const side = edge === "left" || edge === "right";
+    const thickness = side ? width : height;
+    const length = side ? height : width;
+    return thickness > 256 && thickness > length;
+}
+
+// The Edge chosen. A panel turned across keeps its thickness and length:
+// its width and height trade places in the draft at once, as Apply saves
+// them, so the Size page shows the sizes the panel will have and a
+// thickness set before the move stays its thickness. Saved sizes never
+// turned stay as they are, so moving such a panel back puts it right. A
+// draft without both sizes leaves them to the backend, which turns them as
+// it saves.
+function setPanelEdge(session, edge) {
+    const before = String(panelValue(session, "edge", ""));
+    const result = setPanelValue(session, "edge", edge);
+    const saved = result.panelBaseline || {};
+    if (!hasOwn(saved, "width") || !hasOwn(saved, "height")
+            || !edgeTurnsAcross(before, panelValue(result, "edge", ""))
+            || sizesNeverTurned(String(saved.edge), Number(saved.width), Number(saved.height)))
+        return result;
+    return stagePanelValues(result, { width: panelValue(session, "height", 0),
+                                      height: panelValue(session, "width", 0) });
+}
+
 function platformTier(tier) {
     return ["baked2.5d", "true3d"].includes(String(tier || ""));
 }
@@ -573,6 +613,13 @@ function rebase(session, snapshot) {
         return kept;
     };
     rebased.panelChanges = keep(session.panelChanges, session.panelBaseline, rebased.panelBaseline);
+    // An Edge change that a newer one replaced takes the sizes turned with
+    // it along, so that they fit the edge the panel is on.
+    if (hasOwn(session.panelChanges, "edge") && !hasOwn(rebased.panelChanges, "edge")
+            && edgeTurnsAcross(String(session.panelBaseline.edge), String(session.panelChanges.edge))) {
+        delete rebased.panelChanges.width;
+        delete rebased.panelChanges.height;
+    }
     rebased.globalChanges = keep(session.globalChanges, session.globalBaseline, rebased.globalBaseline);
     rebased.flatLookValues = copyValue(session.flatLookValues || {});
     rebased.restoredLookKeys = (session.restoredLookKeys || []).slice();

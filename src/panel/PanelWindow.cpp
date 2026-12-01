@@ -11,6 +11,7 @@
 
 #include "../PanelVisibility.h"
 #include "../IntentionalStop.h"
+#include "../model/PanelEdgeSize.h"
 
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -694,14 +695,18 @@ void PanelWindow::syncRegistryFromLegacySettings()
         }
     }
 
-    m_panelRegistry.updatePanel(
-        QStringLiteral("bottom"),
-        {{QStringLiteral("edge"), m_settings.position()},
-         {QStringLiteral("alignment"), m_settings.alignment()},
-         {QStringLiteral("type"), m_settings.bottomPanelType()},
-         {QStringLiteral("visibilityMode"), m_settings.autoHide()
-             ? QStringLiteral("auto-hide")
-             : QStringLiteral("always")}});
+    QVariantMap bottomValues{
+        {QStringLiteral("edge"), m_settings.position()},
+        {QStringLiteral("alignment"), m_settings.alignment()},
+        {QStringLiteral("type"), m_settings.bottomPanelType()},
+        {QStringLiteral("visibilityMode"), m_settings.autoHide()
+            ? QStringLiteral("auto-hide")
+            : QStringLiteral("always")}};
+    // Put back on the edge the old settings name, the bottom panel keeps its
+    // thickness and length (PanelEdgeSize.h).
+    if (const auto stored = m_panelRegistry.panelDefinition(QStringLiteral("bottom")))
+        ArchDock::keepThicknessAcrossEdges(stored->toLegacyMap(), &bottomValues);
+    m_panelRegistry.updatePanel(QStringLiteral("bottom"), bottomValues);
     m_panelRegistry.updatePanel(
         QStringLiteral("top"),
         {{QStringLiteral("type"), m_settings.topPanelType()}});

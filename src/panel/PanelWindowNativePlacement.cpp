@@ -12,6 +12,7 @@
 #include "../ScreenIdentity.h"
 #include "../integration/PlasmaPanelAdapter.h"
 #include "../integration/PlasmaPanelScreenGuard.h"
+#include "../model/PanelEdgeSize.h"
 #include "../model/PanelSettingsSchema.h"
 
 #include <QDBusConnection>
@@ -1187,6 +1188,10 @@ QVariantMap PanelWindow::applyNativePanelPlacementDraft(const QString &panelId,
         recordNativePanelPlacementResult(panelId, invalid);
         return nativePanelPlacementStatus(panelId);
     }
+    // A panel moved between a top or bottom edge and a side edge keeps its
+    // thickness and length, as Panel Studio moves it (PanelEdgeSize.h).
+    if (const auto stored = m_panelRegistry.panelDefinition(panelId))
+        ArchDock::keepThicknessAcrossEdges(stored->toLegacyMap(), &candidate);
 
     if (candidate.contains(QStringLiteral("floatingMargin")) &&
         candidate.value(QStringLiteral("floatingMargin")).toInt() > 0)

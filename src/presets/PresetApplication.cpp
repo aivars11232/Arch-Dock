@@ -1,6 +1,7 @@
 // Preset preparation shared by auditions, application and defaults.
 #include "PresetApplication.h"
 #include "UserPresetStore.h"
+#include "../model/PanelEdgeSize.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -56,7 +57,12 @@ std::optional<PanelSettingsTransactionDraft> PresetApplication::preparePanel(
             values.remove(key);
     }
     if (recommendedIcons) values.insert(recommendedIcons->panelValues());
-    values.insert(customizations);
+    // An Edge changed in a trial between a top or bottom edge and a side
+    // edge turns the preset's own width and height with it, unless the trial
+    // sets them too (PanelEdgeSize.h).
+    QVariantMap changes = customizations;
+    keepThicknessAcrossEdges(values, &changes);
+    values.insert(changes);
     auto result = prepare(snapshot, globals, values, errorCode);
     if (!result) return std::nullopt;
     auto &candidate = result->candidatePanel;

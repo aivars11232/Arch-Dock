@@ -740,6 +740,10 @@ void PanelRegistryTest::migratesLegacyBottomPanelSettings()
 
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("edge")).toString(),
              QStringLiteral("right"));
+    // Put on a side edge by the old settings, the panel keeps a bottom
+    // panel's thickness and length (src/model/PanelEdgeSize.h).
+    QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("width")).toInt(), 76);
+    QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("height")).toInt(), 720);
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("alignment")).toString(),
              QStringLiteral("end"));
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("screen")).toInt(), 2);

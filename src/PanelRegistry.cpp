@@ -5,6 +5,7 @@
 #include "PanelRegistry.h"
 #include "DockSettings.h"
 #include "model/PanelDefinition.h"
+#include "model/PanelEdgeSize.h"
 #include "model/PanelNaming.h"
 #include "model/IconEntryIdentity.h"
 #include "model/PanelSettingsSchema.h"
@@ -3957,8 +3958,12 @@ void PanelRegistry::load()
         const bool suiteVisible = settings.value(QStringLiteral("dock/desktopSuite"), false).toBool();
         QVariantMap bottom = makePanel(QStringLiteral("bottom"), tr("Bottom panel"), QStringLiteral("bottom"), true);
         bottom.insert(QStringLiteral("visible"), settings.value(QStringLiteral("dock/bottomPanelVisible"), true).toBool());
-        bottom.insert(QStringLiteral("edge"), normalizeValue(
-            QStringLiteral("edge"), settings.value(QStringLiteral("dock/position"), QStringLiteral("bottom"))));
+        // An old setting that put the panel on a side edge keeps a panel's
+        // thickness there (PanelEdgeSize.h).
+        QVariantMap legacyEdge{{QStringLiteral("edge"), normalizeValue(
+            QStringLiteral("edge"), settings.value(QStringLiteral("dock/position"), QStringLiteral("bottom")))}};
+        ArchDock::keepThicknessAcrossEdges(bottom, &legacyEdge);
+        bottom.insert(legacyEdge);
         bottom.insert(QStringLiteral("alignment"), normalizeValue(
             QStringLiteral("alignment"), settings.value(QStringLiteral("dock/alignment"), QStringLiteral("center"))));
         bottom.insert(QStringLiteral("screen"), legacyScreen);

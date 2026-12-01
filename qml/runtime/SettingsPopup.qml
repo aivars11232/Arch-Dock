@@ -970,7 +970,10 @@ Window {
             editorSession = EditorModel.setGlobalValue(editorSession, field.key, value);
         } else {
             const previous = String(panelValue(field.key, ""));
-            editorSession = EditorModel.setPanelValue(editorSession, field.key, value);
+            // Moved across (a top or bottom edge to a side edge, or back),
+            // the panel keeps its thickness: the draft turns its sizes.
+            editorSession = String(field.key) === "edge" ? EditorModel.setPanelEdge(editorSession, value)
+                : EditorModel.setPanelValue(editorSession, field.key, value);
             const pair = lookPairs[field.key];
             if (pair !== undefined)
                 editorSession = EditorModel.setPanelValue(editorSession, pair.key, pair.value(value));

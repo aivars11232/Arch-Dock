@@ -22,6 +22,24 @@
   the Glow animation lights the icon. A hologram's light leaves its stand's
   lens. The same for Arch Dock's own bars in 3D.
 
+- **A panel moved to another kind of edge keeps its thickness.** Moving a
+  panel between a top or bottom edge and a side edge (Panels > General >
+  Edge) made it as thick as it had been long: the top panel moved to the
+  left became 720 px thick, its icons floating far from the screen's edge.
+  Its width and height now trade places, so it keeps its thickness and
+  length, as Plasma's own panel does; Panel Studio's Size page shows the
+  new sizes as soon as the edge is chosen. The same for bars, a saved
+  profile's panels, a preset tried with its Edge changed, and the old
+  settings' bottom panel. Sizes set in the same change stay as set, and a
+  panel made too thick this way before is put right by moving it back.
+
+- **An edge panel switched off goes with its stands.** An edge panel always
+  shown with stands or holographic icons, switched off with Panels >
+  Behavior > Visible, stayed drawn at the screen's edge, over windows and
+  taking clicks there, also after a Plasma restart or a login. Switched
+  off, it now hides with its Plasma panel; switched on, its stands and
+  holograms reach past the panel again.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

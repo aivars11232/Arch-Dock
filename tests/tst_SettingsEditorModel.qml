@@ -821,4 +821,57 @@ TestCase {
         compare(JSON.stringify(EditorModel.presetPreviewTheme(
             { preview: { themeDefinition: "not-a-record" } })), "{}");
     }
+
+    // An Edge chosen between a top or bottom edge and a side edge turns the
+    // draft's width and height at once, so a thickness set before the move
+    // stays the thickness and the Size page shows the sizes Apply saves.
+    function test_edgeMovedAcrossTurnsWidthAndHeight() {
+        const source = snapshot("top", 3)
+        source.panelValues = Object.assign(source.panelValues,
+                                           { edge: "top", width: 720, height: 76, dynamic: true })
+        const session = EditorModel.load(source)
+        const left = EditorModel.setPanelEdge(session, "left")
+        compare(EditorModel.panelValue(left, "edge", ""), "left")
+        compare(EditorModel.panelValue(left, "width", 0), 76)
+        compare(EditorModel.panelValue(left, "height", 0), 720)
+        compare(EditorModel.transactionPanelCandidate(left).width, 76)
+        const right = EditorModel.setPanelEdge(left, "right")
+        compare(EditorModel.panelValue(right, "width", 0), 76)
+        compare(EditorModel.panelValue(right, "height", 0), 720)
+        verify(!EditorModel.dirty(EditorModel.setPanelEdge(right, "top")), "back where it was: nothing to apply")
+        const thicker = EditorModel.setPanelEdge(EditorModel.setPanelValue(session, "height", 96), "left")
+        compare(EditorModel.panelValue(thicker, "width", 0), 96)
+        compare(EditorModel.panelValue(thicker, "height", 0), 720)
+        // Without both sizes in the draft, the backend turns them as it saves.
+        const partial = snapshot("top", 1)
+        partial.panelValues = Object.assign(partial.panelValues, { edge: "top", width: 720 })
+        const noHeight = EditorModel.setPanelEdge(EditorModel.load(partial), "left")
+        compare(EditorModel.panelValue(noHeight, "edge", ""), "left")
+        compare(EditorModel.panelValue(noHeight, "width", 0), 720)
+        compare(EditorModel.panelValue(noHeight, "height", -1), -1)
+        // A side panel saved thicker than it is long (moved before sizes
+        // turned) keeps its sizes when moved back: they fit the top edge.
+        const broken = snapshot("top", 4)
+        broken.panelValues = Object.assign(broken.panelValues, { edge: "left", width: 720, height: 76 })
+        const healed = EditorModel.setPanelEdge(EditorModel.load(broken), "top")
+        compare(EditorModel.panelValue(healed, "edge", ""), "top")
+        compare(EditorModel.panelValue(healed, "width", 0), 720)
+        compare(EditorModel.panelValue(healed, "height", 0), 76)
+        verify(EditorModel.sizesNeverTurned("left", 720, 76))
+        verify(EditorModel.sizesNeverTurned("top", 76, 420))
+        verify(!EditorModel.sizesNeverTurned("left", 76, 720))
+        verify(!EditorModel.sizesNeverTurned("left", 240, 60))
+        // An Edge change a newer saved one replaced takes its turned sizes
+        // along: the sizes fit the edge the panel is on.
+        const newer = snapshot("top", 5)
+        newer.panelValues = Object.assign(newer.panelValues, { edge: "bottom", width: 720, height: 76, dynamic: true })
+        const rebased = EditorModel.rebase(left, newer)
+        compare(EditorModel.panelValue(rebased, "edge", ""), "bottom")
+        compare(EditorModel.panelValue(rebased, "width", 0), 720)
+        compare(EditorModel.panelValue(rebased, "height", 0), 76)
+        verify(!EditorModel.dirty(rebased))
+        verify(EditorModel.edgeTurnsAcross("bottom", "right"))
+        verify(!EditorModel.edgeTurnsAcross("free", "left"))
+        verify(!EditorModel.edgeTurnsAcross("top", "bottom"))
+    }
 }

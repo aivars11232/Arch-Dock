@@ -1,4 +1,5 @@
 #include "panel/PanelSettingsTransaction.h"
+#include "model/PanelEdgeSize.h"
 
 #include <QTest>
 
@@ -23,6 +24,7 @@ private slots:
     void capabilityValidationRunsAfterCandidateNormalization();
     void capabilityRejectionStopsBeforePersistenceAndHostApplication();
     void requiredHostFailuresAreAttachedAndFailTheOutcome();
+    void movesAcrossKeepThicknessAndLength();
 };
 
 void PanelSettingsTransactionTest::completeCandidateIsNormalizedAndRevisioned()
@@ -361,6 +363,74 @@ void PanelSettingsTransactionTest::requiredHostFailuresAreAttachedAndFailTheOutc
     QCOMPARE(serialized.value(QStringLiteral("rollbackRevision")).toULongLong(),
              quint64{5});
     QCOMPARE(serialized.value(QStringLiteral("hostResults")).toList().size(), 2);
+}
+
+// A panel moved between a top or bottom edge and a side edge keeps its
+// thickness and length: its width and height trade places. A size set anew
+// in the same change stays as set.
+void PanelSettingsTransactionTest::movesAcrossKeepThicknessAndLength()
+{
+    const QVariantMap top{{"edge", "top"}, {"width", 720}, {"height", 76}};
+    QVariantMap change{{"edge", "left"}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(top, &change), (QStringList{"width", "height"}));
+    QCOMPARE(change.value("width").toInt(), 76);
+    QCOMPARE(change.value("height").toInt(), 720);
+    // Panel Studio's whole draft carries the sizes as saved: the same.
+    change = {{"edge", "right"}, {"width", 720}, {"height", 76}, {"opacity", 0.5}};
+    ArchDock::keepThicknessAcrossEdges(top, &change);
+    QCOMPARE(change.value("width").toInt(), 76);
+    QCOMPARE(change.value("height").toInt(), 720);
+    QCOMPARE(change.value("opacity").toDouble(), 0.5);
+    // A size set anew stays as set; the other is carried over.
+    change = {{"edge", "left"}, {"width", 60}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(top, &change), QStringList{"height"});
+    QCOMPARE(change.value("width").toInt(), 60);
+    QCOMPARE(change.value("height").toInt(), 720);
+    change = {{"edge", "left"}, {"width", 92}, {"height", 600}};
+    QVERIFY(ArchDock::keepThicknessAcrossEdges(top, &change).isEmpty());
+    QCOMPARE(change.value("width").toInt(), 92);
+    QCOMPARE(change.value("height").toInt(), 600);
+    // Both sizes given, either set anew: both stay as given, as Panel Studio
+    // turns its own draft (a length set equal to the old thickness too).
+    change = {{"edge", "left"}, {"width", 76}, {"height", 76}};
+    QVERIFY(ArchDock::keepThicknessAcrossEdges(top, &change).isEmpty());
+    QCOMPARE(change.value("width").toInt(), 76);
+    QCOMPARE(change.value("height").toInt(), 76);
+    // And back to the bottom.
+    const QVariantMap left{{"edge", "left"}, {"width", 76}, {"height", 720}};
+    change = {{"edge", "bottom"}};
+    ArchDock::keepThicknessAcrossEdges(left, &change);
+    QCOMPARE(change.value("width").toInt(), 720);
+    QCOMPARE(change.value("height").toInt(), 76);
+    // Sizes saved before this rule, a side panel as thick as it was long,
+    // are left as they are: moving such a panel back puts it right.
+    const QVariantMap neverTurned{{"edge", "left"}, {"width", 720}, {"height", 76}};
+    change = {{"edge", "top"}};
+    QVERIFY(ArchDock::keepThicknessAcrossEdges(neverTurned, &change).isEmpty());
+    QCOMPARE(change, (QVariantMap{{"edge", "top"}}));
+    QVERIFY(ArchDock::sizesNeverTurned(neverTurned));
+    QVERIFY(ArchDock::sizesNeverTurned({{"edge", "top"}, {"width", 76}, {"height", 420}}));
+    QVERIFY(!ArchDock::sizesNeverTurned(top));
+    QVERIFY(!ArchDock::sizesNeverTurned(left));
+    // Up to 256 thick a panel may be meant thicker than long: its sizes are
+    // taken as they are and turned.
+    const QVariantMap thickShort{{"edge", "left"}, {"width", 240}, {"height", 60}};
+    QVERIFY(!ArchDock::sizesNeverTurned(thickShort));
+    change = {{"edge", "bottom"}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(thickShort, &change), (QStringList{"width", "height"}));
+    QCOMPARE(change.value("width").toInt(), 60);
+    QCOMPARE(change.value("height").toInt(), 240);
+    // Same kind of edge, a free panel, or no edge in the change: nothing turns.
+    for (const QVariantMap &same : {QVariantMap{{"edge", "bottom"}}, QVariantMap{{"edge", "free"}},
+                                    QVariantMap{{"opacity", 0.5}}})
+    {
+        change = same;
+        QVERIFY(ArchDock::keepThicknessAcrossEdges(top, &change).isEmpty());
+        QCOMPARE(change, same);
+    }
+    QVERIFY(ArchDock::edgeTurnsAcross(" TOP", "Left"));
+    QVERIFY(!ArchDock::edgeTurnsAcross("free", "left"));
+    QVERIFY(!ArchDock::edgeTurnsAcross("left", "right"));
 }
 
 QTEST_MAIN(PanelSettingsTransactionTest)

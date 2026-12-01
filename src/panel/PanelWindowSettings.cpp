@@ -11,6 +11,7 @@
 #include "../ScreenIdentity.h"
 #include "../integration/PlasmaPanelAdapter.h"
 #include "../model/PanelIconCapacity.h"
+#include "../model/PanelEdgeSize.h"
 #include "../model/PanelNaming.h"
 #include "../model/PanelSettingsSchema.h"
 #include "../presets/PresetApplication.h"
@@ -1967,13 +1968,25 @@ PanelWindow::preparePanelSettingsDraftOn(
     request.panelId = panelId;
     request.expectedRevision = expectedRevision;
     request.panelValues = panelValues;
-    // A length set by hand ends fitting to content, as Plasma's panel takes
-    // a custom length: fitted, the panel would take no length.
     const QVariantMap stored = currentPanel.toLegacyMap();
     const QString edge = stored.value(QStringLiteral("edge")).toString();
-    const QString lengthKey = edge == QStringLiteral("left") || edge == QStringLiteral("right")
-        ? QStringLiteral("height") : QStringLiteral("width");
-    if (request.panelValues.contains(lengthKey) && !request.panelValues.contains(QStringLiteral("dynamic"))
+    // A panel moved between a top or bottom edge and a side edge keeps its
+    // thickness and length: its width and height trade places, unless the
+    // same change sets them anew (PanelEdgeSize.h). It comes first, so that
+    // the two rules below read the sizes on the edge the panel goes to.
+    const QStringList carried = ArchDock::keepThicknessAcrossEdges(stored, &request.panelValues);
+    const bool across = request.panelValues.contains(QStringLiteral("edge"))
+        && ArchDock::edgeTurnsAcross(edge, request.panelValues.value(QStringLiteral("edge")).toString());
+    const QString sizedEdge = across ? request.panelValues.value(QStringLiteral("edge")).toString() : edge;
+    const auto lengthKeyOn = [](const QString &on) {
+        return ArchDock::isSideEdge(on) ? QStringLiteral("height") : QStringLiteral("width");
+    };
+    // A length set by hand ends fitting to content, as Plasma's panel takes
+    // a custom length: fitted, the panel would take no length. A length a
+    // move carried over was not set by hand.
+    const QString lengthKey = lengthKeyOn(sizedEdge);
+    if (request.panelValues.contains(lengthKey) && !carried.contains(lengthKey)
+        && !request.panelValues.contains(QStringLiteral("dynamic"))
         && stored.value(QStringLiteral("dynamic")).toBool())
         request.panelValues.insert(QStringLiteral("dynamic"), false);
     // An edge panel made thicker or thinner by hand takes its icons with
@@ -1981,10 +1994,15 @@ PanelWindow::preparePanelSettingsDraftOn(
     // same change sets the icon size itself. Icons that fill the panel (its
     // thickness less a margin, the default) keep filling it, so a thickness
     // set back gives the same icons back; icons of a size chosen by hand
-    // scale by the thickness's ratio, within their range.
+    // scale by the thickness's ratio, within their range. The thickness it
+    // had is read on the edge it leaves: a move across keeps the thickness,
+    // and with it the icons. Sizes never turned (moved across before sizes
+    // turned) already fit the edge it goes to, so they are read there.
     const QString thicknessKey = lengthKey == QStringLiteral("height") ? QStringLiteral("width")
                                                                        : QStringLiteral("height");
-    const int oldThickness = stored.value(thicknessKey).toInt();
+    const QString thicknessWasOn = across && ArchDock::sizesNeverTurned(stored) ? sizedEdge : edge;
+    const int oldThickness = stored.value(lengthKeyOn(thicknessWasOn) == QStringLiteral("height")
+        ? QStringLiteral("width") : QStringLiteral("height")).toInt();
     const int newThickness = request.panelValues.value(thicknessKey).toInt();
     if (edge != QStringLiteral("free") && request.panelValues.contains(thicknessKey)
         && !request.panelValues.contains(QStringLiteral("iconSize")) && oldThickness > 0 && newThickness > 0
