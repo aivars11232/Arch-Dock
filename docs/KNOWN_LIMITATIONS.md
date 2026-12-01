@@ -525,6 +525,21 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
 - On top and right edge panels an icon's window list can open over the
   panel: their icons still take their outward side as on bottom and left
   panels (fault 23 of the edge-panel check, still open).
+- On an edge panel or a bar an Inherited and a None segment look the same:
+  the panel's look runs under both, and only a Solid background is a
+  segment's own. Where every segment has a small Padding of its own (an icon
+  cell and twice the padding thinner than the panel's band) the band is cut
+  at its long sides, and a Solid segment deeper than its panel is drawn past
+  it where the panel's window reaches past it (a glow, Magnification, a
+  bar's deeper window).
+- On an Arch Dock bar a closed Inherited segment is not drawn at all, so it
+  cannot be hovered open, and "Surface motion on hover" moves nothing on a
+  segment without a Solid background.
+- A free row split into segments draws each segment's own strip of its
+  look, without the panel's decoration, glow, holographic panel or picture
+  (edge panels and bars draw their look whole).
+- A preset tried on a panel shows its own stand-in icons in Panel Studio's
+  preview, as on a free panel.
 - On a flat or baked free panel Grid keeps its popup beside the folder. On a
   tilted baked ring a neighbouring icon can stand on that side and the popup
   covers it; the anchoring test records it (one of five positions on the

@@ -145,6 +145,39 @@
   "Placement detail" lines on a profile's panel, about a state of Plasma's
   it has none of, are gone.
 
+- **Panel Studio's preview draws an edge panel as it is.** The preview of a
+  panel along a screen edge or of an Arch Dock bar drew it as a card: lying
+  along the bottom or the left whatever its edge, its stands and holographic
+  icons pointing down on a top panel, its look stopping at its end icons,
+  a side panel very small. It is now drawn on the edge it stands on, as
+  thick as it is and in its host's look: stands, holograms and decorations
+  point away from that edge, the row is laid out as the dock lays it out,
+  the look runs to the panel's ends, holograms are no longer cut at the
+  card's edge, and a side panel's card is tall enough for it. Changing the
+  Edge setting moves the preview at once. The same for a saved profile's
+  panels and a preset tried on a new panel; free panels' and the preset
+  cards' previews are as before.
+
+- **An Empty edge panel's preview shows what it holds.** The preview of an
+  Empty edge panel or Empty bar showed bare places, or in 3D or with a skin
+  stand-in icons, though it held folders, files or applications. It now
+  shows its own items.
+
+- **Segmented edge panels are drawn whole.** An edge panel split into
+  segments (Panels > Segments) drew a short strip of its look under each
+  segment, with bare gaps between, and lost its picture, holographic panel,
+  decoration and glow. The panel's look now runs along the whole panel, as
+  on a segmented bar: a segment adds only a Solid background of its own,
+  the decoration runs from the first icon to the last, and the glow reaches
+  past the panel. A closed segment keeps its grip over the band and opens
+  under the pointer. "Surface motion on hover" is offered there only for
+  Solid segments, the only ones it moves.
+
+- **An Empty edge panel's segments hold its own items.** On an Empty edge
+  panel or Empty bar, Panels > Segments listed none of the folders, files
+  or applications the panel holds, and Apply refused a segment holding
+  one. It now lists them, with a switch for each, as a free panel does.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

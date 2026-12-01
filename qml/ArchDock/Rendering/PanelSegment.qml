@@ -19,6 +19,9 @@ Item {
     property real panelOpacity: 0.9
     property bool forceOpen: false
     property bool entryHovered: false
+    // The panel's own look is drawn under this segment (along an Arch Dock
+    // bar or a Plasma-held edge panel): it adds only a background of its own.
+    property bool panelLookUnder: false
     readonly property bool guarded: Boolean(runtimeState.popupOpen || runtimeState.dragInProgress
         || runtimeState.editMode || forceOpen)
     readonly property bool hovered: pointer.hovered || entryHovered
@@ -85,8 +88,9 @@ Item {
             height: root.height
             scale: root.visualMotion.scale
             opacity: root.visualMotion.opacity
-            // Solid segment surfaces use Qt's native rounded rectangle;
-            // inherited surfaces keep the panel's existing renderer.
+            // Solid segment surfaces use Qt's native rounded rectangle. An
+            // inherited one draws the panel's look along the segment on a
+            // free panel, and nothing of its own over the panel's look.
             Rectangle {
                 anchors.fill: parent
                 visible: root.definition.background === "solid"
@@ -96,7 +100,8 @@ Item {
             }
             PanelSurfaceLoader {
                 anchors.fill: parent
-                visible: !["none", "solid"].includes(String(root.definition.background || "inherited"))
+                visible: !root.panelLookUnder
+                    && !["none", "solid"].includes(String(root.definition.background || "inherited"))
                 geometry: root.geometry
                 layout: root.layout
                 layoutAngle: root.layoutAngle

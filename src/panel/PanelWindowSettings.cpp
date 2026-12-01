@@ -616,6 +616,58 @@ QVariantList PanelWindow::iconStyleDefinitions() const
     return m_panelRegistry.iconStyleDefinitions();
 }
 
+QVariantList PanelWindow::studioSegmentEntries(const ArchDock::PanelDefinition &candidate,
+                                               QVariantList *available) const
+{
+    QVariantList entries = contentEntries(candidate);
+    entries.append(statusEntriesFor(candidate, true));
+    for (auto &value : entries) {
+        auto entry = value.toMap();
+        if (!entry.value(QStringLiteral("isStatus")).toBool()) {
+            const auto overlay = entryOverlay(entry);
+            for (auto it = overlay.cbegin(); it != overlay.cend(); ++it) entry.insert(it.key(), it.value());
+            if (!candidate.content.showBadges) entry[QStringLiteral("badgeText")] = QString{};
+            if (!candidate.content.showProgress) entry[QStringLiteral("progress")] = -1.0;
+            if (!candidate.content.showTemporaryStatus) entry[QStringLiteral("temporaryStatus")] = QString{};
+        } else {
+            // A status source by its name alone (as "CPU"), not its
+            // reading: Panel Studio's settings stay the same from one
+            // sample to the next, so they are never read again for a
+            // reading and what is being typed is not written over.
+            // The Studio's views that show readings take them from
+            // systemStatus while they show them.
+            entry[QStringLiteral("displayName")] = entry.value(QStringLiteral("displayName")).toString()
+                .section(QStringLiteral(": "), 0, 0);
+            entry[QStringLiteral("statusText")] = QString{};
+        }
+        value = entry;
+    }
+    if (available)
+        *available = entries;
+    return ArchDock::PanelContentTransaction::segmentEntries(candidate, entries);
+}
+
+void PanelWindow::addStudioPreviewEntries(QVariantMap &state, const ArchDock::PanelDefinition &candidate,
+                                          const QVariantList &panelFields, const QString &consumer) const
+{
+    // Panel Studio's preview draws the entries Panels > Segments carries.
+    // Where that page is not offered (in 3D, with a skin), an Empty edge
+    // panel or bar still shows the items it holds, as the desktop does.
+    // With nothing on it, and on every other panel, the preview stays as it
+    // was: a bare 3D preview would draw a stand and a bubble on each place.
+    if (consumer != QStringLiteral("studio") || candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop
+        || !candidate.holdsOwnEntries())
+        return;
+    for (const QVariant &field : panelFields)
+    {
+        if (field.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("segments"))
+            return;
+    }
+    const QVariantList entries = studioSegmentEntries(candidate);
+    if (!entries.isEmpty())
+        state.insert(QStringLiteral("previewEntries"), entries);
+}
+
 // Panel Studio's truth: a field is offered only where it acts
 // on the candidate's host, layout, renderer and theme. Every editor capability
 // has exactly one rule in the switch below, which the compiler checks; a
@@ -816,34 +868,14 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             const auto capabilities = ArchDock::PanelCapabilityResolver::segmentCapabilities(
                 candidate, resolution, !m_systemStatus.availableSources().isEmpty());
             available = capabilities.value(QStringLiteral("available")).toBool();
+            // The field is dropped below where it is not offered, so its
+            // lists are not built for it.
+            if (!available)
+                break;
             field.insert(QStringLiteral("segmentCapabilities"), capabilities);
-            auto entries = candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop
-                ? freePanelEntries(candidate) : m_dockModel.panelEntries(candidate.content.type);
-            entries.append(statusEntriesFor(candidate, true));
-            for (auto &value : entries) {
-                auto entry = value.toMap();
-                if (!entry.value(QStringLiteral("isStatus")).toBool()) {
-                    const auto overlay = entryOverlay(entry);
-                    for (auto it = overlay.cbegin(); it != overlay.cend(); ++it) entry.insert(it.key(), it.value());
-                    if (!candidate.content.showBadges) entry[QStringLiteral("badgeText")] = QString{};
-                    if (!candidate.content.showProgress) entry[QStringLiteral("progress")] = -1.0;
-                    if (!candidate.content.showTemporaryStatus) entry[QStringLiteral("temporaryStatus")] = QString{};
-                } else {
-                    // A status source by its name alone (as "CPU"), not its
-                    // reading: Panel Studio's settings stay the same from one
-                    // sample to the next, so they are never read again for a
-                    // reading and what is being typed is not written over.
-                    // The Studio's views that show readings take them from
-                    // systemStatus while they show them.
-                    entry[QStringLiteral("displayName")] = entry.value(QStringLiteral("displayName")).toString()
-                        .section(QStringLiteral(": "), 0, 0);
-                    entry[QStringLiteral("statusText")] = QString{};
-                }
-                value = entry;
-            }
+            QVariantList entries;
+            field.insert(QStringLiteral("segmentEntries"), studioSegmentEntries(candidate, &entries));
             field.insert(QStringLiteral("availableEntries"), entries);
-            field.insert(QStringLiteral("segmentEntries"),
-                ArchDock::PanelContentTransaction::segmentEntries(candidate, entries));
             break;
         }
         case ArchDock::EditorCapability::ApplicationOverlays:
@@ -2097,9 +2129,7 @@ PanelWindow::preparePanelSettingsDraftOn(
 
     if (draft->candidatePanel.segments != currentPanel.segments)
     {
-        QVariantList entries = draft->candidatePanel.host.kind == ArchDock::PanelHostKind::FreeDesktop
-            ? freePanelEntries(draft->candidatePanel)
-            : m_dockModel.panelEntries(draft->candidatePanel.content.type);
+        QVariantList entries = contentEntries(draft->candidatePanel);
         entries.append(statusEntriesFor(draft->candidatePanel, true));
         QString segmentError;
         const auto projected = ArchDock::PanelContentTransaction::segmentEntries(
@@ -2322,7 +2352,7 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
         m_panelRegistry.iconStyleRuntimeProjection(
             panel, &iconStyleProjectionError);
 
-    return {
+    QVariantMap snapshot{
         {QStringLiteral("success"), true},
         {QStringLiteral("status"), QStringLiteral("loaded")},
         {QStringLiteral("errorCode"), QString{}},
@@ -2359,6 +2389,8 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
          m_panelRegistry.animationProfileDefinitions()},
         {QStringLiteral("themes"), resolvedThemeDefinitionsOn(panel)},
     };
+    addStudioPreviewEntries(snapshot, panel, panelFields, normalizedConsumer);
+    return snapshot;
 }
 
 QVariantMap PanelWindow::resolvePanelSettingsEditorDraft(
@@ -2420,7 +2452,7 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
         m_panelRegistry.iconStyleRuntimeProjection(
             draft.candidatePanel, &iconStyleProjectionError);
 
-    return {
+    QVariantMap projection{
         {QStringLiteral("success"), true},
         {QStringLiteral("status"), QStringLiteral("resolved")},
         {QStringLiteral("errorCode"), QString{}},
@@ -2459,6 +2491,8 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
         {QStringLiteral("themes"),
          resolvedThemeDefinitionsOn(draft.previousPanel, panelValues)},
     };
+    addStudioPreviewEntries(projection, draft.candidatePanel, panelFields, normalizedConsumer);
+    return projection;
 }
 
 QVariantMap PanelWindow::previewPanelSettingsEditorDraft(

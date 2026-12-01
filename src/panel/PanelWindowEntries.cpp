@@ -221,6 +221,12 @@ QVariantList PanelWindow::freePanelEntries(
     return entries;
 }
 
+QVariantList PanelWindow::contentEntries(const ArchDock::PanelDefinition &definition) const
+{
+    return definition.holdsOwnEntries() ? freePanelEntries(definition)
+                                        : m_dockModel.panelEntries(definition.content.type);
+}
+
 QVariantList PanelWindow::dockEntriesForPanel(const QString &panelId,
                                               const QString &panelType) const
 {

@@ -308,6 +308,70 @@ TestCase {
         compare(scene.visualPanel.outward.y, 1)
     }
 
+    function test_aSegmentedEdgePanelWearsItsDecorationFromItsFirstIconToItsLast_data() {
+        return [{ tag: "bottom", edge: "bottom" },
+                { tag: "left", edge: "left" },
+                { tag: "bottom-empty-last-segment", edge: "bottom", added: true },
+                { tag: "bottom-empty-inherited-last-segment", edge: "bottom", added: true, addedInherited: true }]
+    }
+
+    // A Plasma-held edge panel split into segments wears its decoration as
+    // it does unsegmented, from its first icon's middle to its last's, though
+    // its end segments have a padding of their own or hold nothing (as a
+    // segment Add segment makes).
+    function test_aSegmentedEdgePanelWearsItsDecorationFromItsFirstIconToItsLast(data) {
+        const side = data.edge === "left"
+        const segments = [
+            { id: "main", source: "inherited", order: 0, entryIds: [], background: "inherited",
+              corners: "inherited", padding: 4, spacing: -1, presentation: "open", motionProfile: "" },
+            { id: "files", source: "custom", order: 1, entryIds: ["org.example.4", "org.example.5"],
+              background: "inherited", corners: "inherited", padding: 20, spacing: -1, presentation: "open",
+              motionProfile: "" }]
+        if (data.added)
+            segments.push({ id: "added", source: "custom", order: 2, entryIds: [],
+                            background: data.addedInherited ? "inherited" : "solid", color: "#202b36",
+                            corners: data.addedInherited ? "inherited" : "rounded", padding: -1, spacing: -1,
+                            presentation: "open", motionProfile: "" })
+        const items = sceneEntries()
+        items[4].segmentId = "files"
+        items[5].segmentId = "files"
+        const placement = side ? { edge: "left", layout: "vertical", screenEdge: "left" } : {}
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 20, panelThickness: 44, orderedEntries: items,
+            panelDefinition: sceneDefinition(Object.assign({ panelDecoration: "raptor-hull", segments: segments },
+                                                           placement)) })
+        verify(scene)
+        verify(scene.segmentedScene)
+        tryVerify(function() {
+            return scene.visualPanel && scene.visualPanel.objectName === "panel-decoration"
+                && scene.visualPanel.rendererReady
+        }, 30000, "the decoration is lit")
+        verify(scene.visualPanel.visible, "the panel's decoration is drawn")
+        // Main: padding 4, four 36 px icons 6 apart; a gap of 6; files:
+        // padding 20, two icons. The first icon's middle is 4 + 18 in, the
+        // last's 176 + 20 + 18 + 42 (the panel's own padding of 12 gave 30
+        // and 264).
+        const along = side ? "y" : "x"
+        const points = scene.visualPanel.surfacePath.points
+        fuzzyCompare(points[0][along], 22, 0.5)
+        // An empty segment drawing nothing of its own takes the line to its
+        // middle, so no stretch is left bare; an empty Solid one draws its own.
+        const runs = scene.segmentLayout.segments
+        const end = data.addedInherited ? runs[2][along] + runs[2][side ? "height" : "width"] / 2 : 256
+        verify(end >= 256)
+        fuzzyCompare(points[points.length - 1][along], end, 0.5)
+        compare(scene.visualPanel.iconCentres.length, 6)
+        // Unsegmented, it runs from the panel's own padding.
+        const plain = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 220, panelThickness: 44, orderedEntries: sceneEntries(),
+            panelDefinition: sceneDefinition(Object.assign({ panelDecoration: "raptor-hull" }, placement)) })
+        tryVerify(function() {
+            return plain.visualPanel && plain.visualPanel.objectName === "panel-decoration"
+        }, 30000)
+        fuzzyCompare(plain.visualPanel.surfacePath.points[0][along], 30, 0.5)
+    }
+
     function test_anEntrySitsInTheLauncherSeat() {
         const window = createTemporaryObject(windowComponent, testCase)
         const scene = createTemporaryObject(sceneComponent, window.contentItem, {

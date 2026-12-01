@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as Kirigami
 import ArchDock.Rendering 1.0
 
 TestCase {
@@ -257,5 +258,292 @@ TestCase {
         verify(freeImage.width > verticalImage.width)
         verify(freeImage.height > openImage.height)
         verify(!verticalImage.equals(freeImage))
+    }
+
+    // Panel Studio's preview of a panel along a screen edge: a Plasma panel
+    // ("plasma") or an Arch Dock bar ("bar"), 76 thick, as the dock draws it.
+    readonly property var edgeEntries: previewEntries.concat([{
+        id: "terminal", displayName: "Terminal", iconName: "utilities-terminal", running: false }])
+
+    function edgeDefinition(edge, overrides) {
+        const side = edge === "left" || edge === "right"
+        const result = { schemaVersion: 2, edge: edge, layout: side ? "vertical" : "horizontal",
+            iconSize: 52, spacing: 8, magnificationEnabled: true, magnification: 1.65,
+            appearance: "glass", opacity: 0.92, rendererTier: "procedural2d",
+            width: side ? 76 : 720, height: side ? 420 : 76 }
+        const changes = overrides || {}
+        for (const key of Object.keys(changes))
+            result[key] = changes[key]
+        return result
+    }
+
+    function createEdgePreview(edge, host, overrides) {
+        const side = edge === "left" || edge === "right"
+        return createPreview({ width: 760, height: 150, contentMargin: 6, edgeHost: host,
+            previewMode: side ? "vertical" : "horizontal", useProvidedEntries: true,
+            orderedEntries: edgeEntries, panelDefinition: edgeDefinition(edge, overrides) })
+    }
+
+    // A rectangle of `item` lies inside the preview, as drawn (half a pixel).
+    function insidePreview(preview, item, rect, what) {
+        for (const corner of [[rect.x, rect.y], [rect.x + rect.width, rect.y],
+                              [rect.x, rect.y + rect.height], [rect.x + rect.width, rect.y + rect.height]]) {
+            const point = item.mapToItem(preview, corner[0], corner[1])
+            verify(point.x >= -0.5 && point.x <= preview.width + 0.5
+                   && point.y >= -0.5 && point.y <= preview.height + 0.5,
+                   what + ": (" + point.x + ", " + point.y + ") lies outside the preview")
+        }
+    }
+
+    function test_edgePanelPictureStandsOnItsOwnEdge_data() {
+        const rows = []
+        for (const edge of ["top", "bottom", "left", "right"])
+            for (const host of ["plasma", "bar"])
+                rows.push({ tag: edge + "-" + host, edge: edge, host: host })
+        return rows
+    }
+
+    // Drawn on the edge it stands on, as thick as it is, by its host's
+    // rules: its stands point away from that edge and its decoration faces
+    // into the screen.
+    function test_edgePanelPictureStandsOnItsOwnEdge(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const preview = createEdgePreview(data.edge, data.host,
+            { pedestalShape: "column", panelDecoration: "wizard-arches" })
+        const scene = preview.panelSceneItem
+        compare(scene.screenEdge, data.edge)
+        compare(preview.resolvedPanelDefinition.edge, side ? "left" : "bottom")
+        compare(preview.resolvedPanelDefinition.screenEdge, data.edge)
+        const away = { top: "down", bottom: "up", left: "right", right: "left" }[data.edge]
+        for (let index = 0; index < 4; ++index) {
+            const icon = iconAt(preview, index)
+            compare(icon.standDirection.name, away)
+            compare(icon.panelThickness, 76)
+        }
+        if (data.host === "plasma") {
+            compare(scene.panelThickness, 76)
+            compare(scene.surfaceSpanThickness, 0)
+            verify(scene.edgePanelBand)
+        } else {
+            compare(scene.surfaceSpanThickness, 76)
+            verify(scene.inBar && scene.surfaceSpanned)
+            compare(scene.surfaceBand, 68)
+            compare(scene.panelThickness, 0)
+            compare(scene.barVertical, side)
+        }
+        const decoration = findChild(scene, "panel-decoration-renderer")
+        verify(decoration !== null)
+        tryVerify(function() { return decoration.item !== null })
+        compare(decoration.item.edge, data.edge)
+        if (data.host === "plasma") {
+            compare(decoration.item.panelThickness, 76)
+        } else {
+            const window = decoration.item.barWindow
+            verify(window !== null)
+            compare(Number(side ? window.width : window.height), 76)
+        }
+        if (data.host !== "plasma")
+            return
+        // Without a decoration, the band its look is drawn as.
+        preview.panelDefinition = edgeDefinition(data.edge, {})
+        const surface = findChild(scene, "procedural-surface-fallback")
+        verify(surface !== null)
+        tryVerify(function() { return surface.item !== null && surface.item.geometry !== undefined })
+        verify(surface.item.geometry.bandToEnds === true)
+        compare(Number(surface.item.geometry.bandWidth), 68)
+    }
+
+    function test_edgePanelPictureLaysItsRowOutAsTheDock_data() {
+        const bounce = { id: "bounce", valid: true, target: "icon",
+                         tracks: [{ property: "translate-y", from: 0, to: -0.22 }] }
+        const pulse = { id: "pulse", valid: true, target: "icon", legacyNames: ["scale"],
+                        tracks: [{ property: "scale", from: 1, to: 1.16 }] }
+        const rows = []
+        for (const edge of ["bottom", "right"])
+            for (const magnified of [true, false])
+                for (const animation of [{ name: "none", profile: null, room: 0 },
+                                         { name: "bounce", profile: bounce, room: 60 * 0.22 },
+                                         { name: "scale", profile: pulse, room: 60 * 0.16 / 2 }])
+                    rows.push({ tag: edge + (magnified ? "-magnified-" : "-") + animation.name, edge: edge,
+                                magnified: magnified, name: animation.name, profile: animation.profile,
+                                room: animation.room, catalog: [bounce, pulse] })
+        return rows
+    }
+
+    // Laid out as the dock widget lays an edge panel's row out: its cell,
+    // and the room for Magnification and the hover animation's travel; an
+    // animation is found by an older name too.
+    function test_edgePanelPictureLaysItsRowOutAsTheDock(data) {
+        const preview = createEdgePreview(data.edge, "plasma", { magnificationEnabled: data.magnified,
+            iconAnimation: data.name, animationProfiles: data.catalog })
+        const resolved = preview.resolvedPanelDefinition
+        compare(Number(resolved.iconSize), 60)
+        compare(Number(resolved.layoutScale), 1)
+        compare(Number(resolved.layoutAngle), 0)
+        const travel = data.profile ? 60 * MotionChannels.maximumDisplacement([data.profile], 1) : 0
+        fuzzyCompare(Number(resolved.layoutPadding),
+                     Kirigami.Units.largeSpacing + (data.magnified ? 60 * 0.65 : 0) + travel, 1e-6)
+        fuzzyCompare(Number(preview.dockRow.motionRoom), data.room, 1e-6)
+        // Reduced motion keeps no room for the animation.
+        preview.panelDefinition = edgeDefinition(data.edge, { magnificationEnabled: data.magnified,
+            iconAnimation: data.name, animationProfiles: data.catalog, reducedMotion: true })
+        fuzzyCompare(Number(preview.resolvedPanelDefinition.layoutPadding),
+                     Kirigami.Units.largeSpacing + (data.magnified ? 60 * 0.65 : 0), 1e-6)
+    }
+
+    function test_edgePanelPictureDrawsItsLookToItsEnds_data() {
+        return [{ tag: "bottom-plasma", edge: "bottom", host: "plasma" },
+                { tag: "right-plasma", edge: "right", host: "plasma" },
+                { tag: "bottom-bar", edge: "bottom", host: "bar" },
+                { tag: "right-bar", edge: "right", host: "bar" }]
+    }
+
+    // Its look runs to the dock's ends, as the dock draws it, not between
+    // its end icons' middles. (Only the band's own pixels: the offscreen
+    // renderer draws no halo.) A grab holds the white window behind the
+    // preview, so drawn means another colour than that white; the points are
+    // the panel's own, taken through the preview's fit.
+    function test_edgePanelPictureDrawsItsLookToItsEnds(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const preview = createEdgePreview(data.edge, data.host, {})
+        const scene = preview.panelSceneItem
+        const surface = scene.visualPanel
+        verify(surface !== null)
+        tryCompare(surface, "materialReady", true)
+        verify(waitForRendering(preview))
+        const length = side ? scene.height : scene.width
+        const drawnAt = function(image, along) {
+            const point = side ? scene.mapToItem(preview, scene.width / 2, along)
+                               : scene.mapToItem(preview, along, scene.height / 2)
+            const colour = image.pixel(Math.round(point.x), Math.round(point.y))
+            return Math.max(colour.r, colour.g, colour.b) < 0.95
+        }
+        tryVerify(function() {
+            const image = grabImage(preview)
+            return drawnAt(image, 4) && drawnAt(image, length - 5)
+        }, 3000, "the look is drawn 4 px in from each end")
+    }
+
+    function test_edgePanelPictureHoldsWhatItShows_data() {
+        const rows = []
+        for (const edge of ["top", "bottom"])
+            for (const height of [1, 1.5, 2])
+                rows.push({ tag: edge + "-" + height, edge: edge, height: height, host: "plasma" })
+        rows.push({ tag: "left-1.5", edge: "left", height: 1.5, host: "plasma" })
+        rows.push({ tag: "right-1.5", edge: "right", height: 1.5, host: "plasma" })
+        rows.push({ tag: "bottom-bar-1.5", edge: "bottom", height: 1.5, host: "bar" })
+        return rows
+    }
+
+    // Fitted whole: holographic icons floating in their light, the glow, and
+    // icons on tall stands; a top panel's holograms hang below their places.
+    function test_edgePanelPictureHoldsWhatItShows(data) {
+        const preview = createEdgePreview(data.edge, data.host,
+            { hologramIcons: true, hologramBeamHeight: data.height })
+        const scene = preview.panelSceneItem
+        for (let index = 0; index < 4; ++index) {
+            const icon = iconAt(preview, index)
+            insidePreview(preview, icon, icon.restingIconRect, "hologram icon " + index)
+            if (data.edge === "top")
+                verify(icon.restingIconRect.y + icon.restingIconRect.height / 2 > icon.height / 2,
+                       "a top panel's hologram hangs below its place")
+            if (data.edge === "right")
+                verify(icon.restingIconRect.x + icon.restingIconRect.width / 2 < icon.width / 2,
+                       "a right panel's hologram floats left of its place")
+        }
+        preview.panelDefinition = edgeDefinition(data.edge, { hologramIcons: true,
+            hologramBeamHeight: data.height, panelGlow: 1, panelGlowReach: 1 })
+        tryVerify(function() { return scene.edgeGlowBounds.width > 0 && scene.edgeGlowBounds.height > 0 })
+        insidePreview(preview, scene, scene.edgeGlowBounds, "the glow")
+        preview.panelDefinition = edgeDefinition(data.edge, { pedestalShape: "column", pedestalLift: 2, pedestalSize: 2 })
+        wait(0)
+        const room = scene.pedestalHeadroom
+        const cells = scene.entryRects
+        for (let index = 0; index < cells.length; ++index) {
+            const cell = cells[index]
+            if (!(cell.width > 0 && cell.height > 0))
+                continue
+            insidePreview(preview, scene, Qt.rect(cell.x - room.left, cell.y - room.top,
+                cell.width + room.left + room.right, cell.height + room.top + room.bottom), "stand " + index)
+        }
+    }
+
+    // A side panel's picture asks for its length; a top or bottom panel's, a
+    // card's and a free panel's ask for nothing (they are fitted to the room).
+    function test_sidePanelPictureAsksForItsHeight() {
+        const side = createEdgePreview("right", "plasma", {})
+        const scene = side.panelSceneItem
+        compare(side.naturalHeight, Math.ceil(Math.max(scene.effectBounds.height, side.edgeShownArea.height)) + 12)
+        verify(side.naturalHeight > 160)
+        compare(createEdgePreview("bottom", "plasma", {}).naturalHeight, 0)
+        compare(createEdgePreview("top", "plasma", { hologramIcons: true }).naturalHeight, 0)
+        compare(createPreview({ previewMode: "vertical", panelDefinition: definition({ edge: "left" }) }).naturalHeight, 0)
+        compare(createPreview({ previewMode: "free", panelDefinition: definition({ edge: "free" }) }).naturalHeight, 0)
+    }
+
+    // Cards and free panels are drawn as before.
+    function test_cardsAndFreePanelsAreDrawnAsBefore_data() {
+        return [{ tag: "horizontal", mode: "horizontal", edge: "bottom" },
+                { tag: "vertical", mode: "vertical", edge: "left" },
+                { tag: "free", mode: "free", edge: "free" }]
+    }
+
+    function test_cardsAndFreePanelsAreDrawnAsBefore(data) {
+        const preview = createPreview({ previewMode: data.mode, panelDefinition: definition({ edge: data.edge }) })
+        const resolved = preview.resolvedPanelDefinition
+        verify(resolved.screenEdge === undefined)
+        compare(Number(resolved.iconSize), 42)
+        compare(Number(resolved.layoutPadding), 12)
+        compare(preview.panelSceneItem.panelThickness, 0)
+        compare(preview.panelSceneItem.surfaceSpanThickness, 0)
+        compare(preview.sceneLayerItem.anchors.horizontalCenterOffset, 0)
+        compare(preview.sceneLayerItem.anchors.verticalCenterOffset, 0)
+        const scene = preview.panelSceneItem
+        const spanX = preview.sceneDrawnBounds ? preview.sceneSpanX : scene.width
+        const spanY = preview.sceneDrawnBounds ? preview.sceneSpanY : scene.height
+        fuzzyCompare(preview.sceneFitScale, Math.max(0, Math.min(1, (preview.width - 24) / Math.max(1, spanX),
+                                                               (preview.height - 24) / Math.max(1, spanY))), 1e-9)
+    }
+
+    function test_segmentedEdgePanelPreviewDrawsAsTheDesktop_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"])
+            rows.push({ tag: edge, edge: edge, host: "plasma" })
+        rows.push({ tag: "bottom-bar", edge: "bottom", host: "bar" })
+        return rows
+    }
+
+    // A segmented edge panel's or bar's picture is drawn as the desktop
+    // draws it: the panel's own look along the whole panel, an Inherited
+    // segment showing nothing of its own over it (in a bar not drawn at
+    // all), a Solid one its own background.
+    function test_segmentedEdgePanelPreviewDrawsAsTheDesktop(data) {
+        const entries = edgeEntries.map(function(entry, index) {
+            return Object.assign({}, entry, { segmentId: index === edgeEntries.length - 1 ? "files" : "main" })
+        })
+        const side = data.edge === "left" || data.edge === "right"
+        const preview = createPreview({ width: 760, height: 150, contentMargin: 6, edgeHost: data.host,
+            previewMode: side ? "vertical" : "horizontal", useProvidedEntries: true, orderedEntries: entries,
+            panelDefinition: edgeDefinition(data.edge, { segments: [
+                { id: "main", source: "inherited", order: 0, entryIds: [], background: "inherited",
+                  corners: "inherited", padding: -1, spacing: -1, presentation: "open", motionProfile: "" },
+                { id: "files", source: "custom", order: 1, entryIds: ["terminal"], background: "solid",
+                  color: "#883322", corners: "capsule", padding: -1, spacing: -1, presentation: "open",
+                  motionProfile: "" }] }) })
+        const scene = preview.panelSceneItem
+        verify(scene.segmentedScene)
+        verify(scene.visualPanel && scene.visualPanel.visible, "the panel's own look is drawn")
+        const main = scene.segmentSurfaces.itemAt(0)
+        const files = scene.segmentSurfaces.itemAt(1)
+        verify(files.visible)
+        if (data.host === "bar") {
+            verify(scene.surfaceSpanned)
+            verify(!main.visible, "a bar's Inherited segment is not drawn")
+            return
+        }
+        verify(scene.edgePanelBand)
+        verify(main.visible)
+        const own = findChild(main, "procedural-surface-fallback")
+        verify(!own || !own.visible, "an Inherited segment draws nothing of its own over the band")
     }
 }

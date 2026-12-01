@@ -429,6 +429,11 @@ private slots:
     void edgeAutoStandsIn3DOfferPedestalHeight();
     void globalReducedMotionReachesEveryDock();
     void emptyEdgePanelHoldsItsOwnItems();
+    void emptyEdgePanelSegmentsHoldTheirOwnItems();
+    void studioSegmentsListAnEmptyEdgePanelsOwnItems();
+    void studioPreviewDrawsAnEmptyEdgePanelsOwnItems();
+    void studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsItsItems();
+    void studioSegmentMotionOnlyWithABackgroundOfItsOwn();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
     void platformOffRestoresTheCompleteFlatLook();
     void themeCardsResolveEachThemesOwnRenderer();
@@ -460,6 +465,11 @@ private slots:
     void studioEdge3DPreviewPlaysHoverAnimations();
     void studioEdge3DPageOffersRenderQuality();
     void studioEdgePagePictures();
+    void studioPreviewDrawsEdgePanelsAsTheyAre();
+    void studioPreviewFollowsTheDraftedEdge();
+    void studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges();
+    void studioEdge3DPreviewStandsOnItsOwnEdge();
+    void studioEdgePreviewPictures();
     void standLooksLeaveOutPanelForms();
     void standsWearingTheDecorationHideColourAndOpacity();
     void meshSceneEditorIsGatedAndTransactional();
@@ -8925,13 +8935,17 @@ void PanelWindowCapabilityTest::studioPreviewPlaysHoverAnimations()
 namespace
 {
 // Two applications pinned to the shared launchers, for previews of real icons.
-QStringList pinPreviewApplications(PanelWindow &backend, const QTemporaryDir &files)
+QStringList pinPreviewApplications(PanelWindow &backend, const QTemporaryDir &files, int count = 2)
 {
     QStringList urls;
     const QList<QPair<QString, QString>> applications{
         {QStringLiteral("terminal"), QStringLiteral("utilities-terminal")},
-        {QStringLiteral("system"), QStringLiteral("applications-system")}};
-    for (const auto &[name, icon] : applications)
+        {QStringLiteral("system"), QStringLiteral("applications-system")},
+        {QStringLiteral("files"), QStringLiteral("system-file-manager")},
+        {QStringLiteral("browser"), QStringLiteral("applications-internet")},
+        {QStringLiteral("editor"), QStringLiteral("accessories-text-editor")},
+        {QStringLiteral("mail"), QStringLiteral("internet-mail")}};
+    for (const auto &[name, icon] : applications.mid(0, std::clamp(count, 0, int(applications.size()))))
     {
         QFile file(files.filePath(QStringLiteral("archdock-preview-%1.desktop").arg(name)));
         if (!file.open(QIODevice::WriteOnly))
@@ -9265,6 +9279,1085 @@ void PanelWindowCapabilityTest::studioEdgePagePictures()
         popup->setProperty("mainTabIndex", 5);
         QMetaObject::invokeMethod(popup, "editProfilePanel", Q_ARG(QVariant, profileId), Q_ARG(QVariant, left));
     }, 1, 3, QStringLiteral("studio-combo-visibilityMode"), 1060);
+}
+
+namespace
+{
+// A JavaScript value read off a QML object, as a map.
+QVariantMap jsMap(const QVariant &value)
+{
+    return value.metaType() == QMetaType::fromType<QJSValue>()
+        ? value.value<QJSValue>().toVariant().toMap() : value.toMap();
+}
+
+// Panel Studio, shown on a page of a panel, at the size the owner uses it.
+std::unique_ptr<QObject> openStudio(QQmlComponent &component, const QString &id, int section = 0, int tab = 0,
+                                    const QVariantMap &more = {})
+{
+    QVariantMap properties{{"selectedPanelId", id}, {"mainTabIndex", section}, {"subTabIndex", tab},
+                           {"width", 980}, {"height", 820}};
+    for (auto it = more.cbegin(); it != more.cend(); ++it)
+        properties.insert(it.key(), it.value());
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties(properties));
+    if (auto *window = qobject_cast<QQuickWindow *>(popup.get()))
+    {
+        window->show();
+        QTest::qWaitForWindowExposed(window);
+    }
+    return popup;
+}
+
+// The icon a preview's scene draws at `index`.
+QQuickItem *previewIcon(QObject *scene, int index)
+{
+    QObject *repeater = scene->property("iconDelegates").value<QObject *>();
+    QQuickItem *slot = nullptr;
+    if (repeater)
+        QMetaObject::invokeMethod(repeater, "itemAt", Q_RETURN_ARG(QQuickItem *, slot), Q_ARG(int, index));
+    return slot ? slot->property("delegateItem").value<QQuickItem *>() : nullptr;
+}
+
+// How thick an edge panel is, across its edge.
+double panelThicknessOf(PanelRegistry *registry, const QString &id)
+{
+    const auto definition = registry->panelDefinition(id);
+    const QString edge = definition->placement.edge;
+    return edge == QStringLiteral("left") || edge == QStringLiteral("right")
+        ? definition->placement.width : definition->placement.height;
+}
+
+// Whether a rectangle of `item` lies inside `frame`, as drawn (half a pixel).
+bool insideItem(QQuickItem *item, const QRectF &rect, QQuickItem *frame)
+{
+    const QRectF mapped = item->mapRectToItem(frame, rect);
+    return mapped.left() >= -0.5 && mapped.top() >= -0.5
+        && mapped.right() <= frame->width() + 0.5 && mapped.bottom() <= frame->height() + 0.5;
+}
+}
+
+namespace
+{
+// A folder and a file a test pins to a panel, and the ids the panel gives
+// them.
+struct OwnItems
+{
+    QTemporaryDir files;
+    QStringList urls;
+    QString folderId;
+    QString noteId;
+
+    bool make()
+    {
+        const QString folder = files.filePath(QStringLiteral("Projects"));
+        QFile note(files.filePath(QStringLiteral("note.txt")));
+        if (!files.isValid() || !QDir().mkpath(folder) || !note.open(QIODevice::WriteOnly))
+            return false;
+        note.write("note");
+        note.close();
+        urls = {QUrl::fromLocalFile(folder).toString(), QUrl::fromLocalFile(note.fileName()).toString()};
+        folderId = ArchDock::PanelContent::urlEntryId(urls.first());
+        noteId = ArchDock::PanelContent::urlEntryId(urls.last());
+        return true;
+    }
+    QStringList ids() const { return {folderId, noteId}; }
+};
+
+// The ids of the entries that are not status pills.
+QStringList ownIds(const QVariantList &entries)
+{
+    QStringList ids;
+    for (const QVariant &value : entries)
+    {
+        const QVariantMap entry = value.toMap();
+        if (!entry.value(QStringLiteral("isStatus")).toBool())
+            ids.append(entry.value(QStringLiteral("appId")).toString());
+    }
+    return ids;
+}
+
+// Those entries as "id@segment".
+QStringList placedIn(const QVariantList &entries)
+{
+    QStringList placed;
+    for (const QVariant &value : entries)
+    {
+        const QVariantMap entry = value.toMap();
+        if (!entry.value(QStringLiteral("isStatus")).toBool())
+            placed.append(entry.value(QStringLiteral("appId")).toString() + QLatin1Char('@')
+                          + entry.value(QStringLiteral("segmentId")).toString());
+    }
+    return placed;
+}
+
+// What Panel Studio's preview of a panel draws on its places ("bare" for an
+// empty place, an item's id, "" for a stand-in icon), and whether it shows
+// the panel bare. A new Studio each time: a Studio reads a panel's items
+// again only when it is shown again.
+std::pair<QStringList, bool> studioPreviewOf(QQmlComponent &component, const QString &id)
+{
+    std::unique_ptr<QObject> popup = openStudio(component, id);
+    QStringList shown;
+    if (!popup)
+        return {shown, false};
+    if (auto *preview = popup->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview")))
+    {
+        for (const QVariant &value : jsList(preview->property("effectiveEntries")))
+        {
+            const QVariantMap entry = value.toMap();
+            shown.append(entry.value(QStringLiteral("placeholder")).toBool() ? QStringLiteral("bare")
+                                                                             : entry.value(QStringLiteral("appId")).toString());
+        }
+    }
+    const bool bare = popup->property("previewShowsBarePanel").toBool();
+    if (auto *window = qobject_cast<QQuickWindow *>(popup.get()))
+        window->close();
+    return {shown, bare};
+}
+}
+
+// Panel Studio's preview draws an edge panel or a bar as the dock does: on
+// the edge it stands on, as thick as it is, in its host's look, its stands
+// and holographic icons away from that edge and whole in the picture, its
+// row laid out as the dock widget lays it out; a side panel's card is tall
+// enough for it. A free panel's is as before.
+void PanelWindowCapabilityTest::studioPreviewDrawsEdgePanelsAsTheyAre()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QCOMPARE(pinPreviewApplications(backend, files, 6).size(), 6);
+    const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
+    const QString topBar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString leftBar = backend.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!side.isEmpty() && !topBar.isEmpty() && !leftBar.isEmpty() && !free.isEmpty());
+    const auto apply = [&](const QString &id, const QVariantMap &values, const QVariantMap &globals = {}) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values,
+                                                     globals).value("success").toBool();
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QList<QPair<QString, QString>> panels{{QStringLiteral("bottom"), QStringLiteral("plasma")},
+        {QStringLiteral("top"), QStringLiteral("plasma")}, {side, QStringLiteral("plasma")},
+        {topBar, QStringLiteral("bar")}, {leftBar, QStringLiteral("bar")}, {free, QString{}}};
+    const auto cardHeight = [](QObject *popup) {
+        auto *card = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preview-card"));
+        return card ? card->height() : -1.0;
+    };
+    for (const auto &[id, host] : panels)
+    {
+        std::unique_ptr<QObject> popup = openStudio(component, id);
+        QVERIFY2(popup, qPrintable(id));
+        auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QVERIFY2(preview, qPrintable(id));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QVERIFY2(scene, qPrintable(id));
+        QCOMPARE(preview->property("edgeHost").toString(), host);
+        if (host.isEmpty())
+        {
+            QCOMPARE(scene->property("panelThickness").toDouble(), 0.0);
+            QTRY_COMPARE(cardHeight(popup.get()), 210.0);
+            continue;
+        }
+        const QString edge = registry->panelDefinition(id)->placement.edge;
+        const double thick = panelThicknessOf(registry, id);
+        QVERIFY(thick > 0);
+        QCOMPARE(scene->property("screenEdge").toString(), edge);
+        if (host == QStringLiteral("plasma"))
+        {
+            QCOMPARE(scene->property("panelThickness").toDouble(), thick);
+            QObject *surface = scene->findChild<QObject *>(QStringLiteral("procedural-surface-fallback"));
+            QVERIFY2(surface, qPrintable(id));
+            QTRY_VERIFY2(surface->property("item").value<QObject *>(), qPrintable(id));
+            QVERIFY2(jsMap(surface->property("item").value<QObject *>()->property("geometry"))
+                         .value("bandToEnds").toBool(), qPrintable(id));
+        }
+        else
+        {
+            QCOMPARE(scene->property("surfaceSpanThickness").toDouble(), thick);
+            QVERIFY2(scene->property("surfaceSpanned").toBool(), qPrintable(id));
+        }
+        const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+        if (standing)
+        {
+            // A side panel's card is tall enough to show it at a fair size.
+            QTRY_VERIFY2(cardHeight(popup.get()) > 210, qPrintable(id));
+            QVERIFY2(cardHeight(popup.get()) <= 410, qPrintable(id));
+            const double fit = preview->property("sceneFitScale").toDouble();
+            QVERIFY2(fit >= 0.55, qPrintable(QStringLiteral("%1: drawn at %2").arg(id).arg(fit)));
+            QVERIFY2(jsMap(scene->property("layoutGeometry")).value("iconSize").toDouble() * fit >= 30,
+                     qPrintable(id));
+        }
+        else
+        {
+            QTRY_COMPARE(cardHeight(popup.get()), 210.0);
+        }
+    }
+    // Stands point away from the panel's edge and fit its thickness;
+    // holographic icons stay whole in the picture.
+    for (const auto &[id, host] : panels)
+    {
+        if (host.isEmpty())
+            continue;
+        QVERIFY2(apply(id, {{"pedestalShape", "column"}}), qPrintable(id));
+        std::unique_ptr<QObject> popup = openStudio(component, id);
+        auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        const QString edge = registry->panelDefinition(id)->placement.edge;
+        const QString away = edge == QStringLiteral("top") ? QStringLiteral("down")
+            : edge == QStringLiteral("bottom") ? QStringLiteral("up")
+            : edge == QStringLiteral("left") ? QStringLiteral("right") : QStringLiteral("left");
+        QTRY_VERIFY2(previewIcon(scene, 0), qPrintable(id));
+        for (int index = 0; index < 6; ++index)
+        {
+            QQuickItem *icon = previewIcon(scene, index);
+            QVERIFY2(icon, qPrintable(QStringLiteral("%1 icon %2").arg(id).arg(index)));
+            QCOMPARE(jsMap(icon->property("standDirection")).value("name").toString(), away);
+            QCOMPARE(icon->property("panelThickness").toDouble(), panelThicknessOf(registry, id));
+        }
+        QVERIFY2(apply(id, {{"pedestalShape", "none"}}), qPrintable(id));
+    }
+    for (const QString &id : {QStringLiteral("bottom"), QStringLiteral("top"), topBar})
+    {
+        QVERIFY2(apply(id, {{"hologramIcons", true}, {"hologramBeamHeight", 1.5}}), qPrintable(id));
+        std::unique_ptr<QObject> popup = openStudio(component, id);
+        auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QTRY_VERIFY2(previewIcon(scene, 0), qPrintable(id));
+        for (int index = 0; index < 6; ++index)
+        {
+            QQuickItem *icon = previewIcon(scene, index);
+            QVERIFY(icon);
+            QVERIFY2(insideItem(icon, icon->property("restingIconRect").toRectF(), preview),
+                     qPrintable(QStringLiteral("%1: hologram icon %2 is cut").arg(id).arg(index)));
+        }
+        QTRY_COMPARE(cardHeight(popup.get()), 210.0);
+        QVERIFY2(apply(id, {{"hologramIcons", false}}), qPrintable(id));
+    }
+    // The row as the dock widget lays it out (its own harness), with
+    // Magnification and an animation that hops, and with the default one.
+    QVERIFY(apply(QStringLiteral("bottom"), {}, {{"magnificationEnabled", true}}));
+    for (const QString &animation : {QStringLiteral("bounce"), QStringLiteral("scale")})
+    {
+        for (const QString &id : {QStringLiteral("bottom"), side})
+        {
+            QVERIFY2(apply(id, {{"iconAnimation", animation}}), qPrintable(id + QLatin1Char('/') + animation));
+            std::unique_ptr<QObject> popup = openStudio(component, id);
+            auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+            const QVariantMap drawn = jsMap(preview->property("resolvedPanelDefinition"));
+            const bool standing = id == side;
+            TruthFrame frame(engine, false, standing, backend.panelRendererConfiguration(id));
+            QVERIFY2(frame.error().isEmpty(), qPrintable(frame.error()));
+            const QVariantMap dock = jsMap(frame.item()->property("scenePanelDefinition"));
+            const QString tag = id + QLatin1Char('/') + animation;
+            for (const char *key : {"iconSize", "layoutPadding", "layoutScale", "layoutAngle"})
+                QVERIFY2(qFuzzyCompare(1.0 + drawn.value(key).toDouble(), 1.0 + dock.value(key).toDouble()),
+                         qPrintable(QStringLiteral("%1 %2: preview %3, dock %4").arg(tag, QString::fromLatin1(key))
+                             .arg(drawn.value(key).toDouble()).arg(dock.value(key).toDouble())));
+            for (const char *key : {"layout", "edge", "screenEdge"})
+                QVERIFY2(drawn.value(key).toString() == dock.value(key).toString(),
+                         qPrintable(QStringLiteral("%1 %2: preview %3, dock %4").arg(tag, QString::fromLatin1(key),
+                             drawn.value(key).toString(), dock.value(key).toString())));
+        }
+    }
+}
+
+// The preview follows the draft's Edge: a panel moved to a side in Panel
+// Studio is drawn on that side, as thick as it stays, before Apply; dropped,
+// it is drawn as it was.
+void PanelWindowCapabilityTest::studioPreviewFollowsTheDraftedEdge()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const double thick = panelThicknessOf(registry, QStringLiteral("top"));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // On Overview, where the preview card is shown; the Edge is drafted
+    // from there as General's row drafts it.
+    std::unique_ptr<QObject> popup = openStudio(component, QStringLiteral("top"));
+    QVERIFY(popup);
+    auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+    QVERIFY(preview);
+    QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+    auto *card = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preview-card"));
+    QVERIFY(scene && card);
+    QCOMPARE(popup->property("previewMode").toString(), QStringLiteral("horizontal"));
+    QCOMPARE(scene->property("screenEdge").toString(), QStringLiteral("top"));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "edge"}, {"scope", "panel"}})), Q_ARG(QVariant, QStringLiteral("left"))));
+    QTRY_COMPARE(popup->property("previewMode").toString(), QStringLiteral("vertical"));
+    QTRY_COMPARE(scene->property("screenEdge").toString(), QStringLiteral("left"));
+    QTRY_COMPARE(scene->property("panelThickness").toDouble(), thick);
+    QTRY_VERIFY(card->height() > 210);
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges"));
+    QTRY_COMPARE(popup->property("previewMode").toString(), QStringLiteral("horizontal"));
+    QTRY_COMPARE(scene->property("screenEdge").toString(), QStringLiteral("top"));
+    QTRY_COMPARE(card->height(), 210.0);
+}
+
+// A saved profile's bar and a preset tried on a new panel (always a bar)
+// are drawn on their edges, by their hosts.
+void PanelWindowCapabilityTest::studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // A profile's copy of a top bar.
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Bars"), {*registry->panelDefinition(bar)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto kept = ArchDock::ProfileStore().load(profileId))
+            ArchDock::ProfileStore().remove(profileId, kept->revision);
+    });
+    {
+        std::unique_ptr<QObject> popup = openStudio(component, QStringLiteral("bottom"), 5, 0);
+        QVERIFY(popup);
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+                                          Q_ARG(QVariant, profileId), Q_ARG(QVariant, bar)));
+        QVERIFY(opened.toBool());
+        auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QTRY_COMPARE(preview->property("edgeHost").toString(), QStringLiteral("bar"));
+        QTRY_COMPARE(scene->property("screenEdge").toString(), QStringLiteral("top"));
+        QCOMPARE(scene->property("surfaceSpanThickness").toDouble(),
+                 double(storedProfilePanel(profileId, bar)->placement.height));
+        // The copy keeps no shared settings; its row keeps the room the
+        // desktop's Magnification needs, as the dock draws it once applied.
+        const QVariantMap desktop = backend.dockConfiguration(bar);
+        QVERIFY(desktop.value("magnificationEnabled").toBool());
+        const QVariantMap row = jsMap(preview->property("dockRow"));
+        QVERIFY2(row.value("padding").toDouble() >= row.value("cell").toDouble()
+                     * (desktop.value("magnification").toDouble() - 1) - 0.5,
+                 qPrintable(QStringLiteral("padding %1, cell %2").arg(row.value("padding").toDouble())
+                                .arg(row.value("cell").toDouble())));
+    }
+    // A preset tried on a new panel (always a bar). One tried on a Plasma
+    // panel needs Plasma to hold it and cannot be tried here; the preview
+    // takes its host by the same rule (editedPanelHost).
+    for (const bool newPanel : {true})
+    {
+        const QVariantMap began = session->beginPreview({{"kind", "panel"}, {"presetId", "obsidian-glass-dock"},
+                                                         {"panelId", "bottom"}, {"newPanel", newPanel}});
+        QVERIFY2(began.value("success").toBool(), qPrintable(began.value("errorCode").toString()));
+        const auto cancelTrial = qScopeGuard([&] {
+            if (session->active())
+                session->cancel();
+        });
+        std::unique_ptr<QObject> popup = openStudio(component, QStringLiteral("bottom"), 1, 6,
+                                                    {{"selectedPresetId", "obsidian-glass-dock"}});
+        QVERIFY(popup);
+        QVariant loaded;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "loadAuditionEditor", Q_RETURN_ARG(QVariant, loaded)));
+        QVERIFY(loaded.toBool());
+        // The Presets page with the tried preset picked shows the draft.
+        popup->setProperty("selectedPresetId", QStringLiteral("obsidian-glass-dock"));
+        QTRY_VERIFY2(popup->property("showingAuditionDraft").toBool(), qPrintable(QStringLiteral(
+            "page %1,%2 audition %3 picked %4").arg(popup->property("mainTabIndex").toInt())
+            .arg(popup->property("subTabIndex").toInt()).arg(popup->property("auditionActive").toBool())
+            .arg(popup->property("selectedPresetId").toString())));
+        QQuickItem *preview = nullptr;
+        QTRY_VERIFY((preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preset-preview"))));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QVERIFY(scene);
+        const QVariantMap drafted = jsMap(preview->property("panelDefinition"));
+        const QString edge = drafted.value("edge").toString();
+        const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+        const double thick = drafted.value(standing ? "width" : "height").toDouble();
+        QVERIFY(thick > 0);
+        QTRY_COMPARE(preview->property("edgeHost").toString(),
+                     newPanel ? QStringLiteral("bar") : QStringLiteral("plasma"));
+        QTRY_COMPARE(scene->property("screenEdge").toString(), edge);
+        if (newPanel)
+        {
+            QVERIFY(scene->property("inBar").toBool());
+            QCOMPARE(scene->property("surfaceSpanThickness").toDouble(), thick);
+        }
+        else
+        {
+            QCOMPARE(scene->property("panelThickness").toDouble(), thick);
+        }
+    }
+}
+
+// The same panels drawn in 3D, with real graphics (edge-panel-3d-smoke): the
+// preview's 3D view stands on the panel's own edge, its plate as thick as
+// the panel, its hinge there.
+void PanelWindowCapabilityTest::studioEdge3DPreviewStandsOnItsOwnEdge()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Drawn with real graphics in edge-panel-3d-smoke");
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|Binding loop|Cannot read property")));
+    QQmlApplicationEngine engine;
+    engine.addImportPath(qEnvironmentVariable("QML_IMPORT_PATH",
+        QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports")));
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QCOMPARE(pinPreviewApplications(backend, files, 4).size(), 4);
+    const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
+    const QString topBar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!side.isEmpty() && !topBar.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    for (const QString &id : {QStringLiteral("top"), side, topBar, QStringLiteral("bottom")})
+    {
+        QVERIFY2(backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision,
+            {{"rendererTier", "true3d"}}).value("success").toBool(), qPrintable(id));
+        std::unique_ptr<QObject> popup = openStudio(component, id);
+        QVERIFY(popup);
+        QTRY_VERIFY_WITH_TIMEOUT(popup->property("scene3DQualityVisible").toBool(), 10000);
+        auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QObject *scene = preview->property("panelSceneItem").value<QObject *>();
+        QObject *renderer = scene->property("activeSurfaceRenderer").value<QObject *>();
+        QVERIFY2(renderer, qPrintable(id));
+        const QString edge = registry->panelDefinition(id)->placement.edge;
+        const double thick = panelThicknessOf(registry, id);
+        QTRY_COMPARE(renderer->property("screenEdge").toString(), edge);
+        QCOMPARE(renderer->property("panelThickness").toDouble(), thick);
+        QCOMPARE(renderer->property("edgeAcross").toDouble(), thick);
+        const QVector3D pivot = jsMap(renderer->property("edgeFrame")).value("pivot").value<QVector3D>();
+        if (edge == QStringLiteral("top"))
+            QVERIFY2(pivot.y() > 0, qPrintable(id));
+        else if (edge == QStringLiteral("bottom"))
+            QVERIFY2(pivot.y() < 0, qPrintable(id));
+        else if (edge == QStringLiteral("right"))
+            QVERIFY2(pivot.x() > 0, qPrintable(id));
+        // The 3D picture keeps its own fit; a side panel's card is taller.
+        QCOMPARE(preview->property("sceneShiftX").toDouble(), 0.0);
+        QCOMPARE(preview->property("sceneShiftY").toDouble(), 0.0);
+        auto *card = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preview-card"));
+        QVERIFY(card);
+        if (edge == QStringLiteral("right"))
+            QTRY_VERIFY2(card->height() > 210, qPrintable(id));
+        else
+            QTRY_COMPARE(card->height(), 210.0);
+    }
+}
+
+// With ARCHDOCK_SCENE_EVIDENCE_DIR set, Panel Studio's preview of edge
+// panels and bars (edge-panel fixes, piece 7) is saved for the report's
+// pictures, on the code before the fixes and after them. Nothing is checked.
+void PanelWindowCapabilityTest::studioEdgePreviewPictures()
+{
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    if (evidence.isEmpty())
+        QSKIP("Pictures only, with ARCHDOCK_SCENE_EVIDENCE_DIR set.");
+    QQmlApplicationEngine engine;
+    engine.addImportPath(qEnvironmentVariable("QML_IMPORT_PATH",
+        QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports")));
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QCOMPARE(pinPreviewApplications(backend, files, 6).size(), 6);
+    const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
+    const QString topBar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString bottomBar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!side.isEmpty() && !topBar.isEmpty() && !bottomBar.isEmpty());
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // The Overview page's preview card, once its picture is drawn (in 3D
+    // once its 3D view is).
+    const auto picture = [&](const QString &name, const QString &id) {
+        std::unique_ptr<QObject> popup = openStudio(component, id);
+        auto *window = qobject_cast<QQuickWindow *>(popup.get());
+        if (!window)
+            return;
+        QElapsedTimer drawn;
+        drawn.start();
+        while (popup->property("scene3DControlsAvailable").toBool()
+               && !popup->property("scene3DQualityVisible").toBool() && drawn.elapsed() < 8000)
+            QTest::qWait(100);
+        QTest::qWait(1500);
+        auto *card = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preview-card"));
+        QImage image = window->grabWindow();
+        if (card)
+        {
+            const QRectF area = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()));
+            image = image.copy(area.toAlignedRect());
+        }
+        image.save(QDir(evidence).filePath(name + QStringLiteral(".png")));
+    };
+    const QVariantMap plain{{"pedestalShape", "none"}, {"hologramIcons", false}, {"panelGlow", 0.0},
+                            {"iconAnimation", "none"}, {"rendererTier", "procedural2d"}};
+    for (const QString &id : {QStringLiteral("top"), side, topBar, QStringLiteral("bottom"), bottomBar})
+        apply(id, plain);
+    // Which way stands point: Column stands, flat glass.
+    for (const QString &id : {QStringLiteral("top"), side, topBar})
+        apply(id, {{"pedestalShape", "column"}});
+    picture(QStringLiteral("p7-17-stands-top"), QStringLiteral("top"));
+    picture(QStringLiteral("p7-17-stands-right"), side);
+    picture(QStringLiteral("p7-17-stands-top-bar"), topBar);
+    for (const QString &id : {QStringLiteral("top"), side, topBar})
+        apply(id, {{"pedestalShape", "none"}});
+    // Holographic icons in their light, 1.5 high.
+    for (const QString &id : {QStringLiteral("bottom"), QStringLiteral("top")})
+        apply(id, {{"hologramIcons", true}, {"hologramBeamHeight", 1.5}});
+    picture(QStringLiteral("p7-17-holograms-bottom"), QStringLiteral("bottom"));
+    picture(QStringLiteral("p7-17-holograms-top"), QStringLiteral("top"));
+    for (const QString &id : {QStringLiteral("bottom"), QStringLiteral("top")})
+        apply(id, {{"hologramIcons", false}});
+    // The look along the panel, icons only.
+    picture(QStringLiteral("p7-17-look-bottom"), QStringLiteral("bottom"));
+    picture(QStringLiteral("p7-17-look-bottom-bar"), bottomBar);
+    // A side panel's size.
+    picture(QStringLiteral("p7-17-side-right"), side);
+    // In 3D at Tilt 25.
+    for (const QString &id : {QStringLiteral("top"), side})
+        apply(id, {{"rendererTier", "true3d"}});
+    picture(QStringLiteral("p7-17-3d-top"), QStringLiteral("top"));
+    picture(QStringLiteral("p7-17-3d-right"), side);
+
+    // An Empty side panel and an Empty bar, each holding a test folder and a
+    // test file: flat, the bar with a skin, the side panel in 3D.
+    OwnItems items;
+    QVERIFY(items.make());
+    const QString emptySide = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
+    const QString emptyBar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!emptySide.isEmpty() && !emptyBar.isEmpty());
+    for (const QString &id : {emptySide, emptyBar})
+    {
+        QVERIFY(backend.pinPanelUrls(id, items.urls));
+        apply(id, plain);
+    }
+    picture(QStringLiteral("p7-17-empty-side-items"), emptySide);
+    apply(emptyBar, backend.panelThemeCandidate(emptyBar, QStringLiteral("sci-fi-chassis-red"))
+                        .value("values").toMap());
+    picture(QStringLiteral("p7-17-empty-bar-skinned-items"), emptyBar);
+    apply(emptySide, {{"rendererTier", "true3d"}});
+    picture(QStringLiteral("p7-17-empty-side-3d-items"), emptySide);
+
+    // The bottom panel split into its main segment and a Solid capsule
+    // holding its last application: its preview, and Panels > Segments.
+    // A whole Studio page, 1060 high, its form scrolled down by `scrolled`.
+    const auto page = [&](const QString &name, const QString &id, int section, int tab, qreal scrolled) {
+        std::unique_ptr<QObject> popup = openStudio(component, id, section, tab, {{"height", 1060}});
+        auto *window = qobject_cast<QQuickWindow *>(popup.get());
+        if (!window)
+            return;
+        QTest::qWait(500);
+        auto *scroll = popup->findChild<QQuickItem *>(QStringLiteral("studio-page-scroll"));
+        if (QObject *flick = scroll ? scroll->property("contentItem").value<QObject *>() : nullptr)
+            flick->setProperty("contentY", scrolled);
+        QTest::qWait(1000);
+        window->grabWindow().save(QDir(evidence).filePath(name + QStringLiteral(".png")));
+    };
+    const QVariantList bottomEntries = backend.dockEntries(
+        registry->panelDefinition(QStringLiteral("bottom"))->content.type);
+    QVERIFY(!bottomEntries.isEmpty());
+    ArchDock::PanelSegmentDefinition main;
+    ArchDock::PanelSegmentDefinition held;
+    held.id = QStringLiteral("files");
+    held.source = QStringLiteral("custom");
+    held.order = 1;
+    held.entryIds = {bottomEntries.last().toMap().value(QStringLiteral("appId")).toString()};
+    held.background = QStringLiteral("solid");
+    held.color = QStringLiteral("#883322");
+    held.corners = QStringLiteral("capsule");
+    apply(QStringLiteral("bottom"), {{"segments", QVariantList{main.toVariantMap(), held.toVariantMap()}}});
+    picture(QStringLiteral("p7-20-preview-segmented-bottom"), QStringLiteral("bottom"));
+    page(QStringLiteral("p7-20-studio-segments"), QStringLiteral("bottom"), 1, 5, 0);
+    page(QStringLiteral("p7-20-studio-segments-solid"), QStringLiteral("bottom"), 1, 5, 520);
+}
+
+
+// An Empty edge panel or bar holds folders, files and applications of its
+// own, so its Segments group those: a Custom segment takes one of its items,
+// never one the panel does not hold. A saved profile's copy of it does the
+// same. Other edge panels and free panels group as before.
+void PanelWindowCapabilityTest::emptyEdgePanelSegmentsHoldTheirOwnItems()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    OwnItems items;
+    QVERIFY(items.make());
+    QTemporaryDir apps;
+    QVERIFY(apps.isValid());
+    QCOMPARE(pinPreviewApplications(backend, apps, 1).size(), 1);
+    const QStringList shared = ownIds(backend.dockEntries(QStringLiteral("launcher")));
+    QVERIFY(!shared.isEmpty());
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    // The panel's main segment and a Custom one holding `claimed`.
+    const auto twoSegments = [](const ArchDock::PanelDefinition &panel, const QStringList &claimed) {
+        ArchDock::PanelSegmentDefinition files;
+        files.id = QStringLiteral("files");
+        files.source = QStringLiteral("custom");
+        files.order = 1;
+        files.entryIds = claimed;
+        return QVariantList{panel.segments.first().toVariantMap(), files.toVariantMap()};
+    };
+    // The segment the panel shows an item in.
+    const auto segmentOf = [&](const QString &id, const QString &entryId) {
+        for (const QVariant &value : backend.dockEntriesForPanel(id, registry->panelDefinition(id)->content.type))
+        {
+            if (value.toMap().value(QStringLiteral("appId")).toString() == entryId)
+                return value.toMap().value(QStringLiteral("segmentId")).toString();
+        }
+        return QString();
+    };
+    const QString right = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!right.isEmpty() && !bar.isEmpty());
+    for (const QString &id : {right, bar})
+    {
+        QVERIFY2(backend.pinPanelUrls(id, items.urls), qPrintable(id));
+        QCOMPARE(ownIds(backend.dockEntriesForPanel(id, QStringLiteral("empty"))), items.ids());
+        const ArchDock::PanelDefinition before = *registry->panelDefinition(id);
+        const QVariantMap applied = apply(id, {{QStringLiteral("segments"), twoSegments(before, {items.noteId})}});
+        QVERIFY2(applied.value("success").toBool(),
+                 qPrintable(id + QStringLiteral(": ") + applied.value("errorCode").toString()));
+        QCOMPARE(registry->panelDefinition(id)->segments.size(), 2);
+        QCOMPARE(segmentOf(id, items.noteId), QStringLiteral("files"));
+        QCOMPARE(segmentOf(id, items.folderId), QStringLiteral("main"));
+        // Nothing the panel does not hold: not an application the edge
+        // panels share, not an unknown item.
+        const QVariantMap persisted = registry->panelDefinition(id)->toPersistedMap();
+        for (const QString &foreign : {shared.first(), QStringLiteral("foreign-entry")})
+        {
+            const QVariantMap refused = apply(id, {{QStringLiteral("segments"), twoSegments(before, {foreign})}});
+            QCOMPARE(refused.value("errorCode").toString(), QStringLiteral("invalid-segment-ownership"));
+            QCOMPARE(registry->panelDefinition(id)->toPersistedMap(), persisted);
+        }
+        QVERIFY2(apply(id, {{QStringLiteral("segments"), QVariantList{before.segments.first().toVariantMap()}}})
+                     .value("success").toBool(), qPrintable(id));
+        QCOMPARE(segmentOf(id, items.noteId), QStringLiteral("main"));
+    }
+
+    // A saved profile's copy of the side panel: grouped there, the desktop's
+    // panel stays as it is.
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Empty edge"),
+        {*registry->panelDefinition(right)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    const QVariantMap desktop = registry->panelDefinition(right)->toPersistedMap();
+    const QVariantMap kept = backend.applyProfilePanelSettings(profileId, right, stored->revision,
+        {{QStringLiteral("segments"), twoSegments(*registry->panelDefinition(right), {items.noteId})}});
+    QVERIFY2(kept.value("success").toBool(), qPrintable(kept.value("errorCode").toString()));
+    QCOMPARE(storedProfilePanel(profileId, right)->segments.value(1).entryIds, QStringList{items.noteId});
+    QCOMPARE(registry->panelDefinition(right)->toPersistedMap(), desktop);
+
+    // An edge panel showing what the edge panels share lists that, as before.
+    const QString sharedType = registry->panelDefinition(QStringLiteral("bottom"))->content.type;
+    QVERIFY(sharedType != QStringLiteral("empty"));
+    const QStringList bottomIds = ownIds(fieldByKey(backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"), "studio")
+        .value("panelFields").toList(), QStringLiteral("segments")).value("availableEntries").toList());
+    QCOMPARE(bottomIds, ownIds(backend.dockEntries(sharedType)));
+    QVERIFY(sharedType == QStringLiteral("tasks") || bottomIds.contains(shared.first()));
+    QVERIFY(!bottomIds.contains(items.folderId) && !bottomIds.contains(items.noteId));
+    // A free row groups its own items, as before.
+    const QString free = registry->addFreePanel();
+    QVERIFY(apply(free, {{QStringLiteral("layout"), QStringLiteral("horizontal")},
+                         {QStringLiteral("type"), QStringLiteral("launcher")}}).value("success").toBool());
+    QVERIFY(backend.pinPanelUrls(free, items.urls));
+    QVERIFY(apply(free, {{QStringLiteral("segments"), twoSegments(*registry->panelDefinition(free), {items.noteId})}})
+                .value("success").toBool());
+    QCOMPARE(segmentOf(free, items.noteId), QStringLiteral("files"));
+
+    // Every place that takes a panel's items asks contentEntries, so none
+    // picks them by the panel's host again.
+    const QRegularExpression byHost(QStringLiteral("FreeDesktop\\s*\\?\\s*freePanelEntries"));
+    const QDir sources(QFINDTESTDATA("../src/panel"));
+    QVERIFY(sources.exists());
+    for (const QString &name : sources.entryList({QStringLiteral("*.cpp")}, QDir::Files))
+    {
+        QFile file(sources.filePath(name));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY2(!byHost.match(QString::fromUtf8(file.readAll())).hasMatch(), qPrintable(name));
+    }
+}
+
+// Panels > Segments of an Empty edge panel or bar lists the items it holds,
+// with a switch for each under a Custom segment, as a free panel's does; a
+// saved profile's copy lists them too.
+void PanelWindowCapabilityTest::studioSegmentsListAnEmptyEdgePanelsOwnItems()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    OwnItems items;
+    QVERIFY(items.make());
+    QTemporaryDir apps;
+    QVERIFY(apps.isValid());
+    QCOMPARE(pinPreviewApplications(backend, apps, 1).size(), 1);
+    const QStringList shared = ownIds(backend.dockEntries(QStringLiteral("launcher")));
+    QVERIFY(!shared.isEmpty());
+    const auto segmentsField = [](const QVariantMap &snapshot) {
+        return fieldByKey(snapshot.value("panelFields").toList(), QStringLiteral("segments"));
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QString right = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!right.isEmpty() && !bar.isEmpty());
+    for (const QString &id : {right, bar})
+    {
+        QVERIFY2(backend.pinPanelUrls(id, items.urls), qPrintable(id));
+        const QVariantMap field = segmentsField(backend.panelSettingsEditorSnapshot(id, "studio"));
+        QVERIFY2(!field.isEmpty(), qPrintable(id));
+        const QStringList listed = ownIds(field.value("availableEntries").toList());
+        QCOMPARE(listed, items.ids());
+        for (const QString &other : shared)
+            QVERIFY2(!listed.contains(other), qPrintable(other));
+        QCOMPARE(placedIn(field.value("segmentEntries").toList()),
+                 (QStringList{items.folderId + QStringLiteral("@main"), items.noteId + QStringLiteral("@main")}));
+
+        // In Panel Studio: a Custom segment, and the note switched into it.
+        std::unique_ptr<QObject> popup = openStudio(component, id, 1, 5);
+        auto *studio = qobject_cast<QQuickWindow *>(popup.get());
+        QVERIFY2(studio, qPrintable(component.errorString()));
+        const auto candidate = [&]() { return jsMap(popup->property("selectedRendererCandidate")); };
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "performStudioAction",
+            Q_ARG(QVariant, QStringLiteral("segment-add")), Q_ARG(QVariant, QVariantMap{})));
+        QTRY_COMPARE(candidate().value("segments").toList().size(), 2);
+        QVariant rows;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "panelSegmentRows", Q_RETURN_ARG(QVariant, rows)));
+        QStringList switches;
+        for (const QVariant &value : jsList(rows))
+        {
+            const QVariantMap row = value.toMap();
+            if (row.value("kind").toString() == QLatin1String("switch") && row.value("segmentIndex").toInt() == 1)
+                switches.append(row.value("entryId").toString() + QLatin1Char('=') + row.value("label").toString());
+        }
+        QCOMPARE(switches, (QStringList{items.folderId + QStringLiteral("=Projects"),
+                                        items.noteId + QStringLiteral("=note.txt")}));
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"segmentIndex", 1}, {"entryId", items.noteId}})), Q_ARG(QVariant, true)));
+        QTRY_COMPARE(placedIn(candidate().value("segmentEntries").toList()),
+                     (QStringList{items.folderId + QStringLiteral("@main"),
+                                  items.noteId + QStringLiteral("@segment-1")}));
+        QVERIFY(popup->property("studioError").toString().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges"));
+        QTRY_COMPARE(registry->panelDefinition(id)->segments.size(), 2);
+        QCOMPARE(registry->panelDefinition(id)->segments.at(1).entryIds, QStringList{items.noteId});
+        studio->close();
+    }
+
+    // A saved profile's copy lists the same items.
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Empty edge"),
+        {*registry->panelDefinition(right)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    QCOMPARE(ownIds(segmentsField(backend.profilePanelEditorSnapshot(profileId, right, "studio"))
+                        .value("availableEntries").toList()), items.ids());
+}
+
+// Panel Studio's preview of an Empty edge panel or bar draws the items it
+// holds, as the desktop does, and the panel bare while it holds none. Free
+// panels' previews are as before.
+void PanelWindowCapabilityTest::studioPreviewDrawsAnEmptyEdgePanelsOwnItems()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    OwnItems items;
+    QVERIFY(items.make());
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QString right = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!right.isEmpty() && !bar.isEmpty());
+    for (const QString &id : {right, bar})
+    {
+        const auto empty = studioPreviewOf(component, id);
+        QCOMPARE(empty.first, QStringList(3, QStringLiteral("bare")));
+        QVERIFY(empty.second);
+        QVERIFY2(backend.pinPanelUrls(id, items.urls), qPrintable(id));
+        const auto held = studioPreviewOf(component, id);
+        QCOMPARE(held.first, items.ids());
+        QVERIFY(!held.second);
+    }
+    // A free circle has no Segments, so its preview gets none of them; a
+    // free row's preview draws its own items.
+    const QString circle = registry->addFreePanel();
+    QVERIFY(apply(circle, {{QStringLiteral("layout"), QStringLiteral("circular")}}));
+    QVERIFY(backend.pinPanelUrls(circle, items.urls));
+    QVERIFY(!backend.panelSettingsEditorSnapshot(circle, "studio").contains(QStringLiteral("previewEntries")));
+    {
+        std::unique_ptr<QObject> popup = openStudio(component, circle);
+        QVERIFY(popup);
+        QVERIFY(!jsMap(popup->property("selectedRendererCandidate")).value(QStringLiteral("segmentEntries")).isValid());
+    }
+    const QString row = registry->addFreePanel();
+    QVERIFY(apply(row, {{QStringLiteral("layout"), QStringLiteral("horizontal")},
+                        {QStringLiteral("type"), QStringLiteral("launcher")}}));
+    QVERIFY(backend.pinPanelUrls(row, items.urls));
+    QCOMPARE(studioPreviewOf(component, row).first, items.ids());
+}
+
+// An Empty edge panel or bar in 3D or with a skin has no Segments page, and
+// Panel Studio's preview still draws the items it holds; holding none, it
+// shows the stand-in icons as before. Other panels' previews are as before.
+void PanelWindowCapabilityTest::studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsItsItems()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    OwnItems items;
+    QVERIFY(items.make());
+    QTemporaryDir apps;
+    QVERIFY(apps.isValid());
+    QCOMPARE(pinPreviewApplications(backend, apps, 1).size(), 1);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        const QVariantMap applied = backend.applyPanelSettingsTransaction(
+            id, registry->panelDefinition(id)->settingsRevision, values);
+        return applied.value("success").toBool() ? QString()
+            : id + QStringLiteral(": ") + applied.value("errorCode").toString();
+    };
+    const auto skin = [&](const QString &id) {
+        return apply(id, backend.panelThemeCandidate(id, QStringLiteral("sci-fi-chassis-red")).value("values").toMap());
+    };
+    const auto tierOf = [&](const QString &id) {
+        return backend.panelRendererConfiguration(id).value("effectiveRendererTier").toString();
+    };
+    const auto hasPreviewEntries = [&](const QString &id) {
+        return backend.panelSettingsEditorSnapshot(id, "studio").contains(QStringLiteral("previewEntries"));
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // No Segments page, the items in the snapshot and in the preview.
+    const auto drawsItsItems = [&](const QString &id) {
+        const QVariantMap snapshot = backend.panelSettingsEditorSnapshot(id, "studio");
+        QVERIFY2(fieldByKey(snapshot.value("panelFields").toList(), QStringLiteral("segments")).isEmpty(),
+                 qPrintable(id));
+        QCOMPARE(ownIds(snapshot.value("previewEntries").toList()), items.ids());
+        const auto shown = studioPreviewOf(component, id);
+        QCOMPARE(shown.first, items.ids());
+        QVERIFY(!shown.second);
+    };
+    const QStringList standIns(4, QString());
+    const bool threeD = ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT;
+
+    // A bar with a skin.
+    const QString skinned = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!skinned.isEmpty());
+    QVERIFY(backend.pinPanelUrls(skinned, items.urls));
+    const QString skinError = skin(skinned);
+    QVERIFY2(skinError.isEmpty(), qPrintable(skinError));
+    QCOMPARE(tierOf(skinned), QStringLiteral("skinned2d"));
+    QCOMPARE(registry->panelDefinition(skinned)->content.type, QStringLiteral("empty"));
+    drawsItsItems(skinned);
+    if (QTest::currentTestFailed())
+        return;
+    // A side panel and a bar in 3D.
+    if (threeD)
+    {
+        const QString right = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
+        const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+        QVERIFY(!right.isEmpty() && !bar.isEmpty());
+        for (const QString &id : {right, bar})
+        {
+            QVERIFY(backend.pinPanelUrls(id, items.urls));
+            const QString threeDError = apply(id, {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
+            QVERIFY2(threeDError.isEmpty(), qPrintable(threeDError));
+            QCOMPARE(tierOf(id), QStringLiteral("true3d"));
+            drawsItsItems(id);
+            if (QTest::currentTestFailed())
+                return;
+        }
+    }
+
+    // Holding nothing, the stand-ins as before: a bare 3D preview would draw
+    // a stand and a bubble on each empty place.
+    QStringList holdingNothing;
+    const QString bareSkinned = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
+    QVERIFY(!bareSkinned.isEmpty());
+    const QString bareSkinError = skin(bareSkinned);
+    QVERIFY2(bareSkinError.isEmpty(), qPrintable(bareSkinError));
+    holdingNothing.append(bareSkinned);
+    if (threeD)
+    {
+        const QString bare3D = registry->addPanel(QStringLiteral("left"), QStringLiteral("empty"));
+        QVERIFY(!bare3D.isEmpty());
+        const QString bare3DError = apply(bare3D, {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
+        QVERIFY2(bare3DError.isEmpty(), qPrintable(bare3DError));
+        holdingNothing.append(bare3D);
+    }
+    for (const QString &id : holdingNothing)
+    {
+        QVERIFY2(!hasPreviewEntries(id), qPrintable(id));
+        const auto shown = studioPreviewOf(component, id);
+        QCOMPARE(shown.first, standIns);
+        QVERIFY(!shown.second);
+    }
+    // The panels showing what the edge panels share, and free panels, get no
+    // such items.
+    const QString sharedSkinError = skin(QStringLiteral("bottom"));
+    QVERIFY2(sharedSkinError.isEmpty(), qPrintable(sharedSkinError));
+    QVERIFY(!hasPreviewEntries(QStringLiteral("bottom")));
+    if (threeD)
+    {
+        const QString shared3DError = apply(QStringLiteral("bottom"),
+            {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
+        QVERIFY2(shared3DError.isEmpty(), qPrintable(shared3DError));
+        QVERIFY(!hasPreviewEntries(QStringLiteral("bottom")));
+        const QString circle = registry->addFreePanel();
+        QVERIFY(backend.pinPanelUrls(circle, items.urls));
+        const QString circleError = apply(circle, {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
+        QVERIFY2(circleError.isEmpty(), qPrintable(circleError));
+        QVERIFY(!hasPreviewEntries(circle));
+    }
+}
+
+// Along a Plasma-held edge panel the panel's band runs under its segments,
+// so a segment's "Surface motion on hover" moves something only with a Solid
+// background of its own, and is offered only there. Bars and free panels
+// offer it as before, and a motion kept on a segment where it is no longer
+// offered stays through Apply.
+void PanelWindowCapabilityTest::studioSegmentMotionOnlyWithABackgroundOfItsOwn()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        const QVariantMap applied = backend.applyPanelSettingsTransaction(
+            id, registry->panelDefinition(id)->settingsRevision, values);
+        return applied.value("success").toBool() ? QString()
+            : id + QStringLiteral(": ") + applied.value("errorCode").toString();
+    };
+    // The main segment (Inherited, or Solid) and an empty Solid one.
+    const auto segments = [](bool mainSolid, const QString &mainMotion = QString()) {
+        ArchDock::PanelSegmentDefinition main;
+        if (mainSolid)
+            main.background = QStringLiteral("solid");
+        main.motionProfile = mainMotion;
+        ArchDock::PanelSegmentDefinition second;
+        second.id = QStringLiteral("second");
+        second.source = QStringLiteral("custom");
+        second.order = 1;
+        second.background = QStringLiteral("solid");
+        return QVariantMap{{QStringLiteral("segments"), QVariantList{main.toVariantMap(), second.toVariantMap()}}};
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // The segments the Segments page offers "Surface motion on hover" under.
+    const auto motionRows = [](QObject *studio) {
+        QVariant rows;
+        QMetaObject::invokeMethod(studio, "panelSegmentRows", Q_RETURN_ARG(QVariant, rows));
+        QList<int> indices;
+        for (const QVariant &value : jsList(rows))
+        {
+            if (value.toMap().value(QStringLiteral("segmentKey")).toString() == QLatin1String("motionProfile"))
+                indices.append(value.toMap().value(QStringLiteral("segmentIndex")).toInt());
+        }
+        return indices;
+    };
+    const auto offeredOn = [&](const QString &id) {
+        std::unique_ptr<QObject> studio = openStudio(component, id, 1, 5);
+        return studio ? motionRows(studio.get()) : QList<int>{-1};
+    };
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!bar.isEmpty() && !free.isEmpty());
+    QCOMPARE(apply(free, {{QStringLiteral("layout"), QStringLiteral("horizontal")},
+                          {QStringLiteral("type"), QStringLiteral("launcher")}}), QString());
+    for (const QString &id : {QStringLiteral("bottom"), bar, free})
+        QCOMPARE(apply(id, segments(false)), QString());
+    QCOMPARE(offeredOn(QStringLiteral("bottom")), QList<int>{1});
+    QCOMPARE(offeredOn(bar), (QList<int>{0, 1}));
+    QCOMPARE(offeredOn(free), (QList<int>{0, 1}));
+    QCOMPARE(apply(QStringLiteral("bottom"), segments(true)), QString());
+    QCOMPARE(offeredOn(QStringLiteral("bottom")), (QList<int>{0, 1}));
+
+    // A saved profile's copies: the Plasma-held panel's as on the desktop,
+    // the bar's as a bar's.
+    QCOMPARE(apply(QStringLiteral("bottom"), segments(false)), QString());
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Segments"),
+        {*registry->panelDefinition(QStringLiteral("bottom")), *registry->panelDefinition(bar)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    {
+        std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"), 5, 0);
+        QVERIFY(studio);
+        const auto inProfile = [&](const QString &id) {
+            QVariant opened;
+            QMetaObject::invokeMethod(studio.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, profileId), Q_ARG(QVariant, id));
+            return opened.toBool() ? motionRows(studio.get()) : QList<int>{-1};
+        };
+        QCOMPARE(inProfile(QStringLiteral("bottom")), QList<int>{1});
+        QCOMPARE(inProfile(bar), (QList<int>{0, 1}));
+    }
+
+    // A motion kept on the Inherited segment stays through an Apply of
+    // another change.
+    QCOMPARE(apply(QStringLiteral("bottom"), segments(false, QStringLiteral("pulse"))), QString());
+    std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"), 1, 5);
+    QVERIFY(studio);
+    QCOMPARE(motionRows(studio.get()), QList<int>{1});
+    QVERIFY(QMetaObject::invokeMethod(studio.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"segmentIndex", 1}, {"segmentKey", "padding"}, {"key", "segments"},
+                                     {"scope", "panel"}})), Q_ARG(QVariant, 10)));
+    QVERIFY(QMetaObject::invokeMethod(studio.get(), "applyStudioChanges"));
+    QTRY_COMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.value(1).padding, 10);
+    QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.first().motionProfile,
+             QStringLiteral("pulse"));
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

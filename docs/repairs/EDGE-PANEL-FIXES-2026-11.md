@@ -1054,3 +1054,228 @@ and `.cpp`, `ProfileManager.cpp`; `qml/runtime/SettingsPopup.qml`;
 `docs/shared-renderer.md` (its quality table no longer matched the code),
 `docs/INSTALL.md` (Pedestal height is on Pedestals > 3D, and its edge
 maximum).
+
+### Report 2
+
+Recheck of the pushed commit `6b5aa6d` on a fresh clone of `origin/main`,
+built with one job (2173 seconds): the piece's eleven tests passed
+(`profile-manager-test`, `panel-window-capability-test`, `update-guard-test`,
+`panel-visibility-test`, `platform-geometry-test`, `panel-scene-test`,
+`rendering-import-smoke`, `edge-panel-3d-smoke`, `studio-truth-matrix-smoke`,
+`runtime-ui-interaction-smoke` and `settings-editor-model-test`, 1728
+seconds), and all 1147 committed files are identical to the workspace's
+(`recheck-p6`).
+
+## 7. Panel Studio's preview of edge panels; segmented edge panels (faults 17, 20)
+
+### Report 1
+
+Panel Studio's preview now draws an edge panel or a bar as the desktop
+does, and a Plasma-held edge panel split into segments draws its look
+along the whole panel, as a segmented bar does. Both faults also asked for
+an Empty edge panel's own items, which the Studio and Apply looked for in
+the wrong place; that part is shared. Free panels, the preset cards'
+previews and bars on the desktop are drawn as before.
+
+**Fault 17 (the preview).** The preview drew every edge panel and bar as a
+card lying along the bottom or the left. It now gets the panel's real edge,
+its thickness and who shows it (Plasma or Arch Dock's bar host), and lays
+the row out as the dock does (the icon's cell, the room the dock keeps for
+Magnification and for icons that move, no scaling or turning):
+- a top panel's stands, holograms, decoration and 3D tilt point away from
+  the top edge, a right panel's away from the right;
+- a flat edge panel's look runs to the panel's ends, a bar's look along the
+  bar, as thick as the panel;
+- the picture is fitted to all it draws, so floating holograms and stands
+  are no longer cut at the card's edge;
+- a side panel's card is as tall as it needs (up to half the window), so
+  the panel is no longer drawn very small;
+- changing Panels > General > Edge moves the preview at once (the preview
+  read its mode once, when the panel was chosen).
+A saved profile's panels and a preset tried on a new panel (a bar) are
+drawn so too. An Empty edge panel or bar is drawn with the folders, files
+and applications it holds, as on the desktop: flat (where it was bare), and
+in 3D or with a skin (where it showed stand-in icons; not in the check).
+Holding nothing it is still drawn bare flat, and with the stand-ins in 3D
+or a skin (a bare 3D preview would draw a stand and a bubble on each empty
+place).
+
+**Fault 20 (segmented edge panels).** A Plasma-held edge panel split into
+segments drew a short strip of its look under each segment, with bare gaps
+between, and lost its picture, holographic panel, decoration and glow. It
+is now drawn as a segmented bar is:
+- the panel's own look runs along the whole panel, its band end to end;
+- an Inherited segment draws nothing of its own over it, a Solid one its
+  own background (colour, corners) over the band;
+- the picture, holographic panel, decoration and glow are drawn, the
+  decoration from the first icon to the last, the glow reaching past the
+  panel as on an unsegmented one (piece 4's room);
+- a closed segment keeps its grip over the band and opens under the
+  pointer;
+- Panels > Segments offers "Surface motion on hover" there only for Solid
+  segments: under the panel's band only a Solid background is a segment's
+  own surface for the motion to move. A value kept on another segment
+  stays.
+On an Empty edge panel or bar, Panels > Segments now lists the items the
+panel holds, with a switch for each under a Custom segment, and Apply takes
+a segment holding one (it was refused as foreign). A saved profile's copy
+the same. A segment still cannot take an application the edge panels share,
+which an Empty panel does not show.
+
+**Choices** (edge panels follow how the desktop's bars draw segments; each
+can be changed later):
+- Inherited and None look the same on edge panels, as in a bar: only a
+  Solid background adds anything.
+- A closed segment on an edge panel keeps its grip and opens on hover. A
+  bar hides such a segment whole (and so it cannot be opened); that rule is
+  not taken over.
+- The decoration runs from the first icon's middle to the last's, whatever
+  the end segments' padding, as on the panel unsegmented; an empty Solid
+  end segment (as Add segment makes one) draws its own background, while
+  an empty Inherited or None one takes the decoration to its middle, so
+  that no stretch of the panel is left bare.
+- "Surface motion on hover" is hidden for non-Solid segments on Plasma-held
+  edge panels only, where this piece makes it do nothing; bars and free
+  panels keep the row.
+- An Empty edge panel holding nothing keeps the stand-ins in its 3D or
+  skinned preview (see fault 17).
+
+**For the owner to know.**
+- A side panel's preview card is taller than before.
+- A segmented edge panel with a glow, always shown, is drawn in the
+  see-through window as an unsegmented one is (piece 4), with its known
+  lack of keyboard Tab focus.
+- A decoration's launcher seat leaves an empty place in its segment, as in
+  a bar.
+
+**Where the code differs from the check.** Fault 17: the preview's panel
+had no screen edge at all (the dock widget gives one), so everything that
+points away from an edge followed the bottom or left; it had no thickness,
+so the band, the bar's look and the 3D plate's depth were never used; and
+the Studio's preview mode was set once, when the panel was chosen. Fault
+20: more was lost than the check names: each segment's strip took only the
+look, its colour and opacity, so Lightning's background, the colour
+palette, the look's own glow and speed and the sparkle went too; all are
+drawn again with the panel's look. "A segment cannot hold the panel's own
+items" was no drawing fault: the shared dock has no entries for Empty
+content, and three places (the Segments list, Apply's check and a preset
+tried on a new panel) took a panel's items from it, by asking whether the
+panel was a free one instead of whether it holds its own items, as the
+desktop asks.
+
+**Noticed, not fixed.**
+- Bars (not among the 45): a closed Inherited segment in a bar is not drawn
+  at all, so it cannot be hovered open; and a bar's "Surface motion on
+  hover" moves nothing on a segment without a Solid background.
+- Free panels (the reference, not among the 45): a free row split into
+  segments draws each segment's own strip, without the decoration, glow,
+  holographic panel or picture.
+- A preset tried on a panel shows the preset's stand-in icons in the
+  preview, as on a free panel.
+- Where every segment has a small Padding of its own (an icon cell and
+  twice the padding thinner than the band), the band is cut at its long
+  sides; a Solid segment deeper than its panel is drawn past it where the
+  panel's window reaches past (a glow, Magnification). Both written in the
+  known limitations.
+
+**Tests.** New in `panel-window-capability-test` (offscreen unless said):
+- `studioPreviewDrawsEdgePanelsAsTheyAre` (every edge, Plasma-held and bar:
+  the edge, the thickness, the dock's row, the same frame as the desktop's),
+  `studioPreviewFollowsTheDraftedEdge`,
+  `studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges` (a profile's bar copy
+  and a preset tried on a new panel);
+- `emptyEdgePanelSegmentsHoldTheirOwnItems` (a side panel and a bar: a
+  segment takes one of its items; a shared launcher and an unknown item are
+  refused; a profile's copy; the shared dock's panels and a free row as
+  before; a source guard that no place picks a panel's items by its host),
+  `studioSegmentsListAnEmptyEdgePanelsOwnItems` (the list, the switches,
+  Apply, a profile's copy), `studioPreviewDrawsAnEmptyEdgePanelsOwnItems`,
+  `studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsItsItems` (skin, 3D, and
+  the stand-ins kept when it holds nothing);
+- `studioSegmentMotionOnlyWithABackgroundOfItsOwn` (the bottom panel, a bar,
+  a free row, profile copies; a kept motion stays through Apply);
+- `studioEdge3DPreviewStandsOnItsOwnEdge` (real graphics, in
+  `rendering-import-smoke`), `studioEdgePreviewPictures` (pictures only).
+`tst_LivePanelPreview`: seven edge picture tests (stands and holograms on
+their own edge, the dock's row for Magnification and motion, the look to
+the panel's ends, everything inside the card, a side panel's height,
+segmented panels drawn as the desktop draws them; cards and free panels as
+before). `tst_SettingsEditorModel::test_previewEntriesWhereSegmentsAreNotOffered`.
+`tst_PanelScene`: a segmented edge panel's look along the whole panel on
+every edge (with its pixels), its picture and holographic panel, its glow
+reaching past it and fading at a window it cannot pass (segmented rows),
+a closed Inherited segment opening on hover; guards for free rows and bars.
+`tst_PanelDecoration2D`: the decoration from the first icon to the last
+(padded and empty end segments). `folder-interaction-smoke`: a segmented
+bottom panel's band, glow past the panel, decoration and holographic panel
+on the private desktop.
+
+**Old-code proof** (`p7-oldcode/run`): on the code before the piece
+(`6b5aa6d`), with only the test files copied in, every new check fails
+where it should: the eight new Studio tests at their first check of the
+fault, the edge picture tests (stands and holograms, the row, the card,
+the side height, segmented pictures), the editor model's, the scene's
+segmented rows and the decoration's; the real-graphics 3D preview check
+fails there too. The guards pass: the segment transactions, cards and
+free panels' previews, free rows and bars. The proof caught one of my
+tests passing on the old code: the "look to the panel's ends" check read
+the grab's alpha, which is always full (the window behind is opaque); it
+now compares with the window's white and fails on the old code in all four
+rows. The scene tests' pixel checks had the same mistake and were put
+right the same way (shown with a probe: the old code leaves the gap and the
+panel's start bare). The folder smoke's new step was not run on the old
+code, to spare the GPU: the same properties are shown old by the scene
+tests.
+
+**Pictures** (evidence folder; TEST VIEW banner; BEFORE = `6b5aa6d`, AFTER =
+this piece). Panel Studio's preview in a private KWin:
+`p7-17-stands-before-after.png`, `p7-17-holograms-before-after.png`,
+`p7-17-look-before-after.png`, `p7-17-3d-before-after.png`,
+`p7-17-empty-items-before-after.png`. The private test desktop (copies of
+the owner's three edge panels, each split into a main segment holding
+Dolphin and Konsole and a Solid capsule holding the test folder Projects;
+nothing else that glows or moves): `p7-20-look-before-after.png`,
+`p7-20-glow-before-after.png`, `p7-20-decoration-before-after.png`,
+`p7-20-hologram-picture-before-after.png`, `p7-20-closed-before-after.png`;
+the Segments page `p7-20-studio-segments-before-after.png`; after only,
+`p7-preview-matches-desktop.png`. The hover-open of a closed segment is
+shown by the tests, not in a picture.
+
+**Review.** A read-only review (workflow `wf_9e2bbe8e-071`: four reviewers,
+each finding checked by a skeptic, 11 helpers) gave 7 findings: 3
+confirmed, 4 refuted (`p7-review.json`). Fixed:
+- a saved profile's copy of an edge panel or bar was previewed without the
+  room the desktop's Magnification needs (a profile keeps no shared
+  settings), so its look stopped short of its ends; the preview now takes
+  the desktop's Magnification, which the dock draws the copy with once the
+  profile is applied (`studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges`
+  checks the room);
+- a badge, progress or launch status switched off in a waiting change came
+  back in the preview when the applications reported again; it now stays
+  off (the Segments page's own list had the same flaw, in the same helper,
+  and is fixed with it);
+- with a decoration worn, an empty Inherited or None segment at a
+  segmented edge panel's end was left with no look at all (the decoration
+  takes the band's place, and such a segment draws nothing of its own): the
+  decoration now runs to that segment's middle (a new decoration test row).
+Refuted: reduced motion in the edge preview's row (it is read), the live
+entries refresh, reading a panel's items twice per projection (only where
+both lists are built), and Solid segments past the panel in the see-through
+window (written in the known limitations as a choice of the design).
+
+**Complete suite** (`p7-suite`, serial, on the working tree): 157 of 158
+passed in 3806 seconds; `path-travel-smoke` failed at its interaction
+matrix's travel step, before the piece's code, as in every piece (the known
+gate).
+
+**Files.** Code: `qml/ArchDock/Rendering/previews/LivePanelPreview.qml`,
+`qml/ArchDock/Rendering/PanelScene.qml`, `PanelSegment.qml`,
+`renderers/PanelDecoration2D.qml`; `qml/runtime/SettingsPopup.qml`,
+`SettingsEditorModel.js`; `src/panel/PanelWindow.h`,
+`PanelWindowEntries.cpp`, `PanelWindowSettings.cpp`, `PanelWindowPresets.cpp`.
+Tests: `PanelWindowCapabilityTest.cpp`, `tst_LivePanelPreview.qml`,
+`tst_SettingsEditorModel.qml`, `tst_PanelScene.qml`,
+`tst_PanelDecoration2D.qml`, `run-rendering-import-smoke.sh`,
+`visibility-window.py`. Records: this report (and piece 6's Report 2),
+`CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`,
+`docs/shared-renderer.md`.

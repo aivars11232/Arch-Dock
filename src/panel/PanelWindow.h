@@ -549,6 +549,20 @@ private:
         const ArchDock::PanelDefinition &definition) const;
     // Whether a panel holding its own entries holds an application among them.
     [[nodiscard]] bool holdsOwnApplication(const ArchDock::PanelDefinition &definition) const;
+    // What a panel's content shows before icon overrides and status pills:
+    // its own folders, files and applications where it holds them (a free
+    // panel, an Empty edge panel or bar), else the launchers or applications
+    // edge panels share.
+    [[nodiscard]] QVariantList contentEntries(const ArchDock::PanelDefinition &definition) const;
+    // Panels > Segments' entries: what the content holds, with what its
+    // applications report and the status sources; `available` receives the
+    // whole list.
+    [[nodiscard]] QVariantList studioSegmentEntries(const ArchDock::PanelDefinition &candidate,
+                                                    QVariantList *available = nullptr) const;
+    // Panel Studio's preview of an Empty edge panel or bar whose Segments are
+    // not offered (3D, a skin): the items it holds, as `previewEntries`.
+    void addStudioPreviewEntries(QVariantMap &state, const ArchDock::PanelDefinition &candidate,
+                                 const QVariantList &panelFields, const QString &consumer) const;
 
     void updateDesktopSuite();
     void syncRegistryFromLegacySettings();

@@ -266,6 +266,10 @@ def instrument_interaction_stage(stage):
                             overflowReach: overflowHost.reach,
                             glowFade: panelScene.edgeGlowFade !== null && panelScene.edgeGlowFade !== undefined,
                             panelGlows: panelScene.panelGlows, segmented: panelScene.segmentedScene,
+                            edgeBand: panelScene.edgePanelBand,
+                            lookShown: Boolean(panelScene.visualPanel && panelScene.visualPanel.visible),
+                            lookName: String(panelScene.visualPanel ? panelScene.visualPanel.objectName || "" : ""),
+                            hologramPanel: Boolean((panelScene.panelDefinition || {}).hologramPanel),
                             glowSetting: Number((panelScene.panelDefinition || {}).panelGlow || 0),
                             glowReach: Number((panelScene.panelDefinition || {}).panelGlowReach || 0),
                             magnifying: Boolean(root.configuration.magnificationEnabled),
@@ -1233,6 +1237,49 @@ def run_interaction_matrix(free_panel):
         configure("bottom", kept)
         configure_global({"magnificationEnabled": growth})
         print("PASS: a glowing panel is drawn past itself as far as its glow reaches; one that hides fades it",
+              flush=True)
+
+    # A segmented always-shown edge panel draws its own look along the whole
+    # panel, as a segmented bar does: its band with its glow past the panel,
+    # its decoration, its holographic panel; a segment adds only a Solid
+    # background of its own.
+    def segmented_panel_draws_its_whole_look():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        keys = ("visibilityMode", "rendererTier", "panelThemeId", "completeThemeId", "appearance",
+                "panelDecoration", "hologramPanel", "pedestalShape", "hologramIcons", "iconAnimation",
+                "panelGlow", "panelGlowReach", "segments")
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in keys if before.get(key) is not None}
+        growth = bool(before.get("magnificationEnabled", True))
+        configure_global({"magnificationEnabled": False})
+        configure("bottom", {"visibilityMode": "always", "rendererTier": "procedural2d", "panelThemeId": "",
+                             "completeThemeId": "", "appearance": "glass", "panelDecoration": "",
+                             "hologramPanel": False, "pedestalShape": "none", "hologramIcons": False,
+                             "iconAnimation": "none", "panelGlow": 1.0, "panelGlowReach": 1.0,
+                             "segments": [{"id": "main", "source": "inherited", "order": 0, "entryIds": [],
+                                           "background": "inherited", "corners": "inherited",
+                                           "padding": -1, "spacing": -1, "presentation": "open",
+                                           "motionProfile": ""},
+                                          {"id": "files", "source": "custom", "order": 1, "entryIds": [],
+                                           "background": "solid", "color": "#883322", "corners": "capsule",
+                                           "padding": -1, "spacing": -1, "presentation": "open",
+                                           "motionProfile": ""}]})
+        wait_for(lambda: host().get("segmented") is True and host().get("edgeBand") is True
+                 and host().get("lookShown") is True and host().get("panelGlows") is True
+                 and host().get("overflowHosting") is True and host().get("overflowReach", 0) >= 50,
+                 "a segmented panel draws its band whole, its glow past itself")
+        configure("bottom", {"panelDecoration": "raptor-hull"})
+        wait_for(lambda: host().get("segmented") is True and host().get("lookName") == "panel-decoration"
+                 and host().get("lookShown") is True, "a segmented panel wears its decoration")
+        configure("bottom", {"panelDecoration": "", "hologramPanel": True})
+        wait_for(lambda: host().get("segmented") is True and host().get("hologramPanel") is True
+                 and host().get("lookName") != "panel-decoration" and host().get("lookShown") is True
+                 and host().get("panelGlows") is True, "a segmented panel is drawn as a holographic panel")
+        configure("bottom", kept)
+        configure_global({"magnificationEnabled": growth})
+        print("PASS: a segmented edge panel draws its band, glow, decoration and holographic panel whole",
               flush=True)
 
     # Icons grown past an always-shown edge panel are drawn whole in Arch
@@ -3060,6 +3107,7 @@ def run_interaction_matrix(free_panel):
         switched_off_panel_with_stands()
         grown_icons_past_the_panel()
         glowing_panel_reaches_past()
+        segmented_panel_draws_its_whole_look()
 
     def run_runtime_ui_matrix():
         import subprocess

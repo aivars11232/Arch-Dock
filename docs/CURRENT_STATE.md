@@ -93,7 +93,8 @@ with `IconScene.restReach`), limits its hop across the panel
 reaches past (`clipsAlong`); a right-button MouseArea in the dock content
 (only while hosted) calls the panel's `ContainmentItem.openContextMenu`.
 Fault 19: `PanelScene.panelGlows` (settings only, mirroring PanelScene3D's
-material/texture rule; hologram panel; not segmented Plasma panels),
+material/texture rule; hologram panel; segmented edge panels too, since
+piece 7; not segmented free rows),
 `PanelSurfaceLoader.glowHalo/glowScale` (the effects' 8-64 px blur, from the
 looks' own drawn conditions), `edgeGlowBounds` united into `drawnBounds`
 (round the decoration when one is drawn), `roomPastPanel` and
@@ -203,6 +204,41 @@ motion's extreme so the icon stays still while the stand moves, the entry's
 tst_PanelScene `test_edgeBandDrawsNoLookGlowForNeonOrAurora`; tst_PlatformGeometry
 `test_edgeStandReachSeenThroughTheNearCamera`; the truth matrix's `forbidden.edge`
 no longer lists the three edge 3D settings.
+
+Piece 7 (faults 17, 20), Panel Studio's preview of edge panels and segmented
+edge panels. `LivePanelPreview.edgeHost` ("plasma" or "bar", from SettingsPopup's
+`editedPanelIsBar`) draws an edge panel or bar as the applet does: the
+record's `screenEdge`, its thickness (`panelThickness`, a bar's
+`surfaceSpanThickness`, `barVertical`), the dock's row (`dockRow`: cell,
+padding with Magnification and motion room, scale 1, angle 0), a flat
+picture fitted to `edgeShownArea` (`sceneShiftX/Y`), and `naturalHeight` for
+SettingsPopup's `previewCardHeight`; `previewMode` is read from the candidate.
+`PanelWindow::contentEntries` (holds own entries: `freePanelEntries`, else the
+shared dock's) feeds the Segments field (`studioSegmentEntries`), Apply's
+ownership check and the preset audition; `addStudioPreviewEntries` puts
+`previewEntries` in Studio snapshots and projections of an Empty edge panel or
+bar without a Segments field (3D, skinned) that holds items, which
+SettingsEditorModel's `rendererCandidate` draws. PanelScene: `edgePanelBand`
+includes segmented scenes, `lookAlongPanel` (bar or band) keeps the surface
+and the glow, segments get `panelLookUnder` (PanelSegment draws only a Solid
+background then), and `segmentedDecorationLine` (first to last icon middle, or the middle of an
+empty end segment with no background of its own)
+reaches PanelDecoration2D as `geometry.decorationLine` (`straightPath`).
+SettingsPopup `plasmaHeldPanel()` offers "Surface motion on hover" only for
+Solid segments on Plasma-held edge panels. Tests: PanelWindowCapabilityTest
+`studioPreviewDrawsEdgePanelsAsTheyAre`, `studioPreviewFollowsTheDraftedEdge`,
+`studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges`,
+`studioEdge3DPreviewStandsOnItsOwnEdge` (real graphics, rendering-import-smoke),
+`emptyEdgePanelSegmentsHoldTheirOwnItems` (with a source guard),
+`studioSegmentsListAnEmptyEdgePanelsOwnItems`,
+`studioPreviewDrawsAnEmptyEdgePanelsOwnItems`,
+`studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsItsItems`,
+`studioSegmentMotionOnlyWithABackgroundOfItsOwn`, `studioEdgePreviewPictures`
+(pictures only); tst_LivePanelPreview's edge picture tests; tst_SettingsEditorModel
+`test_previewEntriesWhereSegmentsAreNotOffered`; tst_PanelScene's segmented edge
+tests and glow rows; tst_PanelDecoration2D
+`test_aSegmentedEdgePanelWearsItsDecorationFromItsFirstIconToItsLast`;
+folder-interaction-smoke `segmented_panel_draws_its_whole_look`.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

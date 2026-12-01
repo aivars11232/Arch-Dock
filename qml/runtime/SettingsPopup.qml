@@ -83,7 +83,9 @@ Window {
     property string studioError: ""
     property string studioWarning: ""
     property bool internalPanelSelection: false
-    property string previewMode: "horizontal"
+    // The preview follows the draft's Edge, so a panel moved to another kind
+    // of edge in Panel Studio is drawn turned at once.
+    readonly property string previewMode: rendererPreviewMode(selectedRendererCandidate)
     property string previewPresentationState: "open"
     property int previewStateEntry: 1
     property string previewIconState: "normal"
@@ -133,6 +135,20 @@ Window {
     // Whether the profile's panel is one of Arch Dock's bars, by its own
     // record: the desktop may hold another panel of that number, or none.
     property bool profilePanelBar: false
+    // Whether the panel being edited is one of Arch Dock's bars: a profile's
+    // copy by its own record, a new panel a preset is tried on always.
+    readonly property bool editedPanelIsBar: profileMode ? profilePanelBar
+        : barSelected || (auditionActive && auditionStatus.temporary === true)
+    // Who shows it along its edge, for the preview to draw it so.
+    readonly property string editedPanelHost: editedPanelIsBar ? "bar" : "plasma"
+    // A saved profile's copy keeps no shared settings; once applied, the dock
+    // draws it with the desktop's (Magnification), so its preview does too.
+    readonly property var desktopDrawnGlobals: {
+        if (!profileMode || !panelController)
+            return ({});
+        const drawn = panelController.dockConfiguration(profileReturnPanelId || "bottom") || ({});
+        return ({ magnificationEnabled: drawn.magnificationEnabled, magnification: drawn.magnification });
+    }
     readonly property var editedProfile: {
         for (const profile of profiles)
             if (profile.id === profileId) return profile;
@@ -342,6 +358,19 @@ Window {
     // A panel along an edge takes its length from what is on it: with no
     // applications yet it had nothing to draw, and the preview of a hidden
     // Bottom panel stayed empty. It is shown bare.
+    // The picture of the panel shown in the preview card, where one is.
+    readonly property var shownPanelPreview: newPanelPicked ? null
+        : presetPreviewActive ? (showingAuditionDraft ? presetPreviewLoader.item : null)
+        : embeddedRendererPreview
+    // The card's height: as it was (210), or a side panel's picture's own
+    // length with the card's title and status, at most half the window.
+    readonly property real previewCardHeight: {
+        const natural = shownPanelPreview ? Number(shownPanelPreview.naturalHeight || 0) : 0
+        if (!(natural > 0))
+            return 210
+        const chrome = 2 * 8 + 2 * 6 + previewCardTitle.implicitHeight + previewCardStatus.implicitHeight
+        return Math.round(Math.max(210, Math.min(height / 2, chrome + natural)))
+    }
     readonly property bool previewShowsBarePanel: !presetPreviewActive && previewMode !== "free"
         && selectedRendererCandidate.segmentEntries !== undefined
         && selectedRendererCandidate.segmentEntries.length === 0
@@ -418,7 +447,6 @@ Window {
     }
 
     function resetRendererPreview(candidate) {
-        previewMode = rendererPreviewMode(candidate);
         previewPresentationState = String(candidate.presentationMode
             || (candidate.presentation || {}).mode || "open");
         previewStateEntry = 1;
@@ -832,6 +860,11 @@ Window {
             return String(panelValue("edge", profilePanelEdge || "bottom")) !== "free";
         return String(auditionActive ? panelValue("edge", "bottom") : panelRegistry.panelValue(selectedPanelId, "edge")
             || panelValue("edge", "bottom")) !== "free";
+    }
+    // A panel Plasma holds along an edge: not a free panel, not one of Arch
+    // Dock's bars.
+    function plasmaHeldPanel() {
+        return isNativePanel() && !editedPanelIsBar;
     }
 
     // A slider sends a value for every step of a drag. The draft takes each
@@ -1782,9 +1815,7 @@ Window {
         // bar's hiding choice would do nothing: one orange line stands in its
         // place. A profile's copy is a bar by its own record; a new panel a
         // preset is tried on is always one of Arch Dock's bars.
-        const editedBar = profileMode ? profilePanelBar
-            : barSelected || (auditionActive && auditionStatus.temporary === true);
-        const barsStayShown = editedBar && panelController.barsCanHide === false;
+        const barsStayShown = editedPanelIsBar && panelController.barsCanHide === false;
         const rows = schemaSectionRows("panels-behavior", qsTr("Behavior"), qsTr("Visibility and interaction rules."))
             .filter(function(row) { return row.key !== "showTooltips"; })
             .map(function(row) {
@@ -2101,11 +2132,15 @@ Window {
                 rows.push(item);
             }
             rows.push(row("presentation", qsTr("Resting state"), "combo", "open", ["open", "closed"]));
-            const motion = row("motionProfile", qsTr("Surface motion on hover"), "combo", "", capabilities.motionProfiles);
-            motion.options = motion.options.map(function(option) {
-                return { value: option.value, label: option.value ? option.label : qsTr("None") };
-            });
-            rows.push(motion);
+            // Along a Plasma-held edge panel the panel's band runs under the
+            // segment, which moves only a Solid background of its own.
+            if (!plasmaHeldPanel() || segment.background === "solid") {
+                const motion = row("motionProfile", qsTr("Surface motion on hover"), "combo", "", capabilities.motionProfiles);
+                motion.options = motion.options.map(function(option) {
+                    return { value: option.value, label: option.value ? option.label : qsTr("None") };
+                });
+                rows.push(motion);
+            }
             if (segment.source === "custom" || segment.source === "status") {
                 const selectable = entries.filter(function(entry) {
                     return (entry.isStatus === true) === (segment.source === "status");
@@ -3352,9 +3387,13 @@ Window {
             StudioFrame {
                 visible: (!root.compactStudio || root.expandedCompactPreview) && root.previewSection
                 id: rendererPreviewCard
+                objectName: "panel-studio-preview-card"
 
                 Layout.fillWidth: true
-                Layout.preferredHeight: 210
+                // A side panel's picture asks for its length (a taller card,
+                // at most half the window); every other picture is fitted to
+                // the card as it was.
+                Layout.preferredHeight: root.previewCardHeight
                 radius: root.studioTheme.cardRadius
                 chamfer: root.studioTheme.chamfer
                 color: root.studioTheme.preview
@@ -3370,6 +3409,7 @@ Window {
                     // changed only this picture and were taken out.
                     // The picture follows the panel.
                     Label {
+                        id: previewCardTitle
                         objectName: "panel-studio-preview-title"
                         Layout.fillWidth: true
                         text: root.auditionActive ? qsTr("Desktop preview active — saved settings unchanged") : root.presetPreviewActive
@@ -3429,6 +3469,9 @@ Window {
                         animationProfiles:
                             root.selectedRendererCandidate
                         previewMode: root.previewMode
+                        // A panel along an edge, drawn as its host draws it.
+                        edgeHost: root.previewMode === "free" ? "" : root.editedPanelHost
+                        drawnGlobals: root.desktopDrawnGlobals
                         presentationState:
                             root.previewPresentationState
                         animateRotation: root.mainTabIndex === 1 && root.subTabIndex === 9
@@ -3464,6 +3507,10 @@ Window {
                                 root.selectedPresetTheme.indicatorStyle || ({})
                             animationProfiles: root.selectedPresetCandidate
                             previewMode: root.selectedPresetPreviewMode
+                            // The edited panel's draft with a preset tried on
+                            // it, along its edge; a preset's own card as before.
+                            edgeHost: root.showingAuditionDraft && root.selectedPresetPreviewMode !== "free"
+                                ? root.editedPanelHost : ""
                             presentationState:
                                 root.previewPresentationState
                             stateEntry: root.previewStateEntry
@@ -3473,6 +3520,7 @@ Window {
                     }
 
                     RowLayout {
+                        id: previewCardStatus
                         Layout.fillWidth: true
 
                         Item {

@@ -684,6 +684,7 @@ run_private_session() {
         ARCHDOCK_TEST_EDGE_3D=1 \
             "$ARCHDOCK_RENDERING_ICON_PROPERTIES_INTERACTION_TEST" \
                 studioEdge3DPageOffersRenderQuality studioEdge3DPreviewPlaysHoverAnimations \
+                studioEdge3DPreviewStandsOnItsOwnEdge \
                 >"$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log" 2>&1 || {
                     keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log"
                     tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/studio-edge-3d.log" >&2

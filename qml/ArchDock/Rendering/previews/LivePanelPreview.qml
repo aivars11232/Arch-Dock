@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import org.kde.kirigami as Kirigami
 import ArchDock.Rendering 1.0
 
 // A panel drawn by the real PanelScene for Panel Studio's preview and the
@@ -29,6 +30,69 @@ Item {
     property real contentMargin: 12
     // Studio can play motion explicitly; catalog cards remain deterministic.
     property bool animateRotation: false
+    // Who shows a panel along a screen edge: "plasma" (a Plasma panel) or
+    // "bar" (an Arch Dock bar). Panel Studio's preview of such a panel draws
+    // it on its own edge, as thick and laid out as the dock draws it; empty
+    // (the cards) draws a panel as before.
+    property string edgeHost: ""
+    // The shared settings (Magnification) the dock draws this panel with,
+    // where the panel's draft carries none: a saved profile's copy.
+    property var drawnGlobals: ({})
+    readonly property string drawnMode: modeOf(previewMode)
+    // The screen edge the previewed panel stands on, where it is one.
+    readonly property string edgePanelEdge: {
+        if (edgeHost !== "plasma" && edgeHost !== "bar")
+            return ""
+        const edge = String(definitionValue(panelDefinition, "placement", "edge", "edge", ""))
+        return (drawnMode === "horizontal" && (edge === "top" || edge === "bottom"))
+            || (drawnMode === "vertical" && (edge === "left" || edge === "right")) ? edge : ""
+    }
+    readonly property bool drawsEdgePanel: edgePanelEdge.length > 0
+    // How thick that panel is, across its edge.
+    readonly property real edgeThickness: {
+        if (!drawsEdgePanel)
+            return 0
+        const key = drawnMode === "vertical" ? "width" : "height"
+        const value = Number(definitionValue(panelDefinition, "placement", key, key, 0))
+        return isFinite(value) && value > 0 ? value : 0
+    }
+    // The dock's own row, from the panel's settings alone, as the dock widget
+    // lays an edge panel's row out: its cell, and the room it keeps round its
+    // icons for Magnification and the icon animation's travel
+    // (motionRoom: how far a hovered icon hops or swells past its cell).
+    readonly property var dockRow: {
+        const source = panelDefinition || ({})
+        const cell = Number(source.iconSize || 52) + Math.max(4, Number(source.spacing || 8))
+        const name = String(source.iconAnimation || "none")
+        let profile = source.animationProfile && source.animationProfile.id ? source.animationProfile : null
+        const list = source.animationProfiles || []
+        for (let index = 0; !profile && index < (list.length || 0); ++index) {
+            const candidate = list[index]
+            if (candidate && (candidate.id === name || (candidate.legacyNames || []).indexOf(name) >= 0))
+                profile = candidate
+        }
+        // Idle rotate turns an icon over its stand on a 3D panel alone.
+        if (profile && profile.id === "idle-rotate"
+                && String(source.effectiveRendererTier || source.rendererTier || "") !== "true3d")
+            profile = null
+        const profiles = profile && profile.id ? [profile] : []
+        const intensity = Number(source.animationIntensity || 1)
+        const still = source.reducedMotion === true
+        const reach = still ? 0 : cell * MotionChannels.maximumDisplacement(profiles, intensity)
+        const swell = still ? 1 : MotionChannels.maximumScale(profiles, intensity)
+            * MotionChannels.maximumTurnReach(profiles, intensity)
+        // A saved profile's copy carries no shared settings: the dock draws
+        // it with the desktop's (drawnGlobals).
+        const shared = drawnGlobals || ({})
+        const magnified = source.magnificationEnabled !== undefined ? source.magnificationEnabled
+            : shared.magnificationEnabled === true
+        const magnification = source.magnification !== undefined ? source.magnification : shared.magnification
+        return ({ cell: cell,
+                  padding: Kirigami.Units.largeSpacing
+                      + (magnified ? cell * Math.max(0, Number(magnification || 1.65) - 1) : 0)
+                      + reach,
+                  motionRoom: reach + cell * Math.max(0, swell - 1) / 2 })
+    }
 
     readonly property var resolvedPanelDefinition:
         definitionForMode(panelDefinition, previewMode)
@@ -68,12 +132,63 @@ Item {
     readonly property var sceneDrawnBounds: panelScene.activeSurfaceRenderer
         && panelScene.activeSurfaceRenderer.drawnBounds !== undefined
         ? panelScene.activeSurfaceRenderer.drawnBounds : null
-    readonly property real sceneSpanX: sceneDrawnBounds ? Math.max(panelScene.width,
+    // What a flat edge panel's picture shows, in the scene's coordinates:
+    // its look along the panel, as thick as the panel, each icon's cell with
+    // room for its stand, hologram and hover animation, and its glow. The
+    // room the dock keeps across for Magnification, empty in a picture, is
+    // left out. It is fitted whole and centred.
+    readonly property rect edgeShownArea: {
+        if (!drawsEdgePanel || sceneDrawnBounds)
+            return Qt.rect(0, 0, 0, 0)
+        const side = drawnMode === "vertical"
+        const effect = panelScene.effectBounds
+        const thick = edgeThickness > 0 ? edgeThickness : (side ? panelScene.width : panelScene.height)
+        let left = side ? panelScene.width / 2 - thick / 2 : Number(effect.x)
+        let right = side ? panelScene.width / 2 + thick / 2 : Number(effect.x) + Number(effect.width)
+        let top = side ? Number(effect.y) : panelScene.height / 2 - thick / 2
+        let bottom = side ? Number(effect.y) + Number(effect.height) : panelScene.height / 2 + thick / 2
+        const room = panelScene.pedestalHeadroom
+        const motion = Number(dockRow.motionRoom) || 0
+        const cells = panelScene.entryRects || []
+        for (let index = 0; index < cells.length; ++index) {
+            const cell = cells[index]
+            if (!(cell.width > 0 && cell.height > 0))
+                continue
+            left = Math.min(left, cell.x - Math.max(room.left, motion))
+            right = Math.max(right, cell.x + cell.width + Math.max(room.right, motion))
+            top = Math.min(top, cell.y - Math.max(room.top, motion))
+            bottom = Math.max(bottom, cell.y + cell.height + Math.max(room.bottom, motion))
+        }
+        const glow = panelScene.edgeGlowBounds
+        if (glow.width > 0 && glow.height > 0) {
+            left = Math.min(left, glow.x)
+            right = Math.max(right, glow.x + glow.width)
+            top = Math.min(top, glow.y)
+            bottom = Math.max(bottom, glow.y + glow.height)
+        }
+        return Qt.rect(left, top, right - left, bottom - top)
+    }
+    readonly property bool edgeFitted: edgeShownArea.width > 0 && edgeShownArea.height > 0
+    readonly property real sceneSpanX: edgeFitted ? edgeShownArea.width
+        : sceneDrawnBounds ? Math.max(panelScene.width,
         2 * Math.max(panelScene.width / 2 - sceneDrawnBounds.x,
                      sceneDrawnBounds.x + sceneDrawnBounds.width - panelScene.width / 2)) : panelScene.width
-    readonly property real sceneSpanY: sceneDrawnBounds ? Math.max(panelScene.height,
+    readonly property real sceneSpanY: edgeFitted ? edgeShownArea.height
+        : sceneDrawnBounds ? Math.max(panelScene.height,
         2 * Math.max(panelScene.height / 2 - sceneDrawnBounds.y,
                      sceneDrawnBounds.y + sceneDrawnBounds.height - panelScene.height / 2)) : panelScene.height
+    // How far that shown area's middle lies from the scene's, which the
+    // picture is moved by so that the area is centred in it.
+    readonly property real sceneShiftX: edgeFitted
+        ? panelScene.width / 2 - (edgeShownArea.x + edgeShownArea.width / 2) : 0
+    readonly property real sceneShiftY: edgeFitted
+        ? panelScene.height / 2 - (edgeShownArea.y + edgeShownArea.height / 2) : 0
+    // The height a side panel's picture asks for: its length along the side
+    // and what it shows past it. A top or bottom panel, a card and a free
+    // panel ask for none (0) and are fitted to the room they are given.
+    readonly property real naturalHeight: drawsEdgePanel && drawnMode === "vertical"
+        ? Math.ceil(Math.max(Number(panelScene.effectBounds.height) || 0, edgeShownArea.height)) + 2 * contentMargin
+        : 0
     readonly property real sceneFitScale: Math.max(0, Math.min(
         1,
         (width - contentMargin * 2) / Math.max(1, sceneSpanX),
@@ -158,6 +273,10 @@ Item {
         }
     }
 
+    function modeOf(mode) {
+        return ["horizontal", "vertical", "free"].includes(String(mode)) ? String(mode) : defaultPreviewMode()
+    }
+
     function defaultPreviewMode() {
         const edge = String(definitionValue(
             panelDefinition, "placement", "edge", "edge", "bottom"))
@@ -169,8 +288,7 @@ Item {
 
     function definitionForMode(definition, mode) {
         const result = copied(definition || {})
-        const normalizedMode = ["horizontal", "vertical", "free"]
-            .includes(String(mode)) ? String(mode) : defaultPreviewMode()
+        const normalizedMode = modeOf(mode)
         let layout = "horizontal"
         let edge = "bottom"
         if (normalizedMode === "vertical") {
@@ -186,6 +304,15 @@ Item {
         }
         setDefinitionValue(result, "layout", "pathType", "layout", layout)
         setDefinitionValue(result, "placement", "edge", "edge", edge)
+        // A panel along a screen edge: on the edge it stands on, its row laid
+        // out as the dock lays it out (still as a bottom or a left one).
+        if (drawsEdgePanel && normalizedMode !== "free") {
+            result.screenEdge = edgePanelEdge
+            setDefinitionValue(result, "iconStyle", "size", "iconSize", dockRow.cell)
+            setDefinitionValue(result, "layout", "padding", "layoutPadding", dockRow.padding)
+            setDefinitionValue(result, "layout", "scale", "layoutScale", 1)
+            setDefinitionValue(result, "layout", "angle", "layoutAngle", 0)
+        }
         return result
     }
 
@@ -230,6 +357,8 @@ Item {
         id: sceneLayer
 
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: root.sceneShiftX * root.sceneFitScale
+        anchors.verticalCenterOffset: root.sceneShiftY * root.sceneFitScale
         width: panelScene.width
         height: panelScene.height
         scale: root.sceneFitScale
@@ -248,6 +377,11 @@ Item {
             entryInteractionEnabled: false
             geometryCompatibilityProfile: "canonical"
             rotationAnimationEnabled: root.animateRotation
+            // A panel along an edge as thick as the dock widget gives it: a
+            // Plasma panel its own thickness, a bar the depth its look spans.
+            panelThickness: root.edgeHost === "plasma" ? root.edgeThickness : 0
+            surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
+            barVertical: root.drawsEdgePanel && root.drawnMode === "vertical"
             entryDelegateContext: ({
                 preview: true,
                 hostKind: root.previewMode === "free" ? "free" : "native"
@@ -274,7 +408,8 @@ Item {
             standPiece: panelScene.standPiece
             screenEdge: panelScene.screenEdge
             standsOnPanel: true
-            panelThickness: panelScene.freeHost ? 0 : panelScene.verticalLayout ? panelScene.width : panelScene.height
+            panelThickness: panelScene.freeHost ? 0 : root.edgeThickness > 0 ? root.edgeThickness
+                : panelScene.verticalLayout ? panelScene.width : panelScene.height
             tileShape: String(root.iconValue(
                 "shape", "iconShape", "rounded"))
             appearance: String(root.iconValue(

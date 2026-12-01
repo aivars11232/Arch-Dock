@@ -130,6 +130,69 @@ TestCase {
         compare(EditorModel.rendererCandidate(changed).segmentEntries[0].segmentId, "main")
     }
 
+    // An Empty edge panel or bar in 3D or with a skin has no Segments page,
+    // so its snapshot carries the items it holds on their own, for the
+    // preview to draw. They follow the panel's projections and content.
+    function test_previewEntriesWhereSegmentsAreNotOffered() {
+        const source = snapshot("top-2", 3)
+        source.previewEntries = [{ appId: "free-url:a", segmentId: "main", badgeText: "4" }]
+        const loaded = EditorModel.load(source)
+        const candidate = EditorModel.rendererCandidate(loaded)
+        verify(candidate.segmentEntries !== undefined)
+        compare(candidate.segmentEntries.length, 1)
+        compare(candidate.segmentEntries[0].appId, "free-url:a")
+        candidate.segmentEntries[0].appId = "tampered"
+        compare(EditorModel.rendererCandidate(loaded).segmentEntries[0].appId, "free-url:a")
+
+        // A projection brings the items the drafted panel holds; one without
+        // them (the Segments page back, or nothing held) leaves none.
+        const projected = EditorModel.withProjection(loaded, { success: true, status: "resolved",
+            panelFields: source.panelFields, panelValues: source.panelValues,
+            previewEntries: [{ appId: "free-url:b", segmentId: "main" }] })
+        compare(EditorModel.rendererCandidate(projected).segmentEntries[0].appId, "free-url:b")
+        const without = EditorModel.withProjection(projected, { success: true, status: "resolved",
+            panelFields: source.panelFields, panelValues: source.panelValues })
+        verify(EditorModel.rendererCandidate(without).segmentEntries === undefined)
+
+        // Items added or taken off while the Studio is open are drawn.
+        const before = EditorModel.drawnEntriesKey(loaded)
+        const live = EditorModel.withLiveEntries(loaded, { success: true, panelFields: [],
+            previewEntries: [{ appId: "free-url:a", segmentId: "main" },
+                             { appId: "free-url:c", segmentId: "main" }] })
+        compare(EditorModel.rendererCandidate(live).segmentEntries.length, 2)
+        verify(EditorModel.drawnEntriesKey(live) !== before)
+
+        // What an item reports (a count) follows the panel's content, and a
+        // change being made stays.
+        const waiting = EditorModel.setPanelValue(loaded, "opacity", 0.5)
+        const reported = EditorModel.withContentFeedback(waiting, { success: true,
+            panelFields: source.panelFields, panelValues: source.panelValues,
+            previewEntries: [{ appId: "free-url:a", badgeText: "" }] })
+        compare(EditorModel.rendererCandidate(reported).segmentEntries[0].badgeText, "")
+        verify(EditorModel.dirty(reported))
+        // A count the draft switched off stays off when the applications
+        // report again.
+        const counted = snapshot("top-2", 5)
+        counted.panelValues.showBadges = true
+        counted.panelFields.push({ key: "showBadges", scope: "panel", control: "switch" })
+        counted.previewEntries = [{ appId: "free-url:a", segmentId: "main", badgeText: "4" }]
+        const quiet = EditorModel.setPanelValue(EditorModel.load(counted), "showBadges", false)
+        const again = EditorModel.copyValue(counted)
+        again.previewEntries = [{ appId: "free-url:a", badgeText: "5" }]
+        const recounted = EditorModel.withContentFeedback(quiet, again)
+        compare(EditorModel.rendererCandidate(recounted).segmentEntries[0].badgeText, "")
+        compare(EditorModel.panelCandidate(recounted).showBadges, false)
+
+        // Where the Segments page is offered, its entries are drawn.
+        const segmented = snapshot("top-2", 4)
+        segmented.previewEntries = [{ appId: "free-url:a", segmentId: "main" }]
+        segmented.panelFields.push({ key: "segments", segmentCapabilities: { available: true },
+            segmentEntries: [{ appId: "one", segmentId: "main" }] })
+        compare(EditorModel.rendererCandidate(EditorModel.load(segmented)).segmentEntries[0].appId, "one")
+        // Every other panel's preview is as before.
+        verify(EditorModel.rendererCandidate(EditorModel.load(snapshot("free-1", 1))).segmentEntries === undefined)
+    }
+
     QtObject {
         id: nativeSequences
         property list<string> tiers: ["true3d", "procedural2d"]

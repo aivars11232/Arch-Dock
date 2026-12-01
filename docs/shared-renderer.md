@@ -257,6 +257,9 @@ and an absence check completed TASK-0036 cleanup. Exact results are recorded in
 - `LivePanelPreview` hosts exactly one `PanelScene` with draft or preset data.
   It supports horizontal-native, vertical-native, and free modes; open and
   collapsed presentation; explicit icon states; and truthful renderer status.
+  With `edgeHost` ("plasma" or "bar") it draws an edge panel or bar as the
+  applet does: on its own screen edge, as thick as it is, its row laid out
+  as the dock lays it out, fitted to all it draws.
 
 `LayoutEngine.position()` remains as an incremental compatibility wrapper.
 The `live` profile preserves free-applet placement compatibility. The
@@ -975,7 +978,12 @@ surfaces. Sources are filtered by actual host/content capabilities. Status is
 hidden until a real provider exists; no status data is fabricated. Artwork,
 true-3D and nonlinear segment surfaces are unavailable. Solid backgrounds offer
 square/rounded/capsule corners; inherited backgrounds use the panel renderer.
-Unsupported requests are also rejected by the backend.
+Unsupported requests are also rejected by the backend. On a Plasma-held edge
+panel and an Arch Dock bar the panel's own look runs along the whole panel
+under its segments (`PanelScene.lookAlongPanel`): a segment adds only a Solid
+background there (Inherited and None alike), the decoration runs from the
+first icon to the last, and a closed edge segment keeps its grip and opens on
+hover. A free row keeps each segment's own strip.
 
 Studio edits nested segment drafts through the existing revisioned transaction.
 Add/remove/reorder, appearance and exclusive entry assignment update the embedded

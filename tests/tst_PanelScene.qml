@@ -375,7 +375,9 @@ TestCase {
         }
     }
 
-    function createScene(properties) {
+    // `parent`: where it is made; by default this test case, which is never
+    // shown, so its items read as not visible.
+    function createScene(properties, parent) {
         const values = {
             panelDefinition: definition(),
             runtimeState: {
@@ -400,10 +402,17 @@ TestCase {
         const additions = properties || ({})
         for (const key of Object.keys(additions))
             values[key] = additions[key]
-        const scene = createTemporaryObject(sceneComponent, testCase, values)
+        const scene = createTemporaryObject(sceneComponent, parent || testCase, values)
         verify(scene !== null)
         wait(0)
         return scene
+    }
+
+    // A window it is seen in, for what is drawn to read as visible.
+    function shownParent() {
+        const window = createTemporaryObject(motionWindowComponent, testCase)
+        verify(waitForRendering(window.contentItem))
+        return window.contentItem
     }
 
     function test_wheelSpinKeepsItsPlaceWhileThePointerStays() {
@@ -663,6 +672,152 @@ TestCase {
         verify(plain.visualPanel.surfacePath.points[0].x > 18)
     }
 
+    // The panel's main segment (Inherited) and a Solid red one; with
+    // segmentedEntries() it holds the third entry.
+    function twoSegments(extra) {
+        return [{ id: "main", source: "inherited", order: 0, entryIds: [], background: "inherited",
+                  corners: "inherited", padding: -1, spacing: -1, presentation: "open", motionProfile: "" },
+                Object.assign({ id: "files", source: "custom", order: 1, entryIds: ["org.example.three"],
+                  background: "solid", color: "#ff0000", corners: "square", padding: -1, spacing: -1,
+                  presentation: "open", motionProfile: "" }, extra || ({}))]
+    }
+
+    function segmentedEntries() {
+        const items = entries()
+        items[2].segmentId = "files"
+        return items
+    }
+
+    // A Plasma-held edge panel on `edge`, split into twoSegments(), in a
+    // window it is seen in.
+    function segmentedEdgeScene(edge, own, extra) {
+        const side = edge === "left" || edge === "right"
+        return createScene(Object.assign({
+            panelDefinition: definition(Object.assign({ screenEdge: edge, segments: twoSegments() },
+                side ? { edge: edge, layout: "vertical" } : {}, own || ({}))),
+            orderedEntries: segmentedEntries(), panelThickness: 44
+        }, extra || ({})), shownParent())
+    }
+
+    function test_segmentedEdgePanelDrawsItsLookAlongTheWholePanel_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+    }
+
+    // A Plasma-held edge panel split into segments draws its look along the
+    // whole panel, as a segmented bar does: one band from end to end, the
+    // gaps between its segments included. An Inherited segment draws
+    // nothing of its own over it, a Solid one its own background.
+    function test_segmentedEdgePanelDrawsItsLookAlongTheWholePanel(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const scene = segmentedEdgeScene(data.edge)
+        verify(scene.segmentedScene)
+        verify(scene.edgePanelBand)
+        verify(waitForRendering(scene))
+        const surface = scene.visualPanel
+        verify(surface.visible, "the panel's own look is drawn")
+        compare(Number(surface.geometry.bandWidth), 36)
+        compare(surface.geometry.bandToEnds, true)
+        const along = side ? "y" : "x"
+        const extent = side ? surface.height : surface.width
+        const points = surface.surfacePath.points
+        fuzzyCompare(points[0][along], 18, 0.01)
+        fuzzyCompare(points[points.length - 1][along], extent - 18, 0.01)
+        const main = scene.segmentSurfaces.itemAt(0), files = scene.segmentSurfaces.itemAt(1)
+        verify(main.visible && files.visible)
+        const own = findChild(main, "procedural-surface-fallback")
+        verify(!own || !own.visible, "an Inherited segment draws nothing of its own over the band")
+        // On the band's middle line: in the gap between the segments, and a
+        // few pixels in from the panel's start. The Solid segment's padding
+        // shows its own red. (A grab holds the white window behind the scene:
+        // drawn means another colour than that white.)
+        const runs = scene.segmentLayout.segments
+        const gap = side ? (runs[0].y + runs[0].height + runs[1].y) / 2
+                         : (runs[0].x + runs[0].width + runs[1].x) / 2
+        const middle = side ? scene.width / 2 : scene.height / 2
+        const at = function(image, position) {
+            return side ? image.pixel(Math.round(middle), Math.round(position))
+                        : image.pixel(Math.round(position), Math.round(middle))
+        }
+        const solidStart = (side ? runs[1].y : runs[1].x) + 4
+        const drawn = function(colour) { return Math.max(colour.r, colour.g, colour.b) < 0.95 }
+        tryVerify(function() {
+            const image = grabImage(scene)
+            const red = at(image, solidStart)
+            return drawn(at(image, gap)) && drawn(at(image, 4)) && red.r > 0.6 && red.g < 0.3
+        }, 3000, "the band runs through the gap and to the panel's end; the Solid segment is red")
+    }
+
+    // A segmented edge panel wears its picture and its holographic panel
+    // along the whole panel.
+    function test_segmentedEdgePanelShowsItsPictureAndHologram() {
+        const picture = String(Qt.resolvedUrl("fixtures/pictures/red-blue.png"))
+        const pictured = segmentedEdgeScene("bottom", { appearance: "picture", panelPicture: picture, opacity: 1 })
+        tryVerify(function() { return pictured.visualPanel && pictured.visualPanel.visible })
+        compare(String(pictured.visualPanel.materialSource), picture)
+        const runs = pictured.segmentLayout.segments
+        const gap = Math.round((runs[0].x + runs[0].width + runs[1].x) / 2)
+        // Red or blue (the white window behind has no colour channel low).
+        tryVerify(function() {
+            const colour = grabImage(pictured).pixel(gap, Math.round(pictured.height / 2))
+            return Math.min(colour.r, colour.g, colour.b) < 0.5
+        }, 4000, "the picture is drawn between the segments")
+        const hologram = segmentedEdgeScene("bottom", { hologramPanel: true })
+        tryVerify(function() { return hologram.visualPanel && hologram.visualPanel.parent.visible })
+        tryVerify(function() { return hologram.visualPanel.parent.layer.enabled },
+                  3000, "the band is drawn as a holographic panel")
+    }
+
+    // Off Plasma-held edge panels segments are drawn as before: a free row's
+    // as strips of their own with no glow, a bar's under the look drawn
+    // along the bar, an Inherited one there showing nothing of its own.
+    function test_segmentsOffEdgePanelsDrawAsBefore() {
+        const free = createScene({ panelDefinition: definition({ panelGlow: 0.6, segments: twoSegments() }),
+                                   orderedEntries: segmentedEntries(), panelThickness: 44,
+                                   entryDelegateContext: ({ hostKind: "free" }) }, shownParent())
+        verify(free.segmentedScene)
+        verify(!free.edgePanelBand)
+        verify(!free.visualPanel || !free.visualPanel.visible)
+        const strip = findChild(free.segmentSurfaces.itemAt(0), "procedural-surface-fallback")
+        verify(strip && strip.visible, "a free row's Inherited segment draws its own strip")
+        verify(!free.panelGlows)
+        const bar = createScene({ panelDefinition: definition({ panelGlow: 0.6, segments: twoSegments() }),
+                                  orderedEntries: segmentedEntries(), surfaceSpanBefore: 100,
+                                  surfaceSpanAfter: 400, surfaceSpanThickness: 76 }, shownParent())
+        verify(bar.surfaceSpanned)
+        verify(!bar.segmentSurfaces.itemAt(0).visible, "a bar's Inherited segment shows nothing of its own")
+        verify(bar.segmentSurfaces.itemAt(1).visible)
+        verify(bar.panelGlows)
+    }
+
+    // A closed Inherited segment on an edge panel keeps its grip over the
+    // band and opens under the pointer (the bar's rule of hiding such a
+    // segment whole is not taken over).
+    function test_closedInheritedSegmentOnAnEdgePanelOpensOnHover() {
+        const window = createTemporaryObject(motionWindowComponent, testCase)
+        verify(waitForRendering(window.contentItem))
+        const items = entries().slice(0, 1)
+        items[0].segmentId = "main"
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 70, y: 80, orderedEntries: items, entryDelegate: pointerEntryComponent, panelThickness: 44,
+            panelDefinition: definition({ reducedMotion: false, segments: [{ id: "main", order: 0,
+                background: "inherited", padding: 20, spacing: -1, corners: "inherited",
+                presentation: "closed", motionProfile: "" }] })
+        })
+        scene.entryDelegateContext = { scene: scene }
+        verify(scene.edgePanelBand)
+        const segment = scene.segmentSurfaces.itemAt(0)
+        verify(segment.visible)
+        mouseMove(window.contentItem, 350, 300)
+        tryCompare(segment, "expanded", false)
+        mouseMove(segment, segment.width / 2, segment.height / 2)
+        tryVerify(function() { return scene.runtimeState.hoveredEntry === 0 })
+        tryCompare(segment, "expanded", true)
+        compare(scene.entryItemAt(0).sceneInputEnabled, true)
+        mouseMove(window.contentItem, 350, 300)
+        tryCompare(segment, "expanded", false)
+    }
+
     // A skin along a bar is drawn whole, as deep as the bar: its ends and
     // rims keep the bar's widgets in its content region, a dock at the bar's
     // end keeps clear of its ends, and the icons are drawn small enough to
@@ -756,9 +911,17 @@ TestCase {
               tier: "true3d", theme: generated, glows: false },
             { tag: "3d-decorated-own-theme", own: { panelGlow: 0.6, panelDecoration: decoration },
               tier: "true3d", theme: { scene3D: ({}) }, glows: true },
+            // A segmented edge panel draws its band whole, and its glow
+            // with it; a free row's segments draw strips with no glow.
             { tag: "segments", own: { panelGlow: 0.6, segments: [{ id: "main", order: 0, background: "solid",
               color: "#226688", padding: 20, spacing: -1, corners: "rounded", presentation: "open" }] },
-              thickness: 44, glows: false },
+              thickness: 44, glows: true },
+            { tag: "segments-on-a-free-panel", own: { panelGlow: 0.6, segments: [{ id: "main", order: 0,
+              background: "solid", color: "#226688", padding: 20, spacing: -1, corners: "rounded",
+              presentation: "open" }] }, thickness: 44, free: true, glows: false },
+            { tag: "segments-without-a-thickness", own: { panelGlow: 0.6, segments: [{ id: "main", order: 0,
+              background: "solid", color: "#226688", padding: 20, spacing: -1, corners: "rounded",
+              presentation: "open" }] }, glows: false },
             { tag: "segments-in-a-bar", own: { panelGlow: 0.6, segments: [{ id: "main", order: 0, background: "solid",
               color: "#226688", padding: 20, spacing: -1, corners: "rounded", presentation: "open" }] },
               bar: true, glows: true }
@@ -782,6 +945,8 @@ TestCase {
         }
         if (data.thickness)
             values.panelThickness = data.thickness
+        if (data.free)
+            values.entryDelegateContext = { hostKind: "free" }
         if (data.bar) {
             values.surfaceSpanBefore = 100
             values.surfaceSpanAfter = 400
@@ -846,7 +1011,11 @@ TestCase {
 
     function test_edgeGlowIsDrawnPastThePanel_data() {
         return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
-                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" },
+                { tag: "bottom-segmented", edge: "bottom", segmented: true },
+                { tag: "top-segmented", edge: "top", segmented: true },
+                { tag: "left-segmented", edge: "left", segmented: true },
+                { tag: "right-segmented", edge: "right", segmented: true }]
     }
 
     // A flat edge panel's glow is drawn as far as its halo reaches round the
@@ -854,7 +1023,9 @@ TestCase {
     // deep.
     function test_edgeGlowIsDrawnPastThePanel(data) {
         const glow = glowAt(1)
-        const scene = glowingEdgeScene(data.edge)
+        const scene = glowingEdgeScene(data.edge, data.segmented ? { segments: twoSegments() } : {},
+                                       data.segmented ? { orderedEntries: segmentedEntries() } : {})
+        compare(scene.segmentedScene, data.segmented === true)
         verify(scene.edgePanelBand)
         const side = data.edge === "left" || data.edge === "right"
         const box = scene.surfaceBox, drawn = scene.drawnBounds
@@ -919,14 +1090,21 @@ TestCase {
 
     function test_edgeGlowFadesBeforeAWindowItCannotPass_data() {
         return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
-                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" },
+                { tag: "bottom-segmented", edge: "bottom", segmented: true },
+                { tag: "top-segmented", edge: "top", segmented: true },
+                { tag: "left-segmented", edge: "left", segmented: true },
+                { tag: "right-segmented", edge: "right", segmented: true }]
     }
 
     // A Plasma-held flat panel with no window past it fades its glow out over
     // the last pixels before its window's inner edge; the look and its
     // decoration are drawn in the holder that fades.
     function test_edgeGlowFadesBeforeAWindowItCannotPass(data) {
-        const scene = glowingEdgeScene(data.edge, {}, { roomPastPanel: false })
+        const scene = glowingEdgeScene(data.edge, data.segmented ? { segments: twoSegments() } : {},
+            Object.assign({ roomPastPanel: false }, data.segmented ? { orderedEntries: segmentedEntries() } : {}))
+        compare(scene.segmentedScene, data.segmented === true)
+        verify(scene.edgePanelBand)
         const side = data.edge === "left" || data.edge === "right"
         const inward = data.edge === "bottom" || data.edge === "right"
         const extent = side ? scene.width : scene.height
@@ -944,8 +1122,10 @@ TestCase {
             compare(inward ? rect.y : rect.y + rect.height, fade.gone)
             verify(rect.x <= drawn.x && rect.x + rect.width >= drawn.x + drawn.width)
         }
-        const holder = findChild(scene, "panel-glow-fade")
+        // The panel's own holder (each segment's surface has one too).
+        const holder = scene.visualPanel.parent.parent
         verify(holder)
+        compare(holder.objectName, "panel-glow-fade")
         compare(Qt.rect(holder.x, holder.y, holder.width, holder.height), rect)
         verify(holder.layer.enabled)
         verify(findChild(holder, "procedural-surface-fallback"))

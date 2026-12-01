@@ -347,7 +347,8 @@ Item {
     // the settings alone, as each look draws it (a 3D panel as its view
     // does), so that a 3D view made anew elsewhere cannot change it.
     readonly property bool panelGlows: {
-        if (segmentedScene && !inBar) return false
+        // Segments on a free panel draw strips of their own, with no glow.
+        if (segmentedScene && !lookAlongPanel) return false
         const hologram = surfaceLoader.panelHologram
         if (hologram.on) return hologram.glow > 0
         const d = panelDefinition || ({})
@@ -1807,13 +1808,45 @@ Item {
     // does: a band as deep as the panel but for a little room at its sides,
     // from one end of the dock to the other, its ends round. The look's own
     // line ran only between the end icons' middles, hidden under them, and
-    // was cut flat along the panel.
+    // was cut flat along the panel. Split into segments it is drawn so too,
+    // as a segmented bar is: a segment adds only a background of its own.
     readonly property bool edgePanelBand: !freeHost && !inBar && panelThickness > 0
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
-        && resolvedRendererTier === "procedural2d" && !segmentedScene
+        && resolvedRendererTier === "procedural2d"
+    // The panel's own look drawn along the whole panel, segmented or not: a
+    // bar's, or a Plasma-held edge panel's band.
+    readonly property bool lookAlongPanel: surfaceSpanned || edgePanelBand
+    // On a segmented edge panel the decoration runs from the first icon's
+    // middle to the last's, as on the panel unsegmented. The line the
+    // panel's own padding gives misses them where an end segment has a
+    // padding of its own or holds nothing (an added segment starts empty).
+    // A segment holding nothing with no background of its own (Inherited,
+    // None) would be left bare under the decoration, which takes the band's
+    // place: the line runs to its middle.
+    readonly property var segmentedDecorationLine: {
+        if (!edgePanelBand || !segmentLayout || !panelDecoration.length) return null
+        const along = verticalLayout ? "y" : "x", length = verticalLayout ? "height" : "width"
+        let first = Infinity, last = -Infinity
+        segmentLayout.entries.forEach(function(output, index) {
+            if (!output || !output.entryBounds || index === seatedIndex) return
+            const centre = output.entryBounds[along] + output.entryBounds[length] / 2
+            first = Math.min(first, centre)
+            last = Math.max(last, centre)
+        })
+        segmentLayout.segments.forEach(function(run) {
+            if (run.indices.length || String((run.definition || {}).background || "inherited") === "solid") return
+            const centre = run[along] + run[length] / 2
+            first = Math.min(first, centre)
+            last = Math.max(last, centre)
+        })
+        if (!isFinite(first)) return null
+        const middle = Number(verticalLayout ? layoutGeometry.width : layoutGeometry.height) / 2
+        return verticalLayout ? { from: { x: middle, y: first }, to: { x: middle, y: last } }
+                              : { from: { x: first, y: middle }, to: { x: last, y: middle } }
+    }
     readonly property var edgePanelGeometry: Object.assign({}, rendererGeometry, {
         bandWidth: Math.max(1, panelThickness - 8), bandToEnds: true
-    })
+    }, segmentedDecorationLine ? { decorationLine: segmentedDecorationLine } : ({}))
     // The surface's motion as the surface has it: a clip (an opening or
     // closing panel's) reaching this box's sides reaches the surface's.
     readonly property var spannedMotionTracks: {
@@ -2369,7 +2402,7 @@ Item {
         y: root.surfaceBox.y
         width: root.surfaceBox.width
         height: root.surfaceBox.height
-        visible: !root.segmentedScene || root.surfaceSpanned
+        visible: !root.segmentedScene || root.lookAlongPanel
         requestedRendererTier: root.resolvedRendererTier
         // Set only on an edge panel's own box (not along a bar), where the
         // loader's pixels are the scene's.
@@ -2547,6 +2580,9 @@ Item {
             panelOpacity: root.panelOpacity
             reducedMotion: root.reducedMotion
             concealed: !root.sceneShown
+            // The panel's own look runs under it (a bar's, an edge panel's
+            // band): it draws only a background it was given.
+            panelLookUnder: root.lookAlongPanel
             // Under the look drawn along a bar, a segment shows a band of its
             // own only where it was given a background of its own.
             visible: root.collapseProgress < 1 && (!root.surfaceSpanned

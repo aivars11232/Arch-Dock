@@ -69,7 +69,21 @@ Item {
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool rendererReady: width > 0 && height > 0 && decorationBaker.frames > 0
     readonly property string errorReason: decorationBaker.error
-    readonly property var surfacePath: LayoutEngine.surface(layout, geometry, drawnAngle, polygonSides)
+    // A segmented edge panel says where its line runs
+    // (PanelScene.segmentedDecorationLine); every other panel's runs along
+    // its own path.
+    readonly property var surfacePath: geometry && geometry.decorationLine
+        ? straightPath(geometry.decorationLine.from, geometry.decorationLine.to)
+        : LayoutEngine.surface(layout, geometry, drawnAngle, polygonSides)
+    // A straight line, sampled as LayoutEngine.surface samples a row.
+    function straightPath(from, to) {
+        const points = []
+        for (let index = 0; index < 72; ++index) {
+            const t = index / 71
+            points.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
+        }
+        return { points: points, closed: false }
+    }
     readonly property real iconSize: Number(geometry.iconSize || 40)
     // The band is as wide as the decorations were designed round an icon.
     readonly property real halfWidth: Math.max(6, iconSize / 1.7)

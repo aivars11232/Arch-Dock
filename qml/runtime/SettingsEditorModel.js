@@ -197,6 +197,9 @@ function load(snapshot) {
         iconStyleProjectionError: String(
             snapshot.iconStyleProjectionError || ""),
         capabilityResolution: copyMap(snapshot.capabilityResolution),
+        // An Empty edge panel's or bar's own items where Panels > Segments is
+        // not offered (3D, a skin), for the preview to draw.
+        previewEntries: copyValue(snapshot.previewEntries),
         status: "loaded",
         errorCode: "",
         errorMessage: ""
@@ -406,6 +409,10 @@ function rendererCandidate(session) {
     if (segments) {
         result.segmentCapabilities = copyValue(segments.segmentCapabilities || {});
         result.segmentEntries = copyValue(segments.segmentEntries || []);
+    } else if (session.previewEntries !== undefined) {
+        // An Empty edge panel or bar whose Segments are not offered (3D, a
+        // skin): the preview draws the items it holds.
+        result.segmentEntries = copyValue(session.previewEntries);
     }
     return result;
 }
@@ -553,6 +560,7 @@ function withProjection(session, projection) {
     result.iconStyleProjectionError = String(
         projection.iconStyleProjectionError || "");
     result.capabilityResolution = copyMap(projection.capabilityResolution);
+    result.previewEntries = copyValue(projection.previewEntries);
     result.status = dirty(session) ? "editing" : "loaded";
     result.errorCode = "";
     result.errorMessage = "";
@@ -649,18 +657,37 @@ function withContentFeedback(session, snapshot) {
     if (live && target) {
         target.segmentCapabilities = copyValue(live.segmentCapabilities || {});
         target.availableEntries = copyValue(live.availableEntries || []);
-        target.segmentEntries = (target.segmentEntries || []).map(function(entry) {
-            const next = copyValue(entry);
-            const source = target.availableEntries.find(function(row) { return row.appId === entry.appId; }) || {};
-            for (const key of ["badgeText", "progress", "urgent", "temporaryStatus", "overlayAvailable",
-                               "statusAvailable", "statusText"])
-                next[key] = source[key] !== undefined ? source[key]
-                    : key === "progress" ? -1 : key.endsWith("Available") || key === "urgent" ? false : "";
-            return next;
-        });
+        target.segmentEntries = withReportedState(target.segmentEntries, target.availableEntries, result);
     }
+    // The preview's own items of an Empty edge panel or bar without Segments.
+    const reported = snapshot.previewEntries || (live ? live.availableEntries : undefined);
+    if (result.previewEntries !== undefined && reported)
+        result.previewEntries = withReportedState(result.previewEntries, reported, result);
     result.panelPresentedKeys = fieldKeys(result.panelFields);
     return result;
+}
+
+// Entries with what their applications report now (a count, progress, a
+// launch status, a status reading), taken from `rows` by application; what
+// the session's draft switches off (Icons > Notifications) stays off.
+function withReportedState(entries, rows, session) {
+    const off = {
+        badgeText: panelValue(session, "showBadges", true) === false,
+        progress: panelValue(session, "showProgress", true) === false,
+        temporaryStatus: panelValue(session, "showTemporaryStatus", true) === false
+    };
+    return (entries || []).map(function(entry) {
+        const next = copyValue(entry);
+        const source = (rows || []).find(function(row) { return row.appId === entry.appId; }) || {};
+        for (const key of ["badgeText", "progress", "urgent", "temporaryStatus", "overlayAvailable",
+                           "statusAvailable", "statusText"]) {
+            next[key] = source[key] !== undefined ? source[key]
+                : key === "progress" ? -1 : key.endsWith("Available") || key === "urgent" ? false : "";
+            if (off[key])
+                next[key] = key === "progress" ? -1 : "";
+        }
+        return next;
+    });
 }
 
 // The session with the segments field's entries (the applications it lists
@@ -669,15 +696,15 @@ function withContentFeedback(session, snapshot) {
 function withLiveEntries(session, snapshot) {
     if (!session || !session.loaded || !snapshot || snapshot.success !== true)
         return session;
-    const live = (snapshot.panelFields || []).find(function(field) { return field.key === "segments"; });
-    if (!live)
-        return session;
     const result = copySession(session);
+    // An Empty edge panel's or bar's own items where Segments is not offered.
+    result.previewEntries = copyValue(snapshot.previewEntries);
+    const live = (snapshot.panelFields || []).find(function(field) { return field.key === "segments"; });
     const target = result.panelFields.find(function(field) { return field.key === "segments"; });
-    if (!target)
-        return session;
-    target.availableEntries = copyValue(live.availableEntries || []);
-    target.segmentEntries = copyValue(live.segmentEntries || []);
+    if (live && target) {
+        target.availableEntries = copyValue(live.availableEntries || []);
+        target.segmentEntries = copyValue(live.segmentEntries || []);
+    }
     return result;
 }
 
@@ -691,7 +718,8 @@ function drawnEntriesKey(session) {
         return [entry.appId, entry.segmentId || "", entry.iconName, entry.displayName,
                 entry.pinned === true, entry.running === true];
     };
-    return JSON.stringify([(field.availableEntries || []).map(shown), (field.segmentEntries || []).map(shown)]);
+    return JSON.stringify([(field.availableEntries || []).map(shown), (field.segmentEntries || []).map(shown),
+                           ((session && session.previewEntries) || []).map(shown)]);
 }
 
 // The status readings among the system status's entries, by entry id: each

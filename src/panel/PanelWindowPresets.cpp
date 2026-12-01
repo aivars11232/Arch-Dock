@@ -331,7 +331,7 @@ QVariantMap PanelWindow::presetEditorProjection(const ArchDock::PanelDefinition 
         const QString id = entry.toMap().value(QStringLiteral("id")).toString();
         themeCandidates.insert(id, themeCandidateFor(candidate, id));
     }
-    return {{QStringLiteral("success"), true}, {QStringLiteral("status"), QStringLiteral("loaded")},
+    QVariantMap projection{{QStringLiteral("success"), true}, {QStringLiteral("status"), QStringLiteral("loaded")},
         {QStringLiteral("panelId"), candidate.identity.id}, {QStringLiteral("revision"), candidate.settingsRevision},
         {QStringLiteral("consumer"), QStringLiteral("studio")},
         {QStringLiteral("panelValues"), panelSettingsEditorValues(candidate, fields)},
@@ -349,6 +349,8 @@ QVariantMap PanelWindow::presetEditorProjection(const ArchDock::PanelDefinition 
         {QStringLiteral("iconStyleDefinition"), icons.value_or(QVariantMap{})},
         {QStringLiteral("iconStyleProjectionStatus"), icons ? QStringLiteral("ready") : QStringLiteral("error")},
         {QStringLiteral("iconStyleProjectionError"), iconError}};
+    addStudioPreviewEntries(projection, candidate, fields, QStringLiteral("studio"));
+    return projection;
 }
 
 bool PanelWindow::profileBusy() const
@@ -887,8 +889,7 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
                     !capabilities.value(QStringLiteral("motionProfiles")).toStringList().contains(segment.motionProfile) ||
                     (segment.background != QStringLiteral("solid") && segment.corners != QStringLiteral("inherited")))
                     return fail(QStringLiteral("unavailable-segment-feature"));
-            auto entries = candidate.host.kind == PanelHostKind::FreeDesktop ? freePanelEntries(candidate)
-                : m_dockModel.panelEntries(candidate.content.type);
+            auto entries = contentEntries(candidate);
             entries.append(statusEntriesFor(candidate, true));
             QString segmentError;
             const auto projected = PanelContentTransaction::segmentEntries(candidate, entries, &segmentError, true);
