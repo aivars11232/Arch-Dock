@@ -1451,6 +1451,16 @@ seconds; `path-travel-smoke` failed at its known gate.
 `tst_LivePanelPreview.qml`, `visibility-window.py`. Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
 `docs/KNOWN_LIMITATIONS.md`.
 
+### Report 2 (part 2)
+
+Recheck of the pushed commit `a0d0ce3` on a fresh clone of `origin/main`,
+built with one job (2017 seconds): the part's eight tests passed
+(`panel-scene-test`, `live-panel-preview-test`, `panel-decoration-test`,
+`folder-interaction-smoke`, `window-interaction-smoke`,
+`profile-matrix-apply`, `preset-audition-matrix-existing` and
+`preset-audition-matrix-recovery`, 257 seconds), and all 1147 committed
+files are identical to the workspace's (`recheck-p8c`).
+
 ## 9. Side panels' looks (part 1: faults 36, 45)
 
 ### Report 1
