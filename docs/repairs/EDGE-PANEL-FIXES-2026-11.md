@@ -1415,6 +1415,13 @@ seconds; `path-travel-smoke` failed at its known gate.
 `tests/tst_PanelScene.qml`; this report, `CHANGELOG.md`,
 `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
 
+### Report 2
+
+Recheck of the pushed commit `aa8cb03` on a fresh clone of `origin/main`,
+built with one job (1953 seconds): the part's two tests passed
+(`panel-scene-test` and `panel-materials-test`, 79 seconds), and all 1147
+committed files are identical to the workspace's (`recheck-p9a`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
