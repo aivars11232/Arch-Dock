@@ -1605,6 +1605,15 @@ passed (`p9b-tests-ris`, 212 seconds), as it has before.
 report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`,
 `docs/shared-renderer.md`.
 
+### Report 2
+
+Recheck of the pushed commit `689e07b` on a fresh clone of `origin/main`,
+built with one job (2239 seconds): the part's two tests passed
+(`panel-window-capability-test` and `panel-decoration-test`, 738 seconds).
+Of the 1147 committed files, 1135 are identical to the workspace's; the 12
+that differ are exactly the files of piece 10's work then in progress, not
+yet committed (`recheck-p9b`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
