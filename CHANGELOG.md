@@ -178,6 +178,17 @@
   or applications the panel holds, and Apply refused a segment holding
   one. It now lists them, with a switch for each, as a free panel does.
 
+- **An edge panel set to a length is the dock all along.** With Fit
+  content off (as after setting a Width in Panel Studio, with the built-in
+  panel presets, and for a fresh install's Bottom panel), the dock and its
+  look were only as long as the icons and sat at the panel's start; the
+  rest of the panel was invisible yet took clicks, opened Plasma's own
+  panel menu and held a hiding panel up, and Width changed only that part.
+  The dock now fills the panel: its look runs the panel's length, its icons
+  centred on it, and a row longer than the panel is drawn smaller until it
+  fits. Panel Studio's preview shows the panel at its length. With Fit
+  content on nothing changes.
+
 - **Side panels' looks run along them.** On a left or right edge panel or
   bar the look's shine ran down the middle of the band, a slab look's depth
   showed only at its bottom end, and a picture, River or Magma showed only

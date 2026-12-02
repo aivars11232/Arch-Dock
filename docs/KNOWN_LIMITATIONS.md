@@ -543,6 +543,12 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   (edge panels and bars draw their look whole).
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
+- On an edge panel set to a length (Fit content off) a row longer than the
+  panel is drawn smaller until it fits, down to 16 px icons, and cut past
+  that; a skin's or a baked theme's artwork keeps its own length, centred.
+  With Fit content on, and on bars, nothing stops more icons than fit.
+  Panel Studio's preview card is at most half the window tall, so a side
+  panel set to a great length is drawn smaller there.
 - A side panel's flat look is a bottom panel's turned a quarter clockwise:
   its shine along the band's right side, a slab's depth along its left, and
   a picture's relief lit from the screen's top right.

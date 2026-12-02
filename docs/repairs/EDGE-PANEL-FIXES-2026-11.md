@@ -1291,7 +1291,7 @@ built with one job (2139 seconds): the piece's eight tests passed
 identical to the workspace's: of 1147 compared, the 12 that differ are the
 next piece's work in progress, none of piece 7's (`recheck-p7`).
 
-## 8. Icon size past the thickness (fault 41); an edge panel set to a length (fault 40, in progress)
+## 8. Icon size past the thickness (fault 41); an edge panel set to a length (fault 40)
 
 ### Report 1 (part 1: fault 41)
 
@@ -1366,6 +1366,90 @@ built with one job (2347 seconds): the part's three tests passed
 (`panel-window-capability-test`, `studio-truth-matrix-smoke` and
 `settings-editor-model-test`, 1381 seconds), and all 1147 committed files
 are identical to the workspace's (`recheck-p8`).
+
+### Report 1 (part 2: fault 40)
+
+**Fault 40 (Fit content off).** A Plasma panel whose Fit content is off is
+as long as its Width (Height on a side edge). The dock's widget asked Plasma
+only for its row's length, so Plasma packed it at the panel's start and
+filled the rest with its own empty space: invisible (Arch Dock turns Plasma's
+panel background off), yet taking clicks, opening Plasma's own panel menu
+and holding a hiding panel up; a row longer than the panel was cut at its
+end. The dock now fills such a panel: its look (band, glow, decoration, 3D
+plate) runs the panel's length with its icons centred on it, and a row
+longer than the panel is drawn smaller until it fits. Panel Studio's preview
+shows the panel at its length. With Fit content on, on bars and on free
+panels nothing changes.
+
+**Choices** (each can be changed later): the look runs the whole panel, as
+bars and Plasma draw theirs; the row is centred, where Fit content puts it
+(at the start instead is a one-line change); a row longer than the panel is
+drawn smaller, as a bar's skin draws its icons, rather than the Plasma panel
+growing past the length set for it.
+
+**What part 1's suite found, and how it was put right.** The first build
+asked Plasma for the dock's own drawn length, which now included the
+panel's whole length; Plasma's panel then followed the room it gave the
+dock inside its margins and ended 644 px long where 660 was set (the
+profile and preset trial matrices). The dock now asks for its row's own
+length, and the fill hint stretches it. Two more binding loops showed on
+the private desktop and were cut: a decoration's room (taken once the
+decoration is made, its reach measured against the box it was made for)
+and the dock's padding, which follows its icons' reach while the fit sets
+their size (the fit counts with the padding once a change has settled).
+A second complete suite still showed binding loops on the private desktop
+now and then: the panel's length, taken from the dock's size, set the icons'
+size, which decides whether they reach past the panel and so where the dock
+is drawn, which changed its size again. The dock now takes the panel's
+length once a change of its size has settled (on the next event). The same
+run brought out a circle that has stood since piece 4 (the icons' room
+follows whether their tiles reach past the panel, which follows the icons'
+room) and fires when the icons' places change often, as they now do; the
+dock reads its tiles' reach the same way, once it has settled.
+
+**For the owner to know.** Panels set to a length (after setting a Width in
+Panel Studio, with the built-in panel presets, and a fresh install's Bottom
+panel) now show the dock's look along their whole length. A Plasma widget
+added to the same panel is pushed to the panel's ends.
+
+**Noticed, not fixed.** A row so long that its icons would be smaller than
+16 px is still cut; a skin's or a baked theme's artwork keeps its own
+length, centred; with Fit content on, and on bars, nothing stops more icons
+than fit; a side panel set to a great length is drawn smaller in the
+Studio's preview card (at most half the window tall).
+
+**Tests.** `tst_PanelScene`: `test_edgePanelSetToALengthRunsItsLookAlongIt`
+(bottom and left: the scene and the band run 300 px, the row centred, the
+look drawn 12 px from each end, compared with the window's colour),
+`test_edgePanelSetToALengthDrawsALongRowSmaller`,
+`test_aLengthActsOnPlasmaEdgePanelsAlone` (free panels and bars as before).
+`tst_LivePanelPreview`: `test_edgePanelPictureRunsASetLength`,
+`test_decoratedEdgePanelPictureRunsASetLength` (no binding loop allowed).
+`folder-interaction-smoke`: `length_set_panel_is_the_dock_all_along` (on the
+private desktop: the dock fills a 720 px panel, also wearing a decoration;
+with Fit content on the panel is as long as the dock).
+
+**Old-code proof** (`p8-oldcode/run`, on `6df2b0e`): every new check fails
+there (no `panelLength`, the preview as long as its row); the guard passes.
+
+**Pictures** (TEST VIEW; BEFORE = `6df2b0e`, AFTER = the first build of this
+part, whose drawing the fix above did not change): `p8-40-before-after.png`
+(the bottom panel with Fit content on, then off at 1200 px, then 200 px,
+shorter than its row) and `p8-40-side-before-after.png` (the right panel at
+700 px).
+
+**Review.** The read-only review of piece 8 (part 1's report) found the
+decoration loop, the preview's decoration room and the long side panel's
+card; all three are dealt with here.
+
+**Complete suite** (`p8c-suite`, serial): 157 of 158 passed in 3707
+seconds; `path-travel-smoke` failed at its known gate.
+
+**Files.** Code: `plasma-dock-widget/contents/ui/main.qml`,
+`qml/ArchDock/Rendering/PanelScene.qml`, `previews/LivePanelPreview.qml`,
+`renderers/PanelDecoration2D.qml`. Tests: `tst_PanelScene.qml`,
+`tst_LivePanelPreview.qml`, `visibility-window.py`. Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
+`docs/KNOWN_LIMITATIONS.md`.
 
 ## 9. Side panels' looks (part 1: faults 36, 45)
 

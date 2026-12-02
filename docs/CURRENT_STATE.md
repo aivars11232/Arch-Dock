@@ -246,6 +246,29 @@ the size it has), as free panels stop at `panelMaximumIconSize`; SettingsPopup
 gives the row a plain description on edge panels and bars. Test:
 PanelWindowCapabilityTest `edgeIconSizeStopsWhereThePanelHoldsIt`.
 
+Piece 8, part 2 (fault 40): the dock widget's `fillsPlasmaPanel` (a Plasma
+panel, `configuration.dynamic === false`) sets `Layout.fillWidth/fillHeight`
+and a minimum of a square, while its implicit length stays its row's own
+(scene less `edgeLengthExtra`), so Plasma's panel keeps the length set for
+it. The scene's `panelLength` is the representation's length less
+`madeDecorationAlong`, taken on the next event after a size change
+(`settledLength`). PanelScene `edgeLengthSet`, `edgeLengthFit` (the row's
+scale where it would not fit, linear in the scale, measured with
+`fitPadding`, the padding taken on the next event) and `edgeLengthExtra`
+(the flat surface runs the length, `contentX/Y` half the extra; segments,
+the seat's fallback and `segmentedDecorationLine` take the offset).
+`madeDecorationAlong` is the decoration's room as last made (PanelDecoration2D
+measures `reach` against `madeWidth/madeHeight`, the box it was made for). The
+widget's `tileReach` is `tileReachNow` taken on the next event: whether icons
+reach past the panel decides their room, which their tiles read (a circle
+since piece 4 that fault 40's changes made fire). LivePanelPreview passes
+the draft's Width (Height on a side) less the decoration's room while Fit
+content is off. Tests: tst_PanelScene `test_edgePanelSetToALengthRunsItsLookAlongIt`,
+`test_edgePanelSetToALengthDrawsALongRowSmaller`, `test_aLengthActsOnPlasmaEdgePanelsAlone`;
+tst_LivePanelPreview `test_edgePanelPictureRunsASetLength`,
+`test_decoratedEdgePanelPictureRunsASetLength`; folder-interaction-smoke
+`length_set_panel_is_the_dock_all_along`.
+
 Piece 9, part 1 (faults 36, 45): PanelProcedural2D `bandRunsDown` (a band,
 `layout === "vertical"`) draws a side band in its own frame, a bottom band
 turned a quarter clockwise: the polished edge moved to the band's right, the

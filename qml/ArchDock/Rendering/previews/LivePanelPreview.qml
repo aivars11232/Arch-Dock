@@ -380,6 +380,13 @@ Item {
             // A panel along an edge as thick as the dock widget gives it: a
             // Plasma panel its own thickness, a bar the depth its look spans.
             panelThickness: root.edgeHost === "plasma" ? root.edgeThickness : 0
+            // A Plasma-held panel set to a length (Fit content off) runs it,
+            // as the dock does.
+            panelLength: root.edgeHost === "plasma" && root.drawsEdgePanel
+                && (root.panelDefinition || ({})).dynamic === false
+                ? Math.max(0, Number((root.drawnMode === "vertical" ? root.panelDefinition.height
+                                                                   : root.panelDefinition.width) || 0)
+                    - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
             barVertical: root.drawsEdgePanel && root.drawnMode === "vertical"
             entryDelegateContext: ({

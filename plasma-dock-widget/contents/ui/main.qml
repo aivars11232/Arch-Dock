@@ -181,8 +181,14 @@ PlasmoidItem {
                                 && effectiveRendererTier !== "baked2.5d"
                                 && plasmaEdge === String(configuration.edge || "bottom")))
     // How far an icon's tile reaches from its middle at rest, the widest of
-    // the dock's (a round or hexagonal tile reaches past its cell).
-    readonly property real tileReach: {
+    // the dock's (a round or hexagonal tile reaches past its cell): read live
+    // here, and used as taken on the next event after it changes. Whether the
+    // icons reach past the panel decides their room, which their tiles read,
+    // so reading it at once could chase itself.
+    property real tileReach: 0
+    onTileReachNowChanged: Qt.callLater(takeTileReach)
+    function takeTileReach() { tileReach = tileReachNow }
+    readonly property real tileReachNow: {
         let widest = 0
         const scene = activeDockRepresentation ? activeDockRepresentation.scene : null
         for (let index = 0; scene && index < scene.entryCount; ++index) {
@@ -482,6 +488,11 @@ PlasmoidItem {
     // leaves. Nothing is saved: Plasma's panel settings stay as they are.
     readonly property var plasmaPanel: !freeSurface && Plasmoid.containment
         && Plasmoid.containment.pluginName === "org.kde.panel" ? Plasmoid.containment : null
+    // A Plasma panel set to a length (Fit content off) is the dock all along:
+    // the dock fills it, its look runs the panel's length and its row is
+    // centred there, instead of packing at the panel's start beside an
+    // invisible rest. With Fit content on the panel is as long as the dock.
+    readonly property bool fillsPlasmaPanel: plasmaPanel !== null && configuration.dynamic === false
     property var heldPlasmaPanel: null
     property int heldPlasmaPanelHints: 0
     function holdPlasmaPanelBackground() {
@@ -1555,14 +1566,26 @@ PlasmoidItem {
             // An edge panel is as long again as its decoration's ends reach.
             // Holding nothing, it keeps a square of its thickness, where the
             // sign inviting drops stands, clear of the widgets beside it.
+            // A panel set to a length is stretched to it by the fill hints;
+            // what the dock asks for stays its row's own length, so Plasma's
+            // panel keeps the length set for it.
             implicitWidth: root.freeSurface ? sceneEffectWidth
-                : Math.max(panelScene.width + Number(panelScene.decorationAlongRoom.width || 0),
+                : Math.max(panelScene.width - (root.vertical ? 0 : panelScene.edgeLengthExtra)
+                           + Number(panelScene.decorationAlongRoom.width || 0),
                            root.entries.length === 0 && !root.vertical ? height : 0)
             implicitHeight: root.freeSurface ? sceneEffectHeight
-                : Math.max(panelScene.height + Number(panelScene.decorationAlongRoom.height || 0),
+                : Math.max(panelScene.height - (root.vertical ? panelScene.edgeLengthExtra : 0)
+                           + Number(panelScene.decorationAlongRoom.height || 0),
                            root.entries.length === 0 && root.vertical ? width : 0)
-            Layout.minimumWidth: implicitWidth
-            Layout.minimumHeight: implicitHeight
+            // Filling a panel set to a length, its length is the panel's: it
+            // asks for no more than a square at least, so the panel's length
+            // decides, and the scene runs it (PanelScene.panelLength).
+            Layout.minimumWidth: root.fillsPlasmaPanel && !root.vertical ? Math.min(implicitWidth, height) : implicitWidth
+            Layout.minimumHeight: root.fillsPlasmaPanel && root.vertical ? Math.min(implicitHeight, width) : implicitHeight
+            Layout.preferredWidth: root.fillsPlasmaPanel ? implicitWidth : -1
+            Layout.preferredHeight: root.fillsPlasmaPanel ? implicitHeight : -1
+            Layout.fillWidth: root.fillsPlasmaPanel && !root.vertical
+            Layout.fillHeight: root.fillsPlasmaPanel && root.vertical
 
             // A free panel has no edge of its own: its 3D scene is drawn
             // out of the widget's box as far as it reaches. The pointer over
@@ -1842,6 +1865,29 @@ PlasmoidItem {
                                                                             : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     panelThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.panelCrossSize
+                    // The length of a Plasma panel set to one, less what a
+                    // decoration's ends take past the scene (as last made),
+                    // taken once a change of the dock's size has settled (on
+                    // the next event): the icons that length may draw smaller
+                    // decide how far they reach past the panel, and so where
+                    // the dock is drawn, which can change its size again.
+                    property real settledLength: 0
+                    function takeSettledLength() {
+                        settledLength = Math.max(0, (root.vertical ? representation.height : representation.width)
+                                                 - madeDecorationAlong)
+                    }
+                    Connections {
+                        target: representation
+                        function onWidthChanged() { Qt.callLater(panelScene.takeSettledLength) }
+                        function onHeightChanged() { Qt.callLater(panelScene.takeSettledLength) }
+                    }
+                    Connections {
+                        target: root
+                        function onFillsPlasmaPanelChanged() { Qt.callLater(panelScene.takeSettledLength) }
+                        function onVerticalChanged() { Qt.callLater(panelScene.takeSettledLength) }
+                    }
+                    onMadeDecorationAlongChanged: Qt.callLater(takeSettledLength)
+                    panelLength: root.fillsPlasmaPanel ? settledLength : 0
                     motionKeptInPanel: root.growthKeptInPanel
                     // Whether a window reaches past the panel: the see-through
                     // window for a Plasma panel, the bar's own deeper window.
@@ -2367,6 +2413,7 @@ PlasmoidItem {
     Plasmoid.contextualActions: [startArchDockAction, moveIntoBarAction, removePanelAction]
 
     Component.onCompleted: {
+        Qt.callLater(takeTileReach)
         Plasmoid.setInternalAction("configure", configurePanelStudioAction);
         root.bootstrapFreeDock();
         root.refresh();

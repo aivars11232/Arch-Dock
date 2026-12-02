@@ -156,11 +156,26 @@ Item {
     }
     // How far the decoration reaches out of the panel's box on each side
     // (the scene's effect margins make room for it).
-    readonly property var reach: decorationBaker.bounds.width > 0 ? ({
+    // The box it was last made for. Its reach is how far what it draws goes
+    // past that box: measured against a box it has not been made for yet, it
+    // was not true, and a panel sized by it (a panel set to a length) chased
+    // itself.
+    property real madeWidth: 0
+    property real madeHeight: 0
+    Connections {
+        target: decorationBaker
+        function onBaked() {
+            root.madeWidth = root.width
+            root.madeHeight = root.height
+        }
+    }
+    readonly property var reach: decorationBaker.bounds.width > 0 && madeWidth > 0 ? ({
         left: Math.max(0, Math.ceil(-decorationBaker.bounds.x)),
         top: Math.max(0, Math.ceil(-decorationBaker.bounds.y)),
-        right: Math.max(0, Math.ceil(decorationBaker.bounds.x + decorationBaker.bounds.width - width)),
-        bottom: Math.max(0, Math.ceil(decorationBaker.bounds.y + decorationBaker.bounds.height - height))
+        right: Math.max(0, Math.ceil(decorationBaker.bounds.x + decorationBaker.bounds.width
+                                     - madeWidth)),
+        bottom: Math.max(0, Math.ceil(decorationBaker.bounds.y + decorationBaker.bounds.height
+                                      - madeHeight))
     }) : ({ left: 0, top: 0, right: 0, bottom: 0 })
     // Where the decoration's launcher seat is, in this item's pixels, or
     // null.

@@ -267,6 +267,8 @@ def instrument_interaction_stage(stage):
                             glowFade: panelScene.edgeGlowFade !== null && panelScene.edgeGlowFade !== undefined,
                             panelGlows: panelScene.panelGlows, segmented: panelScene.segmentedScene,
                             edgeBand: panelScene.edgePanelBand,
+                            fillsPanel: root.fillsPlasmaPanel, panelLength: panelScene.panelLength,
+                            sceneAlong: root.vertical ? panelScene.height : panelScene.width,
                             lookShown: Boolean(panelScene.visualPanel && panelScene.visualPanel.visible),
                             lookName: String(panelScene.visualPanel ? panelScene.visualPanel.objectName || "" : ""),
                             hologramPanel: Boolean((panelScene.panelDefinition || {}).hologramPanel),
@@ -1281,6 +1283,32 @@ def run_interaction_matrix(free_panel):
         configure_global({"magnificationEnabled": growth})
         print("PASS: a segmented edge panel draws its band, glow, decoration and holographic panel whole",
               flush=True)
+
+    # An edge panel set to a length (Fit content off) is the dock all along:
+    # the dock fills Plasma's panel and its scene runs the panel's length;
+    # with Fit content on the panel is as long as the dock.
+    def length_set_panel_is_the_dock_all_along():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("dynamic", "width") if before.get(key) is not None}
+        configure("bottom", {"dynamic": False, "width": 720})
+        wait_for(lambda: host().get("fillsPanel") is True and host().get("panelLength", 0) >= 600
+                 and abs(host().get("sceneAlong", 0) - host().get("panelLength", 0)) < 2,
+                 "a panel set to a length is the dock all along")
+        # Wearing a decoration, its ends stay inside the length and the length settles.
+        decoration = before.get("panelDecoration") or ""
+        configure("bottom", {"panelDecoration": "raptor-hull"})
+        wait_for(lambda: host().get("lookName") == "panel-decoration" and host().get("fillsPanel") is True
+                 and 0 < host().get("panelLength", 0) < 720 and abs(host().get("sceneAlong", 0) - host().get("panelLength", 0)) < 2,
+                 "a decorated panel set to a length keeps its decoration's ends inside it")
+        configure("bottom", {"panelDecoration": decoration})
+        configure("bottom", {"dynamic": True})
+        wait_for(lambda: host().get("fillsPanel") is False and host().get("panelLength", -1) == 0,
+                 "with Fit content on the panel is as long as the dock")
+        configure("bottom", kept)
+        print("PASS: an edge panel set to a length is the dock all along; Fit content on is as before", flush=True)
 
     # Icons grown past an always-shown edge panel are drawn whole in Arch
     # Dock's see-through window, which takes the pointer only over the panel;
@@ -3108,6 +3136,7 @@ def run_interaction_matrix(free_panel):
         grown_icons_past_the_panel()
         glowing_panel_reaches_past()
         segmented_panel_draws_its_whole_look()
+        length_set_panel_is_the_dock_all_along()
 
     def run_runtime_ui_matrix():
         import subprocess

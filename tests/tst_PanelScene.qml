@@ -672,6 +672,75 @@ TestCase {
         verify(plain.visualPanel.surfacePath.points[0].x > 18)
     }
 
+    function test_edgePanelSetToALengthRunsItsLookAlongIt_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "left", edge: "left" }]
+    }
+
+    // A Plasma-held edge panel set to a length (Fit content off) is the dock
+    // all along: its scene and its band run the length, its row centred.
+    function test_edgePanelSetToALengthRunsItsLookAlongIt(data) {
+        const side = data.edge === "left"
+        const scene = createScene({ panelDefinition: definition(side
+            ? { edge: "left", layout: "vertical", screenEdge: "left" } : { screenEdge: "bottom" }),
+            panelThickness: 44 }, shownParent())
+        verify((side ? scene.height : scene.width) < 280)
+        scene.panelLength = 300
+        tryVerify(function() { return Math.abs((side ? scene.height : scene.width) - 300) < 0.5 })
+        const first = scene.entryGeometryAt(0).entryBounds
+        const last = scene.entryGeometryAt(scene.entryCount - 1).entryBounds
+        const start = side ? first.y : first.x
+        const end = side ? last.y + last.height : last.x + last.width
+        fuzzyCompare(start, 300 - end, 1)
+        const points = scene.visualPanel.surfacePath.points
+        fuzzyCompare(points[0][side ? "y" : "x"], 18, 0.01)
+        fuzzyCompare(points[points.length - 1][side ? "y" : "x"], 300 - 18, 0.01)
+        // Drawn 12 px in from each end: another colour than the white window
+        // behind (a grab holds it).
+        verify(waitForRendering(scene))
+        tryVerify(function() {
+            const image = grabImage(scene)
+            const middle = Math.round(side ? scene.width / 2 : scene.height / 2)
+            const drawn = function(along) {
+                const c = side ? image.pixel(middle, along) : image.pixel(along, middle)
+                return Math.max(c.r, c.g, c.b) < 0.95
+            }
+            return drawn(12) && drawn(300 - 13)
+        }, 3000, "the look is drawn 12 px in from each end")
+    }
+
+    // A row longer than the panel's length is drawn smaller until it fits.
+    function test_edgePanelSetToALengthDrawsALongRowSmaller() {
+        const items = []
+        for (let k = 0; k < 14; ++k)
+            items.push({ id: "org.example.many-" + k, displayName: "Entry " + k, active: false })
+        const scene = createScene({ panelDefinition: definition({ screenEdge: "bottom" }), orderedEntries: items,
+                                    panelThickness: 44 })
+        verify(scene.width > 300)
+        scene.panelLength = 300
+        tryVerify(function() { return Math.abs(scene.width - 300) < 1 })
+        for (let index = 0; index < items.length; ++index) {
+            const rect = scene.entryGeometryAt(index).entryBounds
+            verify(rect.x >= -0.5 && rect.x + rect.width <= 300.5, "entry " + index + " at " + rect.x)
+        }
+        verify(scene.layoutGeometry.iconSize < 36)
+    }
+
+    // A length acts on Plasma-held edge panels alone: free panels and bars
+    // keep their own.
+    function test_aLengthActsOnPlasmaEdgePanelsAlone() {
+        const freeOwn = createScene({ panelDefinition: definition({}), panelThickness: 44,
+                                      entryDelegateContext: ({ hostKind: "free" }) })
+        const free = createScene({ panelDefinition: definition({}), panelThickness: 44, panelLength: 600,
+                                   entryDelegateContext: ({ hostKind: "free" }) })
+        compare(free.width, freeOwn.width)
+        const bar = { surfaceSpanBefore: 100, surfaceSpanAfter: 400, surfaceSpanThickness: 76 }
+        const barOwn = createScene(Object.assign({ panelDefinition: definition({}) }, bar))
+        const barSet = createScene(Object.assign({ panelDefinition: definition({}), panelLength: 600 }, bar))
+        compare(barSet.width, barOwn.width)
+        const plain = createScene({ panelDefinition: definition({}), panelThickness: 44 })
+        verify(plain.width < 600)
+    }
+
     // An entry that draws nothing, so the band's own look can be read.
     Component {
         id: bareEntryComponent

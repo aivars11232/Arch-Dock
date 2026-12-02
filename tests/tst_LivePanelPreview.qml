@@ -505,6 +505,33 @@ TestCase {
                                                                (preview.height - 24) / Math.max(1, spanY))), 1e-9)
     }
 
+    // A Plasma-held panel set to a length (Fit content off) is previewed at
+    // that length, as the dock draws it; with Fit content on, or as a bar,
+    // as long as its row.
+    function test_edgePanelPictureRunsASetLength() {
+        const set = createEdgePreview("bottom", "plasma", { dynamic: false, width: 720 })
+        compare(set.panelSceneItem.panelLength, 720)
+        tryVerify(function() { return Math.abs(set.panelSceneItem.width - 720) < 1 })
+        const fit = createEdgePreview("bottom", "plasma", { dynamic: true, width: 720 })
+        compare(fit.panelSceneItem.panelLength, 0)
+        verify(fit.panelSceneItem.width < 700)
+        const bar = createEdgePreview("bottom", "bar", { dynamic: false, width: 720 })
+        compare(bar.panelSceneItem.panelLength, 0)
+    }
+
+    // A decorated panel set to a length keeps its decoration's ends inside
+    // that length, as the dock does, and settles: no binding loop.
+    function test_decoratedEdgePanelPictureRunsASetLength() {
+        failOnWarning(/Binding loop detected/)
+        // Without Magnification's room the decoration's ends reach past the row.
+        const preview = createEdgePreview("bottom", "plasma", { dynamic: false, width: 720,
+                                                                panelDecoration: "raptor-hull",
+                                                                magnificationEnabled: false })
+        const scene = preview.panelSceneItem
+        tryVerify(function() { return scene.decorationDrawn && scene.madeDecorationAlong > 0 }, 30000)
+        tryVerify(function() { return Math.abs(scene.width + scene.madeDecorationAlong - 720) < 1 }, 5000)
+    }
+
     function test_segmentedEdgePanelPreviewDrawsAsTheDesktop_data() {
         const rows = []
         for (const edge of ["bottom", "top", "left", "right"])

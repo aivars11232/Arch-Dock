@@ -305,8 +305,8 @@ Item {
         const seat = decorationSeat
         const size = Number(layoutGeometry.iconSize || 52)
         const shown = seat !== null && seat !== undefined && Number(seat.size) > 0
-        const cx = shown ? Number(seat.x) : Number(layoutGeometry.width || 0) / 2
-        const cy = shown ? Number(seat.y) : Number(layoutGeometry.height || 0) / 2
+        const cx = shown ? Number(seat.x) : Number(layoutGeometry.width || 0) / 2 + contentBounds.x
+        const cy = shown ? Number(seat.y) : Number(layoutGeometry.height || 0) / 2 + contentBounds.y
         const seatSize = shown ? Number(seat.size) : size
         const panelBounds = { x: 0, y: 0, width: Number(layoutGeometry.width || 0), height: Number(layoutGeometry.height || 0) }
         const entryBounds = { x: cx - seatSize / 2, y: cy - seatSize / 2, width: seatSize, height: seatSize }
@@ -845,9 +845,47 @@ Item {
                 || Number(segment.padding) >= 0 || Number(segment.spacing) >= 0
                 || segment.presentation === "closed" || Boolean(segment.motionProfile)
         }))
+    // A Plasma-held edge panel set to a length (Fit content off): its look
+    // runs the panel's length, its row centred on it and drawn smaller where
+    // it would not fit (as a bar's skin draws its icons, barIconFit). 0: as
+    // long as its row.
+    property real panelLength: 0
+    readonly property bool edgeLengthSet: !freeHost && !inBar && panelThickness > 0 && panelLength > 0
+        && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
+    // The row's length along the panel at a scale; it grows with the scale
+    // (the icons and their gaps) from what does not (the paddings).
+    function edgeRowLengthAt(scale) {
+        const padding = Math.max(0, fitPadding)
+        const own = segmentedScene ? LayoutEngine.segmentGeometry(
+            segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
+            padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
+            placementEdge, segmentPlaces).geometry
+            : LayoutEngine.metrics(layoutPath, rowEntryCount, iconSize, iconSpacing, scale,
+                layoutRadius, layoutRows, padding, verticalLayout, layoutAngle, polygonSides)
+        return Number(verticalLayout ? own.height : own.width) || 0
+    }
+    // The padding the fit counts with, taken once a change has settled (on
+    // the next event): a dock's padding is its room for moving icons, which
+    // follows its icons, whose size the fit sets.
+    property real fitPadding: -1
+    onLayoutPaddingChanged: Qt.callLater(takeFitPadding)
+    function takeFitPadding() { fitPadding = layoutPadding }
+    readonly property real edgeLengthFit: {
+        if (!edgeLengthSet) return 1
+        if (fitPadding < 0) {
+            Qt.callLater(takeFitPadding)
+            return 1
+        }
+        const scale = layoutScale * barIconFit
+        const whole = edgeRowLengthAt(scale)
+        if (!(whole > panelLength)) return 1
+        const growth = 2 * (whole - edgeRowLengthAt(scale / 2))
+        if (!(growth > 0)) return 1
+        return Math.max(0.05, Math.min(1, (panelLength - (whole - growth)) / growth))
+    }
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
-        layoutScale * barIconFit, layoutPadding, verticalLayout, layoutAngle,
+        layoutScale * barIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, placementEdge, segmentPlaces) : null
     // A bar lays this scene's segments out among its widgets: where along
     // the bar each segment's first icon stands, by segment id.
@@ -858,7 +896,7 @@ Item {
     // the flag changes first.
     readonly property var configuredLayoutGeometry: segmentLayout
         ? segmentLayout.geometry : LayoutEngine.metrics(
-        layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * barIconFit,
+        layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * barIconFit * edgeLengthFit,
         layoutRadius, layoutRows, layoutPadding, verticalLayout,
         layoutAngle, polygonSides)
     // While rotation is enabled the scene keeps the square every angle fits
@@ -1401,6 +1439,9 @@ Item {
             && Number(track.radiusX) > 0 && Number(track.radiusY) > 0
     }
 
+    // How much longer than its row a panel set to a length is.
+    readonly property real edgeLengthExtra: edgeLengthSet
+        ? Math.max(0, panelLength - Number((verticalLayout ? layoutGeometry.height : layoutGeometry.width) || 0)) : 0
     function buildSurfaceMetrics() {
         if (bakedMetadataUsable && bakedTrackMetrics) {
             const margins = themeDefinition.effectMargins || ({})
@@ -1423,11 +1464,12 @@ Item {
         // A skin along a bar is drawn along the whole bar, round icons laid
         // out as on a flat panel.
         if (!skinMetadataUsable || skinSpansBar) {
+            const extra = edgeLengthExtra
             return {
-                width: layoutGeometry.width,
-                height: layoutGeometry.height,
-                contentX: 0,
-                contentY: 0,
+                width: layoutGeometry.width + (verticalLayout ? 0 : extra),
+                height: layoutGeometry.height + (verticalLayout ? extra : 0),
+                contentX: verticalLayout ? 0 : extra / 2,
+                contentY: verticalLayout ? extra / 2 : 0,
                 // A decoration reaches out as far as it is drawn; in a bar
                 // it is drawn within the bar's panel.
                 effectLeft: Math.max(effectMargin, sceneDecorationReach.left) + pedestalHeadroom.left,
@@ -1481,6 +1523,31 @@ Item {
     // and how far the scene stands off the widget's centre so each end has
     // its own room: the ends lie along the panel, where a thin panel has
     // room; across it the decoration fits the panel's thickness.
+    // Whether a decoration is drawn in the look's place.
+    readonly property bool decorationDrawn: surfaceLoader.decorationActive
+    // The room its ends take along the panel (decorationAlongRoom) as
+    // measured when it was last made. Its live reach is measured against the
+    // scene's length, which a panel set to a length takes from this room;
+    // while the decoration is made again for a new length that reach is not
+    // yet true, and reading it at once would chase itself. A change of a
+    // pixel or two (rounding) is left, so that it settles.
+    property real madeDecorationAlong: 0
+    // Without a decoration there is no room to keep (read by a handler: the
+    // decoration's readiness follows its size, which this room sets).
+    onDecorationDrawnChanged: if (!decorationDrawn) madeDecorationAlong = 0
+    Connections {
+        target: surfaceLoader.decorationItem ? surfaceLoader.decorationItem.baker : null
+        ignoreUnknownSignals: true
+        // Read once the decoration has noted the box it was made for (after
+        // this signal's other handlers), outside the signal's own pass.
+        function onBaked() { Qt.callLater(root.takeMadeDecorationAlong) }
+    }
+    function takeMadeDecorationAlong() {
+        if (!decorationDrawn) return
+        const room = Number((verticalLayout ? decorationAlongRoom.height : decorationAlongRoom.width) || 0)
+        if (Math.abs(room - madeDecorationAlong) > 2)
+            madeDecorationAlong = room
+    }
     readonly property var decorationAlongRoom: {
         const reach = sceneDecorationReach
         if (freeHost || inBar || !surfaceLoader.decorationActive) return ({ width: 0, height: 0, offsetX: 0, offsetY: 0 })
@@ -1827,19 +1894,30 @@ Item {
         if (!edgePanelBand || !segmentLayout || !panelDecoration.length) return null
         const along = verticalLayout ? "y" : "x", length = verticalLayout ? "height" : "width"
         let first = Infinity, last = -Infinity
+        // Where the row stands on a panel longer than it (contentX/Y, read
+        // without the surface's own metrics, which the decoration sets).
+        const offset = edgeLengthExtra / 2
         segmentLayout.entries.forEach(function(output, index) {
             if (!output || !output.entryBounds || index === seatedIndex) return
-            const centre = output.entryBounds[along] + output.entryBounds[length] / 2
+            const centre = output.entryBounds[along] + output.entryBounds[length] / 2 + offset
             first = Math.min(first, centre)
             last = Math.max(last, centre)
         })
         segmentLayout.segments.forEach(function(run) {
             if (run.indices.length || String((run.definition || {}).background || "inherited") === "solid") return
-            const centre = run[along] + run[length] / 2
+            const centre = run[along] + run[length] / 2 + offset
             first = Math.min(first, centre)
             last = Math.max(last, centre)
         })
         if (!isFinite(first)) return null
+        // A panel longer than its row: as the unsegmented line, from the
+        // panel's padding and a half icon in at each end.
+        if (edgeLengthExtra > 0) {
+            const inset = layoutPadding + Number(layoutGeometry.iconSize || 0) / 2
+            const total = Number((verticalLayout ? layoutGeometry.height : layoutGeometry.width) || 0) + edgeLengthExtra
+            first = Math.min(first, inset)
+            last = Math.max(last, total - inset)
+        }
         const middle = Number(verticalLayout ? layoutGeometry.width : layoutGeometry.height) / 2
         return verticalLayout ? { from: { x: middle, y: first }, to: { x: middle, y: last } }
                               : { from: { x: first, y: middle }, to: { x: last, y: middle } }
@@ -1937,6 +2015,19 @@ Item {
             return seatedEntryGeometry()
         if (segmentLayout && segmentLayout.entries[index]) {
             const result = Object.assign({}, segmentLayout.entries[index])
+            // Where the row stands in the scene (a panel set to a length).
+            const dx = contentBounds.x, dy = contentBounds.y
+            if (dx || dy) {
+                const moved = function(rect) {
+                    return rect ? Object.assign({}, rect, { x: Number(rect.x || 0) + dx, y: Number(rect.y || 0) + dy })
+                                : rect
+                }
+                result.position = moved(result.position)
+                result.x = result.position.x
+                result.y = result.position.y
+                result.entryBounds = moved(result.entryBounds)
+                result.bounds = result.panelBounds = result.safeInputRegion = moved(result.bounds)
+            }
             result.effectBounds = effectBounds
             result.effectAllowance = entryEffectAllowance(result.entryBounds)
             return result
@@ -2566,8 +2657,8 @@ Item {
         delegate: PanelSegment {
             required property int index
             readonly property var run: root.segmentLayout.segments[index]
-            x: run.x
-            y: run.y
+            x: run.x + root.contentBounds.x
+            y: run.y + root.contentBounds.y
             definition: run.definition
             geometry: run.geometry
             layout: root.verticalLayout ? "vertical" : "horizontal"
