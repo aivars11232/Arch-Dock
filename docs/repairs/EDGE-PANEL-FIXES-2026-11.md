@@ -1699,6 +1699,14 @@ seconds; `path-travel-smoke` failed at its known gate.
 `RendererCapabilityTest.cpp`, `PanelWindowCapabilityTest.cpp`. Records: this
 report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`.
 
+### Report 2
+
+Recheck of the pushed commit `c6d0cb2` on a fresh clone of `origin/main`,
+built with one job (2240 seconds): the part's five tests passed
+(`panel-window-capability-test`, `panel-decoration-test`, `dock-entry-test`,
+`dock-window-policy-test` and `decoration-3d-smoke`, 868 seconds), and all
+1147 committed files are identical to the workspace's (`recheck-p10a`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
