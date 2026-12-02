@@ -1300,6 +1300,10 @@ Window {
                             "square", "pentagon", "hexagon", "octagon", "arc", "semicircle",
                             "fan"].includes(String(panelValue("layout", ""))))
                     row.description = qsTr("On a curved path, values below 8 draw the icons together and 0 makes them touch. From 8 up they are spread evenly, unless there are more icons than fit: then the value is the gap between the ones shown.");
+                // An edge panel's or a bar's icons stop at what its thickness
+                // holds; the way to larger ones is a thicker panel.
+                if (String(source[index].key) === "iconSize" && isNativePanel())
+                    row.description = qsTr("As large as the panel's thickness holds. A thicker panel (Panels > Size) holds larger icons.");
                 // One plain sentence for what each of these changes on the
                 // dock.
                 const sentences = {

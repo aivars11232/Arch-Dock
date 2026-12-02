@@ -240,6 +240,12 @@ tests and glow rows; tst_PanelDecoration2D
 `test_aSegmentedEdgePanelWearsItsDecorationFromItsFirstIconToItsLast`;
 folder-interaction-smoke `segmented_panel_draws_its_whole_look`.
 
+Piece 8, fault 41: `panelSettingsEditorFields` stops an edge panel's or a
+bar's `iconSize` at the candidate's thickness less 8 (its band; never below
+the size it has), as free panels stop at `panelMaximumIconSize`; SettingsPopup
+gives the row a plain description on edge panels and bars. Test:
+PanelWindowCapabilityTest `edgeIconSizeStopsWhereThePanelHoldsIt`.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

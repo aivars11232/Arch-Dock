@@ -178,6 +178,14 @@
   or applications the panel holds, and Apply refused a segment holding
   one. It now lists them, with a switch for each, as a free panel does.
 
+- **Icon size stops at what an edge panel holds.** Icons > Size went up to
+  128 on every edge panel and bar whatever its thickness, so larger icons
+  stuck out of the panel's look or were cut along its sides. It now stops
+  at what the panel's thickness holds (the thickness less 8), as a free
+  panel's stops where its icons fit, and never below the size the panel
+  already has; the row says that a thicker panel (Panels > Size) holds
+  larger icons, and a thicker panel still takes its icons along.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

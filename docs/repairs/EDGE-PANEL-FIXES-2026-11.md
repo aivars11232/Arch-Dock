@@ -1279,3 +1279,82 @@ Tests: `PanelWindowCapabilityTest.cpp`, `tst_LivePanelPreview.qml`,
 `visibility-window.py`. Records: this report (and piece 6's Report 2),
 `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`,
 `docs/shared-renderer.md`.
+
+### Report 2
+
+Recheck of the pushed commit `6df2b0e` on a fresh clone of `origin/main`,
+built with one job (2139 seconds): the piece's eight tests passed
+(`panel-window-capability-test`, `settings-editor-model-test`,
+`panel-scene-test`, `panel-decoration-test`, `live-panel-preview-test`,
+`folder-interaction-smoke`, `rendering-import-smoke` and
+`studio-truth-matrix-smoke`, 1461 seconds), and the committed files are
+identical to the workspace's: of 1147 compared, the 12 that differ are the
+next piece's work in progress, none of piece 7's (`recheck-p7`).
+
+## 8. Icon size past the thickness (fault 41); an edge panel set to a length (fault 40, in progress)
+
+### Report 1 (part 1: fault 41)
+
+**Fault 41 (Icons > Size past the thickness).** On an edge panel or bar
+Icons > Size went up to 128 whatever the panel's thickness, so larger icons
+stuck out of the panel's look or were cut along its sides. It now stops at
+what the panel's thickness holds (the thickness less 8, the depth of its
+band), never below the size the panel already has, and the row says that a
+thicker panel (Panels > Size) holds larger icons. A drafted thickness moves
+the stop at once. A thicker panel still takes its icons along; a panel
+made thinner now takes them no further than its new stop (icons set at 68
+on a 76 px panel became 43 at 48 px, past its 40 px band).
+
+**Choice** (can be changed later): Size stops at what the panel holds, as a
+free panel's stops where its icons fit. The check's other way, a larger icon
+making the panel thicker, would move Plasma's panel on every step of the
+Size control. The stop is the thickness less 8, which holds every built-in
+preset's own pair; it is Panel Studio's only, so a preset or a saved
+profile keeps its own pair.
+
+**Fault 40 (Fit content off), in progress.** Designed and built: the dock
+fills a Plasma panel set to a length, its look runs the length with the
+row centred, a row longer than the panel is drawn smaller
+(`p8-design.md`; pictures `p8-40-before-after.png`,
+`p8-40-side-before-after.png` show it working on the private desktop). The
+complete suite then found five checks failing: Plasma's panel ended 644 px
+long where 660 was set (the profile and preset trial matrices), and two
+smokes on the private desktop. It is kept back for part 2 (the whole change
+is saved as `p8-workspace-full.diff`, with what was found); this commit
+holds fault 41 alone.
+
+**Tests.** `panel-window-capability-test`:
+`edgeIconSizeStopsWhereThePanelHoldsIt` (the bottom panel at 76, 100, a
+drafted 60, a size above the stop, a thinner panel after the stop, a side
+panel, a bar; the row's description on edge panels and bars, not on a free
+panel), `studioIconSizePictures` (pictures only).
+
+**Old-code proof** (`p8-oldcode/run`, on `6df2b0e`): the test fails there
+(the stop is 128).
+
+**Pictures** (TEST VIEW; BEFORE = `6df2b0e`, AFTER = this part):
+`p8-41-before-after.png` (Icons > Appearance of a 76 px bottom panel).
+
+**Review.** One read-only helper reviewed the whole of piece 8 (both
+faults). For fault 41 it found two things, both fixed: a panel made thinner
+scaled icons set at its old stop past the new one (the thickness rule now
+stops them there), and a test line that could not fail (removed; a free
+panel's own stop is checked where its rule is). Its three findings on
+fault 40 (a binding loop with a decoration, the preview's decoration room,
+a long side panel's preview) were fixed in the saved part 2.
+
+**Complete suite** (`p8a-suite`, serial, on the working tree): 155 of 158
+passed in 4105 seconds. `path-travel-smoke` failed at its known gate.
+`edge-panel-3d-smoke` (the 3D glow-room check `glow-bottom-25`: 256 px
+measured along the panel after hover, 0 before) and
+`runtime-ui-interaction-smoke` (a mouse-wheel turn of a free panel on the
+private desktop) also failed; both fail the same way on the pushed piece 7
+(`6df2b0e`, run on its clean clone: `p8a-smokes-on-6df2b0e.log`), where
+they had passed three hours before, with no package updated in between.
+They are not this part's (it changes neither path) and are the first
+thing to look into next time.
+
+**Files.** Code: `src/panel/PanelWindowSettings.cpp`,
+`qml/runtime/SettingsPopup.qml`. Tests: `PanelWindowCapabilityTest.cpp`.
+Records: this report (and piece 7's Report 2), `CHANGELOG.md`,
+`docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.

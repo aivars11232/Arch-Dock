@@ -540,6 +540,9 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   (edge panels and bars draw their look whole).
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
+- Icons > Size on an edge panel or bar stops at the panel's thickness less
+  8 in Panel Studio only: a preset or a saved profile that sets both keeps
+  its own pair.
 - On a flat or baked free panel Grid keeps its popup beside the folder. On a
   tilted baked ring a neighbouring icon can stand on that side and the popup
   covers it; the anchoring test records it (one of five positions on the

@@ -434,6 +434,8 @@ private slots:
     void studioPreviewDrawsAnEmptyEdgePanelsOwnItems();
     void studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsItsItems();
     void studioSegmentMotionOnlyWithABackgroundOfItsOwn();
+    void edgeIconSizeStopsWhereThePanelHoldsIt();
+    void studioIconSizePictures();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
     void platformOffRestoresTheCompleteFlatLook();
     void themeCardsResolveEachThemesOwnRenderer();
@@ -10358,6 +10360,108 @@ void PanelWindowCapabilityTest::studioSegmentMotionOnlyWithABackgroundOfItsOwn()
     QTRY_COMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.value(1).padding, 10);
     QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->segments.first().motionProfile,
              QStringLiteral("pulse"));
+}
+
+// An edge panel's or a bar's Icons > Size stops at what its thickness holds
+// (its band is the thickness less 8), never below the size it has, and its
+// row says why; a drafted thickness moves the stop. A free panel's stop is
+// its own, as before.
+void PanelWindowCapabilityTest::edgeIconSizeStopsWhereThePanelHoldsIt()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto stopOf = [](const QVariantMap &state) {
+        return fieldByKey(state.value("panelFields").toList(), QStringLiteral("iconSize"))
+            .value("maximumValue").toInt();
+    };
+    const auto stop = [&](const QString &id) { return stopOf(backend.panelSettingsEditorSnapshot(id, "studio")); };
+    QVERIFY(apply(QStringLiteral("bottom"), {{"height", 76}, {"iconSize", 52}}));
+    QCOMPARE(stop(QStringLiteral("bottom")), 68);
+    // A thicker panel takes its icons along and holds larger ones.
+    QVERIFY(apply(QStringLiteral("bottom"), {{"height", 100}}));
+    QVERIFY(registry->panelDefinition(QStringLiteral("bottom"))->iconStyle.size > 52);
+    QCOMPARE(stop(QStringLiteral("bottom")), 92);
+    // A drafted thickness moves the stop before Apply (the draft's icons go
+    // along with it, to 36, by the thickness rule).
+    const QVariantMap drafted = backend.resolvePanelSettingsEditorDraft(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision, {{"height", 60}}, {}, "studio");
+    QVERIFY2(drafted.value("success").toBool(), qPrintable(drafted.value("errorCode").toString()));
+    QCOMPARE(stopOf(drafted), 52);
+    // Never below the size the panel has.
+    QVERIFY(apply(QStringLiteral("bottom"), {{"height", 76}, {"iconSize", 96}}));
+    QCOMPARE(stop(QStringLiteral("bottom")), 96);
+    // A thinner panel takes icons set to its old stop no further than its
+    // new one.
+    QVERIFY(apply(QStringLiteral("bottom"), {{"height", 76}, {"iconSize", 68}}));
+    QVERIFY(apply(QStringLiteral("bottom"), {{"height", 48}}));
+    QVERIFY(registry->panelDefinition(QStringLiteral("bottom"))->iconStyle.size <= 40);
+    QCOMPARE(stop(QStringLiteral("bottom")), 40);
+    // A side panel and a bar, by their own thickness.
+    const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!side.isEmpty() && !bar.isEmpty());
+    QVERIFY(apply(side, {{"width", 60}, {"iconSize", 40}}));
+    QCOMPARE(stop(side), 52);
+    QVERIFY(apply(bar, {{"height", 48}, {"iconSize", 32}}));
+    QCOMPARE(stop(bar), 40);
+    // (A free panel's own stop, where its icons fit, is checked where its
+    // rule is: its maximum equals panelMaximumIconSize.)
+    const QString free = registry->addFreePanel();
+    // The row says why, on edge panels and bars only.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto description = [&](const QString &id) {
+        for (int tab = 0; tab < 8; ++tab)
+        {
+            std::unique_ptr<QObject> studio = openStudio(component, id, 2, tab);
+            if (!studio)
+                return QStringLiteral("no studio");
+            QVariant rows;
+            QMetaObject::invokeMethod(studio.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+            for (const QVariant &value : jsList(rows))
+            {
+                if (value.toMap().value(QStringLiteral("key")).toString() == QLatin1String("iconSize"))
+                    return value.toMap().value(QStringLiteral("description")).toString();
+            }
+        }
+        return QStringLiteral("no row");
+    };
+    for (const QString &id : {QStringLiteral("bottom"), bar})
+        QVERIFY2(description(id).contains(QLatin1String("thickness")), qPrintable(id + QStringLiteral(": ") + description(id)));
+    QVERIFY(!description(free).contains(QLatin1String("thickness")));
+}
+
+// Pictures only: Icons > Appearance of the bottom panel, 76 px thick, its
+// icons at 68 (where the stop now is), for fault 41's before and after.
+void PanelWindowCapabilityTest::studioIconSizePictures()
+{
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    if (evidence.isEmpty())
+        QSKIP("Pictures only, with ARCHDOCK_SCENE_EVIDENCE_DIR set.");
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(backend.applyPanelSettingsTransaction(QStringLiteral("bottom"),
+        registry->panelDefinition(QStringLiteral("bottom"))->settingsRevision,
+        {{"height", 76}, {"iconSize", 68}}).value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"), 2, 0);
+    auto *window = qobject_cast<QQuickWindow *>(studio.get());
+    QVERIFY(window);
+    QTest::qWait(1000);
+    QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("p8-41-icons-appearance-bottom.png"))));
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

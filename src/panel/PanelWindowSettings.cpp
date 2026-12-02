@@ -1941,6 +1941,21 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                              qBound(lowest, qMax(*most, candidate.iconStyle.size), highest));
             }
         }
+        // An edge panel's or a bar's icons stop at what its thickness holds
+        // (its band is the thickness less 8), as a free panel's stop where
+        // they fit - never below the size they have.
+        if (!freeHost && key == QStringLiteral("iconSize"))
+        {
+            const int thickness = ArchDock::isSideEdge(candidate.placement.edge)
+                ? candidate.placement.width : candidate.placement.height;
+            if (thickness > 0)
+            {
+                const int lowest = field.value(QStringLiteral("minimumValue")).toInt();
+                const int highest = field.value(QStringLiteral("maximumValue")).toInt();
+                field.insert(QStringLiteral("maximumValue"),
+                             qBound(lowest, qMax(thickness - 8, candidate.iconStyle.size), highest));
+            }
+        }
         if (!options.isEmpty())
         {
             field.insert(QStringLiteral("options"), options);
@@ -2104,7 +2119,10 @@ PanelWindow::preparePanelSettingsDraftOn(
         const int oldIconSize = stored.value(QStringLiteral("iconSize"), 52).toInt();
         const int newIconSize = oldIconSize == filling(oldThickness)
             ? filling(newThickness)
-            : std::clamp(qRound(double(oldIconSize) * newThickness / oldThickness), 24, 128);
+            // Never past what the new thickness holds (its band, the
+            // thickness less 8: Icons > Size's stop on edge panels).
+            : std::clamp(qRound(double(oldIconSize) * newThickness / oldThickness), 24,
+                         std::max(24, std::min(128, newThickness - 8)));
         request.panelValues.insert(QStringLiteral("iconSize"), newIconSize);
     }
     if (request.panelValues.contains(QStringLiteral("segments")))
