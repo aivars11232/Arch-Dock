@@ -109,6 +109,11 @@ Item {
         }
         return { points: points, closed: false }
     }
+    // A band that runs down the screen (a left or right edge panel or bar) is
+    // drawn in its own frame, the one paintWrappedMaterial turns a material
+    // into: a bottom band turned a quarter clockwise, its top edge on the
+    // right.
+    readonly property bool bandRunsDown: Number(geometry.bandWidth || 0) > 0 && layout === "vertical"
     // The look's band, as wide as a bar holding widgets asks (bandWidth) so
     // that they stand inside it.
     readonly property var surfaceStyle: {
@@ -296,11 +301,19 @@ Item {
             // band is wide, the band showing the middle of it; in relief,
             // the repeat already shaded for it.
             const source = reliefWanted && shadedData !== null ? shadedData : String(materialSource)
-            const x0 = left - half, y0 = top - half
+            // Down a side band the repeats run along it: laid in the band's
+            // own frame, turned a quarter (a point (u, v) there lands at the
+            // screen's (-v, u)).
+            const turned = bandRunsDown
+            const x0 = turned ? top - half : left - half
+            const y0 = turned ? -(right + half) : top - half
+            const along = turned ? height : width, across = turned ? width : height
             context.save()
+            if (turned)
+                context.rotate(Math.PI / 2)
             context.globalCompositeOperation = "source-atop"
-            for (let y = y0 - repeatHeight / 2; y < y0 + height; y += repeatHeight)
-                for (let x = x0; x < x0 + width; x += repeatWidth)
+            for (let y = y0 - repeatHeight / 2; y < y0 + across; y += repeatHeight)
+                for (let x = x0; x < x0 + along; x += repeatWidth)
                     context.drawImage(source, x, y, repeatWidth, repeatHeight)
             context.restore()
         }
@@ -588,7 +601,12 @@ Item {
             context.lineJoin = "round"
             if (root.surfaceStyle.depth > 0) {
                 context.save()
-                context.translate(0, root.surfaceStyle.depth)
+                // The slab's depth below the band: to the left of one that
+                // runs down the screen.
+                if (root.bandRunsDown)
+                    context.translate(-root.surfaceStyle.depth, 0)
+                else
+                    context.translate(0, root.surfaceStyle.depth)
                 context.strokeStyle = root.appearance === "floating-glass"
                     ? "rgba(84,131,156,0.45)" : "#28343f"
                 root.trace(context)
@@ -632,7 +650,12 @@ Item {
             context.globalCompositeOperation = "source-over"
             // Fine polished edge, rather than random glitter.
             context.save()
-            context.translate(0, -root.surfaceStyle.lineWidth / 2 + 1)
+            // Along the band's top edge: its right edge where it runs down
+            // the screen.
+            if (root.bandRunsDown)
+                context.translate(root.surfaceStyle.lineWidth / 2 - 1, 0)
+            else
+                context.translate(0, -root.surfaceStyle.lineWidth / 2 + 1)
             context.lineWidth = 1.1
             context.strokeStyle = "rgba(255,255,255,0.45)"
             root.trace(context)

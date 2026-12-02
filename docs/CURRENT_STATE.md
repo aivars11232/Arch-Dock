@@ -246,6 +246,15 @@ the size it has), as free panels stop at `panelMaximumIconSize`; SettingsPopup
 gives the row a plain description on edge panels and bars. Test:
 PanelWindowCapabilityTest `edgeIconSizeStopsWhereThePanelHoldsIt`.
 
+Piece 9, part 1 (faults 36, 45): PanelProcedural2D `bandRunsDown` (a band,
+`layout === "vertical"`) draws a side band in its own frame, a bottom band
+turned a quarter clockwise: the polished edge moved to the band's right, the
+slab depth to its left, and `paintPicture`'s repeats (pictures, River,
+Magma) laid in the turned frame. Horizontal bands and free panels draw the
+same commands as before. Tests: tst_PanelScene
+`test_sidePanelPictureRunsAlongTheBand`, `test_sidePanelLookIsTheBottomPanelsTurned`,
+`test_onlyASideBandIsTurned`.
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line

@@ -178,6 +178,12 @@
   or applications the panel holds, and Apply refused a segment holding
   one. It now lists them, with a switch for each, as a free panel does.
 
+- **Side panels' looks run along them.** On a left or right edge panel or
+  bar the look's shine ran down the middle of the band, a slab look's depth
+  showed only at its bottom end, and a picture, River or Magma showed only
+  an upright strip of each repeat. They are now drawn as on a bottom panel,
+  turned to run down the panel.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

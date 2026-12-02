@@ -1367,6 +1367,54 @@ built with one job (2347 seconds): the part's three tests passed
 `settings-editor-model-test`, 1381 seconds), and all 1147 committed files
 are identical to the workspace's (`recheck-p8`).
 
+## 9. Side panels' looks (part 1: faults 36, 45)
+
+### Report 1
+
+On a left or right edge panel or bar the flat look is a band running down
+the screen, but three parts of it were drawn as if it ran across: the
+look's shine (its polished top edge) ran down the band's middle; a slab
+look's depth (Pedestal, Platform, Floating glass, Plate) showed only past
+the band's bottom end; and a picture, River or Magma was tiled in screen
+axes, so each repeat showed only an upright strip (a red and blue test
+picture showed red alone). They are now drawn in the band's own frame, as a
+bottom panel's turned a quarter clockwise: the shine along the band's right
+side, the depth along its left, the repeats, the water and the lava running
+down the panel. The looks that were already drawn along the band (every
+wrapped texture, lightning, the flowing light, waves, sparkle) are
+unchanged. Horizontal panels and bars and free panels draw exactly as
+before. Side bars had the same fault and are fixed with it.
+
+**Choice** (can be changed later): the side band is the bottom band turned
+clockwise, the frame the wrapped textures already used; so a picture's
+relief is lit from the screen's top right.
+
+**Tests.** `tst_PanelScene`: `test_sidePanelPictureRunsAlongTheBand` (red
+and blue take turns along the band on every edge),
+`test_sidePanelLookIsTheBottomPanelsTurned` (glass, metallic, Pedestal and
+Plate on left and right: the side band's colours across it, averaged along
+it, are the bottom band's within 0.05), `test_onlyASideBandIsTurned` (a
+guard: bottom bands and free vertical rows are not turned); the materials
+test (free panels' looks) still passes.
+
+**Old-code proof** (`p9a-oldcode`, the new tests against the module of
+`2daed29`): every side check fails there; the bottom and top rows pass.
+
+**Pictures** (the private test desktop, a copy of the owner's right panel;
+TEST VIEW; BEFORE = `2daed29`, AFTER = this part):
+`p9a-36-45-before-after.png` (glass, Pedestal, a test picture, River).
+
+**Review.** No separate review run, for the usage left: the design came
+from a read-only helper, and every change acts only on a band that runs
+down the screen.
+
+**Complete suite** (`p9a-suite`, serial): 157 of 158 passed in 3673
+seconds; `path-travel-smoke` failed at its known gate.
+
+**Files.** `qml/ArchDock/Rendering/renderers/PanelProcedural2D.qml`;
+`tests/tst_PanelScene.qml`; this report, `CHANGELOG.md`,
+`docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

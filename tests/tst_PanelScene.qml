@@ -672,6 +672,100 @@ TestCase {
         verify(plain.visualPanel.surfacePath.points[0].x > 18)
     }
 
+    // An entry that draws nothing, so the band's own look can be read.
+    Component {
+        id: bareEntryComponent
+        Item {}
+    }
+
+    // An edge panel's flat look on `edge`, without its icons, in `parent`.
+    function lookBand(edge, own, parent, x) {
+        const side = edge === "left" || edge === "right"
+        return createScene({ x: x || 0, entryDelegate: bareEntryComponent, panelThickness: 44,
+            panelDefinition: definition(Object.assign({ screenEdge: edge, opacity: 1, panelPictureDepth: 0 },
+                side ? { edge: edge, layout: "vertical" } : {}, own || ({}))) }, parent)
+    }
+
+    function test_sidePanelPictureRunsAlongTheBand_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+    }
+
+    // A picture's repeats run along the band on every edge: red and blue
+    // (the test picture's halves) take turns along a side panel too, where
+    // only an upright strip of each repeat (red) showed.
+    function test_sidePanelPictureRunsAlongTheBand(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const picture = String(Qt.resolvedUrl("fixtures/pictures/red-blue.png"))
+        const scene = lookBand(data.edge, { appearance: "picture", panelPicture: picture }, shownParent())
+        verify(waitForRendering(scene))
+        tryVerify(function() {
+            const image = grabImage(scene)
+            const length = side ? scene.height : scene.width
+            const middle = Math.round(side ? scene.width / 2 : scene.height / 2)
+            let reds = 0, blues = 0, changes = 0, last = ""
+            for (let along = 22; along < length - 22; along += 2) {
+                const c = side ? image.pixel(middle, along) : image.pixel(along, middle)
+                const colour = c.r > 0.6 && c.b < 0.4 ? "red" : c.b > 0.6 && c.r < 0.4 ? "blue" : ""
+                if (colour === "red") ++reds
+                if (colour === "blue") ++blues
+                if (colour.length && last.length && colour !== last) ++changes
+                if (colour.length) last = colour
+            }
+            return reds >= 5 && blues >= 5 && changes >= 1
+        }, 5000, "red and blue take turns along the band")
+    }
+
+    function test_sidePanelLookIsTheBottomPanelsTurned_data() {
+        const rows = []
+        for (const look of ["glass", "metallic", "pedestal", "plate"])
+            for (const edge of ["left", "right"])
+                rows.push({ tag: look + "-" + edge, look: look, edge: edge })
+        return rows
+    }
+
+    // A side panel's flat look is the bottom panel's turned a quarter
+    // clockwise: across the band, the side band's colours (averaged along
+    // it) are the bottom band's. The shine ran down the side band's middle
+    // and a slab's depth showed only at its bottom end.
+    function test_sidePanelLookIsTheBottomPanelsTurned(data) {
+        const parent = shownParent()
+        const flat = lookBand("bottom", { appearance: data.look }, parent, 0)
+        const side = lookBand(data.edge, { appearance: data.look }, parent, 200)
+        compare(side.width, flat.height)
+        compare(side.height, flat.width)
+        verify(waitForRendering(flat))
+        verify(waitForRendering(side))
+        let worst = 1
+        tryVerify(function() {
+            const a = grabImage(flat), b = grabImage(side)
+            worst = 0
+            for (let y = 2; y < flat.height - 2; ++y) {
+                const sumA = [0, 0, 0], sumB = [0, 0, 0]
+                let count = 0
+                for (let x = 24; x < flat.width - 24; x += 2) {
+                    const ca = a.pixel(x, y), cb = b.pixel(flat.height - 1 - y, x)
+                    sumA[0] += ca.r; sumA[1] += ca.g; sumA[2] += ca.b
+                    sumB[0] += cb.r; sumB[1] += cb.g; sumB[2] += cb.b
+                    ++count
+                }
+                for (let k = 0; k < 3; ++k)
+                    worst = Math.max(worst, Math.abs(sumA[k] - sumB[k]) / count)
+            }
+            return worst < 0.05
+        }, 5000, "the side band's colours across it are the bottom band's (worst " + worst + ")")
+    }
+
+    // Only a band running down the screen is turned: a bottom band and a
+    // free panel's vertical row are drawn as before.
+    function test_onlyASideBandIsTurned() {
+        verify(!lookBand("bottom", { appearance: "glass" }).visualPanel.bandRunsDown)
+        verify(lookBand("right", { appearance: "glass" }).visualPanel.bandRunsDown)
+        const free = createScene({ panelDefinition: definition({ layout: "vertical", edge: "left" }),
+                                   entryDelegateContext: ({ hostKind: "free" }) })
+        verify(!free.visualPanel.bandRunsDown)
+    }
+
     // The panel's main segment (Inherited) and a Solid red one; with
     // segmentedEntries() it holds the third entry.
     function twoSegments(extra) {

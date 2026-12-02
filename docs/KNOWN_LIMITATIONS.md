@@ -543,6 +543,9 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   (edge panels and bars draw their look whole).
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
+- A side panel's flat look is a bottom panel's turned a quarter clockwise:
+  its shine along the band's right side, a slab's depth along its left, and
+  a picture's relief lit from the screen's top right.
 - Icons > Size on an edge panel or bar stops at the panel's thickness less
   8 in Panel Studio only: a preset or a saved profile that sets both keeps
   its own pair.
