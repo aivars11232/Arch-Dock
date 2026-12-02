@@ -436,6 +436,7 @@ private slots:
     void studioSegmentMotionOnlyWithABackgroundOfItsOwn();
     void edgeIconSizeStopsWhereThePanelHoldsIt();
     void studioIconSizePictures();
+    void edgePanelsOfferTheBarForWidgetsBeside();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
     void platformOffRestoresTheCompleteFlatLook();
     void themeCardsResolveEachThemesOwnRenderer();
@@ -10462,6 +10463,75 @@ void PanelWindowCapabilityTest::studioIconSizePictures()
     QVERIFY(window);
     QTest::qWait(1000);
     QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("p8-41-icons-appearance-bottom.png"))));
+}
+
+// Panels > General of a Plasma-held edge panel offers "Make it an Arch Dock
+// bar", where Plasma widgets beside the dock stand inside its look; never on
+// a bar, a free panel or a saved profile's copy. With pictures of the page
+// when ARCHDOCK_SCENE_EVIDENCE_DIR is set.
+void PanelWindowCapabilityTest::edgePanelsOfferTheBarForWidgetsBeside()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto offered = [](QObject *studio) {
+        QVariant rows;
+        QMetaObject::invokeMethod(studio, "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &value : jsList(rows))
+        {
+            if (value.toMap().value(QStringLiteral("action")).toString() == QLatin1String("move-into-bar"))
+                return true;
+        }
+        return false;
+    };
+    const auto generalOffers = [&](const QString &id) {
+        std::unique_ptr<QObject> studio = openStudio(component, id, 1, 0);
+        return studio && offered(studio.get());
+    };
+    // The page's picture first, before the checks (pictures only).
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+    if (!evidence.isEmpty())
+    {
+        std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"), 1, 0, {{"height", 1060}});
+        auto *window = qobject_cast<QQuickWindow *>(studio.get());
+        QVERIFY(window);
+        QTest::qWait(1000);
+        QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("p12-42-general-bottom.png"))));
+    }
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString free = registry->addFreePanel();
+    QVERIFY(!left.isEmpty() && !bar.isEmpty() && !free.isEmpty());
+    QVERIFY(generalOffers(QStringLiteral("bottom")));
+    QVERIFY(generalOffers(left));
+    QVERIFY(!generalOffers(bar));
+    QVERIFY(!generalOffers(free));
+    // A saved profile's copy is no panel on the desktop to replace.
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Widgets"),
+        {*registry->panelDefinition(QStringLiteral("bottom"))}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const QString profileId = stored->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto kept = ArchDock::ProfileStore().load(profileId))
+            ArchDock::ProfileStore().remove(profileId, kept->revision);
+    });
+    {
+        std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"), 5, 0);
+        QVERIFY(studio);
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(studio.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+                                          Q_ARG(QVariant, profileId), Q_ARG(QVariant, QStringLiteral("bottom"))));
+        QVERIFY(opened.toBool());
+        studio->setProperty("mainTabIndex", 1);
+        studio->setProperty("subTabIndex", 0);
+        QVERIFY(!offered(studio.get()));
+    }
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

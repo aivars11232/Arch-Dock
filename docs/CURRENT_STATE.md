@@ -246,6 +246,12 @@ the size it has), as free panels stop at `panelMaximumIconSize`; SettingsPopup
 gives the row a plain description on edge panels and bars. Test:
 PanelWindowCapabilityTest `edgeIconSizeStopsWhereThePanelHoldsIt`.
 
+Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
+`move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
+in profile mode, a trial or with pending changes), as the hiding-panel line
+does; KNOWN_LIMITATIONS says Plasma widgets beside the dock stand on no
+panel. Test: PanelWindowCapabilityTest `edgePanelsOfferTheBarForWidgetsBeside`.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

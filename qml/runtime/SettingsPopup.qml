@@ -1475,6 +1475,13 @@ Window {
         // Plasma's to report.
         if (isNativePanel() && !profileMode && PlacementStatus.isProblem(selectedPlacementResult))
             rows.push(notice(qsTr("Placement detail: %1").arg(PlacementStatus.problemText(selectedPlacementResult)), true));
+        // Plasma's widgets added beside the dock (a clock, the application
+        // launcher) stand on no panel, as the dock draws its own look: in a
+        // bar of Arch Dock's own they stand inside its look.
+        if (plasmaHeldPanel() && !profileMode && !auditionActive && !hasPendingChanges)
+            rows.push({kind: "action", action: "move-into-bar", label: qsTr("Arch Dock bar"),
+                description: qsTr("Plasma widgets added beside the dock, such as a clock, stand on no panel here, since the dock draws its own look. In a bar of Arch Dock's own they stand inside its look. The Plasma panel is replaced by the bar; its Plasma widgets move with it, with their settings, except the system tray, which starts afresh."),
+                buttonText: qsTr("Make it an Arch Dock bar"), icon: "transform-move"});
         return rows;
     }
 

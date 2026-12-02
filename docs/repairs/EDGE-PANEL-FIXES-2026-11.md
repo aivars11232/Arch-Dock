@@ -1358,3 +1358,61 @@ thing to look into next time.
 `qml/runtime/SettingsPopup.qml`. Tests: `PanelWindowCapabilityTest.cpp`.
 Records: this report (and piece 7's Report 2), `CHANGELOG.md`,
 `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
+
+### Report 2 (part 1)
+
+Recheck of the pushed commit `9e800f5` on a fresh clone of `origin/main`,
+built with one job (2347 seconds): the part's three tests passed
+(`panel-window-capability-test`, `studio-truth-matrix-smoke` and
+`settings-editor-model-test`, 1381 seconds), and all 1147 committed files
+are identical to the workspace's (`recheck-p8`).
+
+## 12. Plasma widgets beside the dock (fault 42)
+
+### Report 1
+
+A clock or an application menu added to the same Plasma panel as the dock
+stands on no panel of its own since Arch Dock turns Plasma's panel
+background off (26 October, as the owner asked), and the known limitations
+still said they stood on Plasma's background.
+
+**Choice** (as the owner asked, what matches free panels best; it can be
+changed later): a free panel holds nothing beside its look, and in a bar of
+Arch Dock's own Plasma widgets stand inside the look. So Panels > General of
+a Plasma-held edge panel now offers "Make it an Arch Dock bar" (the action
+the panel's right-click menu and a hiding panel's line already offer), with
+a line saying why; it is not offered on a bar, a free panel, a saved
+profile's copy, a preset being tried, or while changes wait for Apply. The
+known limitations now say how such widgets stand and where the bar is
+offered. Panel Studio cannot see which widgets a Plasma panel holds, so the
+offer stands on every Plasma-held edge panel; drawing a look under widgets
+inside a Plasma panel was not done (that is what the bar is for).
+
+**Tests.** `panel-window-capability-test`:
+`edgePanelsOfferTheBarForWidgetsBeside` (the bottom and a left panel offer
+it; a bar, a free panel and a profile's copy do not; the page's picture
+when an evidence folder is given). The hiding-panel offer's test still
+passes.
+
+**Old-code proof** (`p12-oldcode`, on `9e800f5` with only the test copied
+in): it fails at its first check (no offer on the bottom panel).
+
+**Pictures** (TEST VIEW; BEFORE = `9e800f5`, AFTER = this piece):
+`p12-42-before-after.png` (Panels > General of the bottom panel).
+
+**Review.** No separate review run, for the usage left: the change is one
+action row reusing an existing action, and its rules match the hiding
+panel's offer.
+
+**Complete suite** (`p12-suite`, serial): 154 of 158 passed in 4046
+seconds. `path-travel-smoke` failed at its known gate. `edge-panel-3d-smoke`
+failed at the 3D glow-room check found in piece 8's suite (it fails on the
+earlier commits too). `rendering-import-smoke` and
+`wayland-hardening-scale150-test` failed once and then passed, both with
+this piece and on the commit before it (`p12-smokes-again.log`,
+`p12-smokes-on-9e800f5.log`): this night's machine leaves some real-graphics
+tests unsettled. None of them reaches what this piece changes.
+
+**Files.** `qml/runtime/SettingsPopup.qml`; `tests/PanelWindowCapabilityTest.cpp`;
+this report (and piece 8's Report 2), `CHANGELOG.md`,
+`docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`.

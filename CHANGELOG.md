@@ -178,6 +178,13 @@
   or applications the panel holds, and Apply refused a segment holding
   one. It now lists them, with a switch for each, as a free panel does.
 
+- **Plasma widgets beside the dock.** Panels > General of an edge panel
+  offers "Make it an Arch Dock bar", where Plasma widgets added beside the
+  dock (a clock, the application launcher) stand inside the bar's look; in
+  the Plasma panel they stand on no panel, as the dock draws its own look.
+  The known limitations said they stood on Plasma's panel background, which
+  Arch Dock turns off.
+
 - **Icon size stops at what an edge panel holds.** Icons > Size went up to
   128 on every edge panel and bar whatever its thickness, so larger icons
   stuck out of the panel's look or were cut along its sides. It now stops

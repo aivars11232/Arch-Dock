@@ -95,9 +95,12 @@ leaves full screen, as Plasma's own panels do.
 
 KDE's own widgets (the clock, the application launcher, Panel Colorizer)
 can be added to an edge panel with Plasma's Add Widgets, since it is a
-Plasma panel: Plasma sizes them to the panel, beside Arch Dock's widget and
-on Plasma's panel background, outside Arch Dock's drawn look. A free panel
-holds no other widget: one dropped on it becomes a separate desktop widget.
+Plasma panel: Plasma sizes them to the panel, beside Arch Dock's widget,
+outside Arch Dock's drawn look and on no panel of their own (Arch Dock turns
+Plasma's panel background off while it stands in the panel). Make it an Arch
+Dock bar (the panel's right-click menu, Panels > General) puts them inside
+the bar's look. A free panel holds no other widget: one dropped on it
+becomes a separate desktop widget.
 
 ## Optional rendering and previews
 
