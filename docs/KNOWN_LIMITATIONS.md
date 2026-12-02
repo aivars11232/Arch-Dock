@@ -528,9 +528,10 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   the half-circle Fan, and facing left or right are placed by the folder
   opened before them; a free panel's window lists can still be moved to the
   screen's middle by Plasma.
-- On top and right edge panels an icon's window list can open over the
-  panel: their icons still take their outward side as on bottom and left
-  panels (fault 23 of the edge-panel check, still open).
+- On a top or right edge panel the launcher in a decoration's seat keeps a
+  bottom panel's outward side: it hops up into the screen's edge, and its
+  window list is anchored as on a bottom panel (the other icons face into
+  the screen).
 - On an edge panel or a bar an Inherited and a None segment look the same:
   the panel's look runs under both, and only a Solid background is a
   segment's own. Where every segment has a small Padding of its own (an icon

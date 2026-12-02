@@ -1351,6 +1351,44 @@ TestCase {
         }, extra || ({})))
     }
 
+    function test_edgeEntriesPointAwayFromTheirScreenEdge_data() {
+        return [
+            { tag: "bottom", edge: "bottom", x: 0, y: -1 },
+            { tag: "top", edge: "top", x: 0, y: 1 },
+            { tag: "left", edge: "left", x: 1, y: 0 },
+            { tag: "right", edge: "right", x: -1, y: 0 },
+            { tag: "top-segmented", edge: "top", x: 0, y: 1, segmented: true },
+            { tag: "right-segmented", edge: "right", x: -1, y: 0, segmented: true }
+        ]
+    }
+
+    // An edge panel's entries take their outward side (Jump's hop, where a
+    // window list or folder opens) from the panel's real screen edge, into
+    // the screen, though the dock lays every row out as a bottom or left one.
+    function test_edgeEntriesPointAwayFromTheirScreenEdge(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const own = { screenEdge: data.edge, edge: side ? "left" : "bottom", layout: side ? "vertical" : "horizontal" }
+        if (data.segmented)
+            own.segments = twoSegments()
+        const scene = createScene(Object.assign({ panelDefinition: definition(own), panelThickness: 44 },
+                                                data.segmented ? { orderedEntries: segmentedEntries() } : {}))
+        tryVerify(function() { return scene.entryCount > 0 })
+        if (data.segmented)
+            verify(scene.segmentedScene, "split into its segments")
+        for (const index of data.segmented ? [0, 2] : [0]) {
+            const normal = scene.entryGeometryAt(index).outwardNormal
+            verify(normal && normal.x * data.x + normal.y * data.y > 0.9,
+                   data.edge + " entry " + index + ": " + JSON.stringify(normal))
+        }
+    }
+
+    // A free panel keeps its own placement's outward side.
+    function test_freePanelEntriesKeepTheirOwnOutwardSide() {
+        const free = createScene({ panelDefinition: definition({ screenEdge: "top" }),
+                                   entryDelegateContext: ({ hostKind: "free" }) })
+        compare(free.normalEdge, free.placementEdge)
+    }
+
     function test_skinnedEdgePanelDrawsItsIconsWhole_data() {
         const stands = { pedestalShape: "column", pedestalLift: 2, pedestalSize: 2 }
         const holograms = { hologramIcons: true }

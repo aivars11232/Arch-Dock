@@ -5406,10 +5406,12 @@ void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove()
         return angle > 80 && angle < 100;
     };
     // Toward the camera's middle line, where an icon turned edge-on about its
-    // upright axis is drawn narrowest; and the way the flat panel's hop goes
-    // for the row the dock lays out (up from the bottom, right from the left).
+    // upright axis is drawn narrowest; and the way the flat panel's hop goes:
+    // away from the panel's real screen edge, into the screen.
     const QPointF toAxis(middle.x() < renderer->property("width").toDouble() / 2 ? 1 : -1, 0);
-    const QPointF flatOut = standing ? QPointF(1, 0) : QPointF(0, -1);
+    const QPointF flatOut = edge == QStringLiteral("top") ? QPointF(0, 1)
+        : edge == QStringLiteral("left") ? QPointF(1, 0)
+        : edge == QStringLiteral("right") ? QPointF(-1, 0) : QPointF(0, -1);
     const auto along = [](const QPointF &direction, const QPointF &step) {
         return direction.x() * step.x() + direction.y() * step.y();
     };

@@ -1707,6 +1707,72 @@ built with one job (2240 seconds): the part's five tests passed
 `dock-window-policy-test` and `decoration-3d-smoke`, 868 seconds), and all
 1147 committed files are identical to the workspace's (`recheck-p10a`).
 
+## 10. Top and right panels (part 2: fault 23)
+
+### Report 1
+
+On a top panel Jump hopped up into the screen's edge, and on a right panel
+right into it; an open application's running mark sat on the icon's inner
+side there, where bottom and left panels and Plasma's own task manager put
+it at the screen edge. The dock lays every edge row out as a bottom or left
+one, and the scene took its icons' outward side from that. It now takes it
+from the panel's real screen edge, so top and right panels hop into the
+screen, and the running mark sits over the icon on a top panel and at its
+right on a right one. No icon moves, and free panels keep their own
+outward side.
+
+**For the owner to know.** The same outward side anchors an icon's window
+list; on the test desktop it already opened on the desktop side of the top
+panel before (Plasma turned it there), and an opened folder places itself
+by the screen edge on its own: both look the same before and after.
+Animations that rise up the screen (Bounce and the like) still rise on a
+top panel, and the launcher in a decoration's seat keeps its upward side
+(written in the known limitations): the fault names Jump and the running
+mark only.
+
+**Tests.** `tst_PanelScene` `test_edgeEntriesPointAwayFromTheirScreenEdge`
+(bottom, top, left and right laid out as the dock lays them, each pointing
+away from its real edge) and `test_freePanelEntriesKeepTheirOwnOutwardSide`
+(a guard), with rows for panels split into segments;
+`tst_IconScene` `test_runningMarkSitsAtTheScreenEdge` (the same icon moved
+to the other edge and back keeps its mark's size); two older
+checks now expect the real edge: `RendererCapabilityTest`
+`edgePanelIconsKeepThePointerAsTheyMove` (real graphics, its own edge 3D
+session: 31 rows passed) and `visibility-window.py`'s window lists (every
+list opens on the desktop side, on all four edges).
+
+**Old-code proof** (`p10b-oldcode`, on `c6d0cb2`): the top and right rows
+and the running mark check fail there; bottom and left pass, as they were
+right before. The mark's size check also fails on the first build of this
+part, which switched the mark's anchors (the mark 64 px tall instead of 4:
+`mark-anchor-variant.log`).
+
+**Pictures** (the private test desktop; TEST VIEW; BEFORE = `c6d0cb2`,
+AFTER = this part): `p10b-23-top-panel.png` (the top panel with Dolphin
+open: its running mark under the icon before, over it after; Jump hopping
+up before, down after; the window list and an opened folder, the same
+before and after) and `p10b-23-right-panel.png` (the running mark at the
+icon's left before, at its right after).
+
+**Review** (one read-only workflow: two reviewers, each finding checked by
+a skeptic). Fixed from it: the running mark was moved by switching anchors,
+which stretches it over the icon when a panel changes edge with an
+application running (now moved by a margin, a test covers it); panels split
+into segments had no test; the records said folder openings move with the
+change (they place themselves already); the known limitation for the
+decoration's seated launcher was put back. Refuted: the seated launcher
+itself is no fault of this change.
+
+**Complete suite** (`p10b-suite`, serial): 157 of 158 passed in 3818
+seconds; `path-travel-smoke` failed at its known gate (the window lists' smoke
+with its new expectation passed).
+
+**Files.** Code: `qml/ArchDock/Rendering/PanelScene.qml`,
+`qml/ArchDock/Rendering/IconScene.qml`. Tests: `tst_PanelScene.qml`,
+`tst_IconScene.qml`, `RendererCapabilityTest.cpp`, `visibility-window.py`.
+Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
+`docs/KNOWN_LIMITATIONS.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

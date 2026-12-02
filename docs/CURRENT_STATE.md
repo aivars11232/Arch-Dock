@@ -306,6 +306,22 @@ RendererCapabilityTest `edgeHologramsFloatAwayFromTheEdge` (shown
 rectangles); PanelWindowCapabilityTest `dockWindowsAndBarPopupsFollowTheirRules`
 (the main.qml lines).
 
+Piece 10, part 2 (fault 23): PanelScene `normalEdge` (`freeHost ?
+placementEdge : screenEdge`) goes to LayoutEngine's `entryGeometry` and
+`segmentGeometry` in place of `placementEdge`, so an edge panel's entries
+take their outward normal from the panel's real screen edge: Jump hops into
+the screen and window lists are anchored on the desktop side on top and
+right panels (the dock still lays the row out as a bottom or left one, so
+no icon moves; folder openings place themselves by `screenEdge` already).
+IconScene moves the running mark to the top on a top panel and to the right
+on a right one by its anchors' margins (no anchor is switched on an edge
+change). Tests: tst_PanelScene
+`test_edgeEntriesPointAwayFromTheirScreenEdge`,
+`test_freePanelEntriesKeepTheirOwnOutwardSide`; tst_IconScene
+`test_runningMarkSitsAtTheScreenEdge`; RendererCapabilityTest
+`edgePanelIconsKeepThePointerAsTheyMove` and visibility-window.py's window
+lists now expect the real edge's outward side.
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line
@@ -5097,8 +5113,9 @@ has no outward side of its own, so the edge supplies one: a bottom panel jumps
 up, a top panel down, a left panel right, a right panel left, while radial
 layouts keep their own path-derived normals. Omitting the edge reproduces the
 previous values exactly, which is why every existing geometry, scene and parity
-test passed unchanged; `PanelScene` supplies the real edge, so popup anchors on
-top and right panels became edge-correct as a side effect.
+test passed unchanged; `PanelScene` supplies the real edge (`normalEdge`: an
+edge panel's `screenEdge`, a free panel's own placement), so popup anchors on
+top and right panels are edge-correct too.
 
 `slow-y-turn` is a turn, not a spin. `MotionChannels.turnMatrix` composes a
 translation to the centre, a rotation about Y, a perspective divide and a

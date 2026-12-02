@@ -820,6 +820,34 @@ TestCase {
         compare(scene.baseLayerItem.layer.enabled, true)
     }
 
+    // The running mark sits at the screen edge, as Plasma's task manager has
+    // it: under the icon on a bottom panel, over it on a top one, at its left
+    // or right on a side one.
+    // The same icon moved to the other edge (a panel moved there while the
+    // application runs) keeps its mark's size: it moves, never stretches.
+    function test_runningMarkSitsAtTheScreenEdge() {
+        for (const pair of [["bottom", "top"], ["left", "right"]]) {
+            const vertical = pair[0] === "left"
+            const scene = createScene({ running: true, vertical: vertical, screenEdge: pair[0] })
+            tryVerify(function() { return scene.indicatorItem && scene.indicatorItem.visible })
+            const mark = scene.indicatorItem
+            const size = { width: mark.width, height: mark.height }
+            const at = {}
+            for (const edge of [pair[0], pair[1], pair[0], pair[1]]) {
+                scene.screenEdge = edge
+                wait(0)
+                const place = mark.mapToItem(scene, 0, 0)
+                at[edge] = { x: place.x, y: place.y }
+                compare(mark.width, size.width, edge + ": the mark keeps its width")
+                compare(mark.height, size.height, edge + ": the mark keeps its height")
+            }
+            if (vertical)
+                verify(at.right.x > at.left.x, "at the icon's right on a right panel: " + JSON.stringify(at))
+            else
+                verify(at.top.y < at.bottom.y, "over the icon on a top panel: " + JSON.stringify(at))
+        }
+    }
+
     function test_indicatorStyleAndStateAreSharedInputs() {
         const scene = createScene({
             vertical: true,

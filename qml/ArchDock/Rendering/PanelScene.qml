@@ -172,6 +172,10 @@ Item {
         const edge = String((panelDefinition || ({})).screenEdge || "")
         return ["top", "bottom", "left", "right"].indexOf(edge) >= 0 ? edge : placementEdge
     }
+    // The edge an entry's outward side is taken from: an edge panel's real
+    // screen edge (a top panel's icons hop down into the screen and its
+    // window lists are anchored below it), a free panel's own placement.
+    readonly property string normalEdge: freeHost ? placementEdge : screenEdge
     readonly property real iconSize: Number(iconValue("size", "iconSize", 52))
     readonly property real iconSpacing: Number(iconValue("spacing", "spacing", 8))
     readonly property string iconShape: String(iconValue(
@@ -886,7 +890,7 @@ Item {
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * barIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
-        pathOrientation, geometryCompatibilityProfile, placementEdge, segmentPlaces) : null
+        pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces) : null
     // A bar lays this scene's segments out among its widgets: where along
     // the bar each segment's first icon stands, by segment id.
     property var segmentPlaces: ({})
@@ -2061,7 +2065,7 @@ Item {
                 ? entryLayoutGeometry : Object.assign({}, trackGeometry, { travel: phase }),
             surfaceLoader.true3DReady ? 0 : effectiveLayoutAngle,
             polygonSides, pathOrientation, geometryCompatibilityProfile,
-            placementEdge)
+            normalEdge)
         const result = ({})
         const keys = Object.keys(geometry || ({}))
         for (let keyIndex = 0; keyIndex < keys.length; ++keyIndex)

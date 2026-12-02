@@ -1819,6 +1819,12 @@ Item {
                 ? parent.verticalCenter : undefined
             anchors.bottom: root.vertical ? undefined : parent.bottom
             anchors.left: root.vertical ? parent.left : undefined
+            // At the screen edge, as Plasma's task manager has it: under the
+            // icon on a bottom panel, over it on a top one, at its left or
+            // right on a side one. Moved by a margin, never by switching an
+            // anchor, which would stretch it when the panel changes edge.
+            anchors.bottomMargin: !root.vertical && root.screenEdge === "top" ? parent.height - height : 0
+            anchors.leftMargin: root.vertical && root.screenEdge === "right" ? parent.width - width : 0
             transform: [
                 Scale {
                     origin.x: runningIndicator.width / 2

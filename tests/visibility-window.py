@@ -4320,12 +4320,12 @@ def run_interaction_matrix(free_panel):
             configure_global(shared)
             configure("bottom", kept)
             print("WINDOW LISTS: " + json.dumps(records), flush=True)
-            # Top and right panels still take their icons' outward side as
-            # bottom and left panels do, so their lists can open over the
-            # panel: along the edge every list is held to its icon, across it
-            # only those of bottom and left panels.
-            assert len(records) == 9 and all(r["oldRuleApplies"] and r["onIcon"] for r in records) \
-                and all(r["outward"] for r in records if r["edge"] in ("bottom", "left")), json.dumps(records)
+            # Along the edge every list is held to its icon, and across it
+            # every list opens on the desktop side of its panel, on all four
+            # edges (each panel's icons take their outward side from its real
+            # screen edge).
+            assert len(records) == 9 and all(r["oldRuleApplies"] and r["onIcon"] and r["outward"]
+                                             for r in records), json.dumps(records)
             print("PASS: window lists stay on their icons near the screen's middle on all four edges, in the panel "
                   "and in the see-through window, opened from the menu and by hover", flush=True)
 

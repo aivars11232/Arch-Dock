@@ -222,6 +222,13 @@
   a half icons deep, so the window behind could not be clicked there. They
   now take the pointer over the icon, its glow and its place in the row.
 
+- **Top and right panels face into the screen.** On a top panel Jump hopped
+  up into the screen's edge and on a right panel right into it, window
+  lists could open over the panel, and the running mark sat on the icon's
+  inner side. They now hop into the screen, open on the desktop side, and
+  the running mark sits at the screen edge, as bottom and left panels (and
+  Plasma's own task manager) have it.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in
