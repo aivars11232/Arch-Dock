@@ -18,8 +18,10 @@ one orange line, and a rebuilt Arch Dock fixes it.
 
 Native edge panels retain real Plasma containments and the standard Plasma
 editing model. They lay their row out along their edge, horizontal at the top
-and bottom and vertical at the sides; their renderer tiers are procedural/skinned
-2D. Whole-panel free rotation, ring/arc layouts, baked 2.5D and true 3D belong
+and bottom and vertical at the sides; their renderer tiers are procedural and
+skinned 2D, and true 3D on a Plasma-held edge panel (a thin plate along the
+edge). Arch Dock's own bars are drawn flat: a bar set to 3D is drawn in its
+flat look. Whole-panel free rotation, ring/arc layouts and baked 2.5D belong
 to supported desktop-hosted free panels. Opening and closing mechanisms belong
 to edge panels: a free panel stands open. The shared capability resolver
 controls availability and explanatory UI; a draft value alone is not evidence
@@ -252,7 +254,7 @@ shrinks to fit the panel's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
 
-Stands whose Look is Same as the panel wear a free panel's decoration
+Stands whose Look is Same as the panel wear the panel's decoration
 itself: one short straight piece of it, worked out once for all the stands
 in a window and laid on each (on a 3D panel its relief standing out of the
 stand's top), its lights pulsing with the panel's; a flat panel's stands
@@ -264,8 +266,9 @@ with it; a stand wider than the band wears it smaller, to stay inside it.
 The piece is solid (a stand's Opacity and Colour are hidden while it is
 worn), its motion is not drawn, a Projector keeps its own metal, and a
 shape with no flat top (a dome, an orb) wears only the body. On a flat
-stand very thin lines may shimmer slightly as it bobs. An edge panel's
-and a bar's stands do not wear the decoration yet.
+stand very thin lines may shimmer slightly as it bobs. On an edge panel or
+bar an opened folder's stands keep a look of their own (only a free panel's
+opened folders wear the decoration), and so do a 3D edge panel's stands.
 
 Holograms (Panels, Icons and Pedestals > Hologram) are drawn on flat and
 3D panels. The items in a folder's opening are not drawn as holograms. A

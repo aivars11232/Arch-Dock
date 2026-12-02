@@ -241,12 +241,12 @@ Item {
             && (texture === "material" || (texture === "picture" && noPicture))
             && !PlatformGeometry.pedestalFinish(layout.kind)
     }
-    // A flat free panel wearing a decoration: its stands in the panel's
-    // look wear a piece of it (StandPiece2D), lit once for them all, its
-    // lights following the panel's.
+    // A flat panel wearing a decoration: its stands in the panel's look
+    // wear a piece of it (StandPiece2D), lit once for them all, its lights
+    // following the panel's.
     readonly property var flatStandLayout: PlatformGeometry.pedestalLayout(panelDefinition,
         Number(layoutGeometry.iconSize || iconSize), true)
-    readonly property bool flatStandsWearDecoration: freeHost && surfaceLoader.decorationActive
+    readonly property bool flatStandsWearDecoration: surfaceLoader.decorationActive
         && standsWearPanelLook(panelDefinition)
     readonly property QtObject standPiece: flatStandsWearDecoration ? flatStandPiece : null
     StandPiece2D {

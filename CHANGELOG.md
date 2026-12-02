@@ -195,6 +195,17 @@
   an upright strip of each repeat. They are now drawn as on a bottom panel,
   turned to run down the panel.
 
+- **Stands wear the decoration on flat edge panels and bars.** Stands whose
+  Look is Same as the panel now wear the panel's decoration on flat edge
+  panels and bars too, as on free panels: a piece of it on each, its lights
+  pulsing with the panel's, their own Colour and Opacity hidden while they
+  wear it. An opened folder's stands there, and a 3D edge panel's, keep a
+  look of their own.
+
+- **Bars are drawn flat.** An Arch Dock bar is no longer offered 3D: its
+  tilted plate covered only the dock's icons, not the bar's widgets. A bar
+  set to 3D before is drawn in its flat look.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

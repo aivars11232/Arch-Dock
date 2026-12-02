@@ -437,6 +437,8 @@ private slots:
     void edgeIconSizeStopsWhereThePanelHoldsIt();
     void studioIconSizePictures();
     void edgePanelsOfferTheBarForWidgetsBeside();
+    void edgeStandsWearingTheDecorationHideColourAndOpacity();
+    void barsAreNotOffered3D();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
     void platformOffRestoresTheCompleteFlatLook();
     void themeCardsResolveEachThemesOwnRenderer();
@@ -2313,13 +2315,14 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsOwnSettings()
             QCOMPARE(reloaded.panelDefinition(panel)->surface.parameters3D.value("quality").toString(), value);
         }
     }
-    // A bar in 3D: the same.
+    // A bar is not offered 3D (barsAreNotOffered3D): set to it, it is drawn
+    // in its flat look, with no 3D settings of its own.
     const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
     QVERIFY(!bar.isEmpty());
     QVERIFY(apply(bar, {{"rendererTier", "true3d"}}).value("success").toBool());
-    QCOMPARE(ownKeys(fieldsOf(bar)), edgeOwn);
-    QVERIFY(apply(bar, {{"scene3DQuality", "high"}}).value("success").toBool());
-    QCOMPARE(registry->panelDefinition(bar)->surface.parameters3D.value("quality").toString(), QStringLiteral("high"));
+    QVERIFY(ownKeys(fieldsOf(bar)).isEmpty());
+    QCOMPARE(apply(bar, {{"scene3DQuality", "high"}}).value("errorCode").toString(),
+             QStringLiteral("unavailable-panel-field"));
     // A saved profile's copy of the 3D panel: chosen there, the desktop's
     // panel stays as it is.
     QString error;
@@ -2362,9 +2365,8 @@ void PanelWindowCapabilityTest::edgePanelIn3DWearsItsOwnPanelpaper()
     const auto fieldsOf = [&](const QString &id) {
         return backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList();
     };
-    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
-    QVERIFY(!bar.isEmpty());
-    for (const QString &id : {QStringLiteral("bottom"), bar})
+    // A bar is drawn flat (barsAreNotOffered3D): the bottom panel alone.
+    for (const QString &id : {QStringLiteral("bottom")})
     {
         QVERIFY2(apply(id, {{"appearance", "lightning"}}).value("success").toBool(), qPrintable(id));
         const QStringList flatChoices = fieldByKey(fieldsOf(id), "appearance").value("choices").toStringList();
@@ -2539,9 +2541,8 @@ void PanelWindowCapabilityTest::studioEdgePanelIn3DShowsItsPanelpaper()
             Q_ARG(QVariant, QStringLiteral("reset-3d-material")), Q_ARG(QVariant, QVariantMap{}));
         QCoreApplication::processEvents();
     };
-    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
-    QVERIFY(!bar.isEmpty());
-    for (const QString &id : {QStringLiteral("bottom"), bar})
+    // A bar is drawn flat (barsAreNotOffered3D): the bottom panel alone.
+    for (const QString &id : {QStringLiteral("bottom")})
     {
         QVERIFY2(apply(id, {{"appearance", "lightning"}}), qPrintable(id));
         QVERIFY2(apply(id, {{"rendererTier", "true3d"}}), qPrintable(id));
@@ -2753,9 +2754,8 @@ void PanelWindowCapabilityTest::edgeAutoStandsIn3DOfferPedestalHeight()
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     // Where 3D is drawn (the private session's native run), the page itself.
     const bool drawn3D = qEnvironmentVariableIsSet("ARCHDOCK_NATIVE_UI_PROBE");
-    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
-    QVERIFY(!bar.isEmpty());
-    for (const QString &id : {QStringLiteral("bottom"), bar})
+    // A bar is drawn flat (barsAreNotOffered3D): the bottom panel alone.
+    for (const QString &id : {QStringLiteral("bottom")})
     {
         QVERIFY2(apply(id, {{"pedestalShape", "auto"}}), qPrintable(id));
         QVERIFY2(heightOf(id).isEmpty(), qPrintable(id));
@@ -9724,11 +9724,11 @@ void PanelWindowCapabilityTest::studioEdge3DPreviewStandsOnItsOwnEdge()
     QVERIFY(files.isValid());
     QCOMPARE(pinPreviewApplications(backend, files, 4).size(), 4);
     const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("launcher"));
-    const QString topBar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
-    QVERIFY(!side.isEmpty() && !topBar.isEmpty());
+    QVERIFY(!side.isEmpty());
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
-    for (const QString &id : {QStringLiteral("top"), side, topBar, QStringLiteral("bottom")})
+    // A bar is drawn flat (barsAreNotOffered3D).
+    for (const QString &id : {QStringLiteral("top"), side, QStringLiteral("bottom")})
     {
         QVERIFY2(backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision,
             {{"rendererTier", "true3d"}}).value("success").toBool(), qPrintable(id));
@@ -10200,22 +10200,18 @@ void PanelWindowCapabilityTest::studioPreviewOfASkinnedOr3DEmptyEdgePanelDrawsIt
     drawsItsItems(skinned);
     if (QTest::currentTestFailed())
         return;
-    // A side panel and a bar in 3D.
+    // A side panel in 3D (a bar is not offered 3D: barsAreNotOffered3D).
     if (threeD)
     {
         const QString right = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
-        const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("empty"));
-        QVERIFY(!right.isEmpty() && !bar.isEmpty());
-        for (const QString &id : {right, bar})
-        {
-            QVERIFY(backend.pinPanelUrls(id, items.urls));
-            const QString threeDError = apply(id, {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
-            QVERIFY2(threeDError.isEmpty(), qPrintable(threeDError));
-            QCOMPARE(tierOf(id), QStringLiteral("true3d"));
-            drawsItsItems(id);
-            if (QTest::currentTestFailed())
-                return;
-        }
+        QVERIFY(!right.isEmpty());
+        QVERIFY(backend.pinPanelUrls(right, items.urls));
+        const QString threeDError = apply(right, {{QStringLiteral("rendererTier"), QStringLiteral("true3d")}});
+        QVERIFY2(threeDError.isEmpty(), qPrintable(threeDError));
+        QCOMPARE(tierOf(right), QStringLiteral("true3d"));
+        drawsItsItems(right);
+        if (QTest::currentTestFailed())
+            return;
     }
 
     // Holding nothing, the stand-ins as before: a bare 3D preview would draw
@@ -10532,6 +10528,109 @@ void PanelWindowCapabilityTest::edgePanelsOfferTheBarForWidgetsBeside()
         studio->setProperty("subTabIndex", 0);
         QVERIFY(!offered(studio.get()));
     }
+}
+
+// An edge panel's and a bar's stands in the panel's look wear its decoration
+// when the panel is flat, as a free panel's do: no colour or opacity of their
+// own then. An opened folder's stands in a style of their own keep theirs
+// there (only a free panel's opened folders wear it), and so do a 3D edge
+// panel's stands, which are drawn in a look of their own.
+void PanelWindowCapabilityTest::edgeStandsWearingTheDecorationHideColourAndOpacity()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString left = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!left.isEmpty() && !bar.isEmpty());
+    for (const QString &panel : {QStringLiteral("bottom"), left, bar})
+    {
+        const auto shown = [&](const QString &key) {
+            const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+                .value("panelFields").toList(), key);
+            return !field.isEmpty() && !field.value("inactive").toBool();
+        };
+        const auto apply = [&](const QVariantMap &values) {
+            return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+                                                         values).value("success").toBool();
+        };
+        QVERIFY2(apply({{"pedestalShape", "disc"}, {"folderPedestalShape", "none"}}), qPrintable(panel));
+        QVERIFY2(shown(QStringLiteral("pedestalColor")), qPrintable(panel));
+        QVERIFY(apply({{"panelDecoration", "raptor-hull"}}));
+        QVERIFY2(!shown(QStringLiteral("pedestalColor")), qPrintable(panel));
+        QVERIFY2(!shown(QStringLiteral("pedestalOpacity")), qPrintable(panel));
+        // In a look of their own they take a colour.
+        QVERIFY(apply({{"pedestalMaterial", "neon"}}));
+        QVERIFY2(shown(QStringLiteral("pedestalColor")), qPrintable(panel));
+        QVERIFY(apply({{"pedestalMaterial", "panel"}}));
+        QVERIFY2(!shown(QStringLiteral("pedestalColor")), qPrintable(panel));
+        // An opened folder's stands in a style of their own, in the panel's
+        // look: a colour of their own here.
+        QVERIFY(apply({{"folderPedestalShape", "same"}, {"folderPedestalOwnStyle", true},
+                       {"folderPedestalMaterial", "panel"}}));
+        QVERIFY2(shown(QStringLiteral("folderPedestalColor")), qPrintable(panel));
+        QVERIFY(apply({{"folderPedestalShape", "none"}}));
+        if (panel == bar)
+            continue;
+        if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+            continue;
+        // In 3D they keep a look of their own.
+        QVERIFY(apply({{"rendererTier", "true3d"}}));
+        QCOMPARE(backend.panelRendererConfiguration(panel).value("effectiveRendererTier").toString(),
+                 QStringLiteral("true3d"));
+        QVERIFY2(shown(QStringLiteral("pedestalColor")), qPrintable(panel));
+        QVERIFY2(shown(QStringLiteral("pedestalOpacity")), qPrintable(panel));
+        QVERIFY(apply({{"rendererTier", "procedural2d"}}));
+    }
+}
+
+// An Arch Dock bar is not offered 3D: its look runs the whole bar, round its
+// widgets, which a tilted plate under the dock's icons alone does not. A bar
+// set to 3D (an older record, a profile) is drawn in its flat look, with no 3D
+// settings; a Plasma-held edge panel is still drawn in 3D.
+void PanelWindowCapabilityTest::barsAreNotOffered3D()
+{
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &panel, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+                                                     values);
+    };
+    const auto tier = [&](const QString &panel) {
+        return backend.panelRendererConfiguration(panel).value("effectiveRendererTier").toString();
+    };
+    const auto threeDFields = [&](const QString &panel) {
+        QStringList keys;
+        for (const QVariant &value : backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList())
+        {
+            const QString key = value.toMap().value("key").toString();
+            if (key == QLatin1String("scene3DCameraPitch") || key == QLatin1String("scene3DQuality"))
+                keys.append(key);
+        }
+        return keys;
+    };
+    for (const QString &edge : {QStringLiteral("bottom"), QStringLiteral("left")})
+    {
+        const QString bar = backend.createBar(edge, QStringLiteral("launcher"));
+        QVERIFY(!bar.isEmpty());
+        QVERIFY(apply(bar, {{"rendererTier", "true3d"}}).value("success").toBool());
+        QCOMPARE(registry->panelDefinition(bar)->surface.rendererTier, QStringLiteral("true3d"));
+        QCOMPARE(tier(bar), QStringLiteral("procedural2d"));
+        QVERIFY2(threeDFields(bar).isEmpty(), qPrintable(threeDFields(bar).join(',')));
+        QCOMPARE(apply(bar, {{"scene3DCameraPitch", 40.0}}).value("errorCode").toString(),
+                 QStringLiteral("unavailable-panel-field"));
+    }
+    // A Plasma-held edge panel: 3D as before.
+    QVERIFY(apply(QStringLiteral("bottom"), {{"rendererTier", "true3d"}}).value("success").toBool());
+    QCOMPARE(tier(QStringLiteral("bottom")), QStringLiteral("true3d"));
+    QCOMPARE(threeDFields(QStringLiteral("bottom")).size(), 2);
 }
 
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()

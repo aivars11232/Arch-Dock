@@ -1516,6 +1516,95 @@ built with one job (1953 seconds): the part's two tests passed
 (`panel-scene-test` and `panel-materials-test`, 79 seconds), and all 1147
 committed files are identical to the workspace's (`recheck-p9a`).
 
+## 9. Stands wearing the decoration; bars in 3D (part 2: faults 11, 14)
+
+### Report 1
+
+**Fault 11 (stands Same as the panel), flat.** On flat edge panels and
+bars, stands whose Look is Same as the panel did not wear the panel's
+decoration, as they do on free panels. They now do: a piece of the
+decoration on each, at the size it was designed at, its lights pulsing with
+the panel's. Panel Studio hides the stands' own Colour and Opacity while
+they wear it. The stands under a bar's Plasma widgets wear it too.
+
+**Fault 14 (a bar in 3D).** The check's fallback: an Arch Dock bar is no
+longer offered 3D, as its tilted plate covered only the dock's icons and not
+the bar's widgets. A bar set to 3D before (an older record, a profile) is
+drawn in its flat look, with its flat settings; nothing is refused. The full
+fix (the 3D scene along the whole bar, the widgets on a tilted plate) needs a
+decision on the camera, whose near view tapers a long tilted plate, and
+meets the texture limit and the open 3D picture-grab crash.
+
+**Set aside** (the code is as before; the attempt is saved as
+`p9b-workspace-all4.diff`):
+- Fault 21 (3D decorations past the panel's ends). Squeezing the hull into
+  the panel's thickness, as the check proposed, made it a thin string: the
+  owner crossed that picture ("not even a panel") and ticked the before
+  (2 December). Keeping its size with its nose and tail on the panel's ends
+  made it small on a panel only as long as its icons (Fit content on). The
+  fix that keeps the look makes the panel longer and deeper for the hull, as
+  a flat edge panel is made longer for a decoration's ends: a piece of its
+  own.
+- Fault 15 (skins on edge panels). Drawn as thick as the panel, the Sci-fi
+  Chassis came out small on the test desktop and the icons overlapped it
+  (they were not drawn smaller there). Whether a skin should rather keep its
+  size, the panel growing, is the owner's call.
+- Fault 11 in 3D. Stands wearing the hull looked like beads on the 3D panel;
+  the owner ticked the plain stands. A 3D edge panel's stands keep a look of
+  their own, and their Colour and Opacity rows.
+
+**Choices** (each can be changed later):
+- 11: the stands wear the decoration at its designed size, as on free
+  panels; a thin edge panel draws its band narrower, so the stands' hull can
+  look larger than the panel's.
+- 11: an opened folder's stands on an edge panel or bar keep a look of their
+  own (that popup has no piece of the decoration).
+- 14: the fallback, as the check offered.
+
+**Noticed, not fixed.** A theme package with its own 3D model made for edge
+panels would still draw a bar in 3D (no shipped theme has one).
+
+**Tests.** `panel-window-capability-test`:
+`edgeStandsWearingTheDecorationHideColourAndOpacity` (the bottom panel, a
+left panel and a bar, flat: the Colour and Opacity rows hidden while the
+stands wear it, back in a look of their own; the folder rows stay; in 3D
+the rows stay), `barsAreNotOffered3D` (bottom and left bars set to 3D are
+drawn flat with no 3D fields, a 3D setting refused; the bottom edge panel
+still in 3D); six older checks no longer put a bar in 3D.
+`tst_PanelDecoration2D`: `test_flatEdgeStandsWearThePanelsDecoration`
+(bottom, top, left and a bar: the stands wear the piece, its lights
+following the panel's).
+
+**Old-code proof** (`p9b-oldcode`): the flat stands test fails on the module
+of `a0d0ce3` in all four rows; the bar's before picture shows the 3D plate.
+
+**Pictures** (the private test desktop; TEST VIEW; BEFORE = `a0d0ce3`,
+AFTER = this part): `p9b-11-desktop-flat.png` (a flat bottom panel wearing
+the Raptor Hull, disc stands), `p9b-14-11-desktop-bar.png` (a bottom bar set
+to 3D; the bar wearing the hull, with disc stands). Set aside:
+`p9b-21-11-3d-before-after.png` (the squeezed hull the owner crossed),
+`p9b-21-11-3d-before-after-b.png`, `p9b-21-11-desktop-3d.png`,
+`p9b-11-15-desktop-flat.png`.
+
+**Review.** One read-only helper reviewed the change (it saw all three
+versions). Fixed: four older checks still put a bar in 3D; the 3D rows check
+had no guard for builds without 3D; one check could not fail; a stale line
+in `docs/shared-renderer.md`. Its other findings: no binding loops, free
+panels unchanged, and the theme-package gap above.
+
+**Complete suite** (`p9b-suite`, serial): 156 of 158 passed in 3669
+seconds; `path-travel-smoke` failed at its known gate, and
+`rendering-import-smoke` at its native renderer gate (a free panel's
+settings changed under a draft, a stale revision). Run again alone, it
+passed (`p9b-tests-ris`, 212 seconds), as it has before.
+
+**Files.** Code: `qml/ArchDock/Rendering/PanelScene.qml`,
+`plasma-dock-widget/contents/ui/main.qml`,
+`src/panel/PanelWindowSettings.cpp`, `src/PanelRegistry.cpp`. Tests:
+`PanelWindowCapabilityTest.cpp`, `tst_PanelDecoration2D.qml`. Records: this
+report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`,
+`docs/shared-renderer.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

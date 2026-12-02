@@ -1457,7 +1457,10 @@ std::optional<QVariantMap> PanelRegistry::genericScene3D(
     // follow; they stay flat. An edge panel's row always runs along its
     // edge, whatever layout its record holds, so it stands on a straight
     // platform along that edge - unless it wears a skin, artwork made for a
-    // flat panel, which has no 3D form.
+    // flat panel, which has no 3D form. An Arch Dock bar stays flat: its look
+    // runs the whole bar round its widgets, which a tilted plate under the
+    // dock's icons alone does not, so 3D is not offered there and a bar set
+    // to it is drawn in its flat look.
     static const QStringList platformLayouts{
         QStringLiteral("circular"), QStringLiteral("ring"), QStringLiteral("ellipse"),
         QStringLiteral("radial"), QStringLiteral("polygon"), QStringLiteral("triangle"),
@@ -1465,7 +1468,8 @@ std::optional<QVariantMap> PanelRegistry::genericScene3D(
         QStringLiteral("octagon"), QStringLiteral("star"), QStringLiteral("mobius")};
     const bool skin = look.value(QStringLiteral("capabilities")).toMap()
         .value(QStringLiteral("rendererTiers")).toList().contains(QStringLiteral("skinned2d"));
-    const bool hasGeneratedPlatform = (definition.host.kind == ArchDock::PanelHostKind::NativeEdge && !skin)
+    const bool hasGeneratedPlatform = (definition.host.kind == ArchDock::PanelHostKind::NativeEdge && !skin
+                                       && definition.host.edgeHost != QStringLiteral("bar"))
         || (definition.host.kind == ArchDock::PanelHostKind::FreeDesktop
             && platformLayouts.contains(definition.layout.pathType));
     if (!hasGeneratedPlatform ||

@@ -274,6 +274,49 @@ TestCase {
         tryVerify(function() { return !findChild(scene, "icon-pedestal-decoration-top").visible })
     }
 
+    function test_flatEdgeStandsWearThePanelsDecoration_data() {
+        return [
+            { tag: "bottom", edge: "bottom" },
+            { tag: "top", edge: "top" },
+            { tag: "left", edge: "left" },
+            { tag: "bar", edge: "bottom", bar: true }
+        ]
+    }
+
+    // An edge panel's and a bar's stands in the panel's look wear a piece of
+    // its decoration too, as a free panel's do: at the size it was designed
+    // at, their lights as bright as the panel's.
+    function test_flatEdgeStandsWearThePanelsDecoration(data) {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const properties = {
+            x: 40, y: 60, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" },
+            panelDefinition: sceneDefinition({ edge: data.edge, screenEdge: data.edge,
+                                               layout: data.edge === "left" ? "vertical" : "horizontal",
+                                               panelDecoration: "collective-hull", pedestalShape: "disc",
+                                               pedestalMaterial: "panel" }) }
+        if (data.bar)
+            Object.assign(properties, { surfaceSpanBefore: 40, surfaceSpanAfter: 40, surfaceSpanThickness: 40 })
+        else
+            properties.panelThickness = 40
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, properties)
+        verify(scene !== null)
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 30000)
+        verify(!scene.freeHost)
+        compare(scene.inBar, data.bar === true)
+        verify(scene.flatStandsWearDecoration)
+        tryVerify(function() { return scene.standPiece !== null && scene.standPiece.ready }, 30000, "the stands' piece is lit")
+        const top = findChild(scene, "icon-pedestal-decoration-top")
+        verify(top !== null)
+        tryVerify(function() { return top.visible }, 5000, "a stand wears it on its top")
+        verify(findChild(scene, "icon-layer-pedestal").wearsPiece)
+        const lights = findChild(top, "icon-pedestal-decoration-lights")
+        verify(lights !== null, "with the hull's lights")
+        for (let sample = 0; sample < 3; ++sample) {
+            wait(250)
+            fuzzyCompare(lights.opacity, scene.visualPanel.level("lights"), 1e-6, "as bright as the panel's")
+        }
+    }
+
     function test_iconsStandBareOnADecoration() {
         // The first entry's app is active: on plain glass its icon has a
         // highlight tile; on a decoration it stands bare.

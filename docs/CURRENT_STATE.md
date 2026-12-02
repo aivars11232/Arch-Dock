@@ -278,6 +278,17 @@ same commands as before. Tests: tst_PanelScene
 `test_sidePanelPictureRunsAlongTheBand`, `test_sidePanelLookIsTheBottomPanelsTurned`,
 `test_onlyASideBandIsTurned`.
 
+Piece 9, part 2 (faults 11, 14): PanelScene `flatStandsWearDecoration` no
+longer leaves out edge panels and bars (the piece at the decoration's own
+half-width, as on free panels); PanelWindowSettings `standsWearDecoration`
+hides the stands' Colour and Opacity there (`freeHost || (!folder &&
+!threeD)`: an opened folder's stands and a 3D edge panel's keep theirs);
+main.qml gives a bar's widget icons the bar scene's `standPiece`.
+PanelRegistry: a bar has no generated platform, so it is not offered 3D and
+`true3d` resolves to its flat look. Tests: PanelWindowCapabilityTest
+`edgeStandsWearingTheDecorationHideColourAndOpacity`, `barsAreNotOffered3D`;
+tst_PanelDecoration2D `test_flatEdgeStandsWearThePanelsDecoration`.
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line
@@ -928,8 +939,7 @@ given out again"): a new free-N or panel-N is never given out again
   size along the bar (the start piece's size there), its icon style, tile
   settings and holograms, and 3D icons as on a flat panel
   (`barWidgetIconSolid`, the scene's flat icon depth, relief, turn and
-  lighting) on flat and 3D bars alike, a 3D bar's widgets standing beside
-  its platform. A click on the icon where it hangs past the bar as a
+  lighting) on every bar (bars are drawn flat). A click on the icon where it hangs past the bar as a
   hologram emits the applet's `activated()` (as its global shortcut does);
   its shown rect joins the see-through window's input region. Inside the
   bar the bar's own window lies above the see-through window, so the

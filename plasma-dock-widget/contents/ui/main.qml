@@ -2128,6 +2128,8 @@ PlasmoidItem {
                             solidRelief: root.barScene ? String(root.barScene.flatIconRelief || "auto") : "auto"
                             solidTurn: root.barScene ? Number(root.barScene.flatIconTurn) : 15
                             solidLighting: root.barScene ? Number(root.barScene.flatIconLighting) : 0.5
+                            // Stands in the bar's look wear its decoration, as the dock's do.
+                            standPiece: root.barScene ? root.barScene.standPiece : null
                         }
                         MouseArea {
                             id: widgetIconFloat
