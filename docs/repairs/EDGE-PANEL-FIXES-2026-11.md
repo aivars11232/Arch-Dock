@@ -1614,6 +1614,91 @@ Of the 1147 committed files, 1135 are identical to the workspace's; the 12
 that differ are exactly the files of piece 10's work then in progress, not
 yet committed (`recheck-p9b`).
 
+## 10. Hovered icons on decorations; holograms and the pointer (part 1: faults 24, 25a, 25b)
+
+### Report 1
+
+**Fault 24.** On a flat edge panel or bar wearing a decoration, a hovered
+icon, or one whose application's window was focused, got a translucent tile
+under it, unlike Panel Studio's preview and the rule that icons on a
+decoration stand bare. The dock's icons on edge panels and bars (and a
+bar's Plasma widget icons) are now told that the panel wears a decoration,
+as the scene's own icons already were, and stand bare; Panel Studio's
+preview of such a panel does the same.
+
+**Fault 25a.** Pointing at a hologram hanging past an edge panel or bar (or
+at an icon over its stand past it) counted as leaving the panel: a window
+list opened and closed again, and a panel that closes when the pointer
+leaves closed under it. The dock's hover area on edge panels and bars now
+takes in what it shows past the panel while the panel is open, so the
+pointer there is still on the panel.
+
+**Fault 25b.** On a 3D edge panel, holographic icons took clicks in an empty
+strip past them, about one and a half icons deep (58 px past 35 px icons),
+so the window behind could not be clicked there. Each icon now takes the
+pointer over the icon as drawn, its glow and its place in the row, with
+nothing past it.
+
+**Choices** (each can be changed later):
+- 24: free panels are left as they are, as the list's rule has it: there a
+  hovered or focused icon on a decoration still gets the tile (the code is
+  shared). Leaving it off there too is one line, for the owner to decide.
+- 25a: while the panel is collapsed, what would hang past it is not part of
+  the panel.
+
+**Noticed, not fixed.** Qt calls a mask's `contains` only when it is typed
+(`contains(point: point): bool`); the first build of 25a had it untyped and
+its window test failed until it was typed. `qml/ArchDock/Rendering/inputs/
+AlphaHitMask.qml` declares an untyped `contains(point)`; whether it is meant
+to be called by Qt as a mask was not checked.
+
+**Tests.** `tst_DockEntry` `test_iconOnADecorationStandsBare` (a focused
+icon has no tile with `panelDecorated`, a tile without);
+`tst_PanelDecoration2D` `test_entriesAreToldThePanelWearsADecoration`;
+`tst_DockWindowPolicy` `test_pointOnDock` and
+`test_pointingAtWhatHangsPastThePanelStaysOnTheDock` (in a shown window, the
+dock's hover holds over an icon hanging 60 px past it and lets go elsewhere
+past the panel or once collapsed); `RendererCapabilityTest`
+`edgeHologramsFloatAwayFromTheEdge` (real graphics, four edges: each icon's
+shown rectangle holds it and reaches nothing past it but its glow);
+`PanelWindowCapabilityTest` `dockWindowsAndBarPopupsFollowTheirRules` (the
+main.qml lines).
+
+**Old-code proof** (`p10-oldcode`, `p10-rhi-before`): every new check fails
+on `689e07b`; there the shown rectangles reach 58 px past the icons on all
+four edges.
+
+**Pictures** (the private test desktop; TEST VIEW; BEFORE = `689e07b`,
+AFTER = this part): `p10-24-desktop-hover.png` and
+`p10-24-desktop-hover-zoom.png` (a flat bottom panel wearing Collective
+Hull, an icon hovered), and in `p10-pictures-before` and
+`p10-pictures-after` the two folders and Dolphin hovered and Dolphin's
+window focused (H1 to H5). Before and after look the same, measured to
+within 2 of 255 per channel round each icon: on this desktop no extra tile
+shows under a hovered or focused icon even before, and every icon stands on
+its resting tile (the glass bubble tiles of `7c0255a`), hovered or not. So
+fault 24's change is proven by its tests alone. That icons on a decoration
+stand on those resting tiles at all goes against the 20 October rule that
+they stand bare: two of the owner's rules disagree there, which is left for
+the owner. Faults 25a and 25b change no picture and are proven by their
+tests.
+
+**Review.** No separate review run, for the usage left: the design came from
+a read-only helper, and the one mechanism in doubt (a hover area past its
+item) was tried in a small window first.
+
+**Complete suite** (`p10a-suite`, serial): 157 of 158 passed in 3721
+seconds; `path-travel-smoke` failed at its known gate.
+
+**Files.** Code: `plasma-dock-widget/contents/ui/main.qml`,
+`plasma-dock-widget/contents/ui/DockEntry.qml`,
+`plasma-dock-widget/contents/ui/DockWindowPolicy.js`,
+`qml/ArchDock/Rendering/PanelScene.qml`,
+`qml/ArchDock/Rendering/previews/LivePanelPreview.qml`. Tests:
+`tst_DockEntry.qml`, `tst_DockWindowPolicy.qml`, `tst_PanelDecoration2D.qml`,
+`RendererCapabilityTest.cpp`, `PanelWindowCapabilityTest.cpp`. Records: this
+report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

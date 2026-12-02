@@ -23,6 +23,23 @@ function overlayWanted(inPlasmaPanel, reachesPast, visibilityMode, visible) {
 // it took the clicks of one or the other. Every bar whose dock reaches past it
 // reaches past itself in its own window, made that much deeper, whether it
 // hides at times or not.
+// Whether a point, in the dock's own coordinates, is on the dock: inside its
+// box or, while the panel is open, over what it shows past the panel (an
+// icon over its stand, a hanging hologram: `shownRects`, in the same
+// coordinates), so pointing at those is not leaving the panel.
+function pointOnDock(point, width, height, shownRects, open) {
+    const x = Number(point && point.x), y = Number(point && point.y)
+    if (x >= 0 && y >= 0 && x < Number(width) && y < Number(height))
+        return true
+    if (!open)
+        return false
+    for (const rect of shownRects || []) {
+        if (rect && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height)
+            return true
+    }
+    return false
+}
+
 function barReachWanted(inBar, reachesPast) {
     return Boolean(inBar) && Boolean(reachesPast);
 }

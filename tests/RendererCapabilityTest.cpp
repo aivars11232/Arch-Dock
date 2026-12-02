@@ -5712,6 +5712,27 @@ void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge()
                      .arg(index).arg(reach).arg(along(gap))));
         QVERIFY2(drawn.contains(entry.icon), qPrintable(QStringLiteral("icon %1 is drawn whole").arg(index)));
     }
+    // Where each icon takes the pointer (the scene's shown rectangles): the
+    // floating icon with its glow (0.2 of the icon size) and its place in the
+    // row, no empty strip past the icon away from the edge.
+    auto *rendererItem = qobject_cast<QQuickItem *>(renderer);
+    QVERIFY(rendererItem);
+    const QVariantList shownRects = plainValue(scene->property("entryShownRects")).toList();
+    QCOMPARE(shownRects.size(), seen.size());
+    for (int index = 0; index < seen.size(); ++index)
+    {
+        const QVariantMap rect = shownRects.at(index).toMap();
+        const QRectF shown(rect.value("x").toDouble(), rect.value("y").toDouble(),
+                           rect.value("width").toDouble(), rect.value("height").toDouble());
+        const QRectF icon = rendererItem->mapRectToItem(scene, seen.at(index).icon);
+        const double past = away.x() > 0 ? shown.right() - icon.right() : away.x() < 0 ? icon.left() - shown.left()
+            : away.y() > 0 ? shown.bottom() - icon.bottom() : icon.top() - shown.top();
+        const QString said = QStringLiteral("entry %1 shown %2,%3 %4x%5, icon %6,%7 %8x%9").arg(index)
+            .arg(shown.x()).arg(shown.y()).arg(shown.width()).arg(shown.height())
+            .arg(icon.x()).arg(icon.y()).arg(icon.width()).arg(icon.height());
+        QVERIFY2(shown.adjusted(-1, -1, 1, 1).contains(icon), qPrintable(QStringLiteral("holds its icon: ") + said));
+        QVERIFY2(past <= 0.2 * 40 + 2, qPrintable(QStringLiteral("nothing past the icon: ") + said));
+    }
     // It leans either way: its places on the plate draw toward the edge that
     // stays in the panel's plane, the screen's edge above 0 and the one
     // toward the middle below.

@@ -413,6 +413,9 @@ Item {
             tileSettings: root.resolvedPanelDefinition
             pedestalOnPath: panelScene.pedestalOnPath
             standPiece: panelScene.standPiece
+            // An edge panel's or bar's icons on a decoration stand bare, as
+            // on the desktop.
+            panelDecorated: !panelScene.freeHost && panelScene.decorationDrawn
             screenEdge: panelScene.screenEdge
             standsOnPanel: true
             panelThickness: panelScene.freeHost ? 0 : root.edgeThickness > 0 ? root.edgeThickness

@@ -108,6 +108,19 @@ TestCase {
         return item
     }
 
+    // An icon on an edge panel or bar wearing a decoration stands bare: no
+    // tile under it while its application's window is focused (nor when it
+    // is hovered, the same rule); without a decoration the tile shows.
+    function test_iconOnADecorationStandsBare() {
+        for (const decorated of [false, true]) {
+            const item = createHostedEntry({ entry: entry({ running: true, active: true }),
+                                             panelDecorated: decorated })
+            const tile = findChild(item, "icon-highlight-tile")
+            verify(tile !== null)
+            tryCompare(tile, "visible", !decorated, 3000, decorated ? "bare on a decoration" : "a tile without one")
+        }
+    }
+
     function test_toolTipOverAnExposedEntryDoesNotTakeItsPress() {
         // A platform may leave only the top of an icon exposed. Qt's
         // unscaled popup can overlap that part when the icon is scaled down.

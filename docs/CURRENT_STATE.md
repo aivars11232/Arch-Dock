@@ -289,6 +289,23 @@ PanelRegistry: a bar has no generated platform, so it is not offered 3D and
 `edgeStandsWearingTheDecorationHideColourAndOpacity`, `barsAreNotOffered3D`;
 tst_PanelDecoration2D `test_flatEdgeStandsWearThePanelsDecoration`.
 
+Piece 10, part 1 (faults 24, 25a, 25b): PanelScene's entries carry
+`scenePanelDecorated` (`decorationDrawn`); DockEntry passes `panelDecorated`
+to its IconScene, set by main.qml on edge panels and bars (and on a bar's
+widget icons) and by LivePanelPreview off free panels. main.qml's
+`dockContent` takes a `containmentMask` on edge panels and bars
+(DockWindowPolicy `pointOnDock`: the box, or the overflow's shown
+rectangles while `collapseProgress` is 0), so `panelHover` holds over a
+hanging hologram. PanelScene `entryShownRects` on a 3D edge panel joins the
+projected icon with the entry's place in the row (`baseEntryGeometryAt`)
+instead of a copy moved by the flat raise. Tests: tst_DockEntry
+`test_iconOnADecorationStandsBare`; tst_PanelDecoration2D
+`test_entriesAreToldThePanelWearsADecoration`; tst_DockWindowPolicy
+`test_pointOnDock`, `test_pointingAtWhatHangsPastThePanelStaysOnTheDock`;
+RendererCapabilityTest `edgeHologramsFloatAwayFromTheEdge` (shown
+rectangles); PanelWindowCapabilityTest `dockWindowsAndBarPopupsFollowTheirRules`
+(the main.qml lines).
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line
@@ -1259,7 +1276,10 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   and `decorationLauncher`; `PanelScene` grows its effect margins by the
   reach, and a native host by `decorationAlongRoom`; `IconScene`'s
   `panelDecorated` leaves the icons bare (no look, hover or active tiles;
-  a tile the user chose stays).
+  a tile the user chose stays). The scene's own delegates set it, and so do
+  the dock's icons on edge panels and bars (`scenePanelDecorated`, the bar's
+  widget icons) and Panel Studio's preview of one; the dock's icons on a
+  free panel do not yet.
 - Settings (all `surface.parameters3D.<key>`, editor section
   `panels-appearance`, capability `decoration` or `decoration-colours`):
   `panelDecoration` (id, "" none), `panelDecorationAnimation` (true),

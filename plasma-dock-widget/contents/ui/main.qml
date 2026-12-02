@@ -1673,6 +1673,19 @@ PlasmoidItem {
                 y: overflowHost.hosting ? overflowHost.layerPlace.y : 0
                 width: representation.width
                 height: representation.height
+                // On an edge panel or bar, what the dock shows past the panel
+                // (an icon over its stand, a hanging hologram) is the dock's
+                // own while the panel is open: pointing at it is not leaving
+                // the panel (its window list stays, a hiding panel stays).
+                containmentMask: root.freeSurface ? null : shownPastArea
+                QtObject {
+                    id: shownPastArea
+                    // Typed, as Qt looks for contains(QPointF) on a mask.
+                    function contains(point: point): bool {
+                        return DockWindowPolicy.pointOnDock(point, dockContent.width, dockContent.height,
+                                                            overflowHost.shownRects, panelScene.collapseProgress <= 0)
+                    }
+                }
 
                 // Panel-wide interaction guards. The pointer being anywhere over
                 // the panel holds it open, not merely the pointer being over an
@@ -2130,6 +2143,7 @@ PlasmoidItem {
                             solidLighting: root.barScene ? Number(root.barScene.flatIconLighting) : 0.5
                             // Stands in the bar's look wear its decoration, as the dock's do.
                             standPiece: root.barScene ? root.barScene.standPiece : null
+                            panelDecorated: root.barScene !== null && root.barScene.decorationDrawn
                         }
                         MouseArea {
                             id: widgetIconFloat
@@ -2238,6 +2252,9 @@ PlasmoidItem {
             // undefined, and a free panel's stands stood as in a row).
             pedestalOnPath: parent.scenePedestalOnPath === true
             standPiece: parent.sceneStandPiece || null
+            // On an edge panel or bar wearing a decoration the icons stand
+            // bare, as in Panel Studio's preview (free panels as they were).
+            panelDecorated: !root.freeSurface && parent.scenePanelDecorated === true
             screenEdge: String(parent.sceneScreenEdge || "bottom")
             panelThickness: root.freeSurface ? 0 : root.panelCrossSize
             seatAvailable: parent.sceneSeatAvailable === true

@@ -11314,6 +11314,13 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     QVERIFY(!applet.isEmpty());
     for (const QString &code : {
              QStringLiteral("import \"DockWindowPolicy.js\" as DockWindowPolicy"),
+             // An edge panel's or bar's icons on a decoration stand bare.
+             QStringLiteral("panelDecorated: !root.freeSurface && parent.scenePanelDecorated === true"),
+             QStringLiteral("panelDecorated: root.barScene !== null && root.barScene.decorationDrawn"),
+             // What hangs past an edge panel or bar is the dock's while it is open.
+             QStringLiteral("containmentMask: root.freeSurface ? null : shownPastArea"),
+             QStringLiteral("return DockWindowPolicy.pointOnDock(point, dockContent.width, dockContent.height, "
+                            "overflowHost.shownRects, panelScene.collapseProgress <= 0)"),
              QStringLiteral("readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted( "
                             "plasmaPanel !== null, reachesPastPanel, configuration.visibilityMode, "
                             "configuration.visible)"),

@@ -317,6 +317,27 @@ TestCase {
         }
     }
 
+    // The scene tells each entry whether the panel wears a decoration, for
+    // the dock's own icons on an edge panel or bar to stand bare.
+    function test_entriesAreToldThePanelWearsADecoration() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const plain = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 20, panelDefinition: sceneDefinition(), orderedEntries: sceneEntries(),
+            entryDelegateContext: { hostKind: "native" }, panelThickness: 60 })
+        const decorated = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 200, panelDefinition: sceneDefinition({ panelDecoration: "starship-red-core" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" }, panelThickness: 60 })
+        tryVerify(function() { return decorated.visualPanel && decorated.visualPanel.rendererReady }, 30000)
+        // What the scene gives its entries' delegates: their loader's facts.
+        const facts = function(scene) {
+            const entry = scene.entryItemAt(0)
+            return entry && entry.delegateItem ? entry.delegateItem.parent : null
+        }
+        tryVerify(function() { return facts(plain) !== null && facts(decorated) !== null })
+        compare(facts(plain).scenePanelDecorated, false)
+        tryCompare(facts(decorated), "scenePanelDecorated", true)
+    }
+
     function test_iconsStandBareOnADecoration() {
         // The first entry's app is active: on plain glass its icon has a
         // highlight tile; on a decoration it stands bare.

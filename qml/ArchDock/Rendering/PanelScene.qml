@@ -1228,7 +1228,11 @@ Item {
     // Where each entry shows itself at rest, in the scene's coordinates: its
     // cell and, over a stand or in a hologram's light, its icon away from
     // the screen edge, with room round it for its glow - where an edge
-    // panel drawn past its panel takes the pointer.
+    // panel drawn past its panel takes the pointer. On a 3D edge panel the
+    // entry's rectangle is already its icon as drawn, floating where it
+    // floats: it is joined with the entry's own place in the row, each at
+    // its own size, rather than with a copy of it moved further out (which
+    // took clicks in an empty strip past the icon).
     readonly property var entryShownRects: {
         const size = Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52
         const definition = panelDefinition || ({})
@@ -1237,12 +1241,15 @@ Item {
         const raise = hologram.on ? hologram.raise : stand.drawn ? stand.raise : 0
         const way = PlatformGeometry.standDirection(screenEdge, pedestalOnPath)
         const glow = definition.hologramIcons === true ? size * 0.2 : 0
-        return entryRects.map(function(cell) {
+        const drawn3D = !freeHost && surfaceLoader.true3DReady
+        return entryRects.map(function(cell, index) {
             if (!(cell.width > 0)) return cell
-            const moved = { x: cell.x + way.x * raise, y: cell.y + way.y * raise }
-            const left = Math.min(cell.x, moved.x) - glow, top = Math.min(cell.y, moved.y) - glow
-            const right = Math.max(cell.x, moved.x) + cell.width + glow
-            const bottom = Math.max(cell.y, moved.y) + cell.height + glow
+            const place = drawn3D ? baseEntryGeometryAt(index).entryBounds : null
+            const other = place && place.width > 0 ? place
+                : { x: cell.x + way.x * raise, y: cell.y + way.y * raise, width: cell.width, height: cell.height }
+            const left = Math.min(cell.x, other.x) - glow, top = Math.min(cell.y, other.y) - glow
+            const right = Math.max(cell.x + cell.width, other.x + other.width) + glow
+            const bottom = Math.max(cell.y + cell.height, other.y + other.height) + glow
             return { x: left, y: top, width: right - left, height: bottom - top }
         })
     }
@@ -2880,6 +2887,9 @@ Item {
                 readonly property bool scenePedestalOnPath: root.pedestalOnPath
                 // A piece of the panel's decoration for the stands to wear.
                 readonly property var sceneStandPiece: root.standPiece
+                // Whether the panel wears a decoration: its icons stand on it
+                // bare (IconScene.panelDecorated).
+                readonly property bool scenePanelDecorated: root.decorationDrawn
                 // The screen edge an edge panel stands on: its stands stand
                 // at that side of their icons.
                 readonly property string sceneScreenEdge: root.screenEdge

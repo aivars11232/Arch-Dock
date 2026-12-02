@@ -206,6 +206,22 @@
   tilted plate covered only the dock's icons, not the bar's widgets. A bar
   set to 3D before is drawn in its flat look.
 
+- **Icons on decorated edge panels stand bare.** On a flat edge panel or
+  bar wearing a decoration, a hovered or focused icon got a translucent tile
+  under it, unlike Panel Studio's preview and the rule that icons on a
+  decoration stand bare. They now stand bare there too.
+
+- **Holograms past an edge panel keep the panel.** Pointing at a hologram
+  hanging past an edge panel or bar (or at an icon over its stand) counted
+  as leaving the panel: a window list opened and closed again, and a panel
+  that closes when the pointer leaves closed under it. What the dock shows
+  past the panel is now the dock's own while the panel is open.
+
+- **3D holograms take clicks only where they are.** On a 3D edge panel,
+  holographic icons took clicks in an empty strip past them, about one and
+  a half icons deep, so the window behind could not be clicked there. They
+  now take the pointer over the icon, its glow and its place in the row.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

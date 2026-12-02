@@ -1,9 +1,11 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import "../plasma-dock-widget/contents/ui/DockWindowPolicy.js" as DockWindowPolicy
 import "../qml/runtime/VisibilityStatus.js" as VisibilityStatus
 
 TestCase {
+    id: testCase
     name: "DockWindowPolicy"
 
     // Only a Plasma edge panel always shown draws its stands and holograms
@@ -22,6 +24,68 @@ TestCase {
     // panel and goes with it. Switched on again, it is drawn over the panel
     // again. Until Arch Dock answers, a panel counts as switched on. Bars and
     // free panels never use that window, switched on or off.
+    // On the dock: inside its box, or over what it shows past the panel
+    // while the panel is open.
+    function test_pointOnDock() {
+        const past = [Qt.rect(60, -60, 40, 60)]
+        verify(DockWindowPolicy.pointOnDock(Qt.point(10, 10), 160, 40, past, true), "in the box")
+        verify(DockWindowPolicy.pointOnDock(Qt.point(10, 10), 160, 40, past, false), "in the box, collapsed")
+        verify(DockWindowPolicy.pointOnDock(Qt.point(80, -30), 160, 40, past, true), "over a hanging icon")
+        verify(!DockWindowPolicy.pointOnDock(Qt.point(80, -30), 160, 40, past, false), "collapsed: not the dock")
+        verify(!DockWindowPolicy.pointOnDock(Qt.point(20, -30), 160, 40, past, true), "past the panel, nothing there")
+        verify(!DockWindowPolicy.pointOnDock(Qt.point(160, 10), 160, 40, [], true), "just past the box")
+        verify(!DockWindowPolicy.pointOnDock(undefined, 160, 40, past, true), "no point")
+    }
+
+    Component {
+        id: hoverWindowComponent
+        Window {
+            width: 200
+            height: 200
+            visible: true
+            property alias dock: dockBox
+            property alias hover: dockHover
+            // A dock 40 px deep at the window's foot, an icon hanging 60 px
+            // past it (its own pointer area), as on an edge panel.
+            Item {
+                id: dockBox
+                x: 20
+                y: 120
+                width: 160
+                height: 40
+                property var shown: [Qt.rect(60, -60, 40, 60)]
+                property bool open: true
+                containmentMask: QtObject {
+                    function contains(point: point): bool {
+                        return DockWindowPolicy.pointOnDock(point, dockBox.width, dockBox.height,
+                                                            dockBox.shown, dockBox.open)
+                    }
+                }
+                HoverHandler { id: dockHover }
+                MouseArea { x: 60; y: -60; width: 40; height: 60; hoverEnabled: true }
+            }
+        }
+    }
+
+    // The dock's hover holds while the pointer is on its hanging icon past
+    // the panel, and lets go elsewhere past the panel or once collapsed.
+    function test_pointingAtWhatHangsPastThePanelStaysOnTheDock() {
+        const window = createTemporaryObject(hoverWindowComponent, testCase)
+        verify(window !== null)
+        verify(waitForRendering(window.contentItem))
+        mouseMove(window.contentItem, 100, 140)
+        tryVerify(function() { return window.hover.hovered }, 3000, "in the panel")
+        mouseMove(window.contentItem, 100, 90)
+        wait(100)
+        verify(window.hover.hovered, "on the hanging icon")
+        mouseMove(window.contentItem, 30, 90)
+        tryVerify(function() { return !window.hover.hovered }, 3000, "past the panel, nothing there")
+        window.dock.open = false
+        mouseMove(window.contentItem, 100, 90)
+        wait(100)
+        verify(!window.hover.hovered, "a collapsed panel's hanging place is not the dock")
+    }
+
     function test_aSwitchedOffPanelDrawsInItsPanel() {
         verify(!DockWindowPolicy.overlayWanted(true, true, "always", false), "switched off")
         verify(DockWindowPolicy.overlayWanted(true, true, "always", true), "switched on again")
