@@ -1416,3 +1416,11 @@ tests unsettled. None of them reaches what this piece changes.
 **Files.** `qml/runtime/SettingsPopup.qml`; `tests/PanelWindowCapabilityTest.cpp`;
 this report (and piece 8's Report 2), `CHANGELOG.md`,
 `docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`.
+
+### Report 2
+
+Recheck of the pushed commit `0ca9832` on a fresh clone of `origin/main`,
+built with one job (2346 seconds): the piece's two tests passed
+(`panel-window-capability-test` and `studio-truth-matrix-smoke`, 1387
+seconds), and all 1147 committed files are identical to the workspace's
+(`recheck-p12`).
