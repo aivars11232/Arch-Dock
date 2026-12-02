@@ -1773,6 +1773,14 @@ with its new expectation passed).
 Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
 `docs/KNOWN_LIMITATIONS.md`.
 
+### Report 2
+
+Recheck of the pushed commit `61750db` on a fresh clone of `origin/main`,
+built with one job (2244 seconds): the part's four tests passed
+(`panel-scene-test`, `icon-scene-test`, `window-interaction-smoke` and
+`edge-panel-3d-smoke`, 225 seconds), and all 1147 committed files are
+identical to the workspace's (`recheck-p10b`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
