@@ -1838,6 +1838,15 @@ seconds; `path-travel-smoke` failed at its known gate.
 `tst_WindowPreviewPopup.qml`, `PanelWindowCapabilityTest.cpp`. Records: this
 report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`.
 
+### Report 2
+
+Recheck of the pushed commit `f28d245` on a fresh clone of `origin/main`,
+built with one job (1999 seconds): the part's four tests passed
+(`dock-entry-test`, `window-preview-popup-test`,
+`panel-window-capability-test` and `window-interaction-smoke`, 851 seconds),
+and all 1149 committed files are identical to the workspace's
+(`recheck-p10c`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
