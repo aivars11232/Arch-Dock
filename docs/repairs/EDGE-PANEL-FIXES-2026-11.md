@@ -1781,6 +1781,63 @@ built with one job (2244 seconds): the part's four tests passed
 `edge-panel-3d-smoke`, 225 seconds), and all 1147 committed files are
 identical to the workspace's (`recheck-p10b`).
 
+## 10. Icon names beside the panel (part 3: fault 22)
+
+### Report 1
+
+On an edge panel or a bar an icon's name on hover was drawn inside the
+panel's own thin window, so Qt pushed it back over the icon and its
+neighbours. It now stands beside the panel on the desktop's side, in a small
+window of its own that Plasma places as it places its own panels'
+tooltips: above a bottom panel, below a top one, beside a side one. It
+appears after the usual delay and goes when the pointer leaves the icon.
+Free panels, which live in the desktop's full-screen window, keep their tip.
+
+**Choices** (each can be changed later): the name is shown in Plasma's own
+tooltip box (the check's proposed fix); drawing the free panels' box
+instead is possible. The line along the edge that keeps a popup on its icon
+is now one shared piece (`EdgeAttachLine.qml`) for the window list and the
+name.
+
+**Tests.** `tst_DockEntry` `test_nameStandsBesideAnEdgePanel` (on each edge
+the name window opens after the delay, on the panel's edge, with the icon's
+name, no tip inside the panel, and goes when the pointer leaves; a free
+panel keeps its tip); `tst_WindowPreviewPopup` `test_nameTipStandsOnItsEdge`
+(its edge, a tooltip that takes no input, attached to the line along the
+edge); the window list's own tests guard the shared line;
+`PanelWindowCapabilityTest` `dockWindowsAndBarPopupsFollowTheirRules` (the
+main.qml line).
+
+**Old-code proof** (`p10c-oldcode`, on `61750db`): every new check fails
+there.
+
+**Pictures** (the private test desktop; TEST VIEW; BEFORE = `61750db`,
+AFTER = this part): `p10c-22-names.png` (the middle icon's name on the
+bottom, top and right panels: inside the panel over the icons before,
+beside the panel on the desktop's side after) and `p10c-22-names-after2.png`
+(the same after the review's fixes, the name window click-through).
+
+**Review** (one read-only workflow: two reviewers, each finding checked by a
+skeptic). All six findings held and are fixed: the name window could take
+the pointer where its box meets the icon (Plasma's `outputOnly` acts on
+on-screen displays only; it is now click-through,
+`Qt.WindowTransparentForInput`); it stayed over the folder opening or menu a
+click opens (a press now puts it away until the pointer leaves, as Plasma's
+own tooltips go); a name that changed while shown was cut off (the text now
+sizes the window); the live smoke's QML-error scan left out the two new
+files; no test checked that the window shows; one test line could not fail.
+
+**Complete suite** (`p10c-suite`, serial): 157 of 158 passed in 3741
+seconds; `path-travel-smoke` failed at its known gate.
+
+**Files.** Code: `plasma-dock-widget/contents/ui/NameTipHost.qml` (new),
+`plasma-dock-widget/contents/ui/EdgeAttachLine.qml` (new),
+`plasma-dock-widget/contents/ui/DockEntry.qml`,
+`plasma-dock-widget/contents/ui/WindowPreviewHost.qml`,
+`plasma-dock-widget/contents/ui/main.qml`. Tests: `tst_DockEntry.qml`,
+`tst_WindowPreviewPopup.qml`, `PanelWindowCapabilityTest.cpp`. Records: this
+report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

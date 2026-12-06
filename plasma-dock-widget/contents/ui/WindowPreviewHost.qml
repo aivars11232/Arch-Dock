@@ -41,13 +41,7 @@ PlasmaCore.Dialog {
     // A Dialog's default property is its main item, so the line's component
     // is a property.
     readonly property Component placementComponent: Component {
-        Item {
-            readonly property int reach: Math.ceil(Math.max(1, Screen.width, Screen.height))
-            x: root.alongWidth ? -reach : 0
-            y: root.alongWidth ? 0 : -reach
-            width: (parent ? parent.width : 1) + (root.alongWidth ? 2 * reach : 0)
-            height: (parent ? parent.height : 1) + (root.alongWidth ? 0 : 2 * reach)
-        }
+        EdgeAttachLine { alongWidth: root.alongWidth }
     }
     onAnchorItemChanged: {
         if (placementItem) placementItem.destroy()

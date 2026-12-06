@@ -229,6 +229,12 @@
   the running mark sits at the screen edge, as bottom and left panels (and
   Plasma's own task manager) have it.
 
+- **Icon names beside edge panels.** On an edge panel or a bar an icon's
+  name on hover was drawn inside the panel, over the icon and its
+  neighbours. It now stands beside the panel on the desktop's side, in
+  Plasma's own tooltip box, placed as Plasma places its panels' tooltips.
+  Free panels keep their tip.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

@@ -11314,6 +11314,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     QVERIFY(!applet.isEmpty());
     for (const QString &code : {
              QStringLiteral("import \"DockWindowPolicy.js\" as DockWindowPolicy"),
+             // An edge panel's or bar's names stand beside it on the desktop.
+             QStringLiteral("nameBesidePanel: !root.freeSurface"),
              // An edge panel's or bar's icons on a decoration stand bare.
              QStringLiteral("panelDecorated: !root.freeSurface && parent.scenePanelDecorated === true"),
              QStringLiteral("panelDecorated: root.barScene !== null && root.barScene.decorationDrawn"),

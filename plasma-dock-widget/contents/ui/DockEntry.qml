@@ -31,6 +31,11 @@ Item {
     property bool panelDecorated: false
     // The screen edge an edge panel stands on (IconScene.screenEdge).
     property string screenEdge: "bottom"
+    // On an edge panel or a bar the icon's name stands beside the panel, on
+    // the desktop's side, in a small window of its own (NameTipHost): drawn in
+    // the panel's window it landed over the icons. A free panel keeps the tip
+    // in its own full-screen window.
+    property bool nameBesidePanel: false
     // Its stand stands on the panel (IconScene.standsOnPanel).
     property bool standsOnPanel: true
     // How thick its panel is, which its stand fits within (IconScene.panelThickness).
@@ -565,11 +570,13 @@ Item {
             root.dispatchMotionEvent("hover-enter");
         }
         onExited: {
+            root.namePressed = false;
             if (!root.dragging)
                 root.setHoveredIndex(-1);
             root.dispatchMotionEvent("hover-exit");
         }
         onPressed: mouse => {
+            root.namePressed = true;
             dragProxy.Drag.hotSpot = Qt.point(mouse.x + hoverArea.x, mouse.y + hoverArea.y);
             root.clickPulse = true;
             root.dispatchMotionEvent("press");
@@ -751,7 +758,7 @@ Item {
         // the visible icon keeps its pointer target.
         enabled: false
         visible: root.showTooltip && hoverArea.containsMouse && !root.dragging
-            && !root.windowPreviewAvailable
+            && !root.windowPreviewAvailable && !root.nameBesidePanel
         delay: Kirigami.Units.toolTipDelay
         timeout: -1
         text: root.toolTipText
@@ -762,6 +769,30 @@ Item {
             const popupItem = contentItem ? contentItem.parent : null
             if (popupItem && popupItem !== parent)
                 popupItem.containmentMask = transparentToolTipMask
+        }
+    }
+
+    // The name beside the panel: after the tooltip delay while the icon is
+    // hovered, gone as soon as the pointer leaves it.
+    readonly property bool nameBesideWanted: nameBesidePanel && showTooltip && hoverArea.containsMouse
+        && !dragging && !windowPreviewAvailable && toolTipText.length > 0 && !namePressed
+    // A press (opening a folder, a menu, a launch) puts the name away until
+    // the pointer leaves the icon, as Plasma's own tooltips go.
+    property bool namePressed: false
+    onNameBesideWantedChanged: if (!nameBesideWanted) nameTipLoader.active = false
+    Timer {
+        interval: Kirigami.Units.toolTipDelay
+        running: root.nameBesideWanted && !nameTipLoader.active
+        onTriggered: nameTipLoader.active = true
+    }
+    Loader {
+        id: nameTipLoader
+        objectName: "dockEntryNameTip"
+        active: false
+        sourceComponent: NameTipHost {
+            text: root.toolTipText
+            panelEdge: root.screenEdge
+            anchorItem: hoverArea
         }
     }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtTest
+import org.kde.plasma.core as PlasmaCore
 import "../plasma-dock-widget/contents/ui" as DockUi
 
 TestCase {
@@ -119,6 +120,52 @@ TestCase {
             verify(tile !== null)
             tryCompare(tile, "visible", !decorated, 3000, decorated ? "bare on a decoration" : "a tile without one")
         }
+    }
+
+    function test_nameStandsBesideAnEdgePanel_data() {
+        return [
+            { tag: "bottom", edge: "bottom", location: PlasmaCore.Types.BottomEdge },
+            { tag: "top", edge: "top", location: PlasmaCore.Types.TopEdge },
+            { tag: "left", edge: "left", location: PlasmaCore.Types.LeftEdge },
+            { tag: "right", edge: "right", location: PlasmaCore.Types.RightEdge },
+            { tag: "free", edge: "free", free: true }
+        ]
+    }
+
+    // On an edge panel or a bar the icon's name stands beside the panel, on
+    // the desktop's side, in a window of its own, after the tooltip delay and
+    // only while the icon is hovered; the tip inside the panel stays off. A
+    // free panel keeps its tip.
+    function test_nameStandsBesideAnEdgePanel(data) {
+        const item = createHostedEntry({ showTooltip: true, nameBesidePanel: !data.free, screenEdge: data.edge })
+        const loader = findChild(item, "dockEntryNameTip")
+        const tip = findChild(item, "dockEntryToolTip")
+        verify(loader !== null && tip !== null)
+        mouseMove(item, item.width / 2, item.height / 2)
+        if (data.free) {
+            tryVerify(function() { return tip.visible }, 3000, "a free panel keeps its tip")
+            wait(1200)
+            verify(!loader.active, "and opens no window of its own")
+            return
+        }
+        tryVerify(function() { return loader.active && loader.item !== null }, 5000, "the name opens beside the panel")
+        tryVerify(function() { return loader.item.visible }, 3000, "the name window shows")
+        compare(loader.item.objectName, "nameTipHost")
+        compare(loader.item.location, data.location)
+        compare(loader.item.text, item.toolTipText)
+        verify(!tip.visible, "no tip inside the panel")
+        // A press puts it away until the pointer leaves the icon.
+        mousePress(item, item.width / 2, item.height / 2)
+        tryVerify(function() { return !loader.active }, 3000, "gone on a press")
+        mouseRelease(item, item.width / 2, item.height / 2)
+        wait(1200)
+        verify(!loader.active, "not back while the pointer stays")
+        mouseMove(item, -40, -40)
+        tryVerify(function() { return !loader.active }, 3000, "gone when the pointer leaves")
+        mouseMove(item, item.width / 2, item.height / 2)
+        tryVerify(function() { return loader.active }, 5000, "back on the next hover")
+        mouseMove(item, -40, -40)
+        tryVerify(function() { return !loader.active }, 3000, "and gone again")
     }
 
     function test_toolTipOverAnExposedEntryDoesNotTakeItsPress() {

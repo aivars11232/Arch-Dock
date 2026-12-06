@@ -2264,6 +2264,8 @@ PlasmoidItem {
             showReflection: root.configuration.showReflections
             showIndicator: root.configuration.showIndicators
             showTooltip: root.configuration.showTooltips
+            // An edge panel's or bar's names stand beside it on the desktop.
+            nameBesidePanel: !root.freeSurface
             motion: root.configuration.iconAnimation
             motionTrigger: root.configuration.animationTrigger
             motionIntensity: root.configuration.animationIntensity

@@ -322,6 +322,18 @@ change). Tests: tst_PanelScene
 `edgePanelIconsKeepThePointerAsTheyMove` and visibility-window.py's window
 lists now expect the real edge's outward side.
 
+Piece 10, part 3 (fault 22): DockEntry `nameBesidePanel` (set by main.qml
+off free panels) turns the in-scene `QQC2.ToolTip` off and, after
+`Kirigami.Units.toolTipDelay` while the icon is hovered (not dragged, no
+window list), loads `NameTipHost`: a `PlasmaCore.Dialog` of type Tooltip,
+`outputOnly`, its location the panel's edge, attached to an
+`EdgeAttachLine` through the icon's pointer area (the line along the edge
+that keeps Plasma from moving a popup to the screen's middle, now shared
+with `WindowPreviewHost`). Tests: tst_DockEntry
+`test_nameStandsBesideAnEdgePanel`; tst_WindowPreviewPopup
+`test_nameTipStandsOnItsEdge`; PanelWindowCapabilityTest
+`dockWindowsAndBarPopupsFollowTheirRules` (the main.qml line).
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line

@@ -15,6 +15,7 @@ TestCase {
 
     Component { id: popupComponent; WindowPreviewPopup {} }
     Component { id: hostComponent; DockUi.WindowPreviewHost { thumbnailsEnabled: false } }
+    Component { id: nameTipComponent; DockUi.NameTipHost {} }
     Component {
         id: anchorWindowComponent
         Window {
@@ -239,6 +240,34 @@ TestCase {
         })
         verify(host !== null)
         compare(host.location, data.location)
+    }
+
+    // An icon's name beside an edge panel: on the panel's edge, attached to
+    // the same line along it as the window list (EdgeAttachLine), so it stays
+    // on its icon; a tooltip that takes no input.
+    function test_nameTipStandsOnItsEdge_data() {
+        return test_hostLocations_data().filter(function(row) { return row.edge !== "free" })
+    }
+    function test_nameTipStandsOnItsEdge(data) {
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const point = findChild(window, "previewPoint")
+        verify(waitForRendering(point))
+        const tip = createTemporaryObject(nameTipComponent, testCase,
+                                          { anchorItem: point, panelEdge: data.edge, text: "Example" })
+        verify(tip !== null)
+        compare(tip.location, data.location)
+        compare(tip.type, PlasmaCore.Dialog.Tooltip)
+        verify((tip.flags & Qt.WindowTransparentForInput) !== 0, "it takes no input")
+        verify(tip.visible, "it shows")
+        const line = tip.visualParent
+        verify(line !== null && line !== point && line.parent === point, "a line through the point")
+        const alongWidth = data.edge === "top" || data.edge === "bottom"
+        compare(alongWidth ? line.height : line.width, 1, "across the edge the line is the point")
+        verify((alongWidth ? line.width : line.height) >= 2 * Math.max(point.Screen.width, point.Screen.height),
+               "a screen's length either way")
+        compare(tip.mainItem.objectName, "nameTipText")
+        compare(tip.mainItem.text, "Example")
     }
 
     function test_liveHostPlacement_data() { return test_hostLocations_data() }
