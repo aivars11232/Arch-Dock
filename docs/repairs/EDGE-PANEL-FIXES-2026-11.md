@@ -2484,6 +2484,15 @@ check of its travel step, as at the piece before).
 `tests/visibility-window.py`, `CMakeLists.txt`. Records: this report,
 `CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
 
+### Report 2
+
+Recheck of the pushed commit `f6abae7` on a fresh clone of `origin/main`,
+built with one job (1875 seconds): the part's five tests passed
+(`panel-window-capability-test`, `cover-hiding-test`,
+`plasma-panel-adapter-test`, `folder-interaction-smoke` and
+`visibility-status-test`, 895 seconds), and all 1150 committed files are
+identical to the workspace's (`recheck-p11b-26`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
