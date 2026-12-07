@@ -419,6 +419,60 @@ the calls in `checkRequestedRemovals` (run by no test) and
 `operations.commit` (run by profile-matrix-apply, whose first apply leaves
 Bottom, Top and Side out, without a check of what it forgets).
 
+Piece 11, part 2 (fault 26): the constructor's window-change re-decision
+calls `PanelWindow::decideCoverPanelHiding` (PanelWindowNativePlacement.cpp)
+for each panel. A Plasma-held Hide-for-maximized panel whose interaction
+guards are held is left as Plasma has it when the windows alone would hide
+it (`nativePanelVisibilityDecision(..., withGuards = false)`); a reveal the
+windows ask for still applies. `reportPanelInteractionGuards` calls
+`panelLeftAlone` when a panel's guards all clear: the panel joins
+`m_panelsLeftAlone`, and `m_panelLeftAloneTimer` (400 ms single shot, the
+bars' `ConcealDelayMs`) runs `decidePanelsLeftAlone`, which waits again
+while a recovery runs or a Panel Studio settings adoption is under way
+(`m_nativePanelRecoveryActive`, `m_settingsTransactionAdoptionActive`), and
+while `profileBusy()` leaves the set to the profile manager's `changed`
+hook. `reconcileNativePanelVisibility` resolves with `coverController` set
+(`supportedModes` stays as the watcher allows), so without the
+`WindowWatcher` a cover panel is decided on the windows known and the saving
+Always-visible fallback is not taken for it; called with `followingWindows`
+(by `decideCoverPanelHiding`: a change of the windows, or a panel left
+alone), a failed apply is recorded and returns false instead of taking the
+saving fallback; recovery passes, `setPanelVisible`,
+`applyNativePanelVisibilityMode` and Panel Studio's visibility host step
+(`applyPanelSettingsHosts`) still take it. `nativePanelVisibilityStatus`
+sets the live `watcherAvailable` on a recorded result,
+`WindowWatcher::availableChanged` bumps the revision Panel Studio reads, and
+`VisibilityStatus.waitsForWindows` makes the wait an orange line, and Panel
+Studio's `visibilityMode` choices (`panelSettingsEditorFields`) set
+`coverController` when the candidate, or the panel a draft was made from
+(`savedVisibilityMode`, passed by `panelSettingsEditorProjection` from
+`draft.previousPanel`, so on the Profiles page too), is set to `cover`, so
+such a panel keeps that choice while the watcher is away; a preset trial's
+projection passes none. `WindowWatcher`'s constructor starts its reload
+timer when the first load fails. Tests: PanelWindowCapabilityTest
+`coverPanelInUseIsDecidedWhenItsGuardsClear`,
+`coverPanelKeepsItsSettingWhileKWinIsAway`,
+`coverPanelFollowsTheWindowsAgainAfterKWinIsBack`,
+`coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding` and
+`windowScriptIsLoadedWhenKWinComesUpLate` in the new `cover-hiding-test`
+(the same binary under dbus-run-session; the test process stands in for
+Plasma's shell and KWin's scripting, with `tests/FakePlasmaHost.h` shared
+with PlasmaPanelAdapterTest; `ARCHDOCK_TEST_PRIVATE_BUS` skips every other
+test); tst_VisibilityStatus `test_coverWaitingForKWinIsReported`;
+visibility-window.py `used_cover_panel_over_a_maximized_window` in
+folder-interaction-smoke. Noticed, not fixed (the owner asked on 7 December
+for a piece of its own): Panel Studio's Apply of a Visibility change whose
+Plasma state is the remembered one is refused
+(`uncommitted-visibility-fallback`): `reconcileNativePanelVisibility`
+returns early when the remembered state key (containment, hiding, switched
+off; no mode) matches, recording nothing new, and the Studio's visibility
+step reads the earlier result back. Seen for cover to always while the
+windows showed the panel; read in the code, also always to cover while they
+would show it (Panel Studio in front) and any mode change of a switched-off
+panel (`resolveNativeVisibility` gives autohide for every mode then); a
+profile forgets the key first (PanelWindowPresets.cpp). The smoke step puts
+its mode back with `setPanelVisibilityMode` for that reason.
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line

@@ -2245,6 +2245,245 @@ built with one job (1850 seconds): the part's two tests passed
 and all 1149 committed files are identical to the workspace's
 (`recheck-p11b-28`).
 
+## 11. Hide for maximized windows (part 2: fault 26)
+
+### Report 1
+
+**Fault 26.** Two things went wrong with Hide for maximized windows on
+Bottom, Top and Side, the panels Plasma holds. While the panel was in use
+(the pointer on it, a folder, menu or window list open, a drag), Arch Dock
+counted it as one that must be shown, so the next change of the windows
+switched Plasma's panel to always shown, which takes room from maximized
+windows or stands over them; when the use ended nothing switched it back,
+so it stayed shown until some other window changed (since 5 September,
+`f61c9ab`). And when KWin's list of windows was briefly away, as in a KWin
+restart, Arch Dock gave up on the mode: it saved the panel as Always
+visible for good, and a switched-off panel was switched on and saved as on
+(the saving since 23 August, `fac95a6`; a KWin restart reaches it since
+26 November, `3598b1b`, in 0.1.1-55 and 0.1.1-56).
+
+**What changed.** A change of the windows no longer shows a panel for being
+in use. While it is in use, a panel the windows would hide stays as Plasma
+has it: Plasma keeps an auto-hidden panel up while the pointer, a drag or
+one of its popups or menus is on it (Plasma's
+`PanelView::restoreAutoHide`). A panel the windows call for, as when the
+maximized window is minimized from it, is shown at once, as before. When
+the panel's widget reports that nothing holds the panel any more, Arch Dock
+decides it again from the windows 0.4 s later, the pause Arch Dock's own
+bars take before hiding once the pointer leaves them. That waits while a
+recovery runs or Panel Studio's settings are being taken over, and while a
+profile is being applied it waits until profiles settle.
+
+Without KWin's list of windows the panel is decided on the windows known,
+none then: shown for the moment, or hidden when switched off, as Arch
+Dock's own bars stay shown when they cannot hide. Nothing of it is saved,
+and the panel follows the windows again once KWin sends them. Panel Studio
+shows an orange line meanwhile: "KWin has not sent its list of windows
+yet: until it does, the panel stays shown (or off) and keeps Hide for
+maximized windows." Beside that line Panel Studio goes on showing the
+panel's own setting, where its Visibility list left that mode out and read
+Always visible, and offers it again after another one is picked before
+Apply; the Profiles page does the same for a profile's own copy of such a
+panel. Other panels are offered the mode once the list is there, as
+before. Arch Dock started before KWin could take its window script never
+tried again, so such a panel had no windows to follow for the whole
+session; it now tries again for five seconds, as after a KWin restart. And
+a hiding that Plasma does not take after a change of the windows was
+replaced by a saved Always visible, the same write as after a KWin
+restart; it is now shown in Panel Studio's orange line and tried again at
+the next change. Nothing else looks different.
+
+**Tests.** Five new checks run in a new test entry, `cover-hiding-test`:
+the capability test's own program on a private message bus of its own,
+where the test stands in for Plasma's shell and KWin's scripting (the
+Plasma part shared with the Plasma panel adapter's test, moved into
+`tests/FakePlasmaHost.h`). It also takes Arch Dock's own bus name, so the
+installed Arch Dock is never started by the bus, and it refuses to run
+unless its settings folders are test folders; in the usual run of the
+capability test the five are skipped.
+`coverPanelInUseIsDecidedWhenItsGuardsClear`: over a maximized window the
+panel is hidden; reported in use, a window added leaves Plasma's hiding as
+it was and sends Plasma nothing; the maximized window minimized from it
+shows it at once; left alone with nothing maximized it stays shown; used
+again while a window is maximized it stays shown, and hides once it is left
+alone, not at once but within 2 seconds; the panel's own setting never
+changes. `coverPanelKeepsItsSettingWhileKWinIsAway`: a switched-off panel
+over a maximized window; KWin leaves and comes back before its scripting
+takes the window script: the panel keeps Hide for maximized windows and
+stays off, Plasma's panel is not touched, what Panel Studio reads says the
+list of windows is away, and its Visibility list still holds Hide for
+maximized windows for the panel, also in a draft that picks Always visible,
+while the top panel is offered Auto hide but not it; set to Always visible
+at the end, the panel, still held by Plasma, is not offered it either.
+`coverPanelFollowsTheWindowsAgainAfterKWinIsBack`: a panel that is on,
+through the same restart: shown meanwhile with its setting kept; once
+KWin's scripting takes the script, Panel Studio is told and the maximized
+window hides the panel again.
+`coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding`: Plasma's script fails
+on the first hiding: the panel keeps its setting, its status reports the
+failure with no Always visible put in its place, and the next change of the
+windows hides it. `windowScriptIsLoadedWhenKWinComesUpLate`: KWin's
+scripting refuses the window script as Arch Dock starts, then takes it at a
+later try; Panel Studio's Visibility list offers Hide for maximized windows
+then, and not before. `test_coverWaitingForKWinIsReported`
+(`tests/tst_VisibilityStatus.qml`): the orange line while the list is away,
+after an error code when there is one, and none for other modes or once the
+list is back. On the private desktop,
+`used_cover_panel_over_a_maximized_window` in `folder-interaction-smoke`
+(real Plasma and KWin): the tested panel (on the right edge by then),
+hidden over a maximized TEST VIEW window and reported in use while the
+window goes full screen and back, keeps Plasma's auto-hide throughout and
+the window keeps its whole size, also once the panel is left alone; shown
+over a window that is not maximized, then used while the window is
+maximized, it stays shown in use (the window making room for it) and hides
+within 2 seconds of being left alone, the window taking its whole size
+again. The use begins once Arch Dock's own passes over its Plasma panels
+after the switch to Hide for maximized windows are over: such a pass
+decides a panel in use as shown, as before.
+
+**Old-code proof.** On the code before this fix the five checks fail where
+they should: a window added while the panel is in use switches Plasma's
+panel to always shown (line 7123); a KWin restart overwrites the panel's
+setting with Always visible, switched off or on (lines 7183 and 7247); a
+hiding Plasma refuses is replaced by a saved Always visible (line 7288);
+KWin's scripting, refusing the window script as Arch Dock starts, is never
+asked again (line 7323). The orange line's check fails too (line 98), and
+the Plasma panel adapter's 37 checks pass with their stand-in moved into
+the shared header. With one part of the fix taken out at a time, each
+fails at its own step: deciding a panel in use with its guards, at line
+7123; without the decision once it is left alone, at line 7147 (it never
+hides again); deciding as before while KWin's list is away, at lines 7183
+and 7247; taking the saving fallback after a change of the windows, at
+line 7288; without the tries at start, at line 7323; with the watcher's
+state kept as recorded, at lines 7190 and 7249 (Panel Studio is not told
+the list is away); without Panel Studio being told when the list comes
+back, at line 7260; with Panel Studio's list leaving the panel's own
+setting out while KWin's list is away, at line 7195; with a draft
+forgetting it once another one is picked, at line 7197; with the mode
+offered to every panel meanwhile, at lines 7206 and 7320; with it kept for
+any panel Plasma holds rather than for one set to it, at line 7216. With
+the whole fix the five pass.
+
+**On the private desktop.** On the code before the fix the step fails:
+the panel, reported in use while the window went full screen and back,
+was switched to always shown, and 2 seconds after the use ended it was
+still shown over the maximized window (KWin had kept the window's size
+from before it went full screen, so the panel covered its right side).
+With the fix the step passes: Plasma's auto-hide stayed throughout, the
+maximized window keeping 1280 by 680; shown in use over it, the panel
+left the window 1188 wide, and hid within 2 seconds of being left alone.
+Pictures: `p11b-26-pictures-before` and `p11b-26-pictures-after`
+(`cover-panel-in-use`, `cover-panel-after-use`), side by side in
+`p11b-26-before-after.png`.
+
+**Read, not checked.** That a panel whose widget reports nothing held is
+decided only once a recovery or the taking over of Panel Studio's
+settings is over, and once profiles settle while a profile is being
+applied, is checked by no test (read in the code). A folder or window
+list opened from the panel takes the keyboard, so the maximized window is
+not the active one while it is open: the windows then call for the panel,
+and the maximized window makes room for it until the folder closes, as
+before (read in the code, not tried); after that the panel follows the
+windows again 0.4 s after it is left. That the Profiles page keeps the
+mode for a profile's own copy of a panel set to it, as Panel Studio does,
+is read in the code (both pages build their lists the same way), not
+checked.
+
+**Not changed.** Panel Studio, a profile or Arch Dock's look at its Plasma
+panels deciding the panel while it is in use still count the use and show
+it; the end of the use decides it again, and a change of the windows does
+too once the panel is no longer in use, or when the windows call for it. A
+profile holding such a panel is still refused while KWin's list of windows
+is away, as before: the profile's own check counts Hide for maximized
+windows only while the list is there, although the Profiles page shows the
+panel's setting meanwhile; it can be applied again once the list is back.
+A preset tried on such a panel meanwhile offers the preset's own
+Visibility and the ways to hide available then, not the panel's setting,
+as before: a preset sets a Visibility of its own, and one tried on a new
+panel has no setting to keep.
+
+**Noticed, not fixed.** Panel Studio refuses a change of a Plasma-held
+panel's Visibility that leaves Plasma's panel as it already is: Arch Dock
+sends Plasma nothing, reads back the earlier hiding and rolls the change
+back (since 26 August, `c55a89b`; a profile is not affected). On the
+private desktop it refused Hide for maximized windows to Always visible
+while the windows had the panel shown, so the new step there puts the
+panel's mode back with the call that saves it. Read in the code, it also
+refuses Always visible to Hide for maximized windows while the windows
+would show the panel (as while Panel Studio itself is in front), and any
+change of a switched-off panel's Visibility. The owner asked on 7 December
+for it to be fixed, in a piece of its own. Also read in the code, and
+older than this fix: a hiding Plasma does not take in a recovery pass,
+when a panel is switched off or on, on Panel Studio's Apply of a
+Visibility change, or through Arch Dock's own call that sets a panel's
+Visibility is still replaced by a saved Always visible, and a panel being
+switched off is then saved as on; in Panel Studio, Apply reports such a
+switch-off of an Always visible panel as done.
+
+**Review.** A read-only round in five parts (the panel in use, KWin away,
+the tests, the records, what is missing), each finding checked by two
+readers told to refute it: 18 findings, 12 upheld by both, 5 by one, 1 by
+neither. Fixed: a panel keeping Hide for maximized windows while KWin's
+list was away read Always visible in Panel Studio, and an open Panel Studio
+still did once the list was back: such a panel now keeps the mode among its
+own choices meanwhile (checked in two of the tests). A step meant to show
+that a panel with another hiding is left as it is could not fail (no Plasma
+panel stood behind it, and one that had a panel would find its hiding
+already set): taken out, with its line here. The CHANGELOG and a test
+comment read as if an open folder no longer showed the panel. The records
+said the pause waits for every Panel Studio change, named only a change of
+the windows for the decision that is reported rather than saved, said a
+change of the windows decides a panel still in use, left the pause's waits
+out of what no test checks, and gave the older Studio refusal one direction
+only; a comment in the private-desktop step claimed more than its checks.
+Recorded, not changed: a profile refused while KWin's list is away, and the
+saving fallback left in recovery passes, the panel switch and Arch Dock's
+own Visibility call (both older). Left, with reasons: that a hiding Plasma
+refuses is tried again at every change of the windows, unpaced (one reader
+upheld it; the other traced in Plasma 6.8.3 that a refusal that lasts
+refuses showing too, and a failed read of Plasma's panel was already tried
+again at every change); that the private-desktop step reads only the
+pointer among the guards the dock reports (refuted by both: nothing in the
+step sets another). A second, narrower round on what changed after the
+first (the new Studio rule, the changed tests, the rewritten records), each
+finding again checked by two readers: 9 findings, 6 upheld by both, 2 by
+one, 1 by neither. Fixed: while KWin's list was away the panel's own
+setting left Panel Studio's list once another was picked before Apply, so
+it could not be picked back (Apply of Always visible was then refused, and
+only dropping every pending change or picking another hiding got out): a
+draft in Panel Studio now keeps among its choices the setting of the panel
+it was made from (checked with a draft), and so does one on the Profiles
+page (read in the code); the tests could not tell a list kept for the
+setting from one kept for any panel Plasma holds, and their checks that a
+mode is not offered would also pass on an empty list: the panel is now set
+to Always visible at the end, still held by Plasma, and the lists are
+checked to offer Auto hide; a comment in the private-desktop step still
+said a panel switched to always shown makes room; the records gave the
+profile refusal a reason that no longer holds and left Panel Studio's own
+Apply out of the paths that still save Always visible; the proofs' variant
+writer, outside the repository, named one of the two tests a variant fails.
+Left, with reasons: that a window list opened by pointing leaves the
+maximized window active (refuted by both: the list is a window that takes
+the keyboard, and KWin activates it when it is shown); that a preset tried
+on such a panel is not offered the panel's own setting (a preset sets its
+own, see Not changed). A third, small round on that change (two readers,
+each finding checked by two more): 2 findings, both upheld by both, both
+about this paragraph, which left out the variant writer and the preset
+trial and gave the Profiles page a check no test makes: corrected.
+
+**Complete suite** (`p11b-26-suite`, serial): 158 of 159 passed in 3672
+seconds; `path-travel-smoke` failed at its known gate (the star outline
+check of its travel step, as at the piece before).
+
+**Files.** Code: `src/panel/PanelWindow.h`, `src/panel/PanelWindow.cpp`,
+`src/panel/PanelWindowNativePlacement.cpp`,
+`src/panel/PanelWindowScreens.cpp`, `src/panel/PanelWindowSettings.cpp`,
+`src/WindowWatcher.cpp`, `qml/runtime/VisibilityStatus.js`. Tests:
+`tests/PanelWindowCapabilityTest.cpp`, `tests/FakePlasmaHost.h` (new),
+`tests/PlasmaPanelAdapterTest.cpp`, `tests/tst_VisibilityStatus.qml`,
+`tests/visibility-window.py`, `CMakeLists.txt`. Records: this report,
+`CHANGELOG.md`, `docs/CURRENT_STATE.md`, `docs/KNOWN_LIMITATIONS.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

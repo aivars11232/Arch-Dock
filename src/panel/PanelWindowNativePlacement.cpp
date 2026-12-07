@@ -182,7 +182,12 @@ QVariantMap PanelWindow::nativePanelVisibilityStatus(const QString &panelId) con
     const auto recorded = m_nativePanelVisibilityResults.constFind(panelId);
     if (recorded != m_nativePanelVisibilityResults.cend())
     {
-        return recorded.value();
+        // Whether KWin's window list is there now, not when the result was
+        // recorded: Panel Studio's line about Hide for maximized windows
+        // waiting for it reads this.
+        QVariantMap result = recorded.value();
+        result.insert(QStringLiteral("watcherAvailable"), m_windowWatcher.available());
+        return result;
     }
 
     const bool nativePanel = m_panelRegistry.panelIds().contains(panelId) &&
@@ -340,7 +345,8 @@ ArchDock::NativeVisibilityCapabilities PanelWindow::nativeVisibilityCapabilities
 ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
     const QString &panelId,
     ArchDock::PanelVisibilityMode mode,
-    bool visible) const
+    bool visible,
+    bool withGuards) const
 {
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition || definition->host.kind != ArchDock::PanelHostKind::NativeEdge)
@@ -348,12 +354,12 @@ ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
         return ArchDock::PanelVisibilityDecision::Reveal;
     }
 
-    return nativePanelVisibilityDecision(*definition, mode, visible);
+    return nativePanelVisibilityDecision(*definition, mode, visible, withGuards);
 }
 
 ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
     const ArchDock::PanelDefinition &definition,
-    ArchDock::PanelVisibilityMode mode, bool visible) const
+    ArchDock::PanelVisibilityMode mode, bool visible, bool withGuards) const
 {
     const auto screens = QGuiApplication::screens();
     QStringList ids;
@@ -376,8 +382,12 @@ ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
     input.manualHideRequested = !visible;
     // A panel the user is actively using may not be concealed. The applet is
     // the only thing that knows a menu is open or a drag is in flight, so its
-    // last reported guards are the input here.
-    input.locks = m_panelInteractionGuards.value(definition.identity.id);
+    // last reported guards are the input here, unless only the windows are
+    // asked about.
+    if (withGuards)
+    {
+        input.locks = m_panelInteractionGuards.value(definition.identity.id);
+    }
     input.windows.reserve(m_windowModel.windows().size());
     for (const WindowItem &window : m_windowModel.windows())
     {
@@ -431,13 +441,75 @@ std::optional<bool> PanelWindow::nativePanelTemporarilyHidden(
     return std::nullopt;
 }
 
+void PanelWindow::decideCoverPanelHiding(const QString &panelId)
+{
+    const std::optional<ArchDock::PanelVisibilityMode> mode =
+        ArchDock::normalizedPanelVisibilityMode(
+            m_panelRegistry.panelValue(
+                panelId, QStringLiteral("visibilityMode")).toString());
+    if (!mode.has_value() ||
+        *mode != ArchDock::PanelVisibilityMode::HideForMaximizedOrFullscreen)
+    {
+        return;
+    }
+    const int containmentId = nativePanelId(panelId);
+    const QString ownershipToken = nativeOwnershipToken(panelId).trimmed();
+    if (containmentId < 0 || ownershipToken.isEmpty())
+    {
+        return;
+    }
+    const bool visible = m_panelRegistry.panelValue(
+        panelId, QStringLiteral("visible")).toBool();
+    // In use, a panel the windows would hide stays as Plasma has it: Plasma's
+    // own auto-hide keeps a panel shown while the pointer, a drag or one of
+    // its popups is on it, and showing it for the use alone would make room
+    // for it, which shrinks a maximized window. A panel the windows call for
+    // is shown at once.
+    if (m_panelInteractionGuards.value(panelId) != ArchDock::PanelVisibilityLocks{} &&
+        nativePanelVisibilityDecision(panelId, *mode, visible, false) ==
+            ArchDock::PanelVisibilityDecision::Conceal)
+    {
+        return;
+    }
+    reconcileNativePanelVisibility(
+        panelId, containmentId, ownershipToken, *mode, visible, {}, true);
+}
+
+void PanelWindow::panelLeftAlone(const QString &panelId)
+{
+    m_panelsLeftAlone.insert(panelId);
+    m_panelLeftAloneTimer.start();
+}
+
+void PanelWindow::decidePanelsLeftAlone()
+{
+    // Never inside a recovery, or while Panel Studio's settings are being
+    // taken over: put off until it is over. While a profile is applied, or
+    // waits to be recovered, the panels wait until profiles settle.
+    if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive)
+    {
+        m_panelLeftAloneTimer.start();
+        return;
+    }
+    if (profileBusy())
+    {
+        return;
+    }
+    const QSet<QString> panels = std::exchange(m_panelsLeftAlone, {});
+    for (const QString &panelId : panels)
+    {
+        decideCoverPanelHiding(panelId);
+    }
+}
+
 bool PanelWindow::reconcileNativePanelVisibility(
     const QString &panelId,
     int containmentId,
     const QString &ownershipToken,
     ArchDock::PanelVisibilityMode requestedMode,
     bool visible,
-    QVariantMap persistValues)
+    QVariantMap persistValues,
+    bool followingWindows)
 {
     if (barHosted(panelId))
     {
@@ -449,9 +521,16 @@ bool PanelWindow::reconcileNativePanelVisibility(
     const QStringList supportedModes = ArchDock::supportedNativeVisibilityModes(capabilities);
     const ArchDock::PanelVisibilityDecision decision = nativePanelVisibilityDecision(
         panelId, requestedMode, visible);
+    // Without KWin's window reports (while KWin restarts, say) a panel set to
+    // Hide for maximized windows is decided on the windows known, none then:
+    // shown for the moment, or hidden when switched off. Nothing of it is
+    // saved, and the panel follows the windows again once they are reported.
+    // The modes offered stay those the window watcher allows.
+    ArchDock::NativeVisibilityCapabilities deciding = capabilities;
+    deciding.coverController = true;
     const ArchDock::NativeVisibilityResolution resolution =
         ArchDock::resolveNativeVisibility(
-            requestedMode, decision, !visible, capabilities);
+            requestedMode, decision, !visible, deciding);
 
     const auto persistence = [this, panelId](const QVariantMap &values)
         -> ArchDock::PlasmaPanelPersistence
@@ -607,6 +686,18 @@ bool PanelWindow::reconcileNativePanelVisibility(
             structured.insert(QStringLiteral("status"), QStringLiteral("fallback-failed"));
         }
         recordNativePanelVisibilityResult(panelId, std::move(structured));
+        return false;
+    }
+
+    if (followingWindows)
+    {
+        // Decided from the windows (a change of them, or the panel left
+        // alone): what Plasma did not take is reported and tried again at
+        // the next decision, never saved as Always visible in its place.
+        recordNativePanelVisibilityResult(
+            panelId,
+            structuredResult(applied, targetMode, targetHostMode, false,
+                             applied.errorCode, QString{}));
         return false;
     }
 

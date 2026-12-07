@@ -273,6 +273,26 @@
   longer hold Profiles up either, from the moment Arch Dock sees that the
   Plasma panel is gone (about half a minute after Plasma deletes it).
 
+- **Hide for maximized windows after use and after a KWin restart.** On
+  Bottom, Top and Side, which Plasma holds, using the panel over a maximized
+  window (the pointer on it, a menu or folder open) while a window changed
+  switched it to always shown, so it stayed up beside or over the maximized
+  window until another window changed. Now a panel the windows would hide
+  stays as Plasma has it while it is in use: Plasma itself keeps it up while
+  the pointer, a drag or one of its menus is on it. A folder or window list
+  opened from it still shows it until it closes, as before (the maximized
+  window is then not the active one). Once the panel is left alone, it
+  follows the windows again 0.4 s later (the pause Arch Dock's own bars take
+  before hiding). After a KWin restart such a panel was saved as Always
+  visible for good, and a switched-off one was switched on; it now keeps its
+  setting, which Panel Studio goes on showing, and stays shown (or off)
+  until KWin sends its list of windows again, which Panel Studio says in an
+  orange line meanwhile, then hides for maximized windows as before. Arch
+  Dock started before KWin could take its window script now tries again, as
+  after a KWin restart, and a hiding Plasma does not take after a change of
+  the windows is tried again at the next change instead of being replaced by
+  a saved Always visible.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

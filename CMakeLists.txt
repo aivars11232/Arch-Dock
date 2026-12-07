@@ -1720,6 +1720,19 @@ if(BUILD_TESTING)
   # The update guard, from the same backend build.
   add_test(NAME update-guard-test COMMAND panel-window-capability-test updateGuardHoldsEveryChange
     updateControlsStayOffTheBus quitWaitsForTheUpdate quitDuringTheRestartSaysSo openingStudioChecksRestartNeeded)
+  # Hide for maximized windows against Plasma's shell and KWin's scripting
+  # played by the test on a private bus of its own; no display is reachable
+  # from it. The same backend build.
+  add_test(NAME cover-hiding-test
+    COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
+      dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
+      coverPanelInUseIsDecidedWhenItsGuardsClear
+      coverPanelKeepsItsSettingWhileKWinIsAway
+      coverPanelFollowsTheWindowsAgainAfterKWinIsBack
+      coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding
+      windowScriptIsLoadedWhenKWinComesUpLate)
+  set_tests_properties(cover-hiding-test PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-cache")
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-cache")
   set_tests_properties(

@@ -231,11 +231,17 @@ bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
     }
     m_panelInteractionGuards.insert(panelId, locks);
     // A guard that has just been raised or cleared can change whether the host
-    // should be showing the panel, so the decision is announced rather than
-    // waiting for the next unrelated change. Only the revision is published:
-    // reporting a guard must not trigger a recovery sweep.
+    // should be showing the panel, so the change is announced rather than
+    // waiting for the next unrelated one, and a panel left alone (nothing held
+    // any more) is decided again as a change of the windows decides it, after
+    // a short pause and outside this call. That panel only: reporting a guard
+    // never starts a recovery sweep.
     ++m_visibilityRevision;
     emit visibilityRevisionChanged();
+    if (locks == ArchDock::PanelVisibilityLocks{})
+    {
+        panelLeftAlone(panelId);
+    }
     return true;
 }
 

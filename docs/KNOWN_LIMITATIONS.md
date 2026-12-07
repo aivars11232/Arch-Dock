@@ -58,6 +58,21 @@ stacks.
 A panel switched off (Panels > Behavior > Visible) draws its dock in its
 Plasma panel, which Plasma hides with it.
 
+A panel set to Hide for maximized windows follows the windows KWin reports
+to Arch Dock. While KWin has not sent that list (KWin restarting, or not
+ready for Arch Dock's window script within five seconds of Arch Dock
+starting), the panel stays shown, or off if switched off, and keeps its
+setting, which Panel Studio goes on showing with an orange line saying
+why. Other panels are offered Hide for maximized windows once the list is
+there; a Panel Studio left open meanwhile offers it once it loads the
+panel's page again, as when the panel is chosen again. A profile holding a
+panel set to it cannot be applied until the list is back. Panel Studio
+refuses a change of Visibility that leaves Plasma's panel as it already
+is, and Apply rolls it back: Hide for maximized windows to Always visible
+while the windows have the panel shown, Always visible to Hide for
+maximized windows while they would show it (as while Panel Studio itself
+is in front), and any change of a switched-off panel's Visibility.
+
 A panel moved between a top or bottom edge and a side edge keeps its
 thickness and length. A change sent by a script that moves a panel and
 sets one size to exactly its own old value, leaving the other out, is read

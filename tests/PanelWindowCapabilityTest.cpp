@@ -16,12 +16,14 @@
 #include "themes/ThemePackage.h"
 #include "ScreenIdentity.h"
 #include "WindowModel.h"
+#include "FakePlasmaHost.h"
 
 #include <limits>
 #include <KPluginMetaData>
 
 #include <QDir>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -373,12 +375,205 @@ Q_SIGNALS:
     void changed();
 };
 
+// Plasma's shell played by the test on the private bus of cover-hiding-test:
+// Arch Dock's scripts reach it, never a desktop. Only the hiding is played
+// (FakePlasmaHost); every other script fails as one Plasma could not run, so
+// no panel is found, made or moved.
+class StandInPlasmaShell final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.PlasmaShell")
+
+public:
+    ArchDockTest::FakePlasmaHost host;
+    // The scripts that set a panel's hiding or switched it off or on.
+    int hidingWrites = 0;
+
+    // Plasma's hiding for the panel, then 1 while it is switched off:
+    // "autohide|0".
+    QString state() const
+    {
+        static const QStringList hiding{QStringLiteral("none"), QStringLiteral("autohide"),
+                                        QStringLiteral("dodgewindows"),
+                                        QStringLiteral("windowsgobelow")};
+        return QStringLiteral("%1|%2")
+            .arg(hiding.value(host.values.value(QStringLiteral("hiding"))))
+            .arg(host.values.value(QStringLiteral("temporaryHidden")));
+    }
+
+public Q_SLOTS:
+    QString evaluateScript(const QString &script)
+    {
+        if (!script.contains(QStringLiteral("var actualHiding")) ||
+            !script.contains(QStringLiteral("var temporaryCode")))
+        {
+            return QStringLiteral("ARCHDOCK_RESULT:-1003");
+        }
+        if (script.contains(QStringLiteral("panel.hiding = ")) ||
+            script.contains(QStringLiteral("panel.writeConfig('temporaryHidden'")))
+        {
+            ++hidingWrites;
+        }
+        return QStringLiteral("ARCHDOCK_RESULT:%1").arg(host.execute(script).value_or(-1003));
+    }
+};
+
+// KWin's scripting played the same way: Arch Dock's window script is loaded
+// and run without a KWin, or refused, as while KWin's scripting starts.
+class StandInKWinScripting final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.kwin.Scripting")
+
+public:
+    bool accepting = true;
+    int loads = 0;
+    int refusals = 0;
+
+public Q_SLOTS:
+    bool unloadScript(const QString &pluginName)
+    {
+        m_loaded.remove(pluginName);
+        return true;
+    }
+    bool isScriptLoaded(const QString &pluginName)
+    {
+        return m_loaded.contains(pluginName);
+    }
+    int loadScript(const QString &, const QString &pluginName)
+    {
+        if (!accepting)
+        {
+            ++refusals;
+            return -1;
+        }
+        ++loads;
+        m_loaded.insert(pluginName);
+        return 1;
+    }
+
+private:
+    QSet<QString> m_loaded;
+};
+
+// The script KWin makes of it, at /Scripting/Script1.
+class StandInKWinScript final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.kwin.Script")
+
+public Q_SLOTS:
+    void run() {}
+};
+
+// The stand-ins on the private bus under Plasma's and KWin's names, with Arch
+// Dock's own name taken too, so that the bus never starts the Arch Dock that
+// is installed. Made before the Arch Dock under test and gone after it.
+class CoverHidingBus final
+{
+public:
+    StandInPlasmaShell shell;
+    StandInKWinScripting scripting;
+    StandInKWinScript script;
+
+    // Empty once the stand-ins are on the bus, else why they are not.
+    QString setUp()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS"))
+        {
+            return QStringLiteral("Runs as cover-hiding-test, on a private bus.");
+        }
+        // Holding Arch Dock's name, the test is taken for the Arch Dock of
+        // the session, which writes where XDG says: only the test's own
+        // folders will do.
+        for (const char *folder : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"})
+        {
+            if (!qEnvironmentVariable(folder).contains(QStringLiteral("/test-data/")))
+            {
+                return QStringLiteral("%1 is not one of the test's own folders.")
+                    .arg(QLatin1String(folder));
+            }
+        }
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected() || !bus.interface())
+        {
+            return QStringLiteral("There is no private session bus.");
+        }
+        m_onBus = true;
+        for (const QString &name : names())
+        {
+            if (bus.interface()->isServiceRegistered(name).value())
+            {
+                return QStringLiteral("%1 is taken: this is not a private test bus.").arg(name);
+            }
+        }
+        if (!bus.registerObject(QStringLiteral("/PlasmaShell"), &shell,
+                                QDBusConnection::ExportAllSlots) ||
+            !bus.registerObject(QStringLiteral("/Scripting"), &scripting,
+                                QDBusConnection::ExportAllSlots) ||
+            !bus.registerObject(QStringLiteral("/Scripting/Script1"), &script,
+                                QDBusConnection::ExportAllSlots))
+        {
+            return QStringLiteral("The stand-ins could not be put on the bus.");
+        }
+        for (const QString &name : names())
+        {
+            if (!bus.registerService(name))
+            {
+                return QStringLiteral("%1 could not be taken.").arg(name);
+            }
+            m_taken.append(name);
+        }
+        return {};
+    }
+
+    // KWin restarting: its name goes, and comes back.
+    bool kwinLeaves()
+    {
+        return QDBusConnection::sessionBus().unregisterService(QStringLiteral("org.kde.KWin"));
+    }
+    bool kwinReturns()
+    {
+        return QDBusConnection::sessionBus().registerService(QStringLiteral("org.kde.KWin"));
+    }
+
+    ~CoverHidingBus()
+    {
+        if (!m_onBus)
+        {
+            return;
+        }
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        for (const QString &name : std::as_const(m_taken))
+        {
+            bus.unregisterService(name);
+        }
+        for (const QString &path : {QStringLiteral("/Scripting/Script1"),
+                                    QStringLiteral("/Scripting"),
+                                    QStringLiteral("/PlasmaShell")})
+        {
+            bus.unregisterObject(path);
+        }
+    }
+
+private:
+    static QStringList names()
+    {
+        return {QStringLiteral("org.kde.plasmashell"), QStringLiteral("org.kde.KWin"),
+                QStringLiteral("org.archdock.ArchDock")};
+    }
+
+    bool m_onBus = false;
+    QStringList m_taken;
+};
+
 class PanelWindowCapabilityTest final : public QObject
 {
     Q_OBJECT
 
 private slots:
     void initTestCase();
+    void init();
     void cleanup();
     void backendResolutionMatchesDirectResolverWithoutWrites();
     void editorSnapshotsExposeOnlyProjectedEditableState();
@@ -402,6 +597,11 @@ private slots:
     void iconPropertiesPublicInteractionIsTransactional();
     void runningOnlyIconPropertiesAreUnavailable();
     void interactionGuardsReachTheHostVisibilityDecision();
+    void coverPanelInUseIsDecidedWhenItsGuardsClear();
+    void coverPanelKeepsItsSettingWhileKWinIsAway();
+    void coverPanelFollowsTheWindowsAgainAfterKWinIsBack();
+    void coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding();
+    void windowScriptIsLoadedWhenKWinComesUpLate();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -5024,6 +5224,24 @@ void PanelWindowCapabilityTest::initTestCase()
         m_settingsDirectory.path());
 }
 
+// On the private bus of cover-hiding-test only the tests made for it run:
+// every other test counts on there being no session bus at all (main()).
+void PanelWindowCapabilityTest::init()
+{
+    static const QStringList privateBusTests{
+        QStringLiteral("coverPanelInUseIsDecidedWhenItsGuardsClear"),
+        QStringLiteral("coverPanelKeepsItsSettingWhileKWinIsAway"),
+        QStringLiteral("coverPanelFollowsTheWindowsAgainAfterKWinIsBack"),
+        QStringLiteral("coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding"),
+        QStringLiteral("windowScriptIsLoadedWhenKWinComesUpLate"),
+    };
+    if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
+        !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
+    {
+        QSKIP("Only the cover-hiding tests run on the private bus.");
+    }
+}
+
 void PanelWindowCapabilityTest::cleanup()
 {
     QSettings settings;
@@ -6809,6 +7027,306 @@ void PanelWindowCapabilityTest::interactionGuardsReachTheHostVisibilityDecision(
     QCOMPARE(window.panelInteractionGuards(QStringLiteral("bottom"))
                  .value(QStringLiteral("popupOpen")).toBool(),
              false);
+}
+
+namespace
+{
+// The bottom panel held by the stand-in Plasma panel and set to Hide for
+// maximized windows. Returns once Arch Dock has looked for its Plasma panels
+// after the change (the stand-in has none to show it), so that look is over
+// before the checks.
+bool holdCoverPanel(PanelWindow &window, PanelRegistry &registry, bool visible)
+{
+    QSignalSpy looked(&window, &PanelWindow::nativePanelRecoveryFinished);
+    return registry.commitVerifiedNativePanelAssociation(
+               QStringLiteral("bottom"), 41, 42, QStringLiteral("cover-hiding-test")) &&
+        registry.updatePanelChecked(
+            QStringLiteral("bottom"),
+            {{QStringLiteral("visibilityMode"), QStringLiteral("cover")},
+             {QStringLiteral("visible"), visible}}) &&
+        looked.wait(15000);
+}
+
+// A window as KWin's window script reports it, on the panels' screen:
+// maximized over all of it, or a normal one over part of it.
+WindowItem coverTestWindow(const QString &id, bool active, bool maximized)
+{
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    WindowItem window;
+    window.internalId = id;
+    window.resourceClass = QStringLiteral("cover-hiding-test");
+    window.caption = id;
+    window.frameGeometry = maximized
+        ? screen
+        : QRect(screen.topLeft() + QPoint(40, 40), screen.size() / 2);
+    window.screenIndex = 0;
+    window.active = active;
+    window.maximized = maximized;
+    return window;
+}
+
+QString coverPanelMode(PanelRegistry &registry)
+{
+    return registry.panelValue(QStringLiteral("bottom"), QStringLiteral("visibilityMode"))
+        .toString();
+}
+
+// The ways to hide that Panel Studio's Visibility list offers on a page of
+// its editor: a panel as it is, or a draft of it.
+QStringList visibilityChoicesOn(const QVariantMap &page)
+{
+    return fieldByKey(page.value(QStringLiteral("panelFields")).toList(),
+                      QStringLiteral("visibilityMode"))
+        .value(QStringLiteral("choices")).toStringList();
+}
+
+// The ways to hide that Panel Studio's Visibility list offers a panel.
+QStringList studioVisibilityChoices(PanelWindow &window, const QString &panelId)
+{
+    return visibilityChoicesOn(
+        window.panelSettingsEditorSnapshot(panelId, QStringLiteral("studio")));
+}
+}
+
+// Hide for maximized windows on a panel Plasma holds: used over a maximized
+// window (the pointer on it, or one of its menus open), the panel is neither
+// hidden nor switched to always shown, which would make the maximized window
+// smaller; a moment after it is left alone it follows the windows again.
+void PanelWindowCapabilityTest::coverPanelInUseIsDecidedWhenItsGuardsClear()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, true));
+    const QVariantMap inUse{{QStringLiteral("pointerInside"), true}};
+    WindowItem big = coverTestWindow(QStringLiteral("big"), true, true);
+    const WindowItem other = coverTestWindow(QStringLiteral("other"), false, false);
+
+    // A maximized window: Plasma hides the panel.
+    windows->setWindows({big});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+
+    // In use, a change of the windows that still calls for it to hide leaves
+    // it as Plasma has it (Plasma keeps a panel in use up itself).
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), inUse));
+    const int writes = bus.shell.hidingWrites;
+    windows->setWindows({big, other});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+    QCOMPARE(bus.shell.hidingWrites, writes);
+
+    // A change that calls for it to be shown is taken at once, in use or
+    // not: here the maximized window is minimized from the panel.
+    big.minimized = true;
+    windows->setWindows({big, other});
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+
+    // Left alone with nothing maximized shown, it stays shown.
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), {}));
+    QTest::qWait(600);
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+
+    // Used again while a window is maximized: it stays shown while in use,
+    // and hides once it is left alone, not at once but after the pause Arch
+    // Dock's own bars take before they hide.
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), inUse));
+    big.minimized = false;
+    windows->setWindows({big, other});
+    QTest::qWait(600);
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), {}));
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.state(), QStringLiteral("autohide|0"), 2000);
+
+    // The panel's own setting is never touched.
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+    QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+}
+
+// After a KWin restart Hide for maximized windows stays the panel's setting:
+// while KWin's window list is away a switched-off panel stays off and keeps
+// it.
+void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhileKWinIsAway()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, false));
+    windows->setWindows({coverTestWindow(QStringLiteral("big"), true, true)});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|1"));
+    const int writes = bus.shell.hidingWrites;
+
+    // KWin goes, and comes back before its scripting is up.
+    bus.scripting.accepting = false;
+    QVERIFY(bus.kwinLeaves());
+    QTRY_VERIFY(windows->windows().isEmpty());
+    QVERIFY(bus.kwinReturns());
+    QTRY_VERIFY(bus.scripting.refusals > 0);
+
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+    QVERIFY(!registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|1"));
+    QCOMPARE(bus.shell.hidingWrites, writes);
+    const QVariantMap status = window.nativePanelVisibilityStatus(QStringLiteral("bottom"));
+    QVERIFY(status.value(QStringLiteral("status")).toString() != QStringLiteral("fallback-applied"));
+    // What Panel Studio's orange line about the wait reads.
+    QVERIFY(!status.value(QStringLiteral("watcherAvailable")).toBool());
+    // Beside that line Panel Studio goes on showing the panel's own setting,
+    // and offers it again after another one is picked before Apply; a panel
+    // set otherwise (the top one, which can hide in other ways) is offered
+    // Hide for maximized windows only once the list is there.
+    QVERIFY(studioVisibilityChoices(window, QStringLiteral("bottom"))
+                .contains(QStringLiteral("cover")));
+    QVERIFY(visibilityChoicesOn(window.resolvePanelSettingsEditorDraft(
+                                    QStringLiteral("bottom"),
+                                    registry->panelDefinition(QStringLiteral("bottom"))
+                                        ->settingsRevision,
+                                    {{QStringLiteral("visibilityMode"), QStringLiteral("always")}},
+                                    {}, QStringLiteral("studio")))
+                .contains(QStringLiteral("cover")));
+    const QStringList topChoices = studioVisibilityChoices(window, QStringLiteral("top"));
+    QVERIFY(topChoices.contains(QStringLiteral("auto-hide")));
+    QVERIFY(!topChoices.contains(QStringLiteral("cover")));
+
+    // Still held by Plasma but set to Always visible, the panel is not
+    // offered it either: the setting keeps it among the choices, not Plasma.
+    QVERIFY(registry->updatePanelChecked(
+        QStringLiteral("bottom"),
+        {{QStringLiteral("visibilityMode"), QStringLiteral("always")}}));
+    QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->host.nativePanelId, 41);
+    const QStringList heldChoices = studioVisibilityChoices(window, QStringLiteral("bottom"));
+    QVERIFY(heldChoices.contains(QStringLiteral("auto-hide")));
+    QVERIFY(!heldChoices.contains(QStringLiteral("cover")));
+}
+
+// While KWin's window list is away a panel set to Hide for maximized windows
+// is shown (no window is known to hide it for) and keeps its setting; once
+// KWin's scripting is up again it follows the windows as before.
+void PanelWindowCapabilityTest::coverPanelFollowsTheWindowsAgainAfterKWinIsBack()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, true));
+    const WindowItem big = coverTestWindow(QStringLiteral("big"), true, true);
+    windows->setWindows({big});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+
+    bus.scripting.accepting = false;
+    QVERIFY(bus.kwinLeaves());
+    QTRY_VERIFY(windows->windows().isEmpty());
+    QVERIFY(bus.kwinReturns());
+    QTRY_VERIFY(bus.scripting.refusals > 0);
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+    QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    QVERIFY(!window.nativePanelVisibilityStatus(QStringLiteral("bottom"))
+                 .value(QStringLiteral("watcherAvailable")).toBool());
+
+    // KWin's scripting comes up: Panel Studio is told (its orange line goes),
+    // and the window script reports the maximized window again.
+    QSignalSpy told(&window, &PanelWindow::nativeVisibilityRevisionChanged);
+    const int loads = bus.scripting.loads;
+    bus.scripting.accepting = true;
+    QTRY_VERIFY(bus.scripting.loads > loads);
+    QVERIFY(window.nativePanelVisibilityStatus(QStringLiteral("bottom"))
+                .value(QStringLiteral("watcherAvailable")).toBool());
+    QVERIFY(told.count() > 0);
+    windows->setWindows({big});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+}
+
+// A change of the windows that Plasma does not take (one of its scripts
+// failing) is reported and tried again at the next change: the panel keeps
+// Hide for maximized windows instead of being saved as Always visible.
+void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, true));
+
+    bus.shell.host.failFirstMutationProperty = QStringLiteral("hiding");
+    const WindowItem big = coverTestWindow(QStringLiteral("big"), true, true);
+    windows->setWindows({big});
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+    QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    const QVariantMap refused = window.nativePanelVisibilityStatus(QStringLiteral("bottom"));
+    QVERIFY(!refused.value(QStringLiteral("success")).toBool());
+    QVERIFY(!refused.value(QStringLiteral("fallbackApplied")).toBool());
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+
+    // The next change of the windows is tried again, and taken.
+    windows->setWindows({big, coverTestWindow(QStringLiteral("other"), false, false)});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+    QVERIFY(window.nativePanelVisibilityStatus(QStringLiteral("bottom"))
+                .value(QStringLiteral("success")).toBool());
+}
+
+// Arch Dock started before KWin's scripting is up (as a session starts)
+// tries again, as after a KWin restart, until its window script is loaded;
+// Panel Studio then offers Hide for maximized windows.
+void PanelWindowCapabilityTest::windowScriptIsLoadedWhenKWinComesUpLate()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.scripting.accepting = false;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    QVERIFY(bus.scripting.refusals >= 1);
+    QVERIFY(!window.nativePanelVisibilityStatus(QStringLiteral("bottom"))
+                 .value(QStringLiteral("watcherAvailable")).toBool());
+    const QStringList before = studioVisibilityChoices(window, QStringLiteral("bottom"));
+    QVERIFY(before.contains(QStringLiteral("auto-hide")));
+    QVERIFY(!before.contains(QStringLiteral("cover")));
+
+    bus.scripting.accepting = true;
+    QTRY_VERIFY(bus.scripting.loads > 0);
+    const QVariantMap status = window.nativePanelVisibilityStatus(QStringLiteral("bottom"));
+    QVERIFY(status.value(QStringLiteral("watcherAvailable")).toBool());
+    QVERIFY(status.value(QStringLiteral("supportedModes")).toStringList()
+                .contains(QStringLiteral("cover")));
+    QVERIFY(studioVisibilityChoices(window, QStringLiteral("bottom"))
+                .contains(QStringLiteral("cover")));
 }
 
 // The live applet's resting presentation state is
@@ -11927,7 +12445,9 @@ int main(int argc, char **argv)
     {
         qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("offscreen"));
     }
-    if (qEnvironmentVariableIsEmpty("ARCHDOCK_PRIVATE_INTERACTION_TEST"))
+    // cover-hiding-test brings a private bus of its own (dbus-run-session).
+    if (qEnvironmentVariableIsEmpty("ARCHDOCK_PRIVATE_INTERACTION_TEST") &&
+        !qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS"))
     {
         qputenv(
             "DBUS_SESSION_BUS_ADDRESS",

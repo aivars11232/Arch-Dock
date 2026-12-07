@@ -1502,6 +1502,172 @@ def run_interaction_matrix(free_panel):
         configure("bottom", kept)
         print(f"PASS: a deep Solid segment is drawn whole with the dock in the clear window ({deep})", flush=True)
 
+    # Hide for maximized windows, used over a maximized window: in use, the
+    # panel is neither hidden nor switched to always shown (which would make
+    # the maximized window smaller), and a moment after it is left alone it
+    # follows the windows again. The private desktop's pointer cannot bring a
+    # hidden panel out, so the use is reported as the dock reports it.
+    def used_cover_panel_over_a_maximized_window():
+        caption = "Cover test window"
+
+        def hiding():
+            native_id = int(panel_call("dockConfiguration", "(s)", ("bottom",))["nativePanelId"])
+            return call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                        (f"print(String(panelById({native_id}).hiding));",)).strip()
+
+        def test_window():
+            return next((w for w in kwin_geometry()["windows"]
+                         if w["app"] == app_id and w["caption"] == caption), None)
+
+        def use(held):
+            assert panel_call("reportPanelInteractionGuards", "(sa{sv})",
+                              ("bottom", values({"pointerInside": held})))
+
+        def held():
+            return bool(panel_call("panelInteractionGuards", "(s)", ("bottom",)).get("pointerInside"))
+
+        def seen_for(seconds, in_use):
+            # Every hiding Plasma's panel had, sampled every 50 ms; the dock
+            # itself must not have reported otherwise meanwhile.
+            seen = set()
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                pump()
+                assert held() == in_use, "the dock's own report replaced the use reported here"
+                seen.add(hiding())
+                time.sleep(0.05)
+            return seen
+
+        def activate():
+            # A Wayland client cannot raise itself: KWin's scripting does it.
+            source = root / "cover-test-activate.js"
+            source.write_text('const w = workspace.windowList().find(w => w.caption === "' + caption
+                              + '" && w.resourceClass === "' + app_id + '"); if (w) workspace.activeWindow = w;')
+            plugin = "org.archdock.cover-test-activate"
+            script = call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", "(ss)",
+                          (str(source), plugin))
+            assert script >= 0
+            try:
+                call("org.kde.KWin", "/Scripting/Script" + str(script), "org.kde.kwin.Script", "run")
+            finally:
+                call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "(s)", (plugin,))
+            wait_for(lambda: (test_window() or {}).get("active"), "the test window active")
+
+        # The window's frame, once it holds still. Maximized beside a shown
+        # panel, a window leaves the panel its room on the panel's own edge,
+        # whichever that is (not after a round trip through full screen:
+        # see below).
+        def settled_frame():
+            def frame():
+                window = test_window()
+                return (window["x"], window["y"], window["width"], window["height"])
+            first = frame()
+            time.sleep(0.3)
+            pump()
+            return first if first[2] > 0 and first[3] > 0 and frame() == first else None
+
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("visibilityMode",) if before.get(key) is not None}
+        # The matrix may have left the panel on another edge.
+        edge = str(before.get("edge", "bottom"))
+        motion([screen_width // 2, screen_height // 2])
+        # After a change of its settings Arch Dock goes over its Plasma
+        # panels again (0.5, 2 and 5 s later) and decides a panel in use as
+        # shown there; the use below starts once that is over.
+        passes_over = []
+        subscription = bus.signal_subscribe(None, "local.PanelWindow", "nativePanelRecoveryFinished", "/Control",
+                                            None, Gio.DBusSignalFlags.NONE,
+                                            lambda *_: passes_over.append(time.monotonic()))
+        configured = time.monotonic()
+        configure("bottom", {"visibilityMode": "cover"})
+        # Made as one of the fixture's own windows, so that KWin names it as
+        # the fixture (its resource class is the application's id).
+        test = Gtk.ApplicationWindow(application=app, title=caption)
+        banner = Gtk.Label()
+        banner.set_markup("<span size='xx-large' weight='bold' foreground='white' background='#c01c28'>"
+                          " TEST VIEW </span>")
+        test.set_child(banner)
+        test.set_default_size(480, 320)
+        test.present()
+        try:
+            wait_for(lambda: test.get_mapped() and test_window(), "the test window mapped")
+            test.maximize()
+            activate()
+            wait_for(lambda: hiding() == "autohide", "over a maximized window the panel hides")
+            full = wait_for(settled_frame, "the maximized window's frame settled")
+            # The last pass comes 5 s after the change (a coarse timer may
+            # fire a little early); one announced sooner was an earlier one's.
+            wait_for(lambda: any(at - configured > 4.5 for at in passes_over),
+                     "Arch Dock's passes over its Plasma panels after the change are over")
+
+            # In use while two changes of the windows still call for it to
+            # hide, then left alone: Plasma's hiding stays throughout, and
+            # the maximized window keeps its whole size. The pictures of
+            # both moments come before the checks, so that the code before
+            # the fix shows them too.
+            use(True)
+            test.fullscreen()
+            in_use = seen_for(1.0, True)
+            test.unfullscreen()
+            in_use |= seen_for(1.0, True)
+            in_use_frame = wait_for(settled_frame, "the maximized window's frame settled")
+            # Plasma's hiding just before and after each picture: taking one
+            # must not have changed what it shows.
+            around = {"in use": [hiding()]}
+            evidence_shot("cover-panel-in-use")
+            around["in use"].append(hiding())
+            use(False)
+            left_alone = seen_for(2.0, False)
+            left_alone_frame = wait_for(settled_frame, "the maximized window's frame settled")
+            around["left alone"] = [hiding()]
+            evidence_shot("cover-panel-after-use")
+            around["left alone"].append(hiding())
+            seen = (f"in use {sorted(in_use)} at {in_use_frame}, left alone {sorted(left_alone)} at "
+                    f"{left_alone_frame}, full {full}; before and after each picture {around}")
+            print(f"Cover panel in use: {seen}", flush=True)
+            assert in_use == {"autohide"}, f"in use, Plasma's panel hiding went {sorted(in_use)}: {seen}"
+            assert in_use_frame == full, f"the maximized window made room for the panel in use: {seen}"
+            assert left_alone == {"autohide"}, f"left alone, Plasma's panel hiding went {sorted(left_alone)}: {seen}"
+            assert left_alone_frame == full, f"left alone, the maximized window kept room for the panel: {seen}"
+
+            # Shown, then used while the window is maximized: it stays shown
+            # in use, and hides once left alone.
+            test.unmaximize()
+            wait_for(lambda: hiding() == "none", "with no maximized window the panel shows")
+            use(True)
+            test.maximize()
+            activate()
+            shown = seen_for(1.0, True)
+            assert shown == {"none"}, f"in use over the maximized window, Plasma's panel hiding went {sorted(shown)}"
+            # Maximized beside the shown panel, the window leaves the panel its
+            # room, so the size checks here see a panel on this edge. (Above,
+            # after the round trip through full screen, KWin gave the window
+            # its earlier size back: a panel shown then stood over it, which
+            # only the checks on Plasma's hiding catch.)
+            shown_frame = wait_for(settled_frame, "the maximized window's frame settled")
+            assert shown_frame != full, f"the maximized window kept {full} beside the shown panel"
+            left = time.monotonic()
+            use(False)
+            wait_for(lambda: hiding() == "autohide", "left alone, the panel hides again")
+            assert time.monotonic() - left < 2.0, time.monotonic() - left
+            wait_for(lambda: settled_frame() == full, "the maximized window takes its whole size again")
+        finally:
+            bus.signal_unsubscribe(subscription)
+            use(False)
+            test.destroy()
+            # Panel Studio's Apply refuses Always visible right after the
+            # windows showed a panel hiding for maximized windows: Plasma is
+            # already as asked, so the earlier hiding is read back (an older
+            # fault, not this step's). The mode goes back with the call that
+            # saves it, and configure then finds nothing to change.
+            if kept.get("visibilityMode"):
+                panel_call("setPanelVisibilityMode", "(ss)", ("bottom", kept["visibilityMode"]))
+            configure("bottom", kept)
+        print(f"PASS: a panel hiding for maximized windows stays as Plasma has it while used, and follows "
+              f"the windows again once left alone ({edge} edge; maximized window {full[2]}x{full[3]} at "
+              f"{full[0]},{full[1]} throughout, {shown_frame[2]}x{shown_frame[3]} at {shown_frame[0]},"
+              f"{shown_frame[1]} beside the panel shown)", flush=True)
+
     # An edge panel set to a length (Fit content off) is the dock all along:
     # the dock fills Plasma's panel and its scene runs the panel's length;
     # with Fit content on the panel is as long as the dock.
@@ -3357,6 +3523,7 @@ def run_interaction_matrix(free_panel):
         length_set_panel_is_the_dock_all_along()
         studio_holds_a_hiding_panel_shown()
         deep_segment_whole_in_the_clear_window()
+        used_cover_panel_over_a_maximized_window()
 
     def run_runtime_ui_matrix():
         import subprocess

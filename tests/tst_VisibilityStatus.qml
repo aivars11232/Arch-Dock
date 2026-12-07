@@ -82,6 +82,30 @@ TestCase {
                 + "Always visible was applied and verified.")
     }
 
+    // While KWin's window list is away a panel set to Hide for maximized
+    // windows cannot follow the windows: an orange line says so, whatever
+    // was last applied. Other modes do not need the list.
+    readonly property string waitingText: "KWin has not sent its list of windows yet: until it does, the panel stays shown (or off) and keeps Hide for maximized windows."
+
+    function test_coverWaitingForKWinIsReported() {
+        const waiting = {
+            success: true,
+            status: "applied",
+            errorCode: "",
+            requestedMode: "cover",
+            watcherAvailable: false
+        }
+        verify(VisibilityStatus.isProblem(waiting))
+        compare(VisibilityStatus.problemText(waiting), waitingText)
+        verify(VisibilityStatus.isProblem(Object.assign({}, waiting, {status: "not-attempted", success: false})))
+        verify(!VisibilityStatus.isProblem(Object.assign({}, waiting, {watcherAvailable: true})))
+        verify(!VisibilityStatus.isProblem(Object.assign({}, waiting, {requestedMode: "auto-hide"})))
+        verify(!VisibilityStatus.isProblem(Object.assign({}, waiting, {watcherAvailable: undefined})))
+        compare(VisibilityStatus.problemText(Object.assign({}, waiting, {
+            success: false, status: "rolled-back", errorCode: "script-failure"})),
+            "script-failure | " + waitingText)
+    }
+
     function test_failedFallbackIncludesBothBoundaries() {
         const result = {
             success: false,

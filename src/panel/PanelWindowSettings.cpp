@@ -683,7 +683,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const ArchDock::PanelDefinition &candidate,
     const ArchDock::CapabilityResolution &resolution,
     const QString &consumer,
-    ArchDock::PanelSettingsFieldScope scope) const
+    ArchDock::PanelSettingsFieldScope scope,
+    const QString &savedVisibilityMode) const
 {
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
             QStringLiteral("studio")
@@ -1822,9 +1823,24 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // The ways its host hides, from the panel's own record: a saved
             // profile's copy of a panel not on the desktop, or a new panel a
             // preset is tried on, is offered what it will have there.
+            ArchDock::NativeVisibilityCapabilities capabilities =
+                nativeVisibilityCapabilities(candidate);
+            // Hide for maximized windows is offered once KWin has sent its
+            // list of windows, but a panel already set to it keeps it
+            // meanwhile (it is decided on the windows known until then), so
+            // the page goes on showing the panel's own setting, and it can
+            // be picked again after another one was picked before Apply.
+            const auto hidesForMaximized = [](const QString &mode) {
+                return ArchDock::normalizedPanelVisibilityMode(mode) ==
+                    ArchDock::PanelVisibilityMode::HideForMaximizedOrFullscreen;
+            };
+            if (hidesForMaximized(candidate.visibility.hostMode) ||
+                hidesForMaximized(savedVisibilityMode))
+            {
+                capabilities.coverController = true;
+            }
             const QStringList supportedModes =
-                ArchDock::supportedNativeVisibilityModes(
-                    nativeVisibilityCapabilities(candidate));
+                ArchDock::supportedNativeVisibilityModes(capabilities);
             QStringList supportedChoices;
             for (const QString &choice : choices)
             {
@@ -2452,7 +2468,9 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
     const ArchDock::CapabilityResolution resolution =
         m_panelRegistry.resolvePanelCapabilities(draft.candidatePanel);
     const QVariantList panelFields = panelSettingsEditorFields(
-        draft.candidatePanel, resolution, normalizedConsumer);
+        draft.candidatePanel, resolution, normalizedConsumer,
+        ArchDock::PanelSettingsFieldScope::Panel,
+        draft.previousPanel.visibility.hostMode);
     const QVariantList globalFields = panelSettingsEditorFields(
         draft.candidatePanel, resolution, normalizedConsumer,
         ArchDock::PanelSettingsFieldScope::Global);

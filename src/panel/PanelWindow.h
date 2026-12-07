@@ -452,12 +452,14 @@ private:
         const QString &panelId,
         const QVariantMap &candidateValues) const;
     // The fields Panel Studio offers for a candidate: panel fields, or the
-    // global ones that act on this panel.
+    // global ones that act on this panel. savedVisibilityMode: when the
+    // candidate is a draft, the Visibility of the panel it was made from.
     [[nodiscard]] QVariantList panelSettingsEditorFields(
         const ArchDock::PanelDefinition &candidate,
         const ArchDock::CapabilityResolution &resolution,
         const QString &consumer,
-        ArchDock::PanelSettingsFieldScope scope = ArchDock::PanelSettingsFieldScope::Panel) const;
+        ArchDock::PanelSettingsFieldScope scope = ArchDock::PanelSettingsFieldScope::Panel,
+        const QString &savedVisibilityMode = {}) const;
     [[nodiscard]] QVariantMap panelSettingsEditorValues(
         const ArchDock::PanelDefinition &candidate,
         const QVariantList &fields) const;
@@ -674,21 +676,39 @@ private:
     // profile's copy, or a new panel a preset is tried on.
     [[nodiscard]] ArchDock::NativeVisibilityCapabilities nativeVisibilityCapabilities(
         const ArchDock::PanelDefinition &definition) const;
+    // With withGuards false: what the windows alone say, leaving out what
+    // the panel's widget last reported (the pointer on it, a menu open).
     [[nodiscard]] ArchDock::PanelVisibilityDecision nativePanelVisibilityDecision(
         const QString &panelId,
         ArchDock::PanelVisibilityMode mode,
-        bool visible) const;
+        bool visible,
+        bool withGuards = true) const;
     [[nodiscard]] ArchDock::PanelVisibilityDecision nativePanelVisibilityDecision(
         const ArchDock::PanelDefinition &definition,
         ArchDock::PanelVisibilityMode mode,
-        bool visible) const;
+        bool visible,
+        bool withGuards = true) const;
+    // followingWindows: decided from the windows (a change of them, or the
+    // panel left alone). A hiding Plasma does not take is then reported and
+    // tried again at the next decision, never replaced by a saved Always
+    // visible.
     bool reconcileNativePanelVisibility(
         const QString &panelId,
         int containmentId,
         const QString &ownershipToken,
         ArchDock::PanelVisibilityMode requestedMode,
         bool visible,
-        QVariantMap persistValues = {});
+        QVariantMap persistValues = {},
+        bool followingWindows = false);
+    // A Plasma-held panel set to Hide for maximized windows, decided from
+    // the windows now. One in use is neither hidden nor kept shown for
+    // being used: it stays as Plasma has it unless the windows call for
+    // it to be shown.
+    void decideCoverPanelHiding(const QString &panelId);
+    // A panel whose widget no longer holds anything (the pointer left, its
+    // menu closed) is decided again from the windows after a short pause.
+    void panelLeftAlone(const QString &panelId);
+    void decidePanelsLeftAlone();
     void recordNativePanelVisibilityResult(const QString &panelId,
                                            QVariantMap result);
     void notifyNativeVisibilityRevision();
@@ -872,6 +892,9 @@ private:
     std::optional<bool> nativeDockAppletPresent(const QString &panelId, int containmentId, int appletId) const;
     int m_visibilityRevision = 0;
     QHash<QString, ArchDock::PanelVisibilityLocks> m_panelInteractionGuards;
+    // Panels left alone, decided again once the pause after use is over.
+    QSet<QString> m_panelsLeftAlone;
+    QTimer m_panelLeftAloneTimer;
     // Free panels as drawn on the screen, with the room each one's folder
     // opening needs (reportFreePanelArea).
     QHash<QString, QVariantMap> m_freePanelAreas;

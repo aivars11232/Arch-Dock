@@ -205,6 +205,12 @@ WindowWatcher::WindowWatcher(WindowModel &windowModel,
     m_reloadTimer.setSingleShot(true);
     m_reloadTimer.setInterval(500);
     connect(&m_reloadTimer, &QTimer::timeout, this, &WindowWatcher::reloadKWinScript);
+    // KWin's scripting may not be up yet when Arch Dock starts with the
+    // session: tried again as after a KWin restart.
+    if (!m_available)
+    {
+        m_reloadTimer.start();
+    }
 }
 
 void WindowWatcher::kwinChanged(const QString &oldOwner, const QString &newOwner)

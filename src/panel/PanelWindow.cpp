@@ -159,6 +159,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         // So may a profile being tried on the desktop.
         updateContentDemand();
         if (m_screenChangePending && !profileBusy()) m_screenChangeTimer.start();
+        // Panels left alone while a profile was applied are decided now.
+        if (!m_panelsLeftAlone.isEmpty() && !profileBusy()) m_panelLeftAloneTimer.start();
     });
     m_engine.rootContext()->setContextProperty(
         QStringLiteral("systemStatus"),
@@ -311,7 +313,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                 updateDesktopSuite();
             });
     // Window changes can conceal or reveal a native panel in the "hide for
-    // maximized or fullscreen windows" mode.
+    // maximized or fullscreen windows" mode; one in use is decided again once
+    // it is left alone (panelLeftAlone).
     const auto updateVisibility = [this]
     {
         if (profileBusy()) return;
@@ -319,34 +322,18 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         emit visibilityRevisionChanged();
         for (const QString &panelId : m_panelRegistry.panelIds())
         {
-            const std::optional<ArchDock::PanelVisibilityMode> mode =
-                ArchDock::normalizedPanelVisibilityMode(
-                    m_panelRegistry.panelValue(
-                        panelId, QStringLiteral("visibilityMode")).toString());
-            if (!mode.has_value() ||
-                *mode != ArchDock::PanelVisibilityMode::HideForMaximizedOrFullscreen)
-            {
-                continue;
-            }
-            const int containmentId = nativePanelId(panelId);
-            const QString ownershipToken = nativeOwnershipToken(panelId).trimmed();
-            if (containmentId < 0 || ownershipToken.isEmpty())
-            {
-                continue;
-            }
-            reconcileNativePanelVisibility(
-                panelId,
-                containmentId,
-                ownershipToken,
-                *mode,
-                m_panelRegistry.panelValue(
-                    panelId, QStringLiteral("visible")).toBool());
+            decideCoverPanelHiding(panelId);
         }
     };
     connect(&m_windowModel, &QAbstractItemModel::dataChanged, this, updateVisibility);
     connect(&m_windowModel, &QAbstractItemModel::rowsInserted, this, updateVisibility);
     connect(&m_windowModel, &QAbstractItemModel::rowsRemoved, this, updateVisibility);
     connect(&m_windowModel, &QAbstractItemModel::modelReset, this, updateVisibility);
+    // The pause Arch Dock's own bars take before they hide once the pointer
+    // leaves them (BarWindow's ConcealDelayMs).
+    m_panelLeftAloneTimer.setSingleShot(true);
+    m_panelLeftAloneTimer.setInterval(400);
+    connect(&m_panelLeftAloneTimer, &QTimer::timeout, this, &PanelWindow::decidePanelsLeftAlone);
 
     // Screens added or removed are handled together once they settle.
     m_screenChangeTimer.setSingleShot(true);
@@ -370,6 +357,10 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         QStringLiteral("org.kde.KWin"), QStringLiteral("showingDesktopChanged"),
         this, SLOT(kwinShowingDesktopChanged(bool)));
     askShowingDesktop();
+    // Panel Studio's line about Hide for maximized windows waiting for
+    // KWin's list of windows comes and goes with that list.
+    connect(&m_windowWatcher, &WindowWatcher::availableChanged, this,
+            &PanelWindow::notifyNativeVisibilityRevision);
     // A KWin started again shows no desktop until told, and says nothing.
     connect(&m_windowWatcher, &WindowWatcher::kwinOwnerChanged, this, [this](bool present) {
         setShowingDesktop(false);

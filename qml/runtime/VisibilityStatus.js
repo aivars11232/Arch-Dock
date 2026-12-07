@@ -100,10 +100,20 @@ function statusLabel(status) {
     }
 }
 
+// Hide for maximized windows follows the windows KWin reports. While that
+// list is away (KWin restarting, or not up yet) the panel cannot follow
+// them: it stays shown, or off, and keeps the setting.
+function waitsForWindows(result) {
+    return result !== null && result !== undefined
+        && canonicalMode(result.requestedMode) === "cover"
+        && result.watcherAvailable === false
+}
+
 function isProblem(result) {
     return result !== null && result !== undefined
-        && result.status !== "not-attempted"
-        && (!Boolean(result.success) || Boolean(result.fallbackApplied))
+        && (waitsForWindows(result)
+            || (result.status !== "not-attempted"
+                && (!Boolean(result.success) || Boolean(result.fallbackApplied))))
 }
 
 function problemText(result) {
@@ -126,5 +136,8 @@ function problemText(result) {
     }
     if (Boolean(result.rollbackAttempted) && !Boolean(result.rollbackSucceeded))
         parts.push("rollback=" + String(result.rollbackErrorCode || "failed"))
+    if (waitsForWindows(result))
+        parts.push("KWin has not sent its list of windows yet: until it does, the panel stays "
+            + "shown (or off) and keeps Hide for maximized windows.")
     return parts.join(" | ")
 }
