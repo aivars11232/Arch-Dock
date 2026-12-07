@@ -177,4 +177,29 @@ TestCase {
             }
         }
     }
+
+    // Panel Studio's hold and the panel's drops: whom they hold, and the
+    // panel's own drop switch found and moved.
+    function test_holdsTheEditedPanelShownAndItsDropsOff() {
+        verify(DockWindowPolicy.holdsPanelShown(true, true, true, true))
+        verify(!DockWindowPolicy.holdsPanelShown(false, true, true, true))
+        verify(!DockWindowPolicy.holdsPanelShown(true, false, true, true))
+        verify(!DockWindowPolicy.holdsPanelShown(true, undefined, true, true))
+        verify(!DockWindowPolicy.holdsPanelShown(true, true, false, true))
+        verify(!DockWindowPolicy.holdsPanelShown(true, true, true, false))
+        verify(DockWindowPolicy.holdsPanelDropsOff(true, false))
+        verify(!DockWindowPolicy.holdsPanelDropsOff(true, true))
+        verify(!DockWindowPolicy.holdsPanelDropsOff(false, false))
+        const panel = { appletRequestsInhibitDnD: false, parent: null }
+        const item = { parent: { parent: panel } }
+        compare(DockWindowPolicy.panelDropSwitch(item), panel)
+        compare(DockWindowPolicy.panelDropSwitch({ parent: { parent: null } }), null)
+        DockWindowPolicy.holdDropSwitch(null, panel)
+        verify(panel.appletRequestsInhibitDnD)
+        const other = { appletRequestsInhibitDnD: false }
+        DockWindowPolicy.holdDropSwitch(panel, other)
+        verify(!panel.appletRequestsInhibitDnD && other.appletRequestsInhibitDnD)
+        DockWindowPolicy.holdDropSwitch(other, null)
+        verify(!other.appletRequestsInhibitDnD)
+    }
 }

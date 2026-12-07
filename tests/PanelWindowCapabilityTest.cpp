@@ -439,6 +439,7 @@ private slots:
     void edgePanelsOfferTheBarForWidgetsBeside();
     void edgeStandsWearingTheDecorationHideColourAndOpacity();
     void barsAreNotOffered3D();
+    void studioHoldsTheEditedPanelShown();
     void idleRotateIsOfferedOnThreeDPanelsAlone();
     void platformOffRestoresTheCompleteFlatLook();
     void themeCardsResolveEachThemesOwnRenderer();
@@ -10633,6 +10634,76 @@ void PanelWindowCapabilityTest::barsAreNotOffered3D()
     QCOMPARE(threeDFields(QStringLiteral("bottom")).size(), 2);
 }
 
+// Panel Studio holds the desktop panel it edits shown while that panel
+// hides: the panel's widget reads it from its configuration and a bar's host
+// from its record, which it is told of. Another panel, a new panel's page, a
+// saved profile's copy, an update holding the settings and a closed Studio
+// hold nothing.
+void PanelWindowCapabilityTest::studioHoldsTheEditedPanelShown()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    StandInUpdater standIn;
+    standIn.state = QStringLiteral("up-to-date");
+    standIn.attention = false;
+    backend.setUpdatesForTesting(&standIn);
+    QSignalSpy recordsChanged(&backend, &PanelWindow::barHostRecordsChanged);
+    // Whether the bars' host is told of new records after `change`, once
+    // what came before has gone out.
+    const auto hostTold = [&](const std::function<void()> &change) {
+        QTest::qWait(200);
+        recordsChanged.clear();
+        change();
+        return recordsChanged.count() > 0 || recordsChanged.wait(3000);
+    };
+    const auto held = [&](const QString &id) {
+        return backend.panelRendererConfiguration(id).value(QStringLiteral("studioHoldsShown")).toBool();
+    };
+    const auto barHeld = [&](const QString &id) {
+        const QJsonArray bars = QJsonDocument::fromJson(backend.barHostRecordsJson().toUtf8()).array();
+        for (const QJsonValue &value : bars)
+        {
+            if (value.toObject().value(QStringLiteral("id")).toString() == id)
+                return value.toObject().value(QStringLiteral("heldShown")).toBool();
+        }
+        return false;
+    };
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(!held(QStringLiteral("bottom")) && !held(bar) && !barHeld(bar));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> studio = openStudio(component, QStringLiteral("bottom"));
+    auto *window = qobject_cast<QQuickWindow *>(studio.get());
+    QVERIFY(window);
+    QTRY_VERIFY(held(QStringLiteral("bottom")));
+    QVERIFY(!held(bar) && !barHeld(bar));
+    QVERIFY(hostTold([&] { studio->setProperty("selectedPanelId", bar); }));
+    QTRY_VERIFY(held(bar) && barHeld(bar));
+    QVERIFY(!held(QStringLiteral("bottom")));
+    QVERIFY(hostTold([&] { studio->setProperty("newPanelEdge", QStringLiteral("free")); }));
+    QTRY_VERIFY(!held(bar) && !barHeld(bar));
+    QVERIFY(hostTold([&] { studio->setProperty("newPanelEdge", QString()); }));
+    QTRY_VERIFY(held(bar) && barHeld(bar));
+    QVERIFY(hostTold([&] { studio->setProperty("selectedPanelId", QStringLiteral("bottom")); }));
+    QTRY_VERIFY(held(QStringLiteral("bottom")) && !barHeld(bar));
+    // A saved profile's copy of the panel is not the desktop panel.
+    studio->setProperty("profileId", QStringLiteral("a-saved-profile"));
+    QVERIFY(studio->property("profileMode").toBool());
+    QTRY_VERIFY(!held(QStringLiteral("bottom")));
+    studio->setProperty("profileId", QString());
+    QTRY_VERIFY(held(QStringLiteral("bottom")));
+    // While an update holds the settings, only its page is open.
+    standIn.hold(true);
+    QTRY_VERIFY(studio->property("updateHold").toBool());
+    QTRY_VERIFY(!held(QStringLiteral("bottom")));
+    standIn.hold(false);
+    QTRY_VERIFY(held(QStringLiteral("bottom")));
+    window->close();
+    QTRY_VERIFY(!held(QStringLiteral("bottom")));
+}
+
 void PanelWindowCapabilityTest::presentationProfileIsPublishedForLaterPresets()
 {
     QQmlApplicationEngine engine;
@@ -11359,9 +11430,13 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0"),
              QStringLiteral("motionKeptInPanel: root.growthKeptInPanel"),
              QStringLiteral("clipsAlong: !root.standsOrHolograms && !root.panelGlowsPast"),
-             QStringLiteral("hostWindowRect: Window.window && !overflowHost.hosting && !root.freeSurface "
+             QStringLiteral("readonly property rect panelWindowRect: Window.window "
                             "? Qt.rect(-Kirigami.ScenePosition.x, -Kirigami.ScenePosition.y, "
                             "Window.window.width, Window.window.height) : Qt.rect(0, 0, 0, 0)"),
+             QStringLiteral("hostWindowRect: !root.freeSurface && representation.panelWindowRect.width > 0 "
+                            "? Qt.rect(representation.panelWindowRect.x - x, representation.panelWindowRect.y - y, "
+                            "representation.panelWindowRect.width, representation.panelWindowRect.height) "
+                            ": Qt.rect(0, 0, 0, 0)"),
              QStringLiteral("parent: overflowHost.hosting ? overflowHost.dockLayer : representation"),
              QStringLiteral("const target = DockWindowPolicy.freeTarget(command.requested, "
                             "container.layout.mapToItem(null, 0, 0), command.requested.space);"),
@@ -11369,6 +11444,10 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("container.y += target.y - position.y;"),
              QStringLiteral("model: root.barWidgetIcons.length")})
         QVERIFY2(applet.contains(code), qPrintable(QStringLiteral("main.qml no longer has: ") + code));
+    // Each segment of a Plasma-held edge panel takes its room from that
+    // window (tst_PanelScene).
+    QVERIFY(sourceText(QStringLiteral("qml/ArchDock/Rendering/PanelScene.qml")).simplified()
+                .contains(QStringLiteral("acrossRoom: root.segmentAcrossRoom")));
     // Arch Dock asks for a free panel's place on the screen, where Plasma
     // reports it, and waits for a move to land (FreeGeometrySettleTest).
     const QString presets = sourceText(QStringLiteral("src/panel/PanelWindowPresets.cpp")).simplified();

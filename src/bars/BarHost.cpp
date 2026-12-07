@@ -97,6 +97,18 @@ void BarHost::start()
         else if (path == m_windowsFile)
             readWindowsFile();
     });
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    m_backendWatcher = new QDBusServiceWatcher(BackendService, bus,
+        QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
+    // A backend that has stopped edits nothing: a bar its Panel Studio held
+    // shown hides again as its own setting asks. (Bars read from a file, in
+    // the tests, are let go the same way.)
+    connect(m_backendWatcher, &QDBusServiceWatcher::serviceUnregistered, this, [this]
+    {
+        for (BarRecord &record : m_records)
+            record.heldShown = false;
+        m_evaluateTimer.start();
+    });
     if (!m_recordsFile.isEmpty())
     {
         readRecordsFile();
@@ -105,14 +117,12 @@ void BarHost::start()
         return;
     }
 
-    QDBusConnection bus = QDBusConnection::sessionBus();
     bus.connect(BackendService, BackendPath, BackendInterface, QStringLiteral("barHostRecordsChanged"),
                 this, SLOT(requestRecords()));
     bus.connect(BackendService, BackendPath, BackendInterface, QStringLiteral("barHostWindowsChanged"),
                 this, SLOT(requestWindows()));
     // The backend may start after the bars, or start again: each time it
     // comes it is asked for the bars and the windows.
-    m_backendWatcher = new QDBusServiceWatcher(BackendService, bus, QDBusServiceWatcher::WatchForRegistration, this);
     connect(m_backendWatcher, &QDBusServiceWatcher::serviceRegistered, this, &BarHost::requestRecords);
     connect(m_backendWatcher, &QDBusServiceWatcher::serviceRegistered, this, &BarHost::requestWindows);
     requestRecords();
@@ -553,6 +563,8 @@ void BarHost::evaluateBars()
         input.dodgeAnyWindow = true;
         input.locks.pointerInside = bar->pointerInside();
         input.locks.popupOpen = popupOpen(bar);
+        // Panel Studio edits this bar: it stays shown, so its changes show.
+        input.locks.editMode = record.heldShown;
         const bool conceal = ArchDock::decidePanelVisibility(input) == ArchDock::PanelVisibilityDecision::Conceal;
         qCDebug(archdockBars) << record.id << record.visibilityMode << "conceal" << conceal << "pointer"
                               << input.locks.pointerInside << "popup" << input.locks.popupOpen << "windows"

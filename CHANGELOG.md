@@ -235,6 +235,32 @@
   Plasma's own tooltip box, placed as Plasma places its panels' tooltips.
   Free panels keep their tip.
 
+- **Panel Studio keeps the panel it edits in view.** An edge panel or bar
+  set to Auto-hide, Dodge windows or Hide for maximized windows stayed
+  hidden while Panel Studio edited it, so a change could not be seen until
+  the pointer brought the panel back. It now stays shown while the Studio
+  edits it, and hides again as set once the Studio closes or turns to
+  another panel. Nothing is saved: its hiding setting stays as it is.
+
+- **Drops the dock does not take add nothing to the panel.** A file or an
+  application dropped on an edge panel that does not take it (a Tasks
+  panel, Accept drops off, or while Arch Dock is stopped) was caught by
+  Plasma's own panel, which added a launcher widget of its own beside the
+  dock. While the dock stands in the panel, the panel now takes no drops of
+  its own; in Plasma's edit mode widgets are added and moved there as
+  before.
+
+- **Solid segments whole on edge panels.** A segment with a Solid
+  background deeper than its edge panel (its icon and twice its Padding
+  thicker than the panel) was cut flat on both sides, where the panel's
+  window and the screen end. It is now drawn only as deep as Plasma's panel
+  window has room for round the panel's middle (on a floating panel, the
+  gap Plasma keeps round it included), with the corners it is set to. On
+  such a panel any Solid segment swells on hover only as far as that room:
+  one that already fills it does not swell, one with less room than its
+  swell needs swells less, and one with room for its whole swell swells as
+  before. Free panels, bars and Panel Studio's preview draw it as before.
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

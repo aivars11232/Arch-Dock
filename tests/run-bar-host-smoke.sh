@@ -10,14 +10,15 @@
 # the pointer against the screen edge along a hidden bar brings it back. A
 # floating hiding bar's window covers the gap between it and the screen's
 # edge, so the bar knows the pointer that brought it back, and hides again
-# when it goes.
+# when it goes. A hiding bar Panel Studio edits stays shown until the Studio,
+# or Arch Dock stopping, lets it go.
 set -euo pipefail
 
 build_dir="${ARCHDOCK_BUILD_DIR:?ARCHDOCK_BUILD_DIR is required}"
 source_dir="${ARCHDOCK_SOURCE_DIR:?ARCHDOCK_SOURCE_DIR is required}"
 
 if [[ "${ARCHDOCK_BAR_SMOKE_INNER:-}" != 1 ]]; then
-    for command in kwin_wayland dbus-run-session gdbus setpriv python3; do
+    for command in kwin_wayland dbus-run-session dbus-test-tool gdbus setpriv python3; do
         command -v "$command" >/dev/null || { printf 'bar-host-smoke needs %s.\n' "$command" >&2; exit 1; }
     done
     root="$(mktemp -d "${TMPDIR:-/tmp}/archdock-bars.XXXXXX")"
@@ -26,6 +27,12 @@ if [[ "${ARCHDOCK_BAR_SMOKE_INNER:-}" != 1 ]]; then
     chmod 700 "$root/runtime"
     # Arch Dock's own packages, from the source tree.
     mkdir -p "$root/data/plasma/plasmoids" "$root/data/plasma/shells"
+    # Arch Dock itself does not run here: the bar host reads its bars from a
+    # file, and the computer's own Arch Dock, which the bus would start when a
+    # dock widget calls it, stays out, its name left free for a stand-in.
+    mkdir -p "$root/data/dbus-1/services"
+    printf '[D-BUS Service]\nName=org.archdock.ArchDock\nExec=/bin/false\n' \
+        >"$root/data/dbus-1/services/org.archdock.ArchDock.service"
     cp -a "$source_dir/plasma-dock-widget" "$root/data/plasma/plasmoids/org.archdock.dock"
     cp -a "$source_dir/plasma-bar-containment" "$root/data/plasma/plasmoids/org.archdock.bar"
     cp -a "$source_dir/plasma-bar-shell" "$root/data/plasma/shells/org.archdock.barshell"
@@ -58,8 +65,9 @@ source "$source_dir/tests/run-session-startup-smoke.sh"
 kwin_pid=''
 host_pid=''
 window_pid=''
+backend_pid=''
 stop_all() {
-    for pid in "$window_pid" "$host_pid" "$kwin_pid"; do
+    for pid in "$backend_pid" "$window_pid" "$host_pid" "$kwin_pid"; do
         [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null || true
     done
 }
@@ -288,6 +296,52 @@ pointer push 1000 715 0 3 6
 expect 'the edge brings the floating bar back' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
 pointer 640 300
 expect 'the pointer gone, the floating bar hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+
+# A bar Panel Studio edits stays shown with the pointer away, so its changes
+# can be seen, and hides again once the Studio lets it go.
+write_records '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "dodge"},
+  {"id": "bar-b", "type": "empty", "edge": "bottom", "alignment": "end", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 400, "visibilityMode": "auto-hide", "floatingMargin": 8,
+   "heldShown": true}
+]'
+expect 'the bar Panel Studio edits stays shown' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
+write_records '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "dodge"},
+  {"id": "bar-b", "type": "empty", "edge": "bottom", "alignment": "end", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 400, "visibilityMode": "auto-hide", "floatingMargin": 8}
+]'
+expect 'let go by the Studio, it hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
+
+# Arch Dock stopping lets go of a bar its Panel Studio held shown, though the
+# last list it gave still holds it: a stand-in takes Arch Dock's name on the
+# bus, and goes.
+name_owned() {
+    gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.NameHasOwner org.archdock.ArchDock 2>/dev/null | grep -q true
+}
+name_owned && fail "something already holds Arch Dock's name on the private bus."
+dbus-test-tool black-hole --name=org.archdock.ArchDock >"$log_dir/backend-stand-in.log" 2>&1 &
+backend_pid=$!
+for ((attempt = 0; attempt < 50; ++attempt)); do
+    name_owned && break
+    sleep 0.1
+done
+name_owned || fail "the stand-in did not take Arch Dock's name."
+write_records '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "dodge"},
+  {"id": "bar-b", "type": "empty", "edge": "bottom", "alignment": "end", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 400, "visibilityMode": "auto-hide", "floatingMargin": 8,
+   "heldShown": true}
+]'
+expect 'held by the Studio again, the bar stays shown' "$(printf '%s\n' '0|false' '880|false')" bar_hiding
+kill -TERM "$backend_pid"
+wait "$backend_pid" 2>/dev/null || true
+backend_pid=''
+expect 'Arch Dock gone, the bar it held hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
 
 # Asked to stop, the bar host stops at once.
 kill -TERM "$host_pid"

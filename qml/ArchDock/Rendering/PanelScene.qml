@@ -1596,8 +1596,23 @@ Item {
     property bool roomPastPanel: true
     // The window round the scene, in the scene's own coordinates, where the
     // host knows it (a Plasma panel's window, taller than the dock where
-    // Plasma keeps margins); empty where it does not.
+    // Plasma keeps margins, as round a floating panel); empty where it does
+    // not.
     property rect hostWindowRect: Qt.rect(0, 0, 0, 0)
+    // How deep a Plasma-held edge panel's segments may draw their own
+    // backgrounds, round its middle: as far as its window reaches on the
+    // nearer side (the screen's edge bounds the window on one side), and at
+    // least the panel's thickness. Deeper, a background would be cut flat.
+    // 0 (no limit) where no window is known, as in Panel Studio's preview:
+    // nothing cuts the background there, so it keeps its own depth.
+    readonly property real segmentAcrossRoom: {
+        if (!edgePanelBand) return 0
+        if (!(hostWindowRect.width > 0 && hostWindowRect.height > 0)) return 0
+        const side = verticalLayout, middle = (side ? width : height) / 2
+        const start = side ? hostWindowRect.x : hostWindowRect.y
+        const end = start + (side ? hostWindowRect.width : hostWindowRect.height)
+        return Math.max(panelThickness, 2 * Math.min(middle - start, end - middle))
+    }
     readonly property real edgeWindowFade: 3
     readonly property var edgeGlowFade: {
         if (roomPastPanel || !edgePanelBand || !(surfaceLoader.glowHalo > 0)) return null
@@ -2685,6 +2700,9 @@ Item {
             // The panel's own look runs under it (a bar's, an edge panel's
             // band): it draws only a background it was given.
             panelLookUnder: root.lookAlongPanel
+            // Centred across a Plasma-held edge panel, it is drawn no deeper
+            // than the panel's window holds it.
+            acrossRoom: root.segmentAcrossRoom
             // Under the look drawn along a bar, a segment shows a band of its
             // own only where it was given a background of its own.
             visible: root.collapseProgress < 1 && (!root.surfaceSpanned

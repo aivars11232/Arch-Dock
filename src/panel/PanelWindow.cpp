@@ -513,6 +513,21 @@ void PanelWindow::setStudioStatusShown(bool shown)
     updateContentDemand();
 }
 
+void PanelWindow::setStudioEditedPanel(const QString &panelId)
+{
+    const QString edited = runtimePanelDefinition(panelId).has_value() ? panelId : QString();
+    if (m_studioEditedPanelId == edited) return;
+    m_studioEditedPanelId = edited;
+    // The docks read it from their configuration, the bars from their
+    // records, both refreshed with the dock's revision.
+    notifyDockRevision();
+}
+
+bool PanelWindow::studioHoldsShown(const QString &panelId) const
+{
+    return !panelId.isEmpty() && panelId == m_studioEditedPanelId;
+}
+
 void PanelWindow::notifyContentRevision()
 {
     if (!m_contentPublishing) return;
@@ -758,6 +773,7 @@ QWindow *PanelWindow::settingsWindow()
                     if (!visible)
                     {
                         m_studioStatusShown = false;
+                        setStudioEditedPanel({});
                         if (m_updates)
                             m_updates->studioClosing();
                     }

@@ -371,6 +371,13 @@ Window {
         const chrome = 2 * 8 + 2 * 6 + previewCardTitle.implicitHeight + previewCardStatus.implicitHeight
         return Math.round(Math.max(210, Math.min(height / 2, chrome + natural)))
     }
+    // The desktop panel being edited, which stays shown while the Studio edits
+    // it if it hides (not a saved profile's copy, a new panel's page, or while
+    // an update holds the settings).
+    readonly property string desktopEditedPanelId: visible && !profileMode && !newPanelPicked && !updateHold
+        ? selectedPanelId : ""
+    onDesktopEditedPanelIdChanged: if (typeof panelController.setStudioEditedPanel === "function")
+        panelController.setStudioEditedPanel(desktopEditedPanelId)
     readonly property bool previewShowsBarePanel: !presetPreviewActive && previewMode !== "free"
         && selectedRendererCandidate.segmentEntries !== undefined
         && selectedRendererCandidate.segmentEntries.length === 0

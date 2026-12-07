@@ -188,6 +188,7 @@ QString PanelWindow::barHostRecordsJson() const
             {QStringLiteral("visibilityMode"), visibilityModeName(placement.visibilityMode)},
             {QStringLiteral("reservesSpace"), reserves},
             {QStringLiteral("visible"), definition->visibility.visible},
+            {QStringLiteral("heldShown"), studioHoldsShown(panelId)},
         });
     }
     return QString::fromUtf8(QJsonDocument(bars).toJson(QJsonDocument::Compact));

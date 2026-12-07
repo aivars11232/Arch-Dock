@@ -43,6 +43,8 @@ struct BarRecord
     // Whether windows keep clear of it (maximised ones stop at it).
     bool reservesSpace = true;
     bool visible = true;
+    // Panel Studio edits it: it does not hide meanwhile.
+    bool heldShown = false;
 
     [[nodiscard]] bool vertical() const
     {

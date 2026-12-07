@@ -355,6 +355,8 @@ QVariantMap PanelWindow::panelRendererConfiguration(const QString &panelId) cons
     // The panel shows its 3D gizmo only while Panel Studio holds a desktop
     // 3D edit of it.
     configuration.insert(QStringLiteral("sceneEditActive"), sceneEditActive(panelId));
+    // Panel Studio edits it on the desktop: a panel that hides stays shown.
+    configuration.insert(QStringLiteral("studioHoldsShown"), studioHoldsShown(panelId));
 
     const QVariantMap capabilityResolution =
         m_panelRegistry.resolvePanelCapabilities(*definition).toVariantMap();

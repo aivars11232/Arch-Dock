@@ -22,6 +22,11 @@ Item {
     // The panel's own look is drawn under this segment (along an Arch Dock
     // bar or a Plasma-held edge panel): it adds only a background of its own.
     property bool panelLookUnder: false
+    // On a Plasma-held edge panel: how deep across the panel its own
+    // background may be drawn, round its middle (0: no limit). Deeper, it
+    // would be cut flat where the panel's window and the screen end, so it
+    // is drawn that deep at most, and swells on hover only as far as that.
+    property real acrossRoom: 0
     readonly property bool guarded: Boolean(runtimeState.popupOpen || runtimeState.dragInProgress
         || runtimeState.editMode || forceOpen)
     readonly property bool hovered: pointer.hovered || entryHovered
@@ -30,8 +35,14 @@ Item {
     readonly property var contentClip: motion.contentClip
     readonly property var channels: animation.channels
     readonly property var visualMotion: MotionChannels.motionFor(channels, "icon", { size: Math.min(width, height) })
+    readonly property real ownAcross: layout === "vertical" ? width : height
+    readonly property real drawnAcross: acrossRoom > 0 ? Math.min(ownAcross, acrossRoom) : ownAcross
+    readonly property real backgroundWidth: layout === "vertical" ? drawnAcross : width
+    readonly property real backgroundHeight: layout === "vertical" ? height : drawnAcross
+    readonly property real shownScale: acrossRoom > 0 && visualMotion.scale > 1 && drawnAcross > 0
+        ? Math.max(1, Math.min(visualMotion.scale, acrossRoom / drawnAcross)) : visualMotion.scale
     readonly property real cornerRadius: definition.corners === "square" ? 0
-        : definition.corners === "capsule" ? Math.min(width, height) / 2 : 12
+        : definition.corners === "capsule" ? Math.min(backgroundWidth, backgroundHeight) / 2 : 12
     objectName: "panel-segment-" + String(definition.id || "")
     width: Number(geometry.width || 0)
     height: Number(geometry.height || 0)
@@ -86,13 +97,16 @@ Item {
             y: -motion.contentClip.y
             width: root.width
             height: root.height
-            scale: root.visualMotion.scale
+            scale: root.shownScale
             opacity: root.visualMotion.opacity
             // Solid segment surfaces use Qt's native rounded rectangle. An
             // inherited one draws the panel's look along the segment on a
             // free panel, and nothing of its own over the panel's look.
             Rectangle {
-                anchors.fill: parent
+                objectName: "segment-own-background"
+                anchors.centerIn: parent
+                width: root.backgroundWidth
+                height: root.backgroundHeight
                 visible: root.definition.background === "solid"
                 color: String(root.definition.color || "#202b36")
                 radius: root.cornerRadius

@@ -268,6 +268,14 @@ def instrument_interaction_stage(stage):
                             panelGlows: panelScene.panelGlows, segmented: panelScene.segmentedScene,
                             edgeBand: panelScene.edgePanelBand,
                             fillsPanel: root.fillsPlasmaPanel, panelLength: panelScene.panelLength,
+                            panelType: String(root.panelType || ""),
+                            dropSwitchHeld: Boolean(root.heldDropSwitch
+                                && root.heldDropSwitch.appletRequestsInhibitDnD === true),
+                            panelDropsOff: (() => { const held = DockWindowPolicy.panelDropSwitch(root);
+                                return held ? held.appletRequestsInhibitDnD === true : null; })(),
+                            panelSettingsOpen: root.plasmaPanel !== null && root.plasmaPanel.userConfiguring === true,
+                            plasmaEditMode: root.plasmaEditMode === true,
+                            holdsShown: root.holdsPlasmaPanelShown === true,
                             sceneAlong: root.vertical ? panelScene.height : panelScene.width,
                             lookShown: Boolean(panelScene.visualPanel && panelScene.visualPanel.visible),
                             lookName: String(panelScene.visualPanel ? panelScene.visualPanel.objectName || "" : ""),
@@ -302,7 +310,9 @@ def instrument_interaction_stage(stage):
                             segments.push({id: segment.definition.id, expanded: segment.expanded,
                                 color: segment.definition.color, corners: segment.definition.corners,
                                 center: [center.x, center.y], width: segment.width, height: segment.height,
-                                motion: segment.visualMotion, reducedMotion: segment.reducedMotion});
+                                motion: segment.visualMotion, reducedMotion: segment.reducedMotion,
+                                ownAcross: segment.ownAcross, drawnAcross: segment.drawnAcross,
+                                acrossRoom: segment.acrossRoom});
                         }
                         const entries = [];
                         for (let i = 0; i < panelScene.entryCount; ++i) {
@@ -319,9 +329,15 @@ def instrument_interaction_stage(stage):
                                 status: visual ? visual.statusTextItem.text : "",
                                 statusVisible: visual && visual.statusTextItem.visible});
                         }
+                        const around = panelScene.hostWindowRect;
                         console.warn("ArchDockInteraction " + JSON.stringify({kind: "segments", panel: root.panelId,
                             sample: ++sample, segments: segments, entries: entries,
-                            hostSize: [panelScene.Window.window.width, panelScene.Window.window.height]}));
+                            hostSize: [panelScene.Window.window.width, panelScene.Window.window.height],
+                            windowRect: [around.x, around.y, around.width, around.height],
+                            sceneOrigin: (() => { const p = panelScene.mapToItem(null, 0, 0);
+                                return [p.x, p.y]; })(),
+                            sceneSize: [panelScene.width, panelScene.height], vertical: root.vertical,
+                            panelThickness: panelScene.panelThickness, hosting: overflowHost.hosting}));
                     }
                 }
 ''')
@@ -654,6 +670,52 @@ def instrument_interaction_stage(stage):
                 if (value !== previous) { previous = value; console.warn("ArchDockInteraction " + value); }
             }
         }
+''')
+    # A stand-in for Plasma's own task manager, which can share a Plasma panel
+    # with the dock: as one of its drags ends it lets go of the "take no
+    # drops" switch of every item above it. Added to a panel, this widget does
+    # that once and reports what the switch reads straight after.
+    stand_in = stage / "share/plasma/plasmoids/org.archdock.test.dropswitch"
+    (stand_in / "contents/ui").mkdir(parents=True, exist_ok=True)
+    (stand_in / "metadata.json").write_text(json.dumps({
+        "KPackageStructure": "Plasma/Applet",
+        "KPlugin": {"Id": "org.archdock.test.dropswitch", "Name": "Drop switch stand-in (test)",
+                    "Description": "Lets go of the panel's drop switch once, as Plasma's task manager does.",
+                    "Version": "1.0.0", "License": "MIT", "ServiceTypes": ["Plasma/Applet"],
+                    "Authors": [{"Name": "Arch Dock"}]},
+        "X-Plasma-API-Minimum-Version": "6.0", "X-Plasma-API": "declarativeappletscript",
+        "X-Plasma-MainScript": "ui/main.qml", "X-Plasma-RootPath": "contents"}, indent=4))
+    (stand_in / "contents/ui/main.qml").write_text('''import QtQuick
+import org.kde.plasma.plasmoid
+
+PlasmoidItem {
+    id: standIn
+    Timer {
+        interval: 600
+        running: true
+        onTriggered: {
+            let item = standIn
+            let found = 0
+            let before = null
+            while (item.parent) {
+                item = item.parent
+                if (item.appletRequestsInhibitDnD !== undefined) {
+                    if (before === null) before = item.appletRequestsInhibitDnD
+                    item.appletRequestsInhibitDnD = false
+                    ++found
+                }
+            }
+            let after = null
+            item = standIn
+            while (item.parent && after === null) {
+                item = item.parent
+                if (item.appletRequestsInhibitDnD !== undefined) after = item.appletRequestsInhibitDnD
+            }
+            console.warn("ArchDockInteraction " + JSON.stringify({kind: "dropSwitchLetGo", panel: "",
+                found: found, before: before, after: after, at: Date.now()}))
+        }
+    }
+}
 ''')
     if os.environ.get("ARCHDOCK_RENDERING_TRAVEL") != "1":
         return
@@ -1106,6 +1168,17 @@ def run_interaction_matrix(free_panel):
     # When each panel's settings last changed (epoch milliseconds).
     changed_at = {}
 
+    # The screen as shown, kept as evidence when ARCHDOCK_SCENE_EVIDENCE_DIR
+    # asks for it; nothing is taken otherwise.
+    def evidence_shot(name):
+        evidence = os.environ.get("ARCHDOCK_SCENE_EVIDENCE_DIR")
+        if not evidence:
+            return
+        import subprocess
+        pathlib.Path(evidence).mkdir(parents=True, exist_ok=True)
+        subprocess.run(["spectacle", "-b", "-n", "-o", str(pathlib.Path(evidence) / (name + ".png"))], timeout=20,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def configure(panel, mapping):
         current = panel_call("dockConfiguration", "(s)", (panel,))
         changes = {key: value for key, value in mapping.items() if current.get(key) != value}
@@ -1241,6 +1314,90 @@ def run_interaction_matrix(free_panel):
         print("PASS: a glowing panel is drawn past itself as far as its glow reaches; one that hides fades it",
               flush=True)
 
+    # The folder's Solid segment, deeper than the bottom panel (its Padding
+    # of 20 from the segments check), is drawn as deep as the Plasma panel's
+    # window holds it round the panel's middle, wherever the dock is drawn:
+    # whole, cut neither at the window nor at the screen's edge.
+    def deep_segment_drawn_whole(hosting):
+        def state():
+            current = observations.get(("segments", "bottom", ""), {})
+            files = next((item for item in current.get("segments", []) if item["id"] == "files"), None)
+            return (current, files) if files and current.get("hosting") is hosting \
+                and (files.get("acrossRoom") or 0) > 0 else None
+
+        # The window the dock measures must be, across the panel, Plasma's
+        # panel window as the compositor has it, in the scene's coordinates:
+        # where the window the scene is drawn in stands (Plasma's own, or the
+        # clear window laid over it), plus where the scene stands in it.
+        mismatch = {}
+
+        def measured_window():
+            seen = state()
+            if not seen:
+                return None
+            current = seen[0]
+            window_id = (observations.get(("host", "bottom", ""), {}).get("nativeState") or {}).get("windowId")
+            windows = kwin_geometry()["windows"]
+            panel = next((w for w in windows if w["id"] == window_id), None)
+            size = current["hostSize"]
+            if not panel:
+                mismatch.update(reason="no Plasma panel window", windowId=window_id)
+                return None
+            if hosting:
+                drawn_in = [w for w in windows if w["app"] in ("plasmashell", "org.kde.plasmashell")
+                            and w["id"] != window_id and not w["popup"]
+                            and abs(w["width"] - size[0]) < 2 and abs(w["height"] - size[1]) < 2
+                            and w["x"] <= panel["x"] and w["y"] <= panel["y"]
+                            and w["x"] + w["width"] >= panel["x"] + panel["width"]
+                            and w["y"] + w["height"] >= panel["y"] + panel["height"]]
+                if len(drawn_in) != 1:
+                    mismatch.update(reason="no single clear window over the panel", size=size, panel=panel,
+                                    candidates=drawn_in)
+                    return None
+                drawn_in = drawn_in[0]
+            else:
+                drawn_in = panel
+            if abs(drawn_in["width"] - size[0]) >= 2 or abs(drawn_in["height"] - size[1]) >= 2:
+                mismatch.update(reason="the scene's window is not the one expected", size=size, window=drawn_in)
+                return None
+            origin = current["sceneOrigin"]
+            expected = [panel["x"] - drawn_in["x"] - origin[0], panel["y"] - drawn_in["y"] - origin[1],
+                        panel["width"], panel["height"]]
+            # The room is taken across the panel only, so only that is held
+            # to the compositor's window. Along the panel the clear window
+            # lays the dock where Qt has Plasma's window, which the compositor
+            # may have put elsewhere: that difference is written down.
+            across = (0, 2) if current["vertical"] else (1, 3)
+            measured = current["windowRect"]
+            if any(abs(measured[index] - expected[index]) >= 1.5 for index in across):
+                mismatch.update(reason="measured window differs across the panel", measured=measured,
+                                expected=expected, panel=panel, drawnIn=drawn_in, sceneOrigin=origin)
+                return None
+            along = (1, 3) if current["vertical"] else (0, 2)
+            offset = [measured[index] - expected[index] for index in along]
+            if any(abs(value) >= 1.5 for value in offset):
+                print(f"Note: along the panel the measured window is {offset[0]:+.0f} px from Plasma's window as"
+                      f" the compositor has it (dock in the clear window: {hosting}; measured {measured},"
+                      f" compositor {expected})", flush=True)
+            return seen
+
+        try:
+            current, files = wait_for(measured_window,
+                                      f"the deep segment's room (dock in the clear window: {hosting})")
+        except AssertionError:
+            print("Deep segment window mismatch:", json.dumps(mismatch), flush=True)
+            raise
+        x, y, width, height = current["windowRect"]
+        middle = (current["sceneSize"][0] if current["vertical"] else current["sceneSize"][1]) / 2
+        start, depth = (x, width) if current["vertical"] else (y, height)
+        thickness = current["panelThickness"]
+        assert depth > 0 and files["ownAcross"] > thickness, (files, current)
+        room = max(thickness, 2 * min(middle - start, start + depth - middle))
+        assert abs(files["acrossRoom"] - room) < 0.5, (files, current)
+        assert abs(files["drawnAcross"] - min(files["ownAcross"], room)) < 0.5, files
+        return (f"{files['ownAcross']:.0f} deep, drawn {files['drawnAcross']:.0f} on a {thickness:.0f} panel"
+                f" in a {depth:.0f} window")
+
     # A segmented always-shown edge panel draws its own look along the whole
     # panel, as a segmented bar does: its band with its glow past the panel,
     # its decoration, its holographic panel; a segment adds only a Solid
@@ -1283,6 +1440,67 @@ def run_interaction_matrix(free_panel):
         configure_global({"magnificationEnabled": growth})
         print("PASS: a segmented edge panel draws its band, glow, decoration and holographic panel whole",
               flush=True)
+
+    # A panel that hides stays shown while Panel Studio edits it, and hides
+    # again when the Studio closes.
+    def studio_holds_a_hiding_panel_shown():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        def bottom_hidden():
+            window_id = (host().get("nativeState") or {}).get("windowId")
+            window = next((w for w in kwin_geometry()["windows"] if w["id"] == window_id), None)
+            return window["hidden"] if window else None
+
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("visibilityMode",) if before.get(key) is not None}
+        # The pointer away from every edge: an auto-hiding panel stays
+        # revealed while the pointer rests on it.
+        motion([320, 100])
+        # The settings take "auto-hide"; any other spelling falls back to
+        # Always visible, and the panel would never hide.
+        configure("bottom", {"visibilityMode": "auto-hide"})
+        wait_for(lambda: host().get("mode") == "auto-hide" and bottom_hidden() is True,
+                 "an auto-hiding panel hides with the pointer away")
+        panel_call("showPanelSettings", "(s)", ("bottom",))
+        studio = wait_for(lambda: next((w for w in kwin_geometry()["windows"] if w["app"] == "arch-dock"
+                                        and w["caption"] == "Arch Dock Panel Studio"), None),
+                          "Panel Studio open on the bottom panel")
+        try:
+            wait_for(lambda: bottom_hidden() is False and host().get("holdsShown") is True,
+                     "the panel Panel Studio edits is held shown")
+            deep = deep_segment_drawn_whole(False)
+        finally:
+            evidence_shot("studio-edits-a-hiding-panel")
+        print(f"PASS: a deep Solid segment is drawn whole in a hiding panel's own window ({deep})", flush=True)
+        kwin_geometry(studio["id"])
+        wait_for(lambda: not any(w["id"] == studio["id"] for w in kwin_geometry()["windows"]), "Panel Studio closed")
+        wait_for(lambda: bottom_hidden() is True and host().get("holdsShown") is False,
+                 "with the Studio closed the panel hides again")
+        configure("bottom", kept)
+        print("PASS: a hiding panel stays shown while Panel Studio edits it", flush=True)
+
+    # With the dock in the clear window over an always-shown panel (its icons
+    # grow and its glow reaches past it), the folder's deep segment, opened,
+    # takes its room from Plasma's window too.
+    def deep_segment_whole_in_the_clear_window():
+        keys = ("visibilityMode", "rendererTier", "panelThemeId", "completeThemeId", "appearance",
+                "panelDecoration", "hologramPanel", "pedestalShape", "hologramIcons", "iconAnimation",
+                "panelGlow", "panelGlowReach", "segments")
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in keys if before.get(key) is not None}
+        configure("bottom", {"visibilityMode": "always", "rendererTier": "procedural2d", "panelThemeId": "",
+                             "completeThemeId": "", "appearance": "glass", "panelDecoration": "",
+                             "hologramPanel": False, "pedestalShape": "none", "hologramIcons": False,
+                             "iconAnimation": "none", "panelGlow": 1.0, "panelGlowReach": 1.0,
+                             "segments": [dict(item, presentation="open") if item.get("id") == "files" else item
+                                          for item in before.get("segments") or []]})
+        try:
+            deep = deep_segment_drawn_whole(True)
+        finally:
+            evidence_shot("deep-segment-in-the-clear-window")
+        configure("bottom", kept)
+        print(f"PASS: a deep Solid segment is drawn whole with the dock in the clear window ({deep})", flush=True)
 
     # An edge panel set to a length (Fit content off) is the dock all along:
     # the dock fills Plasma's panel and its scene runs the panel's length;
@@ -3137,6 +3355,8 @@ def run_interaction_matrix(free_panel):
         glowing_panel_reaches_past()
         segmented_panel_draws_its_whole_look()
         length_set_panel_is_the_dock_all_along()
+        studio_holds_a_hiding_panel_shown()
+        deep_segment_whole_in_the_clear_window()
 
     def run_runtime_ui_matrix():
         import subprocess
@@ -3335,6 +3555,124 @@ def run_interaction_matrix(free_panel):
         assert len(rows()) == 2, rows()
         drop("https://example.invalid/unsupported", entry_point(app), False)
         assert len(rows()) == 2, rows()
+        # A drop on a Plasma-held panel that the dock does not take adds no
+        # Plasma launcher widget. With Accept drops off nothing of the dock
+        # catches the drag (on a Tasks panel each icon still refuses a drop
+        # itself, so a drop there would prove nothing): before the fix it
+        # reached Plasma's own panel, which made a launcher of it. The dock
+        # is drawn in Plasma's own window for it (no Magnification, hover
+        # animation, stands or glow reaching past the panel), so that
+        # Plasma's panel lies under the drop: drawn in the see-through window,
+        # a drop meets nothing of Plasma's.
+        bottom_before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        bottom_kept = {key: bottom_before[key] for key in ("acceptDrops", "pedestalShape", "panelGlow",
+                                                           "iconAnimation") if key in bottom_before}
+        bottom_growth = bool(bottom_before.get("magnificationEnabled", True))
+        bottom_native = int(bottom_before["nativePanelId"])
+
+        def bottom_host():
+            return observations.get(("host", "bottom", ""), {})
+
+        def bottom_widget_types():
+            return call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                        (f"print(JSON.stringify(panelById({bottom_native}).widgets().map(w => w.type).sort()));",))
+
+        def plasma_edit_mode(on):
+            call("org.kde.plasmashell", "/PlasmaShell", "org.freedesktop.DBus.Properties", "Set", "(ssv)",
+                 ("org.kde.PlasmaShell", "editMode", GLib.Variant("b", on)))
+
+        configure_global({"magnificationEnabled": False})
+        configure("bottom", {"acceptDrops": False, "pedestalShape": "none", "panelGlow": 0.0,
+                             "iconAnimation": "none"})
+        host_now = wait_for(lambda: bottom_host() if bottom_host().get("dropEnabled") is False
+                            and bottom_host().get("overflowHosting") is False else None,
+                            "the bottom dock takes no drops and is drawn in Plasma's own window")
+        widgets_before = bottom_widget_types()
+        wait_for(lambda: source.get_drag() is None, "previous native drag fully released")
+        kwin_geometry(activate_drag_source=True)
+        wait_for(lambda: any(w["app"] == app_id and w["caption"] == "Runtime drag source"
+            and w["active"] for w in geometry["value"]["windows"]), "native drag source activated")
+        offered[0] = desktop.as_uri()
+        previous = len(outcomes)
+        drag(source_point(), native_point(host_now["rect"][2:], host_now["dropPoint"]))
+        wait_for(lambda: len(outcomes) == previous + 1 and source.get_drag() is None,
+                 "the drop on the bottom panel completed")
+        refused = not outcomes[-1]
+        escape()
+        wait_for(lambda: not any(w["popup"] for w in kwin_geometry()["windows"]), "no popup left")
+        evidence_shot("drop-the-dock-does-not-take")
+        widgets_after = bottom_widget_types()
+        assert refused and widgets_after == widgets_before, (outcomes[-1], widgets_before, widgets_after)
+        # The panel's own drops are held off by the dock, let go in Plasma's
+        # edit mode (where widgets are added and moved) and held again after.
+        # Plasma's switch is read where Plasma's panel reads it, beside the
+        # dock's own hold of it.
+        def drops_held(held):
+            return bottom_host().get("dropSwitchHeld") is held and bottom_host().get("panelDropsOff") is held
+
+        assert drops_held(True), bottom_host()
+        plasma_edit_mode(True)
+        try:
+            wait_for(lambda: drops_held(False), "in Plasma's edit mode the dock lets go of the panel's drop switch")
+        finally:
+            plasma_edit_mode(False)
+        wait_for(lambda: drops_held(True), "after the edit mode the panel's drops are held off again")
+        # Plasma's Add Widgets opens its edit mode too, so a widget dragged
+        # from its list lands on the panel as before.
+        call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "toggleWidgetExplorer")
+        try:
+            wait_for(lambda: drops_held(False), "with Add Widgets open the dock lets go of the panel's drop switch")
+        finally:
+            plasma_edit_mode(False)
+        wait_for(lambda: drops_held(True), "after Add Widgets the panel's drops are held off again")
+        # The panel's own settings (its context menu's Show Panel
+        # Configuration, opened here by Plasma's script), where widgets are
+        # dragged too: the dock lets go while they are open. Plasma 6.8 opens
+        # them inside its edit mode and closes them when that ends; the dock
+        # also watches the settings themselves, should they ever open alone.
+        def panel_settings():
+            call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                 (f"panelById({bottom_native}).showConfigurationInterface();",))
+
+        panel_settings()
+        try:
+            settings_shown = wait_for(lambda: bottom_host() if bottom_host().get("panelSettingsOpen") is True else None,
+                              "the panel's own settings opened")
+            print("Panel settings opened; Plasma's edit mode:", settings_shown.get("plasmaEditMode"), flush=True)
+            wait_for(lambda: drops_held(False),
+                     "with the panel's own settings open the dock lets go of the panel's drop switch")
+        finally:
+            # The same call closes them again.
+            if bottom_host().get("panelSettingsOpen"):
+                panel_settings()
+            plasma_edit_mode(False)
+        wait_for(lambda: bottom_host().get("panelSettingsOpen") is False and drops_held(True),
+                 "after the panel's settings close its drops are held off again")
+        # Plasma's own task manager, standing in the same panel, lets the
+        # switch go as each of its drags ends. A stand-in widget beside the
+        # dock lets it go once, and finds it already taken back.
+        stand_in = str(call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                            (f"var w = panelById({bottom_native}).addWidget('org.archdock.test.dropswitch');"
+                             " print(w ? w.id : -1);",))).strip()
+        try:
+            assert stand_in.lstrip("-").isdigit() and int(stand_in) >= 0, stand_in
+            let_go = wait_for(lambda: observations.get(("dropSwitchLetGo", "", "")),
+                              "the stand-in for Plasma's task manager let go of the panel's drop switch")
+            assert let_go["found"] >= 1 and let_go["before"] is True, let_go
+            assert let_go["after"] is True, let_go
+            wait_for(lambda: drops_held(True),
+                     "after the stand-in for Plasma's task manager lets go of the panel's drop switch"
+                     " the dock holds it again")
+        finally:
+            if stand_in.lstrip("-").isdigit() and int(stand_in) >= 0:
+                call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                     (f"var w = panelById({bottom_native}).widgetById({int(stand_in)}); if (w) w.remove();",))
+        configure("bottom", bottom_kept)
+        configure_global({"magnificationEnabled": bottom_growth})
+        print("PASS: a drop the dock does not take adds no Plasma launcher widget; in Plasma's edit mode, with"
+              " Add Widgets open and with the panel's own settings open the dock lets go of the panel's drop"
+              " switch, and it takes the switch back when a stand-in for Plasma's task manager lets it go",
+              flush=True)
         configure(free_panel, {"acceptDrops": False})
         drop(desktop.as_uri(), entry_point(app), False)
         assert len(rows()) == 2, rows()

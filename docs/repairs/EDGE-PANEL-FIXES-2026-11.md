@@ -1847,6 +1847,282 @@ built with one job (1999 seconds): the part's four tests passed
 and all 1149 committed files are identical to the workspace's
 (`recheck-p10c`).
 
+## 11. The panel Panel Studio edits; drops the dock does not take (part 1: faults 38, 43)
+
+### Report 1
+
+**Fault 38.** An edge panel or bar set to hide (Auto-hide, Dodge windows,
+Hide for maximized windows) stayed hidden while Panel Studio edited it, so
+a change could not be seen. Panel Studio now tells Arch Dock which desktop
+panel it edits, and that panel stays shown until the Studio closes or turns
+to another panel (a saved profile's copy, the new-panel page and the
+Updates page while an update holds the settings hold nothing). An edge
+panel is held the way Plasma holds a panel whose widget asks for attention
+(the dock's widget asks while it is edited); a bar is held by its own host.
+Nothing is saved: the panel's hiding setting stays as it is, and a panel
+switched off stays off. If Arch Dock stops, the hold goes with it, and it
+does not come back by itself when Arch Dock starts again.
+
+**Fault 43.** A file or application dropped on an edge panel that does not
+take it (a Tasks panel, Accept drops off, or while Arch Dock is stopped)
+fell through to Plasma's own panel, which made a launcher widget of it
+beside the dock. While the dock stands in a Plasma panel it now holds that
+panel's own "take no drops" switch (the one Plasma's task manager uses
+during its drags); in Plasma's edit mode and the panel's own settings it
+lets go, so widgets are added and moved there as before. When the dock
+leaves the panel it lets go too, forgetting the switch first, so that it
+does not take it back. Nothing is saved.
+
+**The owner's mark on fault 38's picture: "Gets cut off".** The green Solid
+segment round the right edge panel's first folder was cut flat on both
+sides. Measured on that picture: the segment is 116 pixels deep (a 76-pixel
+icon cell and twice its 20-pixel Padding), centred on a floating panel 84
+pixels thick whose Plasma window is 108 pixels deep (Plasma keeps a
+12-pixel gap on each side), so about 4 pixels went at the window's inner
+edge and 4 at the screen's edge. No window can draw past the screen's edge,
+and a hiding panel has no window past itself, so the segment could not be
+drawn whole at that depth. On a Plasma-held edge panel a Solid segment's
+own background is now drawn only as deep as Plasma's window has room for
+round the panel's middle, at its full length along the panel, with the
+corners it is set to (a capsule stays a capsule); its icon stays where it
+was. Here that is 108 pixels instead of 116, nearly round. Where the panel
+stands nearer one side of its window, the room is what the nearer side
+leaves. On hover any Solid segment there swells only as far as that room,
+as the panel holds its icons whole. Free panels and bars draw it as before.
+Piece 7 had written the cut down as a known limitation; that line now says
+what is drawn. The first try fitted the segment to the dock's own thickness (84
+pixels, a narrow pill); measured on its picture, it was put right to the
+window's room before anything was shown. Panel Studio's preview was then
+checked offscreen: it has no panel window, and the fix's first version drew
+the segment there only as deep as the panel, a narrow pill where it had
+been round. Where no window is known nothing cuts the segment, so it now
+keeps its own depth there: the preview's picture is the same as before the
+fix, pixel for pixel. Shown the old round picture beside the first
+version's pill, the owner said both are good "as long as nothing gets cut
+off"; the preview keeps the round one, which nothing cuts. (The desktop
+draws it a little shallower than the preview round a floating panel, and
+only as deep as the panel round one that does not float; Known limitations
+says so.) As it makes the segment smaller, the before and after picture
+(`p11a-cut-off-before-after.png`) was shown to the owner first, who
+approved it on 6 December ("Good", with a tick on the after picture).
+
+**A choice made here, which the owner can change.** Holding the hover swell
+to the room means a Solid segment that already fills it no longer swells at
+all (this folder's segment does; round a panel that does not float, so does
+any Solid segment as deep as the panel), while Panel Studio's preview, which
+has no window, still shows it swelling, and the Studio still offers its
+"Surface motion on hover": the Studio cannot see the window's room, so it
+cannot tell when the setting does nothing. Picked: hold the swell, as
+"nothing gets cut off" asks, and say so in Known limitations and the
+changelog. Other ways, if wanted: let such a segment swell along the panel
+only; draw it a little shallower so that its swell fits; or have the dock
+tell the Studio its room, so the setting is hidden where it does nothing.
+
+**Why the private-desktop proofs failed on 2 December, and what changed.**
+Both failures were mistakes in the proofs, not in the fix. Fault 38's proof
+set the hiding mode as "autohide", which the settings do not know, so the
+panel was quietly kept Always visible and never hid; the proof now sets
+"auto-hide". Fault 43's proof switched the panel to Tasks and then waited
+only for an observation that was already there, so the drag could meet the
+dock while it still took drops; besides, on a Tasks panel each icon refuses
+a drop itself, so a drop there proves nothing either way. The proof now
+turns Accept drops off, waits until the dock reports it, and drops where
+nothing of the dock catches the drag. Plasma's panel checks the switch when
+a drag enters (read in Plasma 6.8.3's own panel code), so the switch is held
+from the moment the dock stands in the panel.
+
+**Plasma's panel settings open inside its edit mode.** Seen on the private
+desktop (Plasma 6.8.3): a panel's own settings (Show Panel Configuration)
+open with Plasma's edit mode switched on, and leaving the edit mode closes
+them. So there the edit mode alone already lets the switch go, and the
+dock's watch of the settings themselves (`userConfiguring`) changes nothing
+a test can show; it stays, as a cheap guard should a later Plasma open them
+alone. Part 2 (fault 30, following changes made in Plasma's own panel
+settings) builds on this.
+
+**Tests.** `PanelWindowCapabilityTest` `studioHoldsTheEditedPanelShown`
+(the edited edge panel and bar are held; another panel, the new-panel page,
+a saved profile's copy, an update holding the settings and a closed Studio
+hold nothing; the bars' host is told of each change of the held bar);
+`BarRecordTest` `heldShownIsReadFromTheRecord`; `tst_DockWindowPolicy`
+`test_holdsTheEditedPanelShownAndItsDropsOff` (whom the holds hold, the
+switch found up the item's parents and moved); `bar-host-smoke` (a held
+auto-hiding bar stays shown with the pointer away, hides when let go, and
+hides when a stand-in for Arch Dock leaves the bus though its last list
+still holds it); the folder smoke (the auto-hiding panel "bottom", which
+stands on the right edge in that session, hides, stays shown while the
+Studio edits it, hides again when it closes); the runtime smoke (a drop
+with Accept drops off, the dock drawn in Plasma's own window so that
+Plasma's panel lies under the drop, is refused and adds no launcher
+widget; the switch is held, let go in Plasma's edit mode, with Add Widgets
+open and with the panel's own settings open, and held again after, read
+both on the dock's own hold and where Plasma's panel reads it; a stand-in
+for Plasma's task manager, a small test widget added beside the dock, lets
+the switch go as the task manager does after its drags and finds it taken
+back at once; no real drop is made in edit mode).
+`tst_PanelScene` `test_solidSegmentDeeperThanItsEdgePanelIsDrawnWhole`
+(every edge: the segment's colour just inside the panel's two sides and
+none just past them, at rest and swollen by its pulse, in a window as deep
+as the panel; its background as deep as the panel, in its middle, along its
+own length; as deep as a floating panel's window holds it, drawn so; as
+deep as the panel in a window that reaches past the panel on one side only;
+its own depth in a deeper window and with no window known; swollen, as deep
+as a window with room past it holds it and no deeper; a shallow segment
+keeps its whole swell; on a free panel and in a bar, each in a window no
+deeper than the panel, its own depth).
+`tst_LivePanelPreview` `test_deepSolidSegmentPreviewDrawnWhole`
+(bottom and right: Panel Studio's picture draws the segment's background at
+its own depth, inside the picture). On the code before, the scene test
+fails on every edge at its first check (the colour reaches past both
+sides); with the swell not held, with the window not read, with the whole
+window's depth taken instead of its room round the middle, with the
+background not centred, or with the panel's thickness taken where no window
+is known (the first version), it fails on every edge at the matching check,
+and the last also fails the preview test on both edges. On the code before,
+the preview test fails only because the background had no name yet; the
+old preview drew it whole, as the picture comparison shows. The folder
+smoke checks the folder's deep segment on the private desktop in a hiding
+panel's own window and with the dock in the clear window over an
+always-shown panel, with a picture of each: its room is taken from
+Plasma's window in both, and the window the dock measures is checked,
+across the panel, against where the compositor has Plasma's panel window.
+
+**Private-desktop proofs** (this part, after the review's fixes,
+`p11a-fix`): `bar-host-smoke` (11 seconds): the bar Panel Studio edits stays
+shown, hides again once let go, and hides when Arch Dock leaves the bus. The
+folder smoke (142 seconds): the auto-hiding panel "bottom" (named Bottom
+panel, standing on the right edge, 84 pixels thick in a 108-pixel window)
+stays shown while the Studio edits it; the folder's Solid segment, 116
+pixels deep, is drawn 108 deep, in the hiding panel's own window and with
+the dock in the clear window over an always-shown panel, the measured window
+matching the compositor's across the panel. The runtime smoke (88 seconds):
+a drop with Accept drops off adds no launcher widget; in Plasma's edit mode
+and with Add Widgets open the dock lets go of the panel's drop switch.
+After the second review (`p11a-review2`), the runtime smoke (88 seconds)
+also opens the panel's own settings (Plasma's edit mode came on with them)
+and finds the switch let go, and adds the stand-in beside the dock, which
+finds the switch held, lets it go and reads it held again at once. Its
+first three tries failed on mistakes in the test, now put right: the
+settings step first expected Plasma's edit mode to stay off with the
+settings open (it comes on with them, as above;
+`runtime-ui-interaction-smoke.log`); the stand-in was written into the test
+desktop only for another test's runs (`-2.log`); and the settings step
+reused the name of one of the test's helpers, which a later step then could
+not call (`-3.log`).
+
+**Old-code proof** (`p11a-oldcode` and `p11a-oldcode-43`, on `f28d245`):
+every new test fails there. `studioHoldsTheEditedPanelShown`, the policy
+test and the scene test (on every edge, at its first check) fail;
+`BarRecordTest` does not build (the record has no `heldShown`). On the
+private desktop the held bar stays hidden, and the edited auto-hiding panel
+hides while the Studio is open (its picture shows the panel gone). The
+first old-code run showed a hole in the drop check: it dropped on the dock
+while the dock was drawn in the see-through window over the panel
+(Magnification and the hover animation reach past it), where nothing of
+Plasma's lies under the drop, so the old code refused that drop too. The
+check now turns Magnification, the hover animation, stands and glow off for
+the drop, so the dock is drawn in Plasma's own window; then the old code
+fails it exactly as the fault says: Plasma took the drop and added its own
+launcher widget (`org.kde.plasma.icon`) beside the dock, and this part
+refuses it and adds nothing.
+
+The checks added after the review were each run against code broken on
+purpose, and each fails at its own step: the scene test with the swell
+switched off on edge panels, with free panels and bars given the edge
+panel's room, and with the swell capped below a shallow segment's; the
+Studio-hold test with the saved-profile rule removed, with the update rule
+removed, and with the bars' host never told; `bar-host-smoke` with the bar
+host built as before the review (it watched Arch Dock leave the bus only
+when it read its bars from Arch Dock, so the held bar stayed shown); the
+runtime smoke with the dock letting go of the switch before forgetting it
+(its own reference gone, Plasma's switch still on). After the second
+review, the runtime smoke with the dock's watch on Plasma's switch removed
+fails where the stand-in reads the switch straight after letting it go: it
+stays let go (`p11a-review2/runtime-mut-no-rehold.log`). The dock's watch
+of the panel's own settings cannot be broken to any effect on Plasma 6.8.3,
+as said above.
+
+**Pictures** (the private test desktop; TEST VIEW; BEFORE = `f28d245`,
+AFTER = this part): `p11a-38-before-after.png` (Panel Studio editing the
+auto-hiding panel on the right edge: hidden before, shown after),
+`p11a-43-before-after.png` (an application dropped on the bottom panel with
+Accept drops off: Plasma's own launcher beside the dock before, nothing
+added after) and `p11a-cut-off-before-after.png` (the owner's mark: the
+folder's green segment cut flat before, whole after; approved by the owner).
+Panel Studio's preview of the same segment: `p11a-preview/preview-sheet.png`
+(the same before and after).
+
+**Found along the way.**
+- `bar-host-smoke` let the private session's bus start the computer's own
+  installed Arch Dock (0.1.1-56) whenever a dock widget in a bar called it:
+  the test reads its bars from a file and never meant to run it. The test
+  now keeps Arch Dock's name free on its private bus (the new step puts a
+  stand-in there).
+- Not fixed, for the owner: on the private desktop's right-edge panel the
+  clear window draws the dock 28 pixels lower than Plasma's panel window
+  really is. The clear window lays the dock where Qt says Plasma's window
+  is (68 pixels down the screen), while the compositor has it at 40. So the
+  dock moves along that panel as it goes into the clear window and back
+  (seen in the folder smoke's log and pictures). It is older than this piece
+  and not among the 45 faults; the segment fix takes only the depth across
+  the panel, which matches.
+
+**Review.** Three rounds, each finding checked by readers told to refute
+it. The first found 19 (16 distinct), all fixed: the dock's release of
+Plasma's switch when it goes was undone by its own watch of the switch (it
+now forgets the switch first); a Studio hold came back when Arch Dock
+returned to the bus (it is now dropped when Arch Dock leaves); the bars'
+host saw Arch Dock leave only when it read its bars from Arch Dock, so with
+bars read from a file a held bar stayed shown; the edit-mode and Add
+Widgets checks read only the dock's own hold, not Plasma's switch; the
+deep-segment checks worked their expectation out from the value under test;
+the scene test's free-panel, bar and swell checks passed without the guard
+they meant to prove; the Studio-hold test left out the saved profile's copy
+and the update's hold; a check in the capability test still expected the
+dock's old code text; a task code stood in a code comment; and the records
+said the smoke saw panels take drops in edit mode (no drop is made there),
+said only deep segments stop swelling (any Solid segment stops at the
+room), and put the segment's room on the wrong side for top and left
+panels. One of its checkers refuted the hole in fault 43's first old-code
+check; the old-code run showed the hole was real (see the old-code proof).
+The "Surface motion on hover" finding is the choice described above. The
+second round found 9 (7 distinct), all fixed: the records said the window
+the dock measures is checked against the compositor's in full (only across
+the panel; along it a difference is noted, as the 28 pixels above); the
+changelog and the scene test's comment said a segment with room to spare
+swells as before (it swells only as far as the room); INSTALL.md still said
+a dodging bar hides under Panel Studio and an Auto-hide panel picked there
+stays out of sight; the Studio-hold test checked that the bars' host is
+told for two of its four changes (now all four); a broken line wrap; "the
+dock layer" where the code takes the scene's place in `dockContent`; and no
+test ran the dock taking the switch back after Plasma's task manager lets
+it go, nor the panel's own settings (now the runtime smoke's stand-in and
+settings steps). Its reader of the code itself found nothing. A third
+round, on the second round's fixes alone, found 3 (in 6 reports; 3 more
+were refuted), all fixed: the proofs above counted two failed tries of the
+runtime smoke where there were three; this paragraph said two of the
+capability test's code-text checks were out of date where it was one; and
+the smoke's closing line said Plasma's task manager let the switch go,
+where it is the stand-in.
+
+**Complete suite** (`p11a-suite`, serial): 157 of 158 passed in 3621
+seconds; `path-travel-smoke` failed at its known gate (the star outline
+check of its travel step, as at the piece before).
+
+**Files.** Code: `plasma-dock-widget/contents/ui/main.qml`,
+`plasma-dock-widget/contents/ui/DockWindowPolicy.js`,
+`qml/runtime/SettingsPopup.qml`, `src/panel/PanelWindow.cpp`,
+`src/panel/PanelWindow.h`, `src/panel/PanelWindowSettings.cpp`,
+`src/panel/PanelWindowBars.cpp`, `src/bars/BarHost.cpp`,
+`src/bars/BarRecord.cpp`, `src/bars/BarRecord.h`,
+`qml/ArchDock/Rendering/PanelScene.qml`,
+`qml/ArchDock/Rendering/PanelSegment.qml`. Tests:
+`PanelWindowCapabilityTest.cpp`, `BarRecordTest.cpp`,
+`tst_DockWindowPolicy.qml`, `tst_PanelScene.qml`, `tst_LivePanelPreview.qml`,
+`run-bar-host-smoke.sh`, `visibility-window.py`.
+Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
+`docs/KNOWN_LIMITATIONS.md`, `docs/INSTALL.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

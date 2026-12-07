@@ -72,3 +72,33 @@ function freeTarget(requested, origin, space) {
     return { x: Math.max(0, x - (Number(origin && origin.x) || 0)),
              y: Math.max(0, y - (Number(origin && origin.y) || 0)) };
 }
+
+// Whether the dock holds its Plasma panel shown: while Panel Studio edits it
+// (the backend says so), the panel switched on and Arch Dock running.
+function holdsPanelShown(inPlasmaPanel, studioEditing, visible, backendUp) {
+    return Boolean(inPlasmaPanel) && studioEditing === true && visible !== false && backendUp === true;
+}
+
+// Whether the dock holds its Plasma panel's own drops off: always while it
+// stands in a Plasma panel, but in Plasma's edit mode and panel settings.
+function holdsPanelDropsOff(inPlasmaPanel, plasmaEditing) {
+    return Boolean(inPlasmaPanel) && !plasmaEditing;
+}
+
+// Plasma's panel switch for drops: the nearest item above `item` that has
+// it (appletRequestsInhibitDnD), or null.
+function panelDropSwitch(item) {
+    for (let parent = item ? item.parent : null; parent; parent = parent.parent) {
+        if (parent.appletRequestsInhibitDnD !== undefined)
+            return parent;
+    }
+    return null;
+}
+
+// Moves the hold from `held` to `wanted` (either may be null).
+function holdDropSwitch(held, wanted) {
+    if (held && held !== wanted)
+        held.appletRequestsInhibitDnD = false;
+    if (wanted)
+        wanted.appletRequestsInhibitDnD = true;
+}

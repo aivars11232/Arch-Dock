@@ -100,9 +100,10 @@ is hidden through KWin's own auto-hide screen edge, as Plasma's panels are:
 pushing the pointer against the screen edge along a hidden bar brings it
 back, over any window, and it hides again once the pointer leaves it and no
 popup of its is open. A dodging bar hides while any window shown on the
-virtual desktop in use lies over it, Panel Studio's included. KWin feeds the
-pointer to its screen edges only where it supports global shortcuts, which a
-desktop session always does.
+virtual desktop in use lies over it, Panel Studio's included. The bar Panel
+Studio edits stays shown until the Studio closes or turns to another panel.
+KWin feeds the pointer to its screen edges only where it supports global
+shortcuts, which a desktop session always does.
 
 ## Flat looks in 3D
 
@@ -152,8 +153,9 @@ Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
 - **Edge panels** (bottom, top, side) are Plasma panels of their own. Pick
   one in Panel Studio's panel list (Panels) and press the button beside the
   list, which carries its name, to show it. A panel
-  whose **Visibility** is Auto-hide stays out of sight until the pointer
-  touches its screen edge; Studio says so under its actions. Choose Always on
+  whose **Visibility** is Auto-hide stays in view while Panel Studio edits
+  it; after that it stays out of sight until the pointer touches its screen
+  edge; Studio says so under its actions. Choose Always on
   **Panels > Behavior** to keep it in view.
   A Launcher or Hybrid edge panel shows the applications dropped on it from
   the application menu or a file manager, and (Hybrid, Tasks)

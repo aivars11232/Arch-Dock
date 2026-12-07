@@ -953,6 +953,136 @@ TestCase {
         verify(bar.panelGlows)
     }
 
+    function test_solidSegmentDeeperThanItsEdgePanelIsDrawnWhole_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
+                { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+    }
+
+    // A Solid segment deeper than the Plasma-held edge panel it stands on
+    // (its icon cell and twice its padding thicker than the panel) was drawn
+    // at that depth across the panel's middle, and cut flat where the
+    // panel's window and the screen end. It is drawn as deep as the window
+    // holds it round the panel's middle, along its own length; hovered, any
+    // Solid segment swells only as far as that: one with room for its whole
+    // swell swells as before. Where no window is known (Panel Studio's preview)
+    // nothing cuts it, and it keeps its own depth, as a free panel's and a
+    // bar's do, whatever window they are in.
+    function test_solidSegmentDeeperThanItsEdgePanelIsDrawnWhole(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const deep = { padding: 20, corners: "capsule", motionProfile: "pulse" }
+        const pulse = { animationProfiles: [{ id: "pulse", target: "icon", trigger: "hover-hold",
+            reducedMotion: { mode: "none" }, tracks: [{ id: "scale", property: "scale",
+                from: 1, to: 1.16, duration: 250, easing: "linear" }] }] }
+        const scene = segmentedEdgeScene(data.edge, { iconSize: 24, segments: twoSegments(deep) },
+                                         { animationProfiles: pulse })
+        verify(scene.edgePanelBand)
+        const files = scene.segmentSurfaces.itemAt(1)
+        const thickness = scene.panelThickness
+        const own = side ? files.width : files.height
+        verify(own >= thickness + 20, "the segment is deeper than its panel")
+        // The panel across the scene: its thickness in the middle of the box
+        // the scene centres on the panel, where the segment's middle is too.
+        const across = side ? scene.width : scene.height
+        const middle = files.mapToItem(scene, files.width / 2, files.height / 2)
+        fuzzyCompare(side ? middle.x : middle.y, across / 2, 0.5)
+        const at = function(image, position) {
+            return side ? image.pixel(Math.round(position), Math.round(middle.y))
+                        : image.pixel(Math.round(middle.x), Math.round(position))
+        }
+        const red = function(colour) { return colour.r > 0.6 && colour.g < 0.3 && colour.b < 0.3 }
+        // Across the segment's middle: red in its padding just inside `room`
+        // round the panel's middle, and none just past it.
+        const whole = function(image, room) {
+            const start = (across - room) / 2, end = (across + room) / 2
+            return red(at(image, start + 3)) && red(at(image, end - 4))
+                && !red(at(image, start - 2)) && !red(at(image, end + 1))
+        }
+        // Plasma's window round the panel of `target`, `before` and `after`
+        // it across.
+        const windowRoundOf = function(target, before, after) {
+            const middle = (side ? target.width : target.height) / 2
+            const start = middle - thickness / 2 - before, depth = thickness + before + after
+            target.hostWindowRect = side ? Qt.rect(start, -10, depth, target.height + 20)
+                                         : Qt.rect(-10, start, target.width + 20, depth)
+        }
+        const windowRound = function(before, after) { windowRoundOf(scene, before, after) }
+        // A panel that does not float: its window just as deep as the panel.
+        windowRound(0, 0)
+        tryVerify(function() { return whole(grabImage(scene), thickness) }, 3000,
+                  "the Solid segment is drawn within its panel's window, not past it")
+        const background = findChild(files, "segment-own-background")
+        verify(background && background.visible)
+        const drawn = function() {
+            const box = background.mapToItem(scene, 0, 0, background.width, background.height)
+            return { start: side ? box.x : box.y, depth: side ? box.width : box.height,
+                     length: side ? box.height : box.width }
+        }
+        fuzzyCompare(drawn().start, (across - thickness) / 2, 0.5)
+        fuzzyCompare(drawn().depth, thickness, 0.5)
+        fuzzyCompare(drawn().length, side ? files.height : files.width, 0.5)
+        const depthBecomes = function(depth, message) {
+            tryVerify(function() { return Math.abs(drawn().depth - depth) < 0.5 }, 1000, message)
+        }
+        windowRound(6, 6)
+        depthBecomes(thickness + 12, "round a floating panel, as deep as its window")
+        tryVerify(function() { return whole(grabImage(scene), thickness + 12) }, 3000,
+                  "drawn whole within the window round a floating panel")
+        windowRound(12, 0)
+        depthBecomes(thickness, "a window reaching past the panel on one side only: as deep as the panel")
+        windowRound(12, 12)
+        depthBecomes(own, "a window deeper than the segment leaves it its own depth")
+        scene.hostWindowRect = Qt.rect(0, 0, 0, 0)
+        depthBecomes(own, "no window known (Panel Studio's preview): nothing cuts it, it keeps its own depth")
+        windowRound(0, 0)
+        depthBecomes(thickness, "back in a window as deep as the panel")
+        mouseMove(files, files.width / 2, files.height / 2)
+        tryVerify(function() { return files.visualMotion.scale > 1.12 }, 3000, "the pulse runs")
+        wait(50)
+        verify(whole(grabImage(scene), thickness), "swollen by its pulse, it stays within its panel's window")
+        depthBecomes(thickness, "filling its window, the swollen segment does not grow")
+        // Round a window with room past the segment, its swell grows into
+        // that room and no further (its pulse alone would take it deeper).
+        verify(own * 1.16 > thickness + 24 + 2, "the pulse reaches past the room")
+        windowRound(12, 12)
+        depthBecomes(thickness + 24, "swollen in a deeper window, it grows as far as the window holds it")
+        // A shallow Solid segment, its whole swell within its panel, still
+        // swells as far as its pulse takes it.
+        const shallowScene = segmentedEdgeScene(data.edge, { iconSize: 24,
+            segments: twoSegments({ padding: 2, corners: "capsule", motionProfile: "pulse" }) },
+            { animationProfiles: pulse })
+        const shallow = shallowScene.segmentSurfaces.itemAt(1)
+        const shallowOwn = side ? shallow.width : shallow.height
+        verify(shallowOwn > 0 && shallowOwn * 1.16 < thickness - 2, "the shallow segment swells within its panel")
+        windowRoundOf(shallowScene, 0, 0)
+        const shallowBackground = findChild(shallow, "segment-own-background")
+        verify(shallowBackground && shallowBackground.visible)
+        mouseMove(shallow, shallow.width / 2, shallow.height / 2)
+        tryVerify(function() {
+            const box = shallowBackground.mapToItem(shallowScene, 0, 0, shallowBackground.width,
+                                                    shallowBackground.height)
+            return Math.abs((side ? box.width : box.height) - shallowOwn * 1.16) < 0.5
+        }, 3000, "a shallow segment keeps its whole swell")
+        if (data.edge !== "bottom")
+            return
+        const free = createScene({ panelDefinition: definition({ iconSize: 24, segments: twoSegments(deep) }),
+                                   orderedEntries: segmentedEntries(), panelThickness: 44,
+                                   entryDelegateContext: ({ hostKind: "free" }) }, shownParent())
+        const bar = createScene({ panelDefinition: definition({ iconSize: 24, segments: twoSegments(deep) }),
+                                  orderedEntries: segmentedEntries(), surfaceSpanBefore: 100,
+                                  surfaceSpanAfter: 400, surfaceSpanThickness: 44 }, shownParent())
+        for (const other of [free, bar]) {
+            // A window as deep as the panel round them: theirs is never
+            // measured, and nothing of theirs is drawn smaller for it.
+            const segment = other.segmentSurfaces.itemAt(1)
+            verify(segment.height > thickness + 10, "the segment is deeper than the window")
+            windowRoundOf(other, 0, 0)
+            const background = findChild(segment, "segment-own-background")
+            verify(background && background.visible)
+            compare(background.width, segment.width)
+            compare(background.height, segment.height)
+        }
+    }
+
     // A closed Inherited segment on an edge panel keeps its grip over the
     // band and opens under the pointer (the bar's rule of hiding such a
     // segment whole is not taken over).

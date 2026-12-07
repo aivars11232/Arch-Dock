@@ -41,6 +41,18 @@ private slots:
         QVERIFY(!record.visible);
     }
 
+    // Panel Studio edits the bar: held shown; anything else is not held.
+    void heldShownIsReadFromTheRecord()
+    {
+        const QList<BarRecord> records = parseBarRecords(
+            R"([{"id": "a", "edge": "bottom", "heldShown": true}, {"id": "b", "edge": "top"},
+                {"id": "c", "edge": "left", "heldShown": "yes"}])");
+        QCOMPARE(records.size(), 3);
+        QVERIFY(records.at(0).heldShown);
+        QVERIFY(!records.at(1).heldShown);
+        QVERIFY(!records.at(2).heldShown);
+    }
+
     void missingValuesTakeTheDefaults()
     {
         const QList<BarRecord> records = parseBarRecords(

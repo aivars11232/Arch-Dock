@@ -104,6 +104,12 @@ Dock bar (the panel's right-click menu, Panels > General) puts them inside
 the bar's look. A free panel holds no other widget: one dropped on it
 becomes a separate desktop widget.
 
+While Arch Dock's widget stands in an edge panel, the Plasma panel takes no
+drops of its own outside Plasma's edit mode: a file or application the dock
+does not take (a Tasks panel, Accept drops off, Arch Dock stopped) is
+refused rather than made a Plasma launcher beside the dock. Widgets are
+added and moved in Plasma's edit mode (Add Widgets opens it), as before.
+
 ## Optional rendering and previews
 
 Qt Quick 3D is an optional runtime dependency. The build's `AUTO`, `OFF` and
@@ -359,11 +365,13 @@ menu while meant to be shown is rebuilt.
 
 A change in Panel Studio shows on the panel on the desktop at once; Apply or
 OK keeps it and Cancel or closing the window drops it. Some changes still
-wait for Apply: whether the panel is shown or hidden and how it hides
-(as in a preset's desktop preview, a panel being edited stays in view), and
+wait for Apply: whether the panel is shown or hidden and how it hides, and
 importing, re-rendering or clearing a panel's artwork, which are file
-operations. A free panel given a new position keeps its distance from the
-other free panels, so it may stand a little away from the place asked for.
+operations. An edge panel or bar that hides stays in view while Panel
+Studio edits it, also after Apply gives it a hiding mode; it hides as set
+once the Studio closes or turns to another panel. A free panel given a new
+position keeps its distance from the other free panels, so it may stand a
+little away from the place asked for.
 A change Apply would refuse is not drawn; the desktop keeps the last change
 it could show. While a preset's desktop preview runs, it is what the panel
 shows. Pictures of this from the private test desktop are made with the same
@@ -536,9 +544,18 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   the panel's look runs under both, and only a Solid background is a
   segment's own. Where every segment has a small Padding of its own (an icon
   cell and twice the padding thinner than the panel's band) the band is cut
-  at its long sides, and a Solid segment deeper than its panel is drawn past
-  it where the panel's window reaches past it (a glow, Magnification, a
-  bar's deeper window).
+  at its long sides. On a Plasma-held edge panel a Solid segment is drawn
+  only as deep as the room the panel's window has round the panel's middle
+  (the panel's thickness, and on a floating panel the gap Plasma keeps
+  round it): a deeper one is drawn that deep, so across the panel its
+  Padding is shorter than set. Hovered, any Solid segment there swells only
+  as far as that room, so one that already fills it does not swell, and its
+  Surface motion on hover shows only in Panel Studio's preview. The preview
+  has no panel window to measure, so it shows such a segment at its full
+  depth and swelling; the desktop draws it a little shallower round a
+  floating panel, and only as deep as the panel round one that does not
+  float. On a bar a deeper Solid segment keeps its depth and is drawn past
+  the bar where the bar's window reaches past it.
 - On an Arch Dock bar a closed Inherited segment is not drawn at all, so it
   cannot be hovered open, and "Surface motion on hover" moves nothing on a
   segment without a Solid background.

@@ -573,4 +573,36 @@ TestCase {
         const own = findChild(main, "procedural-surface-fallback")
         verify(!own || !own.visible, "an Inherited segment draws nothing of its own over the band")
     }
+
+    function test_deepSolidSegmentPreviewDrawnWhole_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "right", edge: "right" }]
+    }
+
+    // A Solid segment deeper than its Plasma-held edge panel is drawn whole
+    // in the panel's picture, at its own depth: the picture has no panel
+    // window to cut it (on the desktop it is fitted to the window's room).
+    function test_deepSolidSegmentPreviewDrawnWhole(data) {
+        const entries = edgeEntries.map(function(entry, index) {
+            return Object.assign({}, entry, { segmentId: index === 0 ? "files" : "main" })
+        })
+        const side = data.edge === "left" || data.edge === "right"
+        const preview = createPreview({ width: 760, height: 400, contentMargin: 6, edgeHost: "plasma",
+            previewMode: side ? "vertical" : "horizontal", useProvidedEntries: true, orderedEntries: entries,
+            panelDefinition: edgeDefinition(data.edge, { segments: [
+                { id: "files", source: "custom", order: 0, entryIds: ["launcher"], background: "solid",
+                  color: "#883322", corners: "capsule", padding: 26, spacing: -1, presentation: "open",
+                  motionProfile: "" },
+                { id: "main", source: "inherited", order: 1, entryIds: [], background: "inherited",
+                  corners: "inherited", padding: -1, spacing: -1, presentation: "open", motionProfile: "" }] }) })
+        const scene = preview.panelSceneItem
+        verify(scene.edgePanelBand)
+        const files = scene.segmentSurfaces.itemAt(0)
+        const own = side ? files.width : files.height
+        verify(own > scene.panelThickness + 20, "the segment is deeper than its panel")
+        const background = findChild(files, "segment-own-background")
+        verify(background && background.visible)
+        tryCompare(background, side ? "width" : "height", own)
+        insidePreview(preview, background, Qt.rect(0, 0, background.width, background.height),
+                      "the deep segment's background")
+    }
 }

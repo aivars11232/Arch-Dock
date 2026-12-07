@@ -334,6 +334,72 @@ with `WindowPreviewHost`). Tests: tst_DockEntry
 `test_nameTipStandsOnItsEdge`; PanelWindowCapabilityTest
 `dockWindowsAndBarPopupsFollowTheirRules` (the main.qml line).
 
+Piece 11, part 1 (faults 38, 43): SettingsPopup's `desktopEditedPanelId`
+(the selected panel while the Studio is shown, not in profile mode, on a new
+panel's page or while an update holds the settings) calls PanelWindow
+`setStudioEditedPanel`, cleared when the Studio closes; the backend
+publishes `studioHoldsShown` in the panel's renderer configuration and
+`heldShown` in the bar host's records. The dock widget
+(`DockWindowPolicy.holdsPanelShown`: in a Plasma panel, switched on, the
+backend running) raises its Plasmoid status to NeedsAttention while held,
+since Plasma keeps a hiding panel shown while a widget asks for attention,
+and gives the saved status back after and on destruction; when the backend
+leaves the bus it forgets the hold it was given, so a backend coming back
+holds nothing until it says so. BarHost locks a held bar shown
+(`locks.editMode`) and lets every bar go when the backend leaves the bus
+(also for bars read from a file, as in the tests). Outside Plasma's edit
+mode and the panel's own settings (`userConfiguring`), the dock holds its
+Plasma panel's `appletRequestsInhibitDnD` (found by
+`DockWindowPolicy.panelDropSwitch` up the item's parents; held again after
+Plasma's task manager lets it go; let go on leaving and on destruction, the
+dock's own reference cleared first so it does not take it back), so the
+panel ignores drags the dock does not take: Plasma checks it when a drag
+enters. Tests: PanelWindowCapabilityTest `studioHoldsTheEditedPanelShown`
+(another panel, a new panel's page, a profile's copy, an update's hold and
+a closed Studio hold nothing; the bars' host is told of each change);
+BarRecordTest `heldShownIsReadFromTheRecord`; tst_DockWindowPolicy
+`test_holdsTheEditedPanelShownAndItsDropsOff`; bar-host-smoke (a held bar
+stays shown; it hides when a stand-in for Arch Dock leaves the bus);
+visibility-window.py (the auto-hiding panel "bottom", on the right edge in
+that session, stays shown while the Studio edits it; a drop with Accept
+drops off, the dock drawn in Plasma's own window (no Magnification, hover
+animation, stands or glow) so that Plasma's panel lies under it, is refused
+and adds no launcher; in Plasma's edit mode, with Add Widgets open
+(`toggleWidgetExplorer`) and with the panel's own settings open
+(`showConfigurationInterface`; Plasma 6.8 opens them inside its edit mode
+and closes them when it ends, so no test here can tell `userConfiguring`
+apart) the dock lets go of the panel's drop switch, read where Plasma
+reads it; a stand-in widget beside the dock, `org.archdock.test.dropswitch`,
+lets the switch go as Plasma's task manager does after its drags and finds
+it taken back at once; no real drop is made in edit mode).
+With it, the owner's mark on its picture: a Solid segment deeper than its
+Plasma-held edge panel was cut flat at the panel's window and the screen's
+edge. PanelScene's `segmentAcrossRoom` (where `edgePanelBand`) is twice the
+distance from the scene's middle to the nearer side of `hostWindowRect`
+across, at least `panelThickness`, and 0 (no limit) where no window is
+known, as in Panel Studio's preview, which keeps drawing it whole at its
+own depth; it is given to each PanelSegment as `acrossRoom`, which draws
+its Solid background (`segment-own-background`) no deeper than that,
+centred, and holds any segment's swell to `acrossRoom / drawnAcross`
+(`shownScale`), so one that fills its room does not swell. The
+dock widget now gives `hostWindowRect` wherever the dock is drawn, also
+while OverflowHost hosts it: measured on `representation`
+(`panelWindowRect`), which stays in Plasma's window, less the scene's place
+in `dockContent`, the dock's item laid exactly over the widget, in the
+panel or in OverflowHost's layer; the glow fade reads it only where no
+window reaches past. Free panels and bars are given no room and draw as
+before. Tests: tst_PanelScene
+`test_solidSegmentDeeperThanItsEdgePanelIsDrawnWhole` (also the swell held
+to a deeper window's room, a shallow segment's whole swell, and free and
+bar scenes in a shallow window); tst_LivePanelPreview
+`test_deepSolidSegmentPreviewDrawnWhole`; visibility-window.py (the
+folder's deep segment in a hiding panel's own window and in the clear
+window, the measured window checked, across the panel, against KWin's
+geometry of Plasma's panel window; along the panel a difference is only
+noted, such as the 28 pixels by which the clear window lays the dock lower
+than Plasma's window on the right edge, recorded in
+EDGE-PANEL-FIXES-2026-11.md section 11).
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line

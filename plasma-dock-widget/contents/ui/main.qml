@@ -493,6 +493,46 @@ PlasmoidItem {
     // centred there, instead of packing at the panel's start beside an
     // invisible rest. With Fit content on the panel is as long as the dock.
     readonly property bool fillsPlasmaPanel: plasmaPanel !== null && configuration.dynamic === false
+    // While Panel Studio edits this panel a panel that hides stays shown, so
+    // a change can be seen: Plasma keeps a hiding panel shown while one of its
+    // widgets asks for attention. Nothing is saved; a switched-off panel stays
+    // off.
+    readonly property bool holdsPlasmaPanelShown: DockWindowPolicy.holdsPanelShown(plasmaPanel !== null,
+        configuration.studioHoldsShown, configuration.visible, dockService.registered)
+    property int heldPlasmoidStatus: -1
+    onHoldsPlasmaPanelShownChanged: {
+        if (holdsPlasmaPanelShown) {
+            heldPlasmoidStatus = Plasmoid.status
+            Plasmoid.status = PlasmaCore.Types.NeedsAttentionStatus
+        } else if (heldPlasmoidStatus >= 0) {
+            Plasmoid.status = heldPlasmoidStatus
+            heldPlasmoidStatus = -1
+        }
+    }
+    // Outside Plasma's edit mode a Plasma panel holding the dock takes no
+    // drops itself: what the dock does not take (on Tasks, with Accept drops
+    // off, while Arch Dock is stopped) became a Plasma launcher widget. The
+    // panel's own switch is held while the dock stands there, never saved.
+    readonly property bool holdsPlasmaPanelDrops: DockWindowPolicy.holdsPanelDropsOff(plasmaPanel !== null,
+        plasmaEditMode || (plasmaPanel !== null && plasmaPanel.userConfiguring === true))
+    property var heldDropSwitch: null
+    function holdPlasmaPanelDrops() {
+        const wanted = holdsPlasmaPanelDrops ? DockWindowPolicy.panelDropSwitch(root) : null
+        const held = heldDropSwitch
+        heldDropSwitch = wanted
+        DockWindowPolicy.holdDropSwitch(held, wanted)
+    }
+    onHoldsPlasmaPanelDropsChanged: holdPlasmaPanelDrops()
+    onParentChanged: Qt.callLater(holdPlasmaPanelDrops)
+    Connections {
+        target: root.heldDropSwitch
+        ignoreUnknownSignals: true
+        // Plasma's own task manager lets it go after its drags.
+        function onAppletRequestsInhibitDnDChanged() {
+            if (root.heldDropSwitch && root.heldDropSwitch.appletRequestsInhibitDnD !== true)
+                root.heldDropSwitch.appletRequestsInhibitDnD = true
+        }
+    }
     property var heldPlasmaPanel: null
     property int heldPlasmaPanelHints: 0
     function holdPlasmaPanelBackground() {
@@ -1128,6 +1168,13 @@ PlasmoidItem {
 
             // The scene this dock draws, read where the bar asks for it.
             readonly property Item scene: panelScene
+            // The window round this widget, in its own coordinates. The
+            // widget stays in it wherever the dock is drawn: in the panel, or
+            // in the clear window laid exactly over the widget.
+            readonly property rect panelWindowRect: Window.window
+                ? Qt.rect(-Kirigami.ScenePosition.x, -Kirigami.ScenePosition.y,
+                          Window.window.width, Window.window.height)
+                : Qt.rect(0, 0, 0, 0)
 
             // Where this free panel is drawn on the screen, and the room its
             // folder's smallest opening needs there, for the other free
@@ -1907,11 +1954,13 @@ PlasmoidItem {
                     roomPastPanel: root.freeSurface
                         || (root.drawsBarSurface ? root.reachesPastPanel : overflowHost.hosting)
                     // The Plasma panel's window round the dock, in the scene's
-                    // own coordinates: a glow that cannot pass it fades at its
-                    // edge.
-                    hostWindowRect: Window.window && !overflowHost.hosting && !root.freeSurface
-                        ? Qt.rect(-Kirigami.ScenePosition.x, -Kirigami.ScenePosition.y,
-                                  Window.window.width, Window.window.height)
+                    // own coordinates, wherever the dock is drawn: a glow that
+                    // cannot pass it fades at its edge, and a segment's own
+                    // background is drawn no deeper than it holds round the
+                    // panel's middle.
+                    hostWindowRect: !root.freeSurface && representation.panelWindowRect.width > 0
+                        ? Qt.rect(representation.panelWindowRect.x - x, representation.panelWindowRect.y - y,
+                                  representation.panelWindowRect.width, representation.panelWindowRect.height)
                         : Qt.rect(0, 0, 0, 0)
                     panelDefinition: root.scenePanelDefinition
                     runtimeState: root.sceneRuntimeState
@@ -2326,6 +2375,11 @@ PlasmoidItem {
         busType: PlasmaDBus.BusType.Session
         watchedService: "org.archdock.ArchDock"
         onRegisteredChanged: {
+            // A backend that has stopped edits nothing: a panel its Panel
+            // Studio held shown is let go, and stays let go when Arch Dock
+            // comes back, until it says otherwise.
+            if (!registered && root.configuration.studioHoldsShown === true)
+                root.configuration = Object.assign({}, root.configuration, { studioHoldsShown: false });
             root.bootstrapFreeDock();
             root.refresh();
             root.publishGuards();
@@ -2435,6 +2489,7 @@ PlasmoidItem {
 
     Component.onCompleted: {
         Qt.callLater(takeTileReach)
+        Qt.callLater(holdPlasmaPanelDrops)
         Plasmoid.setInternalAction("configure", configurePanelStudioAction);
         root.bootstrapFreeDock();
         root.refresh();
@@ -2442,5 +2497,14 @@ PlasmoidItem {
         root.consumePresentationRequest();
         root.holdPlasmaPanelBackground();
     }
-    Component.onDestruction: root.releasePlasmaPanelBackground()
+    Component.onDestruction: {
+        if (root.heldPlasmoidStatus >= 0)
+            Plasmoid.status = root.heldPlasmoidStatus
+        // Forget the switch before letting go of it: while it is still held,
+        // the change below would be taken back at once.
+        const held = root.heldDropSwitch
+        root.heldDropSwitch = null
+        DockWindowPolicy.holdDropSwitch(held, null)
+        root.releasePlasmaPanelBackground()
+    }
 }

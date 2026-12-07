@@ -114,6 +114,9 @@ public:
     // its Segments page, a status pill in its preview): the sources are
     // sampled while it does.
     Q_INVOKABLE void setStudioStatusShown(bool shown);
+    // The desktop panel Panel Studio edits ("" while it edits none): a panel
+    // or bar that hides is held shown meanwhile, so its changes can be seen.
+    Q_INVOKABLE void setStudioEditedPanel(const QString &panelId);
     // Opens Panel Studio on its Updates page (from an update's notice, or
     // after the restart). Not a slot, so nothing on the bus reaches it.
     void showUpdatesPage();
@@ -784,6 +787,9 @@ private:
     // its readings (setStudioStatusShown).
     bool m_panelStatusShown = false;
     bool m_studioStatusShown = false;
+    // The panel Panel Studio edits on the desktop (setStudioEditedPanel).
+    QString m_studioEditedPanelId;
+    [[nodiscard]] bool studioHoldsShown(const QString &panelId) const;
     KWinActionBridge m_actionBridge;
     WindowWatcher m_windowWatcher;
     QPointer<QWindow> m_settingsWindow;

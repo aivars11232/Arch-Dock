@@ -91,6 +91,7 @@ QList<BarRecord> parseBarRecords(const QByteArray &json, QString *error)
                                                  : record.visibilityMode == QStringLiteral("always");
         const QJsonValue visible = object.value(QLatin1String("visible"));
         record.visible = visible.isBool() ? visible.toBool() : true;
+        record.heldShown = object.value(QLatin1String("heldShown")).toBool();
         records.append(record);
     }
     return records;
