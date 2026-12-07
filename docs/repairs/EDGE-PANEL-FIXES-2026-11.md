@@ -2133,6 +2133,110 @@ built with one job (1830 seconds): the part's eight tests passed
 and all 1149 committed files are identical to the workspace's
 (`recheck-p11a`).
 
+## 11. Profiles after a panel is removed in edit mode (part 2: fault 28)
+
+### Report 1
+
+**Fault 28.** A bar removed while the bars' edit mode was on left every
+Profiles action failing with "Profile action failed (edit-mode-active)"
+until Arch Dock was restarted. Each panel's dock tells Arch Dock what it is
+doing (edit mode, an open menu, a drag), and Profiles wait while any of
+them says so. A bar removed in edit mode goes before its dock can say that
+edit mode is over, so its last word stayed, and since panel numbers are
+never reused (`b3df165`) no later report could replace it. The same held
+for Bottom, Top or Side when its Plasma panel was removed in Plasma's edit
+mode: those stay in the panel list, hidden, so their last word counted
+even though their dock was gone.
+
+**What changed.** Profiles now wait only for panels that are still there.
+What a panel's dock last said goes with the panel: when its record goes
+(with Remove Panel, or after Plasma removed its widget or its Plasma
+panel), when Bottom, Top or Side is hidden because its Plasma panel was
+removed, and when an applied profile leaves the panel out, so a profile
+that brings the same panel back finds it free. Each of these is announced
+as a cleared report is. A report for a panel that is gone was already
+refused, and still is. Nothing looks different.
+
+**When.** A bar removed with Remove Panel lets Profiles go at once. A panel
+whose Plasma panel or widget is deleted in Plasma counts as gone, as
+before, only when two looks at least half a minute apart find it gone;
+until then its dock's last word still counts. That matters only when Plasma
+really deletes it while its edit mode is on: while Plasma keeps a deleted
+panel for Undo, its dock is still there and reports the end of edit mode
+itself.
+
+**Test.** PanelWindowCapabilityTest
+`profilesWorkAfterABarIsRemovedInEditMode`: a bar whose dock reports edit
+mode holds Profiles up; removed with Remove Panel, it holds nothing (a
+profile is made, renamed and deleted) and a late report for it is refused;
+a second bar in edit mode whose record goes without Remove Panel (as a new
+panel that could not be made is taken back) holds nothing; the first bar
+brought back under its own number by a panel-set transaction holds nothing
+and reports no edit mode. The profiles it makes, and the copies of the bar
+that Remove Panel keeps to bring it back, are dropped again whatever
+happens; each is tried even if another cannot be.
+
+**Old-code proof.** The test on the code before this fix fails where the
+removed bar should no longer hold Profiles up (line 10836, the profile
+"After the bar", `edit-mode-active`). Each half of the fix alone fails at
+its own step: with only the "still there" check, the bar brought back under
+its own number is held up by what it said before it went (line 10872, "With
+the bar back"); with only the forgetting on removal, the second bar, whose
+record went without Remove Panel, still holds Profiles up (line 10852,
+"Without the second bar"). With the whole fix the test passes, beside its
+four neighbours that use the same reports
+(`profileServicePersistsAndHonorsPanelGuards`,
+`presetAuditionGuardsAndInvalidRequestsLeaveNoWrites`,
+`interactionGuardsReachTheHostVisibilityDecision`,
+`removalReportsAndRefusals`), and leaves the kept-panels list as it found
+it but for the oldest entries the list's limit of ten lets go. These runs
+were made again on the test as finally reviewed.
+
+**Read, not checked.** No test checks the forgetting when Bottom, Top or
+Side is hidden after its Plasma panel was removed (no test runs it: that
+needs Plasma to lose a panel for half a minute) or when an applied profile
+leaves a panel out (profile-matrix-apply runs it, as its first apply leaves
+Bottom, Top and Side out, but checks nothing it forgets); both were checked
+by reading the code. That a bar's dock reports the bars' edit mode was read
+in the dock (`plasmaEditMode` from its containment's corona, through
+`reportedGuards`), not watched on the test desktop.
+
+**Not changed.** When Plasma itself restarts, what its docks last said
+stays until each new dock reports again; that is left as it was.
+
+**Review.** A read-only review in four parts (which panels can go and
+whether each is covered; what the new announcement and the dropped entries
+can set off; the test; the records), each finding put to two more readers
+who tried to refute it, found 6. Fixed: the test left two kept copies of
+its bar in the kept-panels list on every run, which later runs would find
+(it now drops them again, as it does its profiles); the records said no
+test runs the profile commit's forgetting (profile-matrix-apply runs it,
+though nothing checks it); the changelog said nothing of the half minute
+Bottom, Top and Side wait (one of its two checkers agreed; taken). Refuted,
+but changed anyway: the headline's "goes in edit mode" could be read as
+going into edit mode (reworded); the test's profile clean-up stopped at the
+first removal that failed (each is now tried). Refuted and left: a hidden
+edge panel whose Plasma panel is unhooked from its record during that half
+minute keeps its dock's last word, but both checkers found that only a
+hand-made D-Bus call, which no Arch Dock window makes, can unhook it then
+(fault 27, which will remove the Plasma panel of a switched-off edge panel,
+must drop the last word there too). The reader of what the change can set
+off found nothing. A second, narrow review of these fixes found this
+paragraph listing a changed item as left (put right); its two other
+reports, that the kept-panels check had no saved evidence, were refuted
+(the listings are kept with the evidence anyway, as `kept-list-*.txt` in
+the audit folder's `evidence/EDGE-FIX/p11b-28/`).
+
+**Complete suite** (`p11b-28-suite`, serial): 157 of 158 passed in 3616
+seconds; `path-travel-smoke` failed at its known gate (the star outline
+check of its travel step, as at the piece before).
+
+**Files.** Code: `src/panel/PanelWindow.h`,
+`src/panel/PanelWindowScreens.cpp`, `src/panel/PanelWindowPresets.cpp`,
+`src/panel/PanelWindowFreePanels.cpp`. Test:
+`tests/PanelWindowCapabilityTest.cpp`. Records: this report,
+`CHANGELOG.md`, `docs/CURRENT_STATE.md`.
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1

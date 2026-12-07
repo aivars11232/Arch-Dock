@@ -486,6 +486,7 @@ private slots:
     void studioPresetPagesBrowseWithoutChangingAnyPanel();
     void studioPresetListsMatchTheSelectedPanel();
     void profileServicePersistsAndHonorsPanelGuards();
+    void profilesWorkAfterABarIsRemovedInEditMode();
     void presetAuditionGuardsAndInvalidRequestsLeaveNoWrites();
     void presetDefaultsDoNotRewriteExistingInstances();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
@@ -10767,6 +10768,111 @@ void PanelWindowCapabilityTest::profileServicePersistsAndHonorsPanelGuards()
     QCOMPARE(ArchDock::ProfileStore().load(id)->name, QStringLiteral("Renamed arrangement"));
     QVERIFY(profiles->deleteProfile(id, 2).value(QStringLiteral("success")).toBool());
     QVERIFY(profiles->listProfiles().isEmpty());
+}
+
+void PanelWindowCapabilityTest::profilesWorkAfterABarIsRemovedInEditMode()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(profiles);
+    QVERIFY(registry);
+    QVERIFY(profiles->listProfiles().isEmpty());
+    // The profiles made here, and the copies of the bar that Remove Panel
+    // keeps to bring it back, are dropped again whatever happens, so later
+    // tests and runs find none of them.
+    QStringList made;
+    ArchDock::RemovedPanelStore keptPanels;
+    const auto keptKeys = [&keptPanels] {
+        QStringList keys;
+        const QList<ArchDock::RemovedPanelStore::Entry> entries = keptPanels.entries();
+        for (const auto &entry : entries) keys.append(entry.key);
+        return keys;
+    };
+    const QStringList keptBefore = keptKeys();
+    const auto dropMade = qScopeGuard([&] {
+        bool dropped = true;
+        for (const QString &id : std::as_const(made))
+        {
+            if (const auto stored = ArchDock::ProfileStore().load(id))
+                dropped = ArchDock::ProfileStore().remove(id, stored->revision) && dropped;
+        }
+        const QStringList keys = keptKeys();
+        for (const QString &key : keys)
+        {
+            if (!keptBefore.contains(key)) dropped = keptPanels.forget(key) && dropped;
+        }
+        QVERIFY(dropped);
+    });
+    const auto create = [&](const QString &name) {
+        const QVariantMap result = profiles->createProfile(name);
+        if (result.value(QStringLiteral("success")).toBool())
+            made.append(result.value(QStringLiteral("profileId")).toString());
+        return result;
+    };
+    const QVariantMap editing{{QStringLiteral("editMode"), true}, {QStringLiteral("popupOpen"), false},
+                              {QStringLiteral("dragActive"), false}};
+
+    // A bar in the bars' edit mode holds Profiles up while it stands (its
+    // dock reports the edit mode as here).
+    const QString bar = window.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const auto kept = registry->panelDefinition(bar);
+    QVERIFY(kept);
+    QVERIFY(window.reportPanelInteractionGuards(bar, editing));
+    const QVariantMap held = create(QStringLiteral("While the bar is edited"));
+    QVERIFY(!held.value(QStringLiteral("success")).toBool());
+    QCOMPARE(held.value(QStringLiteral("errorCode")).toString(), QStringLiteral("edit-mode-active"));
+
+    // Removed while it is edited, the bar never says that editing is over,
+    // and what it says afterwards is not taken. Profiles work again at once.
+    QVERIFY(window.removePanel(bar).value(QStringLiteral("success")).toBool());
+    QVERIFY(!registry->panelIds().contains(bar));
+    QVERIFY(!window.reportPanelInteractionGuards(bar, {}));
+    const QVariantMap after = create(QStringLiteral("After the bar"));
+    QVERIFY2(after.value(QStringLiteral("success")).toBool(),
+             qPrintable(after.value(QStringLiteral("errorCode")).toString()));
+    const QString id = after.value(QStringLiteral("profileId")).toString();
+    QVERIFY(profiles->renameProfile(id, 1, QStringLiteral("After the bar, renamed"))
+                .value(QStringLiteral("success")).toBool());
+    QVERIFY(profiles->deleteProfile(id, 2).value(QStringLiteral("success")).toBool());
+    made.removeAll(id);
+
+    // A panel whose record goes without Remove Panel (as a new panel that
+    // could not be made is taken back) holds nothing either.
+    const QString second = window.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!second.isEmpty());
+    QVERIFY(window.reportPanelInteractionGuards(second, editing));
+    registry->removePanel(second);
+    QVERIFY(!registry->panelIds().contains(second));
+    const QVariantMap without = create(QStringLiteral("Without the second bar"));
+    QVERIFY2(without.value(QStringLiteral("success")).toBool(),
+             qPrintable(without.value(QStringLiteral("errorCode")).toString()));
+
+    // The first bar comes back under its own number, the way a profile's
+    // panel set brings a panel back: nothing it said before holds anything.
+    const QList<ArchDock::PanelDefinition> now = registry->panelDefinitions();
+    QList<ArchDock::PanelDefinition> candidate;
+    for (ArchDock::PanelDefinition panel : now)
+    {
+        ++panel.settingsRevision;
+        candidate.append(panel.normalized());
+    }
+    ArchDock::PanelDefinition back = *kept;
+    back.settingsRevision = 1;
+    candidate.append(back.normalized());
+    QString error;
+    QVERIFY2(registry->persistPanelSetTransaction(now, candidate, &error), qPrintable(error));
+    registry->notifyPanelSettingsTransactionAdopted(true);
+    QVERIFY(registry->panelIds().contains(bar));
+    const QVariantMap restored = create(QStringLiteral("With the bar back"));
+    QVERIFY2(restored.value(QStringLiteral("success")).toBool(),
+             qPrintable(restored.value(QStringLiteral("errorCode")).toString()));
+    QVERIFY(!window.panelInteractionGuards(bar).value(QStringLiteral("editMode")).toBool());
+    QVERIFY(window.removePanel(bar).value(QStringLiteral("success")).toBool());
 }
 
 void PanelWindowCapabilityTest::studioPresetPagesBrowseWithoutChangingAnyPanel()

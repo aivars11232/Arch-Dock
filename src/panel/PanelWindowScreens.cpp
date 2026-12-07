@@ -239,6 +239,17 @@ bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
     return true;
 }
 
+void PanelWindow::forgetPanelInteraction(const QString &panelId)
+{
+    if (!m_panelInteractionGuards.remove(panelId))
+    {
+        return;
+    }
+    // Announced as a cleared report is.
+    ++m_visibilityRevision;
+    emit visibilityRevisionChanged();
+}
+
 bool PanelWindow::reportFreePanelArea(const QString &panelId, double x, double y,
                                       double width, double height, double room)
 {

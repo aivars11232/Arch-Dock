@@ -400,6 +400,25 @@ noted, such as the 28 pixels by which the clear window lays the dock lower
 than Plasma's window on the right edge, recorded in
 EDGE-PANEL-FIXES-2026-11.md section 11).
 
+Piece 11, part 2 (fault 28): the Profiles guard (`operations.guard` in
+`PanelWindow::profileOperations()`) counts only the entries of
+`m_panelInteractionGuards` whose panel still has a
+`runtimePanelDefinition`, and `PanelWindow::forgetPanelInteraction` drops a
+panel's entry (announced through `visibilityRevision`, as a cleared report
+is) when its record goes (`reportRemovedPanel`), when Bottom, Top or Side
+is hidden because its Plasma panel was removed (`checkRequestedRemovals`),
+and when a profile's panel set leaves the panel out (`operations.commit`),
+so a panel brought back under its own number holds nothing it held
+before. A report for a panel without a record was already refused. Test:
+PanelWindowCapabilityTest `profilesWorkAfterABarIsRemovedInEditMode` (a
+bar in edit mode holds Profiles; removed with Remove Panel it holds nothing
+and a late report is refused; a record removed without Remove Panel holds
+nothing; brought back by a panel-set transaction, the bar holds nothing;
+the profiles and kept copies it makes are dropped again). No test checks
+the calls in `checkRequestedRemovals` (run by no test) and
+`operations.commit` (run by profile-matrix-apply, whose first apply leaves
+Bottom, Top and Side out, without a check of what it forgets).
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line

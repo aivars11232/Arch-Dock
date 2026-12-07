@@ -452,6 +452,8 @@ void PanelWindow::checkRequestedRemovals()
                 continue;
             }
             m_removalRequested.remove(panelId);
+            // Its widget went with its Plasma panel.
+            forgetPanelInteraction(panelId);
             changed = true;
             qInfo() << "Edge panel" << panelId << "is hidden: its Plasma panel was removed.";
             continue;
@@ -546,6 +548,9 @@ void PanelWindow::forgetKeptPanelSettings(const QString &key)
 
 void PanelWindow::reportRemovedPanel(const QVariantMap &record, const QString &cause)
 {
+    // Its widget went with it; a profile that brings the same number
+    // back starts clean.
+    forgetPanelInteraction(record.value(QStringLiteral("id")).toString());
     // The removal has gone through: only now does the oldest kept panel
     // make room for this one.
     ArchDock::RemovedPanelStore store;

@@ -261,6 +261,18 @@
   swell needs swells less, and one with room for its whole swell swells as
   before. Free panels, bars and Panel Studio's preview draw it as before.
 
+- **Profiles work again after a panel is removed in edit mode.** A bar
+  removed while the bars' edit mode was on left every Profiles action
+  failing with "Profile action failed (edit-mode-active)" until Arch Dock
+  was restarted: the bar went before its dock could say that edit mode was
+  over. Profiles now wait only for panels that are still there, and what a
+  panel's dock last said (edit mode, an open menu, a drag) goes with the
+  panel, so a profile that brings the same panel back finds it free.
+  Bottom, Top and Side stay in the panel list, hidden, when Plasma deletes
+  their Plasma panel; deleted while Plasma's edit mode is on, they no
+  longer hold Profiles up either, from the moment Arch Dock sees that the
+  Plasma panel is gone (about half a minute after Plasma deletes it).
+
 - **Plasma widgets beside the dock.** Panels > General of an edge panel
   offers "Make it an Arch Dock bar", where Plasma widgets added beside the
   dock (a clock, the application launcher) stand inside the bar's look; in

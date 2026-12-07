@@ -380,11 +380,14 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
         if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive)
             return QStringLiteral("panel-lifecycle-active");
         if (m_presetAudition && m_presetAudition->active()) return QStringLiteral("preset-audition-active");
-        for (const auto &locks : std::as_const(m_panelInteractionGuards))
+        for (auto it = m_panelInteractionGuards.cbegin(); it != m_panelInteractionGuards.cend(); ++it)
         {
-            if (locks.editMode) return QStringLiteral("edit-mode-active");
-            if (locks.popupOpen) return QStringLiteral("popup-open");
-            if (locks.dragActive) return QStringLiteral("drag-active");
+            // Only panels that are still there hold Profiles up: one that
+            // went while it was being edited never said that editing was over.
+            if (!runtimePanelDefinition(it.key())) continue;
+            if (it->editMode) return QStringLiteral("edit-mode-active");
+            if (it->popupOpen) return QStringLiteral("popup-open");
+            if (it->dragActive) return QStringLiteral("drag-active");
         }
         return QString{};
     };
@@ -583,7 +586,14 @@ var result = (function() {
         return removePresetPreviewHost(record, error, true);
     };
     operations.commit = [this](const QList<PanelDefinition> &before, const QList<PanelDefinition> &panels, QString *error) {
-        return m_panelRegistry.persistPanelSetTransaction(before, panels, error);
+        if (!m_panelRegistry.persistPanelSetTransaction(before, panels, error)) return false;
+        // A panel the profile leaves out goes with what its widget last
+        // reported, as a removed panel does.
+        QSet<QString> kept;
+        for (const PanelDefinition &panel : panels) kept.insert(panel.identity.id);
+        for (const PanelDefinition &panel : before)
+            if (!kept.contains(panel.identity.id)) forgetPanelInteraction(panel.identity.id);
+        return true;
     };
     operations.publish = [this] { m_panelRegistry.notifyPanelSettingsTransactionAdopted(true); };
     return operations;

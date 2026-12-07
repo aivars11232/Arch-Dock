@@ -857,6 +857,10 @@ private:
     QString keepRemovedPanelSettings(const QVariantMap &record, const QString &cause, QString *error);
     void forgetKeptPanelSettings(const QString &key);
     void reportRemovedPanel(const QVariantMap &record, const QString &cause);
+    // Drops what a panel's widget last reported (an open menu, a drag,
+    // edit mode) once that widget is gone with its panel or its Plasma
+    // panel: it can no longer clear it.
+    void forgetPanelInteraction(const QString &panelId);
     // Plasma has its desktops (its layout is loaded): a widget it does not
     // have then is really gone.
     bool plasmaDesktopsLoaded() const;
