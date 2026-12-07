@@ -2237,6 +2237,14 @@ check of its travel step, as at the piece before).
 `tests/PanelWindowCapabilityTest.cpp`. Records: this report,
 `CHANGELOG.md`, `docs/CURRENT_STATE.md`.
 
+### Report 2
+
+Recheck of the pushed commit `2403194` on a fresh clone of `origin/main`,
+built with one job (1850 seconds): the part's two tests passed
+(`panel-window-capability-test` and `profile-matrix-apply`, 720 seconds),
+and all 1149 committed files are identical to the workspace's
+(`recheck-p11b-28`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
