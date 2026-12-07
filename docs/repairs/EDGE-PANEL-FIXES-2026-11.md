@@ -2123,6 +2123,16 @@ check of its travel step, as at the piece before).
 Records: this report, `CHANGELOG.md`, `docs/CURRENT_STATE.md`,
 `docs/KNOWN_LIMITATIONS.md`, `docs/INSTALL.md`.
 
+### Report 2
+
+Recheck of the pushed commit `6fc287a` on a fresh clone of `origin/main`,
+built with one job (1830 seconds): the part's eight tests passed
+(`bar-host-smoke`, `barrecord-test`, `panel-window-capability-test`,
+`panel-scene-test`, `live-panel-preview-test`, `folder-interaction-smoke`,
+`runtime-ui-interaction-smoke` and `dock-window-policy-test`, 949 seconds),
+and all 1149 committed files are identical to the workspace's
+(`recheck-p11a`).
+
 ## 12. Plasma widgets beside the dock (fault 42)
 
 ### Report 1
