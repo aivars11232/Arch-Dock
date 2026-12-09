@@ -81,6 +81,31 @@ struct PlasmaPanelVisibilityApplyResult
     [[nodiscard]] QVariantMap toVariantMap() const;
 };
 
+// Where Plasma holds a panel now: what Plasma's own edit mode and panel
+// settings change of it, and the screen it is on. Its place along the edge
+// and its length are there only where Plasma could say them (empty or not
+// known otherwise).
+struct PlasmaPanelHostSettings
+{
+    QString edge;      // top, bottom, left or right
+    int thickness = 0; // Plasma's panel height, which is its thickness
+    QString hiding;    // none, autohide, dodgewindows or windowsgobelow
+    int screen = -1;   // the screen Plasma shows it on (-1: not known)
+    QString alignment;              // start, center or end of its edge
+    std::optional<int> offset;      // Plasma's offset along the edge
+    QString lengthMode;             // fit, fixed or fill
+    std::optional<int> shownLength; // how long Plasma shows it, in pixels
+    // Plasma's own shortest and longest length for the panel, as it holds
+    // them. Unlike the shown length, these do not grow by the room Plasma's
+    // edit mode adds for its configure button. A person's drag on Plasma's
+    // ruler moves them, and so does the ruler itself as the panel leaves the
+    // middle of its edge or comes back to it.
+    std::optional<int> minimumLength;
+    std::optional<int> maximumLength;
+
+    bool operator==(const PlasmaPanelHostSettings &) const = default;
+};
+
 using PlasmaPanelScriptExecutor = std::function<std::optional<int>(const QString &)>;
 using PlasmaPanelPersistence = std::function<bool()>;
 
@@ -106,6 +131,27 @@ public:
         PlasmaPanelHidingMode hidingMode,
         bool temporaryHidden,
         PlasmaPanelPersistence persist = {}) const;
+
+    // Where Plasma holds the panel now, read without changing anything; none
+    // when its edge, thickness or hiding cannot be read (the panel missing
+    // or not this panel's, its screen gone, a value Plasma does not have).
+    // Its screen, its place along its edge and the length Plasma shows are
+    // each left not known where Plasma cannot say them. Windows go below is
+    // told from Always visible by Plasma's stored panel settings.
+    [[nodiscard]] std::optional<PlasmaPanelHostSettings> readHostSettings(
+        int containmentId,
+        const QString &panelId,
+        const QString &ownershipToken) const;
+
+    // How long Plasma would show the panel now were its two length limits
+    // `least` and `most`, all else as Plasma holds it: read without changing
+    // anything, and none where Plasma cannot say it.
+    [[nodiscard]] std::optional<int> readShownLengthWithin(
+        int containmentId,
+        const QString &panelId,
+        const QString &ownershipToken,
+        int least,
+        int most) const;
 
 private:
     PlasmaPanelScriptExecutor m_executor;

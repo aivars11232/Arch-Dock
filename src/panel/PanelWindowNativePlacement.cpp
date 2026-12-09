@@ -11,6 +11,7 @@
 #include "../PanelVisibility.h"
 #include "../ScreenIdentity.h"
 #include "../integration/PlasmaPanelAdapter.h"
+#include "../integration/PlasmaPanelEdit.h"
 #include "../integration/PlasmaPanelScreenGuard.h"
 #include "../model/PanelEdgeSize.h"
 #include "../model/PanelSettingsSchema.h"
@@ -19,8 +20,11 @@
 #include <QDBusMessage>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QScopeGuard>
 #include <QScreen>
 
+#include <algorithm>
+#include <optional>
 #include <utility>
 #include "updates/UpdateHold.h"
 
@@ -46,7 +50,10 @@ QRect panelGeometryForVisibility(const QRect &screenGeometry,
         ? axisLength
         : qBound(1, placement.fixedLength, axisLength);
     const int thickness = qBound(1, placement.thickness, crossLength);
-    const int offset = qMax(0, placement.offset);
+    // Plasma moves a panel by its offset only when it is set to a length and
+    // stands at the start or end of its edge.
+    const int offset = placement.lengthMode == ArchDock::NativePanelLengthMode::Fixed
+        ? qMax(0, placement.offset) : 0;
 
     int requestedStart = axisStart;
     switch (placement.alignment)
@@ -55,7 +62,7 @@ QRect panelGeometryForVisibility(const QRect &screenGeometry,
         requestedStart = axisStart + offset;
         break;
     case ArchDock::NativePanelAlignment::Center:
-        requestedStart = axisStart + ((axisLength - panelLength) / 2) + offset;
+        requestedStart = axisStart + ((axisLength - panelLength) / 2);
         break;
     case ArchDock::NativePanelAlignment::End:
         requestedStart = axisStart + axisLength - panelLength - offset;
@@ -317,6 +324,38 @@ QList<ArchDock::EdgePanel> PanelWindow::edgePanels() const
     return panels;
 }
 
+int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex) const
+{
+    QList<ArchDock::EdgePanel> panels = edgePanels();
+    for (ArchDock::EdgePanel &panel : panels)
+    {
+        if (panel.id == panelId)
+        {
+            panel.edge = edge;
+            panel.screenIndex = screenIndex;
+        }
+    }
+    return ArchDock::edgeOffset(panels, panelId);
+}
+
+std::optional<int> PanelWindow::screenLengthAlongEdge(const QString &screenId, int screenIndex,
+                                                      const QString &edge) const
+{
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (screens.isEmpty())
+    {
+        return std::nullopt;
+    }
+    QStringList screenIds;
+    screenIds.reserve(screens.size());
+    for (const QScreen *screen : screens)
+    {
+        screenIds.append(ArchDock::persistentScreenId(screen));
+    }
+    const QRect area = screens.at(ArchDock::resolvedScreenIndex(screenIds, screenId, screenIndex))->geometry();
+    return ArchDock::isSideEdge(edge) ? area.height() : area.width();
+}
+
 ArchDock::NativeVisibilityCapabilities PanelWindow::nativeVisibilityCapabilities(
     const QString &panelId) const
 {
@@ -443,6 +482,12 @@ std::optional<bool> PanelWindow::nativePanelTemporarilyHidden(
 
 void PanelWindow::decideCoverPanelHiding(const QString &panelId)
 {
+    // Left to Plasma while its own settings change the panel; decided again
+    // once their changes are taken (followPlasmaPanelEdit).
+    if (m_plasmaPanelEdits.contains(panelId))
+    {
+        return;
+    }
     const std::optional<ArchDock::PanelVisibilityMode> mode =
         ArchDock::normalizedPanelVisibilityMode(
             m_panelRegistry.panelValue(
@@ -499,6 +544,396 @@ void PanelWindow::decidePanelsLeftAlone()
     for (const QString &panelId : panels)
     {
         decideCoverPanelHiding(panelId);
+    }
+}
+
+void PanelWindow::notePlasmaPanelEditing(const QString &panelId, bool editing)
+{
+    auto edit = m_plasmaPanelEdits.find(panelId);
+    if (edit == m_plasmaPanelEdits.end())
+    {
+        // Plasma's own settings change only an edge panel Plasma holds
+        // (one whose removal can still be undone too: its change waits for
+        // the removal).
+        if (!editing || nativePanelId(panelId) < 0 || barHosted(panelId) ||
+            m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() ==
+                QStringLiteral("free"))
+        {
+            return;
+        }
+        edit = m_plasmaPanelEdits.insert(panelId, {});
+    }
+    else if (edit->ended == !editing)
+    {
+        return;
+    }
+    edit->ended = !editing;
+    // Plasma is asked once the widget's report is answered, never inside it.
+    m_plasmaPanelEditTimer.start(0);
+}
+
+void PanelWindow::takePlasmaPanelEdits()
+{
+    // Never inside a recovery pass, or while Panel Studio's settings are
+    // being taken over: once that is over, the panels still left to Plasma
+    // meanwhile. While a profile is applied, or waits to be recovered, once
+    // profiles settle.
+    if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive)
+    {
+        m_plasmaPanelEditTimer.start(100);
+        return;
+    }
+    if (profileBusy())
+    {
+        return;
+    }
+    const QStringList panels = m_plasmaPanelEdits.keys();
+    for (const QString &panelId : panels)
+    {
+        const auto edit = m_plasmaPanelEdits.find(panelId);
+        if (edit == m_plasmaPanelEdits.end())
+        {
+            continue;
+        }
+        // Where Plasma held the panel when the editing began: what changes
+        // from there is Plasma's own settings at work, not Arch Dock's own
+        // hiding or a change made while Arch Dock was not watching.
+        if (!edit->beforeRead && !edit->ended)
+        {
+            edit->before = plasmaPanelHostSettings(panelId);
+            edit->beforeRead = true;
+            if (edit->before)
+            {
+                edit->startEdge = edit->before->edge;
+                edit->placeReadOn = edit->before->edge;
+                edit->lengthReadOn = edit->before->edge;
+            }
+            else
+            {
+                qWarning() << "Could not read where Plasma held the panel of" << panelId
+                           << "as its own settings began to change it; what they change is put back.";
+            }
+        }
+        if (edit->ended && !plasmaPanelEditWaits(panelId))
+        {
+            followPlasmaPanelEdit(panelId, edit->before);
+        }
+    }
+}
+
+bool PanelWindow::plasmaPanelEditWaits(const QString &panelId) const
+{
+    return m_studioDraftHost.panelId == panelId ||
+        (m_presetAudition && m_presetAudition->previewDefinition(panelId)) ||
+        m_removalRequested.contains(panelId);
+}
+
+bool PanelWindow::plasmaPanelEditPending(const QString &panelId) const
+{
+    return m_plasmaPanelEdits.contains(panelId);
+}
+
+void PanelWindow::resumePlasmaPanelEdits()
+{
+    if (!m_plasmaPanelEdits.isEmpty())
+    {
+        m_plasmaPanelEditTimer.start(0);
+    }
+}
+
+void PanelWindow::followPlasmaPanelEdit(
+    const QString &panelId,
+    std::optional<ArchDock::PlasmaPanelHostSettings> before)
+{
+    // Following Plasma is not held up by an update (UpdateHold.h), but
+    // the restart waits while this waits on Plasma.
+    const ArchDock::Updates::ChangeUnderWay followingPlasma;
+    // A widget Plasma deleted during the editing that could not be put
+    // back then is put back by a recovery once this is over.
+    const PlasmaPanelEdit edit = m_plasmaPanelEdits.value(panelId);
+    const bool widgetLost = edit.widgetLost;
+    const auto putWidgetBack = qScopeGuard([this, widgetLost]
+    {
+        if (widgetLost)
+        {
+            scheduleNativePanelRecovery();
+        }
+    });
+    m_plasmaPanelEdits.remove(panelId);
+    const std::optional<ArchDock::PanelDefinition> definition =
+        m_panelRegistry.panelDefinition(panelId);
+    // A panel gone, no longer held by Plasma or being removed is left to
+    // what looks after it then: a recovery pass, or its removal.
+    if (!definition || nativePanelId(panelId) < 0 ||
+        nativeOwnershipToken(panelId).trimmed().isEmpty() || barHosted(panelId) ||
+        m_removalRequested.contains(panelId))
+    {
+        return;
+    }
+    const std::optional<ArchDock::PlasmaPanelHostSettings> after =
+        plasmaPanelHostSettings(panelId);
+    if (!after)
+    {
+        // Plasma could not say where it holds the panel (gone, or its screen
+        // switched off): a recovery pass looks after it.
+        qWarning() << "Could not read the Plasma panel of" << panelId
+                   << "after Plasma's own settings changed it; it is put back.";
+        m_nativePanelVisibilityStateCache.remove(panelId);
+        scheduleNativePanelRecovery();
+        return;
+    }
+    // What Arch Dock last set of the hiding may no longer be what Plasma
+    // holds, even where the editing left it as it began (a hiding set in
+    // Plasma before where it began was read): it is set again below.
+    m_nativePanelVisibilityStateCache.remove(panelId);
+    if (before)
+    {
+        // Sizes as Panel Studio's Width and Height can hold them.
+        const ArchDock::PanelSettingsFieldDescriptor *width =
+            ArchDock::PanelSettingsSchema::panelDescriptor(QStringLiteral("width"));
+        const ArchDock::PanelSettingsFieldDescriptor *height =
+            ArchDock::PanelSettingsSchema::panelDescriptor(QStringLiteral("height"));
+        // Arch Dock's usual offset for the panel along an edge, as if it
+        // stood there already (edgeOffset: 8 px, plus the thickness and 8 px
+        // more of each switched-on panel listed before it there).
+        const auto usualOffsetOn = [this, &panelId](const QString &edge)
+        {
+            return usualNativePanelOffset(panelId, edge, screenIndexForPanel(panelId));
+        };
+        // How long Plasma would show the panel now with other length limits.
+        const auto shownWithin = [this, &panelId](int least, int most)
+        {
+            const ArchDock::PlasmaPanelAdapter adapter(
+                [this](const QString &script)
+                {
+                    return evaluatePlasmaScriptResultOptional(script);
+                });
+            return adapter.readShownLengthWithin(nativePanelId(panelId), panelId,
+                                                 nativeOwnershipToken(panelId).trimmed(), least, most);
+        };
+        const QVariantMap values = ArchDock::settingsFromPlasmaEdit(
+            definition->toLegacyMap(), *before, *after, usualOffsetOn,
+            ArchDock::supportedNativeVisibilityModes(nativeVisibilityCapabilities(panelId)),
+            std::max(width->minimumValue.toInt(), height->minimumValue.toInt()),
+            std::min(width->maximumValue.toInt(), height->maximumValue.toInt()),
+            edit.placeReadOn, edit.lengthReadOn, shownWithin);
+        if (!values.isEmpty())
+        {
+            // The sizes read are for the edge the panel ends on (a thickness
+            // as large as the old length included), so a move across turns
+            // none of them.
+            const QVariantMap result = applyPanelSettingsChange(
+                panelId, definition->settingsRevision, values, {}, true);
+            if (result.value(QStringLiteral("success")).toBool())
+            {
+                qInfo() << "Panel" << panelId << "took what Plasma's own settings changed:" << values;
+            }
+            else
+            {
+                // A change the panel cannot take (a move to an edge its look
+                // is not drawn along, say, which takes the thickness set for
+                // that edge back with it) does not cost it the hiding set
+                // with it: that is tried alone.
+                QVariantMap hiding;
+                const std::optional<ArchDock::PanelDefinition> current =
+                    m_panelRegistry.panelDefinition(panelId);
+                if (values.size() > 1 && values.contains(QStringLiteral("visibilityMode")) && current)
+                {
+                    hiding.insert(QStringLiteral("visibilityMode"),
+                                  values.value(QStringLiteral("visibilityMode")));
+                    if (!applyPanelSettingsChange(panelId, current->settingsRevision, hiding, {})
+                             .value(QStringLiteral("success")).toBool())
+                    {
+                        hiding.clear();
+                    }
+                }
+                qWarning() << "Panel" << panelId << "could not take what Plasma's own settings changed"
+                           << values << result.value(QStringLiteral("errorCode")).toString()
+                           << "; it took" << hiding << "and the rest is put back.";
+            }
+        }
+        else if (*before != *after)
+        {
+            qInfo() << "Panel" << panelId << "takes nothing of what Plasma's own settings changed;"
+                    << "it is put back.";
+        }
+    }
+    // What Plasma holds the panel at and its own settings do not say (the
+    // edge filled, a move to another screen, Windows go below, a thickness
+    // under the smallest, a change refused) is put back from those settings.
+    const ArchDock::PanelVisibilityMode mode = ArchDock::panelVisibilityModeFromString(
+        m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString());
+    if (mode == ArchDock::PanelVisibilityMode::HideForMaximizedOrFullscreen)
+    {
+        decideCoverPanelHiding(panelId);
+    }
+    else
+    {
+        reconcileNativePanelVisibility(
+            panelId, nativePanelId(panelId), nativeOwnershipToken(panelId).trimmed(), mode,
+            m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool(), {}, true);
+    }
+    if (!synchronizeNativePanelPlacement(panelId))
+    {
+        qWarning() << "Could not put back the Plasma panel placement of" << panelId;
+    }
+}
+
+std::optional<ArchDock::PlasmaPanelHostSettings> PanelWindow::plasmaPanelHostSettings(
+    const QString &panelId) const
+{
+    const ArchDock::PlasmaPanelAdapter adapter(
+        [this](const QString &script)
+        {
+            return evaluatePlasmaScriptResultOptional(script);
+        });
+    return adapter.readHostSettings(
+        nativePanelId(panelId), panelId, nativeOwnershipToken(panelId).trimmed());
+}
+
+void PanelWindow::notePlasmaPanelHidingSet(const QString &panelId,
+                                           const ArchDock::PlasmaPanelVisibilityApplyResult &applied,
+                                           ArchDock::PlasmaPanelHidingMode requested)
+{
+    // Panel Studio's Visible switch, say, or a profile applied or put back:
+    // what Plasma holds afterwards is Arch Dock's, so only a change from
+    // there is one of Plasma's own settings. A hiding Plasma did not take
+    // (refused, or undone again) leaves Plasma as it was.
+    const auto edit = m_plasmaPanelEdits.find(panelId);
+    if (edit != m_plasmaPanelEdits.end() && edit->before && applied.success())
+    {
+        edit->before->hiding = applied.actualHostMode.value_or(
+            ArchDock::plasmaPanelHidingModeToString(requested));
+    }
+}
+
+void PanelWindow::notePlasmaPanelPlacementDecided(const ArchDock::PanelSettingsTransactionDraft &draft)
+{
+    const QString panelId = draft.candidatePanel.identity.id;
+    const auto edit = m_plasmaPanelEdits.find(panelId);
+    if (edit == m_plasmaPanelEdits.end() || !edit->before)
+    {
+        return;
+    }
+    const QVariantMap previous = draft.previousPanel.toLegacyMap();
+    const QVariantMap candidate = draft.candidatePanel.toLegacyMap();
+    const auto size = [](const QVariantMap &panel, bool across)
+    {
+        const bool side = ArchDock::isSideEdge(panel.value(QStringLiteral("edge")).toString());
+        return panel.value(side == across ? QStringLiteral("width") : QStringLiteral("height")).toInt();
+    };
+    const auto changed = [&previous, &candidate](const QString &key)
+    {
+        return previous.value(key) != candidate.value(key);
+    };
+    const bool edge = changed(QStringLiteral("edge"));
+    const bool thick = size(previous, true) != size(candidate, true);
+    // Where along its edge, its own offset 0 where it has none.
+    const bool place = changed(QStringLiteral("alignment")) ||
+        previous.value(QStringLiteral("offset")).toInt() != candidate.value(QStringLiteral("offset")).toInt();
+    const bool howLong = changed(QStringLiteral("dynamic")) || size(previous, false) != size(candidate, false);
+    if (!edge && !thick && !place && !howLong)
+    {
+        return;
+    }
+    // Arch Dock does not place the panel meanwhile, so Plasma still holds
+    // it as its settings left it: from there on, a change is theirs. Only
+    // what this change decided starts afresh; what else the editing changed
+    // is still taken, on the edge chosen too. But where this change chose
+    // an edge other than the one Plasma holds the panel on, Plasma's place
+    // and length along its edge say nothing of the one chosen, unless that
+    // is the edge the editing began on and they were read there, or set
+    // aside as read there (a change along it is then taken as on a move
+    // along): they start afresh with the new edge, what they started from
+    // set aside. Where a change chose the edge Plasma holds the panel on,
+    // they are kept there: what was set aside comes back, unless Arch Dock's
+    // own settings decided that part in between. The screen never starts
+    // afresh: a move to another screen is still put back.
+    const std::optional<ArchDock::PlasmaPanelHostSettings> now = plasmaPanelHostSettings(panelId);
+    const auto current = m_plasmaPanelEdits.find(panelId);
+    if (!now || current == m_plasmaPanelEdits.end() || !current->before)
+    {
+        return;
+    }
+    ArchDock::PlasmaPanelHostSettings &before = *current->before;
+    if (edge)
+    {
+        before.edge = now->edge;
+    }
+    if (thick)
+    {
+        before.thickness = now->thickness;
+    }
+    // A new edge other than Plasma's reads a part again, but where Plasma
+    // holds the panel on the edge the editing began on and the part was
+    // read there, or set aside as read there: it goes on from that reading,
+    // what was set aside coming back. Chosen the edge Plasma holds the panel
+    // on, what was set aside comes back too.
+    const QString chosen = candidate.value(QStringLiteral("edge")).toString();
+    const bool onPlasmasEdge = edge && now->edge == chosen;
+    const bool onTheStartEdge = edge && !onPlasmasEdge && now->edge == current->startEdge;
+    const auto readThere = [&](const QString &readOn)
+    {
+        return onTheStartEdge && readOn == now->edge;
+    };
+    const auto setAsideThere = [&](const auto &setAside)
+    {
+        return onTheStartEdge && setAside && setAside->second == now->edge;
+    };
+    const auto readAgain = [&](const QString &readOn, const auto &setAside)
+    {
+        return edge && !onPlasmasEdge && !readThere(readOn) && !setAsideThere(setAside);
+    };
+    const auto comesBack = [&](const QString &readOn, const auto &setAside)
+    {
+        return setAside && (onPlasmasEdge || (!readThere(readOn) && setAsideThere(setAside)));
+    };
+    if (place || readAgain(current->placeReadOn, current->placeSetAside))
+    {
+        if (place)
+        {
+            current->placeSetAside.reset();
+        }
+        else if (!current->placeSetAside)
+        {
+            current->placeSetAside = std::pair{before, current->placeReadOn};
+        }
+        before.alignment = now->alignment;
+        before.offset = now->offset;
+        current->placeReadOn = now->edge;
+    }
+    else if (comesBack(current->placeReadOn, current->placeSetAside))
+    {
+        before.alignment = current->placeSetAside->first.alignment;
+        before.offset = current->placeSetAside->first.offset;
+        current->placeReadOn = current->placeSetAside->second;
+        current->placeSetAside.reset();
+    }
+    if (howLong || readAgain(current->lengthReadOn, current->lengthSetAside))
+    {
+        if (howLong)
+        {
+            current->lengthSetAside.reset();
+        }
+        else if (!current->lengthSetAside)
+        {
+            current->lengthSetAside = std::pair{before, current->lengthReadOn};
+        }
+        before.lengthMode = now->lengthMode;
+        before.shownLength = now->shownLength;
+        before.minimumLength = now->minimumLength;
+        before.maximumLength = now->maximumLength;
+        current->lengthReadOn = now->edge;
+    }
+    else if (comesBack(current->lengthReadOn, current->lengthSetAside))
+    {
+        const ArchDock::PlasmaPanelHostSettings &was = current->lengthSetAside->first;
+        before.lengthMode = was.lengthMode;
+        before.shownLength = was.shownLength;
+        before.minimumLength = was.minimumLength;
+        before.maximumLength = was.maximumLength;
+        current->lengthReadOn = current->lengthSetAside->second;
+        current->lengthSetAside.reset();
     }
 }
 
@@ -645,6 +1080,7 @@ bool PanelWindow::reconcileNativePanelVisibility(
         targetHostMode,
         targetTemporaryHidden,
         persistence(targetPersistence));
+    notePlasmaPanelHidingSet(panelId, applied, targetHostMode);
 
     if (applied.success())
     {
@@ -692,8 +1128,9 @@ bool PanelWindow::reconcileNativePanelVisibility(
     if (followingWindows)
     {
         // Decided from the windows (a change of them, or the panel left
-        // alone): what Plasma did not take is reported and tried again at
-        // the next decision, never saved as Always visible in its place.
+        // alone), or put back after Plasma's own settings changed the panel:
+        // what Plasma did not take is reported and tried again at the next
+        // decision, never saved as Always visible in its place.
         recordNativePanelVisibilityResult(
             panelId,
             structuredResult(applied, targetMode, targetHostMode, false,
@@ -711,6 +1148,7 @@ bool PanelWindow::reconcileNativePanelVisibility(
         ArchDock::PlasmaPanelHidingMode::None,
         false,
         persistence(fallbackPersistence));
+    notePlasmaPanelHidingSet(panelId, fallback, ArchDock::PlasmaPanelHidingMode::None);
     QVariantMap structured = structuredResult(
         fallback,
         ArchDock::PanelVisibilityMode::AlwaysVisible,
@@ -878,20 +1316,8 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
             state);
     if (intent == ArchDock::NativeContainmentLifecycleIntent::AttachRenderer)
     {
-        if (!attachNativeDockApplet(panelId, containmentId))
+        if (!attachVerifiedNativeDockApplet(panelId, containmentId, type))
         {
-            return false;
-        }
-        const std::optional<int> verifiedDockApplet = verifiedNativeDockAppletId(
-            panelId, containmentId, type);
-        if (!verifiedDockApplet.has_value() || *verifiedDockApplet < 0 ||
-            !m_panelRegistry.commitVerifiedNativePanelAssociation(
-                panelId,
-                containmentId,
-                *verifiedDockApplet,
-                nativeOwnershipToken(panelId)))
-        {
-            qWarning() << "Could not commit the recovered native renderer for" << panelId;
             return false;
         }
         state.rendererAttached = true;
@@ -1022,26 +1448,36 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
     request.fixedLength = length.isValid() ? length.toInt() : defaults.fixedLength;
     request.dynamicLength = value(QStringLiteral("dynamic")).toBool();
 
-    QList<ArchDock::EdgePanel> candidatePanels = edgePanels();
-    for (ArchDock::EdgePanel &panel : candidatePanels)
-    {
-        if (panel.id != panelId)
-        {
-            continue;
-        }
-        panel.edge = request.edge;
-        panel.screenIndex = request.screenFallbackIndex;
-        panel.thickness = request.thickness;
-        break;
-    }
-    request.offset = ArchDock::edgeOffset(candidatePanels, panelId);
+    // Arch Dock's usual place along the edge: 8 px in from the corner, plus
+    // the thickness and 8 px more of each switched-on panel listed before
+    // it there (not their length, so it can stand over such a panel).
+    request.offset = usualNativePanelOffset(panelId, request.edge, request.screenFallbackIndex);
 
     const QVariant floatingMargin = value(QStringLiteral("floatingMargin"));
     if (floatingMargin.isValid())
     {
         request.floatingMargin = floatingMargin.toInt();
     }
-    return ArchDock::normalizeNativePanelPlacement(request);
+    ArchDock::NativePanelPlacementResult result = ArchDock::normalizeNativePanelPlacement(request);
+    // At the start or end of its edge (however its settings spell it) a
+    // panel Plasma holds stands its own offset past the usual place, as far
+    // as Panel Studio's Offset goes, no further along than it still fits on
+    // its screen and never past the corner. In the middle Plasma does not
+    // use the offset, and the usual one is written. A bar keeps the usual
+    // offset: its own goes to its layout.
+    if (result.placement && value(QStringLiteral("edgeHost")).toString() != QLatin1String("bar") &&
+        result.placement->alignment != ArchDock::NativePanelAlignment::Center)
+    {
+        const int own = ArchDock::PanelSettingsSchema::normalizePanelValue(
+                            QStringLiteral("offset"), value(QStringLiteral("offset"))).toInt();
+        const int wanted = result.placement->offset + own;
+        const std::optional<int> side =
+            screenLengthAlongEdge(request.screenStableId, request.screenFallbackIndex, request.edge);
+        result.placement->offset = side
+            ? std::clamp(wanted, 0, std::max(0, *side - result.placement->fixedLength))
+            : std::max(0, wanted);
+    }
+    return result;
 }
 
 QVariantMap PanelWindow::nativePanelPlacementIntent(const QString &panelId) const

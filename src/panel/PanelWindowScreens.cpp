@@ -215,6 +215,12 @@ bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
         return false;
     }
 
+    // A widget put back for one Plasma deleted is heard from.
+    if (const auto edit = m_plasmaPanelEdits.find(panelId); edit != m_plasmaPanelEdits.end())
+    {
+        edit->widgetAwaited = 0;
+    }
+
     ArchDock::PanelVisibilityLocks locks;
     locks.pointerInside = guards.value(QStringLiteral("pointerInside")).toBool();
     locks.revealZoneActive =
@@ -230,6 +236,7 @@ bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
         return true;
     }
     m_panelInteractionGuards.insert(panelId, locks);
+    notePlasmaPanelEditing(panelId, locks.editMode);
     // A guard that has just been raised or cleared can change whether the host
     // should be showing the panel, so the change is announced rather than
     // waiting for the next unrelated one, and a panel left alone (nothing held
@@ -245,8 +252,89 @@ bool PanelWindow::reportPanelInteractionGuards(const QString &panelId,
     return true;
 }
 
+void PanelWindow::putBackLostWidget(const QString &panelId)
+{
+    // Plasma's edit mode may still be open: the panel stays left to Plasma
+    // until the new widget reports whether it is, and holds meanwhile only
+    // the edit mode of what the old widget held. The wait begins before the
+    // widget is put in, as its first report can come while Plasma puts it
+    // in (inside a recovery pass, other calls are answered meanwhile).
+    quint64 awaited = 0;
+    if (const auto edit = m_plasmaPanelEdits.find(panelId);
+        edit != m_plasmaPanelEdits.end() && !edit->ended)
+    {
+        awaited = ++m_widgetPutBacks;
+        edit->widgetAwaited = awaited;
+        ArchDock::PanelVisibilityLocks editing;
+        editing.editMode = true;
+        if (m_panelInteractionGuards.value(panelId) != editing)
+        {
+            m_panelInteractionGuards.insert(panelId, editing);
+            ++m_visibilityRevision;
+            emit visibilityRevisionChanged();
+        }
+    }
+    else
+    {
+        // Nothing to wait for: what the old widget reported goes before
+        // the new one can report.
+        endLostWidgetReport(panelId);
+    }
+    // Put back at once, as the last recovery pass would put it back.
+    const bool putBack = attachVerifiedNativeDockApplet(
+        panelId, nativePanelId(panelId),
+        m_panelRegistry.panelValue(panelId, QStringLiteral("type")).toString());
+    const auto edit = m_plasmaPanelEdits.find(panelId);
+    if (!putBack)
+    {
+        if (edit != m_plasmaPanelEdits.end())
+        {
+            // The recovery passes leave the panel alone until its editing
+            // is taken: one asked for then puts the widget back.
+            edit->widgetLost = true;
+            edit->widgetAwaited = 0;
+        }
+        endLostWidgetReport(panelId);
+        return;
+    }
+    if (awaited == 0 || edit == m_plasmaPanelEdits.end() || edit->widgetAwaited != awaited)
+    {
+        // Nothing waited for, or the new widget has reported already.
+        return;
+    }
+    // A new widget that does not report in time ends the editing as one
+    // that could not be put back does.
+    constexpr int widgetReportWaitMs = 10000;
+    QTimer::singleShot(widgetReportWaitMs, this, [this, panelId, awaited]
+    {
+        const auto waited = m_plasmaPanelEdits.find(panelId);
+        if (waited != m_plasmaPanelEdits.end() && waited->widgetAwaited == awaited)
+        {
+            waited->widgetAwaited = 0;
+            endLostWidgetReport(panelId);
+        }
+    });
+}
+
+void PanelWindow::endLostWidgetReport(const QString &panelId)
+{
+    // An editing in Plasma it reported is over as far as Arch Dock can
+    // know: what it changed is taken (the widget put back reports any
+    // editing still open as a new one).
+    notePlasmaPanelEditing(panelId, false);
+    // What it held holds nothing any more, as when a report clears it.
+    if (m_panelInteractionGuards.remove(panelId))
+    {
+        ++m_visibilityRevision;
+        emit visibilityRevisionChanged();
+        panelLeftAlone(panelId);
+    }
+}
+
 void PanelWindow::forgetPanelInteraction(const QString &panelId)
 {
+    // Nor can it end an editing in Plasma: nothing of that is taken.
+    m_plasmaPanelEdits.remove(panelId);
     if (!m_panelInteractionGuards.remove(panelId))
     {
         return;
@@ -643,7 +731,10 @@ void PanelWindow::handleScreensChanged()
     synchronizeScreenAssignments();
     for (const QString &panelId : m_panelRegistry.panelIds())
     {
-        if (nativePanelId(panelId) >= 0 && !synchronizeNativePanelPlacement(panelId))
+        // A panel Plasma's own settings are changing is left to Plasma (its
+        // move or new thickness changes the screen's free area itself).
+        if (nativePanelId(panelId) >= 0 && !m_plasmaPanelEdits.contains(panelId) &&
+            !synchronizeNativePanelPlacement(panelId))
         {
             qWarning() << "Could not update the native Plasma panel placement for" << panelId;
         }
@@ -658,6 +749,7 @@ void PanelWindow::handleScreensChanged()
 void PanelWindow::scheduleNativePanelRecovery()
 {
     const int generation = ++m_nativePanelRecoveryGeneration;
+    m_nativePanelRecoveryDue = true;
     constexpr std::array<int, 3> recoveryDelays{500, 2000, 5000};
     for (int index = 0; index < static_cast<int>(recoveryDelays.size()); ++index)
     {
@@ -666,6 +758,11 @@ void PanelWindow::scheduleNativePanelRecovery()
             this,
             [this, generation, finalAttempt = index == static_cast<int>(recoveryDelays.size()) - 1]
             {
+                // The last pass asked for is no longer to come, run or not.
+                if (finalAttempt && generation == m_nativePanelRecoveryGeneration)
+                {
+                    m_nativePanelRecoveryDue = false;
+                }
                 // Recovery's native script wait dispatches incoming backend
                 // calls so a synchronous Plasma drop can finish. A later
                 // timer must not reenter that recovery or complete a stale one.
@@ -709,9 +806,11 @@ void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
     {
         if (m_presetAudition && m_presetAudition->previewDefinition(panelId)) continue;
         const QString edge = m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString();
-        // A panel being removed in Plasma is left to Plasma, never rebuilt;
+        // A panel being removed in Plasma is left to Plasma, never rebuilt,
+        // and so is one Plasma's own settings are changing until that ends;
         // a bar of Arch Dock's own has no Plasma panel to recover.
-        if (edge == QStringLiteral("free") || m_removalRequested.contains(panelId) || barHosted(panelId))
+        if (edge == QStringLiteral("free") || m_removalRequested.contains(panelId) || barHosted(panelId) ||
+            m_plasmaPanelEdits.contains(panelId))
         {
             continue;
         }

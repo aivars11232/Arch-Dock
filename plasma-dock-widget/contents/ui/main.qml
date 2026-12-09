@@ -135,6 +135,10 @@ PlasmoidItem {
         const containment = Plasmoid.containment;
         return containment && containment.corona ? containment.corona.editMode : false;
     }
+    // Plasma's edit mode or this panel's own Plasma settings: reported to the
+    // backend as the edit guard, which leaves the panel to Plasma meanwhile.
+    readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode,
+        plasmaPanel !== null && plasmaPanel.userConfiguring === true)
     readonly property real iconSize: Number(configuration.iconSize || 52)
     readonly property real spacing: Number(configuration.spacing || 8)
     readonly property real baseCellSize: iconSize + Math.max(4, spacing)
@@ -158,6 +162,13 @@ PlasmoidItem {
         : Plasmoid.location === PlasmaCore.Types.LeftEdge ? "left"
         : Plasmoid.location === PlasmaCore.Types.RightEdge ? "right"
         : Plasmoid.location === PlasmaCore.Types.BottomEdge ? "bottom" : ""
+    // The edge the dock is drawn for, its stands and decorations facing away
+    // from it, and the one Arch Dock's window over the panel lies along:
+    // where Plasma holds the panel, which is the edge the panel's settings
+    // say except while a move made in Plasma's own edit mode waits to be
+    // followed.
+    readonly property string drawnEdge: plasmaPanel !== null && plasmaEdge !== "" ? plasmaEdge
+        : String(configuration.edge || "bottom")
     // How much farther the chosen animation makes an icon reach (1: not at
     // all): its swell, and its turn of a square tile's corners.
     readonly property real motionScaleHeadroom: configuration.reducedMotion ? 1
@@ -514,7 +525,7 @@ PlasmoidItem {
     // off, while Arch Dock is stopped) became a Plasma launcher widget. The
     // panel's own switch is held while the dock stands there, never saved.
     readonly property bool holdsPlasmaPanelDrops: DockWindowPolicy.holdsPanelDropsOff(plasmaPanel !== null,
-        plasmaEditMode || (plasmaPanel !== null && plasmaPanel.userConfiguring === true))
+        plasmaEditing)
     property var heldDropSwitch: null
     function holdPlasmaPanelDrops() {
         const wanted = holdsPlasmaPanelDrops ? DockWindowPolicy.panelDropSwitch(root) : null
@@ -634,6 +645,7 @@ PlasmoidItem {
         return SceneDefinition.build(configuration, {
             freeSurface: freeSurface,
             vertical: vertical,
+            screenEdge: drawnEdge,
             effectiveRendererTier: effectiveRendererTier,
             nativeScenePadding: nativeScenePadding,
             baseCellSize: baseCellSize
@@ -1013,7 +1025,7 @@ PlasmoidItem {
         dragActive: root.entryDragActive || root.panelDropActive
         pointerInside: root.panelPointerInside
         keyboardFocus: root.panelKeyboardFocus
-        editMode: root.plasmaEditMode
+        editMode: root.plasmaEditing
         revealZoneActive: root.revealZoneActive
         windowPreviewOpen: root.entryPreviewOpen
         // Panel Studio's preview lock does not apply to the live applet.
@@ -1478,7 +1490,9 @@ PlasmoidItem {
                 childIconSize: representation.folderChildSize
                 iconStyleDefinition: root.configuration.iconStyleDefinition || ({})
                 scrollSensitivity: panelScene.folderScrollSensitivity
-                panelEdge: root.freeSurface ? "free" : String(root.configuration.edge || "bottom")
+                // The edge the dock is drawn for: where Plasma holds the
+                // panel, while a move made there waits to be followed too.
+                panelEdge: root.freeSurface ? "free" : root.drawnEdge
                 outwardNormal: representation.folderAnchorData
                     ? representation.folderAnchorData.outwardNormal : ({ x: 0, y: -1 })
                 fanOpening: Number(root.configuration.folderFanOpening || 90)
@@ -1573,7 +1587,7 @@ PlasmoidItem {
                 anchorItem: previewAnchor
                 windowEntries: representation.previewEntry.windowPreviews || []
                 applicationTitle: String(representation.previewEntry.displayName || "")
-                panelEdge: root.freeSurface ? "free" : String(root.configuration.edge || "bottom")
+                panelEdge: root.freeSurface ? "free" : root.drawnEdge
                 outwardNormal: representation.previewAnchorData
                     ? representation.previewAnchorData.outwardNormal : ({ x: 0, y: -1 })
                 anchorHovered: root.hoveredIndex === representation.previewEntryIndex
@@ -1821,8 +1835,7 @@ PlasmoidItem {
                 Item {
                     id: revealZone
 
-                    readonly property string edge: root.freeSurface ? "bottom"
-                        : String(root.configuration.edge || "bottom")
+                    readonly property string edge: root.freeSurface ? "bottom" : root.drawnEdge
                     readonly property bool alongWidth: edge === "top" || edge === "bottom"
                     readonly property real thickness: Math.max(1, Number(alongWidth
                         ? panelScene.revealHandle.height : panelScene.revealHandle.width) || 8)
@@ -2175,7 +2188,7 @@ PlasmoidItem {
                             tileShape: root.configuration.iconShape
                             tileSettings: root.configuration
                             pedestalOnPath: false
-                            screenEdge: String(root.configuration.edge || "bottom")
+                            screenEdge: root.drawnEdge
                             appearance: root.configuration.appearance
                             vertical: root.vertical
                             hovered: widgetIconPlace.modelData.hovered === true || widgetIconFloat.containsMouse
@@ -2235,7 +2248,9 @@ PlasmoidItem {
             OverflowHost {
                 id: overflowHost
 
-                edge: String(root.configuration.edge || "bottom")
+                // Along the edge Plasma holds the panel at, over where it
+                // stands: a panel moved in Plasma's own edit mode too.
+                edge: root.drawnEdge
                 placeholder: representation
                 wanted: root.dockReachesPastPanel && representation.authoritativeHost
                 // Plasma's edit mode handles the panel and its widgets: the

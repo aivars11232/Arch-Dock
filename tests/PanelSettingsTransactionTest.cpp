@@ -396,6 +396,31 @@ void PanelSettingsTransactionTest::movesAcrossKeepThicknessAndLength()
     QVERIFY(ArchDock::keepThicknessAcrossEdges(top, &change).isEmpty());
     QCOMPARE(change.value("width").toInt(), 76);
     QCOMPARE(change.value("height").toInt(), 76);
+    // Sizes already for the edge the panel goes to, as Arch Dock reads them
+    // from Plasma's own settings: each one given stays as given, even one
+    // equal to a size as it was, and only one left out is carried over. A
+    // thickness as large as the old length is the panel's own there, though
+    // read the usual way it looks sent as it was.
+    const QVariantMap shortTop{{"edge", "top"}, {"width", 300}, {"height", 76}};
+    change = {{"edge", "left"}, {"width", 300}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(shortTop, &change, true), QStringList{"height"});
+    QCOMPARE(change.value("width").toInt(), 300);
+    QCOMPARE(change.value("height").toInt(), 300);
+    change = {{"edge", "left"}, {"width", 300}};
+    ArchDock::keepThicknessAcrossEdges(shortTop, &change);
+    QCOMPARE(change.value("width").toInt(), 76);
+    // Both given, each equal to the size it was: both stay as given.
+    const QVariantMap wideTop{{"edge", "top"}, {"width", 150}, {"height", 76}};
+    change = {{"edge", "left"}, {"width", 150}, {"height", 76}};
+    QVERIFY(ArchDock::keepThicknessAcrossEdges(wideTop, &change, true).isEmpty());
+    QCOMPARE(change.value("width").toInt(), 150);
+    QCOMPARE(change.value("height").toInt(), 76);
+    // None given: both carried over, as for any move across.
+    change = {{"edge", "left"}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(shortTop, &change, true),
+             (QStringList{"width", "height"}));
+    QCOMPARE(change.value("width").toInt(), 76);
+    QCOMPARE(change.value("height").toInt(), 300);
     // And back to the bottom.
     const QVariantMap left{{"edge", "left"}, {"width", 76}, {"height", 720}};
     change = {{"edge", "bottom"}};

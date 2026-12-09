@@ -46,14 +46,14 @@ shows nor let Arch Dock see when it hides, so such a panel keeps its stands
 and holograms inside the panel, cut at its edge (Panel Studio says so and
 offers "Make it an Arch Dock bar"), grows and moves its icons only as far as
 it holds them whole, and fades a flat glow out at its edge (a 3D glow stays
-cut there). A panel set to hide in Plasma's own panel settings is not
-followed (Arch Dock's Visibility is). A panel wearing a skin or baked
-artwork keeps grown icons and its glow inside it until those looks are
-fitted to the panel. In Plasma's edit mode the window keeps drawing and
-takes no pointer, so a top panel's hanging icons can cover Plasma's edit
-toolbar, which still takes the clicks. Two panels side by side on one edge
-are not possible while the edge panels are Plasma panels, which Plasma
-stacks.
+cut there). A hiding set in Plasma's own panel settings is followed once
+the editing ends, when it becomes the panel's Visibility. A panel
+wearing a skin or baked artwork keeps grown icons and its glow inside it
+until those looks are fitted to the panel. In Plasma's edit mode the window
+keeps drawing and takes no pointer, so a top panel's hanging icons can
+cover Plasma's edit toolbar, which still takes the clicks. Two panels side
+by side on one edge are not possible while the edge panels are Plasma
+panels, which Plasma stacks.
 
 A panel switched off (Panels > Behavior > Visible) draws its dock in its
 Plasma panel, which Plasma hides with it.
@@ -83,6 +83,119 @@ when moved, as any panel does, and is set right on the Size page. Trying a
 preset on an existing panel moves the panel to the
 preset's own edge until the trial is kept or cancelled, and a preset cannot
 yet be tried on an existing Arch Dock bar (only on a new panel).
+
+While Plasma's edit mode or a panel's own Plasma settings are open, Arch Dock
+leaves Bottom, Top and Side as Plasma has them; a moved panel's dock is drawn
+for the edge it now stands on, though, unless it draws its dock past itself
+(stands or holograms on an always-shown panel), its grown icons and glow stay
+inside the panel until Arch Dock takes the move. Then the edge, the
+thickness, the hiding, the alignment, the spot along the edge and the length
+changed there become the panel's own settings, and these are put back from
+them: Plasma's Fill (Panel Studio does not offer it yet), Windows go below, a
+move to another screen (the whole move, its edge, alignment, spot and length
+with it), a move to an edge the panel's look is not drawn along and what was
+set together with it (a hiding set with it is still taken), a thickness under
+48 pixels (made 48) and a hiding set on a switched-off panel. So is a change
+made while Arch Dock was not running, one made before Arch Dock read where
+the editing began (Arch Dock started during it, or a pass over its panels
+held that reading up for a moment), one made while a profile was being
+applied or one cut short waited to be put right (where the editing began is
+read only once profiles are settled), and one cut short by a Plasma restart.
+While Panel Studio shows an unsaved change of the panel, a preset is tried on
+it, or its removal in Plasma can still be undone, Arch Dock leaves the panel
+as Plasma has it and takes what changed once that ends; what Panel Studio's
+Apply or a kept trial sets meanwhile (an edge, a thickness, the alignment,
+the spot or the length) is kept over what Plasma changed of it before; what
+Plasma changes of it afterwards is still taken. Where Plasma had moved the
+panel to another edge and the Apply or trial then sets yet another edge, the
+alignment, spot and length the panel had along Plasma's edge are not kept;
+set to the edge Plasma moved it to, the panel keeps them there, also where an
+Apply or trial set another edge first (the last edge set counts). Arch Dock
+reads where Plasma holds a panel only when the editing begins and ends and
+when its own settings change the panel, so a change Plasma makes in between
+shows only as a difference between two readings. Where its last reading of
+the place along the edge (the alignment and the spot) or of the length was
+made while Plasma held the panel on another edge (as when an Apply or trial
+set that part there), an Apply or trial that sets an edge other than the one
+Plasma holds the panel on, while Plasma holds it on the edge the editing
+began on, reads that part again there, unless an earlier reading made there
+was set aside, which then comes back instead. A change Plasma made of that
+part along that edge before then (such as a drag, an alignment chosen or a
+length set on its ruler) is in that new reading, so it is not taken where it
+is the last change of that part (neither Plasma nor an Apply or trial changes
+it again afterwards), that reading is still the last one of that part when
+the editing ends, and Plasma holds the panel on that edge then; where Plasma
+holds the panel on another edge then, the rules above for the edge Plasma
+moved it to decide. A profile applied meanwhile sets the panel as the profile
+says, so Plasma's change is not kept. A panel whose Arch Dock widget Plasma
+deletes during the editing gets the widget back at once, and the editing goes
+on until the new widget reports (at most ten seconds); if Plasma refuses the
+widget then, the editing ends at once, and a change made in an edit mode
+still open is put back until a recovery has put the widget back. The update's
+restart waits while the editing is open or its change waits, up to half a
+minute, as for an unsaved change in Panel Studio. Plasma's Floating and
+Opacity, which Arch Dock does not set, stay as Plasma's settings leave them.
+Profiles, and a preset trial on the edited panel, are refused until the
+editing ends.
+
+A length taken from Plasma's edit mode is the length Plasma shows when the
+editing ends, and it becomes both of Plasma's length limits: limits dragged
+apart on Plasma's ruler, between which Plasma lets the panel grow and shrink
+with its content, become that one length. It counts Plasma's floating gap as
+16 pixels, as Plasma's own theme draws it; a Plasma theme with other floating
+margins can make it a few pixels off. With Panel Studio's Fit content chosen
+during an editing, a length set on Plasma's ruler afterwards is not taken
+where the ruler set it, or where Plasma holds the panel when the editing ends,
+along an edge of the other orientation (the top or bottom against a side) than
+the one Plasma held it on when Fit content was chosen: Plasma keeps the length
+limits apart for the two and reads them back on a move across, so Arch Dock
+cannot tell a length set from them, and the panel keeps Fit content. Plasma's
+ruler moves both length limits halfway towards the panel's length in the edit
+mode each time its position handle takes the panel out of the middle of its
+edge, and as far again away each time it brings the panel back. The Alignment
+menu's own moves of the panel move no limit, but once the panel was dragged in
+the same editing, the menu's Centre for a panel at one end halves the limits
+as a move out of the middle does and leaves the panel there. Limits at one
+length, as Arch Dock sets them, the ruler never moves. Where the limits stood
+apart when Arch Dock last read the length (a length set on the ruler, then
+Panel Studio's Apply or a trial in the same editing), Arch Dock tells the
+ruler's moves from the limits alone: limits that both end within 2 pixels of
+where it read them, or that both moved and end within a pixel of where one or
+two such moves the same way (towards or away from any one length between the
+limits read) would leave them, it takes for the ruler's, and so takes no
+length set from them. A length set on the ruler afterwards is therefore not
+taken where the limits end within 2 pixels of that reading (whatever was
+dragged in between), where it moved both limits by about the same amount and
+the ruler's moves since that reading, before or after it, come to one or two
+the same way (the panel dragged out of the middle once, for example), or where
+the limits end, by chance, within a pixel of where one or two such moves could
+leave them. And the ruler's own moves can be taken for a length set, the length
+Plasma then shows becoming the panel's: where the panel in the edit mode was as
+long as its upper limit (the ruler then moves the lower one alone), where the
+ruler took the upper limit past the screen's end and Plasma brought it in
+there, where, since that reading, the ruler moved the limits out of the middle
+at least three more times than back, or back at least three more times than
+out, and after some other runs in which it moved them back at least twice after
+a move out (the shortest: twice out and twice back, and once out and three
+times back), as Plasma drops up to half a pixel of a limit each time it halves
+it and each move back doubles what was dropped. These runs count the ruler's
+moves of the limits, not the panel's trips: a move of the menu's counts only
+where it halves the limits.
+
+A panel's Offset counts from Arch Dock's usual place: 8 pixels in from the
+corner, plus the thickness and 8 pixels more of each switched-on panel listed
+before it on the same edge and screen. Their length is not counted, so a panel
+at its usual place can stand over such a panel, and the panel moves along when
+such a panel comes, goes, is switched on or off or changes thickness. The
+Offset stops 4,096 pixels from the usual place either way, as Arch Dock's
+panel lengths and thickness stop at 4,096 pixels: a spot set in Plasma further
+along than that, which only a screen longer along the edge than the usual
+place, 4,096 pixels and the panel's length together leaves room for (about
+4,700 pixels for a panel 600 pixels long), is taken as 4,096 pixels past the
+usual place, and the panel moves back there when the editing ends (very wide
+screens are a later piece). On a side edge Panel Studio's Alignment says Start
+where Plasma says Bottom and End where Plasma says Top, until their names are
+made to match.
 
 Arch Dock's own bars, which can stand side by side on one edge, are shown by
 Arch Dock's bar host (`arch-dock-bars`) and are being built in steps

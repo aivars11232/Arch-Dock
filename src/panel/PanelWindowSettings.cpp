@@ -50,6 +50,7 @@ const QStringList &nativePlacementKeys()
         QStringLiteral("screen"),
         QStringLiteral("screenId"),
         QStringLiteral("alignment"),
+        QStringLiteral("offset"),
         QStringLiteral("dynamic"),
         QStringLiteral("width"),
         QStringLiteral("height"),
@@ -68,6 +69,11 @@ QVariantMap nativePlacementValues(const ArchDock::PanelDefinition &panel)
     QVariantMap placement;
     for (const QString &key : nativePlacementKeys())
         if (values.contains(key)) placement.insert(key, values.value(key));
+    // An edge panel's own offset, 0 where it has none: placed from these
+    // values, a panel put back also goes back to where it stood along its
+    // edge, whatever the saved settings say meanwhile.
+    if (panel.placement.edge != QLatin1String("free"))
+        placement.insert(QStringLiteral("offset"), panel.placement.offset.value_or(0));
     return placement;
 }
 
@@ -952,9 +958,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // belong to edge panels; a free panel has neither.
             available = !freeHost;
             // A bar of Arch Dock's own stands anywhere along its edge; a
-            // Plasma panel is placed along it by Plasma.
-            if (key == QStringLiteral("offset"))
-                available = available && candidate.host.edgeHost == QLatin1String("bar");
+            // panel Plasma holds stands its own offset past Arch Dock's usual
+            // place, which Plasma uses only at the start or end of the edge
+            // and set to a length: elsewhere, and on a panel as long as its
+            // edge (its range below), the setting is hidden.
+            if (key == QStringLiteral("offset") && available && candidate.host.edgeHost != QLatin1String("bar"))
+                inactive = candidate.placement.alignment == QLatin1String("center") || candidate.placement.dynamic;
             break;
         case ArchDock::EditorCapability::LengthMutation:
         case ArchDock::EditorCapability::ThicknessMutation:
@@ -1977,6 +1986,34 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                              qBound(lowest, qMax(thickness - 8, candidate.iconStyle.size), highest));
             }
         }
+        // A Plasma panel's own offset reaches from the corner to as far along
+        // as the panel still fits on its screen, within the Offset's own
+        // range (4096 px either way) - never on the wrong side of the value
+        // it has, which a panel already holding more may be past.
+        if (!freeHost && key == QStringLiteral("offset") && candidate.host.edgeHost != QLatin1String("bar"))
+        {
+            const QString &edge = candidate.placement.edge;
+            if (const std::optional<int> side =
+                    screenLengthAlongEdge(candidate.host.screenId, candidate.host.screenIndex, edge))
+            {
+                const int usual = usualNativePanelOffset(candidate.identity.id, edge, candidate.host.screenIndex);
+                const int length = ArchDock::isSideEdge(edge) ? candidate.placement.height
+                                                              : candidate.placement.width;
+                const int own = candidate.placement.offset.value_or(0);
+                const int lowest = field.value(QStringLiteral("minimumValue")).toInt();
+                const int highest = field.value(QStringLiteral("maximumValue")).toInt();
+                field.insert(QStringLiteral("minimumValue"), qBound(lowest, qMin(-usual, own), highest));
+                field.insert(QStringLiteral("maximumValue"),
+                             qBound(lowest, qMax(qMax(0, own), *side - length - usual), highest));
+                // As long as its edge, the panel has no room to move along
+                // it: it can only stand at the corner, and the setting is
+                // hidden.
+                if (*side - length <= 0)
+                {
+                    inactive = true;
+                }
+            }
+        }
         if (!options.isEmpty())
         {
             field.insert(QStringLiteral("options"), options);
@@ -2035,7 +2072,9 @@ PanelWindow::preparePanelSettingsDraft(
     qulonglong expectedRevision,
     const QVariantMap &panelValues,
     const QVariantMap &globalValues,
-    ArchDock::PanelSettingsTransactionOutcome *outcome) const
+    ArchDock::PanelSettingsTransactionOutcome *outcome,
+    bool pastUpdateHold,
+    bool sizesForNewEdge) const
 {
     QString snapshotError;
     const std::optional<ArchDock::PanelDefinition> current =
@@ -2053,7 +2092,8 @@ PanelWindow::preparePanelSettingsDraft(
         }
         return std::nullopt;
     }
-    return preparePanelSettingsDraftOn(*current, expectedRevision, panelValues, globalValues, outcome);
+    return preparePanelSettingsDraftOn(*current, expectedRevision, panelValues, globalValues, outcome,
+                                       nullptr, pastUpdateHold, sizesForNewEdge);
 }
 
 std::optional<ArchDock::PanelSettingsTransactionDraft>
@@ -2063,7 +2103,9 @@ PanelWindow::preparePanelSettingsDraftOn(
     const QVariantMap &panelValues,
     const QVariantMap &globalValues,
     ArchDock::PanelSettingsTransactionOutcome *outcome,
-    const QStringList *takenNames) const
+    const QStringList *takenNames,
+    bool pastUpdateHold,
+    bool sizesForNewEdge) const
 {
     const QString panelId = currentPanel.identity.id;
     if (outcome)
@@ -2096,13 +2138,17 @@ PanelWindow::preparePanelSettingsDraftOn(
     request.panelId = panelId;
     request.expectedRevision = expectedRevision;
     request.panelValues = panelValues;
+    request.pastUpdateHold = pastUpdateHold;
     const QVariantMap stored = currentPanel.toLegacyMap();
     const QString edge = stored.value(QStringLiteral("edge")).toString();
     // A panel moved between a top or bottom edge and a side edge keeps its
     // thickness and length: its width and height trade places, unless the
-    // same change sets them anew (PanelEdgeSize.h). It comes first, so that
-    // the two rules below read the sizes on the edge the panel goes to.
-    const QStringList carried = ArchDock::keepThicknessAcrossEdges(stored, &request.panelValues);
+    // same change sets them anew (PanelEdgeSize.h), or gives them already
+    // for that edge, as what Arch Dock takes of Plasma's own settings does.
+    // It comes first, so that the two rules below read the sizes on the
+    // edge the panel goes to.
+    const QStringList carried =
+        ArchDock::keepThicknessAcrossEdges(stored, &request.panelValues, sizesForNewEdge);
     const bool across = request.panelValues.contains(QStringLiteral("edge"))
         && ArchDock::edgeTurnsAcross(edge, request.panelValues.value(QStringLiteral("edge")).toString());
     const QString sizedEdge = across ? request.panelValues.value(QStringLiteral("edge")).toString() : edge;
@@ -2625,6 +2671,9 @@ void PanelWindow::clearPanelSettingsPreview()
         m_studioDraftHost = {};
         // Once the widget draws the saved panel again.
         QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
+        // Before that, what Plasma's own settings changed of the panel
+        // meanwhile is taken.
+        resumePlasmaPanelEdits();
     }
     if (shown)
     {
@@ -2655,10 +2704,11 @@ void PanelWindow::showStudioDraftHost()
     if (panel.host.kind == ArchDock::PanelHostKind::NativeEdge)
     {
         // The edge panel's Plasma panel is placed from the panel as it is
-        // drawn, the draft.
+        // drawn, the draft; not while Plasma's own settings are changing
+        // it, or what they changed waits to be taken.
         const QVariantMap placement = nativePlacementValues(panel);
-        if (placement != m_studioDraftHost.placement && synchronizeNativePanelPlacement(panelId) &&
-            m_studioDraftHost.panelId == panelId)
+        if (placement != m_studioDraftHost.placement && !plasmaPanelEditPending(panelId) &&
+            synchronizeNativePanelPlacement(panelId) && m_studioDraftHost.panelId == panelId)
         {
             m_studioDraftHost.placement = placement;
         }
@@ -2713,7 +2763,10 @@ void PanelWindow::restoreStudioDraftHosts()
         m_studioDraftHostBusy = true;
         if (stored->host.kind == ArchDock::PanelHostKind::NativeEdge)
         {
-            if (host.placement != nativePlacementValues(*stored) && !synchronizeNativePanelPlacement(host.panelId))
+            // A panel Plasma's own settings changed meanwhile is placed once
+            // that is taken.
+            if (host.placement != nativePlacementValues(*stored) && !plasmaPanelEditPending(host.panelId) &&
+                !synchronizeNativePanelPlacement(host.panelId))
             {
                 qWarning() << "Could not put the Plasma panel of" << host.panelId << "back after Panel Studio's draft";
             }
@@ -2870,14 +2923,27 @@ QVariantMap PanelWindow::applyPanelSettingsTransaction(
 {
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
+    return applyPanelSettingsChange(panelId, expectedRevision, panelValues, globalValues);
+}
+
+QVariantMap PanelWindow::applyPanelSettingsChange(
+    const QString &panelId,
+    qulonglong expectedRevision,
+    const QVariantMap &panelValues,
+    const QVariantMap &globalValues,
+    bool sizesForNewEdge)
+{
     ArchDock::PanelSettingsTransactionOutcome outcome;
+    // Past an update's hold, as declared.
     const std::optional<ArchDock::PanelSettingsTransactionDraft> draft =
         preparePanelSettingsDraft(
             panelId,
             expectedRevision,
             panelValues,
             globalValues,
-            &outcome);
+            &outcome,
+            true,
+            sizesForNewEdge);
     if (!draft.has_value())
     {
         return outcome.toVariantMap();
@@ -2956,6 +3022,7 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
     if (ArchDock::PanelSettingsTransaction::requiredHostsSucceeded(
             outcome.hostResults))
     {
+        notePlasmaPanelPlacementDecided(draft);
         m_settingsTransactionAdoptionActive = true;
         m_settings.adoptTransaction(draft.candidateGlobals);
         m_settingsTransactionAdoptionActive = false;
@@ -2975,6 +3042,7 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
             m_studioDraftHostTimer.stop();
             m_studioDraft.reset();
             m_studioDraftHost = {};
+            resumePlasmaPanelEdits();
         }
         m_panelRegistry.notifyPanelSettingsTransactionAdopted(
             panelSettingsTopologyChanged(
@@ -3078,7 +3146,10 @@ QList<ArchDock::PanelSettingsHostResult> PanelWindow::applyPanelSettingsHosts(
 
     ArchDock::PanelSettingsHostResult placement;
     placement.component = QStringLiteral("native-placement");
-    placement.required = ownedHost && anyChanged(nativePlacementKeys());
+    // A panel Plasma's own settings are changing, or whose change of them
+    // waits to be taken, is placed from its settings once that is taken.
+    placement.required = ownedHost && anyChanged(nativePlacementKeys()) &&
+        !plasmaPanelEditPending(panelId);
     if (placement.required)
     {
         ArchDock::PlasmaPanelPlacementApplyResult applied =

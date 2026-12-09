@@ -19,6 +19,11 @@ constexpr int kPropertyUnsupported = -1002;
 constexpr int kScriptFailure = -1003;
 constexpr int kUnrecognizedReadback = -1004;
 constexpr int kScreenUnavailable = kPlasmaPanelScreenUnavailable;
+// The lowest and highest of the numbers the scripts answer with when they fail.
+constexpr int kLowestFailureReply = std::min({kContainmentMissing, kOwnershipDenied,
+    kPropertyUnsupported, kScriptFailure, kUnrecognizedReadback, kScreenUnavailable});
+constexpr int kHighestFailureReply = std::max({kContainmentMissing, kOwnershipDenied,
+    kPropertyUnsupported, kScriptFailure, kUnrecognizedReadback, kScreenUnavailable});
 
 QString plasmaScriptStringLiteral(const QString &value)
 {
@@ -282,6 +287,52 @@ QString lengthModeScript(int containmentId,
     return placementScript(containmentId, panelId, ownershipToken, body);
 }
 
+// How long Plasma shows the panel along its edge, worked out as Plasma
+// itself does (PanelView::preferredSize, Plasma 6.8) from Plasma's own
+// numbers: filling the edge, the whole edge; fitting its content, what its
+// widgets ask for and Plasma's floating gap, no shorter than the panel is
+// thick with that gap and no longer than the edge; set, the same held between
+// its two length limits, the upper one stopping at the screen's end. The gap
+// is Plasma's floating margin at both ends, 8 px each in its own theme. Given
+// two `limits`, the length Plasma would show were its limits those, all else
+// as Plasma holds it.
+QString shownLengthScript(int containmentId,
+                          const QString &panelId,
+                          const QString &ownershipToken,
+                          std::optional<std::pair<int, int>> limits = std::nullopt)
+{
+    const QString lowest = limits ? QString::number(limits->first) : QStringLiteral("Number(panel.minimumLength)");
+    const QString highest = limits ? QString::number(limits->second) : QStringLiteral("Number(panel.maximumLength)");
+    const QString body = QStringLiteral(
+        "if (typeof screenGeometry !== 'function' || typeof panel.location === 'undefined' || "
+        "typeof panel.lengthMode === 'undefined' || typeof panel.length === 'undefined' || "
+        "typeof panel.minimumLength === 'undefined' || typeof panel.maximumLength === 'undefined' || "
+        "typeof panel.offset === 'undefined' || typeof panel.height === 'undefined' || "
+        "typeof panel.floating === 'undefined') { return %1; }"
+        "var area = screenGeometry(panel.screen);"
+        "var location = String(panel.location).toLowerCase();"
+        "var side = Number(location === 'left' || location === 'right' ? area.height : area.width);"
+        "var gap = panel.floating ? 16 : 0;"
+        "var length = Number(panel.length);"
+        "var mode = String(panel.lengthMode).toLowerCase();"
+        "var lowest = %3;"
+        "var highest = %4;"
+        "var shown = NaN;"
+        "if (mode === 'fill') { shown = side; }"
+        "else if (mode === 'fit') {"
+        "shown = Math.max(Number(panel.height) + gap, Math.min(side, length + gap)); }"
+        "else if (mode === 'custom') {"
+        "var least = Math.max(10, lowest);"
+        "var most = Math.max(least, Math.min(highest, side - Number(panel.offset)));"
+        "shown = Math.min(Math.max(length + gap, least), most); }"
+        "if (!isFinite(shown) || Math.floor(shown) !== shown || shown <= 0) { return %2; }"
+        "return shown;")
+        .arg(kPropertyUnsupported)
+        .arg(kUnrecognizedReadback)
+        .arg(lowest, highest);
+    return placementScript(containmentId, panelId, ownershipToken, body);
+}
+
 int hidingModeValue(PlasmaPanelHidingMode hidingMode)
 {
     switch (hidingMode)
@@ -317,7 +368,8 @@ QString visibilityStateScript(int containmentId,
                               const QString &panelId,
                               const QString &ownershipToken,
                               std::optional<int> hidingMode,
-                              std::optional<bool> temporaryHidden)
+                              std::optional<bool> temporaryHidden,
+                              bool readsWindowsGoBelow = false)
 {
     QString mutation;
     if (temporaryHidden.has_value())
@@ -333,6 +385,20 @@ QString visibilityStateScript(int containmentId,
                         .arg(plasmaScriptStringLiteral(hidingModeName(*hidingMode)));
     }
 
+    // Plasma's scripts name Windows go below "none" as well (Plasma 6.8's
+    // Panel::hiding has no name for it). Where it matters it is read where
+    // Plasma keeps the panel's hiding, written as the hiding changes: the
+    // panel's group in plasmashellrc, the file Plasma's own settings live in.
+    // Only read; nothing is written back.
+    const QString windowsGoBelow = readsWindowsGoBelow
+        ? QStringLiteral(
+              "if (hidingCode === 0 && typeof ConfigFile === 'function') {"
+              "var views = ConfigFile('plasmashellrc', 'PlasmaViews');"
+              "if (String(ConfigFile(views, 'Panel %1').readEntry('panelVisibility')) === '3') "
+              "{ hidingCode = 3; }"
+              "}")
+              .arg(containmentId)
+        : QString();
     const QString body = QStringLiteral(
         "if (typeof panel.hiding === 'undefined' || "
         "typeof panel.readConfig !== 'function' || "
@@ -344,12 +410,14 @@ QString visibilityStateScript(int containmentId,
         "else if (actualHiding === 'autohide') { hidingCode = 1; }"
         "else if (actualHiding === 'dodgewindows') { hidingCode = 2; }"
         "else if (actualHiding === 'windowsgobelow') { hidingCode = 3; }"
+        "%4"
         "if (hidingCode < 0) { return %3; }"
         "var temporaryCode = String(panel.readConfig('temporaryHidden', '0')) === '1' ? 1 : 0;"
         "return hidingCode * 2 + temporaryCode;")
         .arg(kPropertyUnsupported)
         .arg(mutation)
-        .arg(kUnrecognizedReadback);
+        .arg(kUnrecognizedReadback)
+        .arg(windowsGoBelow);
     return placementScript(containmentId, panelId, ownershipToken, body);
 }
 
@@ -404,18 +472,29 @@ QString integerScript(int containmentId,
               "Number(panel.minimumLength) === Number(panel.maximumLength)) {"
               "actual = Number(panel.minimumLength); }")
         : QString();
+    // A value Plasma holds among the numbers these scripts answer with when
+    // they fail (its ruler can leave an offset or a length limit there) is
+    // answered as the next number below them: a value still, never taken for
+    // a failure. It is off by a few pixels, far past the screen's corner.
+    const QString failureReplies = QStringLiteral(
+        "if (actual >= %1 && actual <= %2) { actual = %3; }")
+        .arg(kLowestFailureReply)
+        .arg(kHighestFailureReply)
+        .arg(kLowestFailureReply - 1);
     const QString body = QStringLiteral(
         "if (typeof panel.%1 === 'undefined') { return %2; }"
         "%3"
         "var actual = Number(panel.%1);"
         "%5"
         "if (!isFinite(actual) || Math.floor(actual) !== actual) { return %4; }"
+        "%6"
         "return actual;")
         .arg(propertyName)
         .arg(kPropertyUnsupported)
         .arg(mutation)
         .arg(kUnrecognizedReadback)
-        .arg(fixedLengthReadback);
+        .arg(fixedLengthReadback)
+        .arg(failureReplies);
     return placementScript(containmentId, panelId, ownershipToken, body,
                            propertyName != QLatin1String("screen"));
 }
@@ -459,6 +538,15 @@ std::optional<QString> decodedLengthMode(int result, bool)
 std::optional<QString> decodedNonNegativeInteger(int result, bool)
 {
     return result >= 0 ? std::optional<QString>(QString::number(result)) : std::nullopt;
+}
+
+// An offset or a length limit as Plasma holds it, whatever it is: Plasma's
+// ruler can take the lower limit below zero (its snap to the middle doubles
+// the room between a limit and the panel) and the offset past the screen's
+// corner (an arrow key on its position handle). Arch Dock sets them anew.
+std::optional<QString> decodedAnyInteger(int result, bool)
+{
+    return QString::number(result);
 }
 
 std::optional<QString> decodedScreen(int result, bool)
@@ -639,7 +727,7 @@ QList<FieldOperation> placementOperations(int containmentId,
             NativePlacementField::Offset,
             QStringLiteral("offset"),
             placement.offset,
-            decodedNonNegativeInteger),
+            decodedAnyInteger),
         integerOperation(
             NativePlacementField::Thickness,
             QStringLiteral("height"),
@@ -651,8 +739,11 @@ QList<FieldOperation> placementOperations(int containmentId,
                                             const QString &propertyName,
                                             int requestedValue)
     {
+        const bool limit = field == NativePlacementField::MinimumLength ||
+            field == NativePlacementField::MaximumLength;
         operations.append(integerOperation(
-            field, propertyName, requestedValue, decodedNonNegativeInteger));
+            field, propertyName, requestedValue,
+            limit ? decodedAnyInteger : decodedNonNegativeInteger));
     };
     const auto appendLengthModeOperation = [&]
     {
@@ -1311,5 +1402,91 @@ PlasmaPanelVisibilityApplyResult PlasmaPanelAdapter::applyVisibility(
         ? QStringLiteral("rolled-back")
         : QStringLiteral("rollback-failed");
     return result;
+}
+
+std::optional<PlasmaPanelHostSettings> PlasmaPanelAdapter::readHostSettings(
+    int containmentId,
+    const QString &panelId,
+    const QString &ownershipToken) const
+{
+    if (containmentId < 0 || panelId.trimmed().isEmpty() ||
+        ownershipToken.trimmed().isEmpty() || !m_executor)
+    {
+        return std::nullopt;
+    }
+    // The scripts Arch Dock's own changes read back with, given nothing to
+    // set; the first of its edge, thickness and hiding that cannot be read
+    // ends the reading.
+    const auto read = [this](const QString &script) -> std::optional<int>
+    {
+        const std::optional<int> reply = m_executor(script);
+        return executionFailure(reply).has_value() ? std::nullopt : reply;
+    };
+    const std::optional<int> edge = read(
+        edgeScript(containmentId, panelId, ownershipToken, std::nullopt));
+    const std::optional<QString> edgeName = edge ? decodedEdge(*edge, false) : std::nullopt;
+    if (!edgeName)
+    {
+        return std::nullopt;
+    }
+    const std::optional<int> thickness = read(integerScript(
+        containmentId, panelId, ownershipToken, QStringLiteral("height"), std::nullopt));
+    if (!thickness || *thickness <= 0)
+    {
+        return std::nullopt;
+    }
+    const std::optional<int> state = read(visibilityStateScript(
+        containmentId, panelId, ownershipToken, std::nullopt, std::nullopt, true));
+    const std::optional<std::pair<int, bool>> visibility =
+        state ? decodedVisibilityState(*state) : std::nullopt;
+    const QString hiding = visibility ? hidingModeName(visibility->first) : QString();
+    if (hiding.isEmpty())
+    {
+        return std::nullopt;
+    }
+    // Its screen, where Plasma can say it (not known otherwise).
+    const std::optional<int> screen = read(integerScript(
+        containmentId, panelId, ownershipToken, QStringLiteral("screen"), std::nullopt));
+    PlasmaPanelHostSettings held{*edgeName, *thickness, hiding, screen && *screen >= 0 ? *screen : -1};
+
+    // Where along its edge Plasma holds it and how long it shows it, each
+    // only where Plasma can say it: the alignment named on the edge it is on,
+    // the offset as Plasma holds it (below zero too), the length mode, the
+    // length shown and Plasma's own length limits.
+    const bool vertical = verticalEdge(*edge);
+    if (const std::optional<int> alignment = read(
+            alignmentScript(containmentId, panelId, ownershipToken, std::nullopt)))
+    {
+        held.alignment = decodedAlignment(*alignment, vertical).value_or(QString());
+    }
+    held.offset = read(integerScript(
+        containmentId, panelId, ownershipToken, QStringLiteral("offset"), std::nullopt));
+    if (const std::optional<int> mode = read(
+            lengthModeScript(containmentId, panelId, ownershipToken, std::nullopt)))
+    {
+        held.lengthMode = decodedLengthMode(*mode, vertical).value_or(QString());
+    }
+    held.shownLength = read(shownLengthScript(containmentId, panelId, ownershipToken));
+    held.minimumLength = read(integerScript(
+        containmentId, panelId, ownershipToken, QStringLiteral("minimumLength"), std::nullopt));
+    held.maximumLength = read(integerScript(
+        containmentId, panelId, ownershipToken, QStringLiteral("maximumLength"), std::nullopt));
+    return held;
+}
+
+std::optional<int> PlasmaPanelAdapter::readShownLengthWithin(int containmentId,
+                                                             const QString &panelId,
+                                                             const QString &ownershipToken,
+                                                             int least,
+                                                             int most) const
+{
+    if (containmentId < 0 || panelId.trimmed().isEmpty() ||
+        ownershipToken.trimmed().isEmpty() || !m_executor)
+    {
+        return std::nullopt;
+    }
+    const std::optional<int> reply =
+        m_executor(shownLengthScript(containmentId, panelId, ownershipToken, std::pair{least, most}));
+    return executionFailure(reply).has_value() ? std::nullopt : reply;
 }
 }

@@ -531,10 +531,12 @@ const QVector<Descriptor> &schemaFields()
               1000000, {}, false, true,
               editor("panels-general", "Vertical position", "spin", {"studio"},
                      "arbitrary-xy-placement", {}, {{QStringLiteral("suffix"), QStringLiteral(" px")}})),
-        // How far a bar of Arch Dock's own stands from where its alignment
-        // puts it: from its corner for Start and End, from the middle for
-        // Center (towards the end, or the start below zero), as Plasma moves
-        // a panel by its offset.
+        // How far an edge panel stands from where its alignment puts it. A
+        // bar of Arch Dock's own: from its corner for Start and End, from the
+        // middle for Center (towards the end, or the start below zero), as
+        // Plasma moves a panel by its offset. A panel Plasma holds: past Arch
+        // Dock's usual place at the start or end of its edge (0 is that
+        // place, below zero nearer the corner); in the middle it has none.
         exposedTo(panel("offset", Access::Editor, Type::Integer,
               Normalization::IntegerRange, 0, "placement.offset", -4096, 4096, {}, true,
               true, editor("panels-general", "Offset", "spin", {"studio"}, "alignment",

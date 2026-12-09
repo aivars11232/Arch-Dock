@@ -92,6 +92,10 @@ struct PanelVisibilityInput
     const QString &visibilityMode);
 [[nodiscard]] QString panelVisibilityModeToString(PanelVisibilityMode visibilityMode);
 [[nodiscard]] QString plasmaPanelHidingModeToString(PlasmaPanelHidingMode hidingMode);
+// The Visibility a Plasma panel's hiding stands for; none for Windows go
+// below, which Arch Dock has no Visibility for.
+[[nodiscard]] std::optional<PanelVisibilityMode> panelVisibilityModeForPlasmaHiding(
+    const QString &hiding);
 [[nodiscard]] QStringList supportedNativeVisibilityModes(
     const NativeVisibilityCapabilities &capabilities);
 [[nodiscard]] NativeVisibilityResolution resolveNativeVisibility(

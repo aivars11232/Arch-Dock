@@ -101,8 +101,9 @@ std::optional<PanelSettingsTransactionDraft> PanelSettingsTransaction::prepare(
         outcome->revision = currentPanel.settingsRevision;
     }
 
-    // While an update runs nothing is changed (UpdateHold).
-    if (Updates::UpdateHold::held())
+    // While an update runs nothing is changed (UpdateHold), but for what
+    // Arch Dock takes of Plasma's own settings of a panel.
+    if (Updates::UpdateHold::held() && !request.pastUpdateHold)
     {
         fail(outcome, PanelSettingsTransactionStatus::ValidationFailed, Updates::UpdateHold::errorCode(),
              Updates::UpdateHold::refusal());

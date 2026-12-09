@@ -525,10 +525,19 @@ std::optional<PanelDefinition> PanelDefinition::fromLegacyMap(
         QStringLiteral("x"), definition.placement.x).toInt();
     definition.placement.y = normalized(
         QStringLiteral("y"), definition.placement.y).toInt();
+    // An offset is kept only where it moves the panel: never 0, Arch Dock's
+    // usual place, and for a panel Plasma holds only at the start or end of
+    // its edge (Plasma does not use it in the middle, and reads it as 0
+    // there when it loads the panel).
     if (record.contains(QStringLiteral("offset")))
     {
-        definition.placement.offset = normalized(
-            QStringLiteral("offset"), 0).toInt();
+        const int offset = normalized(QStringLiteral("offset"), 0).toInt();
+        const bool heldByPlasma = edge != QLatin1String("free") &&
+            definition.host.edgeHost != QLatin1String("bar");
+        if (offset != 0 && !(heldByPlasma && definition.placement.alignment == QLatin1String("center")))
+        {
+            definition.placement.offset = offset;
+        }
     }
     if (record.contains(QStringLiteral("floatingMargin")))
     {

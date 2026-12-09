@@ -125,6 +125,32 @@ public:
     // updater, and the bars' answer whether they can hide.
     void setUpdatesForTesting(QObject *standIn);
     void setBarsCanHideForTesting(bool canHide) { m_barHost.setCanHideForTesting(canHide); }
+    // Tests only: whether Arch Dock's routine passes over its panels after a
+    // change are still to come or under way (the screen pass, a tenth of a
+    // second after a screen or its free area changes, and the recovery passes
+    // after it or after a change of a panel's place, size or hiding), or what
+    // an editing in Plasma's own settings changed is still to be taken once
+    // that editing has ended and nothing holds it up. An editing still open
+    // is never waited for.
+    bool panelPassesDueForTesting() const
+    {
+        if (m_screenChangePending || m_nativePanelRecoveryDue || m_nativePanelRecoveryActive)
+        {
+            return true;
+        }
+        if (profileBusy())
+        {
+            return false;
+        }
+        for (auto edit = m_plasmaPanelEdits.cbegin(); edit != m_plasmaPanelEdits.cend(); ++edit)
+        {
+            if (edit->ended && !plasmaPanelEditWaits(edit.key()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 #endif
 
 public slots:
@@ -463,21 +489,37 @@ private:
     [[nodiscard]] QVariantMap panelSettingsEditorValues(
         const ArchDock::PanelDefinition &candidate,
         const QVariantList &fields) const;
+    // pastUpdateHold, sizesForNewEdge: as preparePanelSettingsDraftOn.
     [[nodiscard]] std::optional<ArchDock::PanelSettingsTransactionDraft>
     preparePanelSettingsDraft(
         const QString &panelId,
         qulonglong expectedRevision,
         const QVariantMap &panelValues,
         const QVariantMap &globalValues,
-        ArchDock::PanelSettingsTransactionOutcome *outcome) const;
+        ArchDock::PanelSettingsTransactionOutcome *outcome,
+        bool pastUpdateHold = false,
+        bool sizesForNewEdge = false) const;
     [[nodiscard]] QVariantMap commitPanelSettingsDraft(
         ArchDock::PanelSettingsTransactionDraft draft,
         ArchDock::PanelSettingsTransactionOutcome outcome);
+    // applyPanelSettingsTransaction past an update's hold: what Arch Dock
+    // takes of Plasma's own settings, which an update does not hold up
+    // (sizesForNewEdge: as preparePanelSettingsDraftOn).
+    [[nodiscard]] QVariantMap applyPanelSettingsChange(
+        const QString &panelId,
+        qulonglong expectedRevision,
+        const QVariantMap &panelValues,
+        const QVariantMap &globalValues,
+        bool sizesForNewEdge = false);
     [[nodiscard]] std::optional<ArchDock::PanelDefinition> runtimePanelDefinition(
         const QString &panelId) const;
     // The editor's work on a panel definition, whether it is on the desktop
     // or a copy in a profile (takenNames: the names a new automatic name
-    // must not repeat; the registry's when null).
+    // must not repeat; the registry's when null; pastUpdateHold: made
+    // while an update runs too, as what Arch Dock takes of Plasma's own
+    // settings is; sizesForNewEdge: on a move across, the width and height
+    // given are already for the edge the panel goes to, as Plasma's own
+    // settings give them, so none is turned: keepThicknessAcrossEdges).
     [[nodiscard]] std::optional<ArchDock::PanelSettingsTransactionDraft>
     preparePanelSettingsDraftOn(
         const ArchDock::PanelDefinition &current,
@@ -485,7 +527,9 @@ private:
         const QVariantMap &panelValues,
         const QVariantMap &globalValues,
         ArchDock::PanelSettingsTransactionOutcome *outcome,
-        const QStringList *takenNames = nullptr) const;
+        const QStringList *takenNames = nullptr,
+        bool pastUpdateHold = false,
+        bool sizesForNewEdge = false) const;
     [[nodiscard]] QVariantMap panelSettingsEditorSnapshotOf(
         const ArchDock::PanelDefinition &panel, const QString &consumer) const;
     [[nodiscard]] std::optional<ArchDock::PanelDefinition> capabilityCandidateDefinitionOn(
@@ -632,6 +676,15 @@ private:
     [[nodiscard]] QScreen *screenForPanel(const QString &panelId) const;
     [[nodiscard]] QString screenIdForIndex(int screenIndex) const;
     [[nodiscard]] QList<ArchDock::EdgePanel> edgePanels() const;
+    // Arch Dock's usual place for an edge panel along `edge` on screen
+    // `screenIndex`: 8 px in from the corner, plus the thickness and 8 px
+    // more of each switched-on panel listed before it on that edge and
+    // screen (their length is not counted).
+    [[nodiscard]] int usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex) const;
+    // How long a screen is along an edge, the screen found as Arch Dock finds
+    // a panel's; not known without screens.
+    [[nodiscard]] std::optional<int> screenLengthAlongEdge(const QString &screenId, int screenIndex,
+                                                           const QString &edge) const;
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
@@ -689,9 +742,9 @@ private:
         bool visible,
         bool withGuards = true) const;
     // followingWindows: decided from the windows (a change of them, or the
-    // panel left alone). A hiding Plasma does not take is then reported and
-    // tried again at the next decision, never replaced by a saved Always
-    // visible.
+    // panel left alone), or put back after Plasma's own settings changed the
+    // panel. A hiding Plasma does not take is then reported and tried again
+    // at the next decision, never replaced by a saved Always visible.
     bool reconcileNativePanelVisibility(
         const QString &panelId,
         int containmentId,
@@ -709,6 +762,45 @@ private:
     // menu closed) is decided again from the windows after a short pause.
     void panelLeftAlone(const QString &panelId);
     void decidePanelsLeftAlone();
+    // An edge panel Plasma holds that Plasma's own edit mode or panel
+    // settings are changing (its widget reports them as its edit guard) is
+    // left to Plasma meanwhile. When that ends, what they changed of its
+    // edge, thickness, hiding, place along the edge and length becomes the
+    // panel's own settings, as Panel Studio sets them, and what else they
+    // changed (filling the edge, a move to another screen) is put back.
+    void notePlasmaPanelEditing(const QString &panelId, bool editing);
+    void takePlasmaPanelEdits();
+    // Panel Studio's unsaved change of the panel, a preset tried on it, or
+    // its removal not yet settled, lasts on past the editing: what Plasma's
+    // own settings changed is taken once it ends (resumePlasmaPanelEdits).
+    [[nodiscard]] bool plasmaPanelEditWaits(const QString &panelId) const;
+    // Plasma's own settings are changing the panel, or what they changed
+    // waits to be taken. Meanwhile screen changes, recovery passes, Hide
+    // for maximized windows, Panel Studio's draft, its Apply and its
+    // putting back, and a preset trial's changes and putting back leave
+    // the panel where Plasma has it; it is placed from its settings once
+    // the change is taken. A profile applied meanwhile (by its shortcut,
+    // say), and Arch Dock's older bus calls that reset its settings or
+    // switch its desktop panels, still place it, and win.
+    [[nodiscard]] bool plasmaPanelEditPending(const QString &panelId) const;
+    void resumePlasmaPanelEdits();
+    void followPlasmaPanelEdit(const QString &panelId,
+                               std::optional<ArchDock::PlasmaPanelHostSettings> before);
+    // A hiding Arch Dock itself gives a panel while Plasma's own settings
+    // change it is where they go on from, not a change of theirs.
+    void notePlasmaPanelHidingSet(const QString &panelId,
+                                  const ArchDock::PlasmaPanelVisibilityApplyResult &applied,
+                                  ArchDock::PlasmaPanelHidingMode requested);
+    // So is an edge, a thickness, a place along the edge or a length Arch
+    // Dock's own settings give the panel meanwhile (Panel Studio's Apply, a
+    // preset kept): what Plasma's settings changed of it so far is not taken
+    // (with a new edge other than the one Plasma holds the panel on, neither
+    // the place and length along Plasma's edge, but where that is the edge
+    // the editing began on and they were read there, or set aside as read
+    // there; a later choice of Plasma's edge brings them back).
+    void notePlasmaPanelPlacementDecided(const ArchDock::PanelSettingsTransactionDraft &draft);
+    [[nodiscard]] std::optional<ArchDock::PlasmaPanelHostSettings> plasmaPanelHostSettings(
+        const QString &panelId) const;
     void recordNativePanelVisibilityResult(const QString &panelId,
                                            QVariantMap result);
     void notifyNativeVisibilityRevision();
@@ -745,6 +837,10 @@ private:
         const ArchDock::PanelDefinition &after);
     bool removeLegacyControlApplets(const QString &panelId, int containmentId);
     bool attachNativeDockApplet(const QString &panelId, int containmentId);
+    // Attaches the panel's dock widget, checks that Plasma holds it, and
+    // records it (its id) with the panel.
+    bool attachVerifiedNativeDockApplet(const QString &panelId, int containmentId,
+                                        const QString &type);
     void notifyDockRevision();
     void notifyDockEntriesRevision();
     void updateContentDemand();
@@ -881,6 +977,16 @@ private:
     // edit mode) once that widget is gone with its panel or its Plasma
     // panel: it can no longer clear it.
     void forgetPanelInteraction(const QString &panelId);
+    // Puts back the panel's Arch Dock widget once Plasma deleted it and
+    // kept the panel. An editing in Plasma the old widget reported stays
+    // open until the new widget reports (whether Plasma's edit mode still
+    // is), or for a while; it ends at once when the widget cannot be put
+    // back (endLostWidgetReport).
+    void putBackLostWidget(const QString &panelId);
+    // Drops what the panel's widget last reported once that widget is
+    // gone and the panel kept: an editing in Plasma it reported ends, and
+    // its change is taken.
+    void endLostWidgetReport(const QString &panelId);
     // Plasma has its desktops (its layout is loaded): a widget it does not
     // have then is really gone.
     bool plasmaDesktopsLoaded() const;
@@ -895,6 +1001,41 @@ private:
     // Panels left alone, decided again once the pause after use is over.
     QSet<QString> m_panelsLeftAlone;
     QTimer m_panelLeftAloneTimer;
+    // The edge panels Plasma's own edit mode or panel settings are changing
+    // (notePlasmaPanelEditing): where Plasma held each when that began, read
+    // once its widget's report is answered (none when it could not be read),
+    // and whether it has ended. Arch Dock's own settings deciding a part of
+    // it meanwhile read that part again (notePlasmaPanelPlacementDecided);
+    // placeReadOn and lengthReadOn: the edge Plasma held the panel on when
+    // its place along the edge and its length in `before` were read;
+    // startEdge: the edge it held the panel on when the editing began;
+    // placeSetAside and lengthSetAside: that place and length, each with
+    // the edge it was read on, as they were when a new edge other than the
+    // one Plasma held the panel on read them again (set aside where none
+    // is), until a later new edge brings them back (the edge Plasma then
+    // holds the panel on, or another one while Plasma holds it on the edge
+    // the editing began on, where they were read there), or Arch Dock's own
+    // settings decide that part, which drops them.
+    // widgetAwaited: the widget Plasma deleted is being put back, or was,
+    // and the new one has not reported yet (the number of that put-back, 0
+    // when none is awaited); widgetLost: it could not be put back, and a
+    // recovery puts it back once the editing is taken.
+    struct PlasmaPanelEdit
+    {
+        std::optional<ArchDock::PlasmaPanelHostSettings> before;
+        QString placeReadOn;
+        QString lengthReadOn;
+        QString startEdge;
+        std::optional<std::pair<ArchDock::PlasmaPanelHostSettings, QString>> placeSetAside;
+        std::optional<std::pair<ArchDock::PlasmaPanelHostSettings, QString>> lengthSetAside;
+        bool beforeRead = false;
+        bool ended = false;
+        quint64 widgetAwaited = 0;
+        bool widgetLost = false;
+    };
+    QHash<QString, PlasmaPanelEdit> m_plasmaPanelEdits;
+    quint64 m_widgetPutBacks = 0;
+    QTimer m_plasmaPanelEditTimer;
     // Free panels as drawn on the screen, with the room each one's folder
     // opening needs (reportFreePanelArea).
     QHash<QString, QVariantMap> m_freePanelAreas;
@@ -917,6 +1058,8 @@ private:
     QHash<QString, QString> m_nativePanelVisibilityStateCache;
     int m_nativePanelRecoveryGeneration = 0;
     bool m_nativePanelRecoveryActive = false;
+    // From recovery passes being asked for until the last of them is due.
+    bool m_nativePanelRecoveryDue = false;
     bool m_settingsTransactionAdoptionActive = false;
 
     // Arch Dock's own bars: edge panels whose host is the bar host rather

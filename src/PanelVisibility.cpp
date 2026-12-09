@@ -99,6 +99,23 @@ QString plasmaPanelHidingModeToString(PlasmaPanelHidingMode hidingMode)
     return QStringLiteral("none");
 }
 
+std::optional<PanelVisibilityMode> panelVisibilityModeForPlasmaHiding(const QString &hiding)
+{
+    if (hiding == plasmaPanelHidingModeToString(PlasmaPanelHidingMode::None))
+    {
+        return PanelVisibilityMode::AlwaysVisible;
+    }
+    if (hiding == plasmaPanelHidingModeToString(PlasmaPanelHidingMode::AutoHide))
+    {
+        return PanelVisibilityMode::AutoHide;
+    }
+    if (hiding == plasmaPanelHidingModeToString(PlasmaPanelHidingMode::DodgeWindows))
+    {
+        return PanelVisibilityMode::DodgeActiveWindow;
+    }
+    return std::nullopt;
+}
+
 QStringList supportedNativeVisibilityModes(
     const NativeVisibilityCapabilities &capabilities)
 {

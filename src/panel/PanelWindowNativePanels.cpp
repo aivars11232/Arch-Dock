@@ -167,6 +167,17 @@ QString PanelWindow::nativeOwnershipToken(const QString &panelId) const
 
 int PanelWindow::nativePanelOffset(const QString &panelId) const
 {
+    // The offset its saved settings place it with, like the rest of the
+    // place Arch Dock reports as saved for it: not that of a Panel Studio
+    // draft or a preset shown on it meanwhile.
+    if (const std::optional<ArchDock::PanelDefinition> saved = m_panelRegistry.panelDefinition(panelId))
+    {
+        const ArchDock::NativePanelPlacementResult placement = normalizedNativePanelPlacement(*saved, {});
+        if (placement.placement)
+        {
+            return placement.placement->offset;
+        }
+    }
     return ArchDock::edgeOffset(edgePanels(), panelId);
 }
 
@@ -826,6 +837,28 @@ bool PanelWindow::attachNativeDockApplet(const QString &panelId, int containment
     }
 
     m_panelRegistry.setPanelValue(panelId, QStringLiteral("nativeDockAppletId"), dockId);
+    return true;
+}
+
+bool PanelWindow::attachVerifiedNativeDockApplet(const QString &panelId, int containmentId,
+                                                 const QString &type)
+{
+    if (!attachNativeDockApplet(panelId, containmentId))
+    {
+        return false;
+    }
+    const std::optional<int> verifiedDockApplet = verifiedNativeDockAppletId(
+        panelId, containmentId, type);
+    if (!verifiedDockApplet.has_value() || *verifiedDockApplet < 0 ||
+        !m_panelRegistry.commitVerifiedNativePanelAssociation(
+            panelId,
+            containmentId,
+            *verifiedDockApplet,
+            nativeOwnershipToken(panelId)))
+    {
+        qWarning() << "Could not commit the recovered native renderer for" << panelId;
+        return false;
+    }
     return true;
 }
 

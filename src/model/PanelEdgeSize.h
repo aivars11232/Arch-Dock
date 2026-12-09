@@ -56,10 +56,15 @@ inline bool sizesNeverTurned(const QVariantMap &record)
 // keeps it; one that gives both sizes and sets either anew keeps both, as
 // a sender that turned its own draft (Panel Studio) means them. (A size set
 // to exactly its own old value while the other is left out reads as sent
-// as it was.) Sizes never turned, from before this rule, are left as they
-// are, so moving such a panel back puts it right. Returns the keys carried
-// over: none when the change does not turn the panel across.
-inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantMap *change)
+// as it was.) With `sizesForNewEdge` the sizes the change gives are already
+// for the edge it goes to, as Arch Dock reads them from Plasma's own
+// settings: each size given stays as given, even one that happens to equal
+// a size as it was (a thickness as large as the old length), and only one
+// left out is carried over. Sizes never turned, from before this rule, are
+// left as they are, so moving such a panel back puts it right. Returns the
+// keys carried over: none when the change does not turn the panel across.
+inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantMap *change,
+                                            bool sizesForNewEdge = false)
 {
     const QString width = QStringLiteral("width");
     const QString height = QStringLiteral("height");
@@ -69,8 +74,9 @@ inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantM
                             change->value(QStringLiteral("edge")).toString())
         || sizesNeverTurned(before))
         return {};
-    const auto setAnew = [&before, change](const QString &key) {
-        return change->contains(key) && change->value(key).toInt() != before.value(key).toInt();
+    const auto setAnew = [&before, change, sizesForNewEdge](const QString &key) {
+        return change->contains(key)
+            && (sizesForNewEdge || change->value(key).toInt() != before.value(key).toInt());
     };
     bool widthSet = setAnew(width);
     bool heightSet = setAnew(height);

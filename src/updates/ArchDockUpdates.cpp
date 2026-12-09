@@ -1077,9 +1077,9 @@ void ArchDockUpdates::restartArchDock()
 
 void ArchDockUpdates::startFinisher(const QString &version)
 {
-    // The guards once more, with Studio's draft and the changes still under
-    // way, which are waited for (up to 30 s). Until the restart has an
-    // answer it is under way.
+    // The guards once more, with Studio's draft, Plasma's own settings at
+    // work on a panel and the changes still under way, which are waited
+    // for (up to 30 s). Until the restart has an answer it is under way.
     m_restarting = true;
     constexpr int StepMs = 1000;
     // Each waiting step holds the attempt; the attempt only looks itself up,
@@ -1089,7 +1089,7 @@ void ArchDockUpdates::startFinisher(const QString &version)
     {
         QString line;
         const bool busy = !guardsAllow(&line) || (m_hooks.studioDraft && m_hooks.studioDraft())
-            || UpdateHold::changesUnderWay() > 0;
+            || (m_hooks.plasmaEditing && m_hooks.plasmaEditing()) || UpdateHold::changesUnderWay() > 0;
         if (busy && waited * StepMs < m_env.waitLimitMs)
         {
             QTimer::singleShot(StepMs, this, [next = self.lock(), waited] { if (next) (*next)(waited + 1); });

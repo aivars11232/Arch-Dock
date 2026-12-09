@@ -473,6 +473,377 @@ panel (`resolveNativeVisibility` gives autohide for every mode then); a
 profile forgets the key first (PanelWindowPresets.cpp). The smoke step puts
 its mode back with `setPanelVisibilityMode` for that reason.
 
+Piece 11, part 2 (fault 30): the widget reports Plasma's editing of its panel
+as its `editMode` guard: `plasmaEditing` (main.qml,
+`DockWindowPolicy.plasmaEditing`) is Plasma's edit mode or the Plasma panel's
+own settings open (`plasmaPanel.userConfiguring`), and while it lasts the
+dock no longer holds the panel's drops off (`holdsPanelDropsOff`). The dock
+is drawn for the edge Plasma holds its panel at (`drawnEdge`: the
+containment's location on a Plasma panel, else the record's edge): it is the
+scene definition's `screenEdge` (`SceneDefinition.build` takes the host's,
+then the record's), which turns stands, decorations and the icons' outward
+side, the widget icons' `screenEdge`, the edge OverflowHost lies along, the
+folder and window-list popups' `panelEdge` and the reveal strip's edge. So a
+panel moved in Plasma's edit mode is drawn where it stands, its stands and
+holograms as on its new edge, until Arch Dock follows the move. Drawn past
+the panel in OverflowHost (always shown, with stands or holograms), its grown
+icons and glow are drawn there with them; drawn in its own window, they stay
+inside it meanwhile (`pastPanelAllowed` asks for the record's edge, as since
+1 December). `reportPanelInteractionGuards` passes the guard to
+`PanelWindow::notePlasmaPanelEditing` (PanelWindowNativePlacement.cpp), which
+keeps an entry in `m_plasmaPanelEdits` for a Plasma-held edge panel (not a
+bar or a free panel; also one whose removal waits, whose change then waits
+for the removal). `takePlasmaPanelEdits` (`m_plasmaPanelEditTimer` at 0 ms,
+again after 100 ms while a recovery pass or a Panel Studio settings adoption
+runs, and from `resumePlasmaPanelEdits`: the profile manager's `changed` hook
+once profiles settle, the preset session's `changed`,
+`clearPanelSettingsPreview`, Panel Studio's Apply, a removal undone
+(`panelRemovalReported`) and the end of `checkRequestedRemovals`) reads where
+Plasma holds the panel when the editing is first seen
+(`PlasmaPanelAdapter::readHostSettings`: edge, thickness and hiding, by
+scripts that set nothing, then the screen where Plasma names it, -1
+otherwise; Plasma 6.8's `Panel::hiding` names Windows go below "none", so its
+hiding script also reads `panelVisibility` from the panel's PlasmaViews group
+in plasmashellrc through the script engine's `ConfigFile`, which reads the
+shell's own config in memory) and calls `followPlasmaPanelEdit` once it ends,
+unless Panel Studio's unsaved change holds the panel, a preset is tried on it
+or its removal waits (`plasmaPanelEditWaits`), and nothing is taken while
+profiles are busy: then the entry stays until that ends. A removal confirmed
+meanwhile drops the entry through `forgetPanelInteraction` (a Bottom, Top or
+Side hidden, any other panel through `reportRemovedPanel`; one Plasma lost
+while starting, put back, too, so that the recovery can remake its Plasma
+panel), and a removal check that finds only the panel's Arch Dock widget gone
+puts it back at once (`putBackLostWidget`, through
+`attachVerifiedNativeDockApplet`, the last recovery pass's attach, check and
+record): an editing still open goes on (`widgetAwaited`; the panel's guards
+become the edit mode alone; both set before the widget is put in, as inside a
+recovery pass its first report can come while Plasma puts it in) until the
+new widget's first report (`reportPanelInteractionGuards` clears it), or ends
+after 10 s through `endLostWidgetReport` (followed, the guards dropped); with
+none open, what the old widget reported is dropped before the widget is put
+in; a widget Plasma refuses ends the editing at once, and
+`followPlasmaPanelEdit` then asks for a recovery (`widgetLost`), which puts
+the widget back. While a panel has an entry (`plasmaPanelEditPending`),
+`handleScreensChanged`'s placement loop, `recoverNativePanels`,
+`decideCoverPanelHiding`, Panel Studio's draft and its restore
+(`showStudioDraftHost`, `restoreStudioDraftHosts`), the placement of an
+applied change (`applyPanelSettingsHosts`) and a trial's restore
+(`restorePresetPreviewHost` keeps Plasma's placement, putting back only the
+dock's type) leave it as Plasma has it. Every hiding Arch Dock writes for it
+that Plasma takes (`reconcileNativePanelVisibility`'s two writes, a profile's
+apply and restore in `profileOperations`) replaces the hiding read at the
+start (`notePlasmaPanelHidingSet`), and a committed change of the edge, the
+thickness, the place along the edge or the length
+(`commitPanelSettingsDraft`, Panel Studio's Apply or a kept trial, through
+`notePlasmaPanelPlacementDecided`) replaces those with Plasma's reading at
+that moment, so that only Plasma's own later change counts (the place and the
+length: below). `followPlasmaPanelEdit` reads Plasma again, turns what
+changed into settings with `settingsFromPlasmaEdit`
+(src/integration/PlasmaPanelEdit.h: the edge, unless the screen changed, the
+thickness, held to the schema's Width and Height range the caller passes,
+under the new edge's size key, the Visibility for a Plasma hiding Arch Dock
+offers, on a switched-on panel only, and the place and the length (below);
+what the record already says is left out;
+`panelVisibilityModeForPlasmaHiding` maps Plasma's hiding names) and applies
+them with `applyPanelSettingsChange` (Panel Studio's path: sizes turned
+across edges, icons following the thickness; it is
+`applyPanelSettingsTransaction` without that function's update-hold check,
+its draft made with `pastUpdateHold`, which
+`PanelSettingsTransaction::prepare` lets through an update's hold, and the
+follow holds a `ChangeUnderWay`; the update's restart waits for that and,
+through the updater's `plasmaEditing` hook, while any entry is left, up to
+its half-minute limit, then asks for Restart Arch Dock, L30); a refused
+transaction (an edge the look has no layout for, say, which takes the
+thickness set with it back too) is tried again with the Visibility alone. It
+then puts the rest back from the record: the hiding through
+`decideCoverPanelHiding` or `reconcileNativePanelVisibility` with
+`followingWindows` (no saving Always-visible fallback; the hiding cache entry
+is always dropped first, since a hiding set before the start was read shows
+no change), and the placement through `synchronizeNativePanelPlacement` (the
+record's alignment, offset, length mode and length, which hold what was
+taken, so that Fill is put back; the screen; the record's thickness).
+Plasma's floating and opacity are never written. Nothing is taken for a panel
+gone, no longer held by Plasma or being removed; a failed read when the
+editing ends schedules a recovery, while one at its start takes nothing and
+puts the change back; a new owner of Plasma's shell drops every entry
+(`forgetPanelInteraction` drops one). Tests: PanelWindowCapabilityTest
+`plasmaEditsOfAPanelAreKept` (also through the recovery passes, which reach
+the panel: the stand-in shell answers a pass's search, dock, ownership and
+switched-off scripts for the panel held; and a change Panel Studio's unsaved
+draft waits for), `plasmaEditsArchDockDoesNotTakeArePutBack` (Fill alone put
+back once the recovery passes the round before started are over, as each of
+them would put it back too; also icons chosen by hand on a panel made thinner
+than 48, a move to an edge the look is not drawn along with a thickness set
+with it, and a hiding set before the start was read),
+`ownHidingIsNotTakenForAPlasmaEdit` (also Panel Studio switching the panel
+off and on during the editing) and
+`plasmaEditsWaitForStudioTrialsAndRemovals` (Panel Studio's change held off
+the panel and cancelled after and during the editing, its Apply kept over
+Plasma's thickness, a trial changed meanwhile and not kept, its dock's type
+put back, a trial kept over Plasma's thickness, and a removal undone after
+and during the editing, at once, and with the editing begun while the removal
+waited), `plasmaEditsOutliveTheirWidgetNotPlasma` (the panel's widget deleted
+by Plasma during the editing: put back at once, the panel then holding the
+edit mode alone, not the pointer the old widget held, until the new widget
+reports, and the editing going on through a screen change, the recovery
+passes and the 10 s, then taken; a new widget that never reports: taken after
+the 10 s; deleted while Panel Studio's draft holds the panel: put back at
+once all the same; refused by Plasma in an editing that changed nothing, the
+draft held past the recovery passes: once the draft is cancelled, the
+recovery asked for the refused widget puts it back; a new widget reporting
+the edit mode open while it is put in: the editing goes on past the 10 s;
+Plasma restarted during the editing: put back, nothing taken afterwards) and
+`plasmaEditsWaitForProfilesNotForUpdates` (the record of a cut-short profile
+apply written during an editing whose start was read holds its change until
+profiles are settled, the recovery there putting nothing right; an update's
+hold does not, and the follow is counted as under way) in the new
+`plasma-edit-test` (the capability test's program on a private bus of its
+own, as `cover-hiding-test`; its stand-in shell also plays placement scripts,
+a trial's reading and restore of the panel (the dock's type written back only
+by a restore that writes it to the panel's own dock), and the panel's dock
+going and being put back, refused, or reporting while it is put in, when a
+test asks); UpdateInstallerTest `afterTheInstall` (the restart waits for
+Plasma's own settings at work on a panel, then asks for Restart Arch Dock);
+and the main.qml source checks in `dockWindowsAndBarPopupsFollowTheirRules`
+(also the popups' and reveal strip's edge); PlasmaPanelAdapterTest
+`readsWhatPlasmaHoldsWithoutChangingIt` (FakePlasmaHost names Windows go
+below "none" unless a script reads the stored settings, as Plasma does; the
+screen read after the edge, thickness and hiding and before the place and
+length, ten scripts in all and none of them setting anything; -1 where Plasma
+does not name it) and `takesWhatPlasmaEditsChanged` (also a move to another
+screen); tst_DockWindowPolicy `test_plasmaEditing` and
+`test_sceneDrawnForTheEdgePlasmaHolds`; visibility-window.py
+`plasma_edits_of_the_panel_are_kept` in folder-interaction-smoke (also a
+moved panel with stands: its dock drawn whole along its new edge during and
+after the editing, judged once two reports in a row show it laid out for that
+moment and the same (in Arch Dock's window along that edge, in Plasma's edit
+mode or out of it as asked, the dock as long as the length it last read from
+its place in the panel, the scene's `panelLength`, and that reading the
+place's length now, the host report's `settledAlong`), across the edge but for
+the side on the screen's edge, where its window ends with the screen, and
+along it, where its window runs the screen's whole side, the dock itself on
+the screen and what is drawn round it reaching past both its ends alike, and
+where the window is shorter, all of it in the window; and Windows go below).
+No test drives an editing that ends during a recovery pass, none a hiding
+write Plasma refuses during an editing (noted only when Plasma took it: a
+refused write is followed by a fallback or rollback write that is noted), and
+none the entry dropped for a panel Plasma lost while starting (its Plasma
+panel must be missing for half a minute). The `plasmaEditing` hook
+PanelWindow gives the updater is read, not checked, as the one for Studio's
+draft is.
+
+Where along the edge and how long (fault 30, second part, 8 Dec).
+`readHostSettings` reads after the screen, each only where Plasma can say it,
+the alignment (decoded on the edge's direction: on a side edge Plasma's left,
+its Top, is `end`), the offset as Plasma holds it, the length mode, the
+length Plasma shows (`shownLengthScript`, Plasma 6.8's
+`PanelView::preferredSize` from its own numbers: Fill the side; Fit content
+max(thickness + gap, min(side, length + gap)); Custom length + gap held
+between max(10, the lower limit) and max(that, min(the upper limit, side -
+offset)); gap 16 when floating, Plasma's default theme) and Plasma's own
+length limits, which, unlike the length shown, do not grow by the room
+Plasma's edit mode adds for its configure button; `readShownLengthWithin`
+asks the same sum with two limits given in place of Plasma's (the script's
+`lowest` and `highest`), setting nothing. The offset and the limits
+are read as any integer (`decodedAnyInteger`, also when a placement reads
+them before writing), and every integer the adapter's scripts read that
+Plasma holds among their failure answers (-1005 to -1000, where Plasma's
+ruler can leave an offset or a limit) is answered as -1006.
+`settingsFromPlasmaEdit` then takes, on the same screen: the place only when
+both alignments are known and the editing moved the panel (its alignment
+changed, or, not centred, Plasma's edge is another than the one the place was
+read on, or both offsets are known and differ; a centred panel's offset moves
+nothing, as Plasma does not use it): the alignment Plasma ends with where the
+record differs, and at the start or end, where the offset is known, Plasma's
+offset less Arch Dock's usual place on the edge the panel ends on
+(`usualNativePanelOffset`: `edgeOffset` with the panel on that edge and
+screen), held to -4096..4096; Fit content on or off when Plasma's length mode
+changed to Fit content or Custom (Fill is not taken), and off when a length
+was set (below), not on a move alone; in Custom, when the mode changed, a
+length was set, or the edge (against the one the length was read on) changed
+for a record not set to Fit content, the length shown: a length is set where
+the length shown is known, the length was read along an edge of the same
+orientation as the one Plasma ends on (Plasma keeps its limits apart for the
+top and bottom and for the side edges and reads them back on a move across),
+a known length limit changed, not as Plasma's ruler alone moves them
+(`plasmaRulerMovedTheLimits`, from the limits alone, whatever the alignment:
+each time its position handle takes the panel out of the middle of its edge
+the ruler moves both halfway towards the panel's length in the edit mode, and
+as far again away each time it brings the panel back, Plasma dropping the
+fraction of a halved limit; the Alignment menu's own moves of the panel move
+no limit, but after a drag its Centre for a panel at one end halves them and
+leaves the panel there; both within a pixel of one or two such moves the same
+way, towards or away from one length within the limits as they were, or both
+within 2 px each of where they were, are the ruler's; one exactly where it
+was, the other moved further, is a person's drag; limits read at one length,
+Arch Dock's own, the ruler never moves, as Plasma holds the panel's length
+between them; the person's length sets this takes for the ruler's (among them
+both limits moved by about the same amount, with one or two such moves the same
+way before or after it) and the ruler's own moves it takes for a person's (the
+lower limit moved alone, the upper one brought in at the screen's end, and some
+longer runs) are listed in KNOWN_LIMITATIONS), and Plasma, asked with the
+limits as they were read (`shownWithin`, from `followPlasmaPanelEdit` through
+`readShownLengthWithin`), would show another length or cannot say; the ruler's
+own move is told without asking Plasma, as the length it moves the limits
+towards is the panel's length in the edit mode, the room for Plasma's
+configure button with it, so a lower limit near the content can change the
+length shown once the edit mode closes; the length shown is held to the Width
+and Height range and compared with the record's length on its own edge, under
+the length key of the edge the panel ends on, and on a move across the
+thickness with it (the one taken, else the record's), so that
+`keepThicknessAcrossEdges`, told that the sizes are already for the new edge
+(`sizesForNewEdge`, passed through `applyPanelSettingsChange` only for
+Plasma's edits), keeps both as Plasma shows them, a thickness as large as the
+old length included. The editing's entry notes the edge Plasma held the panel
+on when the editing began (`startEdge`) and the edges the place and the length
+were read on (`placeReadOn`, `lengthReadOn`);
+`notePlasmaPanelPlacementDecided` also notes the place (the alignment, the
+record's own offset) and the length (Fit content, the length) a committed
+change sets, so Panel Studio's Apply or a kept trial wins over the editing's
+earlier change of those alone, and a new edge also reads the place and the
+length again where Plasma holds the panel on an edge other than the one
+chosen, setting aside what they were read as before (`placeSetAside`,
+`lengthSetAside`, where none is set aside), but for a part read, or set aside
+as read, along the edge the editing began on while Plasma holds the panel
+there, which goes on from that reading, what was set aside coming back; a
+later new edge that is the one Plasma holds the panel on brings back what was
+set aside too, and the place or the length decided in between drops it:
+however many changes there are, the place and length along an edge Plasma
+moved the panel to are taken only when the edge chosen last is that edge, a
+drag, an alignment chosen or a length set along the edge the editing began on,
+where Plasma holds the panel when the last edge is chosen, still is (but not
+where the editing ends with a reading of that part made there after the
+change, where that change is the last of that part (neither Plasma nor an
+Apply or trial changes it again afterwards), read again by a later new edge
+other than the one Plasma holds the panel on while Plasma held it there, as
+where the part's reading before was made along another edge, Arch Dock's
+settings having last decided it while Plasma held the panel there, and Plasma
+holds the panel on the first edge when the editing ends; Plasma holding it on
+another edge then, the rule for the edge Plasma moved the panel to decides),
+and as the screen is never read again, a move to another screen is still put
+back.
+`normalizedNativePanelPlacement` writes the usual place, and for a panel
+Plasma holds (not a bar) whose normalized alignment is the start or end, the
+usual place plus its own offset (held to the schema's range first), held
+between the corner and the side less the panel's length (where the screen is
+not known, only kept from going past the corner);
+`panelGeometryForVisibility` moves the panel's area by the offset only when
+it is set to a length, as Plasma does, and none in the middle;
+`nativePanelOffset` (the saved place's offset) reads the normalized placement
+of the saved record, not of a draft or a preset shown meanwhile;
+PanelDefinition keeps an offset only where it moves the panel (never 0, and
+for a panel Plasma holds not in the middle, where Plasma reads it as 0 when
+it loads the panel); `capturePresetPreviewHost` reads any integer offset and
+length limits; the offset is one of `nativePlacementKeys`, and
+`nativePlacementValues` writes it, so an Offset applied, drafted or put back
+in Panel Studio places Plasma's panel at once. Panel Studio offers `offset`
+for every edge panel; for one Plasma holds it is inactive while centred or
+fitting its content, or as long as its edge (no room to move along it), and
+its range runs from the corner (minus the usual place) to where the panel
+still fits (side - length - usual place), within the schema's -4096..4096,
+never shutting out the value the panel holds. Tests: PlasmaPanelAdapterTest
+`readsWherePlasmaHoldsThePanelAlongItsEdge` (also the length limits, one
+below zero, and the rest read without one Plasma cannot say),
+`shownLengthIsPlasmasOwnSum` (also asked with two limits given, run in a
+JavaScript engine against a panel with other limits),
+`takesThePlaceAndLengthPlasmaShows` (also a
+centred panel's offset, the edit mode's room with the limits unchanged, a
+move across where Plasma shows the panel as long as it was thick, an offset
+known with the alignment not, and Panel Studio's alignment before a position
+or a snap back to the middle), `takesALengthOnlyWhereTheLimitsShowAnother`
+(limits moved with the length as it was, another length, no answer, Fit
+content ended by a length set and kept where none is set or the length shown
+is not known, the limits asked with, an earlier limit not known, Plasma's
+ruler leaving the middle of the edge and coming back, once and twice, alone,
+with its rounding, near the panel's length and with a length set, both limits
+moved towards a length outside them, one limit alone moved, a pixel or a few
+less on Arch Dock's own length, both limits moved alike with a move out of the
+middle after or before it and the ruler's moves written down as limits, and
+moves across and along with and without Fit content),
+`plasmaStandInFollowsPlasmasRuler` (the stand-in's steps of Plasma's ruler and
+Alignment menu played on their own, each leaving the panel where Plasma 6.8.4's
+own ruler leaves it after the same steps or, where its position handle stops
+short or that depends on how the handle was dragged, not followed: the menu
+before a drag, the alignment the panel has, Start and End for a centred panel
+after a drag, the other end, the menu's Centre at one end after a drag and the
+ruler then out of step, and the middle reached with the upper limit doubled to
+the screen's end, past it and out of the handle's reach),
+`placesAPanelWhoseLowerLimitPlasmaTookBelowZero`,
+`placesAPanelPlasmaHeldPastTheCorner` and
+`readsAHeldValueAmongTheFailureAnswersAsAValue`; PanelModelTest
+`anOffsetIsKeptOnlyWhereItMovesThePanel`; PanelWindowCapabilityTest
+`plasmaPanelsAreAskedForTheirOwnSpot` (also a Start spelled otherwise and an
+offset no screen holds), `plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot`
+(in `wide-screen-placement-test`, on one offscreen screen 6000 px wide from
+`tests/data/offscreen-wide-screen.json`: an own offset past the schema's
+range stands the panel 4096 px past the usual place, and the place saved is
+the one asked for, the settings holding the offset as far as the schema's
+range keeps it; the check runs only where `ARCHDOCK_WIDE_SCREEN_TEST` is set,
+as that entry sets it, and there fails on any other screen) and
+`studioOffersPlasmaPanelsTheirOwnOffset` (also as long as the edge and nearly
+so), and in `plasma-edit-test` `plasmaEditsKeepTheSpotAndLength` (the stand-in
+shell plays Plasma's alignment menu, position handle, length modes, limits and
+moves, and its configure button's room while the edit mode is open, and a row
+fails on a step of the ruler or menu it does not follow; rows 2, 11, 12, 18,
+19, 24, 26, 28, 31, 35, 36, 37, 42, 50, 52 and 53 drag the panel to places
+only a script sets, which no person's drag reaches, their limits there at one
+length, which the drag does not move; row 13 centres, through the menu, a
+panel that fitted its content, as Plasma's position handle cannot take it to
+the middle;
+rows 14 to 24 and 26 to 72 Panel Studio's decisions before and after an
+editing's change, of the same part and of another (16 a preset kept; 28 and
+29: the very edge Plasma moved the panel to; 30 to 32, 35 and 36: two edges
+chosen in one editing, the last one Plasma's edge or a third, and Panel
+Studio's length or offset set between them; 33, 34 and 39: Panel Studio's
+length or offset set while Plasma held the panel on another edge, Plasma then
+taking it back to the edge the editing began on and Panel Studio choosing a
+third, in 39 after another; 37 and 38: Plasma taking the panel back there
+after Panel Studio chose another edge, and a drag or a length set along it
+before Panel Studio chooses a third; 40 and 41: the panel taken back there and
+left as it was, and nothing of it taken, Panel Studio's length set there
+before kept in 41; 42 and 43: Panel Studio's offset or length set while Plasma
+held the panel on another edge and another edge chosen, then a drag or a
+length set along Plasma's edge before Panel Studio chooses a third; 44, 47, 48
+and 55: a length set after Panel Studio's Fit content or Width (44 the ruler
+set back to the panel's own length, which ends Fit content all the same; 48 a
+move across, which sets no length); 45 and 46: Plasma's limits moved with the
+length shown as it was, after Panel Studio's Width (45 the position handle
+leaving the middle, 46 the upper limit moved further out); 49 and 50: two
+other edges chosen before Plasma's; 51: a move along, another edge, then
+Plasma's; 52: the edge the editing began on chosen last; 53 and 54: Plasma
+taking the panel away and back again after Panel Studio's other edge read the
+part along the first edge; 56 to 58: a move after Panel Studio's Fit content,
+which keeps Fit content and the panel's own length (56 to where Plasma keeps
+other limits for the side edges, 57 to a side shorter than the panel, 58
+along, Panel Studio's Width set before); 59 to 62: Plasma's ruler moving the
+limits towards the panel's length in the edit mode, its lower limit near the
+content, which sets no length, as the panel leaves the middle (59, and 60
+after Panel Studio's Fit content) or comes back to it (61, and 62 where the
+length was read once the panel had left the middle); 63: Panel Studio's Width,
+a move along, another edge, then Plasma's, the length set aside along the
+first edge coming back as read there, so that the length Plasma shows after
+the move is taken; 64: a length set aside as read along the first edge coming
+back as read there, the ruler's move of its limits along another edge told
+from the limits; 65 to 72: Plasma's ruler moving the limits after Panel
+Studio's Width or Fit content, told from the limits alone whatever alignment
+the panel ends with (65 and 66 Plasma's Alignment menu before a position or a
+snap back to the middle; 67 the menu's Centre after a position, which Plasma's
+ruler turns into a second halving of the limits, the panel staying where it
+was, and 71 the same with the panel then dragged to that place again; 68 to 70
+a limit an odd distance from the panel's length, whose half loses its
+fraction, out of the middle and back after Panel Studio's Width or Fit
+content, and out only; 72 twice back to the middle, the menu's Start taking
+the panel to the end between without moving a limit)), row 25 a move across
+where Plasma shows the panel as long as it was thick, rows 73 and 74 a length
+a few pixels, and a pixel or two, shorter set on Plasma's ruler from Arch
+Dock's own length, both limits at it, which the ruler never moves, and row 75
+a move to a side edge with a thickness set as large as the length the panel
+had, kept as Plasma gives it; every row ends with Plasma's panel on the screen
+it began on)
+and `studioOffsetReachesPlasmaAtOnce` (applied, drafted, the placement draft,
+the saved place reported while a draft is drawn, and put back when another
+part of the change fails).
+
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
 in profile mode, a trial or with pending changes), as the hiding-panel line
@@ -1301,9 +1672,9 @@ Plasma widgets in bars.
   once more when the bars change after it gave up; asks it to quit when the
   last bar goes or Arch Dock is stopped. `WindowWatcher` passes the bar host's windows by
   (`arch-dock-bars`, `org.archdock.ArchDock.Bars`).
-- **Panel Studio**: `offset` is an editor field on General, -4096 to
-  4096 px, shown for bars only: from the corner for Start and End, from
-  the middle for Center.
+- **Panel Studio**: `offset` is an editor field on General, -4096 to 4096 px:
+  for a bar from the corner for Start and End, from the middle for Center;
+  for a panel Plasma holds past Arch Dock's usual place (fault 30, above).
 - **Installed**: `arch-dock-bars`, `share/plasma/plasmoids/org.archdock.bar`,
   `share/plasma/shells/org.archdock.barshell` and the hidden entry
   `org.archdock.ArchDock.Bars.desktop` (Exec the installed program,

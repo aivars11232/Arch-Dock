@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import "../plasma-dock-widget/contents/ui/DockWindowPolicy.js" as DockWindowPolicy
+import "../plasma-dock-widget/contents/ui/SceneDefinition.js" as SceneDefinition
 import "../qml/runtime/VisibilityStatus.js" as VisibilityStatus
 
 TestCase {
@@ -176,6 +177,34 @@ TestCase {
                 }
             }
         }
+    }
+
+    // Plasma editing the panel the dock stands in: its edit mode, or the
+    // panel's own settings open.
+    function test_plasmaEditing() {
+        verify(DockWindowPolicy.plasmaEditing(true, false))
+        verify(DockWindowPolicy.plasmaEditing(false, true))
+        verify(DockWindowPolicy.plasmaEditing(true, true))
+        verify(!DockWindowPolicy.plasmaEditing(false, false))
+        verify(!DockWindowPolicy.plasmaEditing(undefined, undefined))
+    }
+
+    // A Plasma panel moved in Plasma's own edit mode is drawn for the edge
+    // Plasma holds it at, its row and its stands' side alike, until Arch
+    // Dock follows the move; without that edge, for the edge its settings
+    // say. A free panel has no screen edge.
+    function test_sceneDrawnForTheEdgePlasmaHolds() {
+        const host = { freeSurface: false, vertical: true, effectiveRendererTier: "procedural2d",
+                       nativeScenePadding: 8, baseCellSize: 48 }
+        const moved = SceneDefinition.build({ edge: "bottom" }, Object.assign({ screenEdge: "right" }, host))
+        compare(moved.edge, "left")
+        compare(moved.screenEdge, "right")
+        compare(SceneDefinition.build({ edge: "right" }, host).screenEdge, "right")
+        compare(SceneDefinition.build({ edge: "bottom" }, Object.assign({}, host, { screenEdge: "" }))
+                    .screenEdge, "bottom")
+        compare(SceneDefinition.build({ edge: "bottom" },
+                                      Object.assign({}, host, { freeSurface: true, screenEdge: "right" }))
+                    .screenEdge, "")
     }
 
     // Panel Studio's hold and the panel's drops: whom they hold, and the

@@ -145,6 +145,9 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         notifyDockEntriesRevision();
         // An audition shown on the desktop may show the status.
         updateContentDemand();
+        // A trial over leaves its panel to what Plasma's own settings
+        // changed of it meanwhile.
+        resumePlasmaPanelEdits();
     });
     m_engine.rootContext()->setContextProperty(QStringLiteral("profileManager"), m_profileManager);
     connect(m_profileManager, &ArchDock::ProfileManager::changed, this, [this] {
@@ -161,6 +164,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         if (m_screenChangePending && !profileBusy()) m_screenChangeTimer.start();
         // Panels left alone while a profile was applied are decided now.
         if (!m_panelsLeftAlone.isEmpty() && !profileBusy()) m_panelLeftAloneTimer.start();
+        // So are the panels Plasma's own settings changed meanwhile.
+        if (!profileBusy()) resumePlasmaPanelEdits();
     });
     m_engine.rootContext()->setContextProperty(
         QStringLiteral("systemStatus"),
@@ -178,6 +183,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     {
         return m_settingsWindow && m_settingsWindow->isVisible() && m_settingsWindow->property("hasPendingChanges").toBool();
     };
+    updateHooks.plasmaEditing = [this] { return !m_plasmaPanelEdits.isEmpty(); };
     updateHooks.openStudioOnUpdates = [this] { showUpdatesPage(); };
     m_updates = new ArchDock::Updates::ArchDockUpdates(updateHooks, this);
     m_engine.rootContext()->setContextProperty(QStringLiteral("archDockUpdates"), m_updates);
@@ -225,6 +231,11 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                     m_removalRequested.clear();
                     m_removalCheckTimer.stop();
                 }
+                // Plasma gone or back: its editing of its panels is over,
+                // and the recovery that follows puts them back from their
+                // own settings.
+                m_plasmaPanelEdits.clear();
+                m_plasmaPanelEditTimer.stop();
                 if (newOwner.isEmpty())
                 {
                     ++m_nativePanelRecoveryGeneration;
@@ -334,6 +345,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_panelLeftAloneTimer.setSingleShot(true);
     m_panelLeftAloneTimer.setInterval(400);
     connect(&m_panelLeftAloneTimer, &QTimer::timeout, this, &PanelWindow::decidePanelsLeftAlone);
+    m_plasmaPanelEditTimer.setSingleShot(true);
+    connect(&m_plasmaPanelEditTimer, &QTimer::timeout, this, &PanelWindow::takePlasmaPanelEdits);
 
     // Screens added or removed are handled together once they settle.
     m_screenChangeTimer.setSingleShot(true);

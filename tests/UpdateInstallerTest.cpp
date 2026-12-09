@@ -360,6 +360,7 @@ private:
     bool m_previewActive = false;
     bool m_studioOpen = true;
     bool m_studioDraft = false;
+    bool m_plasmaEditing = false;
     int m_studioOpened = 0;
 
     QString path(const QString &name) const { return m_folder->filePath(name); }
@@ -463,6 +464,7 @@ private:
         hooks.previewActive = [this] { return m_previewActive; };
         hooks.studioOpen = [this] { return m_studioOpen; };
         hooks.studioDraft = [this] { return m_studioDraft; };
+        hooks.plasmaEditing = [this] { return m_plasmaEditing; };
         hooks.openStudioOnUpdates = [this] { ++m_studioOpened; };
         return std::make_unique<ArchDockUpdates>(hooks, std::move(setup));
     }
@@ -618,6 +620,7 @@ void UpdateInstallerTest::init()
     m_previewActive = false;
     m_studioOpen = true;
     m_studioDraft = false;
+    m_plasmaEditing = false;
     m_studioOpened = 0;
     QSettings().remove(QStringLiteral("updates"));
 }
@@ -1132,6 +1135,9 @@ void UpdateInstallerTest::afterTheInstall_data()
                                << QStringLiteral("L30") << 0;
     QTest::newRow("Studio's draft") << install << QStringLiteral("draft") << QString() << QStringLiteral("restart-needed")
                                     << QStringLiteral("L30") << 0;
+    QTest::newRow("Plasma's own settings at work on a panel") << install << QStringLiteral("plasma") << QString()
+                                                              << QStringLiteral("restart-needed") << QStringLiteral("L30")
+                                                              << 0;
     QTest::newRow("a change still under way") << install << QStringLiteral("change") << QString()
                                               << QStringLiteral("restart-needed") << QStringLiteral("L30") << 0;
     QTest::newRow("a change that ends in time") << install << QStringLiteral("short change") << QString()
@@ -1149,7 +1155,8 @@ void UpdateInstallerTest::afterTheInstall_data()
 }
 
 // After 0: the updater's own `pacman -Q`, the guards again with Studio's
-// draft and the changes under way, then the finisher and its result.
+// draft, Plasma's own settings at work on a panel and the changes under
+// way, then the finisher and its result.
 void UpdateInstallerTest::afterTheInstall()
 {
     QFETCH(QString, steps);
@@ -1177,6 +1184,7 @@ void UpdateInstallerTest::afterTheInstall()
     m_profileBusy = busy == QLatin1String("profile");
     m_previewActive = busy == QLatin1String("preview");
     m_studioDraft = busy == QLatin1String("draft");
+    m_plasmaEditing = busy == QLatin1String("plasma");
     const bool change = busy.endsWith(QLatin1String("change"));
     if (change)
         UpdateHold::beginChange();

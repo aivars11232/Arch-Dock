@@ -47,6 +47,275 @@ public:
     // (PlasmaPanelScreenGuard.h), as Plasma answers it.
     int screenCount = 8;
 
+    // Plasma's own panel, for tests that ask (playsPlasma): what Plasma's
+    // panel does to its other values when one is set, by Arch Dock's scripts
+    // or by a person in Plasma's settings (the setters below, as read in
+    // Plasma 6.8.4's own code), and how long it then shows the panel
+    // (shown()). Off, a script's value is kept as it is.
+    bool playsPlasma = false;
+    // How long the panel's widgets ask it to be (the panel containment's
+    // preferred length: the dock's row, its decoration room and margins),
+    // whether Plasma floats the panel, and the screen's size in logical
+    // pixels.
+    int content = 400;
+    bool floating = true;
+    int screenWidth = 800;
+    int screenHeight = 600;
+    // The offset and lengths Plasma keeps for the panel by group
+    // ("Horizontal800", "Vertical600", and "Defaults" for any), as it writes
+    // them and reads them back when the panel moves to another edge.
+    QMap<QString, QMap<QString, int>> stored;
+    // Whether the ruler's position handle was dragged since Plasma's
+    // settings were opened: the ruler then moves the panel again when the
+    // alignment changes (chooseAlignment).
+    bool positionDragged = false;
+    // Whether Plasma's ruler is out of step with the panel, after it undid
+    // the Alignment menu's Centre (chooseAlignment). Its length limits still
+    // move as they do, but where its position handle and its menu then take
+    // the panel depends on the way there, which this stand-in does not
+    // follow.
+    bool rulerOutOfStep = false;
+    // The steps of Plasma's ruler and Alignment menu this stand-in did not
+    // follow, as Plasma's own position handle stops short there, or where
+    // it then takes the panel depends on the way there: each leaves the
+    // panel as it was. A test that plays Plasma's panel requires that there
+    // are none.
+    QStringList stepsNotFollowed;
+
+    bool vertical() const
+    {
+        const int edge = values.value(QStringLiteral("edge"));
+        return edge == 2 || edge == 3;
+    }
+    // The screen's length along the panel's edge.
+    int side() const { return vertical() ? screenHeight : screenWidth; }
+
+    // How long Plasma shows the panel (PanelView::preferredSize): the whole
+    // edge to fill it; to fit its content, that content and the floating
+    // gap; set, the content and gap held between the two length limits, the
+    // larger of which stops at the screen's end.
+    int shown() const
+    {
+        return shownWithin(values.value(QStringLiteral("minimumLength")),
+                           values.value(QStringLiteral("maximumLength")));
+    }
+    // How long it would show the panel were its length limits those given.
+    int shownWithin(int lowest, int highest) const
+    {
+        const int gap = floating ? 16 : 0;
+        const int length = values.value(QStringLiteral("length"));
+        switch (values.value(QStringLiteral("lengthMode")))
+        {
+        case 2:
+            return side();
+        case 0:
+            return std::max(values.value(QStringLiteral("height")) + gap, std::min(side(), length + gap));
+        default:
+        {
+            const int least = std::max(10, lowest);
+            const int most = std::max(least, std::min(highest, side() - values.value(QStringLiteral("offset"))));
+            return std::clamp(length + gap, least, most);
+        }
+        }
+    }
+
+    // Plasma's setters, as PanelView has them. A limit pushes the other
+    // when they would cross; both are kept for the panel's orientation and
+    // for any. A test sets a limit as a person's drag of its handle in
+    // Plasma's ruler would, but any value: on a centred panel the handle
+    // moves its limit two pixels for each pixel dragged, so a value an odd
+    // number of pixels from where the drag began is set there though no
+    // drag at that point gives it. Plasma holds it all the same.
+    void setMaximumLength(int length)
+    {
+        if (length == values.value(QStringLiteral("maximumLength")))
+        {
+            return;
+        }
+        if (values.value(QStringLiteral("minimumLength")) > length)
+        {
+            setMinimumLength(length);
+        }
+        keep(QStringLiteral("maxLength"), length);
+        values.insert(QStringLiteral("maximumLength"), length);
+    }
+    void setMinimumLength(int length)
+    {
+        if (length == values.value(QStringLiteral("minimumLength")))
+        {
+            return;
+        }
+        if (values.value(QStringLiteral("maximumLength")) < length)
+        {
+            setMaximumLength(length);
+        }
+        keep(QStringLiteral("minLength"), length);
+        values.insert(QStringLiteral("minimumLength"), length);
+    }
+    // An offset that would take the longest length past the screen's end
+    // brings that length in, by the offset it replaces.
+    void setOffset(int offset)
+    {
+        const int old = values.value(QStringLiteral("offset"));
+        if (offset == old)
+        {
+            return;
+        }
+        if (offset + values.value(QStringLiteral("maximumLength")) > side())
+        {
+            setMaximumLength(side() - old);
+        }
+        values.insert(QStringLiteral("offset"), offset);
+        keep(QStringLiteral("offset"), offset);
+    }
+    void setAlignment(int alignment) { values.insert(QStringLiteral("alignment"), alignment); }
+    void setLengthMode(int mode) { values.insert(QStringLiteral("lengthMode"), mode); }
+    // Moved to another edge: Plasma reads the panel's offset and lengths
+    // back for the new orientation (PanelView::restore()).
+    void setLocation(int edge)
+    {
+        if (edge == values.value(QStringLiteral("edge")))
+        {
+            return;
+        }
+        values.insert(QStringLiteral("edge"), edge);
+        restore();
+    }
+    // PanelView::restore(): a centred panel's offset is 0, any other's at
+    // least 0; the lengths are what was kept, else the whole edge, held
+    // between 10 and the room past the offset.
+    void restore()
+    {
+        const int kept = keptValue(QStringLiteral("offset"), values.value(QStringLiteral("offset")));
+        const int offset = values.value(QStringLiteral("alignment")) == 1 ? 0 : std::max(0, kept);
+        values.insert(QStringLiteral("offset"), offset);
+        const int most = side() - offset;
+        values.insert(QStringLiteral("maximumLength"),
+                      std::max(10, std::min(most, keptValue(QStringLiteral("maxLength"), side()))));
+        values.insert(QStringLiteral("minimumLength"),
+                      std::max(10, std::min(most, keptValue(QStringLiteral("minLength"), side()))));
+    }
+    // Plasma's edit mode opened or closed: Plasma's binding sets the panel's
+    // length to its widgets' length again, with Plasma's configure button
+    // (30 px) while edit mode is open.
+    void setEditMode(bool open)
+    {
+        values.insert(QStringLiteral("length"), content + (open ? 30 : 0));
+        if (open)
+        {
+            positionDragged = false;
+            rulerOutOfStep = false;
+        }
+    }
+    // Plasma's ruler moves both length limits halfway towards the length it
+    // shows the panel at. Plasma works the half out in JavaScript and Qt
+    // drops the fraction as it stores the limit (433.5 becomes 433, 523.5
+    // becomes 523).
+    void halveLengthRoom()
+    {
+        const int length = shown();
+        const int least = values.value(QStringLiteral("minimumLength"));
+        const int most = values.value(QStringLiteral("maximumLength"));
+        setMinimumLength(static_cast<int>(least - (least - length) / 2.0));
+        setMaximumLength(static_cast<int>(most - (most - length) / 2.0));
+    }
+    // Plasma's ruler, in its settings: the position handle dragged towards
+    // one end (Plasma's alignment 0 or 2) to `offset` from it; leaving the
+    // middle, the room between the length limits and the panel is halved.
+    // Any offset is taken, also one no person can drag to: Plasma's ruler
+    // centres a panel whose middle comes less than 5 px from the screen's
+    // middle and names one whose middle is further past it from the other
+    // end, so a long panel never reaches a large offset from the start that
+    // way, though Plasma holds it there when a script sets it. Out of step
+    // (rulerOutOfStep), only a drag to where the panel already is is
+    // followed: it changes nothing.
+    void dragPositionHandle(int alignment, int offset)
+    {
+        if (rulerOutOfStep)
+        {
+            if (alignment != values.value(QStringLiteral("alignment"))
+                || offset != values.value(QStringLiteral("offset")))
+            {
+                stepsNotFollowed.append(QStringLiteral("a drag while the ruler is out of step"));
+            }
+            return;
+        }
+        positionDragged = true;
+        if (values.value(QStringLiteral("alignment")) == 1)
+        {
+            halveLengthRoom();
+        }
+        setAlignment(alignment);
+        setOffset(offset);
+    }
+    // The position handle dragged to the middle: the panel centred, its
+    // offset 0, the room between the length limits and the panel doubled
+    // (a lower limit under the panel's length goes below zero). Not
+    // followed where the doubled upper limit would pass the screen's end:
+    // there Plasma's position handle stops short of the middle, as the
+    // upper limit holds a panel at one end, or Plasma brings that limit in
+    // to the room past where the panel stood just before it reached the
+    // middle, which depends on how the handle was dragged. Nor out of step
+    // (rulerOutOfStep).
+    void snapToMiddle()
+    {
+        if (rulerOutOfStep)
+        {
+            stepsNotFollowed.append(QStringLiteral("a snap to the middle while the ruler is out of step"));
+            return;
+        }
+        if (values.value(QStringLiteral("alignment")) != 1
+            && 2 * values.value(QStringLiteral("maximumLength")) - shown() > side())
+        {
+            stepsNotFollowed.append(QStringLiteral("a snap to the middle past the screen's end"));
+            return;
+        }
+        positionDragged = true;
+        if (values.value(QStringLiteral("alignment")) != 1)
+        {
+            const int length = shown();
+            setAlignment(1);
+            setMinimumLength(2 * values.value(QStringLiteral("minimumLength")) - length);
+            setMaximumLength(2 * values.value(QStringLiteral("maximumLength")) - length);
+        }
+        setOffset(0);
+    }
+    // Plasma's Alignment menu. It sets the panel's alignment alone, which
+    // Plasma does not do for the alignment the panel already has. Once the
+    // position handle was dragged in these settings, Plasma's ruler moves
+    // the panel as well, as Plasma 6.8.4's own ruler was seen to: Centre for
+    // a panel at one end moves both length limits halfway towards the panel
+    // again, as leaving the middle does, and leaves the panel where it was,
+    // the ruler then out of step with it; Start or End for a centred panel
+    // both take it to the end, offset 0; the other end takes it there,
+    // offset 0. The limits are kept but where said.
+    void chooseAlignment(int alignment)
+    {
+        const int was = values.value(QStringLiteral("alignment"));
+        if (alignment == was)
+        {
+            return;
+        }
+        if (rulerOutOfStep)
+        {
+            stepsNotFollowed.append(QStringLiteral("the Alignment menu while the ruler is out of step"));
+            return;
+        }
+        if (!positionDragged)
+        {
+            setAlignment(alignment);
+            return;
+        }
+        if (alignment == 1)
+        {
+            halveLengthRoom();
+            rulerOutOfStep = true;
+            return;
+        }
+        setAlignment(was == 1 ? 2 : alignment);
+        setOffset(0);
+    }
+
     std::optional<int> execute(const QString &script)
     {
         scripts.append(script);
@@ -74,6 +343,22 @@ public:
             return executeVisibilityState(script);
         }
 
+        // How long Plasma shows the panel: the only script that asks
+        // Plasma for the screen's size. Asked with two length limits of
+        // Arch Dock's own, how long it would with those.
+        if (script.contains(QStringLiteral("screenGeometry(")))
+        {
+            if (unsupported.contains(QStringLiteral("shownLength")))
+            {
+                return -1002;
+            }
+            static const QRegularExpression given(
+                QStringLiteral("var lowest = (-?\\d+);var highest = (-?\\d+);"));
+            const QRegularExpressionMatch limits = given.match(script);
+            return limits.hasMatch() ? shownWithin(limits.captured(1).toInt(), limits.captured(2).toInt())
+                                     : shown();
+        }
+
         const QString property = propertyForScript(script);
         if (property.isEmpty())
         {
@@ -88,9 +373,9 @@ public:
         if (mutation.has_value())
         {
             const int mutationCount = ++mutationCounts[property];
-            values[property] = property == coerceFirstMutationProperty && mutationCount == 1
+            set(property, property == coerceFirstMutationProperty && mutationCount == 1
                 ? coercedValue
-                : *mutation;
+                : *mutation);
             if (property == failFirstMutationProperty && mutationCount == 1)
             {
                 return -1003;
@@ -114,6 +399,51 @@ public:
     }
 
 private:
+    // A value a script sets: through Plasma's setter where Plasma is played.
+    void set(const QString &property, int value)
+    {
+        if (!playsPlasma)
+        {
+            values[property] = value;
+        }
+        else if (property == QLatin1String("edge"))
+        {
+            setLocation(value);
+        }
+        else if (property == QLatin1String("offset"))
+        {
+            setOffset(value);
+        }
+        else if (property == QLatin1String("minimumLength"))
+        {
+            setMinimumLength(value);
+        }
+        else if (property == QLatin1String("maximumLength"))
+        {
+            setMaximumLength(value);
+        }
+        else
+        {
+            values[property] = value;
+        }
+    }
+
+    QString group() const
+    {
+        return vertical() ? QStringLiteral("Vertical%1").arg(screenHeight)
+                          : QStringLiteral("Horizontal%1").arg(screenWidth);
+    }
+    void keep(const QString &key, int value)
+    {
+        stored[group()].insert(key, value);
+        stored[QStringLiteral("Defaults")].insert(key, value);
+    }
+    int keptValue(const QString &key, int fallback) const
+    {
+        return stored.value(group()).value(
+            key, stored.value(QStringLiteral("Defaults")).value(key, fallback));
+    }
+
     std::optional<int> executeVisibilityState(const QString &script)
     {
         if (unsupported.contains(QStringLiteral("hiding")) ||
@@ -176,7 +506,11 @@ private:
             }
         }
 
-        return values.value(QStringLiteral("hiding")) * 2 +
+        // Plasma's panel.hiding names Windows go below "none"; only a script
+        // that reads Plasma's stored panel settings tells it apart.
+        const int hiding = values.value(QStringLiteral("hiding"));
+        const bool readsStored = script.contains(QStringLiteral("readEntry('panelVisibility')"));
+        return (hiding == 3 && !readsStored ? 0 : hiding) * 2 +
             values.value(QStringLiteral("temporaryHidden"));
     }
 

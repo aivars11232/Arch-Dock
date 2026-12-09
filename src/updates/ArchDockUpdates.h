@@ -75,6 +75,9 @@ public:
         std::function<bool()> studioOpen;
         // Studio is open with changes not applied yet.
         std::function<bool()> studioDraft;
+        // Plasma's edit mode or a panel's own Plasma settings are changing
+        // one of Arch Dock's panels, or what they changed waits to be taken.
+        std::function<bool()> plasmaEditing;
         std::function<void()> openStudioOnUpdates;
     };
 

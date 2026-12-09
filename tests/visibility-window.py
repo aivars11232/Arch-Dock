@@ -260,6 +260,15 @@ def instrument_interaction_stage(stage):
                             nativeState: root.nativeHostState,
                             rect: [host.x, host.y, host.width, host.height], concealed: representation.hostConcealed,
                             overflowHosting: overflowHost.hosting,
+                            overflowEdge: String(overflowHost.edge),
+                            // Where the dock is drawn, stands and all, in its
+                            // window: left, top, right, bottom, then the
+                            // window's width and height.
+                            drawnInWindow: (() => { const d = panelScene.drawnBounds;
+                                const a = panelScene.mapToItem(null, d.x, d.y);
+                                const b = panelScene.mapToItem(null, d.x + d.width, d.y + d.height);
+                                const w = panelScene.Window.window;
+                                return w ? [a.x, a.y, b.x, b.y, w.width, w.height] : null; })(),
                             insideCount: panelScene.observedInside,
                             panelThickness: root.panelCrossSize,
                             cell: root.baseCellSize, swell: root.motionScaleHeadroom, hop: root.motionHeadroom,
@@ -268,6 +277,12 @@ def instrument_interaction_stage(stage):
                             panelGlows: panelScene.panelGlows, segmented: panelScene.segmentedScene,
                             edgeBand: panelScene.edgePanelBand,
                             fillsPanel: root.fillsPlasmaPanel, panelLength: panelScene.panelLength,
+                            // The length the dock takes from its place in the
+                            // panel as that place is now (panelLength follows
+                            // it on the next event).
+                            settledAlong: Math.max(0, (root.vertical ? representation.height
+                                                                     : representation.width)
+                                                      - panelScene.madeDecorationAlong),
                             panelType: String(root.panelType || ""),
                             dropSwitchHeld: Boolean(root.heldDropSwitch
                                 && root.heldDropSwitch.appletRequestsInhibitDnD === true),
@@ -1791,6 +1806,418 @@ def run_interaction_matrix(free_panel):
         configure("bottom", kept)
         print("PASS: grown icons are drawn past an always-shown panel and held whole in one that hides; "
               "a panel Plasma moved draws in itself", flush=True)
+
+    # A panel's look with nothing on it but its icons: one group, the panel's
+    # own; no tiles, stands, holograms, decoration, glow or motion. The
+    # pictures of a fix are taken so, the fix alone in them.
+    plain_look = {"pedestalShape": "none", "hologramIcons": False, "panelDecoration": "",
+                  "hologramPanel": False, "iconAnimation": "none", "panelGlow": 0.0, "iconGlow": 0.0,
+                  "iconTileGlow": 0.0, "pedestalGlow": 0.0, "iconTilesEnabled": False,
+                  "segments": [{"id": "main", "source": "inherited", "order": 0, "entryIds": [],
+                                "background": "inherited", "corners": "inherited",
+                                "padding": -1, "spacing": -1, "presentation": "open",
+                                "motionProfile": ""}]}
+
+    # Plasma's own edit mode on or off, and a Plasma panel's own settings
+    # (its context menu's Show Panel Configuration, opened by Plasma's
+    # script; the same call closes them again).
+    def plasma_edit_mode(on):
+        call("org.kde.plasmashell", "/PlasmaShell", "org.freedesktop.DBus.Properties", "Set", "(ssv)",
+             ("org.kde.PlasmaShell", "editMode", GLib.Variant("b", on)))
+
+    def plasma_panel_settings(native_id):
+        call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+             (f"panelById({native_id}).showConfigurationInterface();",))
+
+    def plasma_edits_of_the_panel_are_kept():
+        # The bottom panel, set to a length of its own and centred, is moved
+        # to the edge across, made 16 px thicker and aligned to the start of
+        # that edge in Plasma's own edit mode: Arch Dock leaves it there while
+        # the editing goes on, and when it ends the panel takes the edge, the
+        # thickness, the alignment and the length as its own settings and
+        # stays where and as long as Plasma shows it. Moved back with stands
+        # under its icons, it draws its dock past itself along the edge it now
+        # stands on, while the editing goes on and once it ends. Moved along
+        # its edge with Plasma's position handle and given another length on
+        # Plasma's ruler, it keeps that spot and length; Plasma's Fit content
+        # becomes Fit content, and Fill, which Arch Dock has no setting for
+        # yet, is put back. Then a hiding set in the panel's own settings
+        # becomes its Visibility, and Windows go below, which Arch Dock has no
+        # Visibility for, is put back. The panel has the plain look throughout
+        # (stands only where they are the point), so the pictures show the fix
+        # alone. Each editing's pictures are taken before anything is checked,
+        # so that code without the fix shows what it does too. Everything is
+        # set back afterwards.
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        native_id = int(before["nativePanelId"])
+        kept = {key: before.get(key) for key in ("edge", "width", "height", "dynamic", "iconSize", "alignment",
+                                                  "visibilityMode")
+                if before.get(key) is not None}
+        own = {key: before.get(key) for key in plain_look if before.get(key) is not None}
+
+        def plasma(script):
+            return str(call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                            (f"var p = panelById({native_id}); {script}",))).strip()
+
+        # Where Plasma holds the panel: its edge, thickness, hiding and
+        # alignment, its offset along the edge, its length mode and its two
+        # length limits.
+        def held():
+            return json.loads(plasma("print(JSON.stringify({edge: String(p.location), thickness: p.height, "
+                                     "hiding: String(p.hiding), alignment: String(p.alignment), offset: p.offset, "
+                                     "lengthMode: String(p.lengthMode), "
+                                     "limits: [p.minimumLength, p.maximumLength]}));"))
+
+        # Its edge, thickness, hiding and alignment alone.
+        def basics(now):
+            return {key: now[key] for key in ("edge", "thickness", "hiding", "alignment")}
+
+        # The hiding as Plasma keeps it among the panel's settings, which
+        # tells Windows go below (3) from Always visible (0): Plasma's
+        # scripts name both "none".
+        def stored_hiding():
+            return plasma("var views = ConfigFile('plasmashellrc', 'PlasmaViews'); "
+                          f"print(String(ConfigFile(views, 'Panel {native_id}').readEntry('panelVisibility')));")
+
+        def record():
+            return panel_call("dockConfiguration", "(s)", ("bottom",))
+
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        # The compositor's window of Plasma's panel along the edge it stands
+        # on: where it starts and how long it is. Across the edge Plasma
+        # moves it itself (a panel moved onto an edge where another panel
+        # keeps room stands beside that one while the edit mode is open, and
+        # takes the room once it closes), so that part is left out.
+        def panel_window(edge):
+            window_id = (host().get("nativeState") or {}).get("windowId")
+            frame = next(([w["x"], w["y"], w["width"], w["height"]] for w in kwin_geometry()["windows"]
+                          if w["id"] == window_id), None)
+            if frame is None:
+                return None
+            return [frame[1], frame[3]] if edge in ("left", "right") else [frame[0], frame[2]]
+
+        # Where along its edge Plasma shows the panel and how long: its
+        # offset, length mode and limits, and its window; now, or as read
+        # while an editing was open.
+        def place_and_length():
+            now = held()
+            return {"offset": now["offset"], "lengthMode": now["lengthMode"], "limits": now["limits"],
+                    "window": panel_window(now["edge"])}
+
+        def as_shown(then):
+            return {"offset": then["offset"], "lengthMode": then["lengthMode"], "limits": then["limits"],
+                    "window": then["window"]}
+
+        # The same once two readings agree (Plasma lays the panel out again a
+        # moment after a change).
+        def settled(description):
+            return wait_for(lambda: (lambda first: first if first == place_and_length() else None)(
+                place_and_length()), description)
+
+        # The panel's own alignment for Plasma's on an edge: on a side edge
+        # Plasma's left is its top, which Arch Dock calls the end.
+        def own_alignment(edge, plasma_alignment):
+            side = edge in ("left", "right")
+            return {"left": "end" if side else "start",
+                    "right": "start" if side else "end"}.get(plasma_alignment, "center")
+
+        # How long Plasma shows a panel set to a length, worked out as Arch
+        # Dock reads it: Plasma's own sum, its floating gap 8 px at each end.
+        shown_length_sum = (
+            "var area = screenGeometry(p.screen); var location = String(p.location);"
+            "var side = location === 'left' || location === 'right' ? area.height : area.width;"
+            "var gap = p.floating ? 16 : 0;"
+            "var least = Math.max(10, Number(p.minimumLength));"
+            "var most = Math.max(least, Math.min(Number(p.maximumLength), side - Number(p.offset)));"
+            "print(JSON.stringify({shown: Math.min(Math.max(Number(p.length) + gap, least), most), "
+            "content: Number(p.length), floating: Boolean(p.floating), side: side}));")
+
+        # Arch Dock reads where Plasma holds the panel as the editing begins,
+        # once the panel's dock has told it; the step then waits a moment, as
+        # a person would, before changing the panel.
+        def editing_noted():
+            wait_for(lambda: panel_call("panelInteractionGuards", "(s)", ("bottom",)).get("editMode") is True,
+                     "the panel's dock told Arch Dock that Plasma is editing the panel")
+            time.sleep(0.5)
+
+        def taken_or_report(predicate, description):
+            try:
+                return wait_for(predicate, description)
+            except AssertionError:
+                raise AssertionError(f"{description}: Plasma holds {held()}, the panel's settings say "
+                                     f"{ {key: record().get(key) for key in list(kept) + ['offset']} }") from None
+
+        # Past the passes that put Arch Dock's panels back after a change.
+        def past_the_passes():
+            time.sleep(6)
+
+        # One editing in Plasma's edit mode: the script run on the panel, a
+        # picture while it is open, and once it is closed and Arch Dock has
+        # had a moment to take the change (what it does not take it puts back
+        # at once), a picture of the panel as it then stands. Returns where
+        # Plasma held the panel while the editing was open.
+        def edit_in_plasma(script, during_picture=None, after_picture=None):
+            plasma_edit_mode(True)
+            try:
+                editing_noted()
+                plasma(script)
+                time.sleep(1.5)
+                if during_picture:
+                    evidence_shot(during_picture)
+                now = held()
+                during = dict(now, window=panel_window(now["edge"]))
+            finally:
+                plasma_edit_mode(False)
+            time.sleep(2)
+            if after_picture:
+                evidence_shot(after_picture)
+            return during
+
+        # As the panel was, to be set back so afterwards.
+        initial = basics(held())
+
+        # Set to a length (both of Plasma's limits at it, so the room Plasma's
+        # edit mode adds for its configure button makes it no longer) and
+        # centred. The panel may stand on a side edge here, where its length
+        # is its Height.
+        length_key = "height" if initial["edge"] in ("left", "right") else "width"
+        configure("bottom", dict(plain_look, visibilityMode="always", alignment="center", dynamic=False,
+                                 **{length_key: 700}))
+        wait_for(lambda: host().get("segmented") is False, "the panel's icons alone, in one group")
+        taken_or_report(lambda: (lambda now: now["alignment"] == "center" and now["lengthMode"] == "custom"
+                                 and now["limits"] == [700, 700])(held()),
+                        "the panel centred and 700 px long, as its settings say")
+        start = held()
+        across = "right" if start["edge"] in ("top", "bottom") else "bottom"
+        side = across in ("left", "right")
+        thicker = int(start["thickness"]) + 16
+        assert start["hiding"] == "none", (start, kept)
+        evidence_shot("plasma-edit-1-before")
+        during = edit_in_plasma(f"p.location = '{across}'; p.height = {thicker}; p.alignment = 'left';",
+                                "plasma-edit-2-during", "plasma-edit-3-after")
+        moved = {"edge": across, "thickness": thicker, "hiding": "none", "alignment": "left"}
+        assert basics(during) == moved, ("Plasma's change did not last while the editing was open", during)
+        assert during["window"], ("no compositor window of Plasma's panel", host().get("nativeState"))
+        length = during["window"][1]
+        taken = taken_or_report(lambda: (lambda now: now if now.get("edge") == across else None)(record()),
+                                "the panel takes the edge Plasma's edit mode moved it to")
+        assert int(taken["width" if side else "height"]) == thicker, taken
+        assert taken.get("visibilityMode") == "always", taken
+        assert taken.get("alignment") == own_alignment(across, "left"), taken
+        assert taken.get("dynamic") is False and int(taken["height" if side else "width"]) == length, (taken, during)
+        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(during),
+                 "the panel where and as long as Plasma showed it, the edge, thickness and alignment kept")
+        past_the_passes()
+        assert basics(held()) == moved and place_and_length() == as_shown(during), (held(), during)
+
+        # With stands under its icons the panel draws its dock past itself,
+        # in Arch Dock's window along its edge. Moved back in Plasma's edit
+        # mode, its dock is drawn past it along the edge it now stands on,
+        # stands and all, while the editing goes on and once it ends.
+        configure("bottom", {"pedestalShape": "column"})
+        wait_for(lambda: host().get("overflowHosting") is True and host().get("overflowEdge") == across,
+                 "a panel with stands draws its dock past itself along its edge")
+
+        # Stands and all, whole in the window the dock is drawn in. Across
+        # the edge that window ends with the screen on the edge the panel
+        # stands on, where nothing past it could be seen. Where along the
+        # edge it runs the screen's whole side, the dock itself stands on the
+        # screen, and only what is drawn round it, the same at both of its
+        # ends (its look's outline and soft glow, which near an end of the
+        # edge reach past the screen's end), passes its ends; where it is
+        # shorter, all that is drawn stays in it. Its stands take their room
+        # inwards, not along the edge.
+        def drawn_whole(edge):
+            state = host()
+            d, origin, along = state.get("drawnInWindow"), state.get("sceneOrigin"), state.get("sceneAlong")
+            if not d or not origin or not along:
+                return False
+            side = edge in ("left", "right")
+            first = origin[1] if side else origin[0]
+            last = first + along
+            drawn_first, drawn_last = (d[1], d[3]) if side else (d[0], d[2])
+            room = d[5] if side else d[4]
+            on_the_screen = first >= -1 and last <= room + 1
+            round_it = abs((first - drawn_first) - (drawn_last - last)) <= 1
+            whole_side = room >= (screen_height if side else screen_width) - 1
+            in_the_window = drawn_first >= -1 and drawn_last <= room + 1
+            inwards = {"left": d[2] <= d[4] + 1, "right": d[0] >= -1,
+                       "top": d[3] <= d[5] + 1, "bottom": d[1] >= -1}[edge]
+            return on_the_screen and round_it and (whole_side or in_the_window) and inwards
+
+        # Judged once the dock is laid out for that moment: drawn past the
+        # panel along the edge, in Plasma's edit mode or out of it as asked,
+        # with the length it reads from its place in the panel taken from
+        # that place as it is now and drawn that long, the same in two
+        # reports in a row. The dock takes a new length on the event after
+        # its place in the panel changes, so the first reports from a new
+        # edge, or once the edit mode closes, still show the length it had.
+        def laid_out(state, edge, editing):
+            return (state.get("overflowHosting") is True and state.get("overflowEdge") == edge
+                    and state.get("plasmaEditMode") is editing
+                    and abs(state.get("panelLength", 0) - state.get("settledAlong", -10)) < 2
+                    and abs(state.get("sceneAlong", 0) - state.get("panelLength", 0)) < 2)
+
+        def layout(state):
+            return [state.get(key) for key in ("drawnInWindow", "sceneOrigin", "sceneAlong", "panelLength",
+                                               "settledAlong")]
+
+        def drawn_whole_or_report(description, edge, editing, shot):
+            last = {}
+
+            def steady():
+                state = host()
+                if state.get("at") != last.get("at"):
+                    now = laid_out(state, edge, editing)
+                    last.update(at=state.get("at"), steady=now and last.get("laid_out") is True
+                                and last.get("layout") == layout(state), laid_out=now, layout=layout(state),
+                                earlier=last.get("layout"), earlier_at=last.get("at"),
+                                earlier_laid_out=last.get("laid_out"))
+                return last.get("steady", False)
+            try:
+                wait_for(lambda: steady() and drawn_whole(edge), description)
+            except AssertionError:
+                # The picture, and where the panel stands, show whether
+                # anything drawn is really cut off.
+                evidence_shot(shot)
+                state = host()
+                raise AssertionError(f"{description}: not so; left, top, right, bottom and window "
+                                     f"{state.get('drawnInWindow')} on the {edge} edge, the dock from "
+                                     f"{state.get('sceneOrigin')} {state.get('sceneAlong')} long along it "
+                                     f"(in Arch Dock's window {state.get('overflowHosting')}, along the "
+                                     f"{state.get('overflowEdge')} edge; panel length "
+                                     f"{state.get('panelLength')}, from its place now "
+                                     f"{state.get('settledAlong')}; Plasma's edit mode "
+                                     f"{state.get('plasmaEditMode')}; Plasma holds it {held()} in "
+                                     f"the window {panel_window(edge)} along the edge; the last report "
+                                     f"judged, at {last.get('at')}, laid out {last.get('laid_out')}, "
+                                     f"the one before it, at {last.get('earlier_at')}, laid out "
+                                     f"{last.get('earlier_laid_out')}, both the same "
+                                     f"{last.get('layout') == last.get('earlier')}: {last.get('layout')} "
+                                     f"after {last.get('earlier')})") from None
+
+        plasma_edit_mode(True)
+        try:
+            editing_noted()
+            plasma(f"p.location = '{start['edge']}';")
+            wait_for(lambda: host().get("overflowHosting") is True
+                     and host().get("overflowEdge") == start["edge"],
+                     "a panel with stands moved in Plasma's edit mode draws its dock past itself along the "
+                     "edge it now stands on")
+            drawn_whole_or_report("the moved panel's dock drawn whole, stands and all", start["edge"], True,
+                                  "plasma-edit-4-stands-during")
+            time.sleep(0.5)
+            evidence_shot("plasma-edit-4-stands-during")
+            back = dict(held(), window=panel_window(start["edge"]))
+        finally:
+            plasma_edit_mode(False)
+        moved = dict(moved, edge=start["edge"])
+        taken_or_report(lambda: record().get("edge") == start["edge"],
+                        "the panel with stands takes the edge it was moved back to")
+        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(back)
+                 and host().get("overflowHosting") is True and host().get("overflowEdge") == start["edge"],
+                 "its dock drawn past the panel along its new edge, where Plasma showed it")
+        drawn_whole_or_report("its dock drawn whole, stands and all, on its new edge", start["edge"], False,
+                              "plasma-edit-5-stands-after")
+        time.sleep(0.5)
+        evidence_shot("plasma-edit-5-stands-after")
+        configure("bottom", {"pedestalShape": "none"})
+
+        # Moved along its edge with Plasma's position handle, its length
+        # limits first dragged apart on Plasma's ruler (the length Plasma then
+        # shows, its content with the edit mode's configure button in it,
+        # measured against Plasma's own sum), then both at one length: the
+        # panel keeps that spot and that length.
+        own_offset = int(record().get("offset") or 0)
+        offset = int(held()["offset"])
+        plasma_edit_mode(True)
+        try:
+            editing_noted()
+            plasma("p.offset = 120; p.maximumLength = 900; p.minimumLength = 300;")
+            time.sleep(1.5)
+            plasma_sum = json.loads(plasma(shown_length_sum))
+            window = panel_window(start["edge"])
+            plasma("p.minimumLength = 500; p.maximumLength = 500;")
+            time.sleep(1.5)
+            evidence_shot("plasma-edit-6-spot-during")
+            along = dict(held(), window=panel_window(start["edge"]))
+        finally:
+            plasma_edit_mode(False)
+        time.sleep(2)
+        evidence_shot("plasma-edit-7-spot-after")
+        print(f"MEASURED: Plasma's panel window along its edge (start, length) {window} with its limits at 300 "
+              f"and 900, Plasma's own sum {plasma_sum}", flush=True)
+        assert window and window[1] == plasma_sum["shown"], \
+            ("the length Plasma shows is not its own sum", window, plasma_sum)
+        assert along["offset"] == 120 and along["limits"] == [500, 500], along
+        taken_or_report(lambda: (lambda now: int(now.get("offset") or 0) - own_offset == 120 - offset
+                                 and int(now["height" if start["edge"] in ("left", "right") else "width"]) == 500
+                                 and now.get("dynamic") is False)(record()),
+                        "the panel takes the spot and the length set on Plasma's ruler")
+        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(along),
+                 "the panel where and as long as Plasma showed it")
+        past_the_passes()
+        assert basics(held()) == moved and place_and_length() == as_shown(along), (held(), along)
+
+        # Plasma's Fit content becomes Fit content; Fill, which Arch Dock has
+        # no setting for yet, is put back.
+        edit_in_plasma("p.lengthMode = 'fit';")
+        taken_or_report(lambda: record().get("dynamic") is True, "the panel takes Plasma's Fit content")
+        wait_for(lambda: held()["lengthMode"] == "fit", "Plasma's Fit content kept")
+        fitted = settled("where Plasma shows the panel fitting its content, settled")
+        past_the_passes()
+        assert held()["lengthMode"] == "fit" and place_and_length() == fitted, (held(), fitted)
+        filled = edit_in_plasma("p.lengthMode = 'fill';")
+        assert filled["lengthMode"] == "fill", ("Plasma's Fill did not last while the editing was open", filled)
+        taken_or_report(lambda: held()["lengthMode"] == "fit", "Plasma's Fill put back, the panel fitting its "
+                        "content again")
+        assert record().get("dynamic") is True, record()
+
+        plasma_panel_settings(native_id)
+        try:
+            wait_for(lambda: host().get("panelSettingsOpen") is True, "the panel's own settings opened")
+            editing_noted()
+            plasma("p.hiding = 'autohide';")
+            time.sleep(1.5)
+            assert held()["hiding"] == "autohide", held()
+        finally:
+            if host().get("panelSettingsOpen"):
+                plasma_panel_settings(native_id)
+            plasma_edit_mode(False)
+        taken_or_report(lambda: record().get("visibilityMode") == "auto-hide",
+                        "the panel takes the hiding its own Plasma settings set")
+        past_the_passes()
+        assert basics(held()) == dict(moved, hiding="autohide"), held()
+
+        # Windows go below in the panel's own settings: Arch Dock has no
+        # Visibility for it, so the panel hides itself again as its own
+        # Visibility says.
+        plasma_panel_settings(native_id)
+        try:
+            wait_for(lambda: host().get("panelSettingsOpen") is True, "the panel's own settings opened again")
+            editing_noted()
+            plasma("p.hiding = 'windowsgobelow';")
+            time.sleep(1.5)
+            assert stored_hiding() == "3", stored_hiding()
+        finally:
+            if host().get("panelSettingsOpen"):
+                plasma_panel_settings(native_id)
+            plasma_edit_mode(False)
+        taken_or_report(lambda: stored_hiding() == "1" and held()["hiding"] == "autohide",
+                        "Windows go below put back, the panel hiding itself again")
+        assert record().get("visibilityMode") == "auto-hide", record()
+
+        configure("bottom", own)
+        configure("bottom", dict(kept, offset=0))
+        wait_for(lambda: basics(held()) == initial,
+                 "the panel set back where it was")
+        print("PASS: what Plasma's own edit mode and panel settings change of an edge panel's edge, thickness, "
+              "hiding, alignment, spot along the edge and length stays and becomes its own settings, the panel "
+              "staying where and as long as Plasma shows it; Plasma's Fill and Windows go below are put back; a "
+              "moved panel with stands draws its dock past itself along the edge it now stands on",
+              flush=True)
 
     folder_app_ids = {}
 
@@ -3524,6 +3951,7 @@ def run_interaction_matrix(free_panel):
         studio_holds_a_hiding_panel_shown()
         deep_segment_whole_in_the_clear_window()
         used_cover_panel_over_a_maximized_window()
+        plasma_edits_of_the_panel_are_kept()
 
     def run_runtime_ui_matrix():
         import subprocess
@@ -3744,10 +4172,6 @@ def run_interaction_matrix(free_panel):
             return call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
                         (f"print(JSON.stringify(panelById({bottom_native}).widgets().map(w => w.type).sort()));",))
 
-        def plasma_edit_mode(on):
-            call("org.kde.plasmashell", "/PlasmaShell", "org.freedesktop.DBus.Properties", "Set", "(ssv)",
-                 ("org.kde.PlasmaShell", "editMode", GLib.Variant("b", on)))
-
         configure_global({"magnificationEnabled": False})
         configure("bottom", {"acceptDrops": False, "pedestalShape": "none", "panelGlow": 0.0,
                              "iconAnimation": "none"})
@@ -3797,11 +4221,7 @@ def run_interaction_matrix(free_panel):
         # dragged too: the dock lets go while they are open. Plasma 6.8 opens
         # them inside its edit mode and closes them when that ends; the dock
         # also watches the settings themselves, should they ever open alone.
-        def panel_settings():
-            call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
-                 (f"panelById({bottom_native}).showConfigurationInterface();",))
-
-        panel_settings()
+        plasma_panel_settings(bottom_native)
         try:
             settings_shown = wait_for(lambda: bottom_host() if bottom_host().get("panelSettingsOpen") is True else None,
                               "the panel's own settings opened")
@@ -3811,7 +4231,7 @@ def run_interaction_matrix(free_panel):
         finally:
             # The same call closes them again.
             if bottom_host().get("panelSettingsOpen"):
-                panel_settings()
+                plasma_panel_settings(bottom_native)
             plasma_edit_mode(False)
         wait_for(lambda: bottom_host().get("panelSettingsOpen") is False and drops_held(True),
                  "after the panel's settings close its drops are held off again")

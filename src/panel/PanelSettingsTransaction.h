@@ -35,6 +35,9 @@ struct PanelSettingsTransactionRequest
     quint64 expectedRevision = 0;
     QVariantMap panelValues;
     QVariantMap globalValues;
+    // What Arch Dock takes of Plasma's own settings of a panel goes
+    // through while an update runs (UpdateHold.h).
+    bool pastUpdateHold = false;
 };
 
 struct PanelSettingsTransactionDraft

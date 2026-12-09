@@ -4,8 +4,8 @@
 // Studio truth matrix test both build it here, so what the
 // test draws is what a panel draws.
 //
-// host: { freeSurface, vertical, effectiveRendererTier, nativeScenePadding,
-//         baseCellSize }
+// host: { freeSurface, vertical, screenEdge, effectiveRendererTier,
+//         nativeScenePadding, baseCellSize }
 function build(configuration, host) {
     const definition = {};
     const source = configuration || {};
@@ -15,9 +15,13 @@ function build(configuration, host) {
     }
     definition.edge = host.freeSurface ? "free" : host.vertical ? "left" : "bottom";
     // The screen edge an edge panel really stands on, which a decoration
-    // faces away from, into the screen.
+    // faces away from, into the screen: where its host holds it (a Plasma
+    // panel moved in Plasma's own edit mode, until Arch Dock follows it
+    // there), else the edge its settings say.
+    const edges = ["top", "bottom", "left", "right"];
     definition.screenEdge = host.freeSurface ? ""
-        : ["top", "bottom", "left", "right"].indexOf(String(source.edge)) >= 0 ? String(source.edge)
+        : edges.indexOf(String(host.screenEdge)) >= 0 ? String(host.screenEdge)
+        : edges.indexOf(String(source.edge)) >= 0 ? String(source.edge)
         : definition.edge;
     definition.rendererTier = String(
         source.rendererTier || host.effectiveRendererTier || "procedural2d");

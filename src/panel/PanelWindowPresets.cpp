@@ -525,8 +525,12 @@ var result = (function() {
         const auto visibility = resolveNativeVisibility(mode, nativePanelVisibilityDecision(panel, mode, panel.visibility.visible),
             !panel.visibility.visible, {true, true, m_windowWatcher.available()});
         m_nativePanelVisibilityStateCache.remove(panel.identity.id);
-        if (visibility.fallbackApplied || !adapter.applyVisibility(panel.host.nativePanelId, panel.identity.id,
-            panel.host.nativeOwnershipToken, visibility.hostMode, !panel.visibility.visible).success())
+        if (visibility.fallbackApplied)
+        { if (error) *error = QStringLiteral("profile-visibility-readback-failed"); return false; }
+        const auto shown = adapter.applyVisibility(panel.host.nativePanelId, panel.identity.id,
+            panel.host.nativeOwnershipToken, visibility.hostMode, !panel.visibility.visible);
+        notePlasmaPanelHidingSet(panel.identity.id, shown, visibility.hostMode);
+        if (!shown.success())
         { if (error) *error = QStringLiteral("profile-visibility-readback-failed"); return false; }
         return true;
     };
@@ -575,8 +579,11 @@ var result = (function() {
                 PlasmaPanelHidingMode::DodgeWindows};
             const PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
             m_nativePanelVisibilityStateCache.remove(panel.identity.id);
-            if (!adapter.applyVisibility(panel.host.nativePanelId, panel.identity.id, token,
-                modes[visibility.toInt() / 2], visibility.toInt() % 2 != 0).success())
+            const PlasmaPanelHidingMode mode = modes[visibility.toInt() / 2];
+            const auto restored = adapter.applyVisibility(panel.host.nativePanelId, panel.identity.id, token,
+                mode, visibility.toInt() % 2 != 0);
+            notePlasmaPanelHidingSet(panel.identity.id, restored, mode);
+            if (!restored.success())
             { if (error) *error = QStringLiteral("profile-restore-visibility-failed"); return false; }
         }
         return true;
@@ -1138,9 +1145,17 @@ print('ARCHDOCK_PREVIEW_HOST:' + JSON.stringify(state));
             state.value(QStringLiteral("alignment")).toString()) ||
         !QStringList{QStringLiteral("fit"), QStringLiteral("custom"), QStringLiteral("fill")}.contains(
             state.value(QStringLiteral("lengthMode")).toString())) return fail();
+    // Plasma's offset and length limits are put back as Plasma held them,
+    // below zero too (its ruler's snap to the middle can take the lower limit
+    // there).
     for (const QString &key : {QStringLiteral("screen"), QStringLiteral("offset"), QStringLiteral("height"),
         QStringLiteral("minimumLength"), QStringLiteral("maximumLength"), QStringLiteral("length")})
-        if (!ArchDock::PresetParsing::isInteger(state.value(key)) || state.value(key).toInt() < 0) return fail();
+    {
+        const bool anyNumber = key == QLatin1String("offset") || key == QLatin1String("minimumLength") ||
+            key == QLatin1String("maximumLength");
+        if (!ArchDock::PresetParsing::isInteger(state.value(key)) || (!anyNumber && state.value(key).toInt() < 0))
+            return fail();
+    }
     if (record.appletId >= 0 && !isNativeDockPanelType(state.value(QStringLiteral("panelType")).toString())) return fail();
     record.hostState = state;
     return true;
@@ -1175,8 +1190,17 @@ bool PanelWindow::restorePresetPreviewHost(const ArchDock::PresetPreviewRecord &
     for (auto it = record.hostState.cbegin(); it != record.hostState.cend(); ++it)
         if (it.value().metaType() != current.hostState.value(it.key()).metaType())
             return fail(QStringLiteral("invalid-preview-host-snapshot"));
-    if (current.hostState == record.hostState) return true;
-    const QString snapshotJson = QString::fromUtf8(QJsonDocument::fromVariant(record.hostState).toJson(QJsonDocument::Compact));
+    // A panel Plasma's own settings are changing, or whose change of them
+    // waits to be taken, stays where they left it (it is placed from its
+    // settings once that is taken): only its widget is put back.
+    QVariantMap target = record.hostState;
+    if (!profileTransaction && plasmaPanelEditPending(record.panelId))
+        for (const QString &key : {QStringLiteral("location"), QStringLiteral("screen"), QStringLiteral("alignment"),
+                 QStringLiteral("offset"), QStringLiteral("height"), QStringLiteral("maximumLength"),
+                 QStringLiteral("minimumLength"), QStringLiteral("length"), QStringLiteral("lengthMode")})
+            target.insert(key, current.hostState.value(key));
+    if (current.hostState == target) return true;
+    const QString snapshotJson = QString::fromUtf8(QJsonDocument::fromVariant(target).toJson(QJsonDocument::Compact));
     const int restored = evaluatePlasmaScriptResult(QStringLiteral(R"JS(
 var result = (function() {
     try {
@@ -1214,7 +1238,7 @@ var result = (function() {
     // then, and the restore is asked for again once it is back.
     if (restored == -2)
         return fail(QStringLiteral("screen-unavailable"));
-    if (restored != 1 || !capturePresetPreviewHost(current, errorCode) || current.hostState != record.hostState)
+    if (restored != 1 || !capturePresetPreviewHost(current, errorCode) || current.hostState != target)
         return fail(QStringLiteral("preview-host-rollback-readback-failed"));
     return true;
 }

@@ -79,6 +79,13 @@ function holdsPanelShown(inPlasmaPanel, studioEditing, visible, backendUp) {
     return Boolean(inPlasmaPanel) && studioEditing === true && visible !== false && backendUp === true;
 }
 
+// Whether Plasma is editing the panel the dock stands in: Plasma's edit
+// mode, or the panel's own settings open (Plasma opens them inside its edit
+// mode; they count alone too, should they ever open so).
+function plasmaEditing(editMode, panelSettingsOpen) {
+    return editMode === true || panelSettingsOpen === true;
+}
+
 // Whether the dock holds its Plasma panel's own drops off: always while it
 // stands in a Plasma panel, but in Plasma's edit mode and panel settings.
 function holdsPanelDropsOff(inPlasmaPanel, plasmaEditing) {

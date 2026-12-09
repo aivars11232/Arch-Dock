@@ -566,6 +566,7 @@ qt_add_executable(
   src/PanelPlacement.h
   src/PanelPlacement.cpp
   src/integration/PlasmaPanelAdapter.h
+  src/integration/PlasmaPanelEdit.h
   src/integration/PlasmaPanelScreenGuard.h
   src/integration/PlasmaPanelAdapter.cpp
   src/PanelVisibility.h
@@ -1598,6 +1599,7 @@ if(BUILD_TESTING)
     src/PanelPlacement.h
     src/PanelPlacement.cpp
     src/integration/PlasmaPanelAdapter.h
+    src/integration/PlasmaPanelEdit.h
     src/integration/PlasmaPanelScreenGuard.h
     src/integration/PlasmaPanelAdapter.cpp
     src/PanelVisibility.h
@@ -1733,12 +1735,35 @@ if(BUILD_TESTING)
       windowScriptIsLoadedWhenKWinComesUpLate)
   set_tests_properties(cover-hiding-test PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-cache")
+  # Plasma's own edit mode and panel settings changing a panel Plasma
+  # holds, against the same stand-ins on a private bus of its own.
+  add_test(NAME plasma-edit-test
+    COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
+      dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
+      plasmaEditsOfAPanelAreKept
+      plasmaEditsArchDockDoesNotTakeArePutBack
+      ownHidingIsNotTakenForAPlasmaEdit
+      plasmaEditsWaitForStudioTrialsAndRemovals
+      plasmaEditsOutliveTheirWidgetNotPlasma
+      plasmaEditsWaitForProfilesNotForUpdates
+      plasmaEditsKeepTheSpotAndLength
+      studioOffsetReachesPlasmaAtOnce)
+  set_tests_properties(plasma-edit-test PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-cache")
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-cache")
   set_tests_properties(
     panel-window-capability-test
     PROPERTIES ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-cache")
+  # Where a panel Plasma holds is asked to stand along a screen wider than
+  # Panel Studio's Offset reaches: the same backend build, on one offscreen
+  # screen 6000 px wide. ARCHDOCK_WIDE_SCREEN_TEST runs the check, which
+  # then fails on any other screen instead of being left out.
+  add_test(NAME wide-screen-placement-test
+    COMMAND panel-window-capability-test plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot)
+  set_tests_properties(wide-screen-placement-test PROPERTIES ENVIRONMENT
+    "ARCHDOCK_WIDE_SCREEN_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-wide-screen.json;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-cache")
 
   qt_add_executable(
     panel-placement-test
@@ -1772,8 +1797,11 @@ if(BUILD_TESTING)
     plasma-panel-adapter-test
     tests/PlasmaPanelAdapterTest.cpp
     src/integration/PlasmaPanelAdapter.h
+    src/integration/PlasmaPanelEdit.h
     src/integration/PlasmaPanelScreenGuard.h
-    src/integration/PlasmaPanelAdapter.cpp)
+    src/integration/PlasmaPanelAdapter.cpp
+    src/PanelVisibility.h
+    src/PanelVisibility.cpp)
   target_include_directories(
     plasma-panel-adapter-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -1781,9 +1809,12 @@ if(BUILD_TESTING)
   target_compile_definitions(
     plasma-panel-adapter-test
     PRIVATE ARCHDOCK_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  # Qml: the test runs one of Arch Dock's Plasma scripts in Qt's script
+  # engine.
   target_link_libraries(
     plasma-panel-adapter-test
     PRIVATE Qt6::Core
+            Qt6::Qml
             Qt6::Test)
   add_test(
     NAME plasma-panel-adapter-test

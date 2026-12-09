@@ -39,6 +39,16 @@ qint64 removalReportLifetime()
     return ok && chosen > 0 ? chosen : qint64(10) * 60 * 1000;
 }
 
+// How long after Plasma or Arch Dock started a widget not found, or one
+// reported removed, is not taken for one deleted: ninety seconds
+// (ARCHDOCK_START_GRACE_MS shortens it for tests).
+qint64 startGrace()
+{
+    bool ok = false;
+    const int chosen = qEnvironmentVariableIntValue("ARCHDOCK_START_GRACE_MS", &ok);
+    return ok && chosen > 0 ? chosen : qint64(90000);
+}
+
 // How long the running plasmashell has been running, in seconds, from its
 // process start time; unknown when it cannot be read.
 std::optional<double> plasmaShellAge()
@@ -96,7 +106,7 @@ void PanelWindow::synchronizeFreePanels()
     // checks at least half a minute apart. For ninety seconds after the
     // backend or Plasma starts nothing is put back, since Plasma may not
     // have restored its layout yet.
-    const bool grace = m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < 90000;
+    const bool grace = m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < startGrace();
     bool recheck = false;
     for (const QString &panelId : m_panelRegistry.panelIds())
     {
@@ -244,8 +254,13 @@ void PanelWindow::panelRemovalReported(const QString &panelId, bool removing, in
     if (!removing)
     {
         m_removalRequested.remove(panelId);
+        // Kept after all: an editing in Plasma that waited for the removal
+        // is taken now (one still open goes on).
+        resumePlasmaPanelEdits();
         return;
     }
+    // An editing of a panel being removed in Plasma waits for the removal:
+    // undone, what it changed is taken; done, it goes with the panel.
     PendingRemoval pending;
     pending.appletId = appletId;
     pending.ownerToken = panelOwnershipToken(panelId);
@@ -258,7 +273,7 @@ void PanelWindow::panelRemovalReported(const QString &panelId, bool removing, in
     // is put back instead. Arch Dock starting next to a Plasma that has run
     // for a while (started by this very report, say) takes the report as
     // it is; when Plasma's age is unknown, the start of either counts.
-    if (m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < 90000)
+    if (m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < startGrace())
     {
         const std::optional<double> plasmaAge = plasmaShellAge();
         if (!plasmaAge.has_value() || *plasmaAge < 120.0)
@@ -284,7 +299,7 @@ void PanelWindow::checkRequestedRemovals()
         m_panelRegistry, freePanelHostOperations());
     // Plasma may still be loading its layout after it or Arch Dock started:
     // a widget not found yet is not a widget deleted.
-    const bool grace = m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < 90000;
+    const bool grace = m_freeHostGraceClock.isValid() && m_freeHostGraceClock.elapsed() < startGrace();
     const qint64 lifetime = removalReportLifetime();
     // The desktop is synchronized again only when a look changed something:
     // doing it on every look would start the edge panels' recovery over
@@ -381,7 +396,7 @@ void PanelWindow::checkRequestedRemovals()
             {
                 // The Plasma panel is there. Without its own Arch Dock widget
                 // (only the widget was removed), the panel is not going: the
-                // report ends and the recovery puts the widget back.
+                // report ends and the widget is put back.
                 const int dock = nativeDockAppletId(panelId);
                 const std::optional<bool> present = dock >= 0
                     ? nativeDockAppletPresent(panelId, native, dock) : std::optional<bool>(true);
@@ -394,6 +409,9 @@ void PanelWindow::checkRequestedRemovals()
                 if (!*present)
                 {
                     m_removalRequested.remove(panelId);
+                    // Put back at once; the widget was the panel's only word
+                    // on an editing in Plasma, which the new one goes on with.
+                    putBackLostWidget(panelId);
                     changed = true;
                     qInfo() << "Edge panel" << panelId
                             << "lost only its Arch Dock widget, not its Plasma panel; the widget is put back.";
@@ -421,8 +439,12 @@ void PanelWindow::checkRequestedRemovals()
         {
             // Reported while starting, and really gone: put back, not
             // removed. An edge panel's Plasma panel is made again by the
-            // recovery the desktop synchronization below schedules.
+            // recovery the desktop synchronization below schedules; an
+            // editing in Plasma its widget reported went with it, and is
+            // let go so as not to hold that recovery up.
             m_removalRequested.remove(panelId);
+            if (!free)
+                forgetPanelInteraction(panelId);
             changed = true;
             qInfo() << "Panel" << panelId
                     << "lost its widget while Plasma or Arch Dock was starting; it is put back.";
@@ -506,6 +528,9 @@ void PanelWindow::checkRequestedRemovals()
     {
         m_removalCheckTimer.stop();
     }
+    // An editing that waited for a removal now settled is taken (the panel
+    // kept) or let go (the panel gone).
+    resumePlasmaPanelEdits();
     if (changed)
         updateDesktopSuite();
 }

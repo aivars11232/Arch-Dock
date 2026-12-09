@@ -237,6 +237,87 @@ churn; `tasks` and `hybrid` free panels do.
   stored native and free associations after the shell has rebuilt its layout. A
   later shell disappearance cancels pending retries, and recovery first verifies
   that the PlasmaShell service is still available.
+- While Plasma's edit mode or a native panel's own settings are open (the
+  panel's dock reports either as edit mode), the screen-change placement, the
+  recovery passes and Hide for maximized windows leave that panel as Plasma has
+  it. Plasma's edge, thickness, hiding, screen, alignment, offset, length mode,
+  the length it shows and its length limits are read, by scripts that set
+  nothing, when the editing is first reported and again when it ends; Windows go
+  below, which Plasma's scripts name "none", is read from the panel's stored
+  settings, and a hiding Arch Dock writes meanwhile, once Plasma has taken it,
+  counts as where the editing began. What changed becomes the panel's settings
+  through the transaction Panel Studio's Apply uses (the thickness and a length
+  held to Panel Studio's Width and Height range, 48 to 4,096 pixels; the place
+  along the edge only when the editing moved the panel along or across it (a
+  centred panel's offset, which Plasma does not use, moves nothing), a spot at
+  the start or end of the edge then taken as the panel's own Offset past Arch
+  Dock's usual place, held to the Offset's range, 4,096 pixels either way; a set
+  length, as Plasma shows it, only when the length mode changed, a length was
+  set, or a panel not set to Fit content changed edge, as the length shown
+  while the edit mode is open includes the room for its configure button: a
+  length is set where Plasma's length limits changed, read along edges of one
+  orientation (Plasma keeps them apart for the top and bottom and for the side
+  edges and reads them back on a move across), not as Plasma's ruler moves
+  both each time its position handle takes the panel out of the middle of its
+  edge or back to it (halfway towards the panel's length in the edit mode, or
+  as far again away from it; the Alignment menu's own moves of the panel move
+  none, but after a drag its Centre for a panel at one end halves them; told
+  from the limits alone after one or two such moves the same way or a move out
+  and back, not after the moves listed in KNOWN_LIMITATIONS.md (some longer
+  runs, the lower limit moved alone, the upper one brought in at the screen's
+  end), which can be taken as a length set, while some length sets listed
+  there are taken for such moves; limits at one length it never moves), and
+  Plasma, asked by a script that sets nothing, would show another length with
+  the limits as they were read, or cannot say; a length set ends Fit content,
+  a move alone does not;
+  a refused change is tried again as the hiding alone), and the panel's
+  hiding and placement are then written from its record, which puts back what
+  the record does not take (Fill, screen, Windows go below, an edge the look is
+  not drawn along, a thickness under 48; a move to another screen goes back
+  whole, its edge, alignment, spot and length with it). Floating and opacity,
+  which Arch Dock does not set, stay as Plasma has them. While Panel Studio
+  shows an unsaved change of the panel, a preset is tried on it, its removal
+  waits to be confirmed or a profile is applied or waits to be recovered, this
+  waits until that ends; Panel Studio's draft and its restore, an applied change
+  and a trial's restore leave the panel as Plasma has it meanwhile too (a
+  profile applied meanwhile, by its shortcut say, the recovery of one cut short
+  rolling the panel back, and Arch Dock's older bus calls still place it, and
+  win). An editing that begins while a profile is busy is read only once the
+  profile is done. An update's hold does not hold the follow up: its settings
+  change is made past the hold, and it counts as a change under way, which the
+  update's restart waits for; the restart also waits while any editing is open
+  or its change waits (the updater's `plasmaEditing` hook), up to its
+  half-minute limit. A removal check that finds only the panel's dock widget
+  gone puts the widget back at once; an editing still open goes on until the new
+  widget reports (at most 10 s, the panel's guards the edit mode alone
+  meanwhile), and one whose widget Plasma refuses ends at once, a recovery
+  putting the widget back once its change is taken; a removal confirmed drops
+  it. An applied change or a kept trial that changes the edge, the thickness,
+  the place along the edge or the length takes Plasma's reading of that at that
+  moment as where the editing began, so Plasma's value is taken only if Plasma
+  changes it again. A new edge other than the one Plasma holds the panel on also
+  reads the place and the length again there, setting aside what they were read
+  as before where nothing is set aside already; but where Plasma holds the panel
+  on the edge the editing began on and a part was read there, or set aside as
+  read there, that part goes on from that reading (what was set aside coming
+  back), so that a drag, an alignment chosen or a length set along that edge is
+  still taken. A later new edge that is the one Plasma holds the panel on brings
+  back what was set aside, unless an applied change or a kept trial set that
+  part in between: the place and length along an edge Plasma moved the panel to
+  are taken only when the edge chosen last is that edge. A part whose last
+  reading was made along another edge (as where an applied change or a kept
+  trial last set it while Plasma held the panel there) has no reading along the
+  edge the editing began on, unless one made there was set aside (it then comes
+  back instead of a new reading), so Plasma's change of that part there (a drag
+  or an alignment chosen, or a length set) is not taken where a later new edge
+  other than the one Plasma holds the panel on, made while Plasma holds it
+  there, reads that part again there after the change, neither Plasma nor an
+  applied change or a kept trial changes that part again afterwards, and the
+  editing ends with that reading and with Plasma holding the panel on that
+  edge; Plasma holding it on another edge then, the rule for the edge Plasma
+  moved it to decides. The screen is never read again. A new Plasma Shell owner
+  ends the editing unfollowed; the recovery that follows writes the record's
+  placement.
 - Theme previews and raster derivatives are produced in-process by the bounded
   Qt asset processor. Registry shutdown therefore has no ImageMagick, Blender,
   or shell renderer child to cancel or reap.

@@ -10,6 +10,7 @@
 #include <QTest>
 
 #include <limits>
+#include <optional>
 
 using ArchDock::PanelContent;
 using ArchDock::PanelDefinition;
@@ -97,6 +98,8 @@ private slots:
     void invalidRecordsAreRejected();
     void segmentsRoundTripWithIndependentSettings();
     void invalidSegmentsFailClosed();
+    void anOffsetIsKeptOnlyWhereItMovesThePanel_data();
+    void anOffsetIsKeptOnlyWhereItMovesThePanel();
 };
 
 void PanelModelTest::defaultsExposeEveryVersionTwoSection()
@@ -937,6 +940,56 @@ void PanelModelTest::invalidSegmentsFailClosed()
         excessive.append(value);
     }
     QVERIFY(rejects(excessive));
+}
+
+// A panel's own offset along its edge, as its record keeps it: 0 is the
+// usual place, the same as none; a Plasma panel in the middle of its edge
+// has none (Plasma stands it in the middle whatever its offset); a bar keeps
+// its own wherever it stands, and a Plasma panel at the start or end of its
+// edge keeps its own, below zero too.
+void PanelModelTest::anOffsetIsKeptOnlyWhereItMovesThePanel_data()
+{
+    QTest::addColumn<QString>("edge");
+    QTest::addColumn<QString>("edgeHost");
+    QTest::addColumn<QString>("alignment");
+    QTest::addColumn<int>("offset");
+    QTest::addColumn<std::optional<int>>("kept");
+
+    QTest::newRow("0 on a Plasma panel") << "bottom" << "plasma" << "start" << 0 << std::optional<int>();
+    QTest::newRow("0 on a bar") << "bottom" << "bar" << "start" << 0 << std::optional<int>();
+    QTest::newRow("a Plasma panel in the middle") << "bottom" << "plasma" << "center" << 92
+                                                  << std::optional<int>();
+    QTest::newRow("a side panel in the middle") << "left" << "plasma" << "center" << -8 << std::optional<int>();
+    // Rows the old record keeps as well: what the new rule must not drop.
+    QTest::newRow("a bar in the middle") << "bottom" << "bar" << "center" << -150 << std::optional<int>(-150);
+    QTest::newRow("a Plasma panel at the start") << "bottom" << "plasma" << "start" << 92 << std::optional<int>(92);
+    QTest::newRow("a Plasma panel at the end") << "left" << "plasma" << "end" << -8 << std::optional<int>(-8);
+    QTest::newRow("a free panel") << "free" << "plasma" << "center" << 4 << std::optional<int>(4);
+}
+
+void PanelModelTest::anOffsetIsKeptOnlyWhereItMovesThePanel()
+{
+    QFETCH(QString, edge);
+    QFETCH(QString, edgeHost);
+    QFETCH(QString, alignment);
+    QFETCH(int, offset);
+    QFETCH(std::optional<int>, kept);
+
+    QVariantMap record = PanelDefinition::defaults(
+        QStringLiteral("offset-test"), QStringLiteral("Offset test"), edge, false).toLegacyMap();
+    record.insert(QStringLiteral("edgeHost"), edgeHost);
+    record.insert(QStringLiteral("alignment"), alignment);
+    record.insert(QStringLiteral("offset"), offset);
+    QString error;
+    const auto definition = PanelDefinition::fromLegacyMap(record, &error);
+    QVERIFY2(definition.has_value(), qPrintable(error));
+    const auto said = [](const std::optional<int> &value)
+    {
+        return value ? QString::number(*value) : QStringLiteral("none");
+    };
+    QCOMPARE(said(definition->placement.offset), said(kept));
+    // Saved again, the record says the same.
+    QCOMPARE(definition->toLegacyMap().contains(QStringLiteral("offset")), kept.has_value());
 }
 
 QTEST_APPLESS_MAIN(PanelModelTest)

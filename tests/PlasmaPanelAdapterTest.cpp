@@ -1,9 +1,11 @@
 #include "integration/PlasmaPanelAdapter.h"
+#include "integration/PlasmaPanelEdit.h"
 #include "integration/PlasmaPanelScreenGuard.h"
 #include "FakePlasmaHost.h"
 
 #include <QDirIterator>
 #include <QFile>
+#include <QJSEngine>
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
@@ -23,6 +25,51 @@ ArchDock::PlasmaPanelAdapter fixtureAdapter(FakePlasmaHost *host)
         {
             return host->execute(script);
         });
+}
+
+// Plasma's panel as a test row writes it, "bottom|76|none|0|start|100|fixed|600":
+// its edge, thickness, hiding, screen, alignment, offset, length mode and the
+// length Plasma shows, then, where a row gives them, Plasma's own lower and
+// upper length limits ("...|fixed|416|300|600"); "?" or left out where Plasma
+// could not say.
+ArchDock::PlasmaPanelHostSettings plasmaHolds(const QString &text)
+{
+    const QStringList part = text.split(QLatin1Char('|'));
+    const auto known = [](const QString &value)
+    {
+        return value == QLatin1String("?") ? QString() : value;
+    };
+    const auto number = [](const QString &value)
+    {
+        return value.isEmpty() || value == QLatin1String("?") ? std::nullopt
+                                                              : std::optional<int>(value.toInt());
+    };
+    ArchDock::PlasmaPanelHostSettings held{part.value(0), part.value(1).toInt(), part.value(2),
+                                           part.value(3).toInt()};
+    held.alignment = known(part.value(4));
+    held.offset = number(part.value(5));
+    held.lengthMode = known(part.value(6));
+    held.shownLength = number(part.value(7));
+    held.minimumLength = number(part.value(8));
+    held.maximumLength = number(part.value(9));
+    return held;
+}
+
+// A switched-on panel on the bottom, 600 long and 76 thick, centred, set to
+// that length and always shown, with what a test row gives it of its own.
+QVariantMap panelOnTheBottom(const QVariantMap &own)
+{
+    QVariantMap record{
+        {QStringLiteral("edge"), QStringLiteral("bottom")},
+        {QStringLiteral("width"), 600},
+        {QStringLiteral("height"), 76},
+        {QStringLiteral("alignment"), QStringLiteral("center")},
+        {QStringLiteral("dynamic"), false},
+        {QStringLiteral("visibilityMode"), QStringLiteral("always")},
+        {QStringLiteral("visible"), true},
+    };
+    record.insert(own);
+    return record;
 }
 }
 
@@ -62,6 +109,22 @@ private slots:
     void leavesVisibilityAloneWhileTheScreenIsGone();
     void asksForTheScreenBeforeStoredSettings();
     void everyPlasmaScriptAsksForTheScreen();
+    void readsWhatPlasmaHoldsWithoutChangingIt();
+    void takesWhatPlasmaEditsChanged();
+    void readsWherePlasmaHoldsThePanelAlongItsEdge_data();
+    void readsWherePlasmaHoldsThePanelAlongItsEdge();
+    void shownLengthIsPlasmasOwnSum_data();
+    void shownLengthIsPlasmasOwnSum();
+    void takesThePlaceAndLengthPlasmaShows_data();
+    void takesThePlaceAndLengthPlasmaShows();
+    void takesALengthOnlyWhereTheLimitsShowAnother_data();
+    void takesALengthOnlyWhereTheLimitsShowAnother();
+    void plasmaStandInFollowsPlasmasRuler_data();
+    void plasmaStandInFollowsPlasmasRuler();
+    void placesAPanelWhoseLowerLimitPlasmaTookBelowZero();
+    void placesAPanelPlasmaHeldPastTheCorner();
+    void readsAHeldValueAmongTheFailureAnswersAsAValue();
+
 };
 
 void PlasmaPanelAdapterTest::edgeScriptsUseSupportedProperties_data()
@@ -833,6 +896,1005 @@ void PlasmaPanelAdapterTest::everyPlasmaScriptAsksForTheScreen()
     QVERIFY(sites >= 5);
 }
 
-QTEST_APPLESS_MAIN(PlasmaPanelAdapterTest)
+// Where Plasma holds a panel, read with the scripts Arch Dock's own changes
+// read back with and one for how long Plasma shows it, setting nothing;
+// nothing when its edge, thickness or hiding cannot be read, its screen not
+// known when that cannot.
+void PlasmaPanelAdapterTest::readsWhatPlasmaHoldsWithoutChangingIt()
+{
+    using namespace ArchDock;
+    FakePlasmaHost host;
+    host.values[QStringLiteral("edge")] = 2;
+    host.values[QStringLiteral("height")] = 92;
+    host.values[QStringLiteral("hiding")] = 3;
+    host.values[QStringLiteral("temporaryHidden")] = 1;
+    host.values[QStringLiteral("screen")] = 1;
+    const PlasmaPanelAdapter adapter = fixtureAdapter(&host);
+    const std::optional<PlasmaPanelHostSettings> held =
+        adapter.readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"));
+    QVERIFY(held.has_value());
+    QCOMPARE(held->edge, QStringLiteral("left"));
+    QCOMPARE(held->thickness, 92);
+    // Windows go below, which Plasma's scripts name "none" (FakePlasmaHost
+    // answers so), told apart by Plasma's stored panel settings.
+    QCOMPARE(held->hiding, QStringLiteral("windowsgobelow"));
+    QCOMPARE(held->screen, 1);
+    QCOMPARE(host.scripts.size(), 10);
+    QVERIFY(host.mutationCounts.isEmpty());
+    // A call of writeConfig, not the check that Plasma offers it, and no
+    // setting written into Plasma's stored ones either.
+    static const QRegularExpression sets(QStringLiteral(
+        "panel\\.(location|height|hiding|alignment|offset|length|minimumLength|maximumLength"
+        "|lengthMode|screen) = |writeConfig\\(|writeEntry\\(|deleteEntry\\("));
+    for (const QString &script : std::as_const(host.scripts))
+    {
+        QVERIFY2(!sets.match(script).hasMatch(), qPrintable(script));
+    }
+
+    // Not this panel's, gone, or a script failing: nothing, and no more is
+    // asked.
+    for (const int refusal : {-1001, -1000, -1003})
+    {
+        FakePlasmaHost refused;
+        refused.forcedReplies.append(refusal);
+        QVERIFY(!fixtureAdapter(&refused)
+                     .readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"))
+                     .has_value());
+        QCOMPARE(refused.scripts.size(), 1);
+    }
+    // A screen Plasma does not name: the rest, the screen not known.
+    FakePlasmaHost unnamed;
+    unnamed.unsupported.insert(QStringLiteral("screen"));
+    const std::optional<PlasmaPanelHostSettings> unscreened =
+        fixtureAdapter(&unnamed).readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"));
+    QVERIFY(unscreened.has_value());
+    QCOMPARE(unscreened->edge, QStringLiteral("bottom"));
+    QCOMPARE(unscreened->screen, -1);
+    // Its screen gone, or a hiding Plasma does not have: nothing either.
+    FakePlasmaHost gone;
+    gone.values[QStringLiteral("screen")] = 1;
+    gone.screenCount = 1;
+    QVERIFY(!fixtureAdapter(&gone)
+                 .readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"))
+                 .has_value());
+    QVERIFY(gone.mutationCounts.isEmpty());
+    FakePlasmaHost unknown;
+    unknown.values[QStringLiteral("hiding")] = 4;
+    QVERIFY(!fixtureAdapter(&unknown)
+                 .readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"))
+                 .has_value());
+    // Nothing is asked without a panel and its owner.
+    FakePlasmaHost unasked;
+    QVERIFY(!fixtureAdapter(&unasked)
+                 .readHostSettings(-1, QStringLiteral("panel-1"), QStringLiteral("owner-1"))
+                 .has_value());
+    QVERIFY(!fixtureAdapter(&unasked)
+                 .readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral(" "))
+                 .has_value());
+    QVERIFY(unasked.scripts.isEmpty());
+}
+
+// What a panel takes from an editing in Plasma's own settings: each of the
+// edge, thickness and hiding the editing changed, as the panel's settings
+// name them; nothing the editing left as it was, nothing the panel already
+// says, and no hiding it cannot have.
+void PlasmaPanelAdapterTest::takesWhatPlasmaEditsChanged()
+{
+    using namespace ArchDock;
+    const QVariantMap record{
+        {QStringLiteral("edge"), QStringLiteral("bottom")},
+        {QStringLiteral("width"), 720},
+        {QStringLiteral("height"), 76},
+        {QStringLiteral("visibilityMode"), QStringLiteral("cover")},
+        {QStringLiteral("visible"), true},
+    };
+    // Hidden by Hide for maximized windows when the editing began.
+    const PlasmaPanelHostSettings before{QStringLiteral("bottom"), 76, QStringLiteral("autohide")};
+    const QStringList modes{QStringLiteral("always"), QStringLiteral("auto-hide"),
+                            QStringLiteral("dodge"), QStringLiteral("cover")};
+    // Arch Dock's usual offset, the same along every edge here.
+    const auto usual = [](const QString &) { return 8; };
+    const auto taken = [&](const PlasmaPanelHostSettings &after, const QVariantMap &own = {})
+    {
+        QVariantMap panel = record;
+        panel.insert(own);
+        return settingsFromPlasmaEdit(panel, before, after, usual, modes, 48, 4096);
+    };
+
+    // Nothing changed: nothing taken, Arch Dock's own hiding included.
+    QVERIFY(taken(before).isEmpty());
+    // Moved along or across: the edge alone (the thickness Plasma kept is
+    // not set again).
+    QCOMPARE(taken({QStringLiteral("top"), 76, QStringLiteral("autohide")}),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}}));
+    QCOMPARE(taken({QStringLiteral("left"), 76, QStringLiteral("autohide")}),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")}}));
+    // Moved across and made thicker: the thickness is a side panel's width.
+    QCOMPARE(taken({QStringLiteral("left"), 92, QStringLiteral("autohide")}),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")},
+                          {QStringLiteral("width"), 92}}));
+    // Made thinner where it stands: a bottom panel's height, no thinner than
+    // a panel may be.
+    QCOMPARE(taken({QStringLiteral("bottom"), 60, QStringLiteral("autohide")}),
+             (QVariantMap{{QStringLiteral("height"), 60}}));
+    QCOMPARE(taken({QStringLiteral("bottom"), 40, QStringLiteral("autohide")}),
+             (QVariantMap{{QStringLiteral("height"), 48}}));
+    // One as thin as a panel may be, made thinner still: nothing.
+    QVERIFY(settingsFromPlasmaEdit(QVariantMap{{QStringLiteral("edge"), QStringLiteral("bottom")},
+                                               {QStringLiteral("height"), 48},
+                                               {QStringLiteral("visible"), true}},
+                                   {QStringLiteral("bottom"), 48, QStringLiteral("none")},
+                                   {QStringLiteral("bottom"), 30, QStringLiteral("none")}, usual, modes, 48, 4096)
+                .isEmpty());
+    // A side panel made thicker, or moved across to the bottom and so.
+    const QVariantMap side{{QStringLiteral("edge"), QStringLiteral("left")},
+                           {QStringLiteral("width"), 76},
+                           {QStringLiteral("height"), 720},
+                           {QStringLiteral("visible"), true}};
+    const PlasmaPanelHostSettings onTheLeft{QStringLiteral("left"), 76, QStringLiteral("none")};
+    QCOMPARE(settingsFromPlasmaEdit(side, onTheLeft, {QStringLiteral("left"), 90, QStringLiteral("none")}, usual, modes,
+                                    48, 4096),
+             (QVariantMap{{QStringLiteral("width"), 90}}));
+    QCOMPARE(settingsFromPlasmaEdit(side, onTheLeft, {QStringLiteral("bottom"), 90, QStringLiteral("none")},
+                                    usual, modes, 48, 4096),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("bottom")},
+                          {QStringLiteral("height"), 90}}));
+    // Moved to another screen: the move goes back whole, its edge with it;
+    // a thickness or hiding set with it is still taken. Screens not known
+    // (-1) are not taken for a move.
+    const PlasmaPanelHostSettings onTheFirst{QStringLiteral("bottom"), 76, QStringLiteral("autohide"), 0};
+    QVERIFY(settingsFromPlasmaEdit(record, onTheFirst, {QStringLiteral("top"), 76, QStringLiteral("autohide"), 1},
+                                   usual, modes, 48, 4096).isEmpty());
+    QCOMPARE(settingsFromPlasmaEdit(record, onTheFirst, {QStringLiteral("top"), 90, QStringLiteral("none"), 1},
+                                    usual, modes, 48, 4096),
+             (QVariantMap{{QStringLiteral("height"), 90},
+                          {QStringLiteral("visibilityMode"), QStringLiteral("always")}}));
+    QCOMPARE(settingsFromPlasmaEdit(record, onTheFirst, {QStringLiteral("top"), 76, QStringLiteral("autohide"), 0},
+                                    usual, modes, 48, 4096),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}}));
+    QCOMPARE(settingsFromPlasmaEdit(record, onTheFirst, {QStringLiteral("top"), 76, QStringLiteral("autohide"), -1},
+                                    usual, modes, 48, 4096),
+             (QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}}));
+    // Another hiding: the Visibility it stands for.
+    QCOMPARE(taken({QStringLiteral("bottom"), 76, QStringLiteral("none")}),
+             (QVariantMap{{QStringLiteral("visibilityMode"), QStringLiteral("always")}}));
+    QCOMPARE(taken({QStringLiteral("bottom"), 76, QStringLiteral("dodgewindows")}),
+             (QVariantMap{{QStringLiteral("visibilityMode"), QStringLiteral("dodge")}}));
+    // Windows go below, which Arch Dock has no Visibility for, a switched-off
+    // panel's hiding, and a Visibility the panel cannot have now: not taken.
+    QVERIFY(taken({QStringLiteral("bottom"), 76, QStringLiteral("windowsgobelow")}).isEmpty());
+    QVERIFY(taken({QStringLiteral("bottom"), 76, QStringLiteral("none")},
+                  {{QStringLiteral("visible"), false}}).isEmpty());
+    QVERIFY(settingsFromPlasmaEdit(record, before, {QStringLiteral("bottom"), 76, QStringLiteral("dodgewindows")},
+                                   usual, {QStringLiteral("always")}, 48, 4096).isEmpty());
+    // What the panel already says (Panel Studio set it meanwhile) is not set
+    // again.
+    QVERIFY(taken({QStringLiteral("top"), 60, QStringLiteral("none")},
+                  {{QStringLiteral("edge"), QStringLiteral("top")},
+                   {QStringLiteral("height"), 60},
+                   {QStringLiteral("visibilityMode"), QStringLiteral("always")}}).isEmpty());
+    // Plasma's hidings as Visibilities.
+    QVERIFY(panelVisibilityModeForPlasmaHiding(QStringLiteral("none")) == PanelVisibilityMode::AlwaysVisible);
+    QVERIFY(panelVisibilityModeForPlasmaHiding(QStringLiteral("autohide")) == PanelVisibilityMode::AutoHide);
+    QVERIFY(panelVisibilityModeForPlasmaHiding(QStringLiteral("dodgewindows")) ==
+            PanelVisibilityMode::DodgeActiveWindow);
+    QVERIFY(!panelVisibilityModeForPlasmaHiding(QStringLiteral("windowsgobelow")));
+    QVERIFY(!panelVisibilityModeForPlasmaHiding(QString()));
+}
+
+// Where along its edge Plasma holds a panel and how long it shows it, read
+// with its edge, thickness and hiding: each value on its own, Plasma's names
+// on the edge the panel is on (the left end of a side edge, where Plasma's
+// "left" is, is its end), any offset and length limit Plasma holds, and a
+// value Plasma cannot say left unknown without losing the others.
+void PlasmaPanelAdapterTest::readsWherePlasmaHoldsThePanelAlongItsEdge_data()
+{
+    QTest::addColumn<QString>("field");
+    QTest::addColumn<int>("edge");
+    QTest::addColumn<int>("alignment");
+    QTest::addColumn<int>("offset");
+    QTest::addColumn<int>("lengthMode");
+    QTest::addColumn<int>("lower");
+    QTest::addColumn<int>("upper");
+    QTest::addColumn<QString>("unsupported");
+    QTest::addColumn<QString>("expected");
+
+    QTest::newRow("alignment") << "alignment" << 1 << 0 << 100 << 1 << 720 << 720 << QString() << "start";
+    QTest::newRow("alignment on a side edge") << "alignment" << 2 << 0 << 100 << 1 << 720 << 720 << QString()
+                                              << "end";
+    QTest::newRow("offset") << "offset" << 1 << 0 << 100 << 1 << 720 << 720 << QString() << "100";
+    QTest::newRow("offset below zero") << "offset" << 1 << 0 << -8 << 1 << 720 << 720 << QString() << "-8";
+    QTest::newRow("length mode") << "lengthMode" << 1 << 1 << 0 << 0 << 720 << 720 << QString() << "fit";
+    QTest::newRow("shown length") << "shownLength" << 1 << 1 << 0 << 1 << 720 << 720 << QString() << "720";
+    QTest::newRow("lower length limit") << "minimumLength" << 1 << 0 << 8 << 1 << 300 << 900 << QString()
+                                        << "300";
+    QTest::newRow("upper length limit") << "maximumLength" << 1 << 0 << 8 << 1 << 300 << 900 << QString()
+                                        << "900";
+    QTest::newRow("lower length limit below zero") << "minimumLength" << 1 << 1 << 0 << 1 << -320 << 7776
+                                                   << QString() << "-320";
+    QTest::newRow("the rest without the offset") << "alignment" << 1 << 0 << 100 << 1 << 720 << 720
+                                                 << QStringLiteral("offset") << "start";
+    QTest::newRow("the rest without the shown length") << "lengthMode" << 1 << 1 << 0 << 2 << 720 << 720
+                                                       << QStringLiteral("shownLength") << "fill";
+    QTest::newRow("the rest without the lower length limit") << "maximumLength" << 1 << 0 << 8 << 1 << 300
+                                                             << 900 << QStringLiteral("minimumLength")
+                                                             << "900";
+}
+
+void PlasmaPanelAdapterTest::readsWherePlasmaHoldsThePanelAlongItsEdge()
+{
+    using namespace ArchDock;
+    QFETCH(QString, field);
+    QFETCH(int, edge);
+    QFETCH(int, alignment);
+    QFETCH(int, offset);
+    QFETCH(int, lengthMode);
+    QFETCH(int, lower);
+    QFETCH(int, upper);
+    QFETCH(QString, unsupported);
+    QFETCH(QString, expected);
+
+    FakePlasmaHost host;
+    host.values[QStringLiteral("edge")] = edge;
+    host.values[QStringLiteral("alignment")] = alignment;
+    host.values[QStringLiteral("offset")] = offset;
+    host.values[QStringLiteral("lengthMode")] = lengthMode;
+    host.values[QStringLiteral("minimumLength")] = lower;
+    host.values[QStringLiteral("maximumLength")] = upper;
+    if (!unsupported.isEmpty())
+    {
+        host.unsupported.insert(unsupported);
+    }
+    const std::optional<PlasmaPanelHostSettings> held =
+        fixtureAdapter(&host).readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"));
+    QVERIFY(held.has_value());
+    const auto number = [](const std::optional<int> &value)
+    {
+        return value ? QString::number(*value) : QString();
+    };
+    const QString read = field == QLatin1String("alignment") ? held->alignment
+        : field == QLatin1String("offset")                    ? number(held->offset)
+        : field == QLatin1String("lengthMode")                ? held->lengthMode
+        : field == QLatin1String("minimumLength")             ? number(held->minimumLength)
+        : field == QLatin1String("maximumLength")             ? number(held->maximumLength)
+                                                              : number(held->shownLength);
+    QCOMPARE(read, expected);
+    QVERIFY(host.mutationCounts.isEmpty());
+    // A value Plasma cannot say is not known; the edge, thickness and
+    // hiding are read all the same.
+    if (unsupported == QLatin1String("offset"))
+    {
+        QVERIFY(!held->offset.has_value());
+    }
+    if (unsupported == QLatin1String("shownLength"))
+    {
+        QVERIFY(!held->shownLength.has_value());
+    }
+    if (unsupported == QLatin1String("minimumLength"))
+    {
+        QVERIFY(!held->minimumLength.has_value());
+    }
+    QCOMPARE(held->thickness, 76);
+}
+
+// How long Plasma shows a panel, read by a script that does Plasma's own sum
+// (PanelView::preferredSize, Plasma 6.8) with Plasma's own numbers: run here
+// as Plasma's scripting runs it, on a 1920 x 1080 screen. Set, the panel's
+// widgets and Plasma's floating gap (16 px) held between its two limits, the
+// upper one stopping at the screen's end; fitting its content, the content
+// and gap, no longer than the screen; filling it, the whole edge.
+void PlasmaPanelAdapterTest::shownLengthIsPlasmasOwnSum_data()
+{
+    QTest::addColumn<QString>("location");
+    QTest::addColumn<QString>("lengthMode");
+    QTest::addColumn<int>("offset");
+    QTest::addColumn<int>("length");
+    QTest::addColumn<int>("minimum");
+    QTest::addColumn<int>("maximum");
+    QTest::addColumn<bool>("floating");
+    QTest::addColumn<int>("shown");
+
+    QTest::newRow("limits equal") << "bottom" << "custom" << 8 << 400 << 600 << 600 << true << 600;
+    QTest::newRow("limits apart") << "bottom" << "custom" << 8 << 400 << 300 << 900 << true << 416;
+    QTest::newRow("upper limit under the content") << "bottom" << "custom" << 8 << 400 << 300 << 350 << true
+                                                   << 350;
+    QTest::newRow("not floating") << "bottom" << "custom" << 8 << 400 << 300 << 900 << false << 400;
+    QTest::newRow("past the screen's end") << "bottom" << "custom" << 1700 << 400 << 300 << 900 << true << 300;
+    QTest::newRow("lower limit below zero") << "bottom" << "custom" << 0 << 400 << -320 << 7776 << true << 416;
+    QTest::newRow("side edge") << "left" << "custom" << 8 << 400 << 300 << 1500 << true << 416;
+    QTest::newRow("side edge, longer than the screen") << "right" << "custom" << 8 << 1200 << 300 << 1500
+                                                       << true << 1072;
+    QTest::newRow("fit content") << "top" << "fit" << 8 << 400 << 600 << 600 << true << 416;
+    QTest::newRow("fit content, longer than the screen") << "bottom" << "fit" << 8 << 2400 << 600 << 600
+                                                         << true << 1920;
+    QTest::newRow("fill") << "left" << "fill" << 8 << 400 << 600 << 600 << true << 1080;
+}
+
+void PlasmaPanelAdapterTest::shownLengthIsPlasmasOwnSum()
+{
+    QFETCH(QString, location);
+    QFETCH(QString, lengthMode);
+    QFETCH(int, offset);
+    QFETCH(int, length);
+    QFETCH(int, minimum);
+    QFETCH(int, maximum);
+    QFETCH(bool, floating);
+    QFETCH(int, shown);
+
+    // The script, as Arch Dock sends it: the one that asks Plasma for the
+    // screen's size.
+    FakePlasmaHost host;
+    (void)fixtureAdapter(&host).readHostSettings(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"));
+    QString script;
+    for (const QString &sent : std::as_const(host.scripts))
+    {
+        if (sent.contains(QStringLiteral("screenGeometry(")))
+        {
+            script = sent;
+        }
+    }
+    QVERIFY2(!script.isEmpty(), "no script reads how long Plasma shows the panel");
+
+    // Plasma's scripting as far as the script meets it: the panel by its
+    // id, Arch Dock's marks on it, its screen and that screen's size, and
+    // print() for the answer.
+    const auto plasmaWithLimits = [&](int lower, int upper)
+    {
+        return QStringLiteral(
+            "var printed = '';"
+            "function print(text) { printed = String(text); }"
+            "var screenCount = 1;"
+            "function screenGeometry(screen) { return {x: 0, y: 0, width: 1920, height: 1080}; }"
+            "var held = {location: '%1', lengthMode: '%2', offset: %3, length: %4, minimumLength: %5,"
+            " maximumLength: %6, floating: %7, height: 76, screen: 0, alignment: 'left',"
+            " readConfig: function(key, fallback) {"
+            "  return key === 'ownerToken' ? 'owner-1' : key === 'panelId' ? 'panel-1' : fallback; }};"
+            "function panelById(id) { return id === 42 ? held : null; }")
+            .arg(location, lengthMode)
+            .arg(offset)
+            .arg(length)
+            .arg(lower)
+            .arg(upper)
+            .arg(floating ? QStringLiteral("true") : QStringLiteral("false"));
+    };
+    QJSEngine engine;
+    const QJSValue answer =
+        engine.evaluate(plasmaWithLimits(minimum, maximum) + script + QStringLiteral("\nprinted;"));
+    QVERIFY2(!answer.isError(), qPrintable(answer.toString()));
+    QCOMPARE(answer.toString(), QStringLiteral("ARCHDOCK_RESULT:%1").arg(shown));
+
+    // Asked how long Plasma would show the panel with two limits given, the
+    // same sum with those in place of the panel's own (here others, which
+    // would give another length where the limits count), setting nothing.
+    FakePlasmaHost asked;
+    (void)fixtureAdapter(&asked).readShownLengthWithin(42, QStringLiteral("panel-1"), QStringLiteral("owner-1"),
+                                                       minimum, maximum);
+    QCOMPARE(asked.scripts.size(), 1);
+    QVERIFY(asked.mutationCounts.isEmpty());
+    QJSEngine other;
+    const QJSValue within =
+        other.evaluate(plasmaWithLimits(50, 60) + asked.scripts.constFirst() + QStringLiteral("\nprinted;"));
+    QVERIFY2(!within.isError(), qPrintable(within.toString()));
+    QCOMPARE(within.toString(), QStringLiteral("ARCHDOCK_RESULT:%1").arg(shown));
+    // No answer from a failing script, and nothing asked without a panel
+    // and its owner.
+    FakePlasmaHost refused;
+    refused.forcedReplies.append(-1001);
+    QVERIFY(!fixtureAdapter(&refused).readShownLengthWithin(42, QStringLiteral("panel-1"),
+                                                            QStringLiteral("owner-1"), minimum, maximum));
+    FakePlasmaHost unasked;
+    QVERIFY(!fixtureAdapter(&unasked).readShownLengthWithin(-1, QStringLiteral("panel-1"),
+                                                            QStringLiteral("owner-1"), minimum, maximum));
+    QVERIFY(!fixtureAdapter(&unasked).readShownLengthWithin(42, QStringLiteral("panel-1"), QStringLiteral(" "),
+                                                            minimum, maximum));
+    QVERIFY(unasked.scripts.isEmpty());
+}
+
+// What a panel takes of where along its edge Plasma's own settings put it
+// and how long: where they moved it, the alignment it ends with and, at the
+// start or end of its edge, its exact spot, as its own offset past Arch
+// Dock's usual place there (whatever its length mode, a move along or across
+// included; a centred panel's offset moves nothing); set to fit its content
+// or not; set, the length Plasma shows once its mode changed, a length was
+// set on its ruler (see takesALengthOnlyWhereTheLimitsShowAnother) or a
+// panel not set to fit its content changed edge (not the room Plasma's
+// configure button adds while its edit mode is open), with the thickness on
+// a move across, so that both are kept.
+// Not after a move to another screen, and nothing Plasma could not say (an
+// alignment not known takes no place). Plasma's panel is written
+// "edge|thickness|hiding|screen|alignment|offset|mode|shown[|lower|upper]".
+void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows_data()
+{
+    QTest::addColumn<QVariantMap>("own");
+    QTest::addColumn<QString>("before");
+    QTest::addColumn<QString>("after");
+    QTest::addColumn<int>("usualOnTheBottom");
+    QTest::addColumn<QVariantMap>("taken");
+
+    const QString start = QStringLiteral("start");
+    const QVariantMap atTheStart{{QStringLiteral("alignment"), start},
+                                 {QStringLiteral("offset"), 92}};
+    QTest::newRow("alignment") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                               << "bottom|76|none|0|start|8|fixed|600" << 8
+                               << QVariantMap{{QStringLiteral("alignment"), start}};
+    QTest::newRow("position") << QVariantMap{{QStringLiteral("alignment"), start}}
+                              << "bottom|76|none|0|start|8|fixed|600"
+                              << "bottom|76|none|0|start|100|fixed|600" << 8
+                              << QVariantMap{{QStringLiteral("offset"), 92}};
+    QTest::newRow("position, an earlier panel's thickness counted")
+        << QVariantMap{{QStringLiteral("alignment"), start}} << "bottom|76|none|0|start|92|fixed|600"
+        << "bottom|76|none|0|start|150|fixed|600" << 92 << QVariantMap{{QStringLiteral("offset"), 58}};
+    QTest::newRow("moved along onto an earlier panel's edge")
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}, {QStringLiteral("alignment"), start}}
+        << "top|76|none|0|start|8|fixed|600" << "bottom|76|none|0|start|8|fixed|600" << 92
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("bottom")}, {QStringLiteral("offset"), -84}};
+    QTest::newRow("moved across") << atTheStart << "bottom|76|none|0|start|100|fixed|600"
+                                  << "left|76|none|0|end|100|fixed|592" << 8
+                                  << QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")},
+                                                 {QStringLiteral("alignment"), QStringLiteral("end")},
+                                                 {QStringLiteral("height"), 592},
+                                                 {QStringLiteral("width"), 76}};
+    QTest::newRow("moved across, as long there as it was thick") << QVariantMap{}
+        << "bottom|76|none|0|center|8|fixed|600" << "left|76|none|0|center|0|fixed|76" << 8
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")},
+                       {QStringLiteral("height"), 76},
+                       {QStringLiteral("width"), 76}};
+    QTest::newRow("alignment after a drag") << atTheStart << "bottom|76|none|0|start|100|fixed|600"
+                                            << "bottom|76|none|0|end|0|fixed|600" << 8
+                                            << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("end")},
+                                                           {QStringLiteral("offset"), -8}};
+    QTest::newRow("drag, then fill") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                     << "bottom|76|none|0|end|50|fill|800" << 8
+                                     << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("end")},
+                                                    {QStringLiteral("offset"), 42}};
+    QTest::newRow("drag, then fit content") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                            << "bottom|76|none|0|start|100|fit|416" << 8
+                                            << QVariantMap{{QStringLiteral("alignment"), start},
+                                                           {QStringLiteral("offset"), 92},
+                                                           {QStringLiteral("dynamic"), true}};
+    QTest::newRow("to the middle") << atTheStart << "bottom|76|none|0|start|100|fixed|600"
+                                   << "bottom|76|none|0|center|0|fixed|600" << 8
+                                   << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}};
+    QTest::newRow("set from fitting") << QVariantMap{{QStringLiteral("dynamic"), true}}
+                                      << "bottom|76|none|0|center|8|fit|446"
+                                      << "bottom|76|none|0|center|8|fixed|416" << 8
+                                      << QVariantMap{{QStringLiteral("dynamic"), false},
+                                                     {QStringLiteral("width"), 416}};
+    QTest::newRow("fitting from set") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                      << "bottom|76|none|0|center|8|fit|416" << 8
+                                      << QVariantMap{{QStringLiteral("dynamic"), true}};
+    QTest::newRow("shorter") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600|600|600"
+                             << "bottom|76|none|0|center|8|fixed|416|300|600" << 8
+                             << QVariantMap{{QStringLiteral("width"), 416}};
+    // An offset Plasma measures from a side its alignment no longer says
+    // where: no place is taken.
+    QTest::newRow("offset known, alignment not") << QVariantMap{{QStringLiteral("alignment"), start}}
+                                                 << "bottom|76|none|0|start|8|fixed|600"
+                                                 << "bottom|76|none|0|?|100|fixed|600" << 8 << QVariantMap{};
+    QTest::newRow("alignment known, offset not") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                                 << "bottom|76|none|0|start|?|fixed|600" << 8
+                                                 << QVariantMap{{QStringLiteral("alignment"), start}};
+    // Panel Studio's alignment set during the editing (Plasma read again
+    // then), then Plasma's position handle: Plasma's place, from Plasma's side.
+    QTest::newRow("Studio's alignment, then a position")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("end")}}
+        << "bottom|76|none|0|start|8|fixed|600" << "bottom|76|none|0|start|150|fixed|600" << 8
+        << QVariantMap{{QStringLiteral("alignment"), start}, {QStringLiteral("offset"), 142}};
+    // A centred panel's offset moves nothing: Studio's alignment stays.
+    QTest::newRow("Studio's alignment, then the middle snapped back")
+        << QVariantMap{{QStringLiteral("alignment"), start}}
+        << "bottom|76|none|0|center|8|fixed|600" << "bottom|76|none|0|center|0|fixed|600" << 8
+        << QVariantMap{};
+    // Plasma's configure button makes the panel longer while its edit mode
+    // is open; its limits say the length did not change.
+    QTest::newRow("the edit mode's room, limits unchanged") << QVariantMap{}
+        << "bottom|76|none|0|center|8|fixed|446|300|600" << "bottom|76|none|0|center|8|fixed|416|300|600"
+        << 8 << QVariantMap{};
+    // Rows the old rules pass too: what the new ones must not take.
+    QTest::newRow("another screen") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                    << "top|76|none|1|start|100|fixed|500" << 8 << QVariantMap{};
+    QTest::newRow("nothing known") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                   << "bottom|76|none|0|?|?|?|?" << 8 << QVariantMap{};
+    QTest::newRow("a centred panel's offset") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                              << "bottom|76|none|0|center|0|fixed|600" << 8 << QVariantMap{};
+    QTest::newRow("a length the panel has") << QVariantMap{{QStringLiteral("width"), 416}}
+                                            << "bottom|76|none|0|center|8|fixed|600"
+                                            << "bottom|76|none|0|center|8|fixed|416" << 8 << QVariantMap{};
+}
+
+void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows()
+{
+    using namespace ArchDock;
+    QFETCH(QVariantMap, own);
+    QFETCH(QString, before);
+    QFETCH(QString, after);
+    QFETCH(int, usualOnTheBottom);
+    QFETCH(QVariantMap, taken);
+
+    // Arch Dock's usual offset: on the bottom, the thickness of an earlier
+    // panel there counted.
+    const auto usual = [usualOnTheBottom](const QString &edge)
+    {
+        return edge == QLatin1String("bottom") ? usualOnTheBottom : 8;
+    };
+    QCOMPARE(settingsFromPlasmaEdit(panelOnTheBottom(own), plasmaHolds(before), plasmaHolds(after), usual,
+                                    {QStringLiteral("always")}, 48, 4096),
+             taken);
+}
+
+// A move of Plasma's length limits sets a length only where they were moved
+// along edges of one orientation, not by Plasma's ruler alone, and Plasma,
+// asked with the limits as they were, would show another length or cannot
+// say. The ruler moves both limits halfway towards the length the panel has
+// in its edit mode each time its position handle takes the panel out of the
+// middle of its edge, and as far again away each time the handle brings it
+// back (the Alignment menu's own moves of the panel move no limit, but after
+// a drag its Centre for a panel at one end halves them); Arch Dock tells
+// that from the limits after one or two such moves the same way, or a move
+// out and back, however the panel's alignment ends. A person's drag of one limit leaves the other
+// where it was, unless it passes it, when Plasma moves that one with it. A
+// length set ends fitting the content; a move of the limits that sets none,
+// or a length Plasma cannot say, does not.
+void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother_data()
+{
+    QTest::addColumn<QVariantMap>("own");
+    QTest::addColumn<QString>("before");
+    QTest::addColumn<QString>("after");
+    QTest::addColumn<int>("shownBefore"); // 0: Plasma cannot say
+    QTest::addColumn<QString>("asked");   // the limits asked with, "lower-upper"
+    QTest::addColumn<QVariantMap>("taken");
+
+    const QVariantMap fits{{QStringLiteral("dynamic"), true}};
+    QTest::newRow("limits moved, the length as it was")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|500"
+        << "bottom|76|none|0|center|8|fixed|500|300|700" << 500 << "500-500" << QVariantMap{};
+    QTest::newRow("limits moved, another length")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|500"
+        << "bottom|76|none|0|center|8|fixed|450|450|450" << 500 << "500-500"
+        << QVariantMap{{QStringLiteral("width"), 450}};
+    QTest::newRow("limits moved, Plasma cannot say")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|500"
+        << "bottom|76|none|0|center|8|fixed|500|300|700" << 0 << "500-500"
+        << QVariantMap{{QStringLiteral("width"), 500}};
+    QTest::newRow("fitting, then a length set")
+        << fits << "bottom|76|none|0|center|8|fixed|416|416|416"
+        << "bottom|76|none|0|center|8|fixed|500|500|500" << 416 << "416-416"
+        << QVariantMap{{QStringLiteral("dynamic"), false}, {QStringLiteral("width"), 500}};
+    QTest::newRow("fitting, limits moved, the length as it was")
+        << fits << "bottom|76|none|0|center|8|fixed|416|416|416"
+        << "bottom|76|none|0|center|8|fixed|416|300|700" << 416 << "416-416" << QVariantMap{};
+    QTest::newRow("fitting, limits moved, the length not known")
+        << fits << "bottom|76|none|0|center|8|fixed|416|416|416"
+        << "bottom|76|none|0|center|8|fixed|?|300|700" << 500 << "" << QVariantMap{};
+    QTest::newRow("limits as they were: not asked")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600|600|600"
+        << "bottom|76|none|0|center|8|fixed|500|600|600" << 500 << "" << QVariantMap{};
+    QTest::newRow("an earlier limit not known: not asked")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|?"
+        << "bottom|76|none|0|center|8|fixed|450|450|450" << 500 << ""
+        << QVariantMap{{QStringLiteral("width"), 450}};
+
+    // Plasma's ruler, as its position handle takes the panel out of the
+    // middle of its edge, moves both limits halfway towards the length the
+    // panel has then, in Plasma's edit mode with the room for its configure
+    // button (446 here), and as the handle brings it back to the middle, as
+    // far again away from it: no length set.
+    const QVariantMap studiosWidth{{QStringLiteral("width"), 500}};
+    QTest::newRow("the ruler leaving the middle: no length set, not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|433|433|523" << 420 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    QTest::newRow("the ruler back to the middle: no length set, not asked")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 92},
+                       {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|start|100|fixed|446|420|600" << "bottom|76|none|0|center|0|fixed|416|394|754"
+        << 420 << "" << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}};
+    QTest::newRow("the ruler leaving the middle and a length set: asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|450|450|523" << 420 << "420-600"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142},
+                       {QStringLiteral("width"), 450}};
+    QTest::newRow("both limits towards a length outside them: asked")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600|600|600"
+        << "bottom|76|none|0|start|150|fixed|500|500|500" << 600 << "600-600"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142},
+                       {QStringLiteral("width"), 500}};
+    // Both limits halfway towards a length outside them, 400 below the lower
+    // one here: the ruler moves them towards the panel's length only, which
+    // Plasma holds between them, so this is a length set, with the limits
+    // apart as well as at one length.
+    QTest::newRow("both limits apart, moved towards a length outside them: asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|416|410|500" << 420 << "420-600"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142},
+                       {QStringLiteral("width"), 416}};
+    // And halfway towards one past the upper limit, 700 here.
+    QTest::newRow("both limits apart, moved towards a length past the upper one: asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|center|8|fixed|560|560|650" << 420 << "420-600"
+        << QVariantMap{{QStringLiteral("width"), 560}};
+    // The place read when the editing began, centred; the length read later,
+    // once the panel had left the middle: the limits alone tell the ruler's
+    // move back, whatever alignment either was read at.
+    QTest::newRow("back to the middle since the length was read: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|433|523"
+        << "bottom|76|none|0|center|0|fixed|420|420|600" << 433 << "" << QVariantMap{};
+    // Out of the middle and back, Plasma's half of an odd room losing its
+    // fraction: the limits end a pixel short, which is no length set; nor
+    // are both limits 2 pixels off, while 3 pixels are, also where Plasma's
+    // ruler alone leaves them so, twice out of the middle and twice back
+    // (written down as a limit).
+    QTest::newRow("out of the middle and back, a pixel short: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|421|601"
+        << "bottom|76|none|0|center|0|fixed|420|420|600" << 421 << "" << QVariantMap{};
+    QTest::newRow("both limits 2 pixels off: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|421|601"
+        << "bottom|76|none|0|center|8|fixed|419|419|599" << 421 << "" << QVariantMap{};
+    QTest::newRow("both limits 3 pixels off: asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|421|601"
+        << "bottom|76|none|0|center|8|fixed|418|418|598" << 421 << "421-601"
+        << QVariantMap{{QStringLiteral("width"), 418}};
+    // The ruler's own moves, told from the limits alone: out of the middle
+    // from a limit an odd distance from the panel's length, Plasma dropping
+    // the half pixel as it stores the limit; with the lower limit a few
+    // pixels from the panel's length, so that it moves by a pixel only; twice
+    // out of the middle, the second time by the Centre of Plasma's Alignment
+    // menu, which for a panel dragged to one end halves the limits again and
+    // leaves the panel there; twice back to the middle, the menu taking the
+    // panel to the end between without moving the limits (its Start and End
+    // both do so for a centred panel once it was dragged in the same
+    // editing).
+    QTest::newRow("out of the middle, a limit an odd distance from the panel: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|421|600"
+        << "bottom|76|none|0|start|150|fixed|433|433|523" << 421 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    QTest::newRow("out of the middle, the lower limit near the panel's length: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|443|573"
+        << "bottom|76|none|0|start|150|fixed|444|444|509" << 443 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    QTest::newRow("twice out of the middle: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|439|439|484" << 420 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    QTest::newRow("twice back to the middle: not asked")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 92},
+                       {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|start|100|fixed|446|420|520" << "bottom|76|none|0|center|0|fixed|416|342|742"
+        << 420 << "" << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}};
+    // A person's length set moving both limits by the same amount, 10 pixels
+    // longer here, with the panel dragged out of the middle once after it or
+    // before it: the limits end where one move of the ruler takes them,
+    // towards a length 20 pixels past the panel's, so the length set is taken
+    // for the ruler's move (written down as a limit).
+    QTest::newRow("both limits moved alike, then out of the middle: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|438|438|528" << 420 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    QTest::newRow("out of the middle, then both limits moved alike: not asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|443|443|533" << 420 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
+    // A person's drag of one limit leaves the other where it was, unless it
+    // passes it, when Plasma moves that one with it (as in the two rows that
+    // shorten Arch Dock's own length below); a drag of the upper limit alone
+    // is a length set even where it ends where the ruler would have taken
+    // it; and the ruler cannot move Arch Dock's own length, both limits at
+    // one length, so a few pixels less on it is a length set, and so are two.
+    QTest::newRow("the upper limit alone moved as far as the ruler would: asked")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|600|420|600"
+        << "bottom|76|none|0|center|8|fixed|523|420|523" << 600 << "420-600"
+        << QVariantMap{{QStringLiteral("width"), 523}};
+    QTest::newRow("a length a few pixels shorter, both limits with it: asked")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|500"
+        << "bottom|76|none|0|center|8|fixed|496|496|496" << 500 << "500-500"
+        << QVariantMap{{QStringLiteral("width"), 496}};
+    QTest::newRow("a length two pixels shorter, both limits with it: asked")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|500|500|500"
+        << "bottom|76|none|0|center|8|fixed|498|498|498" << 500 << "500-500"
+        << QVariantMap{{QStringLiteral("width"), 498}};
+    // Written down as limits, where Arch Dock takes the length Plasma shows:
+    // three moves of the limits out of the middle (a drag, the menu's Centre
+    // halving them again, and after Centre again a drag); three moves back to
+    // the middle, the menu taking the panel to the end between without moving
+    // them; once out and three times back, the half pixel Plasma dropped
+    // doubled by each move back (as twice out and twice back, the 3 pixel row
+    // above); the panel in Plasma's edit mode as long as its upper limit, so
+    // that the ruler moves the lower one alone, as a person's drag does; back
+    // to the middle with the upper limit doubled past the screen's end, which
+    // Plasma brings in there.
+    QTest::newRow("three times out of the middle: asked, the length taken")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
+        << "bottom|76|none|0|start|150|fixed|442|442|465" << 420 << "420-600"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142},
+                       {QStringLiteral("width"), 442}};
+    QTest::newRow("three times back to the middle: asked, the length taken")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 92},
+                       {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|start|100|fixed|446|420|460" << "bottom|76|none|0|center|0|fixed|416|238|558"
+        << 420 << "420-460"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}, {QStringLiteral("width"), 416}};
+    QTest::newRow("once out of the middle and three times back: asked, the length taken")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 92},
+                       {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|start|100|fixed|446|421|460" << "bottom|76|none|0|center|0|fixed|416|342|502"
+        << 421 << "421-460"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}, {QStringLiteral("width"), 416}};
+    QTest::newRow("the ruler moving the lower limit alone: asked, the length taken")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|440|420|440"
+        << "bottom|76|none|0|start|150|fixed|430|430|440" << 420 << "420-440"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142},
+                       {QStringLiteral("width"), 430}};
+    QTest::newRow("back to the middle, the upper limit brought in at the screen's end: asked, the length taken")
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 92},
+                       {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|start|100|fixed|446|420|626" << "bottom|76|none|0|center|0|fixed|416|394|700"
+        << 420 << "420-626"
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("center")}, {QStringLiteral("width"), 416}};
+
+    // Plasma keeps the length limits apart for the top and bottom and for
+    // the side edges, and reads them back on a move across: those of another
+    // edge set no length. A move alone takes no length from a panel that fits
+    // its content.
+    QTest::newRow("fitting, moved across: not asked, Fit content stays")
+        << fits << "bottom|76|none|0|center|8|fixed|600|600|600" << "left|76|none|0|center|0|fixed|300|300|300"
+        << 600 << "" << QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")}};
+    QTest::newRow("set to a length, moved across: not asked, the length there taken")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600|600|600"
+        << "left|76|none|0|center|0|fixed|300|300|300" << 600 << ""
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")}, {QStringLiteral("height"), 300},
+                       {QStringLiteral("width"), 76}};
+    QTest::newRow("fitting, moved along: Fit content stays")
+        << QVariantMap{{QStringLiteral("dynamic"), true}, {QStringLiteral("width"), 500}}
+        << "bottom|76|none|0|center|8|fixed|600|600|600" << "top|76|none|0|center|8|fixed|600|600|600" << 600
+        << "" << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}};
+    QTest::newRow("set to a length, moved along: the length there taken")
+        << studiosWidth << "bottom|76|none|0|center|8|fixed|600|600|600"
+        << "top|76|none|0|center|8|fixed|600|600|600" << 600 << ""
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}, {QStringLiteral("width"), 600}};
+}
+
+void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother()
+{
+    using namespace ArchDock;
+    QFETCH(QVariantMap, own);
+    QFETCH(QString, before);
+    QFETCH(QString, after);
+    QFETCH(int, shownBefore);
+    QFETCH(QString, asked);
+    QFETCH(QVariantMap, taken);
+
+    QString askedWith;
+    const auto shownWithin = [&askedWith, shownBefore](int least, int most) -> std::optional<int>
+    {
+        askedWith = QStringLiteral("%1-%2").arg(least).arg(most);
+        return shownBefore > 0 ? std::optional<int>(shownBefore) : std::nullopt;
+    };
+    QCOMPARE(settingsFromPlasmaEdit(panelOnTheBottom(own), plasmaHolds(before), plasmaHolds(after),
+                                    [](const QString &) { return 8; }, {QStringLiteral("always")}, 48, 4096,
+                                    {}, {}, shownWithin),
+             taken);
+    QCOMPARE(askedWith, asked);
+}
+
+// The steps of Plasma's ruler and Alignment menu that the stand-in plays for
+// the tests that edit a panel in Plasma, played on their own: each leaves
+// Plasma's panel where Plasma 6.8.4's own ruler leaves it after the same
+// steps, or, where that ruler's position handle stops short or where it
+// leaves the panel depends on how the handle was dragged, is not followed
+// and leaves the panel as it was. A panel along an 800 px top edge, 446 px
+// long in Plasma's edit mode, its settings just opened. A step is "menu
+// start|centre|end", "drag start|end <offset>" or "snap" (the position
+// handle dragged to the middle); Plasma's panel after it is "alignment
+// offset lower/upper", or "not followed".
+void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler_data()
+{
+    QTest::addColumn<QString>("start");
+    QTest::addColumn<QStringList>("steps");
+    QTest::addColumn<QStringList>("plasma");
+
+    // Before any drag, the menu sets the alignment alone.
+    QTest::newRow("the menu before a drag: start") << "centre 0 420/600" << QStringList{"menu start"}
+        << QStringList{"start 0 420/600"};
+    QTest::newRow("the menu before a drag: end") << "centre 0 420/600" << QStringList{"menu end"}
+        << QStringList{"end 0 420/600"};
+    QTest::newRow("the menu before a drag: centre") << "start 8 420/600" << QStringList{"menu centre"}
+        << QStringList{"centre 8 420/600"};
+    // The alignment the panel already has changes nothing.
+    QTest::newRow("the alignment it has, after a drag") << "start 8 420/600"
+        << QStringList{"drag start 50", "menu start"} << QStringList{"start 50 420/600", "start 50 420/600"};
+    QTest::newRow("centre for a centred panel, after a drag") << "centre 0 420/600"
+        << QStringList{"snap", "menu centre"} << QStringList{"centre 0 420/600", "centre 0 420/600"};
+    // After a drag, Start and End both take a centred panel to the end, and
+    // the other end takes a panel at one end there: offset 0, the limits
+    // kept.
+    QTest::newRow("start for a centred panel, after a drag") << "centre 0 420/600"
+        << QStringList{"snap", "menu start"} << QStringList{"centre 0 420/600", "end 0 420/600"};
+    QTest::newRow("end for a centred panel, after a drag") << "centre 0 420/600"
+        << QStringList{"snap", "menu end"} << QStringList{"centre 0 420/600", "end 0 420/600"};
+    QTest::newRow("the other end, after a drag") << "start 8 420/600"
+        << QStringList{"drag start 50", "menu end"} << QStringList{"start 50 420/600", "end 0 420/600"};
+    // A drag out of the middle halves the room between the limits and the
+    // panel, the fraction dropped. After a drag, the menu's Centre for a
+    // panel at one end halves it again and leaves the panel there, the
+    // ruler then out of step with it: only a drag to where the panel is, or
+    // the alignment it has, is followed.
+    const QStringList halvedTwice{"start 150 433/523", "start 150 439/484"};
+    QTest::newRow("centre at one end, then a drag to where it is") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "drag start 150"}
+        << halvedTwice + QStringList{"start 150 439/484"};
+    QTest::newRow("centre at one end, then the alignment it has") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "menu start"}
+        << halvedTwice + QStringList{"start 150 439/484"};
+    QTest::newRow("centre at one end, then a drag elsewhere") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "drag start 100"} << halvedTwice + QStringList{"not followed"};
+    QTest::newRow("centre at one end, then the middle") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "snap"} << halvedTwice + QStringList{"not followed"};
+    QTest::newRow("centre at one end, then centre again") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "menu centre"} << halvedTwice + QStringList{"not followed"};
+    QTest::newRow("centre at one end, then the other end") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "menu end"} << halvedTwice + QStringList{"not followed"};
+    QTest::newRow("centre at one end after a drag along it, then centre again") << "start 8 420/600"
+        << QStringList{"drag start 50", "menu centre", "menu centre"}
+        << QStringList{"start 50 420/600", "start 50 433/523", "not followed"};
+    // Back to the middle the room is doubled, as far as the upper limit
+    // reaching the screen's end; past it, the handle stops short of the
+    // middle or Plasma brings the limit in by the way the handle went.
+    QTest::newRow("the middle, the upper limit doubled to the screen's end") << "start 8 420/623"
+        << QStringList{"snap"} << QStringList{"centre 0 394/800"};
+    QTest::newRow("the middle from the end, the upper limit doubled to the screen's end") << "end 8 420/623"
+        << QStringList{"snap"} << QStringList{"centre 0 394/800"};
+    QTest::newRow("the middle, the upper limit doubled past the screen's end") << "start 8 420/624"
+        << QStringList{"snap"} << QStringList{"not followed"};
+    QTest::newRow("the middle, out of the handle's reach") << "start 8 420/628" << QStringList{"snap"}
+        << QStringList{"not followed"};
+    QTest::newRow("the middle from the end, out of the handle's reach") << "end 8 420/628"
+        << QStringList{"snap"} << QStringList{"not followed"};
+}
+
+void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler()
+{
+    QFETCH(QString, start);
+    QFETCH(QStringList, steps);
+    QFETCH(QStringList, plasma);
+
+    const QStringList alignments{QStringLiteral("start"), QStringLiteral("centre"), QStringLiteral("end")};
+    const auto panel = [&alignments](const FakePlasmaHost &host)
+    {
+        return QStringLiteral("%1 %2 %3/%4")
+            .arg(alignments.value(host.values.value(QStringLiteral("alignment"))))
+            .arg(host.values.value(QStringLiteral("offset")))
+            .arg(host.values.value(QStringLiteral("minimumLength")))
+            .arg(host.values.value(QStringLiteral("maximumLength")));
+    };
+    const QRegularExpressionMatch begins =
+        QRegularExpression(QStringLiteral("^(\\w+) (\\d+) (\\d+)/(\\d+)$")).match(start);
+    QVERIFY(begins.hasMatch());
+    FakePlasmaHost host;
+    host.values.insert(QStringLiteral("edge"), 0);
+    host.values.insert(QStringLiteral("alignment"), alignments.indexOf(begins.captured(1)));
+    host.values.insert(QStringLiteral("offset"), begins.captured(2).toInt());
+    host.values.insert(QStringLiteral("minimumLength"), begins.captured(3).toInt());
+    host.values.insert(QStringLiteral("maximumLength"), begins.captured(4).toInt());
+    host.values.insert(QStringLiteral("lengthMode"), 1);
+    host.setEditMode(true);
+    QCOMPARE(host.side(), 800);
+    QCOMPARE(host.shown(), 446);
+
+    for (qsizetype index = 0; index < steps.size(); ++index)
+    {
+        const QStringList step = steps.at(index).split(QLatin1Char(' '));
+        const QString was = panel(host);
+        const qsizetype notFollowed = host.stepsNotFollowed.size();
+        if (step.first() == QLatin1String("menu"))
+        {
+            host.chooseAlignment(alignments.indexOf(step.at(1)));
+        }
+        else if (step.first() == QLatin1String("drag"))
+        {
+            host.dragPositionHandle(alignments.indexOf(step.at(1)), step.at(2).toInt());
+        }
+        else
+        {
+            host.snapToMiddle();
+        }
+        const bool followed = host.stepsNotFollowed.size() == notFollowed;
+        const QString seen = followed ? panel(host) : QStringLiteral("not followed");
+        QVERIFY2(seen == plasma.at(index),
+                 qPrintable(QStringLiteral("after %1: %2, not %3").arg(steps.at(index), seen, plasma.at(index))));
+        if (!followed)
+        {
+            QCOMPARE(panel(host), was);
+        }
+    }
+}
+
+// A lower length limit Plasma's ruler took below zero (its snap to the
+// middle doubles the room between a limit and the panel) does not stop Arch
+// Dock from putting the panel back: Plasma's limits are read as they are and
+// set anew.
+void PlasmaPanelAdapterTest::placesAPanelWhoseLowerLimitPlasmaTookBelowZero()
+{
+    using namespace ArchDock;
+    NativePanelPlacement placement;
+    placement.fixedLength = 416;
+    FakePlasmaHost host;
+    host.values[QStringLiteral("minimumLength")] = -320;
+    host.values[QStringLiteral("maximumLength")] = 7776;
+    const PlasmaPanelPlacementApplyResult result = fixtureAdapter(&host).applyPlacement(
+        42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), placement);
+    QVERIFY2(result.success(), qPrintable(result.errorCode));
+    QCOMPARE(host.values.value(QStringLiteral("minimumLength")), 416);
+    QCOMPARE(host.values.value(QStringLiteral("maximumLength")), 416);
+}
+
+// An offset Plasma holds past the screen's corner (its ruler can leave one
+// there: an arrow key on its position handle while the panel's upper length
+// limit is longer than the screen) does not stop Arch Dock from putting the
+// panel back either: the offset is read as it is and set anew.
+void PlasmaPanelAdapterTest::placesAPanelPlasmaHeldPastTheCorner()
+{
+    using namespace ArchDock;
+    NativePanelPlacement placement;
+    placement.offset = 8;
+    FakePlasmaHost host;
+    host.values[QStringLiteral("offset")] = -2176;
+    const PlasmaPanelPlacementApplyResult result = fixtureAdapter(&host).applyPlacement(
+        42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), placement);
+    QVERIFY2(result.success(), qPrintable(result.errorCode));
+    QCOMPARE(host.values.value(QStringLiteral("offset")), 8);
+}
+
+// An offset or a length limit Plasma holds among the numbers Arch Dock's
+// scripts answer with when they fail (-1000 to -1005; Plasma's ruler can
+// leave one there) is read as the next number past them, a value still,
+// never a failure. The read scripts Arch Dock sends are run here as Plasma's
+// scripting runs them.
+void PlasmaPanelAdapterTest::readsAHeldValueAmongTheFailureAnswersAsAValue()
+{
+    using namespace ArchDock;
+    FakePlasmaHost host;
+    (void)fixtureAdapter(&host).applyPlacement(
+        42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), NativePanelPlacement{});
+    for (const QString &property :
+         {QStringLiteral("offset"), QStringLiteral("minimumLength"), QStringLiteral("maximumLength")})
+    {
+        QString script;
+        for (const QString &sent : std::as_const(host.scripts))
+        {
+            if (sent.contains(QStringLiteral("typeof panel.%1 === 'undefined'").arg(property)) &&
+                !sent.contains(QStringLiteral("panel.%1 = ").arg(property)))
+            {
+                script = sent;
+                break;
+            }
+        }
+        QVERIFY2(!script.isEmpty(), qPrintable(QStringLiteral("no script reads %1").arg(property)));
+        for (int held = -1007; held <= -999; ++held)
+        {
+            QJSEngine engine;
+            const QString plasma = QStringLiteral(
+                "var printed = '';"
+                "function print(text) { printed = String(text); }"
+                "var screenCount = 1;"
+                "function screenGeometry(screen) { return {x: 0, y: 0, width: 1920, height: 1080}; }"
+                "var held = {location: 'bottom', lengthMode: 'custom', offset: 8, length: 400,"
+                " minimumLength: 600, maximumLength: 600, floating: true, height: 76, screen: 0,"
+                " alignment: 'left', readConfig: function(key, fallback) {"
+                "  return key === 'ownerToken' ? 'owner-1' : key === 'panelId' ? 'panel-1' : fallback; }};"
+                "held.%1 = %2;"
+                "function panelById(id) { return id === 42 ? held : null; }")
+                .arg(property)
+                .arg(held);
+            const QJSValue answer = engine.evaluate(plasma + script + QStringLiteral("\nprinted;"));
+            QVERIFY2(!answer.isError(), qPrintable(answer.toString()));
+            const int read = held >= -1005 && held <= -1000 ? -1006 : held;
+            QCOMPARE(answer.toString(), QStringLiteral("ARCHDOCK_RESULT:%1").arg(read));
+        }
+    }
+}
+
+// Qt's script engine, which runs one of Arch Dock's scripts here, needs an
+// application object.
+QTEST_GUILESS_MAIN(PlasmaPanelAdapterTest)
 
 #include "PlasmaPanelAdapterTest.moc"
