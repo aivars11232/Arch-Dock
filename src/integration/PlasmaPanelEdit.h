@@ -39,14 +39,14 @@ namespace ArchDock
 // (on a move across Plasma keeps its own value, whose name then turns: its
 // left is a side edge's end), and at the start or end its exact spot, as its
 // own offset past Arch Dock's usual place on the edge it ends on
-// (`usualOffsetOn` gives that place: 8 px in from the corner, plus the
-// thickness and 8 px more of each switched-on panel listed before it on
-// that edge and screen; their length is not counted): whatever its length,
-// a spot taken before Fill or Fit content was chosen is kept, and on a move
-// along an edge Plasma keeps its offset, so the panel stays where Plasma
-// shows it. A centred panel's offset moves nothing
-// (Plasma does not use it there), and nothing is taken of the place where
-// Plasma could not say its alignment.
+// (`usualOffsetOn` gives that place for an edge and the alignment there:
+// 8 px in from the corner the panel stands at, plus the length and 8 px
+// more of each switched-on panel listed before it at that corner of the
+// edge and screen): whatever its length, a spot taken before Fill or Fit
+// content was chosen is kept, and on a move along an edge Plasma keeps its
+// offset, so the panel stays where Plasma shows it. A centred panel's
+// offset moves nothing (Plasma does not use it there), and nothing is
+// taken of the place where Plasma could not say its alignment.
 //
 // How long: fitting its content or not is taken, filling the edge is not
 // (put back). Set to a length, the panel takes the length Plasma shows when
@@ -162,7 +162,7 @@ inline bool plasmaRulerMovedTheLimits(const PlasmaPanelHostSettings &before, con
 inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
                                           const PlasmaPanelHostSettings &before,
                                           const PlasmaPanelHostSettings &after,
-                                          const std::function<int(const QString &)> &usualOffsetOn,
+                                          const std::function<int(const QString &, const QString &)> &usualOffsetOn,
                                           const QStringList &visibilityModes,
                                           int smallest,
                                           int largest,
@@ -223,7 +223,7 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         if (moved && !centred && after.offset)
         {
             // As far as Panel Studio's Offset goes either way.
-            const int offset = std::clamp(*after.offset - usualOffsetOn(edge), -4096, 4096);
+            const int offset = std::clamp(*after.offset - usualOffsetOn(edge, after.alignment), -4096, 4096);
             if (offset != record.value(QStringLiteral("offset")).toInt())
             {
                 values.insert(QStringLiteral("offset"), offset);

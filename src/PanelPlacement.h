@@ -152,6 +152,23 @@ struct NativePanelPlacementResult
     const NativePanelPlacementRequest &request,
     const NativePlacementCapabilities &capabilities = {});
 
+// The corner of its edge a panel stands at: the first (left, or the top of
+// a side edge), the last (right, or the bottom), or neither (centred).
+enum class EdgeEnd
+{
+    First,
+    Middle,
+    Last,
+};
+
+// The corner a panel aligned `alignment` (however its settings spell it)
+// stands at on `edge`. A bar starts at the first corner; Plasma stands a
+// panel it holds on a side edge with its start at the bottom, the last
+// corner. Centred, or on an edge or alignment not known: neither.
+[[nodiscard]] EdgeEnd edgeEnd(const QString &edge, const QString &alignment, bool bar);
+
+// An edge panel as the usual place counts it: its thickness, its saved
+// length along the edge, and the corner it stands at.
 struct EdgePanel
 {
     QString id;
@@ -159,8 +176,16 @@ struct EdgePanel
     int screenIndex = -1;
     int thickness = 0;
     bool visible = false;
+    int length = 0;
+    EdgeEnd end = EdgeEnd::Middle;
 };
 
+// The room switched-on panels take across an edge of a screen: 8 px, plus
+// the thickness and 8 px more of each.
 int edgeReserve(const QList<EdgePanel> &panels, const QString &edge, int screenIndex);
+// Arch Dock's usual place along its edge for `panelId`: 8 px in from the
+// corner it stands at, plus the length and 8 px more of each switched-on
+// panel listed before it at that corner of the same edge and screen. A
+// centred panel, or one not listed, is at 8 px.
 int edgeOffset(const QList<EdgePanel> &panels, const QString &panelId);
 }

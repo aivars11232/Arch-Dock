@@ -986,8 +986,8 @@ def run_interaction_matrix(free_panel):
                     continue
                 observations[(value["kind"], value["panel"], value.get("app", ""))] = value
 
-    def wait_for(predicate, description):
-        deadline = time.monotonic() + 8
+    def wait_for(predicate, description, seconds=8):
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             pump()
             if result := predicate():
@@ -1683,13 +1683,14 @@ def run_interaction_matrix(free_panel):
               f"{full[0]},{full[1]} throughout, {shown_frame[2]}x{shown_frame[3]} at {shown_frame[0]},"
               f"{shown_frame[1]} beside the panel shown)", flush=True)
 
-    # The compositor's window of Plasma's panel along the edge it stands
-    # on: where it starts and how long it is. Across the edge Plasma
-    # moves it itself (a panel moved onto an edge where another panel
-    # keeps room stands beside that one while the edit mode is open, and
-    # takes the room once it closes), so that part is left out.
-    def panel_window(edge):
-        window_id = (observations.get(("host", "bottom", ""), {}).get("nativeState") or {}).get("windowId")
+    # The compositor's window of Plasma's panel (the bottom one unless
+    # another is named) along the edge it stands on: where it starts and
+    # how long it is. Across the edge Plasma moves it itself (a panel moved
+    # onto an edge where another panel keeps room stands beside that one
+    # while the edit mode is open, and takes the room once it closes), so
+    # that part is left out.
+    def panel_window(edge, panel="bottom"):
+        window_id = (observations.get(("host", panel, ""), {}).get("nativeState") or {}).get("windowId")
         frame = next(([w["x"], w["y"], w["width"], w["height"]] for w in kwin_geometry()["windows"]
                       if w["id"] == window_id), None)
         if frame is None:
@@ -2271,6 +2272,78 @@ def run_interaction_matrix(free_panel):
               "moved panel with stands draws its dock past itself along the edge it now stands on; a side panel "
               "made thicker than it is long and than 256 px keeps the thickness and the length Plasma shows when "
               "moved back to a flat edge where Plasma shows it as long as on the side edge", flush=True)
+
+    # Two of Plasma's panels at the same end of one edge, each set to a
+    # length: the later one stands past the earlier one, the earlier one's
+    # length and 8 px more from that end, not over it. The bottom panel is
+    # set 500 px long at the start of the bottom edge; a new panel, added on
+    # a free edge as Panel Studio adds one, is moved to the start of the
+    # bottom edge and set 400 px long. Both have the plain look, so the
+    # picture shows the two panels alone; it is taken before anything is
+    # checked, so that code without the fix shows what it does too. The new
+    # panel is removed and the bottom panel set back afterwards.
+    def plasma_panels_at_one_end_stand_side_by_side():
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("edge", "width", "height", "dynamic", "alignment",
+                                                  "visibilityMode", "offset")
+                if before.get(key) is not None}
+        own = {key: before.get(key) for key in plain_look if before.get(key) is not None}
+        # Its thickness, which on a side edge is its Width.
+        thickness = int(before["width" if before.get("edge") in ("left", "right") else "height"])
+        side_by_side = dict(plain_look, edge="bottom", visibilityMode="always", alignment="start",
+                            dynamic=False, height=thickness, offset=0)
+
+        # Where Plasma holds a panel: its edge, alignment, offset along the
+        # edge and length mode.
+        def held(panel):
+            native_id = int(panel_call("dockConfiguration", "(s)", (panel,))["nativePanelId"])
+            return json.loads(str(call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell",
+                                       "evaluateScript", "(s)",
+                                       (f"var p = panelById({native_id}); print(JSON.stringify({{"
+                                        "edge: String(p.location), alignment: String(p.alignment), "
+                                        "offset: p.offset, lengthMode: String(p.lengthMode)}));",))).strip())
+
+        configure("bottom", dict(side_by_side, width=500))
+        free_edge = next(edge for edge in ("top", "left", "right")
+                         if edge not in panel_call("occupiedScreenEdges"))
+        second = panel_call("createNativePanel", "(ss)", (free_edge, "launcher"))
+        assert second, f"no new edge panel on the {free_edge} edge"
+        try:
+            # A new panel's dock reports once Plasma has loaded it.
+            wait_for(lambda: observations.get(("host", second, "")), "the new panel's dock reports", seconds=30)
+            configure(second, dict(side_by_side, width=400))
+
+            # Both panels as Plasma holds them, with their windows along the
+            # edge, once both stand at the start of the bottom edge set to a
+            # length and two readings agree (Plasma lays a panel out again a
+            # moment after a change).
+            def placed():
+                now = {panel: dict(held(panel), window=panel_window("bottom", panel))
+                       for panel in ("bottom", second)}
+                return now if all(state["edge"] == "bottom" and state["alignment"] == "left"
+                                  and state["lengthMode"] == "custom" and state["window"]
+                                  for state in now.values()) else None
+
+            shown = wait_for(lambda: (lambda first: first if first == placed() else None)(placed()),
+                             "both panels at the start of the bottom edge, each set to a length", seconds=30)
+            time.sleep(1)
+            evidence_shot("side-by-side-1-two-panels")
+            first, later = shown["bottom"], shown[second]
+            assert first["offset"] == 8, ("the first panel not 8 px in from the start of the edge", first)
+            assert later["offset"] == 8 + 500 + 8, ("the later panel not past the first one", first, later)
+            assert later["window"][0] >= first["window"][0] + first["window"][1], \
+                ("the later panel's window over the first one's", first, later)
+        finally:
+            removal = panel_call("removePanel", "(s)", (second,))
+            assert removal["success"], removal
+            wait_for(lambda: panel_window("bottom", second) is None, "the new panel gone", seconds=30)
+            configure("bottom", own)
+            configure("bottom", kept)
+            wait_for(lambda: held("bottom")["edge"] == kept.get("edge", "bottom"),
+                     "the bottom panel set back on its edge", seconds=30)
+        print(f"PASS: two of Plasma's panels at the start of one edge, each set to a length, stand side by side, "
+              f"the later one {later['offset']} px in, past the first one ({first['window'][1]} px long from "
+              f"{first['window'][0]}), not over it", flush=True)
 
     folder_app_ids = {}
 
@@ -4005,6 +4078,7 @@ def run_interaction_matrix(free_panel):
         deep_segment_whole_in_the_clear_window()
         used_cover_panel_over_a_maximized_window()
         plasma_edits_of_the_panel_are_kept()
+        plasma_panels_at_one_end_stand_side_by_side()
 
     def run_runtime_ui_matrix():
         import subprocess

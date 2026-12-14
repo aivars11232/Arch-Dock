@@ -1996,7 +1996,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (const std::optional<int> side =
                     screenLengthAlongEdge(candidate.host.screenId, candidate.host.screenIndex, edge))
             {
-                const int usual = usualNativePanelOffset(candidate.identity.id, edge, candidate.host.screenIndex);
+                const int usual = usualNativePanelOffset(candidate.identity.id, edge, candidate.host.screenIndex,
+                                                         candidate.placement.alignment, false);
                 const int length = ArchDock::isSideEdge(edge) ? candidate.placement.height
                                                               : candidate.placement.width;
                 const int own = candidate.placement.offset.value_or(0);

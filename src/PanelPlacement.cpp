@@ -386,6 +386,25 @@ int edgeReserve(const QList<EdgePanel> &panels, const QString &edge, int screenI
     return reserve;
 }
 
+EdgeEnd edgeEnd(const QString &edge, const QString &alignment, bool bar)
+{
+    const std::optional<NativePanelEdge> placedEdge = normalizedEdge(edge);
+    if (!placedEdge)
+    {
+        return EdgeEnd::Middle;
+    }
+    const std::optional<NativePanelAlignment> placed = normalizedAlignment(alignment, *placedEdge);
+    if (!placed || *placed == NativePanelAlignment::Center)
+    {
+        return EdgeEnd::Middle;
+    }
+    const bool side = *placedEdge == NativePanelEdge::Left || *placedEdge == NativePanelEdge::Right;
+    const bool start = *placed == NativePanelAlignment::Start;
+    // Plasma's own "right" on a side edge, where it stands a panel's start,
+    // is the bottom.
+    return start != (side && !bar) ? EdgeEnd::First : EdgeEnd::Last;
+}
+
 int edgeOffset(const QList<EdgePanel> &panels, const QString &panelId)
 {
     const auto current = std::find_if(
@@ -395,7 +414,7 @@ int edgeOffset(const QList<EdgePanel> &panels, const QString &panelId)
         {
             return panel.id == panelId;
         });
-    if (current == panels.cend())
+    if (current == panels.cend() || current->end == EdgeEnd::Middle)
     {
         return 8;
     }
@@ -404,9 +423,9 @@ int edgeOffset(const QList<EdgePanel> &panels, const QString &panelId)
     for (auto panel = panels.cbegin(); panel != current; ++panel)
     {
         if (panel->visible && panel->edge == current->edge &&
-            panel->screenIndex == current->screenIndex)
+            panel->screenIndex == current->screenIndex && panel->end == current->end)
         {
-            offset += qMax(0, panel->thickness) + 8;
+            offset += qMax(0, panel->length) + 8;
         }
     }
     return offset;

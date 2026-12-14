@@ -992,8 +992,9 @@ void PlasmaPanelAdapterTest::takesWhatPlasmaEditsChanged()
     const PlasmaPanelHostSettings before{QStringLiteral("bottom"), 76, QStringLiteral("autohide")};
     const QStringList modes{QStringLiteral("always"), QStringLiteral("auto-hide"),
                             QStringLiteral("dodge"), QStringLiteral("cover")};
-    // Arch Dock's usual offset, the same along every edge here.
-    const auto usual = [](const QString &) { return 8; };
+    // Arch Dock's usual offset, the same along every edge and at either
+    // corner here.
+    const auto usual = [](const QString &, const QString &) { return 8; };
     const auto taken = [&](const PlasmaPanelHostSettings &after, const QVariantMap &own = {})
     {
         QVariantMap panel = record;
@@ -1308,7 +1309,7 @@ void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows_data()
     QTest::addColumn<QVariantMap>("own");
     QTest::addColumn<QString>("before");
     QTest::addColumn<QString>("after");
-    QTest::addColumn<int>("usualOnTheBottom");
+    QTest::addColumn<int>("usualAtTheBottomStart");
     QTest::addColumn<QVariantMap>("taken");
 
     const QString start = QStringLiteral("start");
@@ -1321,9 +1322,15 @@ void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows_data()
                               << "bottom|76|none|0|start|8|fixed|600"
                               << "bottom|76|none|0|start|100|fixed|600" << 8
                               << QVariantMap{{QStringLiteral("offset"), 92}};
-    QTest::newRow("position, an earlier panel's thickness counted")
+    QTest::newRow("position, past an earlier panel at that corner")
         << QVariantMap{{QStringLiteral("alignment"), start}} << "bottom|76|none|0|start|92|fixed|600"
         << "bottom|76|none|0|start|150|fixed|600" << 92 << QVariantMap{{QStringLiteral("offset"), 58}};
+    // The usual place at the corner Plasma ends with, not the one the
+    // panel's settings name: none stands at the end before it.
+    QTest::newRow("moved to the other corner, past nothing there")
+        << QVariantMap{{QStringLiteral("alignment"), start}} << "bottom|76|none|0|start|92|fixed|600"
+        << "bottom|76|none|0|end|150|fixed|600" << 92
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("end")}, {QStringLiteral("offset"), 142}};
     QTest::newRow("moved along onto an earlier panel's edge")
         << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}, {QStringLiteral("alignment"), start}}
         << "top|76|none|0|start|8|fixed|600" << "bottom|76|none|0|start|8|fixed|600" << 92
@@ -1408,14 +1415,15 @@ void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows()
     QFETCH(QVariantMap, own);
     QFETCH(QString, before);
     QFETCH(QString, after);
-    QFETCH(int, usualOnTheBottom);
+    QFETCH(int, usualAtTheBottomStart);
     QFETCH(QVariantMap, taken);
 
-    // Arch Dock's usual offset: on the bottom, the thickness of an earlier
-    // panel there counted.
-    const auto usual = [usualOnTheBottom](const QString &edge)
+    // Arch Dock's usual offset: at the start of the bottom edge, past an
+    // earlier panel standing there; 8 px everywhere else.
+    const auto usual = [usualAtTheBottomStart](const QString &edge, const QString &alignment)
     {
-        return edge == QLatin1String("bottom") ? usualOnTheBottom : 8;
+        return edge == QLatin1String("bottom") && alignment == QLatin1String("start")
+            ? usualAtTheBottomStart : 8;
     };
     QCOMPARE(settingsFromPlasmaEdit(panelOnTheBottom(own), plasmaHolds(before), plasmaHolds(after), usual,
                                     {QStringLiteral("always")}, 48, 4096),
@@ -1671,7 +1679,8 @@ void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother()
         return shownBefore > 0 ? std::optional<int>(shownBefore) : std::nullopt;
     };
     QCOMPARE(settingsFromPlasmaEdit(panelOnTheBottom(own), plasmaHolds(before), plasmaHolds(after),
-                                    [](const QString &) { return 8; }, {QStringLiteral("always")}, 48, 4096,
+                                    [](const QString &, const QString &) { return 8; },
+                                    {QStringLiteral("always")}, 48, 4096,
                                     {}, {}, shownWithin),
              taken);
     QCOMPARE(askedWith, asked);

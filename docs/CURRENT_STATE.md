@@ -509,9 +509,13 @@ otherwise; Plasma 6.8's `Panel::hiding` names Windows go below "none", so its
 hiding script also reads `panelVisibility` from the panel's PlasmaViews group
 in plasmashellrc through the script engine's `ConfigFile`, which reads the
 shell's own config in memory) and calls `followPlasmaPanelEdit` once it ends,
-unless Panel Studio's unsaved change holds the panel, a preset is tried on it
-or its removal waits (`plasmaPanelEditWaits`), and nothing is taken while
-profiles are busy: then the entry stays until that ends. A removal confirmed
+in the order the panels are listed (entries of panels no longer listed last),
+unless Panel Studio's unsaved change holds the panel, a preset is tried on it,
+its removal waits or a panel listed before it on its screen still has an entry
+(`plasmaPanelEditWaits`: its usual place counts that panel as its editing
+left it; `forgetPanelInteraction` dropping an entry runs the take again), and
+nothing is taken while profiles are busy: then the entry stays until that
+ends. A removal confirmed
 meanwhile drops the entry through `forgetPanelInteraction` (a Bottom, Top or
 Side hidden, any other panel through `reportRemovedPanel`; one Plasma lost
 while starting, put back, too, so that the recovery can remake its Plasma
@@ -660,9 +664,10 @@ changed, or, not centred, Plasma's edge is another than the one the place was
 read on, or both offsets are known and differ; a centred panel's offset moves
 nothing, as Plasma does not use it): the alignment Plasma ends with where the
 record differs, and at the start or end, where the offset is known, Plasma's
-offset less Arch Dock's usual place on the edge the panel ends on
-(`usualNativePanelOffset`: `edgeOffset` with the panel on that edge and
-screen), held to -4096..4096; Fit content on or off when Plasma's length mode
+offset less Arch Dock's usual place on the edge the panel ends on, at the
+corner Plasma's alignment names there (`usualNativePanelOffset`: `edgeOffset`
+with the panel on that edge and screen at that corner), held to -4096..4096;
+Fit content on or off when Plasma's length mode
 changed to Fit content or Custom (Fill is not taken), and off when a length
 was set (below), not on a move alone; in Custom, when the mode changed, a
 length was set, or the edge (against the one the length was read on) changed
@@ -865,6 +870,45 @@ Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 in profile mode, a trial or with pending changes), as the hiding-panel line
 does; KNOWN_LIMITATIONS says Plasma widgets beside the dock stand on no
 panel. Test: PanelWindowCapabilityTest `edgePanelsOfferTheBarForWidgetsBeside`.
+
+Piece 14 (the usual place by length, the order the editings are taken in):
+`ArchDock::edgeEnd` (PanelPlacement) names the corner a panel stands at from
+its edge, its alignment as `normalizedAlignment` reads it, and whether it is
+a bar: a Start is the first corner (left, or the top of a side edge) and an
+End the last, except that Plasma stands a panel it holds on a side edge with
+its start at the bottom (Start is written there as Plasma's "right", which
+Plasma anchors at the bottom); centred or not known, neither. `edgePanels`
+gives each `EdgePanel` its saved length along the edge (Height on a side
+edge, else Width) and its corner, and `edgeOffset` counts the switched-on
+panels listed before a panel at the same corner of its edge and screen by
+their length and 8 px more (a centred panel's is 8); `usualNativePanelOffset`
+takes the panel's alignment and whether it is a bar from the placement asked
+for (`normalizedNativePanelPlacement`), Panel Studio's draft (the Offset's
+range) or Plasma (`settingsFromPlasmaEdit`'s `usualOffsetOn` takes the edge
+and the alignment Plasma ends with). `edgeReserve` still counts thickness.
+`takePlasmaPanelEdits` takes the entries in registry order with
+`plasmaPanelEditWaits` (above), so two panels edited at once are taken
+earlier panel first, whatever order the hash keeps them in.
+`tests/run-plasma-lifecycle.sh`'s `expected_native_panel_offset` follows the
+same rule. Tests: PanelRegistryTest `reservesAndOffsetsOnlySameScreenPanels`
+(corners, lengths, `edgeEnd`), PlasmaPanelAdapterTest
+`takesThePlaceAndLengthPlasmaShows` (the corner Plasma ends with, not the
+record's), PanelWindowCapabilityTest
+`plasmaPanelsStandPastEarlierOnesAtTheirEnd` (the place asked for a panel
+past one at the same start of the bottom edge, at its end, in the middle,
+fitting its content or switched off, both at the start of a side edge, a bar
+at the top of a side edge, and Panel Studio's Offset range there) and, in
+`plasma-edit-test`, `plasmaEditsOfTwoPanelsOnOneEdgeAreKept` (the stand-in
+shell plays a second Plasma panel, number 43; in one editing the first panel
+is made thicker and longer and the second dragged along, the first's editing
+ending later, or both at once with Qt's hash seeded so that it lists the
+second panel first); `plasmaEditsKeepTheSpotAndLength`'s bar stands at the
+start of the bottom edge, 76 px long; visibility-window.py
+`plasma_panels_at_one_end_stand_side_by_side` in folder-interaction-smoke (a
+second edge panel, added on a free edge with `createNativePanel` and moved to
+the start of the bottom edge, 400 px long, past the bottom panel set 500 px
+long there: Plasma holds it 516 px in and its window starts past the first
+one's; the picture is taken before the checks; `removePanel` takes it away).
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

@@ -279,7 +279,11 @@ churn; `tasks` and `hybrid` free panels do.
   which Arch Dock does not set, stay as Plasma has them. While Panel Studio
   shows an unsaved change of the panel, a preset is tried on it, its removal
   waits to be confirmed or a profile is applied or waits to be recovered, this
-  waits until that ends; Panel Studio's draft and its restore, an applied change
+  waits until that ends, as it waits while a panel listed before it on its
+  screen is still edited or its change waits (the changes are taken in the
+  panels' order, so a spot is taken past the usual place as the earlier
+  panels' editing left it); Panel Studio's draft and its restore, an applied
+  change
   and a trial's restore leave the panel as Plasma has it meanwhile too (a
   profile applied meanwhile, by its shortcut say, the recovery of one cut short
   rolling the panel back, and Arch Dock's older bus calls still place it, and

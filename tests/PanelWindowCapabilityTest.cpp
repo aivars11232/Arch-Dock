@@ -392,7 +392,8 @@ Q_SIGNALS:
 // hiding is played (FakePlasmaHost), and the panel's placement when a test
 // asks (playsPlacement), a preset trial's scripts and the panel's Arch Dock
 // widget going and being put back with it; every other script fails as one
-// Plasma could not run, so no panel is found or made.
+// Plasma could not run, so no panel is found or made. A second Plasma panel
+// is played too where a test holds one (`second`).
 class StandInPlasmaShell final : public QObject
 {
     Q_OBJECT
@@ -400,6 +401,19 @@ class StandInPlasmaShell final : public QObject
 
 public:
     ArchDockTest::FakePlasmaHost host;
+    // A second Plasma panel, number 43 with its dock 44 and the owner's mark
+    // "second-panel-test", for tests of two panels on one edge
+    // (holdSecondEditedPanel): the scripts that name it are answered from
+    // its own values, as the first panel's are from `host`. Its dock never
+    // goes, and no preset is tried on it.
+    struct SecondPanel
+    {
+        bool held = false;
+        // The Arch Dock panel it holds.
+        QString panel;
+        ArchDockTest::FakePlasmaHost host;
+    };
+    SecondPanel second;
     // The scripts that set a panel's hiding or switched it off or on.
     int hidingWrites = 0;
     // Whether the scripts that read or set the panel's edge, thickness,
@@ -426,36 +440,39 @@ public:
     // Arch Dock asked this shell something.
     int mostChangesUnderWay = 0;
 
-    // Plasma's hiding for the panel, then 1 while it is switched off:
-    // "autohide|0".
-    QString state() const
+    // Plasma's hiding for the panel (or `plasma`'s), then 1 while it is
+    // switched off: "autohide|0".
+    QString state() const { return state(host); }
+    static QString state(const ArchDockTest::FakePlasmaHost &plasma)
     {
         static const QStringList hiding{QStringLiteral("none"), QStringLiteral("autohide"),
                                         QStringLiteral("dodgewindows"),
                                         QStringLiteral("windowsgobelow")};
         return QStringLiteral("%1|%2")
-            .arg(hiding.value(host.values.value(QStringLiteral("hiding"))))
-            .arg(host.values.value(QStringLiteral("temporaryHidden")));
+            .arg(hiding.value(plasma.values.value(QStringLiteral("hiding"))))
+            .arg(plasma.values.value(QStringLiteral("temporaryHidden")));
     }
 
-    // Where Plasma holds the panel: its edge, thickness and hiding,
-    // "left|92|autohide".
-    QString held() const
+    // Where Plasma holds the panel (or `plasma`): its edge, thickness and
+    // hiding, "left|92|autohide".
+    QString held() const { return held(host); }
+    static QString held(const ArchDockTest::FakePlasmaHost &plasma)
     {
         return QStringLiteral("%1|%2|%3")
-            .arg(edges().value(host.values.value(QStringLiteral("edge"))))
-            .arg(host.values.value(QStringLiteral("height")))
-            .arg(state().section(QLatin1Char('|'), 0, 0));
+            .arg(edges().value(plasma.values.value(QStringLiteral("edge"))))
+            .arg(plasma.values.value(QStringLiteral("height")))
+            .arg(state(plasma).section(QLatin1Char('|'), 0, 0));
     }
 
-    // Where along its edge Plasma holds the panel and how long: its
-    // alignment, offset, length mode, lower and upper length limits and the
-    // length Plasma shows, "left|100|custom|600|600|600".
-    QString place() const
+    // Where along its edge Plasma holds the panel (or `plasma`) and how
+    // long: its alignment, offset, length mode, lower and upper length
+    // limits and the length Plasma shows, "left|100|custom|600|600|600".
+    QString place() const { return place(host); }
+    static QString place(const ArchDockTest::FakePlasmaHost &plasma)
     {
-        const auto value = [this](const char *key)
+        const auto value = [&plasma](const char *key)
         {
-            return host.values.value(QLatin1String(key));
+            return plasma.values.value(QLatin1String(key));
         };
         return QStringLiteral("%1|%2|%3|%4|%5|%6")
             .arg(alignments().value(value("alignment")))
@@ -463,7 +480,7 @@ public:
             .arg(lengthModes().value(value("lengthMode")))
             .arg(value("minimumLength"))
             .arg(value("maximumLength"))
-            .arg(host.shown());
+            .arg(plasma.shown());
     }
 
 public Q_SLOTS:
@@ -504,7 +521,9 @@ public Q_SLOTS:
         {
             ++hidingWrites;
         }
-        return QStringLiteral("ARCHDOCK_RESULT:%1").arg(host.execute(script).value_or(-1003));
+        ArchDockTest::FakePlasmaHost &plasma =
+            second.held && script.contains(QStringLiteral("panelById(43)")) ? second.host : host;
+        return QStringLiteral("ARCHDOCK_RESULT:%1").arg(plasma.execute(script).value_or(-1003));
     }
 
 private:
@@ -607,7 +626,8 @@ private:
     // A recovery pass looks for the panel by its owner's marks, then for its
     // dock, and asks whether the panel is Arch Dock's and switched off:
     // Plasma's answers for the panel held (holdEditedPanel: 41, its dock
-    // 42), so that a pass reaches its placement. A dock that is gone
+    // 42), so that a pass reaches its placement, and for the second panel
+    // where one is held (43, its dock 44). A dock that is gone
     // (dockPresent), as asked after by the check of a removal reported for
     // it, is put back by that check or by the last pass. These scripts
     // quote names as JSON does, in double quotes; a script that removes
@@ -618,31 +638,49 @@ private:
         {
             return std::nullopt;
         }
-        const bool held = script.contains(QStringLiteral("\"cover-hiding-test\""));
+        // The second panel's scripts name its owner's mark or its number.
+        if (second.held && (script.contains(QStringLiteral("\"second-panel-test\"")) ||
+                            script.contains(QStringLiteral("panelById(43)"))))
+        {
+            bool present = true;
+            int dock = 44;
+            return panelAnswer(script, 43, QStringLiteral("second-panel-test"), second.panel, second.host,
+                               present, dock);
+        }
+        return panelAnswer(script, 41, QStringLiteral("cover-hiding-test"), heldPanel, host, dockPresent, dockId);
+    }
+
+    // Plasma's answer for one panel it holds: Plasma panel `id`, with the
+    // owner's mark `token`, holding the Arch Dock panel `panel`, its dock
+    // `dock` where `present`, its hiding in `plasma`.
+    std::optional<int> panelAnswer(const QString &script, int id, const QString &token, const QString &panel,
+                                   const ArchDockTest::FakePlasmaHost &plasma, bool &present, int &dock)
+    {
+        const bool held = script.contains(QStringLiteral("\"%1\"").arg(token));
         if (script.contains(QStringLiteral("var candidates = panels();")))
         {
-            return held ? 41 : -1003;
+            return held ? id : -1003;
         }
-        if (!script.contains(QStringLiteral("panelById(41)")))
+        if (!script.contains(QStringLiteral("panelById(%1)").arg(id)))
         {
             return std::nullopt;
         }
         // Whether the panel is there at all, and whether its dock is.
-        if (script.contains(QStringLiteral("String(panelById(41) ? 1 : 0)")))
+        if (script.contains(QStringLiteral("String(panelById(%1) ? 1 : 0)").arg(id)))
         {
             return 1;
         }
         if (script.contains(QStringLiteral("var owned = false;")))
         {
-            return dockPresent && script.contains(QStringLiteral("widgetById(%1)").arg(dockId)) ? 1 : 0;
+            return present && script.contains(QStringLiteral("widgetById(%1)").arg(dock)) ? 1 : 0;
         }
         if (script.contains(QStringLiteral("var docks = panel.widgets('org.archdock.dock');")))
         {
-            if (!script.contains(QStringLiteral("\"%1\"").arg(heldPanel)))
+            if (!script.contains(QStringLiteral("\"%1\"").arg(panel)))
             {
                 return -1003;
             }
-            return dockPresent ? dockId : -1;
+            return present ? dock : -1;
         }
         // The dock put back: Arch Dock's old control widgets looked for
         // (none), the dock added, then checked.
@@ -652,7 +690,7 @@ private:
         }
         if (script.contains(QStringLiteral("var existing = panel.widgets('org.archdock.dock');")))
         {
-            if (dockPresent)
+            if (present)
             {
                 return -2;
             }
@@ -660,18 +698,18 @@ private:
             {
                 return -1;
             }
-            dockPresent = true;
+            present = true;
             ++dockAttaches;
-            ++dockId;
+            ++dock;
             if (whileDockPutIn)
             {
                 whileDockPutIn();
             }
-            return dockId;
+            return dock;
         }
         if (script.contains(QStringLiteral("var matches = 0;")))
         {
-            return dockPresent && script.contains(QStringLiteral("\"%1\"").arg(heldPanel)) ? dockId : -1;
+            return present && script.contains(QStringLiteral("\"%1\"").arg(panel)) ? dock : -1;
         }
         if (script.contains(QStringLiteral("var owned = panel.readConfig('ownerToken', '')")))
         {
@@ -679,8 +717,8 @@ private:
         }
         if (script.contains(QStringLiteral("var temporaryHidden = ")))
         {
-            const int temporary = host.values.value(QStringLiteral("temporaryHidden"));
-            return temporary == 1 && host.values.value(QStringLiteral("hiding")) != 1 ? -2 : temporary;
+            const int temporary = plasma.values.value(QStringLiteral("temporaryHidden"));
+            return temporary == 1 && plasma.values.value(QStringLiteral("hiding")) != 1 ? -2 : temporary;
         }
         return std::nullopt;
     }
@@ -890,6 +928,8 @@ private slots:
     void plasmaEditsKeepTheSpotAndLength();
     void studioOffsetReachesPlasmaAtOnce_data();
     void studioOffsetReachesPlasmaAtOnce();
+    void plasmaEditsOfTwoPanelsOnOneEdgeAreKept_data();
+    void plasmaEditsOfTwoPanelsOnOneEdgeAreKept();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -986,6 +1026,8 @@ private slots:
     void edgeMovesKeepThicknessAndLength();
     void plasmaPanelsAreAskedForTheirOwnSpot_data();
     void plasmaPanelsAreAskedForTheirOwnSpot();
+    void plasmaPanelsStandPastEarlierOnesAtTheirEnd_data();
+    void plasmaPanelsStandPastEarlierOnesAtTheirEnd();
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot_data();
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot();
     void studioOffersPlasmaPanelsTheirOwnOffset_data();
@@ -5540,6 +5582,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaEditsWaitForProfilesNotForUpdates"),
         QStringLiteral("plasmaEditsKeepTheSpotAndLength"),
         QStringLiteral("studioOffsetReachesPlasmaAtOnce"),
+        QStringLiteral("plasmaEditsOfTwoPanelsOnOneEdgeAreKept"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -7376,12 +7419,15 @@ QString coverPanelMode(PanelRegistry &registry)
 }
 
 // The bottom panel (or `panelId`, the stand-in's heldPanel) held by the
-// stand-in Plasma panel, as Plasma's own edit mode finds it: along the
-// bottom, 76 thick and 720 long, its icons filling it, centred and always
-// shown (`values` change any of that). Returns once Arch Dock's passes over
-// its panels after the change are over.
+// stand-in Plasma panel (Plasma's panel `plasmaPanel` with the dock `dock`
+// and the owner's mark `token`: the stand-in's first panel unless they say
+// otherwise), as Plasma's own edit mode finds it: along the bottom, 76 thick
+// and 720 long, its icons filling it, centred and always shown (`values`
+// change any of that). Returns once Arch Dock's passes over its panels
+// after the change are over.
 bool holdEditedPanel(PanelWindow &window, PanelRegistry &registry, const QVariantMap &values = {},
-                     const QString &panelId = QStringLiteral("bottom"))
+                     const QString &panelId = QStringLiteral("bottom"), int plasmaPanel = 41, int dock = 42,
+                     const QString &token = QStringLiteral("cover-hiding-test"))
 {
     QVariantMap record{
         {QStringLiteral("edge"), QStringLiteral("bottom")},
@@ -7394,10 +7440,20 @@ bool holdEditedPanel(PanelWindow &window, PanelRegistry &registry, const QVarian
         {QStringLiteral("visible"), true},
     };
     record.insert(values);
-    return registry.commitVerifiedNativePanelAssociation(
-               panelId, 41, 42, QStringLiteral("cover-hiding-test")) &&
+    return registry.commitVerifiedNativePanelAssociation(panelId, plasmaPanel, dock, token) &&
         registry.updatePanelChecked(panelId, record) &&
         panelPassesOver(window);
+}
+
+// The same for the stand-in's second Plasma panel (43, its dock 44), which
+// then holds `panelId`, Plasma played for it as for the first.
+bool holdSecondEditedPanel(PanelWindow &window, PanelRegistry &registry, StandInPlasmaShell &shell,
+                           const QString &panelId, const QVariantMap &values)
+{
+    shell.second.held = true;
+    shell.second.panel = panelId;
+    shell.second.host.playsPlasma = shell.host.playsPlasma;
+    return holdEditedPanel(window, registry, values, panelId, 43, 44, QStringLiteral("second-panel-test"));
 }
 
 // The guard the panel's widget reports while Plasma's edit mode or the
@@ -8476,11 +8532,11 @@ bool sameButAny(const QString &seen, const QString &expected)
 // The top panel held by the stand-in's Plasma panel, along the top edge,
 // 600 long, centred and its length its own (`values` change any of that),
 // with Plasma's own panel played; the bottom panel a bar of Arch Dock's own
-// along the bottom edge, so that Arch Dock's usual place there counts the
-// bar's thickness (92 px in from the corner: 8 + 76 + 8; its length is not
-// counted). Plasma's panel is then as long as its
-// widgets ask, as Plasma's own binding makes it. Returns once Arch Dock's
-// passes over its panels are over.
+// at the start of the bottom edge, 76 long, so that Arch Dock's usual place
+// at that corner counts the bar (92 px in from the corner: 8 + 76 + 8) and
+// a centred panel's counts nothing (8). Plasma's panel is then as long as
+// its widgets ask, as Plasma's own binding makes it. Returns once Arch
+// Dock's passes over its panels are over.
 bool holdTopPanelInPlasma(PanelWindow &window, PanelRegistry &registry, StandInPlasmaShell &shell,
                           const QVariantMap &values)
 {
@@ -8489,7 +8545,9 @@ bool holdTopPanelInPlasma(PanelWindow &window, PanelRegistry &registry, StandInP
     shell.heldPanel = QStringLiteral("top");
     QVariantMap own{{QStringLiteral("edge"), QStringLiteral("top")}, {QStringLiteral("width"), 600}};
     own.insert(values);
-    if (!registry.updatePanelChecked(QStringLiteral("bottom"), {{QStringLiteral("visible"), false}}) ||
+    if (!registry.updatePanelChecked(QStringLiteral("bottom"), {{QStringLiteral("visible"), false},
+                                                                {QStringLiteral("alignment"), QStringLiteral("start")},
+                                                                {QStringLiteral("width"), 76}}) ||
         !window.showEdgePanelAsBar(QStringLiteral("bottom")) ||
         !holdEditedPanel(window, registry, own, QStringLiteral("top")))
     {
@@ -8499,11 +8557,12 @@ bool holdTopPanelInPlasma(PanelWindow &window, PanelRegistry &registry, StandInP
     return panelPassesOver(window);
 }
 
-// The top panel's settings: its edge, alignment, own offset, width, height
-// and whether it fits its content, "top|start|92|600|76|false".
-QString topPanelSettings(PanelRegistry &registry)
+// An edge panel's settings (the top panel's, say): its edge, alignment, own
+// offset, width, height and whether it fits its content,
+// "top|start|92|600|76|false".
+QString edgePanelSettings(PanelRegistry &registry, const QString &panelId)
 {
-    const auto definition = registry.panelDefinition(QStringLiteral("top"));
+    const auto definition = registry.panelDefinition(panelId);
     if (!definition)
     {
         return {};
@@ -8639,10 +8698,10 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << "top|center|none|416|76|false" << "top|76|center|8|custom|416|416|416";
     // The preset stands in the middle of the bottom edge; Plasma's panel is
     // given the usual place there as its offset, which the middle does not
-    // use: 92 px in from the corner, the bar's thickness counted.
+    // use: 8 px in from the corner, the bar at the start not counted.
     QTest::newRow("16 alignment, then a preset kept") << pastTheUsualPlace
         << inPlasma([](Host &host) { host.chooseAlignment(2); }, QStringLiteral("obsidian-glass-dock"))
-        << "bottom|center|none|*|*|*" << "bottom|*|center|92|*|*|*|*";
+        << "bottom|center|none|*|*|*" << "bottom|*|center|8|*|*|*|*";
     QTest::newRow("17 longer limit further in, then Studio's alignment") << centred
         << thenStudio([](Host &host) { host.setMaximumLength(500); }, {{"alignment", "end"}})
         << "top|end|none|500|76|false" << "top|76|right|8|custom|500|500|500";
@@ -8707,7 +8766,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); host.setMaximumLength(500); })
-        << "bottom|center|none|500|76|false" << "bottom|76|center|92|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
     // 400 px long, so that it fits along a side edge (600 px here) with room
     // to spare: Plasma's top end there is Arch Dock's End, and 150 px down
     // from it is 142 past the usual place (a place only a script sets:
@@ -8840,7 +8899,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.setMaximumLength(400);
                return editing.apply(QVariantMap{{"edge", "bottom"}}) && width && right;
            }, {}}
-        << "bottom|center|none|400|76|false" << "bottom|76|center|92|custom|400|400|400";
+        << "bottom|center|none|400|76|false" << "bottom|76|center|8|custom|400|400|400";
     // Studio's Fit content, then another length on Plasma's ruler: that
     // length is kept, Fit content off.
     QTest::newRow("55 Studio's fit content, then a length on the ruler") << centred
@@ -8865,7 +8924,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     QTest::newRow("58 Studio's width and fit content, then moved along") << centred
         << thenStudioAgain([](Host &) {}, {QVariantMap{{"width", 500}}, QVariantMap{{"dynamic", true}}},
                            [](Host &host) { host.setLocation(1); }, 1)
-        << "bottom|center|none|500|76|true" << "bottom|76|center|92|fit|48|4096|416";
+        << "bottom|center|none|500|76|true" << "bottom|76|center|8|fit|48|4096|416";
     // Plasma's ruler moves both limits towards the length the panel has in
     // its edit mode, the room for its configure button with it: where the
     // lower limit is near the panel's content, the length Plasma shows then
@@ -8894,7 +8953,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &) {}, {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "right"}},
                                            QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(1); })
-        << "bottom|center|none|600|76|false" << "bottom|76|center|92|custom|600|600|600";
+        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|600|600";
     // A length set aside as read along the edge the editing began on comes
     // back as it was read: the ruler's move of the limits since, as the panel
     // left the middle along another edge, which Plasma keeps back on the
@@ -9021,13 +9080,13 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     QTest::newRow("24 position on another screen, then Studio's edge") << centred
         << thenStudio([](Host &host) { host.dragPositionHandle(0, 100); host.values.insert("screen", 1); },
                       {{"edge", "bottom"}})
-        << "bottom|center|none|600|76|false" << "bottom|76|center|92|custom|600|600|600";
+        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|600|600";
     // After Plasma moved the panel to another edge, what Plasma gave it
     // along that edge says nothing of another edge Studio chose; nor does a
     // spot Plasma gave it there between two of Studio's other edges.
     QTest::newRow("27 moved across, then Studio's edge") << QVariantMap{{"width", 720}}
         << thenStudio([](Host &host) { host.setLocation(2); }, {{"edge", "bottom"}})
-        << "bottom|center|none|720|76|false" << "bottom|76|center|92|custom|720|720|720";
+        << "bottom|center|none|720|76|false" << "bottom|76|center|8|custom|720|720|720";
     QTest::newRow("31 moved across, Studio's other edge, a position, then a third edge") << atTheStart
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
@@ -9049,7 +9108,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.setMaximumLength(400); },
                            {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); })
-        << "bottom|center|none|500|76|false" << "bottom|76|center|92|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
     // Taken back to the edge the editing began on after Studio chose another
     // edge, and left there as it was: the panel takes nothing of it, and
     // keeps a length Studio set there before.
@@ -9067,7 +9126,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.setLocation(0);
                return editing.apply(QVariantMap{{"edge", "bottom"}}) && width && right;
            }, {}}
-        << "bottom|center|none|500|76|false" << "bottom|76|center|92|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
     // A length set on Plasma's ruler after Studio's, along the edge Plasma
     // moved the panel to and between two of Studio's other edges, says
     // nothing of the edge chosen last: Studio's length stays.
@@ -9077,7 +9136,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                            {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "right"}},
                             QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setMaximumLength(400); }, 1)
-        << "bottom|center|none|500|76|false" << "bottom|76|center|92|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
     // The upper limit moved out on Plasma's ruler after Studio's length, the
     // length Plasma shows staying as it was: no length set, Studio's stays.
     QTest::newRow("46 Studio's width, then the upper limit further out") << centred
@@ -9174,7 +9233,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength()
     }
     QVERIFY(panelPassesOver(window));
 
-    const QString kept = topPanelSettings(*registry);
+    const QString kept = edgePanelSettings(*registry, top);
     QVERIFY2(sameButAny(kept, settings), qPrintable(QStringLiteral("settings %1, not %2").arg(kept, settings)));
     const QString shown = bus.shell.held().section(QLatin1Char('|'), 0, 1) + QLatin1Char('|') + bus.shell.place();
     QVERIFY2(sameButAny(shown, plasma), qPrintable(QStringLiteral("Plasma %1, not %2").arg(shown, plasma)));
@@ -9307,6 +9366,127 @@ void PanelWindowCapabilityTest::studioOffsetReachesPlasmaAtOnce()
     // undone.
     QVERIFY2(bus.shell.host.stepsNotFollowed.isEmpty(),
              qPrintable(bus.shell.host.stepsNotFollowed.join(QStringLiteral("; "))));
+}
+
+// Two panels Plasma holds at the start of the bottom edge: the bottom panel,
+// listed first, 300 px long and 48 thick, and the top panel moved there, 300
+// px long, standing past it. In one editing in Plasma's edit mode the first
+// is made thicker and longer (64 thick, both its length limits 340) and the
+// second moved along to 400 px in. Each keeps what the editing left: the
+// second stays where Plasma showed it, its own offset counted past the first
+// panel as the editing left that, whether the first panel's editing ends
+// after the second's or both end at once. Arch Dock keeps the editings in a
+// hash: where both end at once, the row makes the hash list the second
+// panel first, the order that moved it.
+void PanelWindowCapabilityTest::plasmaEditsOfTwoPanelsOnOneEdgeAreKept_data()
+{
+    QTest::addColumn<bool>("together");
+
+    QTest::newRow("the first panel's editing ends later") << false;
+    QTest::newRow("both editings end at once") << true;
+}
+
+void PanelWindowCapabilityTest::plasmaEditsOfTwoPanelsOnOneEdgeAreKept()
+{
+    QFETCH(bool, together);
+
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    // A hash takes its order from the seed it is made with. For the row
+    // where both editings end at once, a seed under which a hash of the two
+    // panels' names, made as Arch Dock's is (the first panel's editing
+    // begins first), lists the second panel's first; each new seed gives
+    // that order about every other time. The program's own seed is put back
+    // afterwards (fixed or random, as it was).
+    const bool seedWasFixed = QHashSeed::globalSeed() == 0;
+    const auto seedBack = qScopeGuard([seedWasFixed]
+    {
+        if (seedWasFixed)
+        {
+            QHashSeed::setDeterministicGlobalSeed();
+        }
+        else
+        {
+            QHashSeed::resetRandomGlobalSeed();
+        }
+    });
+    if (together)
+    {
+        const auto secondListedFirst = []
+        {
+            QHash<QString, int> editings;
+            editings.insert(QStringLiteral("bottom"), 0);
+            editings.insert(QStringLiteral("top"), 0);
+            return editings.keys().constFirst() == QLatin1String("top");
+        };
+        for (int tries = 0; tries < 64 && !secondListedFirst(); ++tries)
+        {
+            QHashSeed::resetRandomGlobalSeed();
+        }
+        QVERIFY(secondListedFirst());
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString first = QStringLiteral("bottom");
+    const QString second = QStringLiteral("top");
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300},
+                             {QStringLiteral("height"), 48}, {QStringLiteral("iconSize"), 40}}));
+    QVERIFY(holdSecondEditedPanel(window, *registry, bus.shell, second,
+                                  {{QStringLiteral("alignment"), QStringLiteral("start")},
+                                   {QStringLiteral("width"), 300}}));
+    // Plasma's panels as long as their widgets ask, as Plasma's own binding
+    // makes them.
+    bus.shell.host.setEditMode(false);
+    bus.shell.second.host.setEditMode(false);
+    QVERIFY(panelPassesOver(window));
+
+    // Plasma's edit mode opens on both panels; the first is made thicker and
+    // longer, as a person drags its length handles, and the second is moved
+    // along.
+    bus.shell.host.setEditMode(true);
+    bus.shell.second.host.setEditMode(true);
+    QVERIFY(window.reportPanelInteractionGuards(first, plasmaEditing));
+    QVERIFY(window.reportPanelInteractionGuards(second, plasmaEditing));
+    QTest::qWait(100);
+    bus.shell.host.values.insert(QStringLiteral("height"), 64);
+    bus.shell.host.setMaximumLength(340);
+    bus.shell.host.setMinimumLength(340);
+    bus.shell.second.host.dragPositionHandle(0, 400);
+    // Edit mode closes: Arch Dock hears of the second panel's editing ending
+    // first, and of the first panel's later, or of both at once.
+    bus.shell.host.setEditMode(false);
+    bus.shell.second.host.setEditMode(false);
+    QVERIFY(window.reportPanelInteractionGuards(second, {}));
+    if (!together)
+    {
+        QVERIFY(panelPassesOver(window));
+    }
+    QVERIFY(window.reportPanelInteractionGuards(first, {}));
+    QVERIFY(panelPassesOver(window));
+    // The panels are placed from their settings again when the screen's free
+    // area changes.
+    screenAreaChanges();
+    QVERIFY(panelPassesOver(window));
+
+    const auto plasma = [](const ArchDockTest::FakePlasmaHost &panel)
+    {
+        return StandInPlasmaShell::held(panel).section(QLatin1Char('|'), 0, 1) + QLatin1Char('|') +
+            StandInPlasmaShell::place(panel);
+    };
+    QCOMPARE(plasma(bus.shell.second.host), QStringLiteral("bottom|76|left|400|custom|300|300|300"));
+    QCOMPARE(plasma(bus.shell.host), QStringLiteral("bottom|64|left|8|custom|340|340|340"));
+    QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|44|300|76|false"));
+    QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|340|64|false"));
+    QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
 }
 
 // The live applet's resting presentation state is
@@ -15105,6 +15285,111 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot()
     const QVariantMap status = backend.applyNativePanelPlacementDraft("bottom", draft);
     QVERIFY2(!status.value("requested").toMap().isEmpty(), qPrintable(status.value("errorCode").toString()));
     QCOMPARE(status.value(read).toMap().value("offset").toInt(), offset);
+}
+
+// Arch Dock's usual place for a panel Plasma holds at the start or end of its
+// edge: 8 px in from that corner, plus the length and 8 px more of each
+// switched-on panel listed before it at that same corner of the edge, on its
+// screen. The corner is where the panel stands: a panel Plasma holds at the
+// start of a side edge stands at its bottom, a bar of Arch Dock's own at its
+// top. Panels at the other end or in the middle count nothing, nor does one
+// switched off; one that fits its content counts with the length its
+// settings keep. Here the top panel (or, after a bar, a panel listed after
+// it), held by Plasma and 300 px long, stands past the bottom panel listed
+// before it, and Panel Studio's Offset for it reaches from its corner to the
+// screen's end (the screen is 800 px wide).
+void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data()
+{
+    QTest::addColumn<QVariantMap>("first");
+    QTest::addColumn<bool>("bar");
+    QTest::addColumn<QVariantMap>("second");
+    QTest::addColumn<QString>("read");
+    QTest::addColumn<QString>("expected");
+
+    const auto with = [](QVariantMap values, const QVariantMap &more)
+    {
+        values.insert(more);
+        return values;
+    };
+    const QVariantMap first{{"edge", "bottom"}, {"alignment", "start"}, {"width", 300}, {"height", 48},
+                            {"dynamic", false}, {"visible", true}};
+    const QVariantMap second{{"edge", "bottom"}, {"alignment", "start"}, {"width", 300}, {"height", 76},
+                             {"dynamic", false}, {"visible", true}};
+    const QVariantMap atTheEnd{{"alignment", "end"}};
+    // Along a side edge the length is the height.
+    const QVariantMap onTheRight{{"edge", "right"}, {"width", 48}, {"height", 300}};
+    QTest::newRow("the first at the start") << first << false << second << "requested" << "316";
+    QTest::newRow("the first at the end") << with(first, atTheEnd) << false << second << "requested" << "8";
+    QTest::newRow("both at the end") << with(first, atTheEnd) << false << with(second, atTheEnd) << "requested"
+                                     << "316";
+    QTest::newRow("the first in the middle") << with(first, {{"alignment", "center"}}) << false << second
+                                             << "requested" << "8";
+    QTest::newRow("the first fitting its content") << with(first, {{"dynamic", true}}) << false << second
+                                                   << "requested" << "316";
+    QTest::newRow("both at the start of a side edge") << with(first, onTheRight) << false
+                                                      << with(second, {{"edge", "right"}, {"width", 76},
+                                                                       {"height", 300}})
+                                                      << "requested" << "316";
+    QTest::newRow("a bar at the top of a side edge") << with(first, onTheRight) << true
+                                                     << with(second, {{"edge", "right"}, {"width", 76},
+                                                                      {"height", 300}})
+                                                     << "requested" << "8";
+    QTest::newRow("Panel Studio's Offset") << first << false << second << "Studio's Offset" << "shown -316..184";
+    // What the old code does as well: what the new rule must not change.
+    QTest::newRow("the first switched off") << with(first, {{"visible", false}}) << false << second
+                                            << "requested" << "8";
+}
+
+void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()
+{
+    QFETCH(QVariantMap, first);
+    QFETCH(bool, bar);
+    QFETCH(QVariantMap, second);
+    QFETCH(QString, read);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    // The numbers below hang on the screen's width alone.
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().width(), 800);
+    // The panel listed first: the bottom panel, or a bar made now (listed
+    // after the panels there are).
+    const QString earlier =
+        bar ? backend.createBar(first.value("edge").toString(), QStringLiteral("launcher")) : QStringLiteral("bottom");
+    QVERIFY(!earlier.isEmpty());
+    QVERIFY(registry->updatePanelChecked(earlier, first));
+    // The panel listed after it, held by a Plasma panel Arch Dock owns
+    // (Plasma itself is not there to answer): the top panel, or after a bar
+    // a panel made after it.
+    const QString later =
+        bar ? registry->addPanel(second.value("edge").toString(), QStringLiteral("launcher")) : QStringLiteral("top");
+    QVERIFY(!later.isEmpty());
+    QVERIFY(registry->panelIds().indexOf(earlier) < registry->panelIds().indexOf(later));
+    QVERIFY(registry->commitVerifiedNativePanelAssociation(later, 43, 44, "placement-test"));
+    QVERIFY(registry->updatePanelChecked(later, second));
+    QVERIFY(panelPassesOver(backend));
+
+    QString seen;
+    if (read == QLatin1String("requested"))
+    {
+        const QVariantMap status = backend.applyNativePanelPlacementDraft(later, {});
+        QVERIFY2(!status.value("requested").toMap().isEmpty(), qPrintable(status.value("errorCode").toString()));
+        seen = QString::number(status.value("requested").toMap().value("offset").toInt());
+    }
+    else
+    {
+        const QVariantMap field = fieldByKey(
+            backend.panelSettingsEditorSnapshot(later, "studio").value("panelFields").toList(), "offset");
+        seen = field.isEmpty() ? QStringLiteral("not offered")
+            : field.value("inactive").toBool() ? QStringLiteral("inactive")
+                                               : QStringLiteral("shown %1..%2")
+                                                     .arg(field.value("minimumValue").toInt())
+                                                     .arg(field.value("maximumValue").toInt());
+    }
+    QCOMPARE(seen, expected);
 }
 
 // The same along a screen wider than Panel Studio's Offset reaches: the

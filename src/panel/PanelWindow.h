@@ -677,10 +677,13 @@ private:
     [[nodiscard]] QString screenIdForIndex(int screenIndex) const;
     [[nodiscard]] QList<ArchDock::EdgePanel> edgePanels() const;
     // Arch Dock's usual place for an edge panel along `edge` on screen
-    // `screenIndex`: 8 px in from the corner, plus the thickness and 8 px
-    // more of each switched-on panel listed before it on that edge and
-    // screen (their length is not counted).
-    [[nodiscard]] int usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex) const;
+    // `screenIndex`, aligned `alignment` there and held by Plasma or, with
+    // `bar`, by the bar host: 8 px in from the corner it stands at, plus the
+    // length and 8 px more of each switched-on panel listed before it at
+    // that corner of the edge and screen (ArchDock::edgeOffset); 8 px when
+    // centred.
+    [[nodiscard]] int usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
+                                             const QString &alignment, bool bar) const;
     // How long a screen is along an edge, the screen found as Arch Dock finds
     // a panel's; not known without screens.
     [[nodiscard]] std::optional<int> screenLengthAlongEdge(const QString &screenId, int screenIndex,
@@ -773,6 +776,9 @@ private:
     // Panel Studio's unsaved change of the panel, a preset tried on it, or
     // its removal not yet settled, lasts on past the editing: what Plasma's
     // own settings changed is taken once it ends (resumePlasmaPanelEdits).
+    // So does the editing of a panel listed before it on its screen, still
+    // open or not yet taken: the changes are taken in the order the panels
+    // are listed, as their usual places count each other.
     [[nodiscard]] bool plasmaPanelEditWaits(const QString &panelId) const;
     // Plasma's own settings are changing the panel, or what they changed
     // waits to be taken. Meanwhile screen changes, recovery passes, Hide

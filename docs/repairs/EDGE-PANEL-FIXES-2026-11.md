@@ -43,6 +43,7 @@ are never touched, and nothing is packaged or published.
 | 11 | 26, 27, 28, 30, 38, 43 | Hiding for maximized windows, freed edges, profiles, Plasma's own settings, editing hidden panels, drops |
 | 12 | 42 | Plasma widgets beside the dock |
 | 13 | none (found with fault 30) | The private desktop's length step on a side edge |
+| 14 | none (the usual place; take-4 from fault 30's review) | Two panels at one end of an edge |
 
 The pictures and logs are in the audit folder
 (`/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`).
@@ -3919,3 +3920,181 @@ top panel. Run alone again on the same tree it passed, that step included
 December).
 
 **Files.** `tests/visibility-window.py`; this report.
+
+## 14. Two panels at one end of an edge
+
+### Report 1
+
+Two faults the owner put together on 8 December, to be fixed right after
+the private desktop's length step (section 13):
+
+**1. The usual place counted thickness.** At Offset 0 a panel Plasma holds
+stood 8 px in from its corner, plus the thickness and 8 px more of each
+switched-on panel listed before it on the same edge and screen, whatever
+corner that panel stood at. Along the edge thickness is the wrong measure.
+Of two panels at the start of the bottom edge, the first 48 px thick and
+300 px long, the second was asked for 64 px from the corner, over most of
+the first; and a panel at the start was pushed along by one at the end or
+in the middle, which take no room there. Severity: medium. Two panels at
+one end of an edge covered each other at Offset 0.
+
+**2. The take order ("take-4", found in fault 30's review).** When Plasma's
+edit mode changed two of Arch Dock's panels on one edge in one editing,
+Arch Dock took their changes one panel at a time in the order of a hash,
+which is random. A panel's own Offset is worked out as Plasma's offset less
+the usual place, and the usual place counts the panels before it on the
+edge. When the later panel's change was taken first, its own Offset was
+worked out against the earlier panel as it stood before the editing; once
+the earlier panel's change was taken, the later panel was placed again, off
+the spot Plasma showed it at, by as much as the earlier panel's size
+changed (16 px in the test, where the first panel was made 48 to 64 px
+thick). Severity: low. It takes two panels on one edge changed in the same
+editing, the later one at the start or end.
+
+**Change: the usual place** (`src/PanelPlacement.h`, `.cpp`). An edge
+panel, as the usual place counts it, now carries its saved length along the
+edge and the corner it stands at, worked out by a new `edgeEnd(edge,
+alignment, bar)`: Start is the first corner (left, or the top of a side
+edge) and End the last, except that Plasma stands a panel it holds on a
+side edge with its Start at the bottom (Plasma's own "right" there,
+`shell_panelview.cpp` 579-617), so there Start is the last corner; a bar's
+Start is the top. `edgeOffset` counts only the switched-on panels listed
+before the panel on the same edge, screen and corner, by their length and 8
+px each; a centred panel gets 8, as Plasma puts it in the middle whatever
+its offset.
+
+**Change: where the usual place is asked for**
+(`src/panel/PanelWindowNativePlacement.cpp`, `PanelWindowSettings.cpp`,
+`src/integration/PlasmaPanelEdit.h`). `usualNativePanelOffset` takes the
+alignment the panel stands at: the placement's, Panel Studio's draft's (its
+Offset range), or the one Plasma's editing left (the own Offset taken from
+it), so the place is counted at that corner.
+
+**Change: the take order** (`PanelWindowNativePlacement.cpp`,
+`PanelWindowScreens.cpp`). The changes are taken in the order the panels
+are listed, which is the order the usual place counts them in; entries of
+panels no longer listed come last. A panel's change also waits while a
+panel listed before it on its screen still has a change to be taken, open
+or waiting itself (for Panel Studio's draft, a preset being tried or its
+removal). When an editing's entry is dropped without being taken, the
+taking runs again, so a later panel never waits for nothing.
+
+**Change: the lifecycle smoke** (`tests/run-plasma-lifecycle.sh`). Its copy
+of the rule, in jq, counts corners and lengths the same way; checked on
+sample panels against the C++ rule.
+
+The choices taken under the owner's night rule (13 December) are in the
+plan (`take4-usual-place/plan.md`), each with its reason: the strict wait
+(the lenient one, only while an earlier panel's editing is open, leaves the
+fault in place when that panel's change waits for Panel Studio); only
+panels at the same end count (the other end's lengths would push a panel
+across the edge onto a panel standing there); an earlier panel's own Offset
+is not counted, as before; a panel fitting its content counts by its saved
+length (the length it shows belongs to the Fill, Fit content and Custom
+piece); bars count at their own corner; own Offsets are not shifted to make
+up for the new rule (no released version has them: they came with fault 30,
+after 0.1.1-56); and the moves below.
+
+**What moves after the update.** On 0.1.1-56 every panel Plasma holds is at
+Offset 0. A panel set to a length at the start or end of an edge, with a
+switched-on panel listed before it at the same end of the same edge and
+screen, moves along by that panel's length less its thickness, off it,
+never past the screen's end. A panel whose earlier panels on its edge all
+stand at the other end or in the middle moves back toward its corner by
+their thickness and 8 px each. Nothing else moves: the first panel on an
+edge, centred panels, panels fitting their content (Plasma does not use
+their offset), bars, and the default layout.
+
+**Test first.** On the code before the fix with the new tests (9e3c2a4,
+`t4-before`), `plasmaPanelsStandPastEarlierOnesAtTheirEnd` (new, 9 rows,
+normal test run; the later panel held by a second Plasma panel of the
+stand-in): 8 rows failed as they must, each asked for at the old 64 (8, the
+first panel's 48 px thickness, and 8) where 316 or 8 is right, and Panel
+Studio's Offset range was -64 to 436 where -316 to 184 is right; the guard
+row (the earlier panel switched off: 8) passed.
+`plasmaEditsOfTwoPanelsOnOneEdgeAreKept` (new, 2 rows, private bus;
+Plasma's stand-in now holds two panels): both rows failed at their first
+check, Plasma holding the second panel at 416, not the 400 it was dragged
+to. The row where both editings end at once runs under a hash seed found to
+list the later panel first (checked in the row), so it fails on the old
+order every time.
+
+**Variant.** The new usual place with the old take order (a variant of the
+final code with only the take loop and the wait put back as they were,
+`t4-variant`): both rows of `plasmaEditsOfTwoPanelsOnOneEdgeAreKept`
+failed, Plasma holding the second panel at 440, not 400: its own Offset was
+taken against the first panel's old length (300 px), and the panel then
+placed past its new one (340 px). So the order is needed beside the new
+usual place. The final file was put back and checked by its checksum and by
+the checksum of git's diff of it.
+
+**On the private desktop.** The new step
+(`plasma_panels_at_one_end_stand_side_by_side`, the last of
+`folder-interaction-smoke`): the bottom panel is set 500 px long at the
+start of the bottom edge, and a new edge panel, added on a free edge as
+Panel Studio adds one, is moved to the start of the bottom edge and set 400
+px long; both have the plain look and stand at their usual place. Run on
+the code before the fix (9e3c2a4 in the recheck clone, `smoke-before`), it
+failed where it should, after 227 passing lines: Plasma held the new panel
+108 px in (8, the bottom panel's 92 px thickness, and 8), its window over
+the first panel's, which runs from 8 to 508. On the fix (`smoke-after`) it
+passed: "the later one 516 px in, past the first one (500 px long from 8),
+not over it".
+
+**Updated with the fix** (they do not fail first): panel-registry-test's
+`reservesAndOffsetsOnlySameScreenPanels` (lengths and corners, and 12
+checks of `edgeEnd`, Plasma's own side-edge names among them); the adapter
+test (its usual-place stand-in takes the alignment; the row "position, past
+an earlier panel at that corner", and a new row "moved to the other corner,
+past nothing there", which takes 142 where the record's alignment would
+give 58); fault 30's capability test, whose bar now stands at the start of
+the bottom edge, 76 px long, so the rows ending at the start keep their 92,
+while the 10 centred rows' Plasma offset is now 8, not 92.
+
+**Focused runs** on the fix (`t4-after1`, `t4-after2`): the build of Arch
+Dock and the four test programs (122 s, the same five warnings as before,
+all in the capability test); the new normal-run test, all 9 rows, with
+`plasmaPanelsAreAskedForTheirOwnSpot`,
+`studioOffersPlasmaPanelsTheirOwnOffset` and `barsFollowTheirRecords` (39
+passed); on a private bus, `plasmaEditsOfTwoPanelsOnOneEdgeAreKept` and
+`studioOffsetReachesPlasmaAtOnce` (10 passed); the adapter test's ten
+Plasma checks (116 passed); panel-registry-test (91 passed) and
+panel-placement-test (11 passed); then, through ctest, plasma-edit-test (92
+passed in 1029 s), cover-hiding-test (7 passed) and
+wide-screen-placement-test (5 passed).
+
+**Complete suite** (`t4-suite`, serial, with ctest's verbose output): 159
+of 161 passed in 4926 seconds. `path-travel-smoke` failed at its known
+gate, as in the suites before. `runtime-ui-interaction-smoke` failed in the
+same step as in section 13's suite, a step this change does not reach: a
+free panel's place read back wrong right after the step had removed its
+Plasma top panel. Run alone again on the same tree it passed, that step
+included (`t4-runtime-again`, 92 seconds). It has now failed so in two
+suites running, each time passing alone; it is listed for the owner, not
+fixed here. The new step's own line in the suite's verbose log: "PASS: two
+of Plasma's panels at the start of one edge, each set to a length, stand
+side by side, the later one 516 px in, past the first one (500 px long from
+8), not over it"; `folder-interaction-smoke` passed in 223 seconds and
+`plasma-edit-test` in 1030.
+
+**Pictures.** Taken by the new step before its checks, on the private
+desktop, the code before the fix above the fix, under a red TEST VIEW
+banner (in the evidence folder `take4-usual-place/`):
+`p14-before-after-strip.png`, the bottom of the screen at full size, and
+`p14-before-after-screens.png`, the whole screen. Before, the new panel's
+dock is drawn over the first panel's and hides most of its icons; after,
+the two docks stand side by side, the panels 8 px apart. The private
+desktop's own full-width Plasma panel stands under both in every picture,
+and the screen's middle holds other steps' fixtures.
+
+**Review.** None now: the owner reviews the whole list once at the end (13
+December).
+
+**Files.** `src/PanelPlacement.h`, `src/PanelPlacement.cpp`,
+`src/panel/PanelWindowNativePlacement.cpp`, `src/panel/PanelWindow.h`,
+`src/panel/PanelWindowSettings.cpp`, `src/panel/PanelWindowScreens.cpp`,
+`src/integration/PlasmaPanelEdit.h`, `tests/PanelWindowCapabilityTest.cpp`,
+`tests/PanelRegistryTest.cpp`, `tests/PlasmaPanelAdapterTest.cpp`,
+`tests/run-plasma-lifecycle.sh`, `tests/visibility-window.py`,
+`CMakeLists.txt`, `docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`,
+`docs/plasma-lifecycle.md`, `CHANGELOG.md`; this report.

@@ -319,12 +319,19 @@ QList<ArchDock::EdgePanel> PanelWindow::edgePanels() const
                        m_panelRegistry.panelValue(
                            panelId,
                            vertical ? QStringLiteral("width") : QStringLiteral("height")).toInt(),
-                       m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool()});
+                       m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool(),
+                       m_panelRegistry.panelValue(
+                           panelId,
+                           vertical ? QStringLiteral("height") : QStringLiteral("width")).toInt(),
+                       ArchDock::edgeEnd(edge,
+                                         m_panelRegistry.panelValue(panelId, QStringLiteral("alignment")).toString(),
+                                         barHosted(panelId))});
     }
     return panels;
 }
 
-int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex) const
+int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
+                                        const QString &alignment, bool bar) const
 {
     QList<ArchDock::EdgePanel> panels = edgePanels();
     for (ArchDock::EdgePanel &panel : panels)
@@ -333,6 +340,7 @@ int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &e
         {
             panel.edge = edge;
             panel.screenIndex = screenIndex;
+            panel.end = ArchDock::edgeEnd(edge, alignment, bar);
         }
     }
     return ArchDock::edgeOffset(panels, panelId);
@@ -587,7 +595,25 @@ void PanelWindow::takePlasmaPanelEdits()
     {
         return;
     }
-    const QStringList panels = m_plasmaPanelEdits.keys();
+    // In the order the panels are listed, as their usual places count each
+    // other (a panel no longer listed last): a panel's own offset is taken
+    // past the panels before it as their editing left them.
+    QStringList panels;
+    const QStringList listed = m_panelRegistry.panelIds();
+    for (const QString &panelId : listed)
+    {
+        if (m_plasmaPanelEdits.contains(panelId))
+        {
+            panels.append(panelId);
+        }
+    }
+    for (auto edit = m_plasmaPanelEdits.cbegin(); edit != m_plasmaPanelEdits.cend(); ++edit)
+    {
+        if (!listed.contains(edit.key()))
+        {
+            panels.append(edit.key());
+        }
+    }
     for (const QString &panelId : panels)
     {
         const auto edit = m_plasmaPanelEdits.find(panelId);
@@ -623,9 +649,26 @@ void PanelWindow::takePlasmaPanelEdits()
 
 bool PanelWindow::plasmaPanelEditWaits(const QString &panelId) const
 {
-    return m_studioDraftHost.panelId == panelId ||
+    if (m_studioDraftHost.panelId == panelId ||
         (m_presetAudition && m_presetAudition->previewDefinition(panelId)) ||
-        m_removalRequested.contains(panelId);
+        m_removalRequested.contains(panelId))
+    {
+        return true;
+    }
+    // A panel listed before it on its screen, whose editing is still open or
+    // waits itself, is taken first: this one's usual place counts it.
+    const QStringList listed = m_panelRegistry.panelIds();
+    const qsizetype at = listed.indexOf(panelId);
+    const int screen = screenIndexForPanel(panelId);
+    for (qsizetype earlier = 0; earlier < at; ++earlier)
+    {
+        if (m_plasmaPanelEdits.contains(listed.at(earlier)) &&
+            screenIndexForPanel(listed.at(earlier)) == screen)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool PanelWindow::plasmaPanelEditPending(const QString &panelId) const
@@ -693,12 +736,13 @@ void PanelWindow::followPlasmaPanelEdit(
             ArchDock::PanelSettingsSchema::panelDescriptor(QStringLiteral("width"));
         const ArchDock::PanelSettingsFieldDescriptor *height =
             ArchDock::PanelSettingsSchema::panelDescriptor(QStringLiteral("height"));
-        // Arch Dock's usual offset for the panel along an edge, as if it
-        // stood there already (edgeOffset: 8 px, plus the thickness and 8 px
-        // more of each switched-on panel listed before it there).
-        const auto usualOffsetOn = [this, &panelId](const QString &edge)
+        // Arch Dock's usual offset for the panel along an edge, aligned there
+        // as Plasma names it, as if it stood there already (edgeOffset: 8 px,
+        // plus the length and 8 px more of each switched-on panel listed
+        // before it at that corner).
+        const auto usualOffsetOn = [this, &panelId](const QString &edge, const QString &alignment)
         {
-            return usualNativePanelOffset(panelId, edge, screenIndexForPanel(panelId));
+            return usualNativePanelOffset(panelId, edge, screenIndexForPanel(panelId), alignment, false);
         };
         // How long Plasma would show the panel now with other length limits.
         const auto shownWithin = [this, &panelId](int least, int most)
@@ -1448,10 +1492,12 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
     request.fixedLength = length.isValid() ? length.toInt() : defaults.fixedLength;
     request.dynamicLength = value(QStringLiteral("dynamic")).toBool();
 
-    // Arch Dock's usual place along the edge: 8 px in from the corner, plus
-    // the thickness and 8 px more of each switched-on panel listed before
-    // it there (not their length, so it can stand over such a panel).
-    request.offset = usualNativePanelOffset(panelId, request.edge, request.screenFallbackIndex);
+    // Arch Dock's usual place along the edge: 8 px in from the corner it
+    // stands at, plus the length and 8 px more of each switched-on panel
+    // listed before it at that corner, so it stands past them.
+    request.offset = usualNativePanelOffset(panelId, request.edge, request.screenFallbackIndex,
+                                            request.alignment,
+                                            value(QStringLiteral("edgeHost")).toString() == QLatin1String("bar"));
 
     const QVariant floatingMargin = value(QStringLiteral("floatingMargin"));
     if (floatingMargin.isValid())

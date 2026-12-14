@@ -396,6 +396,20 @@
   already has; the row says that a thicker panel (Panels > Size) holds
   larger icons, and a thicker panel still takes its icons along.
 
+- **Two panels at one end of an edge stand side by side.** A panel moved to
+  the start or end of an edge where another panel already stood at that end
+  was placed only that panel's thickness along from the corner, over it. Arch
+  Dock's usual place now counts the length of each switched-on panel before
+  it at the same end (and 8 pixels more), so the panel stands past them;
+  panels at the other end or in the middle no longer push it along. After the
+  update such a panel set to a length moves along, off the panel before it,
+  and one whose earlier panels on its edge stand at the other end or in the
+  middle moves back toward its corner. When Plasma's edit mode changed two
+  such panels at once, the later one could also end off the spot it was moved
+  to, by as much as the earlier one's size changed, depending on which change
+  Arch Dock took first; the changes are now taken in the panels' order, so it
+  stays where Plasma shows it.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

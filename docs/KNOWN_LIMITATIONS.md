@@ -51,9 +51,10 @@ the editing ends, when it becomes the panel's Visibility. A panel
 wearing a skin or baked artwork keeps grown icons and its glow inside it
 until those looks are fitted to the panel. In Plasma's edit mode the window
 keeps drawing and takes no pointer, so a top panel's hanging icons can
-cover Plasma's edit toolbar, which still takes the clicks. Two panels side
-by side on one edge are not possible while the edge panels are Plasma
-panels, which Plasma stacks.
+cover Plasma's edit toolbar, which still takes the clicks. Two panels
+Plasma holds stand side by side on one edge only at the same corner and set
+to a length, the later one past the earlier (Arch Dock's usual place,
+below); in Plasma's edit mode Plasma stacks them.
 
 A panel switched off (Panels > Behavior > Visible) draws its dock in its
 Plasma panel, which Plasma hides with it.
@@ -108,7 +109,11 @@ it, or its removal in Plasma can still be undone, Arch Dock leaves the panel
 as Plasma has it and takes what changed once that ends; what Panel Studio's
 Apply or a kept trial sets meanwhile (an edge, a thickness, the alignment,
 the spot or the length) is kept over what Plasma changed of it before; what
-Plasma changes of it afterwards is still taken. Where Plasma had moved the
+Plasma changes of it afterwards is still taken. The panels' changes are taken
+in the order the panels are listed: a panel's change also waits while a
+panel listed before it on its screen is still being edited or its change
+waits, so that the spot Plasma shows the later panel at is taken past the
+earlier panel as its editing left it. Where Plasma had moved the
 panel to another edge and the Apply or trial then sets yet another edge, the
 alignment, spot and length the panel had along Plasma's edge are not kept;
 set to the edge Plasma moved it to, the panel keeps them there, also where an
@@ -196,19 +201,24 @@ moves of the limits, not the panel's trips: a move of the menu's counts only
 where it halves the limits.
 
 A panel's Offset counts from Arch Dock's usual place: 8 pixels in from the
-corner, plus the thickness and 8 pixels more of each switched-on panel listed
-before it on the same edge and screen. Their length is not counted, so a panel
-at its usual place can stand over such a panel, and the panel moves along when
-such a panel comes, goes, is switched on or off or changes thickness. The
-Offset stops 4,096 pixels from the usual place either way, as Arch Dock's
-panel lengths and thickness stop at 4,096 pixels: a spot set in Plasma further
-along than that, which only a screen longer along the edge than the usual
-place, 4,096 pixels and the panel's length together leaves room for (about
-4,700 pixels for a panel 600 pixels long), is taken as 4,096 pixels past the
-usual place, and the panel moves back there when the editing ends (very wide
-screens are a later piece). On a side edge Panel Studio's Alignment says Start
-where Plasma says Bottom and End where Plasma says Top, until their names are
-made to match.
+corner the panel stands at, plus the length and 8 pixels more of each
+switched-on panel listed before it at that corner of the same edge and screen,
+so that it stands past them; a centred panel's usual place is 8 pixels in, and
+panels at the other corner or in the middle are not counted. Panels can still
+cover each other: an earlier panel moved along by its own Offset is counted
+where its usual place is, one that fits its content with the length its
+settings keep rather than the length it shows, and a panel that fits its
+content or is centred stands where Plasma puts it, whatever the usual place.
+The panel moves along when such a panel comes, goes, is switched on or off or
+changes length. The Offset stops 4,096 pixels from the usual place either way,
+as Arch Dock's panel lengths and thickness stop at 4,096 pixels: a spot set in
+Plasma further along than that, which only a screen longer along the edge than
+the usual place, 4,096 pixels and the panel's length together leaves room for
+(about 4,700 pixels for a panel 600 pixels long), is taken as 4,096 pixels
+past the usual place, and the panel moves back there when the editing ends
+(very wide screens are a later piece). On a side edge Panel Studio's Alignment
+says Start where Plasma says Bottom and End where Plasma says Top, until their
+names are made to match.
 
 Arch Dock's own bars, which can stand side by side on one edge, are shown by
 Arch Dock's bar host (`arch-dock-bars`) and are being built in steps
@@ -549,8 +559,9 @@ changes no behaviour.
 - One panel to a screen edge: Panel Studio adds an edge panel only where no
   panel stands yet (Arch Dock's, Plasma's or another dock's, as KWin and
   Plasma report them). Plasma lets panels on one edge cover each other, and
-  places a centred panel without its offset, so Arch Dock does not stand two
-  panels side by side on one edge.
+  places a centred panel or one fitting its content without its offset, so
+  Panel Studio does not add a second panel to an edge; two panels moved to
+  the same corner of one edge and set to a length stand side by side.
 - An edge panel of the "empty" type is a plain Plasma panel with no Arch Dock
   in it; Panel Studio does not create or offer it, though records from older
   versions keep it.

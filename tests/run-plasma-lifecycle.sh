@@ -1545,26 +1545,38 @@ wait_for_native_panel_geometry() {
     exit 1
 }
 
+# Arch Dock's usual place along the edge: 8 px in from the corner the panel
+# stands at, plus the length and 8 px more of each switched-on panel listed
+# before it at that corner of its edge and screen; 8 px when centred. Plasma
+# stands the start of a side edge at the bottom corner, a bar at the top.
 expected_native_panel_offset() {
     local panel_id="$1"
     panel_registry_json | jq -er \
         --arg panel_id "$panel_id" \
-        '[.[] | select(.edge == "top" or .edge == "bottom" or
+        'def corner:
+             ((.edge == "left" or .edge == "right") and .edgeHost != "bar") as $flipped |
+             if .alignment == "start" then (if $flipped then "last" else "first" end)
+             elif .alignment == "end" then (if $flipped then "first" else "last" end)
+             else "middle" end;
+         [.[] | select(.edge == "top" or .edge == "bottom" or
                        .edge == "left" or .edge == "right")] as $panels |
          ($panels | to_entries |
           first(.[] | select(.value.id == $panel_id))) as $current |
+         ($current.value | corner) as $end |
+         if $end == "middle" then 8 else
          reduce ($panels[0:$current.key][]) as $panel
              (8;
               if ($panel.visible == true and
                   $panel.edge == $current.value.edge and
-                  $panel.screen == $current.value.screen)
+                  $panel.screen == $current.value.screen and
+                  ($panel | corner) == $end)
               then
                   . + ([0,
                         (($panel |
                           if ($current.value.edge == "left" or
                               $current.value.edge == "right")
-                          then .width else .height end) // 0)] | max) + 8
-              else . end)'
+                          then .height else .width end) // 0)] | max) + 8
+              else . end) end'
 }
 
 expected_native_panel_placement() {

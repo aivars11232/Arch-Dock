@@ -333,8 +333,12 @@ void PanelWindow::endLostWidgetReport(const QString &panelId)
 
 void PanelWindow::forgetPanelInteraction(const QString &panelId)
 {
-    // Nor can it end an editing in Plasma: nothing of that is taken.
-    m_plasmaPanelEdits.remove(panelId);
+    // Nor can it end an editing in Plasma: nothing of that is taken. What a
+    // panel listed after it waited for it with is taken now.
+    if (m_plasmaPanelEdits.remove(panelId))
+    {
+        resumePlasmaPanelEdits();
+    }
     if (!m_panelInteractionGuards.remove(panelId))
     {
         return;

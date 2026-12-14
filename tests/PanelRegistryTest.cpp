@@ -3550,21 +3550,57 @@ void PanelRegistryTest::resolvesStableScreenIdentityBeforeFallbackIndex()
     QVERIFY(!noScreens.usedFallback);
 }
 
+// The room across an edge counts every switched-on panel on that edge and
+// screen by its thickness; the usual place along it counts those listed
+// before a panel at the same corner, by their length.
 void PanelRegistryTest::reservesAndOffsetsOnlySameScreenPanels()
 {
+    using ArchDock::EdgeEnd;
     const QList<ArchDock::EdgePanel> panels{
-        {QStringLiteral("first"), QStringLiteral("left"), 0, 40, true},
-        {QStringLiteral("second"), QStringLiteral("left"), 0, 60, true},
-        {QStringLiteral("other-screen"), QStringLiteral("left"), 1, 100, true},
-        {QStringLiteral("hidden"), QStringLiteral("left"), 0, 80, false},
-        {QStringLiteral("top"), QStringLiteral("top"), 0, 36, true}};
+        {QStringLiteral("first"), QStringLiteral("left"), 0, 40, true, 300, EdgeEnd::First},
+        {QStringLiteral("second"), QStringLiteral("left"), 0, 60, true, 200, EdgeEnd::First},
+        {QStringLiteral("other-screen"), QStringLiteral("left"), 1, 100, true, 300, EdgeEnd::First},
+        {QStringLiteral("hidden"), QStringLiteral("left"), 0, 80, false, 300, EdgeEnd::First},
+        {QStringLiteral("top"), QStringLiteral("top"), 0, 36, true, 300, EdgeEnd::First},
+        {QStringLiteral("third"), QStringLiteral("left"), 0, 0, false, 100, EdgeEnd::First}};
 
     QCOMPARE(ArchDock::edgeReserve(panels, QStringLiteral("left"), 0), 124);
     QCOMPARE(ArchDock::edgeReserve(panels, QStringLiteral("left"), 1), 116);
     QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("first")), 8);
-    QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("second")), 56);
+    QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("second")), 316);
     QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("other-screen")), 8);
+    QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("third")), 524);
     QCOMPARE(ArchDock::edgeOffset(panels, QStringLiteral("missing")), 8);
+
+    // Only the panels at the same corner count; a centred panel is at 8 px
+    // whatever stands before it.
+    const QList<ArchDock::EdgePanel> corners{
+        {QStringLiteral("start"), QStringLiteral("bottom"), 0, 48, true, 300, EdgeEnd::First},
+        {QStringLiteral("end"), QStringLiteral("bottom"), 0, 48, true, 200, EdgeEnd::Last},
+        {QStringLiteral("middle"), QStringLiteral("bottom"), 0, 48, true, 100, EdgeEnd::Middle},
+        {QStringLiteral("next-at-start"), QStringLiteral("bottom"), 0, 48, true, 100, EdgeEnd::First},
+        {QStringLiteral("next-at-end"), QStringLiteral("bottom"), 0, 48, true, 100, EdgeEnd::Last}};
+    QCOMPARE(ArchDock::edgeOffset(corners, QStringLiteral("end")), 8);
+    QCOMPARE(ArchDock::edgeOffset(corners, QStringLiteral("middle")), 8);
+    QCOMPARE(ArchDock::edgeOffset(corners, QStringLiteral("next-at-start")), 316);
+    QCOMPARE(ArchDock::edgeOffset(corners, QStringLiteral("next-at-end")), 216);
+
+    // The corner: a start is the first corner (left, or the top of a side
+    // edge) except for a panel Plasma holds on a side edge, which Plasma
+    // starts at the bottom; Plasma's own names on a side edge are left for
+    // the top and right for the bottom.
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("bottom"), QStringLiteral("start"), false), EdgeEnd::First);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("top"), QStringLiteral("end"), false), EdgeEnd::Last);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("left"), QStringLiteral("start"), false), EdgeEnd::Last);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("right"), QStringLiteral("end"), false), EdgeEnd::First);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("left"), QStringLiteral("start"), true), EdgeEnd::First);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("right"), QStringLiteral("end"), true), EdgeEnd::Last);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("right"), QStringLiteral("left"), false), EdgeEnd::First);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("bottom"), QStringLiteral("right"), false), EdgeEnd::Last);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("bottom"), QStringLiteral("center"), false), EdgeEnd::Middle);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("bottom"), QString(), false), EdgeEnd::Middle);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("bottom"), QStringLiteral("sideways"), false), EdgeEnd::Middle);
+    QCOMPARE(ArchDock::edgeEnd(QStringLiteral("free"), QStringLiteral("start"), false), EdgeEnd::Middle);
 }
 
 void PanelRegistryTest::concealsOnlyForRelevantActiveWindows()
