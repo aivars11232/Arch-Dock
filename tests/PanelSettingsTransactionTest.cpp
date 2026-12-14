@@ -437,6 +437,16 @@ void PanelSettingsTransactionTest::movesAcrossKeepThicknessAndLength()
     QVERIFY(ArchDock::sizesNeverTurned({{"edge", "top"}, {"width", 76}, {"height", 420}}));
     QVERIFY(!ArchDock::sizesNeverTurned(top));
     QVERIFY(!ArchDock::sizesNeverTurned(left));
+    // Sizes read from Plasma's own settings are never taken for such sizes:
+    // Plasma lets a side panel be as thick as half the screen's width, so a
+    // left panel 300 thick and 200 long, moved back to the top in Plasma,
+    // keeps its thickness and its length there.
+    const QVariantMap thickSide{{"edge", "left"}, {"width", 300}, {"height", 200}};
+    QVERIFY(ArchDock::sizesNeverTurned(thickSide));
+    change = {{"edge", "top"}};
+    QCOMPARE(ArchDock::keepThicknessAcrossEdges(thickSide, &change, true), (QStringList{"width", "height"}));
+    QCOMPARE(change.value("width").toInt(), 200);
+    QCOMPARE(change.value("height").toInt(), 300);
     // Up to 256 thick a panel may be meant thicker than long: its sizes are
     // taken as they are and turned.
     const QVariantMap thickShort{{"edge", "left"}, {"width", 240}, {"height", 60}};

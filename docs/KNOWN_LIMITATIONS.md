@@ -79,7 +79,9 @@ sets one size to exactly its own old value, leaving the other out, is read
 as leaving that size alone (Panel Studio sends both sizes, already turned).
 A panel made too thick by an older version's move is put right by moving it
 back only when it is over 256 px thick; a thinner one keeps that thickness
-when moved, as any panel does, and is set right on the Size page. Trying a
+when moved, as any panel does, and is set right on the Size page. A move in
+Plasma's own edit mode keeps the sizes Plasma shows, so there a panel Plasma
+made thicker than it is long keeps its thickness and length. Trying a
 preset on an existing panel moves the panel to the
 preset's own edge until the trial is kept or cancelled, and a preset cannot
 yet be tried on an existing Arch Dock bar (only on a new panel).
@@ -155,7 +157,9 @@ mode each time its position handle takes the panel out of the middle of its
 edge, and as far again away each time it brings the panel back. The Alignment
 menu's own moves of the panel move no limit, but once the panel was dragged in
 the same editing, the menu's Centre for a panel at one end halves the limits
-as a move out of the middle does and leaves the panel there. Limits at one
+as a move out of the middle does and leaves the panel there; chosen again it
+centres the panel and moves no limit, while after a further drag it halves
+them once more and moves the panel too. Limits at one
 length, as Arch Dock sets them, the ruler never moves. Where the limits stood
 apart when Arch Dock last read the length (a length set on the ruler, then
 Panel Studio's Apply or a trial in the same editing), Arch Dock tells the
@@ -165,11 +169,20 @@ two such moves the same way (towards or away from any one length between the
 limits read) would leave them, it takes for the ruler's, and so takes no
 length set from them. A length set on the ruler afterwards is therefore not
 taken where the limits end within 2 pixels of that reading (whatever was
-dragged in between), where it moved both limits by about the same amount and
-the ruler's moves since that reading, before or after it, come to one or two
-the same way (the panel dragged out of the middle once, for example), or where
-the limits end, by chance, within a pixel of where one or two such moves could
-leave them. And the ruler's own moves can be taken for a length set, the length
+dragged in between); where the ruler's moves since that reading, before or
+after it, come to one or two the same way (the panel dragged out of the middle
+once, for example), it changed the two limits by about the same amount (the
+two changes at most about 2 pixels apart where no move of the ruler follows
+it, 4 to 5 where one move out of the middle follows and about 10 where two do,
+1 where a move back follows and none where two do; one limit dragged alone
+counts too) and the length those moves take the limits towards or away from
+lies between the limits as read (with limits of 420 and 600 read while the
+panel is 446 long in the edit mode, a set lowering both limits by up to 28
+pixels before a move out or 14 after one, or raising both by up to 12 before a
+move back or 27 after one, and much further the other way, unless one limit
+then ends exactly where it was read); or where both limits moved and end, by
+chance, within a pixel of where one or two such moves could leave them. And
+the ruler's own moves can be taken for a length set, the length
 Plasma then shows becoming the panel's: where the panel in the edit mode was as
 long as its upper limit (the ruler then moves the lower one alone), where the
 ruler took the upper limit past the screen's end and Plasma brought it in

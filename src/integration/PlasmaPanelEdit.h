@@ -69,8 +69,9 @@ namespace ArchDock
 // taken is the one Plasma shows once its edit mode is closed, so not the
 // edit-mode length with the room for its configure button, nor one of the
 // limits themselves; the room still counts wherever the ruler moved the limits
-// towards the edit-mode length after Arch Dock's reading and those limits give
-// the length: after a length set followed by such moves, and where one of
+// towards or away from the edit-mode length (out of the middle or back to it)
+// after Arch Dock's reading and those limits give the length: after a length
+// set followed by a move out of the middle or back to it, and where one of
 // those runs of the ruler is taken. A length set, or the length mode changed
 // to a set length, ends fitting the content (a move to another edge alone does
 // not, and takes no length from a panel that fits its content). On a move
@@ -93,20 +94,27 @@ namespace ArchDock
 // length the panel has then in Plasma's edit mode; each time the handle
 // brings it back to the middle, as far again away from that length. After
 // a drag, the Alignment menu's Centre for a panel at one end halves them
-// too, leaving the panel there; the menu's other moves of the panel move no
-// limit. Plasma drops the fraction as it stores a halved limit, half a
-// pixel at most, and each move back doubles what was dropped before. So
+// too, leaving the panel there; chosen again it centres the panel and moves
+// none, but after a further drag it halves them once more, moving the panel
+// as well. The menu's other moves of the panel move no limit. Plasma drops
+// the fraction as it stores a halved limit, half a pixel at most, and each
+// move back doubles what was dropped before. So
 // both limits within a pixel of one or two such moves the same way, towards
 // or away from one length within the limits as they were, are the ruler's,
-// whatever alignment the panel ends with (a person's length set that moved
-// both limits by about the same amount, with one or two such moves before or
-// after it, ends there too and is taken for the ruler's), and so are both
-// within 2 px each of where they were (out and back again leaves a limit at
-// most a pixel short; a person's drag of 2 px or less on each limit is taken
-// for the ruler's too). Longer runs of the ruler's moves can leave the limits
-// elsewhere, as can Plasma bringing the upper limit in where the ruler took it
-// past the screen's end, and are then taken for a person's (they are listed in
-// docs/KNOWN_LIMITATIONS.md). One limit exactly where it was, the other moved
+// whatever alignment the panel ends with, and so are both within 2 px each of
+// where they were (out and back again leaves a limit at most a pixel short; a
+// person's drag of 2 px or less on each limit is taken for the ruler's too).
+// A person's length set with one or two such moves before or after it ends
+// there too, and is taken for the ruler's, where it moved the two limits by
+// about the same amount and the length the moves take them towards or away
+// from lies within the limits as they were: the two changes may differ by
+// about 2 px where no move follows the set, 4 to 5 where one move out does,
+// about 10 where two do, 1 where a move back does and none where two do, so a
+// drag of one handle by that much counts too. Longer runs of the ruler's moves
+// can leave the limits elsewhere, as can Plasma bringing the upper limit in
+// where the ruler took it past the screen's end, and are then taken for a
+// person's (they are listed in docs/KNOWN_LIMITATIONS.md, with the length sets
+// taken for the ruler's). One limit exactly where it was, the other moved
 // further, is a person's drag of one handle (the ruler moves the lower limit
 // alone only where the panel is as long as the upper one, also listed there).
 // Plasma holds the panel's length between its limits, so limits at one length,

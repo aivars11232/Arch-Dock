@@ -261,7 +261,8 @@ churn; `tasks` and `hybrid` free panels do.
   both each time its position handle takes the panel out of the middle of its
   edge or back to it (halfway towards the panel's length in the edit mode, or
   as far again away from it; the Alignment menu's own moves of the panel move
-  none, but after a drag its Centre for a panel at one end halves them; told
+  none, but after a drag its Centre for a panel at one end halves them, once
+  unless the panel is dragged again (chosen again it centres the panel); told
   from the limits alone after one or two such moves the same way or a move out
   and back, not after the moves listed in KNOWN_LIMITATIONS.md (some longer
   runs, the lower limit moved alone, the upper one brought in at the screen's

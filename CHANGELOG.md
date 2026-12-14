@@ -319,11 +319,13 @@
   when Fit content was chosen; and after a length set on the ruler and then
   Panel Studio's Apply or a trial in the same editing, a later length set is
   not taken where the limits end within 2 pixels each of where Arch Dock read
-  them, or within a pixel of where one or two moves the same way like the
-  ruler's could leave them (as a length set moving both limits by about the
-  same amount does, with one or two of the ruler's moves the same way before or
-  after it), while some runs of the ruler's own moves are taken as a length set
-  (see the
+  them, or both moved and end within a pixel of where one or two moves the
+  same way like the ruler's could leave them (as a length set moving the two
+  limits by about the same amount, one of them alone by a few pixels included,
+  does with one or two of the ruler's moves the same way before or after it,
+  where the length those moves take the limits towards or away from lies
+  between the limits as read), while some runs of the ruler's own moves are
+  taken as a length set (see the
   [known limitations](docs/KNOWN_LIMITATIONS.md)). A moved
   panel's dock is drawn at once for the edge it now stands on, not for the
   edge it left: its stands, holograms and decorations face away from the new

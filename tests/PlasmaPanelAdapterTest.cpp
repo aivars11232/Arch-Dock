@@ -1564,8 +1564,9 @@ void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother_data()
     // A person's length set moving both limits by the same amount, 10 pixels
     // longer here, with the panel dragged out of the middle once after it or
     // before it: the limits end where one move of the ruler takes them,
-    // towards a length 20 pixels past the panel's, so the length set is taken
-    // for the ruler's move (written down as a limit).
+    // towards a length 10 pixels past the panel's where the length set came
+    // first, 20 where the move out did, so the length set is taken for the
+    // ruler's move (written down as a limit).
     QTest::newRow("both limits moved alike, then out of the middle: not asked")
         << studiosWidth << "bottom|76|none|0|center|8|fixed|446|420|600"
         << "bottom|76|none|0|start|150|fixed|438|438|528" << 420 << ""
@@ -1679,13 +1680,16 @@ void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother()
 // The steps of Plasma's ruler and Alignment menu that the stand-in plays for
 // the tests that edit a panel in Plasma, played on their own: each leaves
 // Plasma's panel where Plasma 6.8.4's own ruler leaves it after the same
-// steps, or, where that ruler's position handle stops short or where it
-// leaves the panel depends on how the handle was dragged, is not followed
-// and leaves the panel as it was. A panel along an 800 px top edge, 446 px
+// steps, or is not played and leaves the panel as it was (what Plasma does
+// with those steps is told at FakePlasmaHost's stepsNotFollowed). A panel
+// along an 800 px top edge, 446 px
 // long in Plasma's edit mode, its settings just opened. A step is "menu
-// start|centre|end", "drag start|end <offset>" or "snap" (the position
-// handle dragged to the middle); Plasma's panel after it is "alignment
-// offset lower/upper", or "not followed".
+// start|centre|end", "drag start|end <offset>", "snap" (the position
+// handle dragged to the middle), "set offset|lower|upper <value>" (a
+// script setting it, through Plasma's own setter) or "reopen" (edit mode
+// closed and opened again, which makes Plasma's panel settings and their
+// ruler anew); Plasma's panel after it is "alignment offset lower/upper", or
+// "not followed".
 void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler_data()
 {
     QTest::addColumn<QString>("start");
@@ -1713,11 +1717,17 @@ void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler_data()
         << QStringList{"snap", "menu end"} << QStringList{"centre 0 420/600", "end 0 420/600"};
     QTest::newRow("the other end, after a drag") << "start 8 420/600"
         << QStringList{"drag start 50", "menu end"} << QStringList{"start 50 420/600", "end 0 420/600"};
-    // A drag out of the middle halves the room between the limits and the
-    // panel, the fraction dropped. After a drag, the menu's Centre for a
+    // A drag out of the middle, to either end, halves the room between the
+    // limits and the panel, the fraction dropped.
+    QTest::newRow("a drag from the middle to the end") << "centre 0 420/600" << QStringList{"drag end 150"}
+        << QStringList{"end 150 433/523"};
+    // After a drag, the menu's Centre for a
     // panel at one end halves it again and leaves the panel there, the
     // ruler then out of step with it: only a drag to where the panel is, or
-    // the alignment it has, is followed.
+    // the alignment it has, is played. Plasma's own ruler then takes the
+    // panel to centre 0 for Centre again and to start 0 for End, the limits
+    // kept; its position handle, drawn at the ruler's start, takes the panel
+    // wherever a person drags it (start 100 here), and a snap stops short.
     const QStringList halvedTwice{"start 150 433/523", "start 150 439/484"};
     QTest::newRow("centre at one end, then a drag to where it is") << "centre 0 420/600"
         << QStringList{"drag start 150", "menu centre", "drag start 150"}
@@ -1749,6 +1759,30 @@ void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler_data()
         << QStringList{"not followed"};
     QTest::newRow("the middle from the end, out of the handle's reach") << "end 8 420/628"
         << QStringList{"snap"} << QStringList{"not followed"};
+    // A centred panel's handle is in the middle already: a snap leaves the
+    // panel as it is, however far its upper limit would double.
+    QTest::newRow("the middle for a centred panel, a high upper limit") << "centre 0 420/700"
+        << QStringList{"snap"} << QStringList{"centre 0 420/700"};
+    // A script's step goes through Plasma's own setters (PanelView, Plasma
+    // 6.8.4): an offset that would take the upper limit past the screen's
+    // end sets that limit to the room past the offset it replaces (more than
+    // it was, here), and a limit set past the other pushes it along.
+    QTest::newRow("an offset past the upper limit's room") << "start 8 420/600" << QStringList{"set offset 300"}
+        << QStringList{"start 300 420/792"};
+    QTest::newRow("a lower limit past the upper one") << "start 8 420/600" << QStringList{"set lower 650"}
+        << QStringList{"start 8 650/650"};
+    QTest::newRow("an upper limit below the lower one") << "start 8 420/600" << QStringList{"set upper 400"}
+        << QStringList{"start 8 400/400"};
+    // Plasma makes its panel settings and their ruler anew each time edit
+    // mode opens, so a drag, or the ruler out of step, in an earlier opening
+    // counts no more: the menu sets the alignment alone again, and the
+    // position handle takes the panel.
+    QTest::newRow("opened again after a drag, the menu") << "centre 0 420/600"
+        << QStringList{"drag start 150", "reopen", "menu end"}
+        << QStringList{"start 150 433/523", "start 150 433/523", "end 150 433/523"};
+    QTest::newRow("opened again out of step, a drag") << "centre 0 420/600"
+        << QStringList{"drag start 150", "menu centre", "reopen", "drag start 100"}
+        << QStringList{"start 150 433/523", "start 150 439/484", "start 150 439/484", "start 100 439/484"};
 }
 
 void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler()
@@ -1793,8 +1827,31 @@ void PlasmaPanelAdapterTest::plasmaStandInFollowsPlasmasRuler()
         {
             host.dragPositionHandle(alignments.indexOf(step.at(1)), step.at(2).toInt());
         }
+        else if (step.first() == QLatin1String("set"))
+        {
+            const int value = step.at(2).toInt();
+            if (step.at(1) == QLatin1String("offset"))
+            {
+                host.setOffset(value);
+            }
+            else if (step.at(1) == QLatin1String("lower"))
+            {
+                host.setMinimumLength(value);
+            }
+            else
+            {
+                QCOMPARE(step.at(1), QStringLiteral("upper"));
+                host.setMaximumLength(value);
+            }
+        }
+        else if (step.first() == QLatin1String("reopen"))
+        {
+            host.setEditMode(false);
+            host.setEditMode(true);
+        }
         else
         {
+            QCOMPARE(step.first(), QStringLiteral("snap"));
             host.snapToMiddle();
         }
         const bool followed = host.stepsNotFollowed.size() == notFollowed;

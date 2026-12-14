@@ -71,15 +71,25 @@ public:
     bool positionDragged = false;
     // Whether Plasma's ruler is out of step with the panel, after it undid
     // the Alignment menu's Centre (chooseAlignment). Its length limits still
-    // move as they do, but where its position handle and its menu then take
-    // the panel depends on the way there, which this stand-in does not
-    // follow.
+    // move as they do; the steps of its position handle and menu that would
+    // move the panel are then not played (stepsNotFollowed).
     bool rulerOutOfStep = false;
     // The steps of Plasma's ruler and Alignment menu this stand-in did not
-    // follow, as Plasma's own position handle stops short there, or where
-    // it then takes the panel depends on the way there: each leaves the
-    // panel as it was. A test that plays Plasma's panel requires that there
-    // are none.
+    // play: each leaves the panel as it was. Out of step, that is every step
+    // of the position handle or the menu that would move the panel, though
+    // Plasma 6.8.4's own ruler gives each a known answer. The menu's Centre
+    // takes the panel to the middle at offset 0, and the other end's item to
+    // offset 0 at the end it stands at, both keeping the limits, the ruler in
+    // step again after either. The position handle is drawn at the ruler's
+    // start, not at the panel: dragged from there, it takes the panel to
+    // where a person leaves it, the limits kept, as far as the upper limit
+    // holds the panel within the edge, and the ruler stays out of step, so
+    // that a Centre after it moves the panel elsewhere and halves the limits
+    // once more. A snap to the middle stops short there. Nor is a snap
+    // played whose doubled upper limit would pass the screen's end
+    // (snapToMiddle). The two tests that play Plasma's panel,
+    // plasmaEditsKeepTheSpotAndLength and studioOffsetReachesPlasmaAtOnce,
+    // require that there are none.
     QStringList stepsNotFollowed;
 
     bool vertical() const
@@ -153,7 +163,9 @@ public:
         values.insert(QStringLiteral("minimumLength"), length);
     }
     // An offset that would take the longest length past the screen's end
-    // brings that length in, by the offset it replaces.
+    // sets that length to the room past the offset it replaces, as
+    // PanelView::setOffset does: shorter where it already passed the end
+    // (as the ruler's doubling can leave it), longer where it still fitted.
     void setOffset(int offset)
     {
         const int old = values.value(QStringLiteral("offset"));
@@ -228,7 +240,8 @@ public:
     // end, so a long panel never reaches a large offset from the start that
     // way, though Plasma holds it there when a script sets it. Out of step
     // (rulerOutOfStep), only a drag to where the panel already is is
-    // followed: it changes nothing.
+    // played, changing nothing; what Plasma does with any other is told at
+    // stepsNotFollowed.
     void dragPositionHandle(int alignment, int offset)
     {
         if (rulerOutOfStep)
@@ -256,7 +269,7 @@ public:
     // upper limit holds a panel at one end, or Plasma brings that limit in
     // to the room past where the panel stood just before it reached the
     // middle, which depends on how the handle was dragged. Nor out of step
-    // (rulerOutOfStep).
+    // (rulerOutOfStep), where the handle stops short of the middle as well.
     void snapToMiddle()
     {
         if (rulerOutOfStep)

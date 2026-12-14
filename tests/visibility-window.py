@@ -1843,11 +1843,14 @@ def run_interaction_matrix(free_panel):
         # becomes Fit content, and Fill, which Arch Dock has no setting for
         # yet, is put back. Then a hiding set in the panel's own settings
         # becomes its Visibility, and Windows go below, which Arch Dock has no
-        # Visibility for, is put back. The panel has the plain look throughout
-        # (stands only where they are the point), so the pictures show the fix
-        # alone. Each editing's pictures are taken before anything is checked,
-        # so that code without the fix shows what it does too. Everything is
-        # set back afterwards.
+        # Visibility for, is put back. Last, made thicker than it is long and
+        # than 256 px on a side edge and moved back to a flat edge where
+        # Plasma shows it as long as on the side edge, it keeps the thickness
+        # and that length, neither turned. The panel has the plain look
+        # throughout (stands only where they are the point), so the pictures
+        # show the fix alone. Each editing's pictures are taken before
+        # anything is checked, so that code without the fix shows what it does
+        # too. Everything is set back afterwards.
         before = panel_call("dockConfiguration", "(s)", ("bottom",))
         native_id = int(before["nativePanelId"])
         kept = {key: before.get(key) for key in ("edge", "width", "height", "dynamic", "iconSize", "alignment",
@@ -2209,6 +2212,40 @@ def run_interaction_matrix(free_panel):
                         "Windows go below put back, the panel hiding itself again")
         assert record().get("visibilityMode") == "auto-hide", record()
 
+        # A side panel Plasma makes thicker than it is long and thicker than
+        # 256 px (its Panel Settings let a person make it up to half the
+        # screen's width), then moves back to a flat edge: the panel keeps
+        # the thickness and the length Plasma shows there, neither turned.
+        # Plasma keeps one thickness for both directions and one length mode
+        # for the panel. On a flat edge it shows the length limits it keeps
+        # for flat edges, or, for a panel never on one before, those it keeps
+        # for any edge, the side edge's: then its change gives neither size.
+        # That case is played here, the limits set to the side edge's 200 on
+        # the flat edge in the same editing. Always visible first, so that
+        # the pictures show the panel.
+        configure("bottom", {"visibilityMode": "always"})
+        taken_or_report(lambda: held()["hiding"] == "none", "the panel always visible again")
+        side_edge, flat_edge = (across, start["edge"]) if side else (start["edge"], across)
+        edit_in_plasma(f"p.location = '{side_edge}'; p.height = 300; p.lengthMode = 'custom'; "
+                       "p.minimumLength = 200; p.maximumLength = 200;", None, "plasma-edit-8-thick-side")
+        taken_or_report(lambda: (lambda now: now.get("edge") == side_edge and int(now.get("width") or 0) == 300
+                                 and int(now.get("height") or 0) == 200 and now.get("dynamic") is False)(record()),
+                        "the panel takes Plasma's side edge, 300 px thick and 200 long")
+        back = edit_in_plasma(f"p.location = '{flat_edge}'; p.minimumLength = 200; p.maximumLength = 200;",
+                              "plasma-edit-9-thick-back-during", "plasma-edit-10-thick-back-after")
+        assert back["edge"] == flat_edge and int(back["thickness"]) == 300 and back["lengthMode"] == "custom", \
+            ("Plasma's move back did not last while the editing was open", back)
+        assert back["window"], ("no compositor window of Plasma's panel", host().get("nativeState"))
+        assert int(back["window"][1]) == 200, ("Plasma did not show the panel 200 long on the flat edge", back)
+        taken_or_report(lambda: (lambda now: now.get("edge") == flat_edge and int(now.get("height") or 0) == 300
+                                 and int(now.get("width") or 0) == back["window"][1]
+                                 and now.get("dynamic") is False)(record()),
+                        "the panel moved back keeps the thickness and the length Plasma shows, neither turned")
+        wait_for(lambda: int(held()["thickness"]) == 300 and place_and_length() == as_shown(back),
+                 "the panel where, as thick and as long as Plasma showed it")
+        past_the_passes()
+        assert int(held()["thickness"]) == 300 and place_and_length() == as_shown(back), (held(), back)
+
         configure("bottom", own)
         configure("bottom", dict(kept, offset=0))
         wait_for(lambda: basics(held()) == initial,
@@ -2216,8 +2253,9 @@ def run_interaction_matrix(free_panel):
         print("PASS: what Plasma's own edit mode and panel settings change of an edge panel's edge, thickness, "
               "hiding, alignment, spot along the edge and length stays and becomes its own settings, the panel "
               "staying where and as long as Plasma shows it; Plasma's Fill and Windows go below are put back; a "
-              "moved panel with stands draws its dock past itself along the edge it now stands on",
-              flush=True)
+              "moved panel with stands draws its dock past itself along the edge it now stands on; a side panel "
+              "made thicker than it is long and than 256 px keeps the thickness and the length Plasma shows when "
+              "moved back to a flat edge where Plasma shows it as long as on the side edge", flush=True)
 
     folder_app_ids = {}
 

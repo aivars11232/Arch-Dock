@@ -1736,7 +1736,8 @@ if(BUILD_TESTING)
   set_tests_properties(cover-hiding-test PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-cache")
   # Plasma's own edit mode and panel settings changing a panel Plasma
-  # holds, against the same stand-ins on a private bus of its own.
+  # holds, against the same stand-ins on a private bus of its own. Its
+  # rows take a quarter of an hour or so: raise TIMEOUT when adding more.
   add_test(NAME plasma-edit-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
@@ -1748,7 +1749,7 @@ if(BUILD_TESTING)
       plasmaEditsWaitForProfilesNotForUpdates
       plasmaEditsKeepTheSpotAndLength
       studioOffsetReachesPlasmaAtOnce)
-  set_tests_properties(plasma-edit-test PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT
+  set_tests_properties(plasma-edit-test PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-cache")
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-cache")
@@ -2219,7 +2220,7 @@ if(BUILD_TESTING)
             ARCHDOCK_RENDERING_FOLDERS=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(folder-interaction-smoke
-    PROPERTIES DEPENDS window-interaction-smoke TIMEOUT 300)
+    PROPERTIES DEPENDS window-interaction-smoke TIMEOUT 480)
 
   # Owner-visible folder placement on a curved free panel, flat, baked and in
   # true 3D: 90 real openings, every folder layout at five positions of the

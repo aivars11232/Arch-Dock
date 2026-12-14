@@ -2171,10 +2171,13 @@ PanelWindow::preparePanelSettingsDraftOn(
     // scale by the thickness's ratio, within their range. The thickness it
     // had is read on the edge it leaves: a move across keeps the thickness,
     // and with it the icons. Sizes never turned (moved across before sizes
-    // turned) already fit the edge it goes to, so they are read there.
+    // turned) already fit the edge it goes to, so they are read there; not
+    // on Plasma's own edits, where such sizes are a panel Plasma made that
+    // thick (PanelEdgeSize.h).
     const QString thicknessKey = lengthKey == QStringLiteral("height") ? QStringLiteral("width")
                                                                        : QStringLiteral("height");
-    const QString thicknessWasOn = across && ArchDock::sizesNeverTurned(stored) ? sizedEdge : edge;
+    const QString thicknessWasOn =
+        across && !sizesForNewEdge && ArchDock::sizesNeverTurned(stored) ? sizedEdge : edge;
     const int oldThickness = stored.value(lengthKeyOn(thicknessWasOn) == QStringLiteral("height")
         ? QStringLiteral("width") : QStringLiteral("height")).toInt();
     const int newThickness = request.panelValues.value(thicknessKey).toInt();

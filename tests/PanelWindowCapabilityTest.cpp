@@ -8991,6 +8991,13 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                host.values.insert(QStringLiteral("height"), 300);
            })
         << "left|center|none|300|300|false" << "left|300|center|8|custom|300|300|300";
+    // Plasma lets a side panel be thicker than it is long, up to half the
+    // screen's width. Moved back to the top in Plasma, it keeps its thickness
+    // and its length there, and icons of a size chosen by hand stay that size.
+    QTest::newRow("76 a thick side panel moved back to the top")
+        << QVariantMap{{"edge", "left"}, {"width", 300}, {"height", 200}, {"iconSize", 48}}
+        << inPlasma([](Host &host) { host.setLocation(0); })
+        << "top|center|none|200|300|false" << "top|300|center|8|custom|200|200|200";
     // What the old code does as well: what the new rules must not change.
     QTest::newRow("14 alignment, then Studio's") << centred
         << thenStudio([](Host &host) { host.chooseAlignment(0); }, {{"alignment", "end"}})
@@ -9175,6 +9182,14 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength()
     // goes back whole.
     const int screen = bus.shell.host.values.value(QStringLiteral("screen"));
     QVERIFY2(screen == 0, qPrintable(QStringLiteral("Plasma's panel on screen %1, not 0").arg(screen)));
+    // A row that starts with icons of a size chosen by hand keeps them: none
+    // of those rows changes the panel's thickness.
+    if (start.contains(QStringLiteral("iconSize")))
+    {
+        const int icons = registry->panelValue(top, QStringLiteral("iconSize")).toInt();
+        const int chosen = start.value(QStringLiteral("iconSize")).toInt();
+        QVERIFY2(icons == chosen, qPrintable(QStringLiteral("icons %1, not %2").arg(icons).arg(chosen)));
+    }
 }
 
 // Panel Studio's Offset reaches Plasma's panel at once: applied, it is
@@ -9288,6 +9303,10 @@ void PanelWindowCapabilityTest::studioOffsetReachesPlasmaAtOnce()
         }
     }
     QCOMPARE(seen, expected);
+    // No row makes a step of Plasma's ruler or menu the stand-in leaves
+    // undone.
+    QVERIFY2(bus.shell.host.stepsNotFollowed.isEmpty(),
+             qPrintable(bus.shell.host.stepsNotFollowed.join(QStringLiteral("; "))));
 }
 
 // The live applet's resting presentation state is

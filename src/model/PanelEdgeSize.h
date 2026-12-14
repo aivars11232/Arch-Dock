@@ -36,9 +36,11 @@ inline bool edgeTurnsAcross(const QString &from, const QString &to)
 }
 
 // A record whose sizes were never turned: moved across before this rule, it
-// is thicker than it is long and past any panel's thickness (a left panel
-// 720 thick and 76 long). Its width and height already fit the other kind
-// of edge.
+// is thicker than it is long and over 256 px thick (a left panel 720 thick
+// and 76 long). Its width and height already fit the other kind of edge.
+// Plasma's own settings can make a panel that thick on purpose (up to half
+// the screen's width on a side edge), so sizes read from Plasma are never
+// taken for such a record (keepThicknessAcrossEdges).
 inline bool sizesNeverTurned(const QVariantMap &record)
 {
     const bool side = isSideEdge(record.value(QStringLiteral("edge")).toString());
@@ -60,9 +62,11 @@ inline bool sizesNeverTurned(const QVariantMap &record)
 // for the edge it goes to, as Arch Dock reads them from Plasma's own
 // settings: each size given stays as given, even one that happens to equal
 // a size as it was (a thickness as large as the old length), and only one
-// left out is carried over. Sizes never turned, from before this rule, are
-// left as they are, so moving such a panel back puts it right. Returns the
-// keys carried over: none when the change does not turn the panel across.
+// left out is carried over, also for a panel that looks as if its sizes
+// were never turned. Otherwise sizes never turned, from before this rule,
+// are left as they are, so moving such a panel back puts it right. Returns
+// the keys carried over: none when the change does not turn the panel
+// across.
 inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantMap *change,
                                             bool sizesForNewEdge = false)
 {
@@ -72,7 +76,7 @@ inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantM
         || !before.contains(height)
         || !edgeTurnsAcross(before.value(QStringLiteral("edge")).toString(),
                             change->value(QStringLiteral("edge")).toString())
-        || sizesNeverTurned(before))
+        || (!sizesForNewEdge && sizesNeverTurned(before)))
         return {};
     const auto setAnew = [&before, change, sizesForNewEdge](const QString &key) {
         return change->contains(key)

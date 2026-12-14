@@ -47,7 +47,10 @@ carried (width := stored height, height := stored width), one set to
 another value is kept, and a change giving both sizes with either set anew
 keeps both; a stored record whose thickness is over 256 and more than its
 length (never turned, from before) is left as it is, so moving it back
-heals it. Called first in `PanelWindow::preparePanelSettingsDraftOn` (the
+heals it, except on Plasma's own edits (`sizesForNewEdge`): Plasma lets a
+panel be as thick as half the screen across it, so there the sizes Plasma
+shows are kept and the old thickness is read on the edge left, as for any
+panel. Called first in `PanelWindow::preparePanelSettingsDraftOn` (the
 Fit-content and icon-size rules then read keys on the new edge; a carried
 length does not end Fit content; a healing move reads the old thickness on
 the new edge), in `applyNativePanelPlacementDraft`,
@@ -623,7 +626,9 @@ place's length now, the host report's `settledAlong`), across the edge but for
 the side on the screen's edge, where its window ends with the screen, and
 along it, where its window runs the screen's whole side, the dock itself on
 the screen and what is drawn round it reaching past both its ends alike, and
-where the window is shorter, all of it in the window; and Windows go below).
+where the window is shorter, all of it in the window; Windows go below; and a
+side panel Plasma makes thicker than it is long and than 256 px, moved back to
+a flat edge, keeping the thickness and the length Plasma shows there).
 No test drives an editing that ends during a recovery pass, none a hiding
 write Plasma refuses during an editing (noted only when Plasma took it: a
 refused write is followed by a fallback or rollback write that is noted), and
@@ -672,14 +677,18 @@ the ruler moves both halfway towards the panel's length in the edit mode, and
 as far again away each time it brings the panel back, Plasma dropping the
 fraction of a halved limit; the Alignment menu's own moves of the panel move
 no limit, but after a drag its Centre for a panel at one end halves them and
-leaves the panel there; both within a pixel of one or two such moves the same
+leaves the panel there (chosen again it centres the panel and moves none;
+after a further drag it halves them once more and moves the panel too); both
+within a pixel of one or two such moves the same
 way, towards or away from one length within the limits as they were, or both
 within 2 px each of where they were, are the ruler's; one exactly where it
 was, the other moved further, is a person's drag; limits read at one length,
 Arch Dock's own, the ruler never moves, as Plasma holds the panel's length
 between them; the person's length sets this takes for the ruler's (among them
-both limits moved by about the same amount, with one or two such moves the same
-way before or after it) and the ruler's own moves it takes for a person's (the
+the two limits moved by about the same amount, one alone by a few pixels
+included, with one or two such moves the same way before or after it and the
+length they take the limits towards or away from between the limits as they
+were) and the ruler's own moves it takes for a person's (the
 lower limit moved alone, the upper one brought in at the screen's end, and some
 longer runs) are listed in KNOWN_LIMITATIONS), and Plasma, asked with the
 limits as they were read (`shownWithin`, from `followPlasmaPanelEdit` through
@@ -760,14 +769,18 @@ moved towards a length outside them, one limit alone moved, a pixel or a few
 less on Arch Dock's own length, both limits moved alike with a move out of the
 middle after or before it and the ruler's moves written down as limits, and
 moves across and along with and without Fit content),
-`plasmaStandInFollowsPlasmasRuler` (the stand-in's steps of Plasma's ruler and
-Alignment menu played on their own, each leaving the panel where Plasma 6.8.4's
-own ruler leaves it after the same steps or, where its position handle stops
-short or that depends on how the handle was dragged, not followed: the menu
-before a drag, the alignment the panel has, Start and End for a centred panel
-after a drag, the other end, the menu's Centre at one end after a drag and the
-ruler then out of step, and the middle reached with the upper limit doubled to
-the screen's end, past it and out of the handle's reach),
+`plasmaStandInFollowsPlasmasRuler` (the stand-in's steps of Plasma's ruler,
+Alignment menu and setters played on their own, each leaving the panel where
+Plasma 6.8.4's own ruler leaves it after the same steps, or not played: the
+menu before a drag, the alignment the panel has, Start and End for a centred
+panel after a drag, the other end, a drag out of the middle to either end, the
+menu's Centre at one end after a drag and the ruler then out of step, where
+the stand-in plays no step that would move the panel though Plasma gives each
+a known answer (FakePlasmaHost's stepsNotFollowed), the middle reached with
+the upper limit doubled to the screen's end, past it and out of the handle's
+reach, a centred panel's snap, a script's offset past the upper limit's room
+and limits set past each other, as Plasma's PanelView sets them, and edit
+mode opened again, which makes Plasma's settings and their ruler anew),
 `placesAPanelWhoseLowerLimitPlasmaTookBelowZero`,
 `placesAPanelPlasmaHeldPastTheCorner` and
 `readsAHeldValueAmongTheFailureAnswersAsAValue`; PanelModelTest
@@ -836,13 +849,16 @@ content, and out only; 72 twice back to the middle, the menu's Start taking
 the panel to the end between without moving a limit)), row 25 a move across
 where Plasma shows the panel as long as it was thick, rows 73 and 74 a length
 a few pixels, and a pixel or two, shorter set on Plasma's ruler from Arch
-Dock's own length, both limits at it, which the ruler never moves, and row 75
+Dock's own length, both limits at it, which the ruler never moves, row 75
 a move to a side edge with a thickness set as large as the length the panel
-had, kept as Plasma gives it; every row ends with Plasma's panel on the screen
+had, kept as Plasma gives it, and row 76 a side panel Plasma made thicker
+than it is long moved back to the top, which keeps the sizes Plasma shows and
+an icon size chosen by hand; every row ends with Plasma's panel on the screen
 it began on)
 and `studioOffsetReachesPlasmaAtOnce` (applied, drafted, the placement draft,
 the saved place reported while a draft is drawn, and put back when another
-part of the change fails).
+part of the change fails; it too fails on a step of the ruler or menu the
+stand-in does not follow).
 
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
 `move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
