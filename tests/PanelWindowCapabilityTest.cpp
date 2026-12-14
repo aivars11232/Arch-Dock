@@ -1032,6 +1032,12 @@ private slots:
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot();
     void studioOffersPlasmaPanelsTheirOwnOffset_data();
     void studioOffersPlasmaPanelsTheirOwnOffset();
+    void studioOffersPlasmasThreeLengths_data();
+    void studioOffersPlasmasThreeLengths();
+    void plasmaPanelsAreAskedToFillOrToEndAtTheirSide_data();
+    void plasmaPanelsAreAskedToFillOrToEndAtTheirSide();
+    void lengthChoiceAndFitContentAgree_data();
+    void lengthChoiceAndFitContentAgree();
     void studioEdgeMoveKeepsTheThickness();
     void removalReportsAndRefusals();
     void studioAddsBars();
@@ -7779,7 +7785,8 @@ void PanelWindowCapabilityTest::windowScriptIsLoadedWhenKWinComesUpLate()
 // edit mode stays so: while the editing goes on Arch Dock leaves it to
 // Plasma (a change of the screen's free area no longer puts it back), and
 // when it ends the new edge, thickness and hiding become the panel's own
-// settings, its icons following the thickness as in Panel Studio.
+// settings, its icons following the thickness as in Panel Studio. So do
+// filling its edge, and a length of its own again after it.
 void PanelWindowCapabilityTest::plasmaEditsOfAPanelAreKept()
 {
     CoverHidingBus bus;
@@ -7854,14 +7861,44 @@ void PanelWindowCapabilityTest::plasmaEditsOfAPanelAreKept()
     QTRY_COMPARE(bottomValue(*registry, QStringLiteral("width")).toInt(), 100);
     QTest::qWait(600);
     QCOMPARE(bus.shell.held(), QStringLiteral("left|100|autohide"));
+
+    // Set to fill its edge in Plasma: the panel takes Fill and keeps it, the
+    // passes over the panels and a change of the screen's free area asking
+    // Plasma for Fill again. Its own length stays, and is Plasma's limits.
+    QVERIFY(panelPassesOver(window));
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
+    QTest::qWait(100);
+    bus.shell.host.values.insert(QStringLiteral("lengthMode"), 2);
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), {}));
+    QTRY_COMPARE(bottomValue(*registry, QStringLiteral("lengthMode")).toString(), QStringLiteral("fill"));
+    QVERIFY(panelPassesOver(window));
+    screenAreaChanges();
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.host.values.value(QStringLiteral("lengthMode")), 2);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("dynamic")).toBool(), false);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 720);
+    QCOMPARE(bus.shell.host.values.value(QStringLiteral("minimumLength")), 720);
+    QCOMPARE(bus.shell.host.values.value(QStringLiteral("maximumLength")), 720);
+
+    // Set to a length of its own again in Plasma: the panel takes it and
+    // keeps its own 720 px.
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
+    QTest::qWait(100);
+    bus.shell.host.values.insert(QStringLiteral("lengthMode"), 1);
+    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), {}));
+    QTRY_COMPARE(bottomValue(*registry, QStringLiteral("lengthMode")).toString(), QStringLiteral("fixed"));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 720);
+    QCOMPARE(bus.shell.host.values.value(QStringLiteral("lengthMode")), 1);
+    QCOMPARE(bus.shell.host.values.value(QStringLiteral("maximumLength")), 720);
 }
 
 // What Plasma's own settings change that Arch Dock has no setting for
-// (Windows go below, filling the whole edge) and a thickness under the
-// smallest Arch Dock takes are put back when the editing ends: the panel
-// keeps its own settings, its thickness and icons made the smallest (an
-// alignment changed with them is the panel's own). So is a hiding set before
-// Arch Dock read where the editing began.
+// (Windows go below) and a thickness under the smallest Arch Dock takes are
+// put back when the editing ends: the panel keeps its own settings, its
+// thickness and icons made the smallest (an alignment changed with them is
+// the panel's own). So is a hiding set before Arch Dock read where the
+// editing began.
 void PanelWindowCapabilityTest::plasmaEditsArchDockDoesNotTakeArePutBack()
 {
     CoverHidingBus bus;
@@ -7890,18 +7927,9 @@ void PanelWindowCapabilityTest::plasmaEditsArchDockDoesNotTakeArePutBack()
     QCOMPARE(bottomValue(*registry, QStringLiteral("alignment")).toString(), QStringLiteral("start"));
     QCOMPARE(coverPanelMode(*registry), QStringLiteral("always"));
 
-    // Only the length changed, to fill the edge: nothing is taken, and it is
-    // put back. The passes over the panels the thickness taken above started
-    // are over first, as each of them would put it back too.
+    // The passes over the panels the thickness taken above started are over
+    // first, as each of them would put back what the next editing changes.
     QVERIFY(panelPassesOver(window));
-    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
-    QTest::qWait(100);
-    bus.shell.host.values.insert(QStringLiteral("lengthMode"), 2);
-    QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), {}));
-    QTRY_COMPARE(bus.shell.host.values.value(QStringLiteral("lengthMode")), 1);
-    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|48|none"));
-    QCOMPARE(bottomValue(*registry, QStringLiteral("dynamic")).toBool(), false);
-    QCOMPARE(bottomValue(*registry, QStringLiteral("width")).toInt(), 720);
 
     // As thin as a panel may be, with icons chosen by hand, and made
     // thinner still: the panel keeps its thickness and its icons.
@@ -8558,7 +8586,8 @@ bool holdTopPanelInPlasma(PanelWindow &window, PanelRegistry &registry, StandInP
 }
 
 // An edge panel's settings (the top panel's, say): its edge, alignment, own
-// offset, width, height and whether it fits its content,
+// offset, width, height and whether it fits its content (true), fills its
+// edge (fill) or has a length of its own (false),
 // "top|start|92|600|76|false".
 QString edgePanelSettings(PanelRegistry &registry, const QString &panelId)
 {
@@ -8573,7 +8602,9 @@ QString edgePanelSettings(PanelRegistry &registry, const QString &panelId)
              placement.offset ? QString::number(*placement.offset) : QStringLiteral("none"))
         .arg(placement.width)
         .arg(placement.height)
-        .arg(placement.dynamic ? QStringLiteral("true") : QStringLiteral("false"));
+        .arg(placement.dynamic ? QStringLiteral("true")
+             : placement.lengthMode.value_or(QString()) == QLatin1String("fill") ? QStringLiteral("fill")
+                                                                                  : QStringLiteral("false"));
 }
 }
 
@@ -8581,9 +8612,9 @@ QString edgePanelSettings(PanelRegistry &registry, const QString &panelId)
 // stands along its edge and how long it is, played as Plasma 6.8 does it: the
 // panel keeps the place and length Plasma shows when the editing ends (its
 // alignment, its exact spot as its own offset past the usual place, its
-// length set or fitting its content), and Arch Dock then places Plasma's
-// panel there itself. Filling the edge and a move to another screen are put
-// back. Panel Studio or a preset changing the same thing during the editing
+// length set, fitting its content or filling its edge), and Arch Dock then
+// places Plasma's panel there itself. A move to another screen is put back.
+// Panel Studio or a preset changing the same thing during the editing
 // wins over the editing's earlier change of it, and only of it. Each row
 // starts afresh: the panel, then Plasma's edit mode opened, the row's
 // changes, closed. Plasma's alignments are left, center and right (0-2), its
@@ -8661,7 +8692,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << "top|start|92|600|76|false" << "top|76|left|100|custom|600|600|600";
     QTest::newRow("3 position at the end, then fill") << centred
         << inPlasma([](Host &host) { host.dragPositionHandle(2, 50); host.setLengthMode(2); })
-        << "top|end|42|600|76|false" << "top|76|right|50|custom|600|600|600";
+        << "top|end|42|600|76|fill" << "top|76|right|50|fill|600|600|800";
     QTest::newRow("4 to the middle") << pastTheUsualPlace << inPlasma([](Host &host) { host.snapToMiddle(); })
         << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
     QTest::newRow("5 fit content") << centred << inPlasma([](Host &host) { host.setLengthMode(0); })
@@ -9181,6 +9212,35 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                                host.snapToMiddle();
                            })
         << "top|center|none|600|76|true" << "top|76|center|8|fit|48|4096|416";
+    // Filling its edge, chosen in Plasma or in Panel Studio, is kept: Plasma
+    // is asked to fill the edge, its length limits the panel's own length
+    // (where Plasma's Custom would then show it). From filling, Plasma's
+    // Custom gives the panel a length of its own again, the length Plasma
+    // shows, and its Fit content fits the content.
+    const QVariantMap filling{{"lengthMode", "fill"}};
+    QTest::newRow("77 fill") << centred << inPlasma([](Host &host) { host.setLengthMode(2); })
+        << "top|center|none|600|76|fill" << "top|76|center|8|fill|600|600|800";
+    QTest::newRow("78 a length of its own, from filling") << filling
+        << inPlasma([](Host &host) { host.setLengthMode(1); })
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+    QTest::newRow("79 fit content, from filling") << filling << inPlasma([](Host &host) { host.setLengthMode(0); })
+        << "top|center|none|600|76|true" << "top|76|center|8|fit|48|4096|416";
+    QTest::newRow("80 Studio's fill") << centred
+        << PlasmaEditingSteps{[](PlasmaEditing &editing) {
+               return editing.apply(QVariantMap{{"lengthMode", "fill"}});
+           }, {}}
+        << "top|center|none|600|76|fill" << "top|76|center|8|fill|600|600|800";
+    // Filling its edge while its screen is made wider: Plasma fills the
+    // wider edge, and Arch Dock asks it to fill it again.
+    QTest::newRow("81 filling, its screen made wider") << filling
+        << inPlasma([](Host &host) { host.screenWidth = 1000; })
+        << "top|center|none|600|76|fill" << "top|76|center|8|fill|600|600|1000";
+    // A length of its own longer than its screen's side: Plasma is asked for
+    // the side, so the panel ends at the screen's end; the panel keeps its
+    // own length.
+    QTest::newRow("82 longer than its screen's side") << QVariantMap{{"alignment", "start"}, {"width", 1000}}
+        << inPlasma([](Host &) {})
+        << "top|start|none|1000|76|false" << "top|76|left|0|custom|800|800|800";
 }
 
 void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength()
@@ -11845,8 +11905,8 @@ void PanelWindowCapabilityTest::studioEdge3DPageOffersRenderQuality()
 }
 
 // With ARCHDOCK_SCENE_EVIDENCE_DIR set, Panel Studio's pages of an edge
-// panel's and a bar's settings (edge-panel fixes, piece 6) are saved for
-// the report's pictures, on the code before the fixes and after them.
+// panel's and a bar's settings (edge-panel fixes, pieces 6 and 15) are saved
+// for the report's pictures, on the code before the fixes and after them.
 // Nothing is checked here; the other tests check.
 void PanelWindowCapabilityTest::studioEdgePagePictures()
 {
@@ -11909,6 +11969,15 @@ void PanelWindowCapabilityTest::studioEdgePagePictures()
     desktop.close();
     // Two applications on the edge panels, so that their previews show icons.
     QCOMPARE(pinPreviewApplications(backend, files).size(), 2);
+
+    // Piece 15: the bottom panel's Size page with its Length list open, then
+    // the panel filling its edge, its Size and General pages.
+    picture(QStringLiteral("p15-size-bottom-length-list"), select(QStringLiteral("bottom")), 1, 1,
+            QStringLiteral("studio-combo-lengthMode"));
+    apply(QStringLiteral("bottom"), {{"lengthMode", "fill"}, {"dynamic", false}});
+    picture(QStringLiteral("p15-size-bottom-filling"), select(QStringLiteral("bottom")), 1, 1);
+    picture(QStringLiteral("p15-general-bottom-filling"), select(QStringLiteral("bottom")), 1, 0);
+    apply(QStringLiteral("bottom"), {{"lengthMode", "fixed"}});
 
     // Fault 16: an Empty top panel's Behavior page.
     const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
@@ -15597,6 +15666,243 @@ void PanelWindowCapabilityTest::studioOffersPlasmaPanelsTheirOwnOffset()
                 seen = QStringLiteral("placement");
     }
     QCOMPARE(seen, expected);
+}
+
+// Panel Studio's Size page offers Plasma's three length choices under
+// Plasma's own names, Fill, Fit content and Custom, in place of a Fit content
+// switch; a panel saved before has the choice its Fit content switch gave
+// it. Fill is offered only while no other switched-on panel stands on that
+// edge of that screen (a panel filling already keeps it), and an edge
+// another switched-on panel fills is not offered. Filling its edge, the
+// panel has no Offset or Alignment to show. A length of its own reaches the
+// screen's side, never below the length the panel has. The screen is 800 by
+// 800 px; the bottom panel stands at the start of the bottom edge, 600 long,
+// and the top panel is switched off unless a row says otherwise.
+void PanelWindowCapabilityTest::studioOffersPlasmasThreeLengths_data()
+{
+    QTest::addColumn<QVariantMap>("bottom");
+    QTest::addColumn<QVariantMap>("top");
+    QTest::addColumn<QString>("read");
+    QTest::addColumn<QString>("expected");
+
+    const QVariantMap own;
+    const QVariantMap off{{"visible", false}};
+    const QVariantMap filling{{"lengthMode", "fill"}};
+    const QVariantMap beside{{"edge", "bottom"}, {"alignment", "end"}, {"visible", true}};
+    const QString three = QStringLiteral("fill=Fill, fit=Fit content, fixed=Custom");
+    QTest::newRow("alone on its edge") << own << off << "length choices" << three;
+    QTest::newRow("no Fit content switch") << own << off << "fit content switch" << "not offered";
+    QTest::newRow("saved fitting its content") << QVariantMap{{"dynamic", true}} << off << "length" << "fit";
+    QTest::newRow("saved with a length of its own") << own << off << "length" << "fixed";
+    QTest::newRow("saved filling its edge") << filling << off << "length" << "fill";
+    QTest::newRow("another switched-on panel on its edge") << own << beside << "length choices"
+                                                           << "fit=Fit content, fixed=Custom";
+    QTest::newRow("another panel on its edge, switched off") << own
+        << QVariantMap{{"edge", "bottom"}, {"alignment", "end"}, {"visible", false}} << "length choices" << three;
+    QTest::newRow("filling, another panel put on its edge in Plasma") << filling << beside << "length choices"
+                                                                      << three;
+    QTest::newRow("filling: no Offset") << filling << off << "offset" << "inactive";
+    QTest::newRow("filling: no Alignment") << filling << off << "alignment" << "inactive";
+    // A top panel fits its content unless set otherwise: filling, it does not.
+    QTest::newRow("the edge another switched-on panel fills") << own
+        << QVariantMap{{"edge", "top"}, {"lengthMode", "fill"}, {"dynamic", false}, {"visible", true}}
+        << "edge choices" << "bottom, left, right";
+    QTest::newRow("a length of its own, up to the screen's side") << own << off << "length range" << "48..800";
+    QTest::newRow("a length of its own longer than the side") << QVariantMap{{"width", 1000}} << off
+                                                              << "length range" << "48..1000";
+    QTest::newRow("along a side edge, up to the screen's height")
+        << QVariantMap{{"edge", "left"}, {"width", 76}, {"height", 400}} << off << "length range" << "48..800";
+    // What the old code does as well: what the new rules must not change.
+    QTest::newRow("a length of its own: Alignment") << own << off << "alignment" << "shown";
+    QTest::newRow("the edge a switched-off panel fills") << own
+        << QVariantMap{{"edge", "top"}, {"lengthMode", "fill"}, {"dynamic", false}, {"visible", false}}
+        << "edge choices" << "top, bottom, left, right";
+}
+
+void PanelWindowCapabilityTest::studioOffersPlasmasThreeLengths()
+{
+    QFETCH(QVariantMap, bottom);
+    QFETCH(QVariantMap, top);
+    QFETCH(QString, read);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    // The numbers below hang on the screen's size.
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().size(), QSize(800, 800));
+    QVariantMap own{{"edge", "bottom"}, {"alignment", "start"}, {"width", 600}, {"height", 76},
+                    {"dynamic", false}, {"visible", true}};
+    own.insert(bottom);
+    QVERIFY(registry->updatePanelChecked("bottom", own));
+    QVERIFY(registry->updatePanelChecked("top", top));
+    QVERIFY(panelPassesOver(backend));
+    const QVariantMap snapshot = backend.panelSettingsEditorSnapshot("bottom", "studio");
+    QVERIFY(snapshot.value("success").toBool());
+    const QVariantList fields = snapshot.value("panelFields").toList();
+    const auto shown = [&fields](const QString &key)
+    {
+        const QVariantMap field = fieldByKey(fields, key);
+        return field.isEmpty() ? QStringLiteral("not offered")
+            : field.value("inactive").toBool() ? QStringLiteral("inactive")
+                                               : QStringLiteral("shown");
+    };
+    QString seen;
+    if (read == QLatin1String("length choices"))
+    {
+        QStringList named;
+        for (const QVariant &option : fieldByKey(fields, "lengthMode").value("options").toList())
+            named.append(option.toMap().value("value").toString() + QLatin1Char('=')
+                         + option.toMap().value("label").toString());
+        seen = named.isEmpty() ? QStringLiteral("not offered") : named.join(QStringLiteral(", "));
+    }
+    else if (read == QLatin1String("fit content switch"))
+    {
+        seen = shown(QStringLiteral("dynamic"));
+    }
+    else if (read == QLatin1String("length"))
+    {
+        seen = fieldByKey(fields, "lengthMode").isEmpty()
+            ? QStringLiteral("not offered")
+            : snapshot.value("panelValues").toMap().value("lengthMode").toString();
+    }
+    else if (read == QLatin1String("edge choices"))
+    {
+        seen = fieldByKey(fields, "edge").value("choices").toStringList().join(QStringLiteral(", "));
+    }
+    else if (read == QLatin1String("length range"))
+    {
+        const bool side = own.value("edge") == QLatin1String("left") || own.value("edge") == QLatin1String("right");
+        const QVariantMap field = fieldByKey(fields, side ? QStringLiteral("height") : QStringLiteral("width"));
+        seen = QStringLiteral("%1..%2").arg(field.value("minimumValue").toInt())
+                   .arg(field.value("maximumValue").toInt());
+    }
+    else
+    {
+        seen = shown(read);
+    }
+    QCOMPARE(seen, expected);
+}
+
+// What Arch Dock asks of the Plasma panel holding an edge panel: filling its
+// edge, Fill, with the panel's own length as Plasma's two length limits
+// (where Plasma's Custom would then show it); a length of its own longer
+// than its screen's side, the side, the panel standing at its corner. Read
+// "mode lower..upper at offset". The screen is 800 by 800 px; the bottom
+// panel stands at the start of the bottom edge, 600 long, and Plasma itself
+// is not there to answer.
+void PanelWindowCapabilityTest::plasmaPanelsAreAskedToFillOrToEndAtTheirSide_data()
+{
+    QTest::addColumn<QVariantMap>("values");
+    QTest::addColumn<QString>("expected");
+
+    QTest::newRow("filling its edge") << QVariantMap{{"lengthMode", "fill"}} << "fill 600..600 at 8";
+    QTest::newRow("longer than its screen's side") << QVariantMap{{"width", 1000}} << "fixed 800..800 at 0";
+    QTest::newRow("filling, its own length longer than the side")
+        << QVariantMap{{"lengthMode", "fill"}, {"width", 1000}} << "fill 800..800 at 0";
+    QTest::newRow("longer than a side edge") << QVariantMap{{"edge", "left"}, {"width", 76}, {"height", 1000}}
+                                             << "fixed 800..800 at 0";
+    // What the old code does as well: what the new rules must not change.
+    QTest::newRow("a length of its own") << QVariantMap{} << "fixed 600..600 at 8";
+    QTest::newRow("fitting its content") << QVariantMap{{"dynamic", true}} << "fit 48..4096 at 8";
+    QTest::newRow("as long as its edge") << QVariantMap{{"width", 800}} << "fixed 800..800 at 0";
+}
+
+void PanelWindowCapabilityTest::plasmaPanelsAreAskedToFillOrToEndAtTheirSide()
+{
+    QFETCH(QVariantMap, values);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().size(), QSize(800, 800));
+    QVariantMap record{{"edge", "bottom"}, {"alignment", "start"}, {"width", 600}, {"height", 76},
+                       {"dynamic", false}, {"visible", true}};
+    record.insert(values);
+    QVERIFY(registry->commitVerifiedNativePanelAssociation("bottom", 41, 42, "placement-test"));
+    QVERIFY(registry->updatePanelChecked("bottom", record));
+    QVERIFY(panelPassesOver(backend));
+    const QVariantMap status = backend.applyNativePanelPlacementDraft("bottom", {});
+    const QVariantMap requested = status.value("requested").toMap();
+    QVERIFY2(!requested.isEmpty(), qPrintable(status.value("errorCode").toString()));
+    QCOMPARE(QStringLiteral("%1 %2..%3 at %4")
+                 .arg(requested.value("lengthMode").toString(), requested.value("minimumLength").toString(),
+                      requested.value("maximumLength").toString(), requested.value("offset").toString()),
+             expected);
+}
+
+// A panel's length choice and its Fit content switch say one thing,
+// whichever of them a change sets: the choice (Panel Studio's Length, alone
+// or in Studio's whole draft), the switch (as older callers set it), or a
+// length set by hand, which ends fitting and filling alike. Read "choice
+// switch length", the choice as the switch and the stored choice give it
+// together; a stored choice says the same.
+void PanelWindowCapabilityTest::lengthChoiceAndFitContentAgree_data()
+{
+    QTest::addColumn<QVariantMap>("values");
+    QTest::addColumn<QVariantMap>("change");
+    QTest::addColumn<bool>("wholeDraft");
+    QTest::addColumn<QString>("expected");
+
+    const QVariantMap set;
+    const QVariantMap fitting{{"dynamic", true}};
+    const QVariantMap filling{{"lengthMode", "fill"}};
+    QTest::newRow("Fit content chosen") << set << QVariantMap{{"lengthMode", "fit"}} << false << "fit true 600";
+    QTest::newRow("Custom chosen, from fitting") << fitting << QVariantMap{{"lengthMode", "fixed"}} << false
+                                                 << "fixed false 600";
+    QTest::newRow("Fill chosen in Studio's whole draft, from fitting") << fitting
+        << QVariantMap{{"lengthMode", "fill"}} << true << "fill false 600";
+    QTest::newRow("a length set by hand, filling") << filling << QVariantMap{{"width", 500}} << false
+                                                   << "fixed false 500";
+    // What the old code does as well: what the new rules must not change.
+    QTest::newRow("Fill chosen") << set << QVariantMap{{"lengthMode", "fill"}} << false << "fill false 600";
+    QTest::newRow("the switch on") << set << QVariantMap{{"dynamic", true}} << false << "fit true 600";
+    QTest::newRow("the switch off, filling") << filling << QVariantMap{{"dynamic", false}} << false
+                                             << "fill false 600";
+    QTest::newRow("a length set by hand, fitting") << fitting << QVariantMap{{"width", 500}} << false
+                                                   << "fixed false 500";
+}
+
+void PanelWindowCapabilityTest::lengthChoiceAndFitContentAgree()
+{
+    QFETCH(QVariantMap, values);
+    QFETCH(QVariantMap, change);
+    QFETCH(bool, wholeDraft);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QVariantMap record{{"edge", "bottom"}, {"alignment", "start"}, {"width", 600}, {"height", 76},
+                       {"dynamic", false}, {"visible", true}};
+    record.insert(values);
+    QVERIFY(registry->updatePanelChecked("bottom", record));
+    QVERIFY(panelPassesOver(backend));
+    QVariantMap sent = change;
+    if (wholeDraft)
+    {
+        sent = backend.panelSettingsEditorSnapshot("bottom", "studio").value("panelValues").toMap();
+        sent.insert(change);
+    }
+    const QVariantMap applied = backend.applyPanelSettingsTransaction(
+        "bottom", registry->panelDefinition("bottom")->settingsRevision, sent);
+    QVERIFY2(applied.value("success").toBool(), qPrintable(applied.value("errorCode").toString()));
+    const ArchDock::PanelPlacementDefinition placement = registry->panelDefinition("bottom")->placement;
+    const QString choice = placement.dynamic ? QStringLiteral("fit")
+        : placement.lengthMode.value_or(QString()) == QLatin1String("fill") ? QStringLiteral("fill")
+                                                                             : QStringLiteral("fixed");
+    if (placement.lengthMode)
+        QCOMPARE(*placement.lengthMode, choice);
+    QCOMPARE(QStringLiteral("%1 %2 %3").arg(choice, placement.dynamic ? QStringLiteral("true") : QStringLiteral("false"))
+                 .arg(placement.width),
+             expected);
 }
 
 // A panel moved between a top or bottom edge and a side edge keeps its

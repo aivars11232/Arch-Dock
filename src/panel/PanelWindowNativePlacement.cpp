@@ -364,6 +364,23 @@ std::optional<int> PanelWindow::screenLengthAlongEdge(const QString &screenId, i
     return ArchDock::isSideEdge(edge) ? area.height() : area.width();
 }
 
+bool PanelWindow::anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
+                                     bool filling) const
+{
+    for (const ArchDock::EdgePanel &panel : edgePanels())
+    {
+        if (panel.id == panelId || !panel.visible || panel.edge != edge || panel.screenIndex != screenIndex)
+            continue;
+        if (!filling
+            || ArchDock::panelLengthChoice(
+                   m_panelRegistry.panelValue(panel.id, QStringLiteral("dynamic")).toBool(),
+                   m_panelRegistry.panelValue(panel.id, QStringLiteral("lengthMode")).toString())
+                == QLatin1String("fill"))
+            return true;
+    }
+    return false;
+}
+
 ArchDock::NativeVisibilityCapabilities PanelWindow::nativeVisibilityCapabilities(
     const QString &panelId) const
 {
@@ -755,8 +772,17 @@ void PanelWindow::followPlasmaPanelEdit(
             return adapter.readShownLengthWithin(nativePanelId(panelId), panelId,
                                                  nativeOwnershipToken(panelId).trimmed(), least, most);
         };
+        // Plasma holds a panel longer than its screen's side to the side
+        // (normalizedNativePanelPlacement): that is no length Plasma set,
+        // and the saved one stays.
+        QVariantMap own = definition->toLegacyMap();
+        const QString lengthKey = ArchDock::isSideEdge(definition->placement.edge) ? QStringLiteral("height")
+                                                                                   : QStringLiteral("width");
+        if (const std::optional<int> side = screenLengthAlongEdge(
+                definition->host.screenId, definition->host.screenIndex, definition->placement.edge))
+            own.insert(lengthKey, std::min(own.value(lengthKey).toInt(), *side));
         const QVariantMap values = ArchDock::settingsFromPlasmaEdit(
-            definition->toLegacyMap(), *before, *after, usualOffsetOn,
+            own, *before, *after, usualOffsetOn,
             ArchDock::supportedNativeVisibilityModes(nativeVisibilityCapabilities(panelId)),
             std::max(width->minimumValue.toInt(), height->minimumValue.toInt()),
             std::min(width->maximumValue.toInt(), height->maximumValue.toInt()),
@@ -875,7 +901,9 @@ void PanelWindow::notePlasmaPanelPlacementDecided(const ArchDock::PanelSettingsT
     // Where along its edge, its own offset 0 where it has none.
     const bool place = changed(QStringLiteral("alignment")) ||
         previous.value(QStringLiteral("offset")).toInt() != candidate.value(QStringLiteral("offset")).toInt();
-    const bool howLong = changed(QStringLiteral("dynamic")) || size(previous, false) != size(candidate, false);
+    // How long: its length choice (Fill, Fit content or Custom) or the length.
+    const bool howLong = ArchDock::panelLengthChoice(previous) != ArchDock::panelLengthChoice(candidate)
+        || changed(QStringLiteral("dynamic")) || size(previous, false) != size(candidate, false);
     if (!edge && !thick && !place && !howLong)
     {
         return;
@@ -1489,8 +1517,21 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
     const QVariant length = value(
         vertical ? QStringLiteral("height") : QStringLiteral("width"));
     request.thickness = thickness.isValid() ? thickness.toInt() : defaults.thickness;
-    request.fixedLength = length.isValid() ? length.toInt() : defaults.fixedLength;
-    request.dynamicLength = value(QStringLiteral("dynamic")).toBool();
+    // Its own length, held to its screen's side along the edge: longer, the
+    // panel would run past the screen's end. The saved length stays.
+    const std::optional<int> side =
+        screenLengthAlongEdge(request.screenStableId, request.screenFallbackIndex, request.edge);
+    const int ownLength = length.isValid() ? length.toInt() : defaults.fixedLength;
+    request.fixedLength = side ? std::min(ownLength, *side) : ownLength;
+    // Plasma's three length choices. Filling the edge, Plasma's two length
+    // limits are the panel's own length, which Plasma's Custom then shows.
+    request.lengthMode = ArchDock::panelLengthChoice(value(QStringLiteral("dynamic")).toBool(),
+                                                     value(QStringLiteral("lengthMode")).toString());
+    if (request.lengthMode == QLatin1String("fill"))
+    {
+        request.minimumLength = request.fixedLength;
+        request.maximumLength = request.fixedLength;
+    }
 
     // Arch Dock's usual place along the edge: 8 px in from the corner it
     // stands at, plus the length and 8 px more of each switched-on panel
@@ -1508,20 +1549,27 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
     // At the start or end of its edge (however its settings spell it) a
     // panel Plasma holds stands its own offset past the usual place, as far
     // as Panel Studio's Offset goes, no further along than it still fits on
-    // its screen and never past the corner. In the middle Plasma does not
-    // use the offset, and the usual one is written. A bar keeps the usual
-    // offset: its own goes to its layout.
-    if (result.placement && value(QStringLiteral("edgeHost")).toString() != QLatin1String("bar") &&
-        result.placement->alignment != ArchDock::NativePanelAlignment::Center)
+    // its screen and never past the corner. In the middle Plasma moves a
+    // panel of a length of its own by the offset too: the usual one is
+    // written, no more than the room it has on either side, so a panel as
+    // long as its side stands at the corner. A bar keeps the usual offset:
+    // its own goes to its layout.
+    if (result.placement && value(QStringLiteral("edgeHost")).toString() != QLatin1String("bar"))
     {
-        const int own = ArchDock::PanelSettingsSchema::normalizePanelValue(
-                            QStringLiteral("offset"), value(QStringLiteral("offset"))).toInt();
-        const int wanted = result.placement->offset + own;
-        const std::optional<int> side =
-            screenLengthAlongEdge(request.screenStableId, request.screenFallbackIndex, request.edge);
-        result.placement->offset = side
-            ? std::clamp(wanted, 0, std::max(0, *side - result.placement->fixedLength))
-            : std::max(0, wanted);
+        if (result.placement->alignment != ArchDock::NativePanelAlignment::Center)
+        {
+            const int own = ArchDock::PanelSettingsSchema::normalizePanelValue(
+                                QStringLiteral("offset"), value(QStringLiteral("offset"))).toInt();
+            const int wanted = result.placement->offset + own;
+            result.placement->offset = side
+                ? std::clamp(wanted, 0, std::max(0, *side - result.placement->fixedLength))
+                : std::max(0, wanted);
+        }
+        else if (side && result.placement->lengthMode == ArchDock::NativePanelLengthMode::Fixed)
+        {
+            result.placement->offset = std::min(result.placement->offset,
+                                                std::max(0, (*side - result.placement->fixedLength) / 2));
+        }
     }
     return result;
 }
@@ -1552,6 +1600,12 @@ QVariantMap PanelWindow::nativePanelPlacementIntent(const QString &panelId) cons
             intent.insert(key, stored);
         }
     }
+    // The length choice it has; a panel saved before the choice came has the
+    // one its Fit content switch gives it.
+    intent.insert(QStringLiteral("lengthMode"),
+                  ArchDock::panelLengthChoice(
+                      m_panelRegistry.panelValue(panelId, QStringLiteral("dynamic")).toBool(),
+                      m_panelRegistry.panelValue(panelId, QStringLiteral("lengthMode")).toString()));
     intent.insert(QStringLiteral("offset"), nativePanelOffset(panelId));
     return intent;
 }

@@ -92,9 +92,9 @@ leaves Bottom, Top and Side as Plasma has them; a moved panel's dock is drawn
 for the edge it now stands on, though, unless it draws its dock past itself
 (stands or holograms on an always-shown panel), its grown icons and glow stay
 inside the panel until Arch Dock takes the move. Then the edge, the
-thickness, the hiding, the alignment, the spot along the edge and the length
-changed there become the panel's own settings, and these are put back from
-them: Plasma's Fill (Panel Studio does not offer it yet), Windows go below, a
+thickness, the hiding, the alignment, the spot along the edge, the length and
+the length choice (Fill, Fit content or Custom) changed there become the
+panel's own settings, and these are put back from them: Windows go below, a
 move to another screen (the whole move, its edge, alignment, spot and length
 with it), a move to an edge the panel's look is not drawn along and what was
 set together with it (a hiding set with it is still taken), a thickness under
@@ -562,6 +562,25 @@ changes no behaviour.
   places a centred panel or one fitting its content without its offset, so
   Panel Studio does not add a second panel to an edge; two panels moved to
   the same corner of one edge and set to a length stand side by side.
+- Size > Length offers Fill only while no other switched-on panel or bar
+  stands on that edge of that screen, and Edge does not offer an edge another
+  switched-on panel fills. Only Arch Dock's own panels and bars are counted:
+  a panel of Plasma's own or of another dock on that edge is not. Plasma's
+  own edit mode can still put a second panel on an edge one fills, or set
+  Fill on a panel that shares its edge; Arch Dock then follows Plasma, and
+  KWin stops each filling panel where another keeps its room. Switching on a
+  panel on an edge another fills is not refused.
+- A filling panel's icons stand in the middle of its edge, and its Alignment
+  and Offset are hidden. Its own length stays saved, and Plasma's Custom shows
+  it when chosen there.
+- A panel's own length is held to its screen's side when Plasma is asked for
+  it (the saved length stays, for a larger screen), and Panel Studio's length
+  goes up to the side, so a screen side longer than 4,096 pixels, the most a
+  length can be, is run whole only by Fill.
+- A centred panel set to a length stands 8 pixels to one side of the middle
+  (Arch Dock's usual offset, which Plasma moves a centred panel of a length of
+  its own by), less where the panel is so long that 8 pixels would take it
+  past its screen's end.
 - An edge panel of the "empty" type is a plain Plasma panel with no Arch Dock
   in it; Panel Studio does not create or offer it, though records from older
   versions keep it.
@@ -579,8 +598,9 @@ tab only when it has something to change (ADREP-TASK-001). The Studio truth
 matrix test checks this on edge and free panels, for ten representative
 layouts and each renderer tier they offer (21 panels). What follows from it:
 
-- A free panel has no edge, alignment, Dynamic, Plasma visibility mode, Width,
-  Height, opening and closing or running indicators. It cannot be hidden
+- A free panel has no edge, alignment, Length (Fill, Fit content or Custom),
+  Plasma visibility mode, Width, Height, opening and closing or running
+  indicators. It cannot be hidden
   either; remove it instead. A free panel saved hidden or collapsed by an
   earlier version is shown, and open, after the upgrade; a backup is taken
   first.

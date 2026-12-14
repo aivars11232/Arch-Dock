@@ -98,6 +98,7 @@
         "edge",
         "alignment",
         "dynamic",
+        "lengthMode",
         "visibilityMode",
         "width",
         "height",
@@ -273,6 +274,7 @@
     "edge": {"probe": "placement", "value": "top", "alternate": "bottom"},
     "alignment": {"probe": "placement"},
     "dynamic": {"probe": "placement"},
+    "lengthMode": {"probe": "placement"},
     "width": {"probe": "placement"},
     "height": {"probe": "placement"},
     "x": {

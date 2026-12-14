@@ -1046,6 +1046,9 @@ Window {
             const pair = lookPairs[field.key];
             if (pair !== undefined)
                 editorSession = EditorModel.setPanelValue(editorSession, pair.key, pair.value(value));
+            // The length choice and the Fit content switch say one thing.
+            if (field.key === "lengthMode")
+                editorSession = EditorModel.setPanelValue(editorSession, "dynamic", value === "fit");
             // Imported picture chosen with no picture imported yet: the
             // chooser opens at once; cancelled, the previous choice comes back.
             if (value === "picture" && pictureFor[field.key] !== undefined
@@ -1812,19 +1815,19 @@ Window {
         ].filter(function(row) { return row.kind !== "none" && (row.kind !== "themeSamples" || row.themes.length > 0); });
     }
 
-    // Size: Fit content (as Plasma's panel settings call it), the length
-    // (the width along a top or bottom panel, the height along a side one)
-    // while not fitting, and the thickness. A fitted panel is as long as
-    // what it holds and would take no length.
+    // Size: Plasma's three length choices under Plasma's own names, the
+    // length (the width along a top or bottom panel, the height along a side
+    // one) under Custom, and the thickness. A panel that fills its edge or
+    // fits what it holds would take no length.
     function panelSizeRows() {
         const rows = schemaSectionRows("panels-size", qsTr("Size"), qsTr("Panel dimensions."));
         const edge = String(panelValue("edge", "bottom"));
         const lengthKey = edge === "left" || edge === "right" ? "height" : "width";
-        const fitting = Boolean(panelValue("dynamic", false));
+        const custom = String(panelValue("lengthMode", "fixed")) === "fixed";
         return rows.filter(function(row) {
-            if (row.key === "dynamic")
-                row.description = qsTr("The panel is as long as what it holds. Off, it is as long as set here.");
-            return !(fitting && row.key === lengthKey);
+            if (row.key === "lengthMode")
+                row.description = qsTr("Fill runs the whole edge, Fit content is as long as what the panel holds, Custom is as long as set here.");
+            return custom || row.key !== lengthKey;
         });
     }
 

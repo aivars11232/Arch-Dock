@@ -3497,6 +3497,7 @@ bool PanelRegistry::setPanelValuesChecked(const QString &panelId, const QVariant
         QStringLiteral("visibilityMode"),
         QStringLiteral("revealZone"),
         QStringLiteral("dynamic"),
+        QStringLiteral("lengthMode"),
         QStringLiteral("width"),
         QStringLiteral("height"),
         QStringLiteral("type")};

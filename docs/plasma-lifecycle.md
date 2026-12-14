@@ -269,11 +269,12 @@ churn; `tasks` and `hybrid` free panels do.
   end), which can be taken as a length set, while some length sets listed
   there are taken for such moves; limits at one length it never moves), and
   Plasma, asked by a script that sets nothing, would show another length with
-  the limits as they were read, or cannot say; a length set ends Fit content,
-  a move alone does not;
+  the limits as they were read, or cannot say; a length set ends Fit content
+  and Fill, a move alone does not; Plasma's Fill, Fit content and Custom are
+  taken as the panel's Length, Fill keeping the panel's own length;
   a refused change is tried again as the hiding alone), and the panel's
   hiding and placement are then written from its record, which puts back what
-  the record does not take (Fill, screen, Windows go below, an edge the look is
+  the record does not take (screen, Windows go below, an edge the look is
   not drawn along, a thickness under 48; a move to another screen goes back
   whole, its edge, alignment, spot and length with it). Floating and opacity,
   which Arch Dock does not set, stay as Plasma has them. While Panel Studio

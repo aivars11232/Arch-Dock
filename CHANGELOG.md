@@ -410,6 +410,25 @@
   Arch Dock took first; the changes are now taken in the panels' order, so it
   stays where Plasma shows it.
 
+- **Fill, Fit content and Custom for Bottom, Top and Side.** Panel Studio's
+  Size page offers Plasma's three length choices under Plasma's own names,
+  in place of the Fit content switch: Fill runs the panel along its whole
+  edge, also after its screen changes size; Fit content makes it as long as
+  what it holds; Custom gives it the length set below it (Width on a top or
+  bottom panel, Height on a side one). Fill is offered while no other
+  switched-on panel stands on that edge of that screen, and Edge no longer
+  offers an edge another switched-on panel fills. A filling panel's icons
+  stand in the middle, and its Alignment and Offset are hidden. Fill chosen
+  in Plasma's own edit mode was put back by Arch Dock; the panel now takes
+  it, and takes Custom or Fit content chosen there after it, Custom with the
+  panel's own length. A panel set to a length longer than its screen's side
+  ran past the screen's end, over the next panel; Plasma is now asked for no
+  more than the side, the panel standing at its corner, and its own length
+  stays saved for a larger screen. Panel Studio's length goes up to the
+  screen's side (never below the length the panel has), and its preview
+  draws a filling panel along its screen's side. The same choices for Arch
+  Dock's bars.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

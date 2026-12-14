@@ -1090,10 +1090,21 @@ def run_interaction_matrix(free_panel):
             geometry["registration"] = bus.register_object("/InteractionProbe", interface, observed, None, None)
             # KWin allocates script IDs from its live count. Keep one observer
             # throughout the matrix rather than repeatedly recycling IDs.
-            geometry_script.write_text('''function observe() {
+            geometry_script.write_text('''function maximizeArea() {
+                // The room KWin leaves maximized windows: the screen less
+                // the room panels keep.
+                try {
+                    const a = workspace.clientArea(KWin.MaximizeArea, workspace.activeScreen, workspace.currentDesktop);
+                    return [a.x, a.y, a.width, a.height];
+                } catch (error) {
+                    return String(error);
+                }
+            }
+            function observe() {
                 callDBus(''' + json.dumps(bus.get_unique_name()) + ''',
                 "/InteractionProbe", "org.archdock.InteractionProbe", "observe",
-                JSON.stringify({cursor: workspace.cursorPos, windows: workspace.windowList().map(function(w) {
+                JSON.stringify({cursor: workspace.cursorPos, area: maximizeArea(),
+                                windows: workspace.windowList().map(function(w) {
                     return {id: w.internalId.toString(), caption: w.caption, app: w.resourceClass, layer: w.layer,
                             popup: w.popupWindow, hidden: w.hidden, dock: w.dock, active: w.active,
                             x:w.frameGeometry.x, y:w.frameGeometry.y,
@@ -1697,6 +1708,20 @@ def run_interaction_matrix(free_panel):
             return None
         return [frame[1], frame[3]] if edge in ("left", "right") else [frame[0], frame[2]]
 
+    # Plasma's hiding as it keeps it among a panel's settings (empty or 0
+    # Always visible, 1 Auto-hide, 2 Dodge windows, 3 Windows go below;
+    # Plasma's scripts name 0 and 3 alike) and KWin's panel windows (x, y,
+    # width, height): a panel keeping room of its own is laid out beside the
+    # room other panels keep, one keeping none may run over their corners.
+    def hiding_and_panel_windows(panel="bottom"):
+        native_id = int(panel_call("dockConfiguration", "(s)", (panel,))["nativePanelId"])
+        stored = call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                      ("var views = ConfigFile('plasmashellrc', 'PlasmaViews'); "
+                       f"print(String(ConfigFile(views, 'Panel {native_id}').readEntry('panelVisibility')));",)).strip()
+        seen = kwin_geometry()
+        windows = [[w["x"], w["y"], w["width"], w["height"]] for w in seen["windows"] if w.get("dock")]
+        return f"Plasma's hiding {stored!r}, KWin's panel windows {windows}, room for maximized windows {seen.get('area')}"
+
     # An edge panel set to a length (Fit content off) is the dock all along:
     # Plasma's panel is that long, the dock fills it and its scene runs the
     # panel's length; with Fit content on the panel is as long as the dock.
@@ -1737,6 +1762,105 @@ def run_interaction_matrix(free_panel):
         configure("bottom", kept)
         print(f"PASS: an edge panel set to a length is the dock all along ({edge} edge, {length_key} {length}, "
               f"Plasma's panel that long); Fit content on is as before", flush=True)
+
+    # Panel Studio's Length set to Fill: Plasma's panel runs the whole edge,
+    # the dock filling it, and made thicker it still does. A length of its
+    # own longer than the screen's side: Plasma's panel ends at the screen's
+    # end, and the panel keeps its own length. The panel has the plain look,
+    # so the pictures show the fix alone. Each picture is taken once Plasma's
+    # panel has settled, before its checks; a check that fails is reported
+    # once everything is set back.
+    def fill_and_a_longer_length_end_at_the_screens_end():
+        def host():
+            return observations.get(("host", "bottom", ""), {})
+
+        def record():
+            return panel_call("dockConfiguration", "(s)", ("bottom",))
+
+        before = record()
+        edge = str(before.get("edge", "bottom"))
+        side = edge in ("left", "right")
+        length_key, thickness_key = ("height", "width") if side else ("width", "height")
+        whole = screen_height if side else screen_width
+
+        # How thick Plasma's panel window is, its floating gap included.
+        def thickness_shown():
+            window_id = (host().get("nativeState") or {}).get("windowId")
+            frame = next(([w["width"], w["height"]] for w in kwin_geometry()["windows"] if w["id"] == window_id),
+                         None)
+            return 0 if frame is None else frame[0] if side else frame[1]
+
+        # Plasma's panel window once a change has settled: two readings half
+        # a second apart agree.
+        def settled():
+            def same():
+                first = panel_window(edge)
+                time.sleep(0.5)
+                pump()
+                return first if first is not None and first == panel_window(edge) else None
+
+            time.sleep(1)
+            return wait_for(same, f"Plasma's panel settled on the {edge} edge", 20)
+
+        # Along the whole edge as Plasma's Fill lays it out: from the edge's
+        # start to its end, or to where another panel keeps its room (the
+        # private desktop's own panel, 48 px and its gap).
+        def along_the_whole_edge():
+            window = panel_window(edge)
+            return bool(window) and window[0] == 0 and whole - 64 <= window[1] <= whole
+
+        # Within the screen, nothing of it past either end, and as long as
+        # the screen's side allows.
+        def within_the_screen():
+            window = panel_window(edge)
+            return bool(window) and window[0] >= 0 and window[0] + window[1] <= whole and window[1] >= whole - 64
+
+        failed = []
+
+        def check(predicate, description):
+            try:
+                wait_for(predicate, description, 20)
+            except AssertionError:
+                failed.append(f"{description} (Plasma's panel window along the edge: {panel_window(edge)}, "
+                              f"the record's lengthMode {record().get('lengthMode')!r}, "
+                              f"{length_key} {record().get(length_key)})")
+
+        kept = {key: before.get(key) for key in ("lengthMode", "dynamic", length_key, thickness_key)
+                if before.get(key) is not None}
+        own = {key: before.get(key) for key in plain_look if before.get(key) is not None}
+        try:
+            configure("bottom", plain_look)
+            configure("bottom", {"lengthMode": "fill"})
+            settled()
+            evidence_shot("studio-fill")
+            print("MEASURED: under Panel Studio's Fill, " + hiding_and_panel_windows(), flush=True)
+            check(lambda: along_the_whole_edge() and host().get("fillsPanel") is True,
+                  f"Panel Studio's Fill: Plasma's panel along the whole {edge} edge, {whole} px, the dock filling it")
+            thin = thickness_shown()
+            configure("bottom", {thickness_key: int(before.get(thickness_key) or 76) + 16})
+            check(lambda: thickness_shown() > thin and along_the_whole_edge(),
+                  "made thicker, Plasma's panel still along the whole edge")
+            # Past the passes that put Arch Dock's panels back after a change.
+            time.sleep(6)
+            check(lambda: along_the_whole_edge() and record().get("lengthMode") == "fill",
+                  "past Arch Dock's passes, Plasma's panel still along the whole edge, filling it")
+            filled = panel_window(edge)
+
+            configure("bottom", {"lengthMode": "fixed", length_key: 2000})
+            settled()
+            evidence_shot("longer-than-the-side")
+            check(within_the_screen, f"a {length_key} of 2000 px: Plasma's panel ends at the screen's end")
+            time.sleep(6)
+            check(lambda: within_the_screen() and int(record().get(length_key)) == 2000,
+                  "past Arch Dock's passes, Plasma's panel ends at the screen's end, the panel keeping its 2000 px")
+            held = panel_window(edge)
+        finally:
+            configure("bottom", kept)
+            configure("bottom", own)
+        assert not failed, failed
+        print(f"PASS: Panel Studio's Fill: Plasma's panel along the whole {whole} px {edge} edge {filled}, made "
+              f"thicker too; a {length_key} of 2000 px: Plasma's panel within the screen {held}, the panel keeping "
+              f"its 2000 px", flush=True)
 
     # Icons grown past an always-shown edge panel are drawn whole in Arch
     # Dock's see-through window, which takes the pointer only over the panel;
@@ -1869,8 +1993,8 @@ def run_interaction_matrix(free_panel):
         # stands on, while the editing goes on and once it ends. Moved along
         # its edge with Plasma's position handle and given another length on
         # Plasma's ruler, it keeps that spot and length; Plasma's Fit content
-        # becomes Fit content, and Fill, which Arch Dock has no setting for
-        # yet, is put back. Then a hiding set in the panel's own settings
+        # becomes Fit content, and its Fill the panel's Fill, Plasma's panel
+        # along the whole edge. Then a hiding set in the panel's own settings
         # becomes its Visibility, and Windows go below, which Arch Dock has no
         # Visibility for, is put back. Last, made thicker than it is long and
         # than 256 px on a side edge and moved back to a flat edge where
@@ -2180,19 +2304,36 @@ def run_interaction_matrix(free_panel):
         past_the_passes()
         assert basics(held()) == moved and place_and_length() == as_shown(along), (held(), along)
 
-        # Plasma's Fit content becomes Fit content; Fill, which Arch Dock has
-        # no setting for yet, is put back.
+        # Plasma's Fit content becomes Fit content, and Plasma's Fill the
+        # panel's Fill, which stays, Plasma's panel along the whole edge.
+        # Plasma's Fit content after it fits the content again.
         edit_in_plasma("p.lengthMode = 'fit';")
         taken_or_report(lambda: record().get("dynamic") is True, "the panel takes Plasma's Fit content")
         wait_for(lambda: held()["lengthMode"] == "fit", "Plasma's Fit content kept")
         fitted = settled("where Plasma shows the panel fitting its content, settled")
         past_the_passes()
         assert held()["lengthMode"] == "fit" and place_and_length() == fitted, (held(), fitted)
-        filled = edit_in_plasma("p.lengthMode = 'fill';")
+        filled = edit_in_plasma("p.lengthMode = 'fill';", after_picture="plasma-fill-after-editing")
         assert filled["lengthMode"] == "fill", ("Plasma's Fill did not last while the editing was open", filled)
-        taken_or_report(lambda: held()["lengthMode"] == "fit", "Plasma's Fill put back, the panel fitting its "
-                        "content again")
-        assert record().get("dynamic") is True, record()
+        taken_or_report(lambda: record().get("lengthMode") == "fill" and record().get("dynamic") is False,
+                        "the panel takes Plasma's Fill")
+        whole = screen_height if held()["edge"] in ("left", "right") else screen_width
+
+        # Along the whole edge as Plasma's Fill lays it out: from the edge's
+        # start to its end, or to where another panel keeps its room.
+        def filling():
+            window = panel_window(held()["edge"])
+            return held()["lengthMode"] == "fill" and bool(window) and window[0] == 0 \
+                and whole - 64 <= window[1] <= whole
+
+        wait_for(filling, "Plasma's panel along the whole edge", 20)
+        past_the_passes()
+        assert filling(), (held(), panel_window(held()["edge"]))
+        print("MEASURED: under Plasma's Fill, " + hiding_and_panel_windows(), flush=True)
+        edit_in_plasma("p.lengthMode = 'fit';")
+        taken_or_report(lambda: record().get("dynamic") is True and record().get("lengthMode") == "fit",
+                        "the panel takes Plasma's Fit content again")
+        wait_for(lambda: held()["lengthMode"] == "fit", "Plasma's Fit content kept")
 
         plasma_panel_settings(native_id)
         try:
@@ -2268,7 +2409,8 @@ def run_interaction_matrix(free_panel):
                  "the panel set back where it was")
         print("PASS: what Plasma's own edit mode and panel settings change of an edge panel's edge, thickness, "
               "hiding, alignment, spot along the edge and length stays and becomes its own settings, the panel "
-              "staying where and as long as Plasma shows it; Plasma's Fill and Windows go below are put back; a "
+              "staying where and as long as Plasma shows it, Plasma's Fill along the whole edge; Windows go below "
+              "is put back; a "
               "moved panel with stands draws its dock past itself along the edge it now stands on; a side panel "
               "made thicker than it is long and than 256 px keeps the thickness and the length Plasma shows when "
               "moved back to a flat edge where Plasma shows it as long as on the side edge", flush=True)
@@ -2324,8 +2466,15 @@ def run_interaction_matrix(free_panel):
                                   and state["lengthMode"] == "custom" and state["window"]
                                   for state in now.values()) else None
 
-            shown = wait_for(lambda: (lambda first: first if first == placed() else None)(placed()),
-                             "both panels at the start of the bottom edge, each set to a length", seconds=30)
+            try:
+                shown = wait_for(lambda: (lambda first: first if first == placed() else None)(placed()),
+                                 "both panels at the start of the bottom edge, each set to a length", seconds=30)
+            except AssertionError:
+                # KWin's panel windows as they are, to tell a panel standing
+                # elsewhere from one whose window was not matched to its dock.
+                print("KWin's panel windows: " + json.dumps(
+                    [w for w in kwin_geometry()["windows"] if w.get("dock")]), flush=True)
+                raise
             time.sleep(1)
             evidence_shot("side-by-side-1-two-panels")
             first, later = shown["bottom"], shown[second]
@@ -4074,6 +4223,7 @@ def run_interaction_matrix(free_panel):
         glowing_panel_reaches_past()
         segmented_panel_draws_its_whole_look()
         length_set_panel_is_the_dock_all_along()
+        fill_and_a_longer_length_end_at_the_screens_end()
         studio_holds_a_hiding_panel_shown()
         deep_segment_whole_in_the_clear_window()
         used_cover_panel_over_a_maximized_window()

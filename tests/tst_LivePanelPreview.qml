@@ -519,6 +519,27 @@ TestCase {
         compare(bar.panelSceneItem.panelLength, 0)
     }
 
+    // A Plasma-held panel filling its edge is previewed as long as its
+    // screen's side, and one set longer than that side as long as the side,
+    // as Plasma shows them; where its screen is not known, at its own length.
+    function test_edgePanelPictureRunsTheEdgeItFillsOrEndsAt() {
+        const screen = { screenWidth: 1600, screenHeight: 900 }
+        const fill = createEdgePreview("bottom", "plasma",
+                                       Object.assign({ dynamic: false, lengthMode: "fill", width: 720 }, screen))
+        compare(fill.panelSceneItem.panelLength, 1600)
+        const held = createEdgePreview("bottom", "plasma", Object.assign({ dynamic: false, width: 2000 }, screen))
+        compare(held.panelSceneItem.panelLength, 1600)
+        const side = createEdgePreview("left", "plasma",
+                                       Object.assign({ dynamic: false, lengthMode: "fill", height: 420 }, screen))
+        compare(side.panelSceneItem.panelLength, 900)
+        const unknown = createEdgePreview("bottom", "plasma", { dynamic: false, width: 2000 })
+        compare(unknown.panelSceneItem.panelLength, 2000)
+        // Fitting its content, as long as its row.
+        const fit = createEdgePreview("bottom", "plasma",
+                                      Object.assign({ dynamic: true, lengthMode: "fit", width: 720 }, screen))
+        compare(fit.panelSceneItem.panelLength, 0)
+    }
+
     // A decorated panel set to a length keeps its decoration's ends inside
     // that length, as the dock does, and settles: no binding loop.
     function test_decoratedEdgePanelPictureRunsASetLength() {

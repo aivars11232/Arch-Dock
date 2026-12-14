@@ -48,6 +48,18 @@ Item {
             || (drawnMode === "vertical" && (edge === "left" || edge === "right")) ? edge : ""
     }
     readonly property bool drawsEdgePanel: edgePanelEdge.length > 0
+    // How long a Plasma-held panel runs along its edge, as the dock has it:
+    // its screen's side where it fills the edge, else its own length held
+    // to the side; its own length where the screen is not known.
+    readonly property real plasmaPanelLength: {
+        const definition = panelDefinition || ({})
+        const vertical = drawnMode === "vertical"
+        const side = Number((vertical ? definition.screenHeight : definition.screenWidth) || 0)
+        const own = Number((vertical ? definition.height : definition.width) || 0)
+        if (side > 0 && String(definition.lengthMode || "") === "fill")
+            return side
+        return side > 0 ? Math.min(own, side) : own
+    }
     // How thick that panel is, across its edge.
     readonly property real edgeThickness: {
         if (!drawsEdgePanel)
@@ -380,13 +392,11 @@ Item {
             // A panel along an edge as thick as the dock widget gives it: a
             // Plasma panel its own thickness, a bar the depth its look spans.
             panelThickness: root.edgeHost === "plasma" ? root.edgeThickness : 0
-            // A Plasma-held panel set to a length (Fit content off) runs it,
-            // as the dock does.
+            // A Plasma-held panel filling its edge or set to a length (Fit
+            // content off) runs it, as the dock does.
             panelLength: root.edgeHost === "plasma" && root.drawsEdgePanel
                 && (root.panelDefinition || ({})).dynamic === false
-                ? Math.max(0, Number((root.drawnMode === "vertical" ? root.panelDefinition.height
-                                                                   : root.panelDefinition.width) || 0)
-                    - madeDecorationAlong) : 0
+                ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
             barVertical: root.drawsEdgePanel && root.drawnMode === "vertical"
             entryDelegateContext: ({

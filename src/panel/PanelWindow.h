@@ -688,6 +688,10 @@ private:
     // a panel's; not known without screens.
     [[nodiscard]] std::optional<int> screenLengthAlongEdge(const QString &screenId, int screenIndex,
                                                            const QString &edge) const;
+    // Whether a switched-on edge panel or bar other than `panelId` stands on
+    // `edge` of screen `screenIndex`; with `filling`, only one that fills it.
+    [[nodiscard]] bool anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
+                                          bool filling) const;
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
@@ -768,9 +772,10 @@ private:
     // An edge panel Plasma holds that Plasma's own edit mode or panel
     // settings are changing (its widget reports them as its edit guard) is
     // left to Plasma meanwhile. When that ends, what they changed of its
-    // edge, thickness, hiding, place along the edge and length becomes the
-    // panel's own settings, as Panel Studio sets them, and what else they
-    // changed (filling the edge, a move to another screen) is put back.
+    // edge, thickness, hiding, place along the edge, length and length
+    // choice (Fill, Fit content or Custom) becomes the panel's own settings,
+    // as Panel Studio sets them, and what else they changed (a move to
+    // another screen) is put back.
     void notePlasmaPanelEditing(const QString &panelId, bool editing);
     void takePlasmaPanelEdits();
     // Panel Studio's unsaved change of the panel, a preset tried on it, or

@@ -130,6 +130,23 @@ TestCase {
         compare(EditorModel.rendererCandidate(changed).segmentEntries[0].segmentId, "main")
     }
 
+    // The Length field carries the size of the panel's screen, which the
+    // preview draws a panel filling its edge as long as (and one longer
+    // than its side as long as the side); a panel without one carries none.
+    function test_previewKnowsThePanelsScreen() {
+        const source = snapshot("bottom", 2)
+        source.panelValues.lengthMode = "fill"
+        source.panelFields.push({ key: "lengthMode", scope: "panel", control: "combo",
+            screenWidth: 1600, screenHeight: 900 })
+        const candidate = EditorModel.rendererCandidate(EditorModel.load(source))
+        compare(candidate.lengthMode, "fill")
+        compare(candidate.screenWidth, 1600)
+        compare(candidate.screenHeight, 900)
+        const free = EditorModel.rendererCandidate(EditorModel.load(snapshot("free-1", 1)))
+        verify(free.screenWidth === undefined)
+        verify(free.screenHeight === undefined)
+    }
+
     // An Empty edge panel or bar in 3D or with a skin has no Segments page,
     // so its snapshot carries the items it holds on their own, for the
     // preview to draw. They follow the panel's projections and content.

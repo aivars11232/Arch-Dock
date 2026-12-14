@@ -748,6 +748,15 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         }
         return false;
     };
+    // The screen the candidate stands on, found as Arch Dock finds a
+    // panel's; -1 without screens.
+    const auto candidateScreenIndex = [&candidate]()
+    {
+        QStringList screenIds;
+        for (const QScreen *screen : QGuiApplication::screens())
+            screenIds.append(ArchDock::persistentScreenId(screen));
+        return ArchDock::resolvedScreenIndex(screenIds, candidate.host.screenId, candidate.host.screenIndex);
+    };
 
     // The candidate's theme projection, built once for every field that asks
     // (it was built again for each 3D field of every edit).
@@ -964,6 +973,13 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // edge (its range below), the setting is hidden.
             if (key == QStringLiteral("offset") && available && candidate.host.edgeHost != QLatin1String("bar"))
                 inactive = candidate.placement.alignment == QLatin1String("center") || candidate.placement.dynamic;
+            // A panel that fills its edge runs it end to end, its icons in
+            // the middle: there is no place along the edge to choose.
+            if ((key == QStringLiteral("offset") || key == QStringLiteral("alignment")) && available
+                && ArchDock::panelLengthChoice(candidate.placement.dynamic,
+                                               candidate.placement.lengthMode.value_or(QString()))
+                    == QLatin1String("fill"))
+                inactive = true;
             break;
         case ArchDock::EditorCapability::LengthMutation:
         case ArchDock::EditorCapability::ThicknessMutation:
@@ -1825,7 +1841,40 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 QStringLiteral("left"),
                 QStringLiteral("right"),
             };
+            // An edge another switched-on panel fills has no room for this
+            // one; its own edge stays.
+            if (!freeHost)
+            {
+                const QString saved = m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("edge")).toString();
+                choices.removeIf([&](const QString &edge) {
+                    return edge != candidate.placement.edge && edge != saved
+                        && anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true);
+                });
+            }
             field.insert(QStringLiteral("choices"), choices);
+        }
+        else if (key == QStringLiteral("lengthMode"))
+        {
+            // Fill runs the whole edge: offered while no other switched-on
+            // panel stands on it, and kept while the panel fills it already.
+            const QString saved = ArchDock::panelLengthChoice(
+                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("dynamic")).toBool(),
+                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("lengthMode")).toString());
+            const QString chosen = ArchDock::panelLengthChoice(candidate.placement.dynamic,
+                                                               candidate.placement.lengthMode.value_or(QString()));
+            if (saved != QLatin1String("fill") && chosen != QLatin1String("fill")
+                && anotherPanelOnEdge(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(), false))
+                choices.removeAll(QStringLiteral("fill"));
+            field.insert(QStringLiteral("choices"), choices);
+            // The preview draws a filling panel, or one longer than its
+            // screen's side, as long as the side.
+            const QList<QScreen *> screens = QGuiApplication::screens();
+            const int screenIndex = candidateScreenIndex();
+            if (screenIndex >= 0 && screenIndex < screens.size())
+            {
+                field.insert(QStringLiteral("screenWidth"), screens.at(screenIndex)->geometry().width());
+                field.insert(QStringLiteral("screenHeight"), screens.at(screenIndex)->geometry().height());
+            }
         }
         else if (key == QStringLiteral("visibilityMode") && !freeHost)
         {
@@ -1920,6 +1969,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                  {{QStringLiteral("items"), QT_TR_NOOP("Items along the path")},
                   {QStringLiteral("panel"), QT_TR_NOOP("Whole panel")},
                   {QStringLiteral("both"), QT_TR_NOOP("Both")}}},
+                // Plasma's own names for its three length choices.
+                {QStringLiteral("lengthMode"),
+                 {{QStringLiteral("fill"), QT_TR_NOOP("Fill")},
+                  {QStringLiteral("fit"), QT_TR_NOOP("Fit content")},
+                  {QStringLiteral("fixed"), QT_TR_NOOP("Custom")}}},
             };
             const char *label = labels.value(key).value(choice, nullptr);
             // A shape by its name, any other code word made readable.
@@ -1984,6 +2038,22 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 const int highest = field.value(QStringLiteral("maximumValue")).toInt();
                 field.insert(QStringLiteral("maximumValue"),
                              qBound(lowest, qMax(thickness - 8, candidate.iconStyle.size), highest));
+            }
+        }
+        // An edge panel's or a bar's own length reaches its screen's side
+        // along the edge - never below the length it has, which a panel
+        // saved longer may be past.
+        if (!freeHost && (key == QStringLiteral("width") || key == QStringLiteral("height"))
+            && (key == QStringLiteral("height")) == ArchDock::isSideEdge(candidate.placement.edge))
+        {
+            if (const std::optional<int> side = screenLengthAlongEdge(
+                    candidate.host.screenId, candidate.host.screenIndex, candidate.placement.edge))
+            {
+                const int own = key == QStringLiteral("height") ? candidate.placement.height
+                                                                : candidate.placement.width;
+                const int lowest = field.value(QStringLiteral("minimumValue")).toInt();
+                const int highest = field.value(QStringLiteral("maximumValue")).toInt();
+                field.insert(QStringLiteral("maximumValue"), qBound(lowest, qMax(*side, own), highest));
             }
         }
         // A Plasma panel's own offset reaches from the corner to as far along
@@ -2064,6 +2134,10 @@ QVariantMap PanelWindow::panelSettingsEditorValues(
             result.insert(key, record.value(key, projectedDefaults.value(key, field->defaultValue)));
         }
     }
+    // The length choice the panel has: a panel saved before the choice came
+    // has the one its Fit content switch gives it.
+    if (result.contains(QStringLiteral("lengthMode")))
+        result.insert(QStringLiteral("lengthMode"), ArchDock::panelLengthChoice(record));
     return result;
 }
 
@@ -2156,14 +2230,46 @@ PanelWindow::preparePanelSettingsDraftOn(
     const auto lengthKeyOn = [](const QString &on) {
         return ArchDock::isSideEdge(on) ? QStringLiteral("height") : QStringLiteral("width");
     };
-    // A length set by hand ends fitting to content, as Plasma's panel takes
-    // a custom length: fitted, the panel would take no length. A length a
-    // move carried over was not set by hand.
+    // A length set by hand ends fitting to content and filling the edge
+    // alike, as Plasma's panel takes a custom length: fitted or filling, the
+    // panel would take no length. Not where the same change chooses how
+    // long the panel is (a length choice, or Fit content switched on), and a
+    // length a move carried over was not set by hand.
     const QString lengthKey = lengthKeyOn(sizedEdge);
+    const QString storedChoice = ArchDock::panelLengthChoice(stored);
     if (request.panelValues.contains(lengthKey) && !carried.contains(lengthKey)
-        && !request.panelValues.contains(QStringLiteral("dynamic"))
-        && stored.value(QStringLiteral("dynamic")).toBool())
-        request.panelValues.insert(QStringLiteral("dynamic"), false);
+        && !request.panelValues.contains(QStringLiteral("lengthMode"))
+        && !ArchDock::PanelSettingsSchema::normalizePanelValue(
+                QStringLiteral("dynamic"), request.panelValues.value(QStringLiteral("dynamic"), false)).toBool()
+        && storedChoice != QLatin1String("fixed"))
+        request.panelValues.insert(QStringLiteral("lengthMode"), QStringLiteral("fixed"));
+    // The length choice and the Fit content switch say one thing: another
+    // choice sets the switch, and the switch set alone, as older callers
+    // set it, sets the choice. The choice the panel has already, which
+    // Panel Studio's whole draft carries, is no change.
+    if (request.panelValues.contains(QStringLiteral("lengthMode")))
+    {
+        const QString mode = ArchDock::PanelSettingsSchema::normalizePanelValue(
+            QStringLiteral("lengthMode"), request.panelValues.value(QStringLiteral("lengthMode"))).toString();
+        if (mode == storedChoice)
+        {
+            request.panelValues.remove(QStringLiteral("lengthMode"));
+        }
+        else
+        {
+            request.panelValues.insert(QStringLiteral("lengthMode"), mode);
+            request.panelValues.insert(QStringLiteral("dynamic"), mode == QLatin1String("fit"));
+        }
+    }
+    if (!request.panelValues.contains(QStringLiteral("lengthMode"))
+        && request.panelValues.contains(QStringLiteral("dynamic")))
+    {
+        const bool fits = ArchDock::PanelSettingsSchema::normalizePanelValue(
+            QStringLiteral("dynamic"), request.panelValues.value(QStringLiteral("dynamic"))).toBool();
+        if (fits != stored.value(QStringLiteral("dynamic")).toBool())
+            request.panelValues.insert(QStringLiteral("lengthMode"),
+                                       fits ? QStringLiteral("fit") : QStringLiteral("fixed"));
+    }
     // An edge panel made thicker or thinner by hand takes its icons with
     // it, as Plasma's panel icons follow the panel's thickness, unless the
     // same change sets the icon size itself. Icons that fill the panel (its

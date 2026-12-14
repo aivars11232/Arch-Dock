@@ -48,8 +48,9 @@ namespace ArchDock
 // offset moves nothing (Plasma does not use it there), and nothing is
 // taken of the place where Plasma could not say its alignment.
 //
-// How long: fitting its content or not is taken, filling the edge is not
-// (put back). Set to a length, the panel takes the length Plasma shows when
+// How long: which of Plasma's three length choices it has, Fill, Fit
+// content or Custom, is taken; filling its edge, the panel keeps its own
+// length. Set to a length, the panel takes the length Plasma shows when
 // the editing changed the length mode or set a length, or moved a panel that
 // does not fit its content to another edge. A length is set where Plasma's
 // own length limits moved so that Plasma shows another length than the
@@ -231,8 +232,9 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         }
     }
 
-    // How long: fitting its content or set to a length, as the editing left
-    // it; set, the length Plasma shows, on the edge the panel ends on.
+    // How long: filling its edge, fitting its content or set to a length, as
+    // the editing left it; set, the length Plasma shows, on the edge the
+    // panel ends on.
     const bool modeChanged =
         !before.lengthMode.isEmpty() && !after.lengthMode.isEmpty() && after.lengthMode != before.lengthMode;
     const auto changed = [](const std::optional<int> &was, const std::optional<int> &is)
@@ -252,10 +254,23 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         const std::optional<int> shownBefore = shownWithin(*before.minimumLength, *before.maximumLength);
         lengthSet = !shownBefore || *shownBefore != *after.shownLength;
     }
-    const bool fits = record.value(QStringLiteral("dynamic")).toBool();
-    if ((modeChanged || lengthSet) && after.lengthMode == QLatin1String("fixed") && fits)
+    // Which of Plasma's three length choices it has (panelLengthChoice): a
+    // length set ends fitting and filling alike.
+    const QString choice = panelLengthChoice(record);
+    const bool fits = choice == QLatin1String("fit");
+    const bool fills = choice == QLatin1String("fill");
+    if (modeChanged && after.lengthMode == QLatin1String("fill"))
+    {
+        if (!fills)
+            values.insert(QStringLiteral("lengthMode"), QStringLiteral("fill"));
+    }
+    else if ((modeChanged || lengthSet) && after.lengthMode == QLatin1String("fixed") && fits)
     {
         values.insert(QStringLiteral("dynamic"), false);
+    }
+    else if ((modeChanged || lengthSet) && after.lengthMode == QLatin1String("fixed") && fills)
+    {
+        values.insert(QStringLiteral("lengthMode"), QStringLiteral("fixed"));
     }
     else if (modeChanged && after.lengthMode == QLatin1String("fit") && !fits)
     {

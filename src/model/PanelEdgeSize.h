@@ -2,7 +2,8 @@
 // How a panel's width and height turn when it moves between a top or
 // bottom edge and a side edge. Along a top or bottom edge a panel's width
 // is its length and its height its thickness; along a side edge the other
-// way round, as PanelWindow::normalizedNativePanelPlacement reads them.
+// way round, as PanelWindow::normalizedNativePanelPlacement reads them. And
+// which of Plasma's three length choices a panel has (panelLengthChoice).
 // Header only: Panel Studio's settings transaction, the native placement
 // draft, preset trials and the old settings' bottom panel share it; Panel
 // Studio's own draft follows the same rule (SettingsEditorModel.js).
@@ -98,5 +99,24 @@ inline QStringList keepThicknessAcrossEdges(const QVariantMap &before, QVariantM
         carried.append(height);
     }
     return carried;
+}
+
+// How long an edge panel is along its edge, as Panel Studio's Length offers
+// it under Plasma's own names: "fit" (Fit content, as long as what it holds),
+// "fill" (Fill, the whole edge) or "fixed" (Custom, a length of its own). A
+// record keeps the choice in lengthMode, with its Fit content switch
+// (dynamic) in step; the switch decides fitting, so a record saved before
+// the choice was kept has the one its switch gives it.
+inline QString panelLengthChoice(bool fitsContent, const QString &lengthMode)
+{
+    if (fitsContent)
+        return QStringLiteral("fit");
+    return lengthMode.trimmed().toLower() == QLatin1String("fill") ? QStringLiteral("fill")
+                                                                    : QStringLiteral("fixed");
+}
+inline QString panelLengthChoice(const QVariantMap &record)
+{
+    return panelLengthChoice(record.value(QStringLiteral("dynamic")).toBool(),
+                             record.value(QStringLiteral("lengthMode")).toString());
 }
 }

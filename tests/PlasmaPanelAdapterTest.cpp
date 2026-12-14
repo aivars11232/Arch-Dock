@@ -1353,7 +1353,36 @@ void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows_data()
     QTest::newRow("drag, then fill") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
                                      << "bottom|76|none|0|end|50|fill|800" << 8
                                      << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("end")},
-                                                    {QStringLiteral("offset"), 42}};
+                                                    {QStringLiteral("offset"), 42},
+                                                    {QStringLiteral("lengthMode"), QStringLiteral("fill")}};
+    // Filling the whole edge, and from it to a length of its own (the length
+    // Plasma shows, where it is another) or to fitting its content.
+    const QVariantMap filling{{QStringLiteral("lengthMode"), QStringLiteral("fill")}};
+    QTest::newRow("filling from set") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
+                                      << "bottom|76|none|0|center|8|fill|800" << 8
+                                      << QVariantMap{{QStringLiteral("lengthMode"), QStringLiteral("fill")}};
+    QTest::newRow("filling from fitting") << QVariantMap{{QStringLiteral("dynamic"), true}}
+                                          << "bottom|76|none|0|center|8|fit|446"
+                                          << "bottom|76|none|0|center|8|fill|800" << 8
+                                          << QVariantMap{{QStringLiteral("lengthMode"), QStringLiteral("fill")}};
+    QTest::newRow("set from filling") << filling << "bottom|76|none|0|center|8|fill|800"
+                                      << "bottom|76|none|0|center|8|fixed|600" << 8
+                                      << QVariantMap{{QStringLiteral("lengthMode"), QStringLiteral("fixed")}};
+    QTest::newRow("set from filling, another length") << filling << "bottom|76|none|0|center|8|fill|800"
+                                                      << "bottom|76|none|0|center|8|fixed|500" << 8
+                                                      << QVariantMap{{QStringLiteral("lengthMode"),
+                                                                      QStringLiteral("fixed")},
+                                                                     {QStringLiteral("width"), 500}};
+    QTest::newRow("fitting from filling") << filling << "bottom|76|none|0|center|8|fill|800"
+                                          << "bottom|76|none|0|center|8|fit|416" << 8
+                                          << QVariantMap{{QStringLiteral("dynamic"), true}};
+    // A move to another edge while it fills its edge: no length is taken.
+    QTest::newRow("filling, moved along")
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")},
+                       {QStringLiteral("lengthMode"), QStringLiteral("fill")}}
+        << "top|76|none|0|center|8|fill|800"
+                                          << "bottom|76|none|0|center|8|fill|800" << 8
+                                          << QVariantMap{{QStringLiteral("edge"), QStringLiteral("bottom")}};
     QTest::newRow("drag, then fit content") << QVariantMap{} << "bottom|76|none|0|center|8|fixed|600"
                                             << "bottom|76|none|0|start|100|fit|416" << 8
                                             << QVariantMap{{QStringLiteral("alignment"), start},

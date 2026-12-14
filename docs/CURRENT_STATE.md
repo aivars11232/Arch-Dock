@@ -567,8 +567,8 @@ then puts the rest back from the record: the hiding through
 `followingWindows` (no saving Always-visible fallback; the hiding cache entry
 is always dropped first, since a hiding set before the start was read shows
 no change), and the placement through `synchronizeNativePanelPlacement` (the
-record's alignment, offset, length mode and length, which hold what was
-taken, so that Fill is put back; the screen; the record's thickness).
+record's alignment, offset, length choice and length, which hold what was
+taken; the screen; the record's thickness).
 Plasma's floating and opacity are never written. Nothing is taken for a panel
 gone, no longer held by Plasma or being removed; a failed read when the
 editing ends schedules a recovery, while one at its start takes nothing and
@@ -577,9 +577,9 @@ puts the change back; a new owner of Plasma's shell drops every entry
 `plasmaEditsOfAPanelAreKept` (also through the recovery passes, which reach
 the panel: the stand-in shell answers a pass's search, dock, ownership and
 switched-off scripts for the panel held; and a change Panel Studio's unsaved
-draft waits for), `plasmaEditsArchDockDoesNotTakeArePutBack` (Fill alone put
-back once the recovery passes the round before started are over, as each of
-them would put it back too; also icons chosen by hand on a panel made thinner
+draft waits for), `plasmaEditsArchDockDoesNotTakeArePutBack` (once the
+recovery passes the round before started are over, as each of them would put
+back what the next editing changes: icons chosen by hand on a panel made thinner
 than 48, a move to an edge the look is not drawn along with a thickness set
 with it, and a hiding set before the start was read),
 `ownHidingIsNotTakenForAPlasmaEdit` (also Panel Studio switching the panel
@@ -667,9 +667,10 @@ record differs, and at the start or end, where the offset is known, Plasma's
 offset less Arch Dock's usual place on the edge the panel ends on, at the
 corner Plasma's alignment names there (`usualNativePanelOffset`: `edgeOffset`
 with the panel on that edge and screen at that corner), held to -4096..4096;
-Fit content on or off when Plasma's length mode
-changed to Fit content or Custom (Fill is not taken), and off when a length
-was set (below), not on a move alone; in Custom, when the mode changed, a
+the length choice when Plasma's length mode changed (Fill as `lengthMode`
+fill, Fit content as the switch on, Custom as the switch off or `lengthMode`
+fixed after Fill), and Custom when a length was set (below) on a panel
+fitting or filling, not on a move alone; in Custom, when the mode changed, a
 length was set, or the edge (against the one the length was read on) changed
 for a record not set to Fit content, the length shown: a length is set where
 the length shown is known, the length was read along an edge of the same
@@ -909,6 +910,64 @@ second edge panel, added on a free edge with `createNativePanel` and moved to
 the start of the bottom edge, 400 px long, past the bottom panel set 500 px
 long there: Plasma holds it 516 px in and its window starts past the first
 one's; the picture is taken before the checks; `removePanel` takes it away).
+
+Piece 15 (Fill, Fit content and Custom; a length held to its screen's side):
+`panelLengthChoice` (PanelEdgeSize.h) gives a panel's length choice, "fit",
+"fill" or "fixed", from its Fit content switch (`dynamic`, which decides
+fitting) and its `lengthMode` ("fill", or a length of its own); a record
+saved before the choice came, with no `lengthMode`, has the one its switch
+gives. The schema's `lengthMode` is Panel Studio's Length combo on Size
+(fill, fit, fixed; capability dynamic-placement, so edge panels and bars
+alone; forbidden on free panels in the truth matrix, probe `placement`);
+`dynamic` stays an Editor field with no row of its own, in Studio's draft and
+in step with the choice. `panelSettingsEditorFields` names the choices Fill,
+Fit content and Custom; drops Fill while `anotherPanelOnEdge` finds another
+switched-on edge panel or bar on the panel's edge and screen (kept while the
+saved record or the candidate fills); drops from Edge each edge another
+switched-on panel on that screen fills (the panel's own and saved edges
+stay); gives the Length field the panel's screen size (`screenWidth`,
+`screenHeight`); holds the length spin (Width on a top or bottom edge, Height
+on a side edge) to the larger of the screen's side and the candidate's
+length, within its range; and makes Offset and Alignment inactive under Fill,
+on bars too. `panelSettingsEditorValues` gives Studio the effective choice.
+`preparePanelSettingsDraftOn`: a length set by hand (not carried by a move)
+sets `lengthMode` fixed where the panel fits or fills, unless the same change
+carries a length choice or switches Fit content on; a `lengthMode` equal to
+the stored choice is dropped as no change (Studio's whole draft carries it),
+another one sets `dynamic` (on for fit, off for the others); `dynamic` alone,
+changed, sets `lengthMode` fit or fixed. `normalizedNativePanelPlacement`
+holds the length asked for to `screenLengthAlongEdge` (the saved length
+stays), asks for the choice by `lengthMode` alone (a `dynamicLength` beside a
+different mode is refused by `normalizeNativePanelPlacement`), writes the
+held length as Plasma's two limits under Fill (the adapter writes the mode,
+then the limits, which Plasma's Custom then shows), and gives a centred
+Custom panel the usual offset, no more than half the room its side leaves:
+Plasma 6.8.4's `geometryByDistance` moves a centred Custom panel by its
+offset too (shell_panelview.cpp), so one as long as its side ran 8 px past
+the end. `followPlasmaPanelEdit` compares Plasma's length with the record's
+held to the side (a held length is no length Plasma set),
+`notePlasmaPanelPlacementDecided` counts a changed choice as a length
+decided, `nativePanelPlacementIntent` carries `lengthMode`, and `lengthMode`
+is a topology key in PanelRegistry. `settingsFromPlasmaEdit` takes Plasma's
+Fill (`lengthMode` fill) and Custom after Fill (`lengthMode` fixed, and the
+length shown where it changed); under Fill no length is taken. Studio shows
+the length row under Custom alone, gives Length its description and sets the
+draft's `dynamic` with a Length picked; `rendererCandidate` gives the preview
+the screen size, and LivePanelPreview's `plasmaPanelLength` draws a filling
+panel along its screen's side and one longer than the side as the side.
+BarHost already lays a bar set to "fill" along its edge's free length. Tests:
+PanelWindowCapabilityTest `studioOffersPlasmasThreeLengths`,
+`plasmaPanelsAreAskedToFillOrToEndAtTheirSide`,
+`lengthChoiceAndFitContentAgree`, `plasmaEditsKeepTheSpotAndLength` (rows 3
+and 77 to 82) and `plasmaEditsOfAPanelAreKept` (Fill, then Custom, taken in
+Plasma); PlasmaPanelAdapterTest `takesThePlaceAndLengthPlasmaShows` (six
+rows); tst_LivePanelPreview `test_edgePanelPictureRunsTheEdgeItFillsOrEndsAt`;
+tst_SettingsEditorModel `test_previewKnowsThePanelsScreen`; visibility-window.py
+`fill_and_a_longer_length_end_at_the_screens_end` in folder-interaction-smoke
+(Fill, also made thicker, runs the whole edge the private desktop's bottom
+panel stands on then; a Custom length of 2000 px stays inside the screen, the
+record keeping 2000; its folder session has 420 s, the smoke's CTest limit
+600 s).
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

@@ -508,10 +508,18 @@ const QVector<Descriptor> &schemaFields()
               {"start", "center", "end"}, false, true,
               editor("panels-general", "Alignment", "combo", {"studio"},
                      "alignment")), {"native-placement"}),
-        exposedTo(panel("dynamic", Access::Editor, Type::Boolean, Normalization::Boolean, false,
-              "placement.dynamic", {}, {}, {}, false, true,
-              editor("panels-size", "Fit content", "switch", {"studio"},
+        // How long the panel is along its edge: Plasma's three choices, Fill
+        // (the whole edge), Fit content (as long as what it holds) and Custom
+        // (a length of its own, its width or height). Fit content is kept in
+        // the panel's own switch as well, in step with the choice
+        // (panelLengthChoice); the switch is not shown.
+        exposedTo(panel("lengthMode", Access::Editor, Type::String,
+              Normalization::ChoiceLower, QStringLiteral("fixed"), "placement.lengthMode",
+              {}, {}, {"fill", "fit", "fixed"}, true, true,
+              editor("panels-size", "Length", "combo", {"studio"},
                      "dynamic-placement")), {"native-placement"}),
+        exposedTo(panel("dynamic", Access::Editor, Type::Boolean, Normalization::Boolean, false,
+              "placement.dynamic", {}, {}, {}, false, true), {"native-placement"}),
         exposedTo(panel("width", Access::Editor, Type::Integer, Normalization::IntegerRange, 720,
               "placement.width", 48, 4096, {}, false, true,
               editor("panels-size", "Width", "spin", {"studio"}, "length-mutation",
@@ -548,9 +556,6 @@ const QVector<Descriptor> &schemaFields()
         panel("thickness", Access::LegacyMutable, Type::Integer,
               Normalization::IntegerRange, 76, "placement.thickness", 48, 4096, {}, true,
               true),
-        panel("lengthMode", Access::LegacyMutable, Type::String,
-              Normalization::ChoiceLower, QStringLiteral("fixed"), "placement.lengthMode",
-              {}, {}, {"fit", "fixed", "fill"}, true, true),
         panel("minimumLength", Access::LegacyMutable, Type::Integer,
               Normalization::IntegerRange, 48, "placement.minimumLength", 48, 4096, {},
               true, true),

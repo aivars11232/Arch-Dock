@@ -1775,8 +1775,9 @@ run_outer() {
         # five folder positions.
         session_seconds=1200
     elif [[ "${ARCHDOCK_RENDERING_FOLDERS:-}" == '1' ]]; then
-        # Ten folder layouts, each also with Expand folders on click off.
-        session_seconds=300
+        # Ten folder layouts, each also with Expand folders on click off,
+        # then the steps on the edge panel Plasma holds.
+        session_seconds=420
     fi
     require_command cmake
     require_command dbus-run-session

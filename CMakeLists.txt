@@ -2221,7 +2221,7 @@ if(BUILD_TESTING)
             ARCHDOCK_RENDERING_FOLDERS=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(folder-interaction-smoke
-    PROPERTIES DEPENDS window-interaction-smoke TIMEOUT 480)
+    PROPERTIES DEPENDS window-interaction-smoke TIMEOUT 600)
 
   # Owner-visible folder placement on a curved free panel, flat, baked and in
   # true 3D: 90 real openings, every folder layout at five positions of the

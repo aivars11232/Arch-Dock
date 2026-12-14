@@ -414,6 +414,13 @@ function rendererCandidate(session) {
         // skin): the preview draws the items it holds.
         result.segmentEntries = copyValue(session.previewEntries);
     }
+    // The size of the panel's screen, which the preview draws a panel
+    // filling its edge as long as (and one longer than the side, as the side).
+    const lengthChoice = (session.panelFields || []).find(function(field) { return field.key === "lengthMode"; });
+    if (lengthChoice && lengthChoice.screenWidth !== undefined) {
+        result.screenWidth = lengthChoice.screenWidth;
+        result.screenHeight = lengthChoice.screenHeight;
+    }
     return result;
 }
 

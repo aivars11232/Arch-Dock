@@ -44,6 +44,7 @@ are never touched, and nothing is packaged or published.
 | 12 | 42 | Plasma widgets beside the dock |
 | 13 | none (found with fault 30) | The private desktop's length step on a side edge |
 | 14 | none (the usual place; take-4 from fault 30's review) | Two panels at one end of an edge |
+| 15 | none (owner's 8 Dec ruling; length cut-off) | Fill, Fit content and Custom |
 
 The pictures and logs are in the audit folder
 (`/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`).
@@ -4097,4 +4098,279 @@ December).
 `tests/PanelRegistryTest.cpp`, `tests/PlasmaPanelAdapterTest.cpp`,
 `tests/run-plasma-lifecycle.sh`, `tests/visibility-window.py`,
 `CMakeLists.txt`, `docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`,
+`docs/plasma-lifecycle.md`, `CHANGELOG.md`; this report.
+
+## 15. Fill, Fit content and Custom
+
+### Report 1
+
+Three things the owner put together on 8 December, to be done right after
+the two panels at one end of an edge (section 14):
+
+**1. Panel Studio had no Fill.** Plasma gives a panel one of three lengths:
+Fill, the whole side of its screen; Fit content, as long as what it holds;
+Custom, a length of its own. Panel Studio's Size page had a Fit content
+switch with the Width and Height, and Arch Dock asked Plasma for Fit
+content or a set length, never for Fill (`PanelWindowNativePlacement.cpp`,
+which wrote the switch alone). A record could hold the length mode Fill,
+but nothing used it. The owner ruled that Panel Studio gets Plasma's three
+choices, that Fill follows the whole edge, also after the screen changes,
+and that the thickness stays changeable.
+
+**2. Plasma's Fill was put back.** When Plasma's edit mode or the panel's
+own Plasma settings chose Fill, Arch Dock took only "set to a length" and
+"fit content" from the editing (`PlasmaPanelEdit.h`) and then wrote the
+panel's own settings back over the Fill, as section 11 (fault 30) ruled it
+until this piece.
+
+**3. A length longer than the screen's side ran past the screen's end.**
+Arch Dock held a length only to 48 to 4,096 px and wrote both of Plasma's
+length limits as that length. Plasma lets the lower limit win (Plasma
+6.8.4, `shell_panelview.cpp` 795-807): on the private desktop a centred
+panel set to 2,000 px on a side 720 px high ran from 640 px before the
+side's start to 640 px past its end, over the private desktop's own bottom
+panel. Severity: medium. It takes a panel set longer than its screen's
+side, as after a move to a smaller screen.
+
+**Change: the length choice** (`src/model/PanelEdgeSize.h`,
+`src/model/PanelSettingsSchema.cpp`, `src/PanelRegistry.cpp`). A panel's
+record keeps its choice as its length mode, Fill, Fit content or Custom,
+and its Fit content switch in step with it. A new `panelLengthChoice` reads
+the choice from the two, the switch deciding fitting, so a record saved
+before this piece has the choice its switch gives it, Fit content or
+Custom, and nothing saved changes. The length mode is now Panel Studio's
+Length list on the Size page; the switch is no longer shown. A change of
+the choice has the edge panels placed again, as a change of the switch had.
+
+**Change: Panel Studio** (`src/panel/PanelWindowSettings.cpp`,
+`qml/runtime/SettingsPopup.qml`, `qml/runtime/SettingsEditorModel.js`,
+`qml/ArchDock/Rendering/previews/LivePanelPreview.qml`). The Size page
+shows Length with Plasma's own names, Fill, Fit content and Custom; the
+length row (Width on a top or bottom edge, Height on a side edge) shows
+only under Custom, the thickness row always. Fill is offered only while no
+other switched-on panel or bar stands on that edge of that screen (a panel
+that fills its edge already keeps it), and Edge no longer offers an edge
+another switched-on panel fills (the panel's own edge stays). Under Fill,
+Offset and Alignment are hidden and the icons stand in the middle. A length
+set by hand ends Fill, as it ended Fit content. Another length choice sets
+the switch, and the switch set alone, as older callers set it, sets the
+choice. The length row goes up to the screen's side along the edge, never
+below the length the panel already has, within the 48 to 4,096 px a length
+can be. The preview draws a filling panel as long as its screen's side, and
+one set longer than the side as long as the side.
+
+**Change: what Plasma is asked for**
+(`src/panel/PanelWindowNativePlacement.cpp`, `src/panel/PanelWindow.h`).
+Plasma is asked for the panel's choice, Fill, Fit content or Custom. The
+panel's own length is held to its screen's side along the edge before it is
+written; the saved length stays, for a larger screen. Under Fill, Plasma's
+two length limits are the panel's own length, held so too: Plasma does not
+use them while the panel fills, and shows that length when Custom is chosen
+in Plasma. A centred panel set to a length gets Arch Dock's usual offset of
+8 px held to the room it has on either side, so a panel as long as its side
+stands at its corner. What Arch Dock asked, which the passes after a screen
+change compare with, carries the choice.
+
+**Change: Plasma's edits** (`src/integration/PlasmaPanelEdit.h`,
+`PanelWindowNativePlacement.cpp`). An editing that chose Fill becomes the
+panel's Fill, which keeps its own length; Fill to Custom takes Custom and
+the length Plasma shows; Fill to Fit content takes Fit content. A panel
+saved longer than its side is compared with what Plasma shows at its held
+length, so holding it to the side is not read as a length set in Plasma. A
+change of the choice alone counts as a change of how long the panel is.
+
+**Change: the smoke's time** (`CMakeLists.txt`,
+`tests/run-rendering-import-smoke.sh`). `folder-interaction-smoke` gets 600
+seconds in place of 480, and its inner session 420 in place of 300, for the
+new step.
+
+**The owner's choices** (14 December), all four the recommended ones: Fill
+offered only while no other switched-on panel stands on that edge; under
+Fill the icons in the middle and Alignment hidden; a length held to the
+side keeps the saved length; the two Fit content notes left by section 14
+go to the next piece, Panel grows. **Choices taken**, each with its reason
+in the plan (`fill-fit-custom/plan.md`): the choice kept as the length mode
+with the switch in step; old records read as before; a length set by hand
+ends Fill; under Fill the panel's own length written as Plasma's two
+limits; Arch Dock's bars get the same three choices (their host already
+draws a bar set to Fill along its whole free edge).
+
+**Written limits** (`docs/KNOWN_LIMITATIONS.md`). Only Arch Dock's own
+panels and bars are counted for Fill: a panel of Plasma's own or of another
+dock on that edge is not. Plasma's own edit mode can still put a second
+panel on an edge one fills, or set Fill on a panel that shares its edge;
+Arch Dock then follows Plasma. Switching on a panel on an edge another
+fills is not refused. A screen side longer than 4,096 px, the most a length
+can be, is run whole only by Fill. A centred panel set to a length stands 8
+px to one side of the middle: Plasma moves a centred panel of a length of
+its own by the offset, and Arch Dock's usual offset is 8 (less where 8 px
+would take the panel past its screen's end).
+
+**What moves after the update.** Nothing saved changes its length or place:
+Fit content and Custom read as before. A panel set longer than its screen's
+side is now exactly as long as the side, from one end to the other; its
+saved length stays. A Fill chosen in Plasma now stays.
+
+**Test first.** On the code before the fix with the new tests (2f91dff,
+`p15-before2`, normal test run), 22 rows failed as they must: 14 of the 16
+rows of the new `studioOffersPlasmasThreeLengths` (no Length list, the Fit
+content switch shown, Offset and Alignment shown under Fill, the edge
+another panel fills offered, the length row going to 4,096 px), 4 of the 7
+of `plasmaPanelsAreAskedToFillOrToEndAtTheirSide` (Fill asked as Custom 600
+px at 8, and 1,000 px asked on an 800 px side) and 4 of the 8 of
+`lengthChoiceAndFitContentAgree` (the choice and the Fit content switch
+saying different things, a length set by hand leaving Fill); their 9 guard
+rows passed. The adapter's `takesThePlaceAndLengthPlasmaShows`: its 5 new
+and changed rows failed, Plasma's Fill dropped. On a private bus
+(`p15-before`), `plasmaEditsKeepTheSpotAndLength` rows 3, 77, 78, 80, 81
+and 82 failed (Plasma's Fill put back, Panel Studio's Fill asked as Custom
+600 px, 1,000 px asked on the 800 px side), and
+`plasmaEditsOfAPanelAreKept` failed at its new Fill part; row 79, Fit
+content after Fill, which the old code already took, passed as a guard. The
+QML tests `live-panel-preview-test` (the filling panel drawn 720 px long,
+not the screen's 1,600) and `settings-editor-model-test` (no screen size
+for the preview) failed.
+
+**A test row fixed on the way.** On the fix,
+`studioOffersPlasmasThreeLengths` failed at first in one row, "the edge
+another switched-on panel fills", which saw all four edges. The cause was
+the row: the registry's default top panel fits its content, so its Fill
+alone read as Fit content (the switch decides). Real records never hold
+that pair, since Panel Studio and Plasma's take write the switch off with
+Fill. The row and its guard row now set the switch off; the corrected row
+still fails on 2f91dff, which offered all four edges.
+
+**On the private desktop.** The new step
+(`fill_and_a_longer_length_end_at_the_screens_end`, in
+`folder-interaction-smoke` after section 13's length step) gives the bottom
+panel the plain look and Panel Studio's Fill (the panel stands on the right
+edge at that point of the smoke, a side 720 px high), makes it 16 px
+thicker, then sets Custom with a height of 2,000 px, checking Plasma's
+panel window each time and again past Arch Dock's passes, five checks. On
+the code before the fix (2f91dff in the recheck clone, `smoke-before`) it
+failed where it should, all five checks: Plasma held the panel at its own
+600 px, from 60, while its record said Fill; and the 2,000 px ran past both
+ends of the side. The Plasma-edits step of section 11 now expects Plasma's
+Fill kept, then Fit content; on the code before the fix, with the new step
+left out of the smoke (`smoke-before-plasma-fill`), that step failed at its
+Fill: Arch Dock put Plasma's Fill back to Fit content, limits 48 and 4,096.
+On the fix the smoke ran three times (`smoke-after`, `smoke-after2`,
+`smoke-after3`). The new step passed in all three: Plasma's panel along the
+whole 720 px side, from 0 to 720, also 16 px thicker and past Arch Dock's
+passes, and with a height of 2,000 px within the screen, from 0 to 720, the
+record keeping its 2,000 px. The Plasma-edits step passed in all three with
+Plasma's Fill kept along the edge. The first run failed once in section
+14's last step, the two panels at one end of an edge: Arch Dock's journal
+shows both panels placed as they should be, the later one 516 px in and 400
+px long, as in section 14's own runs, but the check did not find the new
+panel's window within its 30 seconds (its dock reported no window of
+Plasma's matching it). The second and third runs passed that step, as
+section 14's own runs and complete suite did; the step now prints KWin's
+panel windows when it fails, so a next failure tells a missed window from a
+panel standing elsewhere.
+
+**Panel Studio's truth matrix** (`studioTruthMatrix`, 25 rows passed) with
+its evidence written (`truth-matrix-evidence/`): on the bottom and left
+edge panels the Length list is shown on the Size page and reaches Plasma's
+placement, changed from Custom to Fill; the Fit content switch is among the
+settings no longer shown; free panels have no Length.
+
+**Focused runs** on the fix (`p15-after1`, `p15-after2`): the build of Arch
+Dock and the test programs (the same five warnings as before, all in the
+capability test); the three new normal-run tests with
+`plasmaPanelsAreAskedForTheirOwnSpot`,
+`studioOffersPlasmaPanelsTheirOwnOffset`, `barsFollowTheirRecords` and
+`edgeMovesKeepThicknessAndLength` (61 passed, then the fixed row's test 16
+of 16); the whole adapter test (157 passed); on a private bus,
+`plasmaEditsKeepTheSpotAndLength` with its new rows,
+`plasmaEditsArchDockDoesNotTakeArePutBack`, `plasmaEditsOfAPanelAreKept`
+and `studioOffsetReachesPlasmaAtOnce` (92 passed in 895 seconds), then the
+other Plasma-edit tests (8 passed); the wide screen's test (5 passed); and
+through ctest the bar layout, bar record, settings schema, registry,
+placement, live preview, rendering module, preview contract and settings
+editor model tests (9 passed).
+
+**Complete suite** (`p15-suite`, serial, with ctest's verbose output): 159
+of 161 passed in 5317 seconds. The two failures are those of sections 13
+and 14, at the same place with the same answer. `path-travel-smoke` failed
+at its known gate, as in the suites before. `runtime-ui-interaction-smoke`
+failed in its last step, which puts a free panel back right after removing
+its Plasma top panel: when Arch Dock read the free panel back, Plasma's
+desktop held it 736 by 624 px at 80, 0, not 734 by 734 at 72, 62 as asked.
+Run alone again on the same tree it failed the same way
+(`p15-runtime-again`), and so it did alone on the code before this piece
+(`p15-runtime-oldcode`, 2f91dff in the recheck clone), with the same
+numbers to the pixel. In that run and in the one on the fix Arch Dock asked
+Plasma for the bottom panel's place 14 times, every request alike: bottom,
+centred, 720 px long, offset 8, 76 px thick. So the failure is not this
+piece's: after sections 13 and 14 the step passed alone, today it fails
+alone with this piece and without it. It is listed for the owner, not fixed
+here. The new step's own line in the suite's verbose log: "PASS: Panel
+Studio's Fill: Plasma's panel along the whole 720 px right edge [0, 720],
+made thicker too; a height of 2000 px: Plasma's panel within the screen [0,
+720], the panel keeping its 2000 px"; section 14's step passed, "the later
+one 516 px in, past the first one (500 px long from 8), not over it";
+`folder-interaction-smoke` passed in 249 seconds and `plasma-edit-test` in
+1098.
+
+**Pictures.** `fill-fit-custom/p15-studio-before-after.png`: Panel Studio's
+bottom panel in the offscreen test, the code before the fix on the left,
+the fix on the right. Before, the Size page has the Fit content switch with
+Width and Height, asking for Fill changes nothing on it, and General still
+shows Alignment; after, Size has Length with Fill, Fit content and Custom,
+under Fill only the thickness row stays, and General has no Alignment.
+`fill-fit-custom/p15-smoke-before-after.png`: the private desktop's right
+edge, in pairs of before and after. Panel Studio's Fill: before, the panel
+stays 600 px long in the middle; after, it runs the whole side. A height of
+2,000 px: before, the panel runs past both ends of the screen, no end of it
+shown; after, it is a whole panel within the screen. Plasma's Fill: before,
+Arch Dock puts it back to a short panel fitting its content; after, it
+stays, along the edge above the desktop's own panel. Both sheets carry the
+red TEST VIEW banner and show the plain look.
+
+**Found on the way: a filling panel over another panel's corner.** Under
+Panel Studio's Fill the right panel ran the whole 720 px side, over the
+right end of the private desktop's own bottom panel, the end of its clock
+under it (the smoke sheet's Studio Fill after); under Plasma's own Fill,
+right after Plasma's edit mode, it stopped above that panel at 680 px,
+leaving it its 40 px. The right panel was Always visible both times
+(measured in `smoke-after3` and in the complete suite: Plasma's hiding 0;
+KWin's windows 108 by 720 and 124 by 680 beside the bottom panel's 1280 by
+56). Arch Dock asks Plasma for Fill alone. KWin lays a side panel held at
+both ends over the room the panels keeping room leave it, or over the whole
+side when it keeps none (KWin 6.8, `src/layershellv1integration.cpp`), and
+Plasma decides whether a panel keeps room, Always visible and the thickest
+such panel on its edge, only when that panel's own hiding changes, its edit
+mode opens or closes, or its floating changes; not when another panel
+leaves its edge or a panel's thickness changes (Plasma 6.8,
+`shell/panelview.cpp` `updateExclusiveZone` and `setThickness`,
+`shell/shellcorona.cpp` `shouldPanelReserveSpace`). The complete suite
+measured which panel kept no room, as the room KWin leaves maximized
+windows: under Panel Studio's Fill 1,188 by 720 px from the screen's top
+left corner, so the right panel kept its 92 px and the desktop's own bottom
+panel none; under Plasma's Fill, its edit mode closed, 1,172 by 680, the
+bottom panel keeping its 40 px and the right panel its 108. Outside edit
+mode only an Always visible panel keeps room, so the bottom panel is Always
+visible too. By Plasma's code such a panel keeps none when Plasma last
+decided its room while another Always visible panel at least as thick stood
+on its edge, as Arch Dock's panel did earlier in the smoke; that moment was
+not measured. Plasma's rule does not depend on this piece; on the code
+before it, Panel Studio's Fill left the panel 600 px long in the middle of
+its side, short of the corner. Not changed here: it goes to the owner.
+
+**Review.** None now: the owner reviews the whole list once at the end (13
+December).
+
+**Files.** `src/model/PanelEdgeSize.h`,
+`src/model/PanelSettingsSchema.cpp`, `src/PanelRegistry.cpp`,
+`src/integration/PlasmaPanelEdit.h`, `src/panel/PanelWindow.h`,
+`src/panel/PanelWindowNativePlacement.cpp`,
+`src/panel/PanelWindowSettings.cpp`, `qml/runtime/SettingsPopup.qml`,
+`qml/runtime/SettingsEditorModel.js`,
+`qml/ArchDock/Rendering/previews/LivePanelPreview.qml`,
+`tests/PanelWindowCapabilityTest.cpp`, `tests/PlasmaPanelAdapterTest.cpp`,
+`tests/tst_LivePanelPreview.qml`, `tests/tst_SettingsEditorModel.qml`,
+`tests/visibility-window.py`, `tests/run-rendering-import-smoke.sh`,
+`tests/data/studio-truth-matrix.json`, `CMakeLists.txt`,
+`docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`,
 `docs/plasma-lifecycle.md`, `CHANGELOG.md`; this report.
