@@ -42,6 +42,7 @@ are never touched, and nothing is packaged or published.
 | 10 | 22, 23, 24, 25 (hanging holograms, 3D strip) | Names, top and right panels, hover tiles, holograms and the pointer |
 | 11 | 26, 27, 28, 30, 38, 43 | Hiding for maximized windows, freed edges, profiles, Plasma's own settings, editing hidden panels, drops |
 | 12 | 42 | Plasma widgets beside the dock |
+| 13 | none (found with fault 30) | The private desktop's length step on a side edge |
 
 The pictures and logs are in the audit folder
 (`/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`).
@@ -3861,3 +3862,60 @@ built with one job (2346 seconds): the piece's two tests passed
 (`panel-window-capability-test` and `studio-truth-matrix-smoke`, 1387
 seconds), and all 1147 committed files are identical to the workspace's
 (`recheck-p12`).
+
+## 13. The private desktop's length step on a side edge
+
+### Report 1
+
+The private desktop's step `length_set_panel_is_the_dock_all_along`
+(`folder-interaction-smoke`, piece 8) set the panel's Width to 720 px
+whatever edge the panel stood on. At that point of the run the panel stands
+on the right edge, where the Width is the panel's thickness, so the step
+asked for a panel 720 px thick and set no length at all; it still passed,
+because its check asked only for a dock at least 600 px long and never
+looked at the length Plasma's panel was given. Found while fault 30 was
+fixed (section 11, part 2); on 8 December the owner chose to fix it as its
+own small piece right after fault 30. Severity: low. It is a test's fault
+and nothing in Arch Dock changes, but it left a side-edge panel's length
+unchecked.
+
+**Change** (`tests/visibility-window.py` only). The step reads the edge the
+panel stands on and sets that edge's length, as fault 30's step does: the
+Height on a side edge, the Width on the top or bottom. On a side edge it
+asks for 640 px, shorter than the 720 px side, so a length that was set
+shows apart from one that fills the side; on the top or bottom 720 px, as
+before. It then waits for Plasma's own panel window, as the compositor
+lists it, to be exactly that long along the edge, and for the dock to fill
+it: at most that long and no more than 120 px shorter, the length taken
+from the panel as it is now, and the dock's scene as long as the dock.
+Wearing a decoration, the dock must be shorter than the length set (before,
+shorter than 720 px whatever the length). The helper that reads Plasma's
+panel window, until now inside fault 30's step, moved one level up
+unchanged, so both steps share it.
+
+**Test first.** Run A (`q1-length-before`): the new step with only its key
+put back to the Width, the old fault: `folder-interaction-smoke` failed
+where it should, "Plasma's panel 640 px long along the right edge, as its
+width says", after 221 earlier checks had passed; so the panel does stand
+on the right edge at that point of the run. Run B (`q1-length-after`): the
+step as committed: `folder-interaction-smoke` passed in 220 seconds, fault
+30's step (which now uses the shared helper) included. A first try ran
+`window-interaction-smoke`, which never reaches this step; it does not
+count. The step's own line in the complete suite's verbose log: "PASS: an
+edge panel set to a length is the dock all along (right edge, height 640,
+Plasma's panel that long); Fit content on is as before".
+
+**Complete suite** (`q1-length-suite`, serial, with ctest's verbose
+output): 159 of 161 passed in 4865 seconds. `path-travel-smoke` failed at
+its known gate, as in fault 30's suite. `runtime-ui-interaction-smoke`
+failed once, in a free panel's step this change does not reach: the free
+panel's place read back wrong right after the step had removed its Plasma
+top panel. Run alone again on the same tree it passed, that step included
+(`q1-length-runtime-again`, 87 seconds).
+
+**Pictures.** None: nothing Arch Dock draws changes.
+
+**Review.** None now: the owner reviews the whole list once at the end (13
+December).
+
+**Files.** `tests/visibility-window.py`; this report.

@@ -1683,31 +1683,59 @@ def run_interaction_matrix(free_panel):
               f"{full[0]},{full[1]} throughout, {shown_frame[2]}x{shown_frame[3]} at {shown_frame[0]},"
               f"{shown_frame[1]} beside the panel shown)", flush=True)
 
+    # The compositor's window of Plasma's panel along the edge it stands
+    # on: where it starts and how long it is. Across the edge Plasma
+    # moves it itself (a panel moved onto an edge where another panel
+    # keeps room stands beside that one while the edit mode is open, and
+    # takes the room once it closes), so that part is left out.
+    def panel_window(edge):
+        window_id = (observations.get(("host", "bottom", ""), {}).get("nativeState") or {}).get("windowId")
+        frame = next(([w["x"], w["y"], w["width"], w["height"]] for w in kwin_geometry()["windows"]
+                      if w["id"] == window_id), None)
+        if frame is None:
+            return None
+        return [frame[1], frame[3]] if edge in ("left", "right") else [frame[0], frame[2]]
+
     # An edge panel set to a length (Fit content off) is the dock all along:
-    # the dock fills Plasma's panel and its scene runs the panel's length;
-    # with Fit content on the panel is as long as the dock.
+    # Plasma's panel is that long, the dock fills it and its scene runs the
+    # panel's length; with Fit content on the panel is as long as the dock.
+    # The panel may stand on a side edge here, where its length is its
+    # Height (its Width is then its thickness) and the screen's side is
+    # shorter, so there it is set shorter than the side for the length to
+    # show.
     def length_set_panel_is_the_dock_all_along():
         def host():
             return observations.get(("host", "bottom", ""), {})
 
         before = panel_call("dockConfiguration", "(s)", ("bottom",))
-        kept = {key: before.get(key) for key in ("dynamic", "width") if before.get(key) is not None}
-        configure("bottom", {"dynamic": False, "width": 720})
-        wait_for(lambda: host().get("fillsPanel") is True and host().get("panelLength", 0) >= 600
+        edge = str(before.get("edge", "bottom"))
+        length_key = "height" if edge in ("left", "right") else "width"
+        length = 640 if edge in ("left", "right") else 720
+        kept = {key: before.get(key) for key in ("dynamic", length_key) if before.get(key) is not None}
+        configure("bottom", {"dynamic": False, length_key: length})
+        wait_for(lambda: (panel_window(edge) or [0, 0])[1] == length,
+                 f"Plasma's panel {length} px long along the {edge} edge, as its {length_key} says")
+        # Judged once the dock has taken its length from the panel as it is
+        # now: the dock takes a new length on the event after the panel's.
+        wait_for(lambda: host().get("fillsPanel") is True
+                 and length - 120 <= host().get("panelLength", 0) <= length
+                 and abs(host().get("panelLength", 0) - host().get("settledAlong", -10)) < 2
                  and abs(host().get("sceneAlong", 0) - host().get("panelLength", 0)) < 2,
                  "a panel set to a length is the dock all along")
         # Wearing a decoration, its ends stay inside the length and the length settles.
         decoration = before.get("panelDecoration") or ""
         configure("bottom", {"panelDecoration": "raptor-hull"})
         wait_for(lambda: host().get("lookName") == "panel-decoration" and host().get("fillsPanel") is True
-                 and 0 < host().get("panelLength", 0) < 720 and abs(host().get("sceneAlong", 0) - host().get("panelLength", 0)) < 2,
+                 and 0 < host().get("panelLength", 0) < length
+                 and abs(host().get("sceneAlong", 0) - host().get("panelLength", 0)) < 2,
                  "a decorated panel set to a length keeps its decoration's ends inside it")
         configure("bottom", {"panelDecoration": decoration})
         configure("bottom", {"dynamic": True})
         wait_for(lambda: host().get("fillsPanel") is False and host().get("panelLength", -1) == 0,
                  "with Fit content on the panel is as long as the dock")
         configure("bottom", kept)
-        print("PASS: an edge panel set to a length is the dock all along; Fit content on is as before", flush=True)
+        print(f"PASS: an edge panel set to a length is the dock all along ({edge} edge, {length_key} {length}, "
+              f"Plasma's panel that long); Fit content on is as before", flush=True)
 
     # Icons grown past an always-shown edge panel are drawn whole in Arch
     # Dock's see-through window, which takes the pointer only over the panel;
@@ -1887,19 +1915,6 @@ def run_interaction_matrix(free_panel):
 
         def host():
             return observations.get(("host", "bottom", ""), {})
-
-        # The compositor's window of Plasma's panel along the edge it stands
-        # on: where it starts and how long it is. Across the edge Plasma
-        # moves it itself (a panel moved onto an edge where another panel
-        # keeps room stands beside that one while the edit mode is open, and
-        # takes the room once it closes), so that part is left out.
-        def panel_window(edge):
-            window_id = (host().get("nativeState") or {}).get("windowId")
-            frame = next(([w["x"], w["y"], w["width"], w["height"]] for w in kwin_geometry()["windows"]
-                          if w["id"] == window_id), None)
-            if frame is None:
-                return None
-            return [frame[1], frame[3]] if edge in ("left", "right") else [frame[0], frame[2]]
 
         # Where along its edge Plasma shows the panel and how long: its
         # offset, length mode and limits, and its window; now, or as read
