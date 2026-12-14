@@ -109,3 +109,34 @@ function holdDropSwitch(held, wanted) {
     if (wanted)
         wanted.appletRequestsInhibitDnD = true;
 }
+
+// Panel Studio's Length for the Plasma panel the dock stands in, under
+// Plasma's own names, as Arch Dock keeps it (panelLengthChoice in
+// PanelEdgeSize.h): "fit" (Fit content), "fill" (Fill) or "fixed" (Custom);
+// "" outside a Plasma panel. The Fit content switch decides fitting, and
+// until Arch Dock has answered a panel fits its content.
+function plasmaLengthChoice(inPlasmaPanel, dynamic, lengthMode) {
+    if (!inPlasmaPanel)
+        return "";
+    if (dynamic !== false)
+        return "fit";
+    return String(lengthMode || "").trim().toLowerCase() === "fill" ? "fill" : "fixed";
+}
+
+// How long the dock asks its Plasma panel to be along the edge (its
+// preferred length there), or -1 to ask nothing. Set to a length (Custom),
+// Plasma holds the panel between the length set and the room Arch Dock
+// gives it, as long as its widgets ask: the dock asks for its whole look at
+// full size (`natural`), held to the screen's side, so the panel grows with
+// its icons and they keep their size. Until it knows that, it asks for its
+// look as drawn (`drawn`), as it does at Fill, where the panel runs the
+// whole edge anyway. Fitting its content, its own size counts.
+function edgeLengthAsked(choice, drawn, natural, side) {
+    if (choice === "fill")
+        return drawn;
+    if (choice !== "fixed")
+        return -1;
+    if (!(natural > 0))
+        return drawn;
+    return side > 0 ? Math.min(natural, side) : natural;
+}

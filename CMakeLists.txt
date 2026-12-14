@@ -1736,8 +1736,10 @@ if(BUILD_TESTING)
   set_tests_properties(cover-hiding-test PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/cover-hiding-cache")
   # Plasma's own edit mode and panel settings changing a panel Plasma
-  # holds, against the same stand-ins on a private bus of its own. Its
-  # rows take a quarter of an hour or so: raise TIMEOUT when adding more.
+  # holds, against the same stand-ins on a private bus of its own, on one
+  # offscreen screen 800 x 600, the screen the stand-in plays Plasma on
+  # (FakePlasmaHost.h). Its rows take a quarter of an hour or so: raise
+  # TIMEOUT when adding more.
   add_test(NAME plasma-edit-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
@@ -1751,7 +1753,18 @@ if(BUILD_TESTING)
       studioOffsetReachesPlasmaAtOnce
       plasmaEditsOfTwoPanelsOnOneEdgeAreKept)
   set_tests_properties(plasma-edit-test PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-cache")
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-cache")
+  # A panel set to a length growing with its icons where Plasma holds it:
+  # a preset tried on it leaves its length to Plasma, and a panel past it
+  # at its corner moves along. The same stand-ins and screen, on a private
+  # bus of its own.
+  add_test(NAME panel-grows-test
+    COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
+      dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
+      presetTrialLeavesAGrownPanelsLengthToPlasma
+      plasmaPanelsMoveOnWhenAnEarlierOneGrows)
+  set_tests_properties(panel-grows-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-cache")
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/update-guard-cache")
   set_tests_properties(

@@ -231,4 +231,32 @@ TestCase {
         DockWindowPolicy.holdDropSwitch(other, null)
         verify(!other.appletRequestsInhibitDnD)
     }
+
+    // Panel Studio's Length for a Plasma panel, under Plasma's own names, as
+    // Arch Dock keeps it (panelLengthChoice): Fit content decides fitting,
+    // and until Arch Dock answers a panel fits its content.
+    function test_plasmaLengthChoice() {
+        compare(DockWindowPolicy.plasmaLengthChoice(false, false, "fixed"), "", "not in a Plasma panel")
+        compare(DockWindowPolicy.plasmaLengthChoice(true, true, "fill"), "fit")
+        compare(DockWindowPolicy.plasmaLengthChoice(true, undefined, ""), "fit", "not answered yet")
+        compare(DockWindowPolicy.plasmaLengthChoice(true, false, " Fill "), "fill")
+        compare(DockWindowPolicy.plasmaLengthChoice(true, false, "fixed"), "fixed")
+        compare(DockWindowPolicy.plasmaLengthChoice(true, false, undefined), "fixed", "kept before the choice")
+    }
+
+    // What a dock asks its Plasma panel for along the edge. Set to a length
+    // (Custom), its whole look at full size, held to the screen's side:
+    // Plasma then grows the panel with its icons, up to the room Arch Dock
+    // gives it. At Fill, its look as drawn. Fitting its content, or outside
+    // a Plasma panel, nothing: its own size counts.
+    function test_edgeLengthAsked() {
+        compare(DockWindowPolicy.edgeLengthAsked("", 300, 900, 1280), -1, "not in a Plasma panel")
+        compare(DockWindowPolicy.edgeLengthAsked("fit", 300, 900, 1280), -1, "Fit content")
+        compare(DockWindowPolicy.edgeLengthAsked("fill", 300, 900, 1280), 300, "Fill")
+        compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 900, 1280), 900, "Custom")
+        compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 1500, 1280), 1280, "held to the screen's side")
+        compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 900, 0), 900, "no screen known")
+        compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 0, 1280), 300, "nothing to ask for yet")
+        compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, NaN, 1280), 300)
+    }
 }

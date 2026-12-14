@@ -725,6 +725,34 @@ TestCase {
         verify(scene.layoutGeometry.iconSize < 36)
     }
 
+    function test_edgePanelSetToALengthKnowsItsRowAtFullSize_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "left", edge: "left" }]
+    }
+
+    // A row drawn smaller to fit its panel's length knows how much longer it
+    // is at full size: the dock asks Plasma for that much more, so the panel
+    // grows with its icons. Whatever the length, the row at full size comes
+    // out the same.
+    function test_edgePanelSetToALengthKnowsItsRowAtFullSize(data) {
+        const side = data.edge === "left"
+        const items = []
+        for (let k = 0; k < 14; ++k)
+            items.push({ id: "org.example.many-" + k, displayName: "Entry " + k, active: false })
+        const scene = createScene({ panelDefinition: definition(side
+            ? { edge: "left", layout: "vertical", screenEdge: "left" } : { screenEdge: "bottom" }),
+            orderedEntries: items, panelThickness: 44 })
+        const along = function() { return side ? scene.height : scene.width }
+        const whole = along()
+        verify(whole > 450, "the row is " + whole + " long")
+        compare(scene.edgeLengthShort, 0)
+        for (const length of [300, 450, whole + 100]) {
+            scene.panelLength = length
+            tryVerify(function() { return Math.abs(along() - length) < 1 }, 3000, "drawn " + length + " long")
+            fuzzyCompare(along() - scene.edgeLengthExtra + scene.edgeLengthShort, whole, 1)
+        }
+        compare(scene.edgeLengthShort, 0, "room to spare")
+    }
+
     // A length acts on Plasma-held edge panels alone: free panels and bars
     // keep their own.
     function test_aLengthActsOnPlasmaEdgePanelsAlone() {

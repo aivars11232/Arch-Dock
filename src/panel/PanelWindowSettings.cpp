@@ -1842,15 +1842,43 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 QStringLiteral("right"),
             };
             // An edge another switched-on panel fills has no room for this
-            // one; its own edge stays.
+            // one, nor, for a Plasma panel fitting its content, one where a
+            // panel listed before it stands at its corner: Plasma would
+            // stand it over that panel. Its own edge stays.
             if (!freeHost)
             {
                 const QString saved = m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("edge")).toString();
+                const bool fitting = candidate.host.edgeHost != QLatin1String("bar")
+                    && ArchDock::panelLengthChoice(candidate.placement.dynamic,
+                                                   candidate.placement.lengthMode.value_or(QString()))
+                        == QLatin1String("fit");
                 choices.removeIf([&](const QString &edge) {
                     return edge != candidate.placement.edge && edge != saved
-                        && anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true);
+                        && (anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true)
+                            || (fitting
+                                && panelBeforeAtCorner(candidate.identity.id, edge, candidateScreenIndex(),
+                                                       ArchDock::edgeEnd(edge, candidate.placement.alignment,
+                                                                         false))));
                 });
             }
+            field.insert(QStringLiteral("choices"), choices);
+        }
+        else if (key == QStringLiteral("alignment") && !freeHost
+                 && candidate.host.edgeHost != QLatin1String("bar")
+                 && ArchDock::panelLengthChoice(candidate.placement.dynamic,
+                                                candidate.placement.lengthMode.value_or(QString()))
+                     == QLatin1String("fit"))
+        {
+            // A Plasma panel fitting its content is not offered a corner
+            // where a panel listed before it stands: Plasma would stand it
+            // over that panel. Its own corner stays.
+            const QString saved =
+                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("alignment")).toString();
+            choices.removeIf([&](const QString &alignment) {
+                return alignment != candidate.placement.alignment && alignment != saved
+                    && panelBeforeAtCorner(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(),
+                                           ArchDock::edgeEnd(candidate.placement.edge, alignment, false));
+            });
             field.insert(QStringLiteral("choices"), choices);
         }
         else if (key == QStringLiteral("lengthMode"))
@@ -1865,6 +1893,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (saved != QLatin1String("fill") && chosen != QLatin1String("fill")
                 && anotherPanelOnEdge(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(), false))
                 choices.removeAll(QStringLiteral("fill"));
+            // Fit content is offered a Plasma panel where no panel listed
+            // before it stands at its corner: Plasma stands a panel fitting
+            // its content at its corner whatever its offset, so over that
+            // one. Kept while the panel fits its content already.
+            if (!freeHost && candidate.host.edgeHost != QLatin1String("bar")
+                && saved != QLatin1String("fit") && chosen != QLatin1String("fit")
+                && panelBeforeAtCorner(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(),
+                                       ArchDock::edgeEnd(candidate.placement.edge, candidate.placement.alignment,
+                                                         false)))
+                choices.removeAll(QStringLiteral("fit"));
             field.insert(QStringLiteral("choices"), choices);
             // The preview draws a filling panel, or one longer than its
             // screen's side, as long as the side.
@@ -2057,9 +2095,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             }
         }
         // A Plasma panel's own offset reaches from the corner to as far along
-        // as the panel still fits on its screen, within the Offset's own
-        // range (4096 px either way) - never on the wrong side of the value
-        // it has, which a panel already holding more may be past.
+        // as the panel still ends 8 px short of the screen's far end, within
+        // the Offset's own range (4096 px either way) - never on the wrong
+        // side of the value it has, which a panel already holding more may
+        // be past.
         if (!freeHost && key == QStringLiteral("offset") && candidate.host.edgeHost != QLatin1String("bar"))
         {
             const QString &edge = candidate.placement.edge;
@@ -2075,7 +2114,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 const int highest = field.value(QStringLiteral("maximumValue")).toInt();
                 field.insert(QStringLiteral("minimumValue"), qBound(lowest, qMin(-usual, own), highest));
                 field.insert(QStringLiteral("maximumValue"),
-                             qBound(lowest, qMax(qMax(0, own), *side - length - usual), highest));
+                             qBound(lowest, qMax(qMax(0, own), *side - 8 - length - usual), highest));
                 // As long as its edge, the panel has no room to move along
                 // it: it can only stand at the corner, and the setting is
                 // hidden.

@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QObject>
 #include <QPointer>
+#include <QRect>
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
@@ -125,6 +126,10 @@ public:
     // updater, and the bars' answer whether they can hide.
     void setUpdatesForTesting(QObject *standIn);
     void setBarsCanHideForTesting(bool canHide) { m_barHost.setCanHideForTesting(canHide); }
+    // Tests only: the window watcher, to stand in for KWin's reports.
+    WindowWatcher &windowWatcherForTesting() { return m_windowWatcher; }
+    // Tests only: whether the edges are still to be planned again.
+    bool edgePlanDueForTesting() const { return m_edgePlanTimer.isActive(); }
     // Tests only: whether Arch Dock's routine passes over its panels after a
     // change are still to come or under way (the screen pass, a tenth of a
     // second after a screen or its free area changes, and the recovery passes
@@ -381,7 +386,12 @@ public slots:
     QVariantMap applyNativePanelVisibilityMode(const QString &panelId,
                                                const QString &visibilityMode);
     QVariantMap nativePanelVisibilityStatus(const QString &panelId) const;
-    QVariantMap nativePanelHostState(const QString &panelId, const QVariantMap &bounds) const;
+    // The dock in a Plasma panel tells where its window stands (`bounds`:
+    // x, y, width and height) and, where it knows them, how long its row is
+    // ("natural") against the length it has now ("slot"), along the edge.
+    // Answers which KWin window that is and whether it is hidden; a panel
+    // that grows with its icons is planned again when either changes.
+    QVariantMap nativePanelHostState(const QString &panelId, const QVariantMap &bounds);
     bool shouldConcealPanel(const QString &panelId) const;
     // The applet reports which interaction guards it is currently holding.
     // Without this the host visibility decision runs with every lock false and
@@ -692,6 +702,34 @@ private:
     // `edge` of screen `screenIndex`; with `filling`, only one that fills it.
     [[nodiscard]] bool anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
                                           bool filling) const;
+    // Whether a switched-on edge panel or bar listed before `panelId` stands
+    // at the corner `end` of `edge` on screen `screenIndex`. Plasma stands a
+    // panel fitting its content at its corner whatever its offset: there,
+    // over that panel.
+    [[nodiscard]] bool panelBeforeAtCorner(const QString &panelId, const QString &edge, int screenIndex,
+                                           ArchDock::EdgeEnd end) const;
+    // The screen found as Arch Dock finds a panel's, in screen coordinates,
+    // and its number in `found`; not known without screens.
+    [[nodiscard]] std::optional<QRect> screenAreaFor(const QString &screenId, int screenIndex,
+                                                     int *found = nullptr) const;
+    // An edge panel as its edge's plan counts it (ArchDock::EdgePlanPanel),
+    // from `value` (its settings, or a draft over them), on `edge` of
+    // `screen`, screen number `screenIndex`: where its dock and KWin last
+    // showed it there and where Plasma was last asked to stand it, where
+    // known.
+    [[nodiscard]] ArchDock::EdgePlanPanel edgePlanPanel(
+        const QString &panelId, const std::function<QVariant(const QString &)> &value, const QString &edge,
+        int screenIndex, const QRect &screen) const;
+    // The plan for `edge` of `screen`, screen number `screenIndex`
+    // (ArchDock::planEdge): its switched-on panels in the order they are
+    // listed, `placed` in place of the panel of its id, and the other Plasma
+    // panel windows KWin shows by it.
+    [[nodiscard]] QList<ArchDock::EdgePlanEntry> nativeEdgePlan(const QString &edge, int screenIndex,
+                                                                const QRect &screen,
+                                                                const ArchDock::EdgePlanPanel &placed) const;
+    // Plans the edges with Plasma panels again and asks Plasma for each panel
+    // whose place or length limits changed.
+    void planEdgesAgain();
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
@@ -1047,6 +1085,31 @@ private:
     QHash<QString, PlasmaPanelEdit> m_plasmaPanelEdits;
     quint64 m_widgetPutBacks = 0;
     QTimer m_plasmaPanelEditTimer;
+    // What the dock in each Plasma panel last told of its window: the KWin
+    // window it is (empty where none matched), and how long its row is
+    // against the length it has now along the edge (0 where not told).
+    struct NativeHostReport
+    {
+        QString windowId;
+        int natural = 0;
+        int slot = 0;
+    };
+    QHash<QString, NativeHostReport> m_nativeHostReports;
+    // Where Plasma was last asked to stand each of its panels, and its two
+    // length limits then.
+    struct NativeEdgeAsked
+    {
+        QString edge;
+        ArchDock::EdgeWritten written;
+        ArchDock::NativePanelAlignment alignment = ArchDock::NativePanelAlignment::Center;
+        int minimumLength = 0;
+        int maximumLength = 0;
+        bool grows = false;
+    };
+    QHash<QString, NativeEdgeAsked> m_nativeEdgeAsked;
+    // The edges are planned again a moment after a report or a Plasma panel
+    // window changes, once for a burst of them.
+    QTimer m_edgePlanTimer;
     // Free panels as drawn on the screen, with the room each one's folder
     // opening needs (reportFreePanelArea).
     QHash<QString, QVariantMap> m_freePanelAreas;

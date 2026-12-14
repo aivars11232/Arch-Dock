@@ -10,6 +10,10 @@
 
 #include "WindowItem.h"
 
+#ifdef ARCHDOCK_TESTING
+#include <QJsonObject>
+#endif
+
 class QJsonObject;
 
 class WindowModel;
@@ -30,10 +34,27 @@ public:
                            QObject *parent = nullptr);
     [[nodiscard]] bool available() const;
     [[nodiscard]] QVariantMap nativePanelState(const QRectF &bounds) const;
-    // Where every dock window KWin reports stands - Plasma's panels, Arch
-    // Dock's own and any other dock's - in screen coordinates; hidden ones
-    // are left out.
+    // Where every Plasma panel window KWin reports stands - Plasma's own
+    // panels and those Arch Dock asked Plasma for, not Arch Dock's bars nor
+    // other programs' docks - in screen coordinates; hidden ones are left out.
     [[nodiscard]] QList<QRectF> dockWindowBounds() const;
+    // The same windows by KWin's id for each, hidden ones too.
+    [[nodiscard]] QHash<QString, QRectF> nativePanelFrames() const;
+#ifdef ARCHDOCK_TESTING
+    // Tests only: KWin reports a Plasma panel window (`bounds` empty: gone).
+    void reportNativePanelForTesting(const QString &windowId, const QRectF &bounds, bool hidden = false)
+    {
+        observeNativePanel(windowId,
+                           bounds.isEmpty()
+                               ? QJsonObject{}
+                               : QJsonObject{{QStringLiteral("dock"), true},
+                                             {QStringLiteral("hidden"), hidden},
+                                             {QStringLiteral("x"), bounds.x()},
+                                             {QStringLiteral("y"), bounds.y()},
+                                             {QStringLiteral("width"), bounds.width()},
+                                             {QStringLiteral("height"), bounds.height()}});
+    }
+#endif
     // Windows kept off the task list (Arch Dock's own, Spectacle's) that may
     // still cover a bar.
     [[nodiscard]] QList<WindowItem> untrackedWindows() const { return m_untrackedWindows.values(); }

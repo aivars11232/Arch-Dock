@@ -86,6 +86,7 @@ private slots:
     void mapsGeometryModes_data();
     void mapsGeometryModes();
     void fixedLengthUsesCustomBoundsDespiteContentLayout();
+    void growingPanelIsAskedForItsTwoLimits();
     void reportsUnsupportedAndRollsBack();
     void reportsReadbackMismatchAndRollsBack();
     void rollsBackWhenPersistenceFails();
@@ -310,6 +311,54 @@ void PlasmaPanelAdapterTest::fixedLengthUsesCustomBoundsDespiteContentLayout()
         42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), placement);
     QVERIFY(!mismatch.success());
     QVERIFY(mismatch.rollbackSucceeded);
+}
+
+// A panel that grows with its icons is asked for Plasma's Custom and its two
+// length limits, never for a length of its own: Plasma then shows it as long
+// as its icons need between the two. Its offset goes first, then the longer
+// limit before the shorter, as Plasma's setters push each other. The length
+// Plasma binds to the icons is neither set nor read back.
+void PlasmaPanelAdapterTest::growingPanelIsAskedForItsTwoLimits()
+{
+    using namespace ArchDock;
+    NativePanelPlacement placement;
+    placement.lengthMode = NativePanelLengthMode::Fixed;
+    placement.growsWithContent = true;
+    placement.offset = 8;
+    placement.fixedLength = 600;
+    placement.minimumLength = 600;
+    placement.maximumLength = 784;
+    FakePlasmaHost host;
+    host.values.insert(QStringLiteral("length"), 900);
+    const PlasmaPanelPlacementApplyResult result = fixtureAdapter(&host).applyPlacement(
+        42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), placement);
+
+    QVERIFY(result.success());
+    QCOMPARE(host.scripts.size(), 8 * 3);
+    // Every script first opens Arch Dock's own settings group to check the
+    // panel is Arch Dock's: that is not a value written.
+    static const QRegularExpression setting(QStringLiteral("panel\\.(\\w+) = "));
+    QStringList written;
+    for (const QString &script : std::as_const(host.scripts))
+    {
+        QRegularExpressionMatchIterator match = setting.globalMatch(script);
+        while (match.hasNext())
+        {
+            const QString property = match.next().captured(1);
+            if (property != QLatin1String("currentConfigGroup"))
+                written.append(property);
+        }
+    }
+    QCOMPARE(written,
+             QStringList({"location", "screen", "alignment", "offset", "height", "maximumLength",
+                          "minimumLength", "lengthMode"}));
+    QCOMPARE(host.values.value(QStringLiteral("maximumLength")), 784);
+    QCOMPARE(host.values.value(QStringLiteral("minimumLength")), 600);
+    QCOMPARE(host.values.value(QStringLiteral("length")), 900);
+    const QVariantMap requested = result.toVariantMap().value(QStringLiteral("requested")).toMap();
+    QCOMPARE(requested.value(QStringLiteral("maximumLength")).toInt(), 784);
+    QCOMPARE(requested.value(QStringLiteral("minimumLength")).toInt(), 600);
+    QVERIFY(!requested.contains(QStringLiteral("fixedLength")));
 }
 
 void PlasmaPanelAdapterTest::reportsUnsupportedAndRollsBack()
@@ -1689,6 +1738,40 @@ void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother_data()
         << studiosWidth << "bottom|76|none|0|center|8|fixed|600|600|600"
         << "top|76|none|0|center|8|fixed|600|600|600" << 600 << ""
         << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}, {QStringLiteral("width"), 600}};
+
+    // A panel that grows with its icons: Plasma's shorter limit is the
+    // panel's own length (600 here), the longer one the room it may grow
+    // into, and Plasma shows it as long as its icons need (900 here). Its
+    // shorter limit dragged sets its length, also where nothing shown
+    // changes until icons are removed, and dragged past the longer one, which
+    // Plasma moves with it. Its longer limit dragged, under the icons too,
+    // sets none: Arch Dock puts the room back. Moved to another edge, it
+    // keeps its length. The ruler's own moves set none. Plasma is never asked
+    // what it would show.
+    const QVariantMap atTheStartGrowing{{QStringLiteral("alignment"), QStringLiteral("start")}};
+    QTest::newRow("growing, its shorter limit dragged in: that length")
+        << atTheStartGrowing << "bottom|76|none|0|start|8|fixed|900|600|1264"
+        << "bottom|76|none|0|start|8|fixed|900|450|1264" << 900 << ""
+        << QVariantMap{{QStringLiteral("width"), 450}};
+    QTest::newRow("growing, its shorter limit dragged out, nothing shown changing: that length")
+        << atTheStartGrowing << "bottom|76|none|0|start|8|fixed|900|600|1264"
+        << "bottom|76|none|0|start|8|fixed|900|700|1264" << 900 << ""
+        << QVariantMap{{QStringLiteral("width"), 700}};
+    QTest::newRow("growing, its shorter limit dragged past the longer one: that length")
+        << atTheStartGrowing << "bottom|76|none|0|start|8|fixed|900|600|1264"
+        << "bottom|76|none|0|start|8|fixed|1300|1300|1300" << 900 << ""
+        << QVariantMap{{QStringLiteral("width"), 1300}};
+    QTest::newRow("growing, its longer limit dragged under the icons: no length set")
+        << atTheStartGrowing << "bottom|76|none|0|start|8|fixed|900|600|1264"
+        << "bottom|76|none|0|start|8|fixed|800|600|800" << 900 << "" << QVariantMap{};
+    QTest::newRow("growing, moved to the top: its length kept")
+        << atTheStartGrowing << "bottom|76|none|0|start|8|fixed|900|600|1264"
+        << "top|76|none|0|start|8|fixed|900|600|1264" << 900 << ""
+        << QVariantMap{{QStringLiteral("edge"), QStringLiteral("top")}};
+    QTest::newRow("growing, the ruler taking it out of the middle: no length set")
+        << QVariantMap{} << "bottom|76|none|0|center|8|fixed|930|600|1264"
+        << "bottom|76|none|0|start|150|fixed|930|765|1097" << 900 << ""
+        << QVariantMap{{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("offset"), 142}};
 }
 
 void PlasmaPanelAdapterTest::takesALengthOnlyWhereTheLimitsShowAnother()

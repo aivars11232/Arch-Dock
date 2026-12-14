@@ -317,6 +317,16 @@ QVariantMap WindowWatcher::nativePanelState(const QRectF &bounds) const
         : QVariantMap{{QStringLiteral("available"), false}};
 }
 
+QHash<QString, QRectF> WindowWatcher::nativePanelFrames() const
+{
+    QHash<QString, QRectF> frames;
+    for (auto panel = m_nativePanels.cbegin(); panel != m_nativePanels.cend(); ++panel)
+    {
+        frames.insert(panel.key(), panel->value(QStringLiteral("bounds")).toRectF());
+    }
+    return frames;
+}
+
 QList<QRectF> WindowWatcher::dockWindowBounds() const
 {
     QList<QRectF> bounds;

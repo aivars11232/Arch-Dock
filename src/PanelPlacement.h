@@ -105,6 +105,10 @@ struct NativePanelPlacement
     int floatingMargin = 0;
     NativePanelVisibilityMode visibilityMode = NativePanelVisibilityMode::Always;
     NativePanelReservedSpace reservedSpace = NativePanelReservedSpace::Automatic;
+    // Set to a length, it grows with its icons: Plasma gets its two length
+    // limits (the length set for it, and the free room ahead of it) and
+    // shows it as long as its icons need between them.
+    bool growsWithContent = false;
 };
 
 struct NativePanelPlacementRequest
@@ -188,4 +192,92 @@ int edgeReserve(const QList<EdgePanel> &panels, const QString &edge, int screenI
 // panel listed before it at that corner of the same edge and screen. A
 // centred panel, or one not listed, is at 8 px.
 int edgeOffset(const QList<EdgePanel> &panels, const QString &panelId);
+
+// A stretch along an edge, counted from the edge's first corner (the left,
+// or the top of a side edge): where it starts and how long it is.
+struct EdgeSpan
+{
+    int start = 0;
+    int length = 0;
+
+    [[nodiscard]] int end() const
+    {
+        return start + length;
+    }
+};
+
+// Another panel's window by an edge: where it stands along the edge, and how
+// far from the screen's edge it begins. It stands in a panel's strip where it
+// begins nearer the screen's edge than the panel is deep.
+struct EdgeWall
+{
+    EdgeSpan along;
+    int clearance = 0;
+};
+
+// Where Plasma was last asked to stand a panel: the corner its offset counts
+// from (neither for a panel in the middle) and the offset.
+struct EdgeWritten
+{
+    EdgeEnd at = EdgeEnd::Middle;
+    int offset = 0;
+};
+
+// A switched-on panel along one edge of a screen, as the edge's plan counts
+// it. Lengths are the lengths of its window, as Plasma's limits count them.
+struct EdgePlanPanel
+{
+    QString id;
+    EdgeEnd end = EdgeEnd::Middle;
+    // A panel that grows with its icons: one with a length of its own that
+    // Plasma holds. Any other stands where it stands.
+    bool grows = false;
+    // The length set for it: the shortest a growing panel gets.
+    int setLength = 0;
+    // The length its icons need; 0 where not known yet.
+    int wantedLength = 0;
+    // Its own Offset: further from its corner than its usual place, or
+    // below zero, nearer.
+    int ownOffset = 0;
+    // Its size across the edge.
+    int depth = 0;
+    // The length a panel that does not grow shows; 0 where not known.
+    int shownLength = 0;
+    // Where KWin shows it along the edge, where known.
+    std::optional<EdgeSpan> frame;
+    // Where Plasma was last asked to stand it, where known.
+    std::optional<EdgeWritten> written;
+};
+
+// A panel's place in its edge's plan. For a panel that grows: the corner
+// Plasma is asked to count its offset from (neither for one left in the
+// middle), the offset, and Plasma's two length limits for it. For every
+// panel: its offset from its corner and the stretch it is planned to take.
+struct EdgePlanEntry
+{
+    QString id;
+    bool grows = false;
+    EdgeEnd at = EdgeEnd::Middle;
+    int offset = 0;
+    int minimumLength = 0;
+    int maximumLength = 0;
+    EdgeSpan span;
+};
+
+// Where the switched-on panels along one edge of a screen `side` px long
+// stand, in the order they are listed. A panel that grows stands at its
+// usual place plus its own Offset, gets the length set for it as Plasma's
+// shorter limit and the free room ahead of it as the longer one, so Plasma
+// makes it as long as its icons need. Where its icons need more room than
+// lies ahead, it moves back into the free room behind it, as far as it
+// needs; with no free room left it is as long as the room. It keeps 8 px
+// from the screen's far end and from every other panel and window in its
+// strip; a panel listed after it at the same corner moves along past it,
+// one at another corner keeps the room for the length set for it. A panel
+// in the middle that cannot stay centred moves out of the middle and is
+// asked for at the first corner. A panel that does not grow stands where
+// KWin shows it, or at its usual place at the length it shows.
+[[nodiscard]] QList<EdgePlanEntry> planEdge(int side,
+                                            const QList<EdgePlanPanel> &panels,
+                                            const QList<EdgeWall> &walls);
 }

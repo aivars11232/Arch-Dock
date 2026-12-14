@@ -1,0 +1,14 @@
+{
+    "screens": [
+        {
+            "name": "Plasma",
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 600,
+            "logicalDpi": 96,
+            "logicalBaseDpi": 96,
+            "dpr": 1
+        }
+    ]
+}

@@ -762,7 +762,22 @@ QList<FieldOperation> placementOperations(int containmentId,
             decodedLengthMode});
     };
 
-    if (placement.lengthMode == NativePanelLengthMode::Fixed)
+    if (placement.lengthMode == NativePanelLengthMode::Fixed && placement.growsWithContent)
+    {
+        // Plasma's Custom between the two limits: Plasma shows the panel as
+        // long as its icons need between them, so no length of its own is
+        // set, nor read back.
+        appendIntegerOperation(
+            NativePlacementField::MaximumLength,
+            QStringLiteral("maximumLength"),
+            placement.maximumLength);
+        appendIntegerOperation(
+            NativePlacementField::MinimumLength,
+            QStringLiteral("minimumLength"),
+            placement.minimumLength);
+        appendLengthModeOperation();
+    }
+    else if (placement.lengthMode == NativePanelLengthMode::Fixed)
     {
         appendIntegerOperation(
             NativePlacementField::MaximumLength,

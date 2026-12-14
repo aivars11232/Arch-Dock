@@ -1199,7 +1199,17 @@ bool PanelWindow::restorePresetPreviewHost(const ArchDock::PresetPreviewRecord &
                  QStringLiteral("offset"), QStringLiteral("height"), QStringLiteral("maximumLength"),
                  QStringLiteral("minimumLength"), QStringLiteral("length"), QStringLiteral("lengthMode")})
             target.insert(key, current.hostState.value(key));
-    if (current.hostState == target) return true;
+    // Plasma binds a panel's own length to what its widgets ask, held
+    // between its two length limits where it is set to one (a panel grown
+    // with its icons shows more than its lower limit): its limits and the
+    // way its length is set are put back, and the length is left to Plasma,
+    // neither written nor compared. A journal still keeps the length read.
+    const auto placed = [](QVariantMap state)
+    {
+        state.remove(QStringLiteral("length"));
+        return state;
+    };
+    if (placed(current.hostState) == placed(target)) return true;
     const QString snapshotJson = QString::fromUtf8(QJsonDocument::fromVariant(target).toJson(QJsonDocument::Compact));
     const int restored = evaluatePlasmaScriptResult(QStringLiteral(R"JS(
 var result = (function() {
@@ -1213,7 +1223,7 @@ var result = (function() {
         var state = JSON.parse(%4);
         if %7 return -2;
         var keys = ['location', 'screen', 'alignment', 'offset', 'height',
-            'maximumLength', 'minimumLength', 'length', 'lengthMode'];
+            'maximumLength', 'minimumLength', 'lengthMode'];
         for (var i = 0; i < keys.length; ++i) {
             if (panel[keys[i]] !== state[keys[i]]) panel[keys[i]] = state[keys[i]];
             if (keys[i] === 'screen' && %6) return -2;
@@ -1238,7 +1248,7 @@ var result = (function() {
     // then, and the restore is asked for again once it is back.
     if (restored == -2)
         return fail(QStringLiteral("screen-unavailable"));
-    if (restored != 1 || !capturePresetPreviewHost(current, errorCode) || current.hostState != target)
+    if (restored != 1 || !capturePresetPreviewHost(current, errorCode) || placed(current.hostState) != placed(target))
         return fail(QStringLiteral("preview-host-rollback-readback-failed"));
     return true;
 }

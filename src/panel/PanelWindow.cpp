@@ -166,6 +166,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         if (!m_panelsLeftAlone.isEmpty() && !profileBusy()) m_panelLeftAloneTimer.start();
         // So are the panels Plasma's own settings changed meanwhile.
         if (!profileBusy()) resumePlasmaPanelEdits();
+        // And the edges whose panels changed meanwhile are planned again.
+        if (!profileBusy()) m_edgePlanTimer.start();
     });
     m_engine.rootContext()->setContextProperty(
         QStringLiteral("systemStatus"),
@@ -347,6 +349,12 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     connect(&m_panelLeftAloneTimer, &QTimer::timeout, this, &PanelWindow::decidePanelsLeftAlone);
     m_plasmaPanelEditTimer.setSingleShot(true);
     connect(&m_plasmaPanelEditTimer, &QTimer::timeout, this, &PanelWindow::takePlasmaPanelEdits);
+    // The edges are planned again a moment after a dock's report or a Plasma
+    // panel window changes, once for a burst of them.
+    m_edgePlanTimer.setSingleShot(true);
+    m_edgePlanTimer.setInterval(150);
+    connect(&m_edgePlanTimer, &QTimer::timeout, this, &PanelWindow::planEdgesAgain);
+    connect(&m_windowWatcher, &WindowWatcher::nativePanelsChanged, this, [this] { m_edgePlanTimer.start(); });
 
     // Screens added or removed are handled together once they settle.
     m_screenChangeTimer.setSingleShot(true);

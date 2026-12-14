@@ -360,6 +360,9 @@ PlasmoidItem {
         })
 
     property var entries: []
+    // Whether the icons shown are Arch Dock's answer: not before its first,
+    // nor while its service is away (they are then cleared).
+    property bool entriesAnswered: false
     readonly property bool contentUpdatesVisible: presentationController.hostPhase !== "concealed"
         && presentationController.surfaceState !== "collapsed"
     onContentUpdatesVisibleChanged: {
@@ -368,9 +371,15 @@ PlasmoidItem {
     property var nativeHostState: ({})
     readonly property var nativeHostWindow: activeDockRepresentation
         ? activeDockRepresentation.Window.window : null
+    // Where the panel's window is, how long the dock asks to be along the
+    // panel (lengthAsked, for a panel set to a length) and how long it is:
+    // Arch Dock gives a panel set to a length the room its icons need along
+    // its edge from these.
     readonly property var nativeHostBounds: nativeHostWindow ? ({
         x: nativeHostWindow.x, y: nativeHostWindow.y,
-        width: nativeHostWindow.width, height: nativeHostWindow.height
+        width: nativeHostWindow.width, height: nativeHostWindow.height,
+        natural: Math.max(0, Number(activeDockRepresentation.lengthAsked) || 0),
+        slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width
     }) : ({})
     onNativeHostBoundsChanged: refreshNativeHostState()
 
@@ -504,6 +513,11 @@ PlasmoidItem {
     // centred there, instead of packing at the panel's start beside an
     // invisible rest. With Fit content on the panel is as long as the dock.
     readonly property bool fillsPlasmaPanel: plasmaPanel !== null && configuration.dynamic === false
+    // Panel Studio's Length for that Plasma panel: "fit", "fill" or "fixed"
+    // (Custom), "" outside one. Set to a length, the panel grows with its
+    // icons where it has room (the dock's lengthAsked).
+    readonly property string plasmaLengthChoice: DockWindowPolicy.plasmaLengthChoice(plasmaPanel !== null,
+        configuration.dynamic, configuration.lengthMode)
     // While Panel Studio edits this panel a panel that hides stays shown, so
     // a change can be seen: Plasma keeps a hiding panel shown while one of its
     // widgets asks for attention. Nothing is saved; a switched-off panel stays
@@ -755,12 +769,16 @@ PlasmoidItem {
     }
 
     function refreshEntries() {
+        // Marked first, so that what the dock asks of its panel along the
+        // edge is kept from the icons answered, not from none.
         if (panelId.length === 0) {
+            entriesAnswered = false;
             entries = [];
             requestFailed = false;
             return;
         }
         if (!dockService.registered) {
+            entriesAnswered = false;
             if (!ownsEntries)
                 entries = [];
             else invalidateContentFeedback();
@@ -770,10 +788,13 @@ PlasmoidItem {
         callDock("dockEntriesForPanel", [panelId, panelType], function(reply) {
             const value = normalizeReply(reply);
             entries = Array.isArray(value) ? value : [];
+            entriesAnswered = true;
             requestFailed = false;
         }, function() {
-            if (!FreeEntryPolicy.keepEntriesOnServiceFailure(root.ownsEntries))
+            if (!FreeEntryPolicy.keepEntriesOnServiceFailure(root.ownsEntries)) {
+                entriesAnswered = false;
                 entries = [];
+            }
             else invalidateContentFeedback();
             requestFailed = true;
         });
@@ -1627,9 +1648,9 @@ PlasmoidItem {
             // An edge panel is as long again as its decoration's ends reach.
             // Holding nothing, it keeps a square of its thickness, where the
             // sign inviting drops stands, clear of the widgets beside it.
-            // A panel set to a length is stretched to it by the fill hints;
-            // what the dock asks for stays its row's own length, so Plasma's
-            // panel keeps the length set for it.
+            // A panel set to a length is stretched to it by the fill hints,
+            // and its row drawn smaller where it would not fit; what the
+            // dock asks of the panel is lengthAsked.
             implicitWidth: root.freeSurface ? sceneEffectWidth
                 : Math.max(panelScene.width - (root.vertical ? 0 : panelScene.edgeLengthExtra)
                            + Number(panelScene.decorationAlongRoom.width || 0),
@@ -1638,13 +1659,35 @@ PlasmoidItem {
                 : Math.max(panelScene.height - (root.vertical ? panelScene.edgeLengthExtra : 0)
                            + Number(panelScene.decorationAlongRoom.height || 0),
                            root.entries.length === 0 && root.vertical ? width : 0)
+            // Its whole look along the panel at full size: as drawn, and what
+            // its row lacks to be drawn at full size.
+            readonly property real naturalAlong: (root.vertical ? implicitHeight : implicitWidth)
+                + panelScene.edgeLengthShort
+            // That length as last asked for, kept while Arch Dock's service
+            // is away (the icons are then cleared), so the panel does not
+            // drop to the length set for it and grow back when it returns.
+            property real keptNaturalAlong: 0
+            Binding on keptNaturalAlong {
+                when: root.ownsEntries || root.entriesAnswered
+                value: representation.naturalAlong
+                restoreMode: Binding.RestoreNone
+            }
+            // What it asks its Plasma panel for along the edge: set to a
+            // length, its whole look at full size, so Plasma grows the panel
+            // with its icons up to the room Arch Dock gives it, and they
+            // keep their size. Resting sizes only: hover zoom never changes
+            // what it asks.
+            readonly property real lengthAsked: DockWindowPolicy.edgeLengthAsked(root.plasmaLengthChoice,
+                root.vertical ? implicitHeight : implicitWidth, keptNaturalAlong,
+                root.vertical ? Screen.height : Screen.width)
             // Filling a panel set to a length, its length is the panel's: it
-            // asks for no more than a square at least, so the panel's length
-            // decides, and the scene runs it (PanelScene.panelLength).
+            // asks for no more than a square at least, so Plasma can hold it
+            // at the end of its room, and the scene runs the panel's length
+            // (PanelScene.panelLength).
             Layout.minimumWidth: root.fillsPlasmaPanel && !root.vertical ? Math.min(implicitWidth, height) : implicitWidth
             Layout.minimumHeight: root.fillsPlasmaPanel && root.vertical ? Math.min(implicitHeight, width) : implicitHeight
-            Layout.preferredWidth: root.fillsPlasmaPanel ? implicitWidth : -1
-            Layout.preferredHeight: root.fillsPlasmaPanel ? implicitHeight : -1
+            Layout.preferredWidth: root.vertical ? (root.fillsPlasmaPanel ? implicitWidth : -1) : lengthAsked
+            Layout.preferredHeight: root.vertical ? lengthAsked : (root.fillsPlasmaPanel ? implicitHeight : -1)
             Layout.fillWidth: root.fillsPlasmaPanel && !root.vertical
             Layout.fillHeight: root.fillsPlasmaPanel && root.vertical
 

@@ -887,6 +887,12 @@ Item {
         if (!(growth > 0)) return 1
         return Math.max(0.05, Math.min(1, (panelLength - (whole - growth)) / growth))
     }
+    // How much longer the row is at full size than as drawn to fit the
+    // panel's length: with that much more room its icons keep their size,
+    // so the dock asks its panel for it.
+    readonly property real edgeLengthShort: edgeLengthFit < 1
+        ? Math.max(0, edgeRowLengthAt(layoutScale * barIconFit)
+                      - edgeRowLengthAt(layoutScale * barIconFit * edgeLengthFit)) : 0
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * barIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,

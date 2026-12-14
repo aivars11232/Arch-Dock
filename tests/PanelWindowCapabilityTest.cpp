@@ -424,6 +424,9 @@ public:
     // The type of the panel's dock, which a preset tried on the panel reads
     // and puts back.
     QString panelType;
+    // The keys of the panel the last put-back of a trial wrote, as its
+    // script lists them.
+    QStringList trialKeysWritten;
     // Whether the panel's Arch Dock widget is there (holdEditedPanel: 42),
     // as Plasma deletes it once its removal can no longer be undone; one
     // put back gets the next id, and is counted, unless Plasma refuses it
@@ -591,11 +594,18 @@ private:
             {QStringLiteral("alignment"), {QStringLiteral("alignment"), alignments()}},
             {QStringLiteral("lengthMode"), {QStringLiteral("lengthMode"), lengthModes()}},
         };
-        for (const QString &key : {QStringLiteral("location"), QStringLiteral("screen"),
-                                   QStringLiteral("alignment"), QStringLiteral("offset"),
-                                   QStringLiteral("height"), QStringLiteral("minimumLength"),
-                                   QStringLiteral("maximumLength"), QStringLiteral("length"),
-                                   QStringLiteral("lengthMode")})
+        // Only the keys the script writes, in its list of them.
+        static const QRegularExpression listed(QStringLiteral("var keys = \\[([^\\]]*)\\]"));
+        trialKeysWritten.clear();
+        for (const QString &item : listed.match(script).captured(1).split(QLatin1Char(','), Qt::SkipEmptyParts))
+        {
+            trialKeysWritten.append(item.trimmed().remove(QLatin1Char('\'')));
+        }
+        if (trialKeysWritten.isEmpty())
+        {
+            return false;
+        }
+        for (const QString &key : std::as_const(trialKeysWritten))
         {
             if (!state.contains(key))
             {
@@ -612,6 +622,12 @@ private:
                 return false;
             }
             host.values.insert(named.value(key).first, index);
+        }
+        // Where Plasma is played, its panel's own length is bound to what
+        // its widgets ask: a length written there is that again at once.
+        if (host.playsPlasma)
+        {
+            host.values.insert(QStringLiteral("length"), host.content);
         }
         // The dock's type only where the script writes it to the panel's
         // own dock.
@@ -930,6 +946,8 @@ private slots:
     void studioOffsetReachesPlasmaAtOnce();
     void plasmaEditsOfTwoPanelsOnOneEdgeAreKept_data();
     void plasmaEditsOfTwoPanelsOnOneEdgeAreKept();
+    void presetTrialLeavesAGrownPanelsLengthToPlasma();
+    void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -1034,6 +1052,8 @@ private slots:
     void studioOffersPlasmaPanelsTheirOwnOffset();
     void studioOffersPlasmasThreeLengths_data();
     void studioOffersPlasmasThreeLengths();
+    void studioOffersFitContentOnlyWhereNoPanelStandsBefore_data();
+    void studioOffersFitContentOnlyWhereNoPanelStandsBefore();
     void plasmaPanelsAreAskedToFillOrToEndAtTheirSide_data();
     void plasmaPanelsAreAskedToFillOrToEndAtTheirSide();
     void lengthChoiceAndFitContentAgree_data();
@@ -5589,6 +5609,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaEditsKeepTheSpotAndLength"),
         QStringLiteral("studioOffsetReachesPlasmaAtOnce"),
         QStringLiteral("plasmaEditsOfTwoPanelsOnOneEdgeAreKept"),
+        QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
+        QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -7864,7 +7886,8 @@ void PanelWindowCapabilityTest::plasmaEditsOfAPanelAreKept()
 
     // Set to fill its edge in Plasma: the panel takes Fill and keeps it, the
     // passes over the panels and a change of the screen's free area asking
-    // Plasma for Fill again. Its own length stays, and is Plasma's limits.
+    // Plasma for Fill again. Its own length stays, and is Plasma's limits,
+    // held to the 600 px side.
     QVERIFY(panelPassesOver(window));
     QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
     QTest::qWait(100);
@@ -7877,11 +7900,17 @@ void PanelWindowCapabilityTest::plasmaEditsOfAPanelAreKept()
     QCOMPARE(bus.shell.host.values.value(QStringLiteral("lengthMode")), 2);
     QCOMPARE(bottomValue(*registry, QStringLiteral("dynamic")).toBool(), false);
     QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 720);
-    QCOMPARE(bus.shell.host.values.value(QStringLiteral("minimumLength")), 720);
-    QCOMPARE(bus.shell.host.values.value(QStringLiteral("maximumLength")), 720);
+    const auto limits = [&bus]
+    {
+        return QStringLiteral("%1|%2")
+            .arg(bus.shell.host.values.value(QStringLiteral("minimumLength")))
+            .arg(bus.shell.host.values.value(QStringLiteral("maximumLength")));
+    };
+    QCOMPARE(limits(), QStringLiteral("600|600"));
 
     // Set to a length of its own again in Plasma: the panel takes it and
-    // keeps its own 720 px.
+    // keeps its own 720 px, longer than the side, so Plasma's limits are
+    // the side.
     QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
     QTest::qWait(100);
     bus.shell.host.values.insert(QStringLiteral("lengthMode"), 1);
@@ -7890,7 +7919,7 @@ void PanelWindowCapabilityTest::plasmaEditsOfAPanelAreKept()
     QVERIFY(panelPassesOver(window));
     QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 720);
     QCOMPARE(bus.shell.host.values.value(QStringLiteral("lengthMode")), 1);
-    QCOMPARE(bus.shell.host.values.value(QStringLiteral("maximumLength")), 720);
+    QCOMPARE(limits(), QStringLiteral("600|600"));
 }
 
 // What Plasma's own settings change that Arch Dock has no setting for
@@ -7960,8 +7989,9 @@ void PanelWindowCapabilityTest::plasmaEditsArchDockDoesNotTakeArePutBack()
     QCOMPARE(bottomValue(*registry, QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
     QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 48);
     // Where along the edge it stands and how long, as the panel's settings
-    // say: at the start, 8 px in, 720 long.
-    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|720|720|720"));
+    // say: at the start, 8 px in, at least 720 long, and as long as its
+    // widgets ask (736 here) up to 8 px from the screen's end.
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|720|784|736"));
 
     // Set to Always visible in Plasma just as its edit mode opens, before
     // Arch Dock has read where the editing began (as when a pass over the
@@ -8613,7 +8643,12 @@ QString edgePanelSettings(PanelRegistry &registry, const QString &panelId)
 // panel keeps the place and length Plasma shows when the editing ends (its
 // alignment, its exact spot as its own offset past the usual place, its
 // length set, fitting its content or filling its edge), and Arch Dock then
-// places Plasma's panel there itself. A move to another screen is put back.
+// places Plasma's panel there itself. A panel set to a length is placed
+// with that length as Plasma's shorter limit and the room ahead of it, up
+// to 8 px from the screen's end or another panel, as the longer one, so it
+// grows with its widgets: only the shorter limit's handle sets its length
+// then, and a move to another edge sets none. A move to another screen is
+// put back.
 // Panel Studio or a preset changing the same thing during the editing
 // wins over the editing's earlier change of it, and only of it. Each row
 // starts afresh: the panel, then Plasma's edit mode opened, the row's
@@ -8672,6 +8707,10 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     const QVariantMap centred;
     const QVariantMap atTheStart{{"alignment", "start"}};
     const QVariantMap pastTheUsualPlace{{"alignment", "start"}, {"offset", 92}};
+    // 177 px in from the corner: the panel, 446 px long while Plasma's edit
+    // mode is open (its widgets, the configure button's room and the
+    // floating gap), has its middle at the edge's middle.
+    const QVariantMap nextToTheMiddle{{"alignment", "start"}, {"offset", 169}};
     const QVariantMap fitting{{"dynamic", true}};
     const QVariantMap fittingAtTheStart{{"alignment", "start"}, {"dynamic", true}};
 
@@ -8682,100 +8721,108 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     // 31, 35, 36, 37, 42, 50, 52 and 53): a 600 px panel 100 px from the
     // start of the 800 px edge would have its middle at the edge's middle,
     // where Plasma's ruler centres the panel, and one whose middle would lie
-    // further past it is named from the other end. Their length limits are
-    // at one length there, so the stand-in's drag moves none of them, as a
-    // script's setting of the place moves none.
+    // further past it is named from the other end. There the stand-in's
+    // drag moves at most the longer length limit, as Plasma's offset setter
+    // does for a script's setting of the place too; that sets no length, and
+    // Arch Dock puts the limit back to the room ahead of the panel.
     QTest::newRow("1 alignment alone") << centred << inPlasma([](Host &host) { host.chooseAlignment(0); })
-        << "top|start|none|600|76|false" << "top|76|left|8|custom|600|600|600";
+        << "top|start|none|600|76|false" << "top|76|left|8|custom|600|784|600";
     QTest::newRow("2 position at the start") << atTheStart
         << inPlasma([](Host &host) { host.dragPositionHandle(0, 100); })
-        << "top|start|92|600|76|false" << "top|76|left|100|custom|600|600|600";
+        << "top|start|92|600|76|false" << "top|76|left|100|custom|600|692|600";
     QTest::newRow("3 position at the end, then fill") << centred
         << inPlasma([](Host &host) { host.dragPositionHandle(2, 50); host.setLengthMode(2); })
         << "top|end|42|600|76|fill" << "top|76|right|50|fill|600|600|800";
     QTest::newRow("4 to the middle") << pastTheUsualPlace << inPlasma([](Host &host) { host.snapToMiddle(); })
-        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|784|600";
     QTest::newRow("5 fit content") << centred << inPlasma([](Host &host) { host.setLengthMode(0); })
         << "top|center|none|600|76|true" << "top|76|center|8|fit|48|4096|416";
     QTest::newRow("6 a length of its own") << fitting << inPlasma([](Host &host) { host.setLengthMode(1); })
-        << "top|center|none|416|76|false" << "top|76|center|8|custom|416|416|416";
-    // A limit moved on Plasma's ruler: the panel takes the length it then
-    // shows, Plasma's limits set to it.
-    QTest::newRow("7 longer limit further out") << centred
+        << "top|center|none|416|76|false" << "top|76|center|8|custom|416|784|416";
+    // A limit moved on Plasma's ruler. The shorter one sets the panel's
+    // length, even where Plasma shows the panel no shorter as its widgets
+    // ask more; the longer one sets none and goes back to the room ahead of
+    // the panel.
+    QTest::newRow("7 longer limit further in, the panel within it") << centred
         << inPlasma([](Host &host) { host.setMaximumLength(700); })
-        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|784|600";
     QTest::newRow("8 shorter limit further in") << centred
         << inPlasma([](Host &host) { host.setMinimumLength(300); })
-        << "top|center|none|416|76|false" << "top|76|center|8|custom|416|416|416";
+        << "top|center|none|300|76|false" << "top|76|center|8|custom|300|784|416";
+    // Moved across: a move sets no length, so the panel keeps its own
+    // 720 px, and Plasma is asked for the whole 600 px side, as for any
+    // length longer than its side (row 82).
     QTest::newRow("9 moved across") << QVariantMap{{"width", 720}}
         << inPlasma([](Host &host) { host.setLocation(2); })
-        << "left|center|none|76|600|false" << "left|76|center|8|custom|600|600|600";
+        << "left|center|none|76|720|false" << "left|76|center|0|custom|600|600|600";
     QTest::newRow("10 moved along, to the bar's edge") << atTheStart
         << inPlasma([](Host &host) { host.setLocation(1); })
-        << "bottom|start|-84|600|76|false" << "bottom|76|left|8|custom|600|600|600";
+        << "bottom|start|-84|600|76|false" << "bottom|76|left|92|custom|600|700|600";
     // A move to another screen goes back whole, a position given with it
     // too.
     QTest::newRow("11 moved to another screen") << centred
         << inPlasma([](Host &host) { host.dragPositionHandle(0, 100); host.values.insert("screen", 1); })
-        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|784|600";
     QTest::newRow("12 position, then the alignment") << atTheStart
         << inPlasma([](Host &host) { host.dragPositionHandle(0, 100); host.chooseAlignment(2); })
-        << "top|end|-8|600|76|false" << "top|76|right|0|custom|600|600|600";
+        << "top|end|-8|600|76|false" << "top|76|right|0|custom|600|792|600";
     // Plasma's position handle cannot take a panel that fitted its content
     // to the middle (its upper limit, 4096, holds it), so the menu's Centre
     // does, which before any drag sets the alignment alone.
     QTest::newRow("13 a length of its own, then the middle") << fittingAtTheStart
         << inPlasma([](Host &host) { host.setLengthMode(1); host.chooseAlignment(1); })
-        << "top|center|none|416|76|false" << "top|76|center|8|custom|416|416|416";
-    // The preset stands in the middle of the bottom edge; Plasma's panel is
-    // given the usual place there as its offset, which the middle does not
-    // use: 8 px in from the corner, the bar at the start not counted.
+        << "top|center|none|416|76|false" << "top|76|center|8|custom|416|784|416";
+    // The preset stands in the middle of the bottom edge, where it would
+    // stand over the bar at the start: it leaves the middle for the room
+    // past the bar and, longer than that room, stands at its far end, 8 px
+    // from the screen's end, over the bar as little as it can.
     QTest::newRow("16 alignment, then a preset kept") << pastTheUsualPlace
         << inPlasma([](Host &host) { host.chooseAlignment(2); }, QStringLiteral("obsidian-glass-dock"))
-        << "bottom|center|none|*|*|*" << "bottom|*|center|8|*|*|*|*";
+        << "bottom|center|none|720|76|false" << "bottom|76|left|72|custom|720|720|720";
     QTest::newRow("17 longer limit further in, then Studio's alignment") << centred
         << thenStudio([](Host &host) { host.setMaximumLength(500); }, {{"alignment", "end"}})
-        << "top|end|none|500|76|false" << "top|76|right|8|custom|500|500|500";
+        << "top|end|none|500|76|false" << "top|76|right|8|custom|500|784|500";
     QTest::newRow("18 position, then Studio's thickness") << atTheStart
         << thenStudio([](Host &host) { host.dragPositionHandle(0, 100); }, {{"height", 90}})
-        << "top|start|92|600|90|false" << "top|90|left|100|custom|600|600|600";
+        << "top|start|92|600|90|false" << "top|90|left|100|custom|600|692|600";
     // Panel Studio first, then Plasma: Plasma's later change of the place
     // wins where it moved the panel, measured from the side Plasma measures
     // it from.
     QTest::newRow("19 Studio's alignment, then a position") << atTheStart
         << studioThen({{"alignment", "end"}}, [](Host &host) { host.dragPositionHandle(0, 150); })
-        << "top|start|142|600|76|false" << "top|76|left|150|custom|600|600|600";
+        << "top|start|142|600|76|false" << "top|76|left|150|custom|600|642|600";
     // Studio's place or length set after a move in Plasma: the move is taken,
     // Studio's setting kept on the new edge.
     QTest::newRow("21 moved along, then Studio's offset") << atTheStart
         << thenStudio([](Host &host) { host.setLocation(1); }, {{"offset", 40}})
-        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|600|600";
+        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|660|600";
     QTest::newRow("22 moved across, then Studio's width") << QVariantMap{{"width", 720}}
         << thenStudio([](Host &host) { host.setLocation(2); }, {{"width", 500}})
-        << "left|center|none|76|500|false" << "left|76|center|8|custom|500|500|500";
+        << "left|center|none|76|500|false" << "left|76|center|8|custom|500|584|500";
     // Moved across where Plasma keeps a length for side edges that happens to
-    // be the panel's old thickness: that length is kept, not the old one.
+    // be the panel's old thickness: a move sets no length, so the panel
+    // keeps its own 720 px, not that one.
     QTest::newRow("25 moved across, as long there as it was thick") << QVariantMap{{"width", 720}}
         << inPlasma([](Host &host) {
                host.stored["Vertical600"].insert("maxLength", 76);
                host.stored["Vertical600"].insert("minLength", 76);
                host.setLocation(2);
            })
-        << "left|center|none|76|76|false" << "left|76|center|8|custom|76|76|76";
+        << "left|center|none|76|720|false" << "left|76|center|0|custom|600|600|600";
     // Studio's edge chosen after a change in Plasma along the edge Plasma
     // still holds the panel on: the change is kept on the edge chosen, as on
     // a move along. After Plasma moved the panel to another edge, chosen
     // that very edge, the panel keeps what Plasma gave it there.
     QTest::newRow("26 position, then Studio's edge") << atTheStart
         << thenStudio([](Host &host) { host.dragPositionHandle(0, 100); }, {{"edge", "bottom"}})
-        << "bottom|start|8|600|76|false" << "bottom|76|left|100|custom|600|600|600";
+        << "bottom|start|8|600|76|false" << "bottom|76|left|100|custom|600|692|600";
     QTest::newRow("28 moved along, position, then Studio's same edge") << atTheStart
         << thenStudio([](Host &host) { host.setLocation(1); host.dragPositionHandle(0, 150); },
                       {{"edge", "bottom"}})
-        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|600|600";
+        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|642|600";
     QTest::newRow("29 moved across, a length on the ruler, then Studio's same edge") << QVariantMap{{"width", 720}}
         << thenStudio([](Host &host) { host.setLocation(2); host.setMaximumLength(400); }, {{"edge", "left"}})
-        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|400|400";
+        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|584|416";
     // Two of Studio's edges in one editing: the last one chosen says it.
     // Chosen yet another edge first and then the one Plasma moved the panel
     // to, the panel keeps the length and the spot Plasma gave it there.
@@ -8783,7 +8830,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << QVariantMap{{"width", 720}}
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.setMaximumLength(400); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "left"}}})
-        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|400|400";
+        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|584|416";
     // Taken back to the edge the editing began on before the last edge is
     // chosen, and moved or given a length along it there: the panel takes
     // that, as it does where Studio chose no edge before the last.
@@ -8791,13 +8838,13 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); host.dragPositionHandle(0, 150); })
-        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|600|600";
+        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|642|600";
     QTest::newRow("38 moved across, Studio's other edge, moved back, a length on the ruler, then a third edge")
         << QVariantMap{{"width", 720}}
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); host.setMaximumLength(500); })
-        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|616|500";
     // 400 px long, so that it fits along a side edge (600 px here) with room
     // to spare: Plasma's top end there is Arch Dock's End, and 150 px down
     // from it is 142 past the usual place (a place only a script sets:
@@ -8807,7 +8854,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << QVariantMap{{"alignment", "start"}, {"width", 400}}
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.dragPositionHandle(0, 150); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "left"}}})
-        << "left|end|142|76|400|false" << "left|76|left|150|custom|400|400|400";
+        << "left|end|142|76|400|false" << "left|76|left|150|custom|400|442|416";
     // Studio's spot set between its two edges wins over Plasma's earlier
     // one, the edge Plasma moved the panel to chosen last or not; so does
     // Studio's spot set while Plasma held the panel on another edge, where
@@ -8819,12 +8866,12 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.dragPositionHandle(0, 150); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"offset", 40}},
                             QVariantMap{{"edge", "left"}}})
-        << "left|start|40|76|400|false" << "left|76|right|48|custom|400|400|400";
+        << "left|start|40|76|400|false" << "left|76|right|48|custom|400|544|416";
     QTest::newRow("34 moved across, Studio's offset, moved back, then Studio's other edge") << atTheStart
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"offset", 40}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); })
-        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|600|600";
+        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|660|600";
     // So it does where Studio also chose another edge before Plasma took the
     // panel back: the spot set aside then was read along the other edge,
     // and does not come back on the edge the editing began on.
@@ -8833,7 +8880,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                            {QVariantMap{{"offset", 40}}, QVariantMap{{"edge", "right"}},
                             QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); }, 1)
-        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|600|600";
+        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|660|600";
     // A spot Plasma gave the panel after Studio's, along the edge it moved
     // the panel to and between two of Studio's other edges, says nothing of
     // the edge chosen last: Studio's spot stays.
@@ -8842,7 +8889,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                            {QVariantMap{{"offset", 40}}, QVariantMap{{"edge", "right"}},
                             QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); }, 1)
-        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|600|600";
+        << "bottom|start|40|600|76|false" << "bottom|76|left|132|custom|600|660|600";
     // A length set on Plasma's ruler, Studio's Fit content, then the ruler
     // back to the length the panel's settings give it: the length set last
     // is kept and Fit content ends, though the panel's own length is that
@@ -8850,7 +8897,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     QTest::newRow("44 a length on the ruler, Studio's fit content, then the ruler back") << centred
         << thenStudioAgain([](Host &host) { host.setMaximumLength(500); }, {QVariantMap{{"dynamic", true}}},
                            [](Host &host) { host.setMinimumLength(600); })
-        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|784|600";
     // Plasma's ruler moves both length limits when the panel leaves the
     // middle, the length it shows staying as it was: that is no length set,
     // so Studio's length set before it stays. A length set on the ruler after
@@ -8858,10 +8905,10 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     QTest::newRow("45 shorter limit further in, Studio's width, then a position from the middle") << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(300); }, {QVariantMap{{"width", 500}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("47 Studio's width, then a length on the ruler") << centred
         << studioThen({{"width", 500}}, [](Host &host) { host.setMaximumLength(450); })
-        << "top|center|none|450|76|false" << "top|76|center|8|custom|450|450|450";
+        << "top|center|none|450|76|false" << "top|76|center|8|custom|450|784|450";
     // Studio's Fit content, then a move to another edge: a move sets no
     // length, so Fit content stays.
     QTest::newRow("48 Studio's fit content, then moved across") << centred
@@ -8875,20 +8922,20 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.setMaximumLength(400); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}},
                             QVariantMap{{"edge", "left"}}})
-        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|400|400";
+        << "left|center|none|76|400|false" << "left|76|center|8|custom|400|584|416";
     QTest::newRow("50 moved across, a position, Studio's two other edges, then Plasma's")
         << QVariantMap{{"alignment", "start"}, {"width", 400}}
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.dragPositionHandle(0, 150); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}},
                             QVariantMap{{"edge", "left"}}})
-        << "left|end|142|76|400|false" << "left|76|left|150|custom|400|400|400";
+        << "left|end|142|76|400|false" << "left|76|left|150|custom|400|442|416";
     // Moved along, then Studio's other edge and the one Plasma moved the
     // panel to: the panel stays where Plasma shows it there, as on a move
     // along alone.
     QTest::newRow("51 moved along, Studio's other edge, then Plasma's") << atTheStart
         << thenStudioAgain([](Host &host) { host.setLocation(1); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}})
-        << "bottom|start|-84|600|76|false" << "bottom|76|left|8|custom|600|600|600";
+        << "bottom|start|-84|600|76|false" << "bottom|76|left|92|custom|600|700|600";
     // Studio's spot set while Plasma held the panel on another edge, a drag
     // after Plasma took the panel back to the edge the editing began on,
     // then Studio's other edge and that first edge last: the drag is kept.
@@ -8898,7 +8945,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                            {QVariantMap{{"offset", 40}}, QVariantMap{{"edge", "right"}},
                             QVariantMap{{"edge", "top"}}},
                            [](Host &host) { host.setLocation(0); host.dragPositionHandle(0, 150); })
-        << "top|start|142|600|76|false" << "top|76|left|150|custom|600|600|600";
+        << "top|start|142|600|76|false" << "top|76|left|150|custom|600|642|600";
     // Arch Dock does not read Plasma's own moves: what Studio's other edge
     // read along the edge the editing began on stays read there while Plasma
     // moves the panel away and back, so a drag or a length set there
@@ -8916,7 +8963,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.dragPositionHandle(0, 150);
                return editing.apply(QVariantMap{{"edge", "bottom"}}) && offset && right;
            }, {}}
-        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|600|600";
+        << "bottom|start|58|600|76|false" << "bottom|76|left|150|custom|600|642|600";
     QTest::newRow("54 Studio's width on another edge, its other edge on the first, moved away and back, a length on "
                   "the ruler, then a third edge")
         << QVariantMap{{"width", 720}}
@@ -8930,12 +8977,12 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.setMaximumLength(400);
                return editing.apply(QVariantMap{{"edge", "bottom"}}) && width && right;
            }, {}}
-        << "bottom|center|none|400|76|false" << "bottom|76|center|8|custom|400|400|400";
+        << "bottom|center|none|400|76|false" << "bottom|76|center|8|custom|400|616|416";
     // Studio's Fit content, then another length on Plasma's ruler: that
     // length is kept, Fit content off.
     QTest::newRow("55 Studio's fit content, then a length on the ruler") << centred
         << studioThen({{"dynamic", true}}, [](Host &host) { host.setMaximumLength(500); })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     // Studio's Fit content, then a move: Plasma reads back the length limits
     // it keeps for the side edges (300 here, from an earlier time there), or
     // holds the panel to the side's 600, but a move sets no length, so Fit
@@ -8965,17 +9012,20 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(420); }, {QVariantMap{{"width", 500}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("60 shorter limit near the content, Studio's fit content, then a position from the middle")
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(420); }, {QVariantMap{{"dynamic", true}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); })
         << "top|start|142|600|76|true" << "top|76|left|150|fit|48|4096|416";
+    // (Snapped to the middle from next to it: from further out, the ruler's
+    // doubling of the room ahead of the panel would pass the screen's end,
+    // where what Plasma does depends on the drag.)
     QTest::newRow("61 shorter limit near the content, Studio's width, then the middle snapped back")
-        << pastTheUsualPlace
+        << nextToTheMiddle
         << thenStudioAgain([](Host &host) { host.setMinimumLength(420); }, {QVariantMap{{"width", 500}}},
                            [](Host &host) { host.snapToMiddle(); })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     // Studio's width, then moved along, Studio's other edge and the one
     // Plasma moved the panel to: what that other edge set aside comes back
     // as read on the edge the editing began on, so the length Plasma shows
@@ -8984,14 +9034,11 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &) {}, {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "right"}},
                                            QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(1); })
-        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|600|600";
+        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|616|600";
     // A length set aside as read along the edge the editing began on comes
     // back as it was read: the ruler's move of the limits since, as the panel
     // left the middle along another edge, which Plasma keeps back on the
-    // first edge, is no length set either. (The drag
-    // is short: Arch Dock places the panel on Qt's offscreen screen, 800
-    // pixels high, while the stand-in Plasma takes its screen as 600 high,
-    // and only a spot that keeps the panel within both is placed alike.)
+    // first edge, is no length set either.
     QTest::newRow("64 shorter limit near the content, Studio's width, moved along, a position, Studio's other edge, "
                   "moved back, then a third edge")
         << centred
@@ -9004,7 +9051,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.setLocation(0);
                return editing.apply(QVariantMap{{"edge", "left"}}) && width && right;
            }, {}}
-        << "left|start|42|76|500|false" << "left|76|right|50|custom|500|500|500";
+        << "left|start|42|76|500|false" << "left|76|right|50|custom|500|542|500";
     // Plasma's ruler moves both length limits each time its position handle
     // takes the panel out of the middle or back to it, and the alignment the
     // panel ends with says nothing of how often; the Alignment menu's own
@@ -9024,12 +9071,12 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                                host.chooseAlignment(1);
                                host.dragPositionHandle(0, 150);
                            })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("70 a limit an odd distance from the panel, Studio's width, then a position from the middle")
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(421); }, {QVariantMap{{"width", 500}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("67 shorter limit near the content, Studio's width, a position, then Plasma's centre")
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(420); }, {QVariantMap{{"width", 500}}},
@@ -9037,7 +9084,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                                host.dragPositionHandle(0, 150);
                                host.chooseAlignment(1);
                            })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("71 shorter limit near the content, Studio's width, a position, Plasma's centre, then a "
                   "position again")
         << centred
@@ -9047,7 +9094,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                                host.chooseAlignment(1);
                                host.dragPositionHandle(0, 150);
                            })
-        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|500|500";
+        << "top|start|142|500|76|false" << "top|76|left|150|custom|500|642|500";
     QTest::newRow("72 limits near the content, Studio's width, the middle, Plasma's start, then the middle again")
         << pastTheUsualPlace
         << thenStudioAgain(
@@ -9061,16 +9108,16 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                    host.chooseAlignment(0);
                    host.snapToMiddle();
                })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     // Arch Dock's own length sets both of Plasma's limits to it, which the
     // ruler cannot move: a few pixels less on the ruler is a length set, and
     // so is a pixel or two.
     QTest::newRow("73 a few pixels shorter on the ruler") << centred
         << inPlasma([](Host &host) { host.setMaximumLength(596); })
-        << "top|center|none|596|76|false" << "top|76|center|8|custom|596|596|596";
+        << "top|center|none|596|76|false" << "top|76|center|8|custom|596|784|596";
     QTest::newRow("74 a pixel or two shorter on the ruler") << centred
         << inPlasma([](Host &host) { host.setMaximumLength(598); })
-        << "top|center|none|598|76|false" << "top|76|center|8|custom|598|598|598";
+        << "top|center|none|598|76|false" << "top|76|center|8|custom|598|784|598";
     // A thickness set in Plasma on a move to an edge of the other kind is the
     // panel's own, even one equal to the length it had: Plasma gives its
     // sizes for the edge the panel is on.
@@ -9080,18 +9127,18 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                host.setLocation(2);
                host.values.insert(QStringLiteral("height"), 300);
            })
-        << "left|center|none|300|300|false" << "left|300|center|8|custom|300|300|300";
+        << "left|center|none|300|300|false" << "left|300|center|8|custom|300|584|416";
     // Plasma lets a side panel be thicker than it is long, up to half the
     // screen's width. Moved back to the top in Plasma, it keeps its thickness
     // and its length there, and icons of a size chosen by hand stay that size.
     QTest::newRow("76 a thick side panel moved back to the top")
         << QVariantMap{{"edge", "left"}, {"width", 300}, {"height", 200}, {"iconSize", 48}}
         << inPlasma([](Host &host) { host.setLocation(0); })
-        << "top|center|none|200|300|false" << "top|300|center|8|custom|200|200|200";
+        << "top|center|none|200|300|false" << "top|300|center|8|custom|200|784|416";
     // What the old code does as well: what the new rules must not change.
     QTest::newRow("14 alignment, then Studio's") << centred
         << thenStudio([](Host &host) { host.chooseAlignment(0); }, {{"alignment", "end"}})
-        << "top|end|none|600|76|false" << "top|76|right|8|custom|600|600|600";
+        << "top|end|none|600|76|false" << "top|76|right|8|custom|600|784|600";
     QTest::newRow("15 longer limit further in, then Studio's fit content") << centred
         << thenStudio([](Host &host) { host.setMaximumLength(300); }, {{"dynamic", true}})
         << "top|center|none|600|76|true" << "top|76|center|8|fit|48|4096|416";
@@ -9100,29 +9147,30 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     // Studio's alignment stays.
     QTest::newRow("20 Studio's alignment, then the middle snapped back") << centred
         << studioThen({{"alignment", "start"}}, [](Host &host) { host.snapToMiddle(); })
-        << "top|start|none|600|76|false" << "top|76|left|8|custom|600|600|600";
+        << "top|start|none|600|76|false" << "top|76|left|8|custom|600|784|600";
     // Plasma's configure button makes the panel longer while the edit mode is
     // open, which is no change of its length.
     QTest::newRow("23 shorter limit further in, then Studio's width") << centred
         << thenStudio([](Host &host) { host.setMinimumLength(300); }, {{"width", 700}})
-        << "top|center|none|700|76|false" << "top|76|center|8|custom|700|700|700";
+        << "top|center|none|700|76|false" << "top|76|center|8|custom|700|784|700";
     // A move to another screen goes back whole where Studio's edge is set
     // meanwhile, a position given with it too.
     QTest::newRow("24 position on another screen, then Studio's edge") << centred
         << thenStudio([](Host &host) { host.dragPositionHandle(0, 100); host.values.insert("screen", 1); },
                       {{"edge", "bottom"}})
-        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|600|600";
+        << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|616|600";
     // After Plasma moved the panel to another edge, what Plasma gave it
     // along that edge says nothing of another edge Studio chose; nor does a
-    // spot Plasma gave it there between two of Studio's other edges.
+    // spot Plasma gave it there between two of Studio's other edges. (On the
+    // bottom edge the 720 px panel stands past the bar, as in row 16.)
     QTest::newRow("27 moved across, then Studio's edge") << QVariantMap{{"width", 720}}
         << thenStudio([](Host &host) { host.setLocation(2); }, {{"edge", "bottom"}})
-        << "bottom|center|none|720|76|false" << "bottom|76|center|8|custom|720|720|720";
+        << "bottom|center|none|720|76|false" << "bottom|76|left|72|custom|720|720|720";
     QTest::newRow("31 moved across, Studio's other edge, a position, then a third edge") << atTheStart
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.dragPositionHandle(0, 150); })
-        << "bottom|start|none|600|76|false" << "bottom|76|left|92|custom|600|600|600";
+        << "bottom|start|none|600|76|false" << "bottom|76|left|92|custom|600|700|600";
     // Studio's length set between its two edges wins over Plasma's earlier
     // one, the edge Plasma moved the panel to chosen last or not.
     QTest::newRow("32 moved across, a length on the ruler, Studio's other edge and length, then Plasma's")
@@ -9130,7 +9178,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.setMaximumLength(400); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"height", 500}},
                             QVariantMap{{"edge", "left"}}})
-        << "left|center|none|76|500|false" << "left|76|center|8|custom|500|500|500";
+        << "left|center|none|76|500|false" << "left|76|center|8|custom|500|584|500";
     // So does Studio's length set while Plasma held the panel on another
     // edge, where Plasma then took the panel back to the edge the editing
     // began on and Studio chose yet another one.
@@ -9139,7 +9187,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); host.setMaximumLength(400); },
                            {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); })
-        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|616|500";
     // Taken back to the edge the editing began on after Studio chose another
     // edge, and left there as it was: the panel takes nothing of it, and
     // keeps a length Studio set there before.
@@ -9147,7 +9195,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << thenStudioAgain([](Host &host) { host.setLocation(2); },
                            {QVariantMap{{"edge", "right"}}, QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setLocation(0); })
-        << "bottom|start|none|600|76|false" << "bottom|76|left|92|custom|600|600|600";
+        << "bottom|start|none|600|76|false" << "bottom|76|left|92|custom|600|700|600";
     QTest::newRow("41 Studio's width, moved across, Studio's other edge, moved back, then a third edge")
         << QVariantMap{{"width", 720}}
         << PlasmaEditingSteps{[](PlasmaEditing &editing) {
@@ -9157,7 +9205,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                editing.shell.host.setLocation(0);
                return editing.apply(QVariantMap{{"edge", "bottom"}}) && width && right;
            }, {}}
-        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|616|500";
     // A length set on Plasma's ruler after Studio's, along the edge Plasma
     // moved the panel to and between two of Studio's other edges, says
     // nothing of the edge chosen last: Studio's length stays.
@@ -9167,12 +9215,12 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                            {QVariantMap{{"width", 500}}, QVariantMap{{"edge", "right"}},
                             QVariantMap{{"edge", "bottom"}}},
                            [](Host &host) { host.setMaximumLength(400); }, 1)
-        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|500|500";
+        << "bottom|center|none|500|76|false" << "bottom|76|center|8|custom|500|616|500";
     // The upper limit moved out on Plasma's ruler after Studio's length, the
     // length Plasma shows staying as it was: no length set, Studio's stays.
     QTest::newRow("46 Studio's width, then the upper limit further out") << centred
         << studioThen({{"width", 500}}, [](Host &host) { host.setMaximumLength(700); })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     // Studio's width read the length once the panel had left the middle,
     // its place still read as centred: back in the middle, the limits the
     // ruler doubled are compared with those read then.
@@ -9181,21 +9229,28 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(420); host.dragPositionHandle(0, 150); },
                            {QVariantMap{{"width", 500}}}, [](Host &host) { host.snapToMiddle(); })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     // The ruler's moves where the panel ends in the middle again, which the
     // old code leaves alone too: Plasma's Alignment menu to the start, then
     // the middle snapped back; out and back with a pixel lost to the half
     // Plasma works out, for a panel set to a length and for one that fits
     // its content.
-    QTest::newRow("66 shorter limit near the content, Studio's width, Plasma's start, then the middle snapped "
-                  "back")
+    // (Both limits near the content, as in row 72: the room ahead of the
+    // panel, doubled as the ruler takes it back to the middle, would pass
+    // the screen's end.)
+    QTest::newRow("66 limits near the content, Studio's width, Plasma's start, then the middle snapped back")
         << centred
-        << thenStudioAgain([](Host &host) { host.setMinimumLength(420); }, {QVariantMap{{"width", 500}}},
-                           [](Host &host) {
-                               host.chooseAlignment(0);
-                               host.snapToMiddle();
-                           })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << thenStudioAgain(
+               [](Host &host) {
+                   host.setMinimumLength(420);
+                   host.setMaximumLength(520);
+               },
+               {QVariantMap{{"width", 500}}},
+               [](Host &host) {
+                   host.chooseAlignment(0);
+                   host.snapToMiddle();
+               })
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     QTest::newRow("68 a limit an odd distance from the panel, Studio's width, a position, then the middle")
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(421); }, {QVariantMap{{"width", 500}}},
@@ -9203,7 +9258,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
                                host.dragPositionHandle(0, 150);
                                host.snapToMiddle();
                            })
-        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|500|500";
+        << "top|center|none|500|76|false" << "top|76|center|8|custom|500|784|500";
     QTest::newRow("69 a limit an odd distance from the panel, Studio's fit content, a position, then the middle")
         << centred
         << thenStudioAgain([](Host &host) { host.setMinimumLength(421); }, {QVariantMap{{"dynamic", true}}},
@@ -9222,7 +9277,7 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << "top|center|none|600|76|fill" << "top|76|center|8|fill|600|600|800";
     QTest::newRow("78 a length of its own, from filling") << filling
         << inPlasma([](Host &host) { host.setLengthMode(1); })
-        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|600|600";
+        << "top|center|none|600|76|false" << "top|76|center|8|custom|600|784|600";
     QTest::newRow("79 fit content, from filling") << filling << inPlasma([](Host &host) { host.setLengthMode(0); })
         << "top|center|none|600|76|true" << "top|76|center|8|fit|48|4096|416";
     QTest::newRow("80 Studio's fill") << centred
@@ -9293,10 +9348,11 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength()
     }
     QVERIFY(panelPassesOver(window));
 
+    // Both told at once where either differs.
     const QString kept = edgePanelSettings(*registry, top);
-    QVERIFY2(sameButAny(kept, settings), qPrintable(QStringLiteral("settings %1, not %2").arg(kept, settings)));
     const QString shown = bus.shell.held().section(QLatin1Char('|'), 0, 1) + QLatin1Char('|') + bus.shell.place();
-    QVERIFY2(sameButAny(shown, plasma), qPrintable(QStringLiteral("Plasma %1, not %2").arg(shown, plasma)));
+    QVERIFY2(sameButAny(kept, settings) && sameButAny(shown, plasma),
+             qPrintable(QStringLiteral("settings %1, not %2; Plasma %3, not %4").arg(kept, settings, shown, plasma)));
     // Each panel ends on the screen it began on: a move to another screen
     // goes back whole.
     const int screen = bus.shell.host.values.value(QStringLiteral("screen"));
@@ -9504,7 +9560,9 @@ void PanelWindowCapabilityTest::plasmaEditsOfTwoPanelsOnOneEdgeAreKept()
                                   {{QStringLiteral("alignment"), QStringLiteral("start")},
                                    {QStringLiteral("width"), 300}}));
     // Plasma's panels as long as their widgets ask, as Plasma's own binding
-    // makes them.
+    // makes them; their widgets ask no more than their lengths.
+    bus.shell.host.content = 284;
+    bus.shell.second.host.content = 284;
     bus.shell.host.setEditMode(false);
     bus.shell.second.host.setEditMode(false);
     QVERIFY(panelPassesOver(window));
@@ -9542,10 +9600,153 @@ void PanelWindowCapabilityTest::plasmaEditsOfTwoPanelsOnOneEdgeAreKept()
         return StandInPlasmaShell::held(panel).section(QLatin1Char('|'), 0, 1) + QLatin1Char('|') +
             StandInPlasmaShell::place(panel);
     };
-    QCOMPARE(plasma(bus.shell.second.host), QStringLiteral("bottom|76|left|400|custom|300|300|300"));
-    QCOMPARE(plasma(bus.shell.host), QStringLiteral("bottom|64|left|8|custom|340|340|340"));
+    // Each may grow up to 8 px from what is ahead of it: the second panel,
+    // or the screen's end.
+    QCOMPARE(plasma(bus.shell.second.host), QStringLiteral("bottom|76|left|400|custom|300|392|300"));
+    QCOMPARE(plasma(bus.shell.host), QStringLiteral("bottom|64|left|8|custom|340|384|340"));
     QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|44|300|76|false"));
     QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|340|64|false"));
+    QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
+}
+
+// A preset tried on a panel set to a length, with Plasma's own panel played,
+// and not kept. Where Plasma holds the panel is put back, its two length
+// limits and the way its length is set with it, but not Plasma's own length
+// of the panel: Plasma binds that to what the panel's widgets ask, which
+// grew meanwhile here. The trial ends, and the panel shows as long as its
+// widgets now ask, within its limits.
+void PanelWindowCapabilityTest::presetTrialLeavesAGrownPanelsLengthToPlasma()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    // The lengths below hang on the screen's size, the one Plasma is played
+    // on.
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().size(), QSize(800, 600));
+    const QString bottom = QStringLiteral("bottom");
+    // At the start of the bottom edge, 300 long and 60 thick (the preset
+    // tried makes it 76), its widgets asking Plasma for 484.
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300},
+                             {QStringLiteral("height"), 60}}));
+    bus.shell.host.content = 484;
+    bus.shell.host.setEditMode(false);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+
+    bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+    QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                              {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+                                              {QStringLiteral("panelId"), bottom}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    // A failed check below still ends the trial.
+    const auto endTrial = qScopeGuard([&] {
+        if (trials->active())
+        {
+            trials->cancel();
+        }
+    });
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+    // Meanwhile the panel's widgets come to ask for 40 px more.
+    bus.shell.host.content = 524;
+    bus.shell.host.setEditMode(false);
+    trial = trials->cancel();
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(bus.shell.trialKeysWritten,
+             QStringList({QStringLiteral("location"), QStringLiteral("screen"), QStringLiteral("alignment"),
+                          QStringLiteral("offset"), QStringLiteral("height"), QStringLiteral("maximumLength"),
+                          QStringLiteral("minimumLength"), QStringLiteral("lengthMode")}));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|784|540"));
+    QCOMPARE(edgePanelSettings(*registry, bottom), QStringLiteral("bottom|start|none|300|60|false"));
+}
+
+// Two panels set to a length at the start of the bottom edge, with Plasma's
+// own panels played: the bottom panel, listed first, 300 long, and the top
+// panel moved there, 200 long, past it. The first panel's icons come to need
+// 500 px: the second panel moves along past it, keeping its own length, and
+// Plasma is asked to let the first grow to that. Once Plasma shows it so,
+// nothing moves again, and neither panel's settings change.
+void PanelWindowCapabilityTest::plasmaPanelsMoveOnWhenAnEarlierOneGrows()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    // The lengths below hang on the screen's size, the one Plasma is played
+    // on.
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCOMPARE(screen.size(), QSize(800, 600));
+    const QString first = QStringLiteral("bottom");
+    const QString second = QStringLiteral("top");
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300}}));
+    QVERIFY(holdSecondEditedPanel(window, *registry, bus.shell, second,
+                                  {{QStringLiteral("alignment"), QStringLiteral("start")},
+                                   {QStringLiteral("width"), 200}}));
+    // Plasma's panels as long as their widgets ask, as Plasma's own binding
+    // makes them: each 16 px longer than that, floating.
+    bus.shell.host.content = 284;
+    bus.shell.second.host.content = 184;
+    bus.shell.host.setEditMode(false);
+    bus.shell.second.host.setEditMode(false);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|300|300"));
+    QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|316|custom|200|476|200"));
+
+    // The first panel's widgets come to ask for 200 px more, which its upper
+    // length limit does not give them yet; its window as KWin shows it, and
+    // its dock telling Arch Dock what its icons lack.
+    bus.shell.host.content = 484;
+    bus.shell.host.setEditMode(false);
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|300|300"));
+    const QRectF frame(8, screen.height() - 76, 300, 76);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("first-window"), frame);
+    QVERIFY(window.nativePanelHostState(first, {{QStringLiteral("x"), frame.x()}, {QStringLiteral("y"), frame.y()},
+                                                {QStringLiteral("width"), frame.width()},
+                                                {QStringLiteral("height"), frame.height()},
+                                                {QStringLiteral("natural"), 484}, {QStringLiteral("slot"), 284}})
+                .value(QStringLiteral("available")).toBool());
+    QTRY_COMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|516|custom|200|276|200"));
+    QTRY_COMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|500|500"));
+
+    // Plasma shows it 500 long, its dock with the room it asked for.
+    const QRectF grown(8, screen.height() - 76, 500, 76);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("first-window"), grown);
+    QVERIFY(window.nativePanelHostState(first, {{QStringLiteral("x"), grown.x()}, {QStringLiteral("y"), grown.y()},
+                                                {QStringLiteral("width"), grown.width()},
+                                                {QStringLiteral("height"), grown.height()},
+                                                {QStringLiteral("natural"), 484}, {QStringLiteral("slot"), 484}})
+                .value(QStringLiteral("available")).toBool());
+    QTest::qWait(600);
+    QVERIFY(panelPassesOver(window));
+    QVERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|516|custom|200|276|200"));
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|500|500"));
+    QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|300|76|false"));
+    QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|none|200|76|false"));
     QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
 }
 
@@ -14319,6 +14520,27 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             "container.layout.mapToItem(null, 0, 0), command.requested.space);"),
              QStringLiteral("container.x += target.x - position.x;"),
              QStringLiteral("container.y += target.y - position.y;"),
+             // A Plasma panel set to a length asks for its whole look at
+             // full size (DockWindowPolicy.edgeLengthAsked), so Plasma grows
+             // it with its icons; it keeps that request while Arch Dock's
+             // service is away, and tells Arch Dock what it asks and how
+             // long it is, so the panel gets the room along its edge.
+             QStringLiteral("readonly property string plasmaLengthChoice: DockWindowPolicy.plasmaLengthChoice("
+                            "plasmaPanel !== null, configuration.dynamic, configuration.lengthMode)"),
+             QStringLiteral("readonly property real naturalAlong: (root.vertical ? implicitHeight : implicitWidth) "
+                            "+ panelScene.edgeLengthShort"),
+             QStringLiteral("Binding on keptNaturalAlong { when: root.ownsEntries || root.entriesAnswered "
+                            "value: representation.naturalAlong restoreMode: Binding.RestoreNone }"),
+             QStringLiteral("entriesAnswered = false; if (!ownsEntries) entries = [];"),
+             QStringLiteral("readonly property real lengthAsked: DockWindowPolicy.edgeLengthAsked("
+                            "root.plasmaLengthChoice, root.vertical ? implicitHeight : implicitWidth, "
+                            "keptNaturalAlong, root.vertical ? Screen.height : Screen.width)"),
+             QStringLiteral("Layout.preferredWidth: root.vertical ? (root.fillsPlasmaPanel ? implicitWidth : -1) "
+                            ": lengthAsked"),
+             QStringLiteral("Layout.preferredHeight: root.vertical ? lengthAsked "
+                            ": (root.fillsPlasmaPanel ? implicitHeight : -1)"),
+             QStringLiteral("natural: Math.max(0, Number(activeDockRepresentation.lengthAsked) || 0), "
+                            "slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width"),
              QStringLiteral("model: root.barWidgetIcons.length")})
         QVERIFY2(applet.contains(code), qPrintable(QStringLiteral("main.qml no longer has: ") + code));
     // Each segment of a Plasma-held edge panel takes its room from that
@@ -15365,8 +15587,8 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot()
 // switched off; one that fits its content counts with the length its
 // settings keep. Here the top panel (or, after a bar, a panel listed after
 // it), held by Plasma and 300 px long, stands past the bottom panel listed
-// before it, and Panel Studio's Offset for it reaches from its corner to the
-// screen's end (the screen is 800 px wide).
+// before it, and Panel Studio's Offset for it reaches from its corner to 8 px
+// short of the screen's end (the screen is 800 px wide).
 void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data()
 {
     QTest::addColumn<QVariantMap>("first");
@@ -15403,10 +15625,21 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data(
                                                      << with(second, {{"edge", "right"}, {"width", 76},
                                                                       {"height", 300}})
                                                      << "requested" << "8";
-    QTest::newRow("Panel Studio's Offset") << first << false << second << "Studio's Offset" << "shown -316..184";
+    QTest::newRow("Panel Studio's Offset") << first << false << second << "Studio's Offset" << "shown -316..176";
     // What the old code does as well: what the new rule must not change.
     QTest::newRow("the first switched off") << with(first, {{"visible", false}}) << false << second
                                             << "requested" << "8";
+    // Where KWin shows the first panel's window (its dock tells which it
+    // is), the first is as long as shown there: fitting its content, or
+    // grown with its icons past the length set for it ("shown", read by
+    // the test).
+    QTest::newRow("the first fitting its content, shown 500 long")
+        << with(first, {{"dynamic", true}, {"shown", 500}}) << false << second << "requested" << "516";
+    QTest::newRow("the first grown to 500") << with(first, {{"shown", 500}}) << false << second << "requested"
+                                            << "516";
+    QTest::newRow("both at the end, the first shown 500 long")
+        << with(first, {{"alignment", "end"}, {"dynamic", true}, {"shown", 500}}) << false
+        << with(second, atTheEnd) << "requested" << "516";
 }
 
 void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()
@@ -15416,6 +15649,7 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()
     QFETCH(QVariantMap, second);
     QFETCH(QString, read);
     QFETCH(QString, expected);
+    const int shown = first.take(QStringLiteral("shown")).toInt();
 
     QQmlApplicationEngine engine;
     PanelWindow backend(engine);
@@ -15440,6 +15674,21 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()
     QVERIFY(registry->commitVerifiedNativePanelAssociation(later, 43, 44, "placement-test"));
     QVERIFY(registry->updatePanelChecked(later, second));
     QVERIFY(panelPassesOver(backend));
+    // The first panel's window as KWin shows it, at its corner of the
+    // bottom edge, and its dock telling Arch Dock which window is its own.
+    if (shown > 0)
+    {
+        QVERIFY(registry->commitVerifiedNativePanelAssociation(earlier, 41, 42, "placement-test"));
+        const QRect screen = QGuiApplication::primaryScreen()->geometry();
+        const int depth = first.value("height").toInt();
+        const QRectF frame(first.value("alignment").toString() == QLatin1String("end") ? screen.width() - 8 - shown
+                                                                                        : 8,
+                           screen.height() - depth, shown, depth);
+        backend.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("first-window"), frame);
+        const QVariantMap bounds{
+            {"x", frame.x()}, {"y", frame.y()}, {"width", frame.width()}, {"height", frame.height()}};
+        QVERIFY(backend.nativePanelHostState(earlier, bounds).value("available").toBool());
+    }
 
     QString seen;
     if (read == QLatin1String("requested"))
@@ -15524,8 +15773,9 @@ void PanelWindowCapabilityTest::plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot
 // moves the panel, at the start or end of its edge with a length of its
 // own; there but hidden in the middle or fitting its content, where Plasma
 // does not use it, and as long as its edge, where no offset can move it;
-// from the corner to as far as the panel still fits, never
-// so narrow that the value the panel holds falls outside. None is kept once
+// from the corner to as far as the panel still ends 8 px short of the
+// screen's far end, never so narrow that the value the panel holds falls
+// outside. None is kept once
 // an Apply puts the panel in the middle. (A preset kept there is tried in
 // plasmaEditsKeepTheSpotAndLength: its trial reads Plasma's own panel.)
 void PanelWindowCapabilityTest::studioOffersPlasmaPanelsTheirOwnOffset_data()
@@ -15543,17 +15793,17 @@ void PanelWindowCapabilityTest::studioOffersPlasmaPanelsTheirOwnOffset_data()
         return values;
     };
     const QVariantMap none;
-    QTest::newRow("at the start") << start << "snapshot" << none << "shown -8..192";
-    QTest::newRow("at the end") << with(start, {{"alignment", "end"}}) << "snapshot" << none << "shown -8..192";
+    QTest::newRow("at the start") << start << "snapshot" << none << "shown -8..184";
+    QTest::newRow("at the end") << with(start, {{"alignment", "end"}}) << "snapshot" << none << "shown -8..184";
     QTest::newRow("as long as the edge") << with(start, {{"width", 800}}) << "snapshot" << none << "inactive";
     QTest::newRow("held further than fits") << with(start, {{"offset", 300}}) << "snapshot" << none
                                             << "shown -8..300";
     QTest::newRow("held past the corner") << with(start, {{"offset", -50}}) << "snapshot" << none
-                                          << "shown -50..192";
+                                          << "shown -50..184";
     QTest::newRow("in the middle") << middle << "snapshot" << none << "inactive";
     QTest::newRow("fitting its content") << with(start, {{"dynamic", true}}) << "snapshot" << none << "inactive";
     QTest::newRow("drafted to the start") << middle << "draft" << QVariantMap{{"alignment", "start"}}
-                                          << "shown -8..192";
+                                          << "shown -8..184";
     QTest::newRow("drafted offset") << start << "draft" << QVariantMap{{"offset", 50}} << "resolves";
     QTest::newRow("drafted offset, then the middle") << start << "draft"
                                                      << QVariantMap{{"offset", 50}, {"alignment", "center"}}
@@ -15786,13 +16036,102 @@ void PanelWindowCapabilityTest::studioOffersPlasmasThreeLengths()
     QCOMPARE(seen, expected);
 }
 
+// Plasma stands a panel that fits its content at its corner whatever offset
+// it is given, so Panel Studio does not offer Fit content where a switched-on
+// panel listed before it stands at that corner of its edge, on its screen;
+// a panel saved fitting its content keeps the choice. For a panel that fits
+// its content, the Edge and Alignment lists leave out an edge or a corner
+// where it would stand over such a panel; its own stay. Here the bottom panel
+// is listed first, 300 px long; the top panel, listed after it, is the one
+// Panel Studio edits.
+void PanelWindowCapabilityTest::studioOffersFitContentOnlyWhereNoPanelStandsBefore_data()
+{
+    QTest::addColumn<QVariantMap>("first");
+    QTest::addColumn<QVariantMap>("second");
+    QTest::addColumn<QString>("read");
+    QTest::addColumn<QString>("expected");
+
+    const auto with = [](QVariantMap values, const QVariantMap &more)
+    {
+        values.insert(more);
+        return values;
+    };
+    const QVariantMap first{{"edge", "bottom"}, {"alignment", "start"}, {"width", 300}, {"height", 48},
+                            {"dynamic", false}, {"visible", true}};
+    const QVariantMap second{{"edge", "bottom"}, {"alignment", "start"}, {"width", 300}, {"height", 76},
+                             {"dynamic", false}, {"visible", true}};
+    const QVariantMap fitting{{"dynamic", true}};
+    QTest::newRow("a panel before it at its corner: no Fit content") << first << second << "length choices"
+                                                                    << "fixed=Custom";
+    QTest::newRow("saved fitting its content there: kept") << first << with(second, fitting) << "length choices"
+                                                           << "fit=Fit content, fixed=Custom";
+    QTest::newRow("fitting its content: no edge where a panel before it stands at its corner")
+        << first << with(second, {{"edge", "top"}, {"dynamic", true}}) << "edge choices" << "top, left, right";
+    QTest::newRow("fitting its content: no corner where a panel before it stands")
+        << first << with(second, {{"alignment", "end"}, {"dynamic", true}}) << "alignment choices"
+        << "center, end";
+    // What the old code does as well: what the new rule must not change.
+    QTest::newRow("the panel before it at the other corner") << with(first, {{"alignment", "end"}}) << second
+                                                             << "length choices" << "fit=Fit content, fixed=Custom";
+    QTest::newRow("the panel before it switched off") << with(first, {{"visible", false}}) << second
+                                                      << "length choices"
+                                                      << "fill=Fill, fit=Fit content, fixed=Custom";
+    QTest::newRow("set to a length: every edge") << first << with(second, {{"edge", "top"}}) << "edge choices"
+                                                 << "top, bottom, left, right";
+}
+
+void PanelWindowCapabilityTest::studioOffersFitContentOnlyWhereNoPanelStandsBefore()
+{
+    QFETCH(QVariantMap, first);
+    QFETCH(QVariantMap, second);
+    QFETCH(QString, read);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().size(), QSize(800, 800));
+    QVERIFY(registry->panelIds().indexOf("bottom") < registry->panelIds().indexOf("top"));
+    QVERIFY(registry->updatePanelChecked("bottom", first));
+    QVERIFY(registry->commitVerifiedNativePanelAssociation("top", 43, 44, "placement-test"));
+    QVERIFY(registry->updatePanelChecked("top", second));
+    QVERIFY(panelPassesOver(backend));
+    const QVariantMap snapshot = backend.panelSettingsEditorSnapshot("top", "studio");
+    QVERIFY(snapshot.value("success").toBool());
+    const QVariantList fields = snapshot.value("panelFields").toList();
+    QString seen;
+    if (read == QLatin1String("length choices"))
+    {
+        QStringList named;
+        for (const QVariant &option : fieldByKey(fields, "lengthMode").value("options").toList())
+            named.append(option.toMap().value("value").toString() + QLatin1Char('=')
+                         + option.toMap().value("label").toString());
+        seen = named.join(QStringLiteral(", "));
+    }
+    else
+    {
+        seen = fieldByKey(fields, read == QLatin1String("edge choices") ? QStringLiteral("edge")
+                                                                         : QStringLiteral("alignment"))
+                   .value("choices").toStringList().join(QStringLiteral(", "));
+    }
+    QCOMPARE(seen, expected);
+}
+
 // What Arch Dock asks of the Plasma panel holding an edge panel: filling its
 // edge, Fill, with the panel's own length as Plasma's two length limits
 // (where Plasma's Custom would then show it); a length of its own longer
-// than its screen's side, the side, the panel standing at its corner. Read
-// "mode lower..upper at offset". The screen is 800 by 800 px; the bottom
-// panel stands at the start of the bottom edge, 600 long, and Plasma itself
-// is not there to answer.
+// than its screen's side, the side, the panel standing at its corner. A
+// length of its own that leaves room on its edge is the shorter limit, and
+// the room ahead of the panel, to 8 px short of the screen's far end, is
+// the longer one, so that Plasma makes the panel as long as its icons need;
+// at either end of the edge and in the middle alike. Its own Offset moves
+// it along and leaves it less room ahead; an Offset past the room moves it
+// back until it ends 8 px short of the screen's end, and one below zero
+// still stands it at its corner. Read "mode lower..upper at offset". The
+// screen is 800 by 800 px; the bottom panel stands at the start of the
+// bottom edge, 600 long, and Plasma itself is not there to answer.
 void PanelWindowCapabilityTest::plasmaPanelsAreAskedToFillOrToEndAtTheirSide_data()
 {
     QTest::addColumn<QVariantMap>("values");
@@ -15804,8 +16143,20 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedToFillOrToEndAtTheirSide_dat
         << QVariantMap{{"lengthMode", "fill"}, {"width", 1000}} << "fill 800..800 at 0";
     QTest::newRow("longer than a side edge") << QVariantMap{{"edge", "left"}, {"width", 76}, {"height", 1000}}
                                              << "fixed 800..800 at 0";
+    QTest::newRow("a length of its own") << QVariantMap{} << "fixed 600..784 at 8";
+    QTest::newRow("a length of its own, at the end of its edge") << QVariantMap{{"alignment", "end"}}
+                                                                  << "fixed 600..784 at 8";
+    QTest::newRow("a length of its own, centred") << QVariantMap{{"alignment", "center"}}
+                                                   << "fixed 600..784 at 8";
+    QTest::newRow("a length of its own, on a side edge")
+        << QVariantMap{{"edge", "left"}, {"width", 76}, {"height", 600}} << "fixed 600..784 at 8";
+    QTest::newRow("a length of its own, past its own Offset") << QVariantMap{{"offset", 100}}
+                                                               << "fixed 600..684 at 108";
+    QTest::newRow("a length of its own, its Offset past the room") << QVariantMap{{"offset", 300}}
+                                                                    << "fixed 600..600 at 192";
+    QTest::newRow("a length of its own, at its corner by its Offset") << QVariantMap{{"offset", -8}}
+                                                                       << "fixed 600..792 at 0";
     // What the old code does as well: what the new rules must not change.
-    QTest::newRow("a length of its own") << QVariantMap{} << "fixed 600..600 at 8";
     QTest::newRow("fitting its content") << QVariantMap{{"dynamic", true}} << "fit 48..4096 at 8";
     QTest::newRow("as long as its edge") << QVariantMap{{"width", 800}} << "fixed 800..800 at 0";
 }

@@ -79,6 +79,11 @@ namespace ArchDock
 // across its thickness goes with that length, so that both stay as Plasma
 // shows them.
 //
+// A panel that grows with its icons (Arch Dock gave Plasma the length set for
+// it as the shorter limit and the room ahead of it as the longer one) takes a
+// length only from a drag of the shorter limit's handle, whatever Plasma then
+// shows; the longer limit and a move to another edge set none.
+//
 // Panel Studio's Apply or a preset kept during the editing can decide some of
 // this meanwhile. Plasma's panel as it was then is `before` for what they
 // decided, and `placeReadOn` and `lengthReadOn` are the edges Plasma's panel
@@ -242,6 +247,34 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         return was && is && *was != *is;
     };
     const QString lengthEdge = lengthReadOn.isEmpty() ? before.edge : lengthReadOn;
+    // Which of Plasma's three length choices it has (panelLengthChoice): a
+    // length set ends fitting and filling alike.
+    const QString choice = panelLengthChoice(record);
+    const bool fits = choice == QLatin1String("fit");
+    const bool fills = choice == QLatin1String("fill");
+    // A panel that grows with its icons: Arch Dock gave Plasma the length set
+    // for it as the shorter limit and the room ahead of it as the longer one.
+    // A drag of the shorter limit's handle sets its length, even where
+    // nothing shown changes; the longer one is put back to the room at its
+    // edge's next plan, and a move to another edge keeps the length set for
+    // it. The ruler's own moves of the limits set nothing.
+    const int heldLength =
+        record.value(isSideEdge(recordEdge) ? QStringLiteral("height") : QStringLiteral("width")).toInt();
+    if (choice == QLatin1String("fixed") && !modeChanged && after.lengthMode == QLatin1String("fixed") &&
+        before.minimumLength && before.maximumLength && *before.minimumLength == heldLength &&
+        *before.maximumLength > *before.minimumLength)
+    {
+        if (changed(before.minimumLength, after.minimumLength) &&
+            isSideEdge(after.edge) == isSideEdge(lengthEdge) && !plasmaRulerMovedTheLimits(before, after))
+        {
+            const int length = std::clamp(*after.minimumLength, smallest, largest);
+            if (length != heldLength)
+            {
+                values.insert(isSideEdge(edge) ? QStringLiteral("height") : QStringLiteral("width"), length);
+            }
+        }
+        return values;
+    }
     // A length set: the limits moved, not by the ruler alone, and with them
     // as they were Plasma would show the panel another length now (or cannot
     // say). Not known without the length Plasma shows, nor where the length
@@ -254,11 +287,6 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         const std::optional<int> shownBefore = shownWithin(*before.minimumLength, *before.maximumLength);
         lengthSet = !shownBefore || *shownBefore != *after.shownLength;
     }
-    // Which of Plasma's three length choices it has (panelLengthChoice): a
-    // length set ends fitting and filling alike.
-    const QString choice = panelLengthChoice(record);
-    const bool fits = choice == QLatin1String("fit");
-    const bool fills = choice == QLatin1String("fill");
     if (modeChanged && after.lengthMode == QLatin1String("fill"))
     {
         if (!fills)
