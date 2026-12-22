@@ -1157,6 +1157,7 @@ private slots:
     void removalReportsAndRefusals();
     void studioAddsBars();
     void presetTrialsOnANewPanelAreBars();
+    void presetTrialsLeaveAPanelOnItsEdge();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
     void studioWidgetsPageEditsTheBar();
@@ -4685,6 +4686,83 @@ void PanelWindowCapabilityTest::presetTrialsOnANewPanelAreBars()
     QCOMPARE(definition->host.nativePanelId, -1);
     QVERIFY(definition->host.nativeOwnershipToken.isEmpty());
     QCOMPARE(bars(), QStringList{kept});
+}
+
+// A preset gives a panel that is on the desktop its look and leaves it on its
+// edge, the preset's thickness and length turned for that edge. It is tried
+// on one of Arch Dock's bars as on a Plasma panel: the bar host shows the
+// trial, cancelled the bar is as it was, kept it is the same bar with what it
+// holds. The Edge can still be changed in the trial. An icon preset is tried
+// on a bar too.
+void PanelWindowCapabilityTest::presetTrialsLeaveAPanelOnItsEdge()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const auto shownBar = [&backend](const QString &id) {
+        for (const QJsonValue &bar : QJsonDocument::fromJson(backend.barHostRecordsJson().toUtf8()).array())
+            if (bar.toObject().value("id").toString() == id)
+                return bar.toObject().toVariantMap();
+        return QVariantMap{};
+    };
+    for (const QString &edge : {QStringLiteral("left"), QStringLiteral("top")})
+    {
+        const bool side = edge == QStringLiteral("left");
+        const QString bar = backend.createBar(edge, QStringLiteral("launcher"));
+        QVERIFY2(!bar.isEmpty(), qPrintable(edge));
+        const auto before = *registry->panelDefinition(bar);
+        const QVariantMap shownBefore = shownBar(bar);
+        QCOMPARE(shownBefore.value("edge").toString(), edge);
+        const QVariantMap request{{"kind", "panel"}, {"presetId", "obsidian-glass-dock"}, {"panelId", bar}};
+        QVariantMap trial = session->beginPreview(request);
+        QVERIFY2(trial.value("success").toBool(), qPrintable(edge + QLatin1Char(' ') + trial.value("errorCode").toString()));
+        QCOMPARE(session->status().value("panelId").toString(), bar);
+        QVERIFY(!session->status().value("temporary").toBool());
+        // The preset is 720 long and 76 thick.
+        QCOMPARE(session->previewDefinition(bar)->placement.edge, edge);
+        QCOMPARE(session->previewDefinition(bar)->placement.width, side ? 76 : 720);
+        QCOMPARE(session->previewDefinition(bar)->placement.height, side ? 720 : 76);
+        QCOMPARE(shownBar(bar).value("edge").toString(), edge);
+        QCOMPARE(shownBar(bar).value("thickness").toInt(), 76);
+        QVERIFY(*registry->panelDefinition(bar) == before);
+        QVERIFY(session->cancel().value("success").toBool());
+        QCOMPARE(session->state(), QStringLiteral("IDLE"));
+        QCOMPARE(shownBar(bar), shownBefore);
+        QVERIFY(*registry->panelDefinition(bar) == before);
+
+        // Moved in the trial, it goes; back to the preset, it is on its edge.
+        QVERIFY(session->beginPreview(request).value("success").toBool());
+        trial = session->updateDraft({{"edge", "right"}});
+        QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+        QCOMPARE(shownBar(bar).value("edge").toString(), QStringLiteral("right"));
+        QCOMPARE(shownBar(bar).value("thickness").toInt(), 76);
+        QVERIFY(session->updateDraft({}).value("success").toBool());
+        QCOMPARE(shownBar(bar).value("edge").toString(), edge);
+
+        // Kept, it is the same bar on its edge, in the preset's look.
+        trial = session->applyAsActive();
+        QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+        const auto kept = *registry->panelDefinition(bar);
+        QCOMPARE(kept.placement.edge, edge);
+        QCOMPARE(kept.host.edgeHost, QStringLiteral("bar"));
+        QCOMPARE(kept.content.type, before.content.type);
+        QCOMPARE(kept.content.barWidgets, before.content.barWidgets);
+        QCOMPARE(kept.surface.completeThemeId, QStringLiteral("obsidian-glass"));
+        QVERIFY(kept.presetOrigin && kept.presetOrigin->panelPresetId == QStringLiteral("obsidian-glass-dock"));
+        QCOMPARE(shownBar(bar).value("thickness").toInt(), 76);
+
+        trial = session->beginPreview({{"kind", "icon"}, {"presetId", "glass-tile"}, {"panelId", bar}});
+        QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+        QVERIFY(session->cancel().value("success").toBool());
+        QVERIFY(*registry->panelDefinition(bar) == kept);
+    }
 }
 
 // A preset tried on a new panel is tried on one of Arch Dock's bars, before
@@ -10169,6 +10247,14 @@ void PanelWindowCapabilityTest::noPanelIsPutOnAnEdgeOfPlasmasOwnPanel()
     });
     QCOMPARE(trials->previewDefinition(panel)->placement.edge, QStringLiteral("left"));
     QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+    // The same with the bottom edge free: a preset leaves a panel on its edge.
+    bus.shell.plasmasEdges.clear();
+    trial = trials->beginPreview(request);
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(trials->previewDefinition(panel)->placement.edge, QStringLiteral("left"));
+    QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+    bus.shell.plasmasEdges = {QStringLiteral("bottom")};
     request.insert(QStringLiteral("newPanel"), true);
     trial = trials->beginPreview(request);
     QVERIFY2(trial.value(QStringLiteral("success")).toBool(),

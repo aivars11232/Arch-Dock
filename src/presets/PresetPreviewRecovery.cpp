@@ -75,9 +75,14 @@ std::optional<PresetPreviewRecord> PresetPreviewRecord::fromVariantMap(const QVa
         !phases.contains(result.phase) || result.hostState.size() > 64 ||
         original->identity.id != result.panelId ||
         PanelDefinition::hostKindName(original->host.kind) != result.hostKind ||
-        result.previewToken.isEmpty() || result.previewToken.size() > 128 ||
+        result.previewToken.size() > 128 ||
         result.managedToken.size() > 128 ||
         result.managedToken.startsWith(QStringLiteral("archdock-preview-"))) return std::nullopt;
+    // The mark a panel's host in Plasma is known by. A bar of Arch Dock's own
+    // has nothing in Plasma, so an existing one has no mark.
+    const bool existingBar = !result.temporary && original->host.kind == PanelHostKind::NativeEdge &&
+        original->host.edgeHost == QLatin1String("bar");
+    if (result.previewToken.isEmpty() && !existingBar) return std::nullopt;
     if (result.temporary)
     {
         static const QRegularExpression reserved(QStringLiteral("^(free|panel)-x[0-9a-f]{8}$"));

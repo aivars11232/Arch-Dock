@@ -26,6 +26,7 @@ private slots:
     void defaultsAreSeparateAndVersioned();
     void defaultsRejectCorruptOrUnwritableStores();
     void recoveryJournalPreservesSnapshotAndConversionProgress();
+    void recoveryJournalTakesABarWithoutAPlasmaMark();
     void recoveryJournalRejectsUnsafeReplacement();
     void sessionTransitionsCommitAndExactRollback();
     void sessionGuardsAndReplacement();
@@ -583,6 +584,43 @@ void PresetPreviewSessionTest::recoveryJournalPreservesSnapshotAndConversionProg
     QVERIFY(journal.clear(&error));
     QVERIFY(!QFileInfo::exists(journal.filePath()));
     QVERIFY(journal.clear(&error));
+}
+
+// A preset's trial on one of Arch Dock's own bars has no mark of a host in
+// Plasma to keep; every other trial needs one.
+void PresetPreviewSessionTest::recoveryJournalTakesABarWithoutAPlasmaMark()
+{
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    PresetPreviewRecovery journal(temporary.filePath(QStringLiteral("journal.json")));
+    auto record = previewRecord();
+    record.panelId = QStringLiteral("panel-3");
+    record.hostKind = QStringLiteral("native-edge");
+    record.temporary = false;
+    record.previewToken.clear();
+    record.snapshot = PanelDefinition::defaults(record.panelId, QStringLiteral("Bar"), QStringLiteral("left"), false);
+    record.snapshot.host.edgeHost = QStringLiteral("bar");
+    record.snapshot = record.snapshot.normalized();
+    QString error;
+    QVERIFY2(journal.save(record, &error), qPrintable(error));
+    const auto loaded = journal.load(&error);
+    QVERIFY2(loaded, qPrintable(error));
+    QVERIFY(loaded->previewToken.isEmpty());
+    QVERIFY(loaded->snapshot == record.snapshot);
+    QVERIFY(journal.clear(&error));
+
+    auto other = record;
+    other.previewToken = QStringLiteral("archdock-native-test");
+    QVERIFY(!journal.save(other, &error));
+    QCOMPARE(error, QStringLiteral("invalid-preview-record"));
+    other = record;
+    other.snapshot.host.edgeHost = QStringLiteral("plasma");
+    QVERIFY(!journal.save(other, &error));
+    QCOMPARE(error, QStringLiteral("invalid-preview-record"));
+    other = previewRecord();
+    other.previewToken.clear();
+    QVERIFY(!journal.save(other, &error));
+    QCOMPARE(error, QStringLiteral("invalid-preview-record"));
 }
 
 void PresetPreviewSessionTest::recoveryJournalRejectsUnsafeReplacement()

@@ -84,11 +84,7 @@ A panel made too thick by an older version's move is put right by moving it
 back only when it is over 256 px thick; a thinner one keeps that thickness
 when moved, as any panel does, and is set right on the Size page. A move in
 Plasma's own edit mode keeps the sizes Plasma shows, so there a panel Plasma
-made thicker than it is long keeps its thickness and length. Trying a
-preset on an existing panel moves the panel to the
-preset's own edge until the trial is kept or cancelled (not where a panel of
-Plasma's own stands: the panel then stays on its edge), and a preset cannot
-yet be tried on an existing Arch Dock bar (only on a new panel).
+made thicker than it is long keeps its thickness and length.
 
 While Plasma's edit mode or a panel's own Plasma settings are open, Arch Dock
 leaves Bottom, Top and Side as Plasma has them; a moved panel's dock is drawn

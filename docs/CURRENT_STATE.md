@@ -1095,6 +1095,15 @@ offer acted only while Plasma cut something (`plasmaCut`). Tests:
 `folderStandSettingsShowOnlyWhereTheyAct`,
 `edgePanelsOfferTheBarForWidgetsBeside`, tst_VisibilityStatus.
 
+Piece 21 (preset trials on a panel that exists): `preparePresetPreview` puts a
+native-edge preset on the panel's own edge before the draft is made, its sizes
+turned (`keepThicknessAcrossEdges`), so restoring the preset in the trial keeps
+the edge too; only a new panel takes the preset's edge, or the opposite one
+where Plasma's own panel stands. `PresetPreviewRecord` takes an existing bar
+without a `previewToken`, as nothing of it is in Plasma; every host step
+already passes bars over (`isBar`). Tests: `presetTrialsLeaveAPanelOnItsEdge`,
+`plasma-own-edge-test`, `recoveryJournalTakesABarWithoutAPlasmaMark`.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

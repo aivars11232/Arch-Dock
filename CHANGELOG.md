@@ -484,6 +484,12 @@
   has no folders, nor their View angle on a 3D panel, where they are seen as
   the panel's own stands are, nor relief settings, as they are drawn flat.
 
+- **Trying a preset leaves the panel on its edge.** A preset tried on a left,
+  right or top panel moved it to the preset's own edge, mostly the bottom, and
+  kept there it stayed. It now gives the panel its look, thickness and length
+  where the panel is. Presets can also be tried on Arch Dock's own bars, which
+  was refused before.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

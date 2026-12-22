@@ -134,28 +134,29 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
         if (!temporary && snapshot->host.kind == PanelHostKind::NativeEdge && !isBar(*snapshot) &&
             !snapshot->visibility.visible && snapshot->host.nativePanelId < 0)
             return fail(QStringLiteral("panel-switched-off"));
-        // A preset made for an edge where a panel of Plasma's own stands
-        // leaves an edge panel on the edge it has, and takes a new one to
-        // the opposite edge, unless Plasma has a panel there too.
+        // A preset leaves an edge panel on the edge it has. A new one goes
+        // to the preset's own edge or, where a panel of Plasma's own stands
+        // there, to the opposite one, unless Plasma has a panel there too.
         if (preset.panel.configuration.host.kind == PanelHostKind::NativeEdge &&
             (temporary || snapshot->host.kind == PanelHostKind::NativeEdge))
         {
-            const int screenIndex = temporary
-                ? qBound(0, m_settings.monitorIndex(), qMax(0, int(QGuiApplication::screens().size()) - 1))
-                : screenIndexForPanel(snapshot->identity.id);
+            const int screenIndex =
+                qBound(0, m_settings.monitorIndex(), qMax(0, int(QGuiApplication::screens().size()) - 1));
             const auto held = [&](const QString &edge) {
-                return plasmasPanelRefusal(temporary ? QString{} : snapshot->identity.id, edge, screenIndex, true)
-                    .has_value();
+                return plasmasPanelRefusal(QString{}, edge, screenIndex, true).has_value();
             };
             auto &configuration = preset.panel.configuration;
-            if (held(configuration.placement.edge))
+            QString edge = temporary ? configuration.placement.edge : snapshot->placement.edge;
+            if (temporary && held(edge))
             {
                 static const QHash<QString, QString> opposite{
                     {QStringLiteral("top"), QStringLiteral("bottom")}, {QStringLiteral("bottom"), QStringLiteral("top")},
                     {QStringLiteral("left"), QStringLiteral("right")}, {QStringLiteral("right"), QStringLiteral("left")}};
-                const QString edge = temporary ? opposite.value(configuration.placement.edge)
-                                               : snapshot->placement.edge;
-                if (temporary && held(edge)) return fail(QStringLiteral("plasma-panel-on-edge"));
+                edge = opposite.value(edge);
+                if (held(edge)) return fail(QStringLiteral("plasma-panel-on-edge"));
+            }
+            if (edge != configuration.placement.edge)
+            {
                 QVariantMap record = configuration.toLegacyMap();
                 QVariantMap moved{{QStringLiteral("edge"), edge}};
                 keepThicknessAcrossEdges(record, &moved);
