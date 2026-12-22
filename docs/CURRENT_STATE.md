@@ -465,18 +465,11 @@ Plasma's shell and KWin's scripting, with `tests/FakePlasmaHost.h` shared
 with PlasmaPanelAdapterTest; `ARCHDOCK_TEST_PRIVATE_BUS` skips every other
 test); tst_VisibilityStatus `test_coverWaitingForKWinIsReported`;
 visibility-window.py `used_cover_panel_over_a_maximized_window` in
-folder-interaction-smoke. Noticed, not fixed (the owner asked on 7 December
-for a piece of its own): Panel Studio's Apply of a Visibility change whose
-Plasma state is the remembered one is refused
-(`uncommitted-visibility-fallback`): `reconcileNativePanelVisibility`
-returns early when the remembered state key (containment, hiding, switched
-off; no mode) matches, recording nothing new, and the Studio's visibility
-step reads the earlier result back. Seen for cover to always while the
-windows showed the panel; read in the code, also always to cover while they
-would show it (Panel Studio in front) and any mode change of a switched-off
-panel (`resolveNativeVisibility` gives autohide for every mode then); a
-profile forgets the key first (PanelWindowPresets.cpp). The smoke step puts
-its mode back with `setPanelVisibilityMode` for that reason.
+folder-interaction-smoke. A Visibility change that leaves Plasma's panel as
+it is (cover to always while the windows show it, and back) was refused
+(`uncommitted-visibility-fallback`) until piece 19: the state key
+`reconcileNativePanelVisibility` remembers now names the mode too, so the
+change is applied and reported again.
 
 Piece 11, part 2 (fault 30): the widget reports Plasma's editing of its panel
 as its `editMode` guard: `plasmaEditing` (main.qml,
@@ -1084,6 +1077,10 @@ tst_VisibilityStatus; on the private desktop run-plasma-lifecycle.sh
 (`require_switched_off_panel_gone`, `switched_on_panel_record`) and
 visibility-window.py `switched_off_panel_gives_its_edge_back`, whose
 `visibility_discriminator` now hides the panel with Auto-hide.
+
+Piece 19 (Visibility where Plasma's panel stays as it is): see the state key
+under fault 26. Test: `cover-hiding-test`
+`visibilityIsChangedWherePlasmasPanelStaysAsItIs`.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

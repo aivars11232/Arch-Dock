@@ -1729,6 +1729,7 @@ if(BUILD_TESTING)
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       coverPanelInUseIsDecidedWhenItsGuardsClear
+      visibilityIsChangedWherePlasmasPanelStaysAsItIs
       coverPanelKeepsItsSettingWhileKWinIsAway
       coverPanelFollowsTheWindowsAgainAfterKWinIsBack
       coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding

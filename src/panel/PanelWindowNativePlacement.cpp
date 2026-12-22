@@ -1512,12 +1512,17 @@ bool PanelWindow::reconcileNativePanelVisibility(
             return m_panelRegistry.updatePanelChecked(panelId, values);
         };
     };
-    const auto stateKey = [containmentId](ArchDock::PlasmaPanelHidingMode hostMode,
+    // The mode is part of it: two modes can have Plasma's panel the same for
+    // the moment (Hide for maximized windows while it is shown, and Always
+    // visible), and what is reported of the panel names the mode.
+    const auto stateKey = [containmentId](ArchDock::PanelVisibilityMode mode,
+                                          ArchDock::PlasmaPanelHidingMode hostMode,
                                           bool temporaryHidden)
     {
-        return QStringLiteral("%1|%2|%3")
+        return QStringLiteral("%1|%2|%3|%4")
             .arg(containmentId)
-            .arg(ArchDock::plasmaPanelHidingModeToString(hostMode))
+            .arg(ArchDock::panelVisibilityModeToString(mode),
+                 ArchDock::plasmaPanelHidingModeToString(hostMode))
             .arg(temporaryHidden ? 1 : 0);
     };
     const auto structuredResult = [&](const ArchDock::PlasmaPanelVisibilityApplyResult &applied,
@@ -1594,7 +1599,7 @@ bool PanelWindow::reconcileNativePanelVisibility(
         targetPersistence.insert(QStringLiteral("visible"), true);
     }
 
-    const QString requestedStateKey = stateKey(targetHostMode, targetTemporaryHidden);
+    const QString requestedStateKey = stateKey(targetMode, targetHostMode, targetTemporaryHidden);
     if (!fallbackRequired && targetPersistence.isEmpty() &&
         m_nativePanelVisibilityStateCache.value(panelId) == requestedStateKey)
     {
@@ -1696,7 +1701,8 @@ bool PanelWindow::reconcileNativePanelVisibility(
         structured.insert(QStringLiteral("errorCode"), applied.errorCode);
         m_nativePanelVisibilityStateCache.insert(
             panelId,
-            stateKey(ArchDock::PlasmaPanelHidingMode::None, false));
+            stateKey(ArchDock::PanelVisibilityMode::AlwaysVisible,
+                     ArchDock::PlasmaPanelHidingMode::None, false));
         if (panelId == QStringLiteral("bottom") && m_settings.autoHide())
         {
             m_settings.setAutoHide(false);

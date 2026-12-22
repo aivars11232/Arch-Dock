@@ -73,13 +73,8 @@ setting, which Panel Studio goes on showing with an orange line saying
 why. Other panels are offered Hide for maximized windows once the list is
 there; a Panel Studio left open meanwhile offers it once it loads the
 panel's page again, as when the panel is chosen again. A profile holding a
-panel set to it cannot be applied until the list is back. Panel Studio
-refuses a change of Visibility that leaves Plasma's panel as it already
-is, and Apply rolls it back: Hide for maximized windows to Always visible
-while the windows have the panel shown, and Always visible to Hide for
-maximized windows while they would show it (as while Panel Studio itself
-is in front). A switched-off panel's Visibility is saved and used once it is
-switched on.
+panel set to it cannot be applied until the list is back. A switched-off
+panel's Visibility is saved and used once it is switched on.
 
 A panel moved between a top or bottom edge and a side edge keeps its
 thickness and length. A change sent by a script that moves a panel and

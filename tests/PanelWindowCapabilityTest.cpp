@@ -1016,6 +1016,7 @@ private slots:
     void runningOnlyIconPropertiesAreUnavailable();
     void interactionGuardsReachTheHostVisibilityDecision();
     void coverPanelInUseIsDecidedWhenItsGuardsClear();
+    void visibilityIsChangedWherePlasmasPanelStaysAsItIs();
     void coverPanelKeepsItsSettingWhileKWinIsAway();
     void coverPanelFollowsTheWindowsAgainAfterKWinIsBack();
     void coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding();
@@ -5739,6 +5740,7 @@ void PanelWindowCapabilityTest::init()
 {
     static const QStringList privateBusTests{
         QStringLiteral("coverPanelInUseIsDecidedWhenItsGuardsClear"),
+        QStringLiteral("visibilityIsChangedWherePlasmasPanelStaysAsItIs"),
         QStringLiteral("coverPanelKeepsItsSettingWhileKWinIsAway"),
         QStringLiteral("coverPanelFollowsTheWindowsAgainAfterKWinIsBack"),
         QStringLiteral("coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding"),
@@ -7771,6 +7773,84 @@ void PanelWindowCapabilityTest::coverPanelInUseIsDecidedWhenItsGuardsClear()
     // The panel's own setting is never touched.
     QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
     QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+}
+
+// Panel Studio's Visibility is changed also where Plasma's panel is already as
+// the new mode has it: Hide for maximized windows to Always visible while the
+// windows have the panel shown, to Auto-hide while they have it hidden, and
+// both back. The panel then follows the mode picked.
+void PanelWindowCapabilityTest::visibilityIsChangedWherePlasmasPanelStaysAsItIs()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, true));
+    const QString panel = QStringLiteral("bottom");
+    WindowItem big = coverTestWindow(QStringLiteral("big"), true, true);
+    const auto maximizedShown = [&](bool shown)
+    {
+        big.minimized = !shown;
+        windows->setWindows({big});
+    };
+    // Empty once the mode is the panel's, saved and reported, else why not.
+    const auto changed = [&](const QString &mode) -> QString
+    {
+        const QVariantMap applied = window.applyPanelSettingsTransaction(
+            panel, registry->panelDefinition(panel)->settingsRevision, {{QStringLiteral("visibilityMode"), mode}});
+        const QVariantMap status = window.nativePanelVisibilityStatus(panel);
+        if (!applied.value(QStringLiteral("success")).toBool())
+        {
+            return QStringLiteral("refused: ") + applied.value(QStringLiteral("errorCode")).toString();
+        }
+        if (coverPanelMode(*registry) != mode ||
+            status.value(QStringLiteral("requestedMode")).toString() != mode ||
+            status.value(QStringLiteral("effectiveMode")).toString() != mode)
+        {
+            return QStringLiteral("saved %1, reported %2 of %3")
+                .arg(coverPanelMode(*registry), status.value(QStringLiteral("effectiveMode")).toString(),
+                     status.value(QStringLiteral("requestedMode")).toString());
+        }
+        return QString();
+    };
+    const QString shown = QStringLiteral("none|0");
+    const QString hidden = QStringLiteral("autohide|0");
+
+    // Shown by the windows, and then always.
+    maximizedShown(true);
+    QCOMPARE(bus.shell.state(), hidden);
+    maximizedShown(false);
+    QCOMPARE(bus.shell.state(), shown);
+    QCOMPARE(changed(QStringLiteral("always")), QString());
+    maximizedShown(true);
+    QTest::qWait(600);
+    QCOMPARE(bus.shell.state(), shown);
+
+    // Back to Hide for maximized windows while nothing is maximized.
+    maximizedShown(false);
+    QCOMPARE(changed(QStringLiteral("cover")), QString());
+    QCOMPARE(bus.shell.state(), shown);
+    maximizedShown(true);
+    QTRY_COMPARE(bus.shell.state(), hidden);
+
+    // Hidden by the windows, and then Auto-hide, and back.
+    QCOMPARE(changed(QStringLiteral("auto-hide")), QString());
+    maximizedShown(false);
+    QTest::qWait(600);
+    QCOMPARE(bus.shell.state(), hidden);
+    maximizedShown(true);
+    QCOMPARE(changed(QStringLiteral("cover")), QString());
+    QCOMPARE(bus.shell.state(), hidden);
+    maximizedShown(false);
+    QTRY_COMPARE(bus.shell.state(), shown);
 }
 
 // After a KWin restart Hide for maximized windows stays the panel's setting:
