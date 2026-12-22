@@ -7,6 +7,7 @@
 #include "content/WindowPreviewModel.h"
 #include "model/FolderContentModel.h"
 #include "model/IconEntryIdentity.h"
+#include "model/PanelIconCapacity.h"
 
 #include <KConfigGroup>
 #include <KDesktopFile>
@@ -404,7 +405,8 @@ void DockModel::togglePinned(int row)
 
 void DockModel::pin(int row)
 {
-    if (row < 0 || row >= m_items.size() || m_items.at(row).pinned)
+    if (row < 0 || row >= m_items.size() || m_items.at(row).pinned ||
+        pinnedCount() >= ArchDock::edgePanelIconLimit)
     {
         return;
     }
@@ -503,6 +505,10 @@ bool DockModel::pinUrl(const QUrl &url)
             return true;
         }
     }
+    if (pinnedCount() >= ArchDock::edgePanelIconLimit)
+    {
+        return false;
+    }
 
     m_pinnedApplications.append(application);
     if (!m_order.contains(application.appId))
@@ -512,6 +518,22 @@ bool DockModel::pinUrl(const QUrl &url)
     savePinnedApplications();
     rebuild();
     return true;
+}
+
+bool DockModel::hasRoomToPin(const QList<QUrl> &urls) const
+{
+    QSet<QString> added;
+    for (const QUrl &url : urls)
+    {
+        const QString appId = applicationIdForUrl(url);
+        if (!appId.isEmpty() &&
+            std::none_of(m_pinnedApplications.cbegin(), m_pinnedApplications.cend(),
+                         [&appId](const PinnedApplication &pinned) { return pinned.appId == appId; }))
+        {
+            added.insert(appId);
+        }
+    }
+    return added.isEmpty() || pinnedCount() + added.size() <= ArchDock::edgePanelIconLimit;
 }
 
 QString DockModel::applicationIdForUrl(const QUrl &url) const
@@ -911,6 +933,11 @@ bool DockModel::togglePinnedApplication(const QString &appId)
         return false;
     }
 
+    const bool pinned = m_items.at(row).pinned;
+    if (!pinned && pinnedCount() >= ArchDock::edgePanelIconLimit)
+    {
+        return false;
+    }
     togglePinned(row);
     return true;
 }

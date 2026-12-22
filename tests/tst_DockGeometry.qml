@@ -36,6 +36,31 @@ TestCase {
         }
     }
 
+    // Places are never smaller than 16 px, unless the caller names a smaller
+    // smallest one: an edge panel's row, drawn to fit its panel.
+    function test_theSmallestPlaceIsTheCallers() {
+        const at = function(scale, smallest) {
+            return LayoutEngine.metrics("horizontal", 10, 40, 8, scale, 0, 1, 12, false, 0, 6, smallest)
+        }
+        compare(at(0.2).iconSize, 16)
+        compare(at(0.2, undefined).iconSize, 16)
+        fuzzy(at(0.2, 1).iconSize, 8, "a smaller place")
+        compare(at(0.2, 1).width, Math.ceil(10 * 8 + 9 * 1.6 + 24))
+        compare(at(1, 1).iconSize, 40, "at full size nothing changes")
+        compare(at(0.2, NaN).iconSize, 16)
+        const segments = [{ id: "one", order: 0, padding: 4, spacing: 2 }, { id: "two", order: 1, padding: 4, spacing: 2 }]
+        const entries = [{ segmentId: "one" }, { segmentId: "two" }, { segmentId: "two" }]
+        const split = function(smallest) {
+            return LayoutEngine.segmentGeometry(segments, entries, "horizontal", 40, 8, 0.2, 12, false, 0,
+                                                "upright", "canonical", "bottom", {}, smallest)
+        }
+        compare(split().segments[1].geometry.iconSize, 16)
+        compare(split().geometry.iconSize, 16)
+        fuzzy(split(1).segments[1].geometry.iconSize, 8, "a segment's smaller place")
+        fuzzy(split(1).geometry.iconSize, 8, "the row's smaller place")
+        verify(split(1).geometry.width < split().geometry.width)
+    }
+
     function test_folderExpansionBoundsAndFallback() {
         for (const layout of ["fan", "grid", "arc", "ring"]) {
             for (const count of [0, 1, 8, 48]) {

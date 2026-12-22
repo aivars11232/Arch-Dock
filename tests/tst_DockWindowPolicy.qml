@@ -247,16 +247,33 @@ TestCase {
     // What a dock asks its Plasma panel for along the edge. Set to a length
     // (Custom), its whole look at full size, held to the screen's side:
     // Plasma then grows the panel with its icons, up to the room Arch Dock
-    // gives it. At Fill, its look as drawn. Fitting its content, or outside
-    // a Plasma panel, nothing: its own size counts.
+    // gives it. Fitting its content the same: Plasma makes the panel as
+    // long as that, up to the whole edge. At Fill, its look as drawn.
+    // Outside a Plasma panel, nothing: its own size counts.
     function test_edgeLengthAsked() {
         compare(DockWindowPolicy.edgeLengthAsked("", 300, 900, 1280), -1, "not in a Plasma panel")
-        compare(DockWindowPolicy.edgeLengthAsked("fit", 300, 900, 1280), -1, "Fit content")
+        compare(DockWindowPolicy.edgeLengthAsked("fit", 300, 900, 1280), 900, "Fit content")
+        compare(DockWindowPolicy.edgeLengthAsked("fit", 1248, 1500, 1280), 1280, "Fit content, longer than the side")
+        compare(DockWindowPolicy.edgeLengthAsked("fit", 300, 0, 1280), 300, "Fit content, nothing to ask for yet")
         compare(DockWindowPolicy.edgeLengthAsked("fill", 300, 900, 1280), 300, "Fill")
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 900, 1280), 900, "Custom")
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 1500, 1280), 1280, "held to the screen's side")
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 900, 0), 900, "no screen known")
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, 0, 1280), 300, "nothing to ask for yet")
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, NaN, 1280), 300)
+    }
+
+    // A row longer than its panel for the moment the panel grows stays where
+    // it stands: held at the corner the panel stands at, which on a side
+    // edge is the lower one for a panel at its start.
+    function test_growthShift() {
+        compare(DockWindowPolicy.growthShift(68, false, "start"), 34)
+        compare(DockWindowPolicy.growthShift(68, false, "end"), -34)
+        compare(DockWindowPolicy.growthShift(68, true, "start"), -34)
+        compare(DockWindowPolicy.growthShift(68, true, "end"), 34)
+        compare(DockWindowPolicy.growthShift(68, false, "center"), 0, "grows to both sides alike")
+        compare(DockWindowPolicy.growthShift(68, false, ""), 0)
+        compare(DockWindowPolicy.growthShift(-20, false, "start"), 0, "the panel is long enough")
+        compare(DockWindowPolicy.growthShift(NaN, false, "start"), 0)
     }
 }

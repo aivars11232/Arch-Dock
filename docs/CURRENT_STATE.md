@@ -942,9 +942,10 @@ different mode is refused by `normalizeNativePanelPlacement`), writes the
 held length as Plasma's two limits under Fill (the adapter writes the mode,
 then the limits, which Plasma's Custom then shows), and gives a centred
 Custom panel the usual offset, no more than half the room its side leaves:
-Plasma 6.8.4's `geometryByDistance` moves a centred Custom panel by its
-offset too (shell_panelview.cpp), so one as long as its side ran 8 px past
-the end. `followPlasmaPanelEdit` compares Plasma's length with the record's
+Plasma 6.8.4's `geometryByDistance` (shell_panelview.cpp), by which Plasma
+places popups and decides what a dodging panel gives way to, moves a centred
+Custom panel by its offset, while KWin stands the panel in the very middle.
+`followPlasmaPanelEdit` compares Plasma's length with the record's
 held to the side (a held length is no length Plasma set),
 `notePlasmaPanelPlacementDecided` counts a changed choice as a length
 decided, `nativePanelPlacementIntent` carries `lengthMode`, and `lengthMode`
@@ -968,6 +969,66 @@ tst_SettingsEditorModel `test_previewKnowsThePanelsScreen`; visibility-window.py
 panel stands on then; a Custom length of 2000 px stays inside the screen, the
 record keeping 2000; its folder session has 420 s, the smoke's CTest limit
 600 s).
+
+Piece 16 (a panel set to a length grows with its icons):
+`ArchDock::planEdge` (PanelPlacement) works out, for the switched-on panels of
+one edge of one screen in their listed order and the other panel windows KWin
+shows across it (`EdgeWall`), each growing panel's corner, offset and Plasma's
+two limits: the set length and the room ahead, 8 px clear of the side's far end
+and of every other panel. A panel its icons make longer than the room ahead
+moves back into the room behind it; a centred one that is blocked is asked for
+at the first corner. `edgePlanPanel` and `planEdgesAgain`
+(PanelWindowNativePlacement.cpp) feed it from the registry, the docks' reports
+(`nativePanelHostState`: the window's bounds, the look's natural length and the
+dock's slot) and `WindowWatcher`, on a 150 ms timer. `growsWithContent` on the
+placement request makes PlasmaPanelAdapter write the longer limit before the
+shorter and no raw length, which Plasma ties to the content then. The usual
+place counts the length an earlier panel shows. Fit content is offered in
+Studio only where no panel stands before the panel at its corner, and a fitting
+panel is offered no such edge or corner. `settingsFromPlasmaEdit` takes a
+growing panel's length from the shorter limit alone; a preset's trial leaves
+its raw length to Plasma when it puts the panel back.
+
+The dock (main.qml with DockWindowPolicy.js `edgeLengthAsked`) asks Plasma for
+PanelScene's `edgeLookLength`, the row with its skin or baked platform at full
+size whatever the panel's length, under Custom and Fit content. Shorter than
+that, `edgeLengthFit` draws the whole look smaller until it fits: the smallest
+place shrinks with it (`edgeSmallestPlace`, LayoutEngine's `smallest`), the
+stands' and shown icons' room too, and main.qml's icons through the delegate's
+`sceneRowFit`. For the moment Plasma takes to make room for an added icon (up to
+400 ms, `growsNow`) the row keeps its size, and its place from the corner the
+panel stands at (`growthShift`); a panel still too short then draws it to fit
+(`heldShort`). LivePanelPreview's `plasmaPanelLength` grows
+up to the screen's side less 16 px.
+
+An edge panel holds at most 20 icons (`edgePanelIconLimit`, PanelIconCapacity):
+the pinned items the edge panels share (`DockModel::pin`, `pinUrl`,
+`hasRoomToPin`; a drop is taken whole or not at all) and an Empty panel's own
+(PanelContentTransaction, `panel-full`). Widgets and open applications that are
+not pinned do not count, and items past 20 from before stay. The dock says why
+on the panel (`explainRefusedDrop`). Test:
+`edgePanelsHoldTwentyIcons`.
+
+Plasma 6.8 lets one Always visible panel per edge keep room (the thickest; a
+tie goes by Plasma's own order) and asks a panel only 200 ms after that panel
+moved or was resized. When another panel comes to keep the room, the one that
+kept it is not asked: both do, and KWin stands one past the other's room, off
+the edge. `shownFurtherIn` finds that from the dock's window bounds and KWin's
+frame; still so after 700 ms (`m_edgeRoomTimer`), `decideEdgeRoomAgain` makes
+Plasma decide again for that edge's Always visible Arch Dock panels
+(`PlasmaPanelAdapter::decideRoomAgain`: another hiding and back in one script),
+once until the panel is back at the edge.
+
+Tests: PanelPlacementTest (planEdge), PlasmaPanelAdapterTest and `plasmaEditsKeepTheSpotAndLength` (growing rows),
+`panel-grows-test`, PanelWindowCapabilityTest
+`plasmaPanelsStandPastEarlierOnesAtTheirEnd` and
+`studioOffersFitContentOnlyWhereNoPanelStandsBefore`; tst_DockGeometry
+`test_theSmallestPlaceIsTheCallers`, tst_PanelScene, tst_PanelBaked25D
+`test_anEdgePanelsPlatformFitsItsLength`, tst_LivePanelPreview
+`test_edgePanelPictureGrowsWithItsIcons`; visibility-window.py
+`panels_grow_with_their_icons` and, with a thicker later panel,
+`plasma_panels_at_one_end_stand_side_by_side` in folder-interaction-smoke;
+run-plasma-lifecycle.sh's `room` for the longer limit.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

@@ -753,6 +753,133 @@ TestCase {
         compare(scene.edgeLengthShort, 0, "room to spare")
     }
 
+    function manyEntries(count, segmented) {
+        const items = []
+        for (let k = 0; k < count; ++k)
+            items.push({ id: "org.example.many-" + k, displayName: "Entry " + k, active: false,
+                         segmentId: segmented ? segmentedEntries()[k % 3].segmentId : "" })
+        return items
+    }
+
+    function test_aRowFarTooLongForItsPanelIsDrawnWhole_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "left", edge: "left" },
+                { tag: "segmented", edge: "bottom", segmented: true }]
+    }
+
+    // Where even 16 px icons would not fit, the row is drawn smaller still:
+    // every icon stays inside the panel, and apart from the next.
+    function test_aRowFarTooLongForItsPanelIsDrawnWhole(data) {
+        const side = data.edge === "left"
+        const own = side ? { edge: "left", layout: "vertical", screenEdge: "left" } : { screenEdge: "bottom" }
+        if (data.segmented) own.segments = twoSegments()
+        const scene = createScene({ panelDefinition: definition(own),
+                                    orderedEntries: manyEntries(30, data.segmented), panelThickness: 44 })
+        const along = function() { return side ? scene.height : scene.width }
+        const whole = along()
+        verify(whole > 1000, "the row is " + whole + " long")
+        scene.panelLength = 400
+        tryVerify(function() { return along() <= 401 }, 3000, "drawn within the panel")
+        verify(scene.layoutGeometry.iconSize < 16, "icons are " + scene.layoutGeometry.iconSize)
+        let last = -1
+        const starts = []
+        for (let index = 0; index < 30; ++index) {
+            const rect = scene.entryGeometryAt(index).entryBounds
+            const start = side ? rect.y : rect.x, size = side ? rect.height : rect.width
+            verify(start >= -0.5 && start + size <= 400.5, "entry " + index + " at " + start)
+            starts.push(start)
+        }
+        starts.sort(function(a, b) { return a - b })
+        for (let index = 1; index < 30; ++index)
+            verify(starts[index] - starts[index - 1] >= scene.layoutGeometry.iconSize - 0.01, "icons keep apart")
+        fuzzyCompare(along() - scene.edgeLengthExtra + scene.edgeLengthShort, whole, 1)
+        // A scale that would draw places under 16 px keeps them at 16 at full
+        // size, set to a length or not.
+        scene.panelDefinition = definition(Object.assign({}, own, { layoutScale: 0.25 }))
+        scene.orderedEntries = manyEntries(3, data.segmented)
+        tryCompare(scene.layoutGeometry, "iconSize", 16)
+        compare(scene.edgeLengthFit, 1)
+    }
+
+    // A skin's ends stand outside its row and are as deep as the row: the
+    // whole skin is drawn to fit the panel's length, and the dock asks for
+    // the whole skin at full size, whatever the length.
+    function test_aSkinFitsItsPanelsLengthWithItsEnds() {
+        const scene = skinnedEdgeScene("bottom", {}, { orderedEntries: manyEntries(14) })
+        tryVerify(function() { return scene.effectiveRendererTier === "skinned2d" }, 3000)
+        const whole = scene.width
+        verify(whole > scene.layoutGeometry.width + 10, "the ends reach out")
+        for (const length of [500, 250, whole + 100]) {
+            scene.panelLength = length
+            tryVerify(function() { return scene.edgeLengthSet && scene.width <= length + 1 }, 3000,
+                      "within " + length + ", is " + scene.width)
+            verify(scene.width > Math.min(length, whole) - 3, "no smaller than it needs, is " + scene.width)
+            fuzzyCompare(scene.width - scene.edgeLengthExtra + scene.edgeLengthShort, whole, 1.5)
+        }
+    }
+
+    // An icon as the dock's own read it: the fit its scene hands it.
+    Component {
+        id: fitEntryComponent
+        Item {
+            readonly property real handedFit: Number(parent.sceneRowFit)
+            objectName: "fit-entry-" + parent.sceneIndex
+        }
+    }
+
+    // A row drawn smaller to fit a panel's length tells its icons how much
+    // smaller its places are drawn: the dock's cell is the scene's icon
+    // size, so drawn that much smaller it is its place, and neighbours keep
+    // the gap between their places apart. A row that fits tells them 1.
+    function test_edgePanelSetToALengthHandsItsIconsTheFit() {
+        const items = manyEntries(14)
+        const scene = createScene({ panelDefinition: definition({ screenEdge: "bottom" }), orderedEntries: items,
+                                    panelThickness: 44, entryDelegate: fitEntryComponent })
+        tryVerify(function() { return findChild(scene, "fit-entry-13") !== null })
+        fuzzyCompare(findChild(scene, "fit-entry-0").handedFit, 1, 1e-9)
+        for (const length of [300, 200]) {
+            scene.panelLength = length
+            tryVerify(function() { return Math.abs(scene.width - length) < 1 })
+            const fit = scene.edgeLengthFit
+            verify(fit > 0.2 && fit < 0.7, "fit " + fit)
+            for (let index = 0; index < items.length; ++index)
+                fuzzyCompare(findChild(scene, "fit-entry-" + index).handedFit, fit, 1e-9)
+            const first = scene.entryGeometryAt(0).entryBounds
+            const second = scene.entryGeometryAt(1).entryBounds
+            fuzzyCompare(first.width, 36 * fit, 0.01)
+            fuzzyCompare(second.x - first.x, (36 + 6) * fit, 0.01)
+        }
+    }
+
+    // A row drawn smaller shows each icon where an icon of its drawn size
+    // shows itself: over its stand or in its hologram's light it takes the
+    // pointer no further out than it is drawn, and the scene keeps room for
+    // it only as far as it reaches.
+    function test_aRowDrawnSmallerShowsItsIconsAtTheirDrawnSize() {
+        const items = manyEntries(14)
+        const reach = function(scene) {
+            const cell = scene.entryRects[0], shown = scene.entryShownRects[0]
+            return { out: cell.y - shown.y, side: cell.x - shown.x,
+                     room: scene.pedestalHeadroom.top, across: scene.pedestalHeadroom.left }
+        }
+        for (const look of [{ hologramIcons: true }, { pedestalShape: "column" }]) {
+            const squeezed = createScene({ panelDefinition: definition(Object.assign({ screenEdge: "bottom" }, look)),
+                                           orderedEntries: items, panelThickness: 44, panelLength: 300 })
+            tryVerify(function() {
+                return squeezed.edgeLengthFit > 0.3 && squeezed.edgeLengthFit < 0.7
+                    && squeezed.entryShownRects.length === items.length
+            })
+            const fit = squeezed.edgeLengthFit
+            const drawn = createScene({
+                panelDefinition: definition(Object.assign({ screenEdge: "bottom", iconSize: 36 * fit }, look)),
+                orderedEntries: items, panelThickness: 44 })
+            tryVerify(function() { return drawn.entryShownRects.length === items.length })
+            const own = reach(drawn), shown = reach(squeezed)
+            verify(own.out > 0 && own.room > 0, JSON.stringify(look) + " reaches out " + JSON.stringify(own))
+            for (const key of ["out", "side", "room", "across"])
+                fuzzyCompare(shown[key], own[key], 0.01)
+        }
+    }
+
     // A length acts on Plasma-held edge panels alone: free panels and bars
     // keep their own.
     function test_aLengthActsOnPlasmaEdgePanelsAlone() {

@@ -240,10 +240,11 @@ QVariantMap PanelWindow::nativePanelHostState(const QString &panelId, const QVar
         m_nativeHostReports.remove(panelId);
         return {{QStringLiteral("available"), false}};
     }
-    const QVariantMap state = m_windowWatcher.nativePanelState(QRectF(bounds.value(QStringLiteral("x")).toDouble(),
-        bounds.value(QStringLiteral("y")).toDouble(), bounds.value(QStringLiteral("width")).toDouble(),
-        bounds.value(QStringLiteral("height")).toDouble()));
     NativeHostReport report;
+    report.bounds = QRectF(bounds.value(QStringLiteral("x")).toDouble(), bounds.value(QStringLiteral("y")).toDouble(),
+                           bounds.value(QStringLiteral("width")).toDouble(),
+                           bounds.value(QStringLiteral("height")).toDouble());
+    const QVariantMap state = m_windowWatcher.nativePanelState(report.bounds);
     if (state.value(QStringLiteral("available")).toBool())
     {
         report.windowId = state.value(QStringLiteral("windowId")).toString();
@@ -256,7 +257,16 @@ QVariantMap PanelWindow::nativePanelHostState(const QString &panelId, const QVar
     {
         m_edgePlanTimer.start();
     }
+    const bool roomAsked = previous != m_nativeHostReports.cend() && previous->roomAsked;
     m_nativeHostReports.insert(panelId, report);
+    if (shownFurtherIn(panelId))
+    {
+        m_nativeHostReports[panelId].roomAsked = roomAsked;
+        if (!roomAsked)
+        {
+            m_edgeRoomTimer.start();
+        }
+    }
     return state;
 }
 
@@ -479,6 +489,7 @@ ArchDock::EdgePlanPanel PanelWindow::edgePlanPanel(const QString &panelId,
         {
             panel.frame = alongEdge(*frame, screen, sideEdge);
             panel.depth = qRound(sideEdge ? frame->width() : frame->height());
+            panel.clearance = qMax(0, clearanceFrom(edge, *frame, screen));
             // Its icons need what its window has now and what its row
             // still lacks, or has to spare, where its dock tells that.
             if (panel.grows)
@@ -560,7 +571,10 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
         {
             continue;
         }
-        walls.append({alongEdge(*frame, screen, sideEdge), qMax(0, clearanceFrom(edge, *frame, screen))});
+        const int clearance = clearanceFrom(edge, *frame, screen);
+        walls.append({alongEdge(*frame, screen, sideEdge),
+                      qMax(0, clearance),
+                      clearance + qRound(sideEdge ? frame->width() : frame->height())});
     }
     return ArchDock::planEdge(sideEdge ? screen.height() : screen.width(), panels, walls);
 }
@@ -642,6 +656,88 @@ void PanelWindow::planEdgesAgain()
     for (const Due &panel : std::as_const(due))
     {
         synchronizeNativePanelPlacement(panel.panelId);
+    }
+}
+
+bool PanelWindow::shownFurtherIn(const QString &panelId) const
+{
+    const auto report = m_nativeHostReports.constFind(panelId);
+    const int screenIndex = screenIndexForPanel(panelId);
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (report == m_nativeHostReports.cend() || !report->bounds.isValid() ||
+        screenIndex < 0 || screenIndex >= screens.size())
+    {
+        return false;
+    }
+    const QString edge = m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString();
+    const QRect screen = screens.at(screenIndex)->geometry();
+    const bool sideEdge = ArchDock::isSideEdge(edge);
+    // Its window is known by its place, which is what differs here: one as
+    // large and as far along the edge that is no other panel's is its own.
+    QSet<QString> others;
+    for (auto other = m_nativeHostReports.cbegin(); other != m_nativeHostReports.cend(); ++other)
+    {
+        if (other.key() != panelId) others.insert(other->windowId);
+    }
+    const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
+    for (auto frame = frames.cbegin(); frame != frames.cend(); ++frame)
+    {
+        const QRectF &shown = *frame;
+        const QRectF &held = report->bounds;
+        if (!others.contains(frame.key()) && qAbs(shown.width() - held.width()) < 1 &&
+            qAbs(shown.height() - held.height()) < 1 &&
+            qAbs(sideEdge ? shown.y() - held.y() : shown.x() - held.x()) < 1 &&
+            clearanceFrom(edge, shown, screen) > clearanceFrom(edge, held, screen) + 1)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PanelWindow::decideEdgeRoomAgain()
+{
+    // Plasma gives the room on an edge to one Always visible panel, the
+    // thickest, and asks a panel only after that panel itself moved. The one
+    // that kept the room before is not asked as another comes to keep it:
+    // both do then, and KWin stands them behind one another.
+    if (ArchDock::Updates::UpdateHold::held())
+    {
+        return;
+    }
+    if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive || m_studioDraftHostBusy || profileBusy() ||
+        !m_plasmaPanelEdits.isEmpty())
+    {
+        m_edgeRoomTimer.start();
+        return;
+    }
+    const auto edgeOf = [this](const QString &panelId)
+    {
+        return std::pair(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString(),
+                         screenIndexForPanel(panelId));
+    };
+    QList<std::pair<QString, int>> edges;
+    for (auto report = m_nativeHostReports.begin(); report != m_nativeHostReports.end(); ++report)
+    {
+        if (!report->roomAsked && shownFurtherIn(report.key()))
+        {
+            report->roomAsked = true;
+            edges.append(edgeOf(report.key()));
+        }
+    }
+    const ArchDock::PlasmaPanelAdapter adapter(
+        [this](const QString &script)
+        {
+            return evaluatePlasmaScriptResultOptional(script);
+        });
+    for (const QString &panelId : m_panelRegistry.panelIds())
+    {
+        if (edges.contains(edgeOf(panelId)) && !barHosted(panelId) &&
+            m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool() &&
+            adapter.decideRoomAgain(nativePanelId(panelId), panelId, nativeOwnershipToken(panelId)))
+        {
+            qInfo() << "Plasma decided again whether" << panelId << "keeps room on its edge";
+        }
     }
 }
 

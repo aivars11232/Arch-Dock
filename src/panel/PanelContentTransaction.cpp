@@ -260,8 +260,10 @@ std::optional<PanelDefinition> PanelContentTransaction::prepare(
         {
             fail(outcome, currentOrder,
                  QStringLiteral("panel-full"),
-                 QStringLiteral("this panel holds %1 icons at this size: make it larger or its icons "
-                                "smaller to add more").arg(*capacity));
+                 candidate.host.kind == PanelHostKind::NativeEdge
+                     ? QStringLiteral("this panel holds at most %1 icons").arg(*capacity)
+                     : QStringLiteral("this panel holds %1 icons at this size: make it larger or its icons "
+                                      "smaller to add more").arg(*capacity));
             return std::nullopt;
         }
         break;

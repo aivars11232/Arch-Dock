@@ -861,14 +861,20 @@ PlasmoidItem {
                 if (ownedId.length > 0)
                     callDock("removePanelEntry", [panelId, ownedId], refresh);
                 else
-                    callDock("addPanelEntries", [panelId, [appId]], refresh);
+                    callDock("addPanelEntries", [panelId, [appId]], pinAnswered);
                 return;
             }
             callDock(methodName,
                      [FreeEntryPolicy.actionAppId(root.entries, appId)], refresh);
             return;
         }
-        callDock(methodName, [appId], refresh);
+        callDock(methodName, [appId], methodName === "togglePinnedDockEntry" ? pinAnswered : refresh);
+    }
+
+    // An icon asked to be pinned in its menu: a full panel says why not.
+    function pinAnswered(reply) {
+        refresh();
+        if (normalizeReply(reply) === false) explainRefusedDrop(1);
     }
 
     // Activates an entry and reports what actually happened.
@@ -966,18 +972,25 @@ PlasmoidItem {
         if (accepted) refresh();
         else {
             console.warn("Arch Dock drop refused:", dropBackend.lastError);
-            if (ownsEntries) explainRefusedDrop();
+            explainRefusedDrop(values.length);
         }
         return accepted;
     }
 
-    // A drop refused because the panel holds as many icons as its shape has
-    // room for says so on the panel for a few seconds.
+    // Icons refused (`added` of them) because the panel holds as many as its
+    // shape has room for, or an edge panel as many as it may, say so on the
+    // panel for a few seconds.
     property string fullNotice: ""
-    function explainRefusedDrop() {
+    function explainRefusedDrop(added) {
         callDock("panelIconRoom", [panelId], function(reply) {
             const room = normalizeReply(reply);
-            if (!room || room.success !== true || !(room.capacity >= 0) || room.count < room.capacity) return;
+            if (!room || room.success !== true || !(room.capacity >= 0) || room.count + added <= room.capacity) return;
+            if (!root.freeSurface) {
+                fullNotice = qsTr("An edge panel holds at most %1 icons; this one has %2. Remove one to add another.")
+                    .arg(room.capacity).arg(room.count);
+                fullNoticeTimer.restart();
+                return;
+            }
             const ways = qsTr("Make it larger or its icons smaller in Panel Studio.");
             fullNotice = (room.count > room.capacity
                 ? qsTr("This panel is full: it holds %1 icons, more than the %2 that fit as it is now.")
@@ -1672,20 +1685,42 @@ PlasmoidItem {
                 value: representation.naturalAlong
                 restoreMode: Binding.RestoreNone
             }
-            // What it asks its Plasma panel for along the edge: set to a
-            // length, its whole look at full size, so Plasma grows the panel
-            // with its icons up to the room Arch Dock gives it, and they
-            // keep their size. Resting sizes only: hover zoom never changes
-            // what it asks.
+            // What it asks its Plasma panel for along the edge: its whole
+            // look at full size, so Plasma grows the panel with its icons, up
+            // to the room Arch Dock gives a panel set to a length and to the
+            // whole edge for one fitting its content, and they keep their
+            // size. Resting sizes only: hover zoom never changes what it asks.
             readonly property real lengthAsked: DockWindowPolicy.edgeLengthAsked(root.plasmaLengthChoice,
                 root.vertical ? implicitHeight : implicitWidth, keptNaturalAlong,
                 root.vertical ? Screen.height : Screen.width)
-            // Filling a panel set to a length, its length is the panel's: it
-            // asks for no more than a square at least, so Plasma can hold it
-            // at the end of its room, and the scene runs the panel's length
+            // Whether the panel is shorter than the whole look at full size.
+            // It may only be on its way (Plasma makes room for an added icon
+            // a moment later): for that moment the row keeps its size and its
+            // place (growsNow), so an added icon never makes the others
+            // shrink and swell. A panel still too short then has no more
+            // room, and the row is drawn to fit it (heldShort). Neither
+            // length here follows the size the row is drawn at.
+            readonly property bool lacksLength: (root.plasmaLengthChoice === "fit" || root.plasmaLengthChoice === "fixed")
+                && panelScene.settledLength > 0 && panelScene.edgeLookLength > panelScene.settledLength + 1
+            property bool heldShort: false
+            readonly property bool growsNow: lacksLength && !heldShort
+            onLacksLengthChanged: if (!lacksLength) heldShort = false
+            Timer {
+                interval: 400
+                running: representation.growsNow
+                onTriggered: representation.heldShort = true
+            }
+            // How far the row, longer than the panel for that moment, is
+            // moved from the panel's middle to stay where it stands.
+            readonly property real growthShift: growsNow ? DockWindowPolicy.growthShift(
+                root.vertical ? panelScene.height - height : panelScene.width - width,
+                root.vertical, String(root.configuration.alignment || "")) : 0
+            // In a Plasma panel its length is the panel's: it asks for no
+            // more than a square at least, so Plasma can hold it at the end
+            // of its room, and the scene runs the panel's length
             // (PanelScene.panelLength).
-            Layout.minimumWidth: root.fillsPlasmaPanel && !root.vertical ? Math.min(implicitWidth, height) : implicitWidth
-            Layout.minimumHeight: root.fillsPlasmaPanel && root.vertical ? Math.min(implicitHeight, width) : implicitHeight
+            Layout.minimumWidth: root.plasmaLengthChoice !== "" && !root.vertical ? Math.min(implicitWidth, height) : implicitWidth
+            Layout.minimumHeight: root.plasmaLengthChoice !== "" && root.vertical ? Math.min(implicitHeight, width) : implicitHeight
             Layout.preferredWidth: root.vertical ? (root.fillsPlasmaPanel ? implicitWidth : -1) : lengthAsked
             Layout.preferredHeight: root.vertical ? lengthAsked : (root.fillsPlasmaPanel ? implicitHeight : -1)
             Layout.fillWidth: root.fillsPlasmaPanel && !root.vertical
@@ -1950,7 +1985,7 @@ PlasmoidItem {
                                 root.setDecorationSeat(appId);
                                 drop.acceptProposedAction();
                             } else if (drop.hasUrls && drop.urls.length > 0 && dockService.registered) {
-                                root.callDock("seatPanelUrl", [root.panelId, String(drop.urls[0])], root.refresh);
+                                root.callDock("seatPanelUrl", [root.panelId, String(drop.urls[0])], root.pinAnswered);
                                 drop.acceptProposedAction();
                             }
                         }
@@ -1964,10 +1999,10 @@ PlasmoidItem {
                     // among its widgets.
                     anchors.horizontalCenterOffset: root.freeSurface ? 0
                         : root.drawsBarSurface ? (root.vertical ? 0 : root.barSceneOffset(parent.width, width, barGroupsStart))
-                        : Number(decorationAlongRoom.offsetX || 0)
+                        : Number(decorationAlongRoom.offsetX || 0) + (root.vertical ? 0 : representation.growthShift)
                     anchors.verticalCenterOffset: root.freeSurface ? 0
                         : root.drawsBarSurface ? (root.vertical ? root.barSceneOffset(parent.height, height, barGroupsStart) : 0)
-                        : Number(decorationAlongRoom.offsetY || 0)
+                        : Number(decorationAlongRoom.offsetY || 0) + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
                     // Along a bar holding other widgets, from where the bar
@@ -1981,7 +2016,8 @@ PlasmoidItem {
                                                                             : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     panelThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.panelCrossSize
-                    // The length of a Plasma panel set to one, less what a
+                    // The length of a Plasma panel set to one, or too short
+                    // for the row though it fits its content, less what a
                     // decoration's ends take past the scene (as last made),
                     // taken once a change of the dock's size has settled (on
                     // the next event): the icons that length may draw smaller
@@ -2003,7 +2039,7 @@ PlasmoidItem {
                         function onVerticalChanged() { Qt.callLater(panelScene.takeSettledLength) }
                     }
                     onMadeDecorationAlongChanged: Qt.callLater(takeSettledLength)
-                    panelLength: root.fillsPlasmaPanel ? settledLength : 0
+                    panelLength: !representation.growsNow && (root.fillsPlasmaPanel || representation.heldShort) ? settledLength : 0
                     motionKeptInPanel: root.growthKeptInPanel
                     // Whether a window reaches past the panel: the see-through
                     // window for a Plasma panel, the bar's own deeper window.
@@ -2340,12 +2376,16 @@ PlasmoidItem {
             iconOverrideResolution:
                 parent.sceneEntry.iconOverrideResolution || ({})
             vertical: root.freeSurface ? false : root.vertical
-            baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize)
+            // Its cell as set, drawn smaller with its row where the row is
+            // drawn smaller to fit an edge panel's length.
+            baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize * (Number(parent.sceneRowFit) || 1))
             entryGeometry: parent.sceneGeometry
             magnification: root.magnification
             growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0
             growthSwell: root.motionScaleHeadroom
-            growthHop: root.motionHeadroom
+            // The hop an icon drawn smaller with its row makes, as much
+            // smaller as the icon.
+            growthHop: root.motionHeadroom * (Number(parent.sceneRowFit) || 1)
             magnificationEnabled: root.configuration.magnificationEnabled
             magnificationRadius: Number(
                 root.configuration.magnificationRadius || 1.0)

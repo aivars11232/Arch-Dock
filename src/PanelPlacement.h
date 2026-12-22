@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 
+#include <limits>
 #include <optional>
 
 // Where a native edge panel sits: its screen, edge, alignment, offset,
@@ -207,12 +208,14 @@ struct EdgeSpan
 };
 
 // Another panel's window by an edge: where it stands along the edge, and how
-// far from the screen's edge it begins. It stands in a panel's strip where it
-// begins nearer the screen's edge than the panel is deep.
+// far from the screen's edge it begins and ends. It stands in a panel's strip
+// where it begins nearer the screen's edge than the panel's window ends, and
+// ends further from it than the panel's window begins.
 struct EdgeWall
 {
     EdgeSpan along;
     int clearance = 0;
+    int reach = std::numeric_limits<int>::max();
 };
 
 // Where Plasma was last asked to stand a panel: the corner its offset counts
@@ -239,8 +242,10 @@ struct EdgePlanPanel
     // Its own Offset: further from its corner than its usual place, or
     // below zero, nearer.
     int ownOffset = 0;
-    // Its size across the edge.
+    // Its size across the edge, and how far from the screen's edge KWin
+    // shows it: past another panel that keeps room there.
     int depth = 0;
+    int clearance = 0;
     // The length a panel that does not grow shows; 0 where not known.
     int shownLength = 0;
     // Where KWin shows it along the edge, where known.

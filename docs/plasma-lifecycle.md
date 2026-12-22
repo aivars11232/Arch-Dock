@@ -237,6 +237,14 @@ churn; `tasks` and `hybrid` free panels do.
   stored native and free associations after the shell has rebuilt its layout. A
   later shell disappearance cancels pending retries, and recovery first verifies
   that the PlasmaShell service is still available.
+- A native panel set to a length is given Plasma's Custom with two limits: its
+  own length as the shorter, the free room ahead of it on its edge as the longer
+  (`ArchDock::planEdge`), and no length of Plasma's own, which then follows the
+  panel's content. The dock asks for its whole look at full size. The edge is
+  planned again, 150 ms after the last change, when a dock reports another
+  length or KWin's panel windows change, and only panels whose place or limits
+  differ are written; not during a recovery, a profile, an open Plasma edit of a
+  panel on that edge or an unsaved Panel Studio change there.
 - While Plasma's edit mode or a native panel's own settings are open (the
   panel's dock reports either as edit mode), the screen-change placement, the
   recovery passes and Hide for maximized windows leave that panel as Plasma has
@@ -251,8 +259,11 @@ churn; `tasks` and `hybrid` free panels do.
   along the edge only when the editing moved the panel along or across it (a
   centred panel's offset, which Plasma does not use, moves nothing), a spot at
   the start or end of the edge then taken as the panel's own Offset past Arch
-  Dock's usual place, held to the Offset's range, 4,096 pixels either way; a set
-  length, as Plasma shows it, only when the length mode changed, a length was
+  Dock's usual place, held to the Offset's range, 4,096 pixels either way; the
+  length of a panel set to one, which grows with its icons, only from the
+  shorter of Plasma's two limits, whatever Plasma shows, as the longer one is
+  the room on its edge and is put back to it, and a move to another edge keeps
+  the length set; any other panel's length, as Plasma shows it, only when the length mode changed, a length was
   set, or a panel not set to Fit content changed edge, as the length shown
   while the edit mode is open includes the room for its configure button: a
   length is set where Plasma's length limits changed, read along edges of one

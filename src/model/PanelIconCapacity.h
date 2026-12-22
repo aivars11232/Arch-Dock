@@ -19,12 +19,16 @@ struct PanelDefinition;
 // its track the icons get as drawn (a 3D panel's tilt shortens it), 1 for a
 // panel drawn at its own size.
 inline constexpr int panelIconGap = 16;
+// The most icons that can be put on a panel along a screen edge: its row is
+// drawn smaller where the edge is too short for it, and with more they would
+// become too small to tell apart. Its widgets do not count, nor does an open
+// application that is not pinned.
+inline constexpr int edgePanelIconLimit = 20;
 
 [[nodiscard]] std::optional<int> panelIconCapacity(const QString &layout, int radius,
                                                    int iconSize, int polygonSides,
                                                    double stretchX = 1, double stretchY = 1,
                                                    double seen = 1);
-[[nodiscard]] std::optional<int> panelIconCapacity(const PanelDefinition &definition, double seen = 1);
 // The least radius at which `count` icons of `iconSize` fit `layout`, and
 // the largest icon size at which they fit at `radius`; nullopt where the
 // layout has no limit or nothing fits.
@@ -36,6 +40,9 @@ inline constexpr int panelIconGap = 16;
                                                       int radius, int polygonSides,
                                                       double stretchX = 1, double stretchY = 1,
                                                       double seen = 1);
+// How many icons the panel as it is may hold: what its shape has room for, or
+// on an edge panel edgePanelIconLimit.
+[[nodiscard]] std::optional<int> panelIconCapacity(const PanelDefinition &definition, double seen = 1);
 // The limits for a panel as it is: its layout, its icons and on a 3D panel
 // its stretch.
 [[nodiscard]] std::optional<int> panelMinimumRadius(const PanelDefinition &definition, double seen = 1);

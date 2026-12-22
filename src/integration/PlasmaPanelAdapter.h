@@ -143,6 +143,16 @@ public:
         const QString &panelId,
         const QString &ownershipToken) const;
 
+    // Makes Plasma decide again whether the panel keeps room for itself on
+    // the screen, which it does as a panel's hiding changes: an Always
+    // visible panel is set to another hiding and back in one script, so
+    // nothing is drawn in between. False where nothing was asked: the panel
+    // hides, windows go below it, or it is not this panel's.
+    [[nodiscard]] bool decideRoomAgain(
+        int containmentId,
+        const QString &panelId,
+        const QString &ownershipToken) const;
+
     // How long Plasma would show the panel now were its two length limits
     // `least` and `most`, all else as Plasma holds it: read without changing
     // anything, and none where Plasma cannot say it.

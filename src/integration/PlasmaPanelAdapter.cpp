@@ -364,6 +364,19 @@ QString hidingModeName(int rawMode)
     }
 }
 
+// Plasma's scripts name Windows go below "none" as well (Plasma 6.8's
+// Panel::hiding has no name for it). Where it matters it is read where Plasma
+// keeps the panel's hiding, written as the hiding changes: the panel's group
+// in plasmashellrc, the file Plasma's own settings live in. Only read;
+// nothing is written back.
+QString windowsGoBelowStored(int containmentId)
+{
+    return QStringLiteral("(typeof ConfigFile === 'function' && "
+                          "String(ConfigFile(ConfigFile('plasmashellrc', 'PlasmaViews'), 'Panel %1')"
+                          ".readEntry('panelVisibility')) === '3')")
+        .arg(containmentId);
+}
+
 QString visibilityStateScript(int containmentId,
                               const QString &panelId,
                               const QString &ownershipToken,
@@ -385,19 +398,8 @@ QString visibilityStateScript(int containmentId,
                         .arg(plasmaScriptStringLiteral(hidingModeName(*hidingMode)));
     }
 
-    // Plasma's scripts name Windows go below "none" as well (Plasma 6.8's
-    // Panel::hiding has no name for it). Where it matters it is read where
-    // Plasma keeps the panel's hiding, written as the hiding changes: the
-    // panel's group in plasmashellrc, the file Plasma's own settings live in.
-    // Only read; nothing is written back.
     const QString windowsGoBelow = readsWindowsGoBelow
-        ? QStringLiteral(
-              "if (hidingCode === 0 && typeof ConfigFile === 'function') {"
-              "var views = ConfigFile('plasmashellrc', 'PlasmaViews');"
-              "if (String(ConfigFile(views, 'Panel %1').readEntry('panelVisibility')) === '3') "
-              "{ hidingCode = 3; }"
-              "}")
-              .arg(containmentId)
+        ? QStringLiteral("if (hidingCode === 0 && %1) { hidingCode = 3; }").arg(windowsGoBelowStored(containmentId))
         : QString();
     const QString body = QStringLiteral(
         "if (typeof panel.hiding === 'undefined' || "
@@ -1487,6 +1489,24 @@ std::optional<PlasmaPanelHostSettings> PlasmaPanelAdapter::readHostSettings(
     held.maximumLength = read(integerScript(
         containmentId, panelId, ownershipToken, QStringLiteral("maximumLength"), std::nullopt));
     return held;
+}
+
+bool PlasmaPanelAdapter::decideRoomAgain(int containmentId,
+                                         const QString &panelId,
+                                         const QString &ownershipToken) const
+{
+    if (containmentId < 0 || panelId.trimmed().isEmpty() ||
+        ownershipToken.trimmed().isEmpty() || !m_executor)
+    {
+        return false;
+    }
+    const QString body = QStringLiteral(
+        "if (String(panel.hiding).toLowerCase() !== 'none' || %1) { return 0; }"
+        "panel.hiding = 'dodgewindows';"
+        "panel.hiding = 'none';"
+        "return 1;")
+        .arg(windowsGoBelowStored(containmentId));
+    return m_executor(placementScript(containmentId, panelId, ownershipToken, body)) == 1;
 }
 
 std::optional<int> PlasmaPanelAdapter::readShownLengthWithin(int containmentId,

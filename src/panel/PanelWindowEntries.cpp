@@ -809,14 +809,26 @@ bool PanelWindow::pinDockUrls(const QStringList &urls)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return false;
-    bool pinnedAny = false;
+    QList<QUrl> pinned;
     for (const QString &urlString : urls)
     {
         const QUrl url = QUrl::fromUserInput(urlString);
         if (url.isValid() && !url.isEmpty())
         {
-            pinnedAny = m_dockModel.pinUrl(url) || pinnedAny;
+            pinned.append(url);
         }
+    }
+    // All of them or none, as on a panel holding its own icons.
+    if (!m_dockModel.hasRoomToPin(pinned))
+    {
+        qWarning() << "The edge panels hold" << m_dockModel.pinnedCount() << "of the at most"
+                   << ArchDock::edgePanelIconLimit << "icons they can: not pinned" << urls;
+        return false;
+    }
+    bool pinnedAny = false;
+    for (const QUrl &url : std::as_const(pinned))
+    {
+        pinnedAny = m_dockModel.pinUrl(url) || pinnedAny;
     }
     return pinnedAny;
 }
@@ -895,7 +907,8 @@ QVariantMap PanelWindow::panelIconRoom(const QString &panelId) const
     const std::optional<ArchDock::PanelDefinition> definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition)
         return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("panel-not-found")}};
-    const int count = ArchDock::panelIconCount(*definition);
+    const int count = definition->holdsOwnEntries() ? ArchDock::panelIconCount(*definition)
+                                                    : m_dockModel.pinnedCount();
     // As it is now, and the size it may change to, as Panel Studio's limits.
     const double seen = seenRoomFactor(*definition);
     const double resized = predictedSeenRoom(*definition);
@@ -978,7 +991,8 @@ bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
         return false;
     // On the panel first (already there, it stays as it is), then in the
     // seat, by the id the panel knows it by.
-    pinPanelUrls(panelId, {parsed.toString()});
+    if (!pinPanelUrls(panelId, {parsed.toString()}))
+        return false;
     const QString entryId = definition->host.kind == ArchDock::PanelHostKind::NativeEdge
         ? m_dockModel.applicationIdForUrl(parsed)
         : ArchDock::PanelContent::urlEntryId(parsed.toString());

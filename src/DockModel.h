@@ -82,6 +82,11 @@ public:
     Q_INVOKABLE void unpin(int row);
     Q_INVOKABLE void move(int from, int to);
     Q_INVOKABLE bool pinUrl(const QUrl &url);
+    // Whether the pinned items stay within what the edge panels, which share
+    // them, may hold (edgePanelIconLimit) with these pinned too; items pinned
+    // already need no room.
+    [[nodiscard]] bool hasRoomToPin(const QList<QUrl> &urls) const;
+    [[nodiscard]] int pinnedCount() const { return int(m_pinnedApplications.size()); }
     [[nodiscard]] QString applicationIdForUrl(const QUrl &url) const;
     [[nodiscard]] QUrl urlForApplicationId(const QString &appId) const;
     void removePinnedApplications(const QStringList &appIds);

@@ -355,6 +355,9 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_edgePlanTimer.setInterval(150);
     connect(&m_edgePlanTimer, &QTimer::timeout, this, &PanelWindow::planEdgesAgain);
     connect(&m_windowWatcher, &WindowWatcher::nativePanelsChanged, this, [this] { m_edgePlanTimer.start(); });
+    m_edgeRoomTimer.setSingleShot(true);
+    m_edgeRoomTimer.setInterval(700);
+    connect(&m_edgeRoomTimer, &QTimer::timeout, this, &PanelWindow::decideEdgeRoomAgain);
 
     // Screens added or removed are handled together once they settle.
     m_screenChangeTimer.setSingleShot(true);

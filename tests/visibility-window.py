@@ -125,6 +125,30 @@ def instrument_interaction_stage(stage):
 ''')
     import json
     insert("main.qml", "id: panelScene", '''
+                QtObject {
+                    id: rowFitWatch
+                    // How much smaller than set the row is drawn to fit its
+                    // panel, and each time frames showed it smaller for a
+                    // while: when it ended, how long it lasted, how small.
+                    readonly property real rowFit: Number(panelScene.edgeLengthFit)
+                    property real rowFitSmallest: 1
+                    property double rowFitSince: 0
+                    property var rowFitDips: []
+                    function frameDrawn() {
+                        if (rowFit < 1) {
+                            if (rowFitSince === 0) rowFitSince = Date.now()
+                            rowFitSmallest = Math.min(rowFitSmallest, rowFit)
+                        } else if (rowFitSince > 0) {
+                            rowFitDips = rowFitDips.concat([[Date.now(), Date.now() - rowFitSince, rowFitSmallest]]).slice(-8)
+                            rowFitSince = 0
+                            rowFitSmallest = 1
+                        }
+                    }
+                }
+                Connections {
+                    target: panelScene.Window.window
+                    function onAfterAnimating() { rowFitWatch.frameDrawn() }
+                }
                 Timer {
                     interval: 150; running: true; repeat: true
                     property var lastConfiguration: null
@@ -258,6 +282,7 @@ def instrument_interaction_stage(stage):
                             at: Date.now(), itemVisible: representation.visible, itemOpacity: representation.opacity,
                             windowVisible: host.visible, windowVisibility: panelScene.Window.visibility,
                             nativeState: root.nativeHostState,
+                            nativeBounds: root.nativeHostBounds,
                             rect: [host.x, host.y, host.width, host.height], concealed: representation.hostConcealed,
                             overflowHosting: overflowHost.hosting,
                             overflowEdge: String(overflowHost.edge),
@@ -292,6 +317,20 @@ def instrument_interaction_stage(stage):
                             plasmaEditMode: root.plasmaEditMode === true,
                             holdsShown: root.holdsPlasmaPanelShown === true,
                             sceneAlong: root.vertical ? panelScene.height : panelScene.width,
+                            rowFit: rowFitWatch.rowFit, rowFitDips: rowFitWatch.rowFitDips,
+                            // The dock's whole look at full size, and what
+                            // it asks its panel for along the edge.
+                            lookLength: panelScene.edgeLookLength, lengthAsked: representation.lengthAsked, growsNow: representation.growsNow, entryCount: panelScene.entryCount,
+                            // Where the row's icons begin and end along the
+                            // scene.
+                            iconEnds: (() => {
+                                let from = Infinity, to = -Infinity;
+                                for (let i = 0; i < panelScene.entryCount; ++i) {
+                                    const b = panelScene.entryGeometryAt(i).entryBounds;
+                                    from = Math.min(from, root.vertical ? b.y : b.x);
+                                    to = Math.max(to, root.vertical ? b.y + b.height : b.x + b.width);
+                                }
+                                return panelScene.entryCount > 0 ? [from, to] : null; })(),
                             lookShown: Boolean(panelScene.visualPanel && panelScene.visualPanel.visible),
                             lookName: String(panelScene.visualPanel ? panelScene.visualPanel.objectName || "" : ""),
                             hologramPanel: Boolean((panelScene.panelDefinition || {}).hologramPanel),
@@ -1987,12 +2026,14 @@ def run_interaction_matrix(free_panel):
         # to the edge across, made 16 px thicker and aligned to the start of
         # that edge in Plasma's own edit mode: Arch Dock leaves it there while
         # the editing goes on, and when it ends the panel takes the edge, the
-        # thickness, the alignment and the length as its own settings and
-        # stays where and as long as Plasma shows it. Moved back with stands
+        # thickness and the alignment as its own settings, keeps the length
+        # set for it and stays where Plasma shows it, growing with its icons
+        # from there. Moved back with stands
         # under its icons, it draws its dock past itself along the edge it now
         # stands on, while the editing goes on and once it ends. Moved along
         # its edge with Plasma's position handle and given another length on
-        # Plasma's ruler, it keeps that spot and length; Plasma's Fit content
+        # Plasma's ruler, it keeps that spot and takes the shorter of the
+        # ruler's two limits as its length; Plasma's Fit content
         # becomes Fit content, and its Fill the panel's Fill, Plasma's panel
         # along the whole edge. Then a hiding set in the panel's own settings
         # becomes its Visibility, and Windows go below, which Arch Dock has no
@@ -2049,9 +2090,15 @@ def run_interaction_matrix(free_panel):
             return {"offset": now["offset"], "lengthMode": now["lengthMode"], "limits": now["limits"],
                     "window": panel_window(now["edge"])}
 
-        def as_shown(then):
-            return {"offset": then["offset"], "lengthMode": then["lengthMode"], "limits": then["limits"],
-                    "window": then["window"]}
+        # The panel still where Plasma showed it while an editing was open,
+        # the length set for it as the shorter of Plasma's limits and the
+        # room it may grow into as the longer one, its window between them.
+        def stays_there(then, set_length):
+            now = place_and_length()
+            shorter, longer = now["limits"]
+            return (now["offset"] == then["offset"] and now["lengthMode"] == "custom" and shorter == set_length
+                    and longer >= shorter and bool(now["window"]) and now["window"][0] == then["window"][0]
+                    and shorter <= now["window"][1] <= longer)
 
         # The same once two readings agree (Plasma lays the panel out again a
         # moment after a change).
@@ -2093,6 +2140,9 @@ def run_interaction_matrix(free_panel):
                                      f"{ {key: record().get(key) for key in list(kept) + ['offset']} }") from None
 
         # Past the passes that put Arch Dock's panels back after a change.
+        # Before an editing too: Arch Dock reads where Plasma held the panel
+        # only once such a pass is over, and takes nothing of a move made
+        # before that reading (docs/KNOWN_LIMITATIONS.md).
         def past_the_passes():
             time.sleep(6)
 
@@ -2121,39 +2171,40 @@ def run_interaction_matrix(free_panel):
         # As the panel was, to be set back so afterwards.
         initial = basics(held())
 
-        # Set to a length (both of Plasma's limits at it, so the room Plasma's
-        # edit mode adds for its configure button makes it no longer) and
-        # centred. The panel may stand on a side edge here, where its length
-        # is its Height.
+        # Set to a length its icons fit in, and that the edge has room for
+        # beside the private desktop's own panel, and centred: Plasma's
+        # shorter limit is that length. The panel may stand on a side edge
+        # here, where its length is its Height.
+        own_length = 560
         length_key = "height" if initial["edge"] in ("left", "right") else "width"
         configure("bottom", dict(plain_look, visibilityMode="always", alignment="center", dynamic=False,
-                                 **{length_key: 700}))
+                                 **{length_key: own_length}))
         wait_for(lambda: host().get("segmented") is False, "the panel's icons alone, in one group")
         taken_or_report(lambda: (lambda now: now["alignment"] == "center" and now["lengthMode"] == "custom"
-                                 and now["limits"] == [700, 700])(held()),
-                        "the panel centred and 700 px long, as its settings say")
+                                 and now["limits"][0] == own_length <= now["limits"][1])(held()),
+                        f"the panel centred and at least {own_length} px long, as its settings say")
         start = held()
         across = "right" if start["edge"] in ("top", "bottom") else "bottom"
         side = across in ("left", "right")
         thicker = int(start["thickness"]) + 16
         assert start["hiding"] == "none", (start, kept)
         evidence_shot("plasma-edit-1-before")
+        past_the_passes()
         during = edit_in_plasma(f"p.location = '{across}'; p.height = {thicker}; p.alignment = 'left';",
                                 "plasma-edit-2-during", "plasma-edit-3-after")
         moved = {"edge": across, "thickness": thicker, "hiding": "none", "alignment": "left"}
         assert basics(during) == moved, ("Plasma's change did not last while the editing was open", during)
         assert during["window"], ("no compositor window of Plasma's panel", host().get("nativeState"))
-        length = during["window"][1]
         taken = taken_or_report(lambda: (lambda now: now if now.get("edge") == across else None)(record()),
                                 "the panel takes the edge Plasma's edit mode moved it to")
         assert int(taken["width" if side else "height"]) == thicker, taken
         assert taken.get("visibilityMode") == "always", taken
         assert taken.get("alignment") == own_alignment(across, "left"), taken
-        assert taken.get("dynamic") is False and int(taken["height" if side else "width"]) == length, (taken, during)
-        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(during),
-                 "the panel where and as long as Plasma showed it, the edge, thickness and alignment kept")
+        assert taken.get("dynamic") is False and int(taken["height" if side else "width"]) == own_length, (taken, during)
+        wait_for(lambda: basics(held()) == moved and stays_there(during, own_length),
+                 "the panel where Plasma showed it, the edge, thickness, alignment and its own length kept")
         past_the_passes()
-        assert basics(held()) == moved and place_and_length() == as_shown(during), (held(), during)
+        assert basics(held()) == moved and stays_there(during, own_length), (place_and_length(), during)
 
         # With stands under its icons the panel draws its dock past itself,
         # in Arch Dock's window along its edge. Moved back in Plasma's edit
@@ -2241,6 +2292,7 @@ def run_interaction_matrix(free_panel):
                                      f"{last.get('layout') == last.get('earlier')}: {last.get('layout')} "
                                      f"after {last.get('earlier')})") from None
 
+        past_the_passes()
         plasma_edit_mode(True)
         try:
             editing_noted()
@@ -2259,7 +2311,7 @@ def run_interaction_matrix(free_panel):
         moved = dict(moved, edge=start["edge"])
         taken_or_report(lambda: record().get("edge") == start["edge"],
                         "the panel with stands takes the edge it was moved back to")
-        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(back)
+        wait_for(lambda: basics(held()) == moved and stays_there(back, own_length)
                  and host().get("overflowHosting") is True and host().get("overflowEdge") == start["edge"],
                  "its dock drawn past the panel along its new edge, where Plasma showed it")
         drawn_whole_or_report("its dock drawn whole, stands and all, on its new edge", start["edge"], False,
@@ -2275,6 +2327,7 @@ def run_interaction_matrix(free_panel):
         # panel keeps that spot and that length.
         own_offset = int(record().get("offset") or 0)
         offset = int(held()["offset"])
+        past_the_passes()
         plasma_edit_mode(True)
         try:
             editing_noted()
@@ -2299,10 +2352,10 @@ def run_interaction_matrix(free_panel):
                                  and int(now["height" if start["edge"] in ("left", "right") else "width"]) == 500
                                  and now.get("dynamic") is False)(record()),
                         "the panel takes the spot and the length set on Plasma's ruler")
-        wait_for(lambda: basics(held()) == moved and place_and_length() == as_shown(along),
-                 "the panel where and as long as Plasma showed it")
+        wait_for(lambda: basics(held()) == moved and stays_there(along, 500),
+                 "the panel where Plasma showed it, at least as long as set on the ruler")
         past_the_passes()
-        assert basics(held()) == moved and place_and_length() == as_shown(along), (held(), along)
+        assert basics(held()) == moved and stays_there(along, 500), (place_and_length(), along)
 
         # Plasma's Fit content becomes Fit content, and Plasma's Fill the
         # panel's Fill, which stays, Plasma's panel along the whole edge.
@@ -2335,6 +2388,7 @@ def run_interaction_matrix(free_panel):
                         "the panel takes Plasma's Fit content again")
         wait_for(lambda: held()["lengthMode"] == "fit", "Plasma's Fit content kept")
 
+        past_the_passes()
         plasma_panel_settings(native_id)
         try:
             wait_for(lambda: host().get("panelSettingsOpen") is True, "the panel's own settings opened")
@@ -2383,11 +2437,13 @@ def run_interaction_matrix(free_panel):
         configure("bottom", {"visibilityMode": "always"})
         taken_or_report(lambda: held()["hiding"] == "none", "the panel always visible again")
         side_edge, flat_edge = (across, start["edge"]) if side else (start["edge"], across)
+        past_the_passes()
         edit_in_plasma(f"p.location = '{side_edge}'; p.height = 300; p.lengthMode = 'custom'; "
                        "p.minimumLength = 200; p.maximumLength = 200;", None, "plasma-edit-8-thick-side")
         taken_or_report(lambda: (lambda now: now.get("edge") == side_edge and int(now.get("width") or 0) == 300
                                  and int(now.get("height") or 0) == 200 and now.get("dynamic") is False)(record()),
                         "the panel takes Plasma's side edge, 300 px thick and 200 long")
+        past_the_passes()
         back = edit_in_plasma(f"p.location = '{flat_edge}'; p.minimumLength = 200; p.maximumLength = 200;",
                               "plasma-edit-9-thick-back-during", "plasma-edit-10-thick-back-after")
         assert back["edge"] == flat_edge and int(back["thickness"]) == 300 and back["lengthMode"] == "custom", \
@@ -2398,10 +2454,10 @@ def run_interaction_matrix(free_panel):
                                  and int(now.get("width") or 0) == back["window"][1]
                                  and now.get("dynamic") is False)(record()),
                         "the panel moved back keeps the thickness and the length Plasma shows, neither turned")
-        wait_for(lambda: int(held()["thickness"]) == 300 and place_and_length() == as_shown(back),
-                 "the panel where, as thick and as long as Plasma showed it")
+        wait_for(lambda: int(held()["thickness"]) == 300 and stays_there(back, 200),
+                 "the panel where and as thick as Plasma showed it, at least as long")
         past_the_passes()
-        assert int(held()["thickness"]) == 300 and place_and_length() == as_shown(back), (held(), back)
+        assert int(held()["thickness"]) == 300 and stays_there(back, 200), (place_and_length(), back)
 
         configure("bottom", own)
         configure("bottom", dict(kept, offset=0))
@@ -2409,15 +2465,15 @@ def run_interaction_matrix(free_panel):
                  "the panel set back where it was")
         print("PASS: what Plasma's own edit mode and panel settings change of an edge panel's edge, thickness, "
               "hiding, alignment, spot along the edge and length stays and becomes its own settings, the panel "
-              "staying where and as long as Plasma shows it, Plasma's Fill along the whole edge; Windows go below "
+              "staying where Plasma shows it and growing with its icons from there, Plasma's Fill along the whole edge; Windows go below "
               "is put back; a "
               "moved panel with stands draws its dock past itself along the edge it now stands on; a side panel "
               "made thicker than it is long and than 256 px keeps the thickness and the length Plasma shows when "
               "moved back to a flat edge where Plasma shows it as long as on the side edge", flush=True)
 
     # Two of Plasma's panels at the same end of one edge, each set to a
-    # length: the later one stands past the earlier one, the earlier one's
-    # length and 8 px more from that end, not over it. The bottom panel is
+    # length: the later one stands past the earlier one, the length the
+    # earlier one shows and 8 px more from that end, not over it. The bottom panel is
     # set 500 px long at the start of the bottom edge; a new panel, added on
     # a free edge as Panel Studio adds one, is moved to the start of the
     # bottom edge and set 400 px long. Both have the plain look, so the
@@ -2453,7 +2509,10 @@ def run_interaction_matrix(free_panel):
         try:
             # A new panel's dock reports once Plasma has loaded it.
             wait_for(lambda: observations.get(("host", second, "")), "the new panel's dock reports", seconds=30)
-            configure(second, dict(side_by_side, width=400))
+            # Thicker than the first one, so that Plasma's room on the edge goes
+            # to it: the first one, which kept it before, gives it up, or KWin
+            # would stand this panel past the first one's room, off the edge.
+            configure(second, dict(side_by_side, width=400, height=thickness + 16))
 
             # Both panels as Plasma holds them, with their windows along the
             # edge, once both stand at the start of the bottom edge set to a
@@ -2479,7 +2538,9 @@ def run_interaction_matrix(free_panel):
             evidence_shot("side-by-side-1-two-panels")
             first, later = shown["bottom"], shown[second]
             assert first["offset"] == 8, ("the first panel not 8 px in from the start of the edge", first)
-            assert later["offset"] == 8 + 500 + 8, ("the later panel not past the first one", first, later)
+            assert first["window"][1] >= 500, ("the first panel shorter than set", first)
+            assert abs(later["offset"] - (8 + first["window"][1] + 8)) <= 1, \
+                ("the later panel not past the first one", first, later)
             assert later["window"][0] >= first["window"][0] + first["window"][1], \
                 ("the later panel's window over the first one's", first, later)
         finally:
@@ -2493,6 +2554,163 @@ def run_interaction_matrix(free_panel):
         print(f"PASS: two of Plasma's panels at the start of one edge, each set to a length, stand side by side, "
               f"the later one {later['offset']} px in, past the first one ({first['window'][1]} px long from "
               f"{first['window'][0]}), not over it", flush=True)
+
+    # An edge panel set shorter than its icons need: Plasma's panel grows with
+    # them into the free room on its edge, the icons at full size; with the
+    # most icons it takes (20), more than this small screen's edge has room
+    # for, they are drawn smaller, every one inside the panel and the panel on
+    # the screen, also with a side panel at the edge's far end, and one more
+    # is refused. A panel listed after one that fits its content, at
+    # the same corner, stands past the length that one shows. Pictures are
+    # taken before the checks, and a check that fails is reported once
+    # everything is set back. On the top edge, where the private desktop has
+    # no panel of its own.
+    def panels_grow_with_their_icons():
+        icons = ("system-file-manager", "utilities-terminal", "internet-web-browser", "accessories-calculator",
+                 "applications-graphics", "applications-games", "applications-multimedia", "applications-office",
+                 "accessories-text-editor", "help-browser")
+        before = panel_call("dockConfiguration", "(s)", ("bottom",))
+        kept = {key: before.get(key) for key in ("edge", "width", "height", "lengthMode", "dynamic", "alignment",
+                                                  "visibilityMode", "offset")
+                if before.get(key) is not None}
+        own = {key: before.get(key) for key in plain_look if before.get(key) is not None}
+        thickness = int(before["width" if before.get("edge") in ("left", "right") else "height"])
+        at_the_start = dict(plain_look, edge="top", visibilityMode="always", alignment="start", height=thickness,
+                            offset=0)
+        pinned = {}
+        failed = []
+
+        def host(panel="bottom"):
+            return observations.get(("host", panel, ""), {})
+
+        def entries():
+            return panel_call("dockEntriesForPanel", "(ss)", ("bottom", "hybrid"))
+
+        def pinned_there():
+            return sum(1 for row in entries() if row["pinned"])
+
+        def fixtures(count):
+            urls = []
+            for number in range(len(pinned) + 1, len(pinned) + count + 1):
+                name = "Row fixture " + str(number)
+                path = root / "data/applications" / f"org.archdock.rowfixture{number}.desktop"
+                path.write_text("[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/usr/bin/true\nIcon="
+                                + icons[number % len(icons)] + "\n")
+                urls.append((name, path))
+            return urls
+
+        def pin(count):
+            added = fixtures(count)
+            assert panel_call("pinDockUrls", "(as)", ([path.as_uri() for _, path in added],))
+            pinned.update(added)
+            wait_for(lambda: set(pinned) <= {row["displayName"] for row in entries()},
+                     f"{len(pinned)} row fixtures pinned", 20)
+
+        def unpin(names):
+            for row in entries():
+                if row["displayName"] in names:
+                    assert panel_call("togglePinnedDockEntry", "(s)", (row["appId"],))
+            for name in names:
+                pinned.pop(name, None)
+            wait_for(lambda: not any(row["displayName"] in names for row in entries()), "row fixtures unpinned", 20)
+
+        # The panel's window along the edge and the dock in it, once two
+        # readings a second apart agree.
+        def settled(panels=("bottom",)):
+            def now():
+                return {panel: (panel_window("top", panel), host(panel).get("rowFit"),
+                                host(panel).get("iconEnds"), host(panel).get("sceneAlong"))
+                        for panel in panels}
+
+            # Every icon there is stands in the bottom panel's row: Plasma can
+            # take seconds to make many new ones.
+            def same():
+                first = now()
+                time.sleep(1)
+                pump()
+                return first if (all(state[0] and state[2] for state in first.values()) and first == now()
+                                 and host().get("entryCount") == len(entries())
+                                 and not any(host(panel).get("growsNow") for panel in panels)
+                                 and (host().get("panelLength") == 0 or abs(
+                                     host().get("panelLength", 0) - host().get("settledAlong", 0)) < 2)) else None
+
+            time.sleep(1)
+            return wait_for(same, "the panels along the top edge settled", 30)
+
+        def check(holds, description, seen):
+            if not holds:
+                failed.append((description, seen))
+
+        def icons_inside(state):
+            window, _, ends, along = state
+            return ends[0] >= -1 and ends[1] <= along + 1 and along <= window[1] + 1
+
+        second = ""
+        try:
+            configure("bottom", dict(at_the_start, dynamic=False, width=120))
+            pin(6)
+            short = settled()["bottom"]
+            evidence_shot("grows-1-more-icons-than-its-length")
+            check(short[0][1] > 120 + 60 and short[1] == 1 and icons_inside(short),
+                  "a panel set to 120 px with more icons as long as they need, at full size", short)
+            asked_at = time.time() * 1000
+            pin(1)
+            longer = settled()["bottom"]
+            shrunk = [dip for dip in host().get("rowFitDips") or [] if dip[0] > asked_at]
+            check(not shrunk, "no icon drawn smaller while the panel grew for one more (when, ms, how small)", shrunk)
+            check(longer[0][1] > short[0][1] + 20 and longer[0][0] == short[0][0] and longer[1] == 1,
+                  "one more icon: the panel longer by its place, starting where it did", (short, longer))
+
+            pin(20 - pinned_there())
+            whole = settled()["bottom"]
+            most = len(entries())
+            refused = panel_call("pinDockUrls", "(as)", ([path.as_uri() for _, path in fixtures(1)],))
+            time.sleep(1)
+            check(not refused and len(entries()) == most and pinned_there() == 20,
+                  "a twenty-first icon refused", (refused, most, len(entries())))
+            evidence_shot("grows-2-more-icons-than-the-edge")
+            check(icons_inside(whole) and 0 < whole[1] < 1 and whole[0][0] >= 0
+                  and whole[0][0] + whole[0][1] <= screen_width,
+                  "more icons than the edge has room for: all drawn, smaller, inside the panel on the screen", whole)
+            free_edge = next(edge for edge in ("right", "left")
+                             if edge not in panel_call("occupiedScreenEdges"))
+            second = panel_call("createNativePanel", "(ss)", (free_edge, "launcher"))
+            assert second, f"no new edge panel on the {free_edge} edge"
+            wait_for(lambda: host(second), "the new panel's dock reports", seconds=30)
+            configure(second, dict(plain_look, visibilityMode="always"))
+            beside = settled()["bottom"]
+            check(icons_inside(beside) and beside[0][0] >= 0 and beside[0][0] + beside[0][1] <= screen_width,
+                  f"with a panel on the {free_edge} edge: still all inside, on the screen", beside)
+
+            unpin([name for name in pinned if int(name.split()[-1]) > 6])
+            settled()
+            configure("bottom", {"lengthMode": "fit"})
+            configure(second, dict(at_the_start, dynamic=False, width=200))
+            try:
+                wait_for(lambda: panel_window("top", second) and str(
+                    panel_call("dockConfiguration", "(s)", (second,)).get("edge")) == "top",
+                    "the second panel on the top edge", seconds=30)
+            except AssertionError as late:
+                raise AssertionError(("the second panel is not known on the top edge", host(second).get("nativeState"),
+                                      host(second).get("nativeBounds"), kwin_geometry()["windows"])) from late
+            both = settled(("bottom", second))
+            evidence_shot("grows-3-two-panels-at-one-corner")
+            first_window, later_window = both["bottom"][0], both[second][0]
+            check(first_window[1] > 200 and later_window[0] >= first_window[0] + first_window[1],
+                  "a panel after one that fits its content stands past the length that one shows", both)
+        finally:
+            if second:
+                removal = panel_call("removePanel", "(s)", (second,))
+                assert removal["success"], removal
+                wait_for(lambda: panel_window("top", second) is None, "the new panel gone", seconds=30)
+            unpin(list(pinned))
+            configure("bottom", own)
+            configure("bottom", kept)
+        assert not failed, failed
+        print(f"PASS: a panel set to 120 px is {short[0][1]} px long with its icons and {longer[0][1]} px with one "
+              f"more; with 20 icons, the most it takes, they are drawn {whole[1]:.2f} times their size, all inside the panel "
+              f"{whole[0]} on the screen; a panel after one that fits its content starts at {later_window[0]} px, "
+              f"past that one's end at {first_window[0] + first_window[1]} px", flush=True)
 
     folder_app_ids = {}
 
@@ -4229,6 +4447,7 @@ def run_interaction_matrix(free_panel):
         used_cover_panel_over_a_maximized_window()
         plasma_edits_of_the_panel_are_kept()
         plasma_panels_at_one_end_stand_side_by_side()
+        panels_grow_with_their_icons()
 
     def run_runtime_ui_matrix():
         import subprocess

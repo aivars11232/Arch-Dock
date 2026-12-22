@@ -50,7 +50,9 @@ Item {
     readonly property bool drawsEdgePanel: edgePanelEdge.length > 0
     // How long a Plasma-held panel runs along its edge, as the dock has it:
     // its screen's side where it fills the edge, else its own length held
-    // to the side; its own length where the screen is not known.
+    // to the side, or longer where its icons need more, up to 8 px from each
+    // end of the edge (another panel standing nearer is not known here);
+    // where the screen is not known, its own length or what its icons need.
     readonly property real plasmaPanelLength: {
         const definition = panelDefinition || ({})
         const vertical = drawnMode === "vertical"
@@ -58,7 +60,9 @@ Item {
         const own = Number((vertical ? definition.height : definition.width) || 0)
         if (side > 0 && String(definition.lengthMode || "") === "fill")
             return side
-        return side > 0 ? Math.min(own, side) : own
+        const set = side > 0 ? Math.min(own, side) : own
+        const needed = panelScene.edgeLookLength + panelScene.madeDecorationAlong
+        return Math.max(set, side > 0 ? Math.min(needed, side - 16) : needed)
     }
     // How thick that panel is, across its edge.
     readonly property real edgeThickness: {

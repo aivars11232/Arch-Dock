@@ -684,7 +684,7 @@ QList<EdgePlanEntry> planEdge(int side, const QList<EdgePlanPanel> &panels, cons
         QList<Stretch> taken;
         for (const EdgeWall &wall : walls)
         {
-            if (wall.clearance < panel.depth)
+            if (wall.clearance < panel.clearance + panel.depth && wall.reach > panel.clearance)
             {
                 taken.append(withGaps(wall.along));
             }

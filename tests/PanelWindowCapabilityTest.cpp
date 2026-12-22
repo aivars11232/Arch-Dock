@@ -416,6 +416,8 @@ public:
     SecondPanel second;
     // The scripts that set a panel's hiding or switched it off or on.
     int hidingWrites = 0;
+    // The panels Plasma was asked to decide about the room of again.
+    QStringList roomAsked;
     // Whether the scripts that read or set the panel's edge, thickness,
     // alignment and lengths are played too.
     bool playsPlacement = false;
@@ -509,6 +511,11 @@ public Q_SLOTS:
             {
                 return QStringLiteral("ARCHDOCK_RESULT:%1").arg(putTrialStateBack(script) ? 1 : 0);
             }
+        }
+        if (script.contains(QStringLiteral("panel.hiding = 'dodgewindows';panel.hiding = 'none';")))
+        {
+            roomAsked.append(script.contains(QStringLiteral("panelById(43)")) ? second.panel : heldPanel);
+            return QStringLiteral("ARCHDOCK_RESULT:1");
         }
         const bool hiding = script.contains(QStringLiteral("var actualHiding")) &&
             script.contains(QStringLiteral("var temporaryCode"));
@@ -948,12 +955,14 @@ private slots:
     void plasmaEditsOfTwoPanelsOnOneEdgeAreKept();
     void presetTrialLeavesAGrownPanelsLengthToPlasma();
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
+    void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
     void freeFolderIconsUseNativeMetadata();
     void freePanelAreasAreShared();
     void panelsHoldTheIconsTheirShapeHasRoomFor();
+    void edgePanelsHoldTwentyIcons();
     void studioOffersTheMobiusStrip();
     void decorationSettingsFollowTheDecoration();
     void hologramSettingsFollowEachPart();
@@ -1234,6 +1243,56 @@ void PanelWindowCapabilityTest::panelsHoldTheIconsTheirShapeHasRoomFor()
     // A row grows with its icons: no limit there.
     QVERIFY(set({{"layout", "horizontal"}}).value("success").toBool());
     QCOMPARE(backend.panelIconRoom(panel).value("capacity").toInt(), -1);
+}
+
+// An edge panel takes at most twenty icons, all the edge panels that share
+// their launchers together and an Empty one on its own: a drop that would
+// pass that is refused whole, and an application is not pinned past it. One
+// already there needs no room, and one removed makes room for another.
+void PanelWindowCapabilityTest::edgePanelsHoldTwentyIcons()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QStringList urls;
+    for (int index = 0; index < 22; ++index) {
+        const QString folder = files.filePath("Folder " + QString::number(index));
+        QVERIFY(QDir().mkpath(folder));
+        urls.append(QUrl::fromLocalFile(folder).toString());
+    }
+    const QString shared = QStringLiteral("bottom");
+    const auto room = [&backend](const QString &panel, const char *what) {
+        return backend.panelIconRoom(panel).value(QLatin1String(what)).toInt();
+    };
+    QCOMPARE(room(shared, "capacity"), 20);
+    const int before = room(shared, "count");
+    QVERIFY(before < 18);
+    QVERIFY(backend.pinDockUrls(urls.mid(0, 18 - before)));
+    QCOMPARE(room(shared, "count"), 18);
+    QVERIFY2(!backend.pinDockUrls(urls.mid(18, 3)), "three more on a panel of eighteen");
+    QCOMPARE(room(shared, "count"), 18);
+    QVERIFY(backend.pinDockUrls(urls.mid(18, 2)));
+    QCOMPARE(room(shared, "count"), 20);
+    QVERIFY2(!backend.pinDockUrl(urls.at(20)), "a twenty-first icon");
+    QVERIFY(backend.pinDockUrls({urls.at(18), urls.at(19)}));
+    QCOMPARE(room(shared, "count"), 20);
+    QVERIFY(backend.togglePinnedDockEntry(QStringLiteral("file:") + QUrl(urls.at(19)).toLocalFile()));
+    QCOMPARE(room(shared, "count"), 19);
+    QVERIFY(backend.pinPanelUrls(shared, {urls.at(20)}));
+    QCOMPARE(room(shared, "count"), 20);
+
+    // An Empty panel's own icons are counted apart from the shared ones.
+    const QString own = QStringLiteral("top");
+    QVERIFY(backend.applyPanelSettingsTransaction(own, registry->panelDefinition(own)->settingsRevision,
+                                                  {{"type", "empty"}}).value("success").toBool());
+    QCOMPARE(room(own, "count"), 0);
+    QVERIFY(backend.pinPanelUrls(own, urls.mid(0, 20)));
+    QVERIFY(!backend.pinPanelUrls(own, {urls.at(20)}));
+    QCOMPARE(room(own, "count"), 20);
 }
 
 // Panel Studio offers a free panel the Möbius strip by name, as its layout
@@ -5611,6 +5670,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaEditsOfTwoPanelsOnOneEdgeAreKept"),
         QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
+        QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -9748,6 +9808,81 @@ void PanelWindowCapabilityTest::plasmaPanelsMoveOnWhenAnEarlierOneGrows()
     QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|300|76|false"));
     QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|none|200|76|false"));
     QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
+}
+
+// Two Always visible panels on one edge can both come to keep Plasma's room
+// there (Plasma asks a panel only after that panel itself moved), and KWin
+// then shows one of them further in, past the other. Plasma is asked about
+// both again, once, and not where a panel stands as it is held or is only
+// passing there.
+void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    const QString first = QStringLiteral("bottom");
+    const QString second = QStringLiteral("top");
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300}}));
+    QVERIFY(holdSecondEditedPanel(window, *registry, bus.shell, second,
+                                  {{QStringLiteral("alignment"), QStringLiteral("start")},
+                                   {QStringLiteral("width"), 200}}));
+    QVERIFY(panelPassesOver(window));
+    bus.shell.roomAsked.clear();
+
+    // Where KWin shows a panel's window and where its dock says Plasma holds
+    // it.
+    const auto show = [&window](const QString &name, const QRectF &frame)
+    {
+        window.windowWatcherForTesting().reportNativePanelForTesting(name, frame);
+    };
+    const auto dockTells = [&window](const QString &panel, const QRectF &held)
+    {
+        return window.nativePanelHostState(panel, {{QStringLiteral("x"), held.x()}, {QStringLiteral("y"), held.y()},
+                                                   {QStringLiteral("width"), held.width()},
+                                                   {QStringLiteral("height"), held.height()}})
+            .value(QStringLiteral("available")).toBool();
+    };
+    const QRectF firstHeld(8, screen.height() - 76, 300, 76);
+    const QRectF secondHeld(316, screen.height() - 76, 200, 76);
+    show(QStringLiteral("first-window"), firstHeld);
+    QVERIFY(dockTells(first, firstHeld));
+
+    // Passing further in while Plasma moves it.
+    show(QStringLiteral("second-window"), secondHeld.translated(0, -76));
+    QVERIFY(!dockTells(second, secondHeld));
+    QTest::qWait(300);
+    show(QStringLiteral("second-window"), secondHeld);
+    QVERIFY(dockTells(second, secondHeld));
+    QTest::qWait(900);
+    QCOMPARE(bus.shell.roomAsked, QStringList{});
+
+    // Staying there: both panels are asked about, once.
+    show(QStringLiteral("second-window"), secondHeld.translated(0, -76));
+    QVERIFY(!dockTells(second, secondHeld));
+    QTRY_COMPARE(bus.shell.roomAsked.size(), 2);
+    QVERIFY(bus.shell.roomAsked.contains(first) && bus.shell.roomAsked.contains(second));
+    QVERIFY(!dockTells(second, secondHeld));
+    QTest::qWait(900);
+    QCOMPARE(bus.shell.roomAsked.size(), 2);
+
+    // Back at the edge and further in once more, by less than half its
+    // depth: asked about again.
+    show(QStringLiteral("second-window"), secondHeld);
+    QVERIFY(dockTells(second, secondHeld));
+    show(QStringLiteral("second-window"), secondHeld.translated(0, -30));
+    (void)dockTells(second, secondHeld);
+    QTRY_COMPARE(bus.shell.roomAsked.size(), 4);
 }
 
 // The live applet's resting presentation state is
@@ -14541,6 +14676,22 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             ": (root.fillsPlasmaPanel ? implicitHeight : -1)"),
              QStringLiteral("natural: Math.max(0, Number(activeDockRepresentation.lengthAsked) || 0), "
                             "slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width"),
+             // The panel can hold the dock shorter than it asks, and a row
+             // too long for the whole edge is then drawn to fit, also where
+             // the panel fits its content.
+             QStringLiteral("Layout.minimumWidth: root.plasmaLengthChoice !== \"\" && !root.vertical "
+                            "? Math.min(implicitWidth, height) : implicitWidth"),
+             QStringLiteral("Layout.minimumHeight: root.plasmaLengthChoice !== \"\" && root.vertical "
+                            "? Math.min(implicitHeight, width) : implicitHeight"),
+             // For the moment a panel takes to grow, the row keeps its size.
+             QStringLiteral("panelLength: !representation.growsNow "
+                            "&& (root.fillsPlasmaPanel || representation.heldShort) ? settledLength : 0"),
+             // A row drawn to fit an edge panel's length draws its icons as
+             // much smaller as their places (PanelScene's sceneRowFit), and
+             // keeps the room for a hop as much smaller as the icon.
+             QStringLiteral("baseSize: Number(parent.sceneGeometry.iconSize "
+                            "|| root.baseCellSize * (Number(parent.sceneRowFit) || 1))"),
+             QStringLiteral("growthHop: root.motionHeadroom * (Number(parent.sceneRowFit) || 1)"),
              QStringLiteral("model: root.barWidgetIcons.length")})
         QVERIFY2(applet.contains(code), qPrintable(QStringLiteral("main.qml no longer has: ") + code));
     // Each segment of a Plasma-held edge panel takes its room from that
@@ -15518,7 +15669,8 @@ void PanelWindowCapabilityTest::openingStudioChecksRestartNeeded()
 // offset). A placement asked for over the bus is taken as the panel's
 // settings would hold it: a Start spelled otherwise is the start, and an
 // offset too large for any number does not wrap round to the corner: the
-// panel stands as far along as it still fits. (On this screen its end stops
+// panel stands as far along as it still fits, 8 px short of the screen's end.
+// (On this screen its end stops
 // the panel before the Offset's own range does; that range is checked on a
 // wider screen, in plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot.)
 void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot_data()
@@ -15539,7 +15691,7 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot_data()
     {
         QTest::addRow("at the start, %s", qPrintable(read)) << atTheStart << none << read << 100;
         QTest::addRow("at the end, %s", qPrintable(read)) << atTheEnd << none << read << 100;
-        QTest::addRow("too far to fit, %s", qPrintable(read)) << tooFar << none << read << 80;
+        QTest::addRow("too far to fit, %s", qPrintable(read)) << tooFar << none << read << 72;
         QTest::addRow("as long as the edge, %s", qPrintable(read)) << edgeLong << none << read << 0;
         // What the old code asks as well: what the new rule must not change.
         QTest::addRow("in the middle, %s", qPrintable(read)) << inTheMiddle << none << read << 8;
@@ -15548,7 +15700,7 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot_data()
         << inTheMiddle << QVariantMap{{"alignment", "Start"}, {"offset", 100}} << "requested" << 108;
     QTest::newRow("an offset no screen holds, requested")
         << QVariantMap{{"alignment", "start"}, {"width", 600}} << QVariantMap{{"offset", 2147483647}}
-        << "requested" << 200;
+        << "requested" << 192;
 }
 
 void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot()
@@ -15585,10 +15737,11 @@ void PanelWindowCapabilityTest::plasmaPanelsAreAskedForTheirOwnSpot()
 // start of a side edge stands at its bottom, a bar of Arch Dock's own at its
 // top. Panels at the other end or in the middle count nothing, nor does one
 // switched off; one that fits its content counts with the length its
-// settings keep. Here the top panel (or, after a bar, a panel listed after
-// it), held by Plasma and 300 px long, stands past the bottom panel listed
-// before it, and Panel Studio's Offset for it reaches from its corner to 8 px
-// short of the screen's end (the screen is 800 px wide).
+// settings keep until KWin shows its window. Here the top panel (or, after
+// a bar, a panel listed after it), held by Plasma and 300 px long, stands
+// past the bottom panel listed before it, and Panel Studio's Offset for it
+// reaches from its corner to 8 px short of the screen's end (the screen is
+// 800 px wide).
 void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data()
 {
     QTest::addColumn<QVariantMap>("first");
@@ -15632,14 +15785,15 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data(
     // Where KWin shows the first panel's window (its dock tells which it
     // is), the first is as long as shown there: fitting its content, or
     // grown with its icons past the length set for it ("shown", read by
-    // the test).
+    // the test). The second is short enough to stand past it.
+    const QVariantMap shorter{{"width", 250}};
     QTest::newRow("the first fitting its content, shown 500 long")
-        << with(first, {{"dynamic", true}, {"shown", 500}}) << false << second << "requested" << "516";
-    QTest::newRow("the first grown to 500") << with(first, {{"shown", 500}}) << false << second << "requested"
-                                            << "516";
+        << with(first, {{"dynamic", true}, {"shown", 500}}) << false << with(second, shorter) << "requested" << "516";
+    QTest::newRow("the first grown to 500")
+        << with(first, {{"shown", 500}}) << false << with(second, shorter) << "requested" << "516";
     QTest::newRow("both at the end, the first shown 500 long")
         << with(first, {{"alignment", "end"}, {"dynamic", true}, {"shown", 500}}) << false
-        << with(second, atTheEnd) << "requested" << "516";
+        << with(with(second, atTheEnd), shorter) << "requested" << "516";
 }
 
 void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()

@@ -1826,7 +1826,7 @@ Window {
         const custom = String(panelValue("lengthMode", "fixed")) === "fixed";
         return rows.filter(function(row) {
             if (row.key === "lengthMode")
-                row.description = qsTr("Fill runs the whole edge, Fit content is as long as what the panel holds, Custom is as long as set here.");
+                row.description = qsTr("Fill runs the whole edge, Fit content is as long as what the panel holds, Custom is at least as long as set here, and longer when its icons need more room.");
             return custom || row.key !== lengthKey;
         });
     }

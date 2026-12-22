@@ -1451,13 +1451,18 @@ native_panel_placement_snapshot() {
         gvariant_string
 }
 
+# A panel's thickness, length mode, two length limits and length as Plasma
+# holds them, and how long its screen's side along its edge is.
 native_panel_geometry_snapshot() {
     local containment_id="$1"
     plasma_script \
-        "var panel = panelById($containment_id); if (!panel) { print('missing'); } else if (!(screenCount > Math.max(Number(panel.screen), 0))) { print('screen-unavailable'); } else { print([String(panel.height), String(panel.lengthMode).toLowerCase(), String(panel.minimumLength), String(panel.maximumLength), String(panel.length)].join('|')); }" |
+        "var panel = panelById($containment_id); if (!panel) { print('missing'); } else if (!(screenCount > Math.max(Number(panel.screen), 0))) { print('screen-unavailable'); } else { print([String(panel.height), String(panel.lengthMode).toLowerCase(), String(panel.minimumLength), String(panel.maximumLength), String(panel.length), String(['left', 'right'].includes(String(panel.location).toLowerCase()) ? screenGeometry(panel.screen).height : screenGeometry(panel.screen).width)].join('|')); }" |
         gvariant_string
 }
 
+# `room` for the expected longer limit: a panel set to a length may grow into
+# the free room on its edge, so its longer limit is more than its length and
+# ends at least 8 px before each end of its screen's side.
 native_panel_geometry_matches() {
     local actual_snapshot="$1"
     local expected_thickness="$2"
@@ -1470,9 +1475,16 @@ native_panel_geometry_matches() {
     local actual_minimum=''
     local actual_maximum=''
     local actual_length=''
+    local actual_side=''
     IFS='|' read -r \
         actual_thickness actual_mode actual_minimum actual_maximum actual_length \
-        <<<"$actual_snapshot"
+        actual_side <<<"$actual_snapshot"
+    if [[ "$expected_maximum" == 'room' ]]; then
+        [[ "$actual_minimum" =~ ^[0-9]+$ && "$actual_maximum" =~ ^[0-9]+$ &&
+            "$actual_side" =~ ^[0-9]+$ ]] || return 1
+        ((actual_maximum > actual_minimum && actual_maximum <= actual_side - 16)) || return 1
+        expected_maximum="$actual_maximum"
+    fi
     [[ "$actual_thickness" == "$expected_thickness" &&
         "$actual_mode" == "$expected_mode" &&
         "$actual_minimum" == "$expected_minimum" &&
@@ -2322,7 +2334,7 @@ run_session() {
     require_native_panel_placement \
         "$first_containment_id" "$panel_id" bottom center 'managed panel creation'
     require_native_panel_geometry \
-        "$first_containment_id" 76 custom 720 720 '*' 'managed panel creation'
+        "$first_containment_id" 76 custom 720 room '*' 'managed panel creation'
 
     local transaction_revision
     transaction_revision="$(panel_registry_value "$panel_id" settingsRevision)"
@@ -2391,7 +2403,7 @@ run_session() {
         "$first_containment_id" "$panel_id" bottom center \
         'transaction host-failure rollback'
     require_native_panel_geometry \
-        "$first_containment_id" 76 custom 720 720 '*' \
+        "$first_containment_id" 76 custom 720 room '*' \
         'transaction host-failure rollback'
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" \
@@ -2579,7 +2591,7 @@ run_session() {
     ARCHDOCK_VISIBILITY_WINDOW_PID=''
 
     require_native_panel_geometry \
-        "$first_containment_id" 76 custom 720 720 '*' \
+        "$first_containment_id" 76 custom 720 room '*' \
         'visibility geometry preservation'
     [[ "$(owned_panel_record "$panel_id")" == "$first_record" &&
         "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" &&
@@ -2641,7 +2653,7 @@ run_session() {
     # own items (since 27 October), and nothing else.
     require_visual_dock "$empty_containment_id" "$empty_panel_id" empty
     require_native_panel_geometry \
-        "$empty_containment_id" 76 custom 720 720 '*' 'top empty panel creation'
+        "$empty_containment_id" 76 custom 720 room '*' 'top empty panel creation'
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" 'empty panel creation'
     legacy_control_id="$(add_legacy_control_applet "$empty_containment_id" "$empty_panel_id")"
@@ -2708,7 +2720,7 @@ run_session() {
     wait_for_native_panel_placement \
         "$first_containment_id" "$panel_id" left right 'vertical-start recovery'
     wait_for_native_panel_geometry \
-        "$first_containment_id" 92 custom 640 640 '*' 'vertical fixed geometry recovery'
+        "$first_containment_id" 92 custom 640 room '*' 'vertical fixed geometry recovery'
     wait_for_applied_native_placement "$panel_id" 92 'vertical fixed geometry recovery'
     [[ "$(owned_panel_record "$panel_id")" == "$first_record" &&
         "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" ]] || {
@@ -2724,7 +2736,7 @@ run_session() {
     start_arch_dock arch-dock-unsupported-floating.log
     require_false_reply "$(panel_call createNativeKdePanel "$panel_id")"
     require_native_panel_geometry \
-        "$first_containment_id" 92 custom 640 640 '*' 'unsupported floating refusal'
+        "$first_containment_id" 92 custom 640 room '*' 'unsupported floating refusal'
     [[ "$(owned_panel_record "$panel_id")" == "$first_record" &&
         "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" ]] || {
         printf 'Unsupported floating request changed the owned native panel identity.\n' >&2
@@ -2738,7 +2750,7 @@ run_session() {
     set_panel_registry_geometry "$panel_id" false 104 680
     start_arch_dock arch-dock-supported-geometry.log
     wait_for_native_panel_geometry \
-        "$first_containment_id" 104 custom 680 680 '*' 'supported geometry after refusal'
+        "$first_containment_id" 104 custom 680 room '*' 'supported geometry after refusal'
     [[ "$(owned_panel_record "$panel_id")" == "$first_record" &&
         "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" ]] || {
         printf 'Supported geometry update changed the owned native panel identity.\n' >&2
@@ -2767,7 +2779,7 @@ run_session() {
     require_native_panel_placement \
         "$first_containment_id" "$panel_id" left left 'structured placement success'
     require_native_panel_geometry \
-        "$first_containment_id" 112 custom 700 700 '*' 'structured placement success'
+        "$first_containment_id" 112 custom 700 room '*' 'structured placement success'
     require_structured_placement_reply \
         "$(panel_call nativePanelPlacementStatus "$panel_id")" applied true ''
     require_unrelated_panel_unchanged \
@@ -2792,7 +2804,7 @@ run_session() {
     require_native_panel_placement \
         "$first_containment_id" "$panel_id" left left 'structured unsupported refusal'
     require_native_panel_geometry \
-        "$first_containment_id" 112 custom 700 700 '*' 'structured unsupported refusal'
+        "$first_containment_id" 112 custom 700 room '*' 'structured unsupported refusal'
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" 'structured unsupported refusal'
     log_session_phase 'reported unsupported floating margin without changing saved or host state'
@@ -2865,7 +2877,7 @@ run_session() {
     require_native_panel_placement \
         "$first_containment_id" "$panel_id" left left 'structured persistence rollback'
     require_native_panel_geometry \
-        "$first_containment_id" 112 custom 700 700 '*' 'structured persistence rollback'
+        "$first_containment_id" 112 custom 700 room '*' 'structured persistence rollback'
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" 'structured persistence rollback'
     log_session_phase 'rolled Plasma host back after checked persistence failure'

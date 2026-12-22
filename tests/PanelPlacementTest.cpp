@@ -38,7 +38,8 @@ QString endName(ArchDock::EdgeEnd end)
 // length[/wanted]", its end first, last or middle, the length set for it
 // and the length its icons need; then, where the row gives them,
 // "own=<its own Offset>", "depth=<its size across the edge>" (48 where not
-// given), "shown=<the length it shows>", "frame=<start>+<length>" (where
+// given), "past=<how far from the screen's edge KWin shows it>",
+// "shown=<the length it shows>", "frame=<start>+<length>" (where
 // KWin shows it along the edge) and "written=<end>:<offset>" (where Plasma
 // was last asked to stand it).
 ArchDock::EdgePlanPanel planPanel(const QString &text)
@@ -60,6 +61,8 @@ ArchDock::EdgePlanPanel planPanel(const QString &text)
             panel.ownOffset = value.toInt();
         else if (key == QLatin1String("depth"))
             panel.depth = value.toInt();
+        else if (key == QLatin1String("past"))
+            panel.clearance = value.toInt();
         else if (key == QLatin1String("shown"))
             panel.shownLength = value.toInt();
         else if (key == QLatin1String("frame"))
@@ -73,13 +76,18 @@ ArchDock::EdgePlanPanel planPanel(const QString &text)
 }
 
 // Another panel's window in the strip along the edge, "start+length
-// clearance": where it stands along the edge, and how far from the screen's
-// edge it begins.
+// clearance[..reach]": where it stands along the edge, and how far from the
+// screen's edge it begins and, where given, ends.
 ArchDock::EdgeWall planWall(const QString &text)
 {
     const QString along = text.section(QLatin1Char(' '), 0, 0);
-    return {{along.section(QLatin1Char('+'), 0, 0).toInt(), along.section(QLatin1Char('+'), 1).toInt()},
-            text.section(QLatin1Char(' '), 1).toInt()};
+    const QString across = text.section(QLatin1Char(' '), 1);
+    ArchDock::EdgeWall wall{
+        {along.section(QLatin1Char('+'), 0, 0).toInt(), along.section(QLatin1Char('+'), 1).toInt()},
+        across.section(QStringLiteral(".."), 0, 0).toInt()};
+    if (across.contains(QStringLiteral("..")))
+        wall.reach = across.section(QStringLiteral(".."), 1).toInt();
+    return wall;
 }
 
 // The plan as a row reads it: for a panel that grows, "id end offset
@@ -493,6 +501,20 @@ void PanelPlacementTest::edgePlanGivesEachPanelItsRoom_data()
     QTest::newRow("the same side panel over a deeper panel") << 800 << QStringList{"a first grows 300 depth=76"}
                                                              << QStringList{"0+60 48"}
                                                              << "a first 68 300..724 68+300";
+    // KWin stands a panel in front of another along the same edge that keeps
+    // room there: that one is not in its way, and it grows and moves as if
+    // alone. A side panel reaching down past the other one still is.
+    QTest::newRow("in front of a panel filling the edge") << 800
+        << QStringList{"a middle grows 300/500 depth=76 past=56"} << QStringList{"0+800 0..56"}
+        << "a middle 8 300..784 150+500";
+    QTest::newRow("in front of a panel filling the edge, too little room ahead") << 800
+        << QStringList{"a first grows 300/600 own=300 past=56"} << QStringList{"0+800 0..56"}
+        << "a first 192 300..600 192+600";
+    QTest::newRow("in front of a panel filling the edge, beside a side panel") << 800
+        << QStringList{"a first grows 300 past=56"} << QStringList{"0+800 0..56", "0+60 56..800"}
+        << "a first 68 300..724 68+300";
+    QTest::newRow("over a panel filling the edge that keeps no room") << 800
+        << QStringList{"a first grows 300"} << QStringList{"0+800 0..56"} << "a first 8 300..784 8+300";
     QTest::newRow("laid by KWin beside a side panel: its offset counts from there") << 800
         << QStringList{"a first grows 300 frame=68+300 written=first:8"} << QStringList{"0+60 0"}
         << "a first 8 300..724 68+300";

@@ -147,7 +147,7 @@ Item {
             iconOverrideResolution: // applet
                 parent.sceneEntry.iconOverrideResolution || ({}) // applet
             vertical: root.freeSurface ? false : root.vertical // applet
-            baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize) // applet
+            baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize * (Number(parent.sceneRowFit) || 1)) // applet
             entryGeometry: parent.sceneGeometry // applet
             magnification: root.magnification // applet
             magnificationEnabled: root.configuration.magnificationEnabled // applet

@@ -152,6 +152,8 @@ std::optional<int> panelIconCapacity(const QString &layout, int radius, int icon
 
 std::optional<int> panelIconCapacity(const PanelDefinition &definition, double seen)
 {
+    if (definition.host.kind == PanelHostKind::NativeEdge)
+        return edgePanelIconLimit;
     const QPointF stretch = stretchOf(definition);
     return panelIconCapacity(definition.layout.pathType, definition.layout.radius,
                              definition.iconStyle.size, definition.layout.polygonSides,
@@ -209,6 +211,9 @@ int panelIconCount(const PanelDefinition &definition)
 std::optional<QString> panelIconRoomRefusal(const PanelDefinition &before, const PanelDefinition &after,
                                             double seenBefore, double seenAfter)
 {
+    // An edge panel's row is drawn to fit its edge at any size.
+    if (after.host.kind == PanelHostKind::NativeEdge)
+        return std::nullopt;
     const int icons = panelIconCount(after);
     const std::optional<int> room = panelIconCapacity(after, seenAfter);
     const std::optional<double> space = spaceOf(after, seenAfter);

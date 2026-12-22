@@ -145,16 +145,29 @@ Opacity, which Arch Dock does not set, stay as Plasma's settings leave them.
 Profiles, and a preset trial on the edited panel, are refused until the
 editing ends.
 
-A length taken from Plasma's edit mode is the length Plasma shows when the
-editing ends, and it becomes both of Plasma's length limits: limits dragged
-apart on Plasma's ruler, between which Plasma lets the panel grow and shrink
-with its content, become that one length. It counts Plasma's floating gap as
+A panel set to a length grows with its icons: Plasma is given that length as
+the shorter of its two length limits and the free room on the panel's edge as
+the longer one. On Plasma's ruler only the handle of the shorter limit sets
+the panel's length, also where nothing shown changes until icons are removed;
+the longer limit is put back to the room, and a move to another edge keeps
+the length set. As that longer limit reaches the end of the room, the ruler's
+position handle cannot pull such a panel from one end of its edge into the
+middle (as with Plasma's own panels whose limit is the screen's side); the
+Alignment menu can. While Plasma's edit mode is open such a panel is about 30
+pixels longer, the room Plasma adds for its configure button.
+
+A length taken from Plasma's edit mode otherwise (Custom chosen there for a
+panel that fits its content or fills, or a length set on the ruler for one
+that fits its content) is the length Plasma shows when the editing ends, and
+it becomes the length set for the panel. It counts Plasma's floating gap as
 16 pixels, as Plasma's own theme draws it; a Plasma theme with other floating
 margins can make it a few pixels off. With Panel Studio's Fit content chosen
 during an editing, a length set on Plasma's ruler afterwards is not taken
 where the ruler set it, or where Plasma holds the panel when the editing ends,
 along an edge of the other orientation (the top or bottom against a side) than
-the one Plasma held it on when Fit content was chosen: Plasma keeps the length
+the one Plasma held it on when Fit content was chosen; nor is a length set on
+the ruler after Plasma moved a panel to an edge of the other orientation,
+where no edge was chosen in Panel Studio since: Plasma keeps the length
 limits apart for the two and reads them back on a move across, so Arch Dock
 cannot tell a length set from them, and the panel keeps Fit content. Plasma's
 ruler moves both length limits halfway towards the panel's length in the edit
@@ -165,9 +178,9 @@ the same editing, the menu's Centre for a panel at one end halves the limits
 as a move out of the middle does and leaves the panel there; chosen again it
 centres the panel and moves no limit, while after a further drag it halves
 them once more and moves the panel too. Limits at one
-length, as Arch Dock sets them, the ruler never moves. Where the limits stood
-apart when Arch Dock last read the length (a length set on the ruler, then
-Panel Studio's Apply or a trial in the same editing), Arch Dock tells the
+length, as Arch Dock sets them for a panel that fills its edge, the ruler never
+moves. Where the limits stood apart when Arch Dock last read the length (as
+those of a panel that grows with its icons do), Arch Dock tells the
 ruler's moves from the limits alone: limits that both end within 2 pixels of
 where it read them, or that both moved and end within a pixel of where one or
 two such moves the same way (towards or away from any one length between the
@@ -187,8 +200,9 @@ pixels before a move out or 14 after one, or raising both by up to 12 before a
 move back or 27 after one, and much further the other way, unless one limit
 then ends exactly where it was read); or where both limits moved and end, by
 chance, within a pixel of where one or two such moves could leave them. And
-the ruler's own moves can be taken for a length set, the length
-Plasma then shows becoming the panel's: where the panel in the edit mode was as
+the ruler's own moves can be taken for a length set, the shorter limit
+they leave becoming a growing panel's length and the length Plasma then shows
+another panel's: where the panel in the edit mode was as
 long as its upper limit (the ruler then moves the lower one alone), where the
 ruler took the upper limit past the screen's end and Plasma brought it in
 there, where, since that reading, the ruler moved the limits out of the middle
@@ -204,13 +218,36 @@ A panel's Offset counts from Arch Dock's usual place: 8 pixels in from the
 corner the panel stands at, plus the length and 8 pixels more of each
 switched-on panel listed before it at that corner of the same edge and screen,
 so that it stands past them; a centred panel's usual place is 8 pixels in, and
-panels at the other corner or in the middle are not counted. Panels can still
-cover each other: an earlier panel moved along by its own Offset is counted
-where its usual place is, one that fits its content with the length its
-settings keep rather than the length it shows, and a panel that fits its
-content or is centred stands where Plasma puts it, whatever the usual place.
-The panel moves along when such a panel comes, goes, is switched on or off or
-changes length. The Offset stops 4,096 pixels from the usual place either way,
+panels at the other corner or in the middle are not counted. The length
+counted is the one the earlier panel shows, icons added to it included. The
+panel moves along when such a panel comes, goes, is switched on or off or
+changes length.
+
+A panel set to a length (Panel Studio's Custom) is at least that long and
+grows with its icons into the free room on its edge, 8 pixels short of the
+screen's end and of the next panel. Where the room ahead of it is not enough
+it moves itself back along the edge, and a centred panel leaves the middle;
+the other panels stay where they are, and it goes back toward its own spot
+when it needs less. Only when the whole room is too short are its icons drawn
+smaller. Limits of this:
+- A panel set longer than its free room stands over what is in its way, as
+  little as it can.
+- A panel that fits its content stands where Plasma puts it, whatever the
+  usual place, and can cover another one. Panel Studio offers Fit content
+  only where no panel stands before the panel at its corner, and does not
+  offer a panel that fits its content such an edge or corner; a preset, a
+  profile, a script and Plasma's own edit mode can still put one there.
+- With a Plasma spacer of flexible size beside the dock, the panel runs to the
+  end of its room at once, as Plasma's own panels do.
+- After a Plasma restart the panel shows the length set for it until its
+  widgets have loaded, and then grows.
+- A centred panel that left the middle shows in Plasma's edit mode as standing
+  at the start of its edge.
+- Until KWin has reported the panels' windows, the whole edge counts as free,
+  Plasma's own panels on it too.
+- No panel grows past 4,096 pixels.
+
+The Offset stops 4,096 pixels from the usual place either way,
 as Arch Dock's panel lengths and thickness stop at 4,096 pixels: a spot set in
 Plasma further along than that, which only a screen longer along the edge than
 the usual place, 4,096 pixels and the panel's length together leaves room for
@@ -577,10 +614,10 @@ changes no behaviour.
   it (the saved length stays, for a larger screen), and Panel Studio's length
   goes up to the side, so a screen side longer than 4,096 pixels, the most a
   length can be, is run whole only by Fill.
-- A centred panel set to a length stands 8 pixels to one side of the middle
-  (Arch Dock's usual offset, which Plasma moves a centred panel of a length of
-  its own by), less where the panel is so long that 8 pixels would take it
-  past its screen's end.
+- A centred panel set to a length stands in the very middle of its edge, but
+  Plasma itself reckons it 8 pixels to one side (Arch Dock's usual offset)
+  when it places the panel's popups and decides which windows a panel that
+  dodges them gives way to.
 - An edge panel of the "empty" type is a plain Plasma panel with no Arch Dock
   in it; Panel Studio does not create or offer it, though records from older
   versions keep it.
@@ -736,12 +773,16 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   (edge panels and bars draw their look whole).
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
-- On an edge panel set to a length (Fit content off) a row longer than the
-  panel is drawn smaller until it fits, down to 16 px icons, and cut past
-  that; a skin's or a baked theme's artwork keeps its own length, centred.
-  With Fit content on, and on bars, nothing stops more icons than fit.
-  Panel Studio's preview card is at most half the window tall, so a side
-  panel set to a great length is drawn smaller there.
+- An edge panel's row longer than the whole room on its edge is drawn smaller
+  until it fits, its skin's or baked theme's artwork with it. An edge panel or
+  bar takes at most 20 icons, its widgets not counted; the edge panels that
+  share their launchers hold 20 of them together. Open applications that are
+  not pinned are shown beside them without a limit, so with very many open the
+  icons can still become small, and a panel that already held more keeps them.
+- Panel Studio's preview draws a panel as long as its icons need up to its
+  screen's side; it does not know of other panels on the edge that leave it
+  less room. The preview card is at most half the window tall, so a side panel
+  set to a great length is drawn smaller there.
 - A side panel's flat look is a bottom panel's turned a quarter clockwise:
   its shine along the band's right side, a slab's depth along its left, and
   a picture's relief lit from the screen's top right.

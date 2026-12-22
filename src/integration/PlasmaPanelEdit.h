@@ -124,7 +124,8 @@ namespace ArchDock
 // further, is a person's drag of one handle (the ruler moves the lower limit
 // alone only where the panel is as long as the upper one, also listed there).
 // Plasma holds the panel's length between its limits, so limits at one length,
-// as Arch Dock sets them, the ruler does not move at all.
+// as Arch Dock sets them for a panel that fills its edge, the ruler does not
+// move at all.
 inline bool plasmaRulerMovedTheLimits(const PlasmaPanelHostSettings &before, const PlasmaPanelHostSettings &after)
 {
     if (!before.minimumLength || !before.maximumLength || !after.minimumLength || !after.maximumLength ||

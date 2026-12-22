@@ -185,9 +185,10 @@
   rest of the panel was invisible yet took clicks, opened Plasma's own
   panel menu and held a hiding panel up, and Width changed only that part.
   The dock now fills the panel: its look runs the panel's length, its icons
-  centred on it, and a row longer than the panel is drawn smaller until it
-  fits. Panel Studio's preview shows the panel at its length. With Fit
-  content on nothing changes.
+  centred on it, and a row longer than the panel can get (see "An edge panel
+  grows with its icons" below) is drawn smaller until it fits. Panel
+  Studio's preview shows the panel at its length. With Fit content on
+  nothing changes.
 
 - **Side panels' looks run along them.** On a left or right edge panel or
   bar the look's shine ran down the middle of the band, a slab look's depth
@@ -408,7 +409,9 @@
   such panels at once, the later one could also end off the spot it was moved
   to, by as much as the earlier one's size changed, depending on which change
   Arch Dock took first; the changes are now taken in the panels' order, so it
-  stays where Plasma shows it.
+  stays where Plasma shows it. The later of two Always visible panels
+  on one edge could hang away from the edge by the first one's thickness; it
+  now goes back to the edge within a second.
 
 - **Fill, Fit content and Custom for Bottom, Top and Side.** Panel Studio's
   Size page offers Plasma's three length choices under Plasma's own names,
@@ -428,6 +431,23 @@
   screen's side (never below the length the panel has), and its preview
   draws a filling panel along its screen's side. The same choices for Arch
   Dock's bars.
+
+- **An edge panel grows with its icons.** A panel set to a length shorter
+  than its icons need drew them smaller, and past 16 px cut them off. The
+  length set is now the shortest the panel gets: it grows with its icons into
+  the free room on its edge, up to 8 pixels from the screen's end and from the
+  next panel. Without enough room ahead of it, it moves itself back along the
+  edge, and the other panels stay where they are. Only when the whole room is
+  too short are the icons drawn smaller, all of them inside the panel, with
+  its skin or theme artwork; so are those of a panel that fits its content.
+  An edge panel holds at most 20 icons, its widgets not counted, so they stay
+  large enough to see: one more is refused and the panel says so. Icons already
+  there stay, and an open application that is not pinned still shows.
+  Icons drawn smaller no longer overlap. A panel after one that grows or fits
+  its content stands past the length that one shows, and Panel Studio offers
+  Fit content only where the panel would not stand over an earlier one. In
+  Plasma's edit mode the shortest-length handle sets the panel's length. Panel
+  Studio's preview grows the same way.
 
 ## 0.1.1-56 — 2026-11-30
 

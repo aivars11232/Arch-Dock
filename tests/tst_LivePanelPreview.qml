@@ -540,6 +540,43 @@ TestCase {
         compare(fit.panelSceneItem.panelLength, 0)
     }
 
+    // A panel set shorter than its icons need is previewed as the panel
+    // stands: grown with them, up to 8 px from each end of the edge, and
+    // past that its icons drawn smaller. One filling its edge does not grow.
+    function test_edgePanelPictureGrowsWithItsIcons() {
+        const many = function(count) {
+            const items = []
+            for (let k = 0; k < count; ++k)
+                items.push({ id: "org.example.many-" + k, displayName: "Entry " + k, iconName: "folder" })
+            return items
+        }
+        for (const edge of ["bottom", "left"]) {
+            const side = edge === "left"
+            const own = { dynamic: false, lengthMode: "fixed", screenWidth: 1600, screenHeight: 900 }
+            own[side ? "height" : "width"] = 200
+            const preview = createEdgePreview(edge, "plasma", own)
+            const scene = preview.panelSceneItem
+            preview.orderedEntries = many(10)
+            const along = function() { return side ? scene.height : scene.width }
+            tryVerify(function() { return scene.panelLength > 590 }, 3000, edge + " grown to " + scene.panelLength)
+            compare(scene.panelLength, scene.edgeLookLength)
+            tryVerify(function() { return Math.abs(along() - scene.panelLength) < 1 })
+            compare(scene.edgeLengthFit, 1)
+            preview.orderedEntries = many(40)
+            tryCompare(scene, "panelLength", (side ? 900 : 1600) - 16)
+            tryVerify(function() { return scene.edgeLengthFit < 1 })
+            preview.orderedEntries = many(1)
+            tryCompare(scene, "panelLength", 200)
+        }
+        const fill = createEdgePreview("bottom", "plasma",
+            { dynamic: false, lengthMode: "fill", width: 200, screenWidth: 500, screenHeight: 900 })
+        fill.orderedEntries = many(20)
+        tryCompare(fill.panelSceneItem, "panelLength", 500)
+        const unknown = createEdgePreview("bottom", "plasma", { dynamic: false, width: 200 })
+        unknown.orderedEntries = many(20)
+        tryVerify(function() { return unknown.panelSceneItem.panelLength > 1000 })
+    }
+
     // A decorated panel set to a length keeps its decoration's ends inside
     // that length, as the dock does, and settles: no binding loop.
     function test_decoratedEdgePanelPictureRunsASetLength() {

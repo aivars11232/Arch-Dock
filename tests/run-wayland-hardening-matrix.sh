@@ -35,7 +35,10 @@ hardening_scale_group() {
         panel_call setPanelScreen bottom "$output" >/dev/null
         for edge in bottom top left right; do
             local width=320 height=64
-            if [[ "$edge" == left || "$edge" == right ]]; then width=64; height=320; fi
+            # At 200% a side is 360 px long and Plasma's own panel takes its
+            # end: short enough here for a centred panel to stand clear of it,
+            # as one that cannot leaves the middle.
+            if [[ "$edge" == left || "$edge" == right ]]; then width=64; height=200; fi
             require_structured_placement_reply "$(panel_call applyNativePanelPlacementDraft bottom \
                 "{'edge': <'$edge'>, 'alignment': <'center'>, 'dynamic': <false>, 'width': <int32 $width>, 'height': <int32 $height>}")" applied true ''
             wait_for_native_panel_placement "$HARDENING_BOTTOM_HOST" bottom "$edge" center "$edge at $percent%"
@@ -43,7 +46,7 @@ hardening_scale_group() {
             for ((surface_attempt=0; surface_attempt<60; ++surface_attempt)); do
                 reload_visibility_probe
                 if awk -F'|' -v output="$output" -v edge="$edge" \
-                    '$15 == "true" && $17 == output && ((edge == "left" || edge == "right") ? $9 == 320 : $8 == 320) { found=1 } END { exit !found }' \
+                    '$15 == "true" && $17 == output && ((edge == "left" || edge == "right") ? $9 == 200 : $8 == 320) { found=1 } END { exit !found }' \
                     "$ARCHDOCK_VISIBILITY_PROBE_SNAPSHOT"; then break; fi
                 sleep 0.1
             done

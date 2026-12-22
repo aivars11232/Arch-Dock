@@ -294,12 +294,14 @@ function hostEdgeNormalAngle(edge, resolvedLayout) {
     return null;
 }
 
+// `smallest`: the smallest an entry's place is laid out, 16 px unless the
+// caller names another (an edge panel's row drawn to fit its panel).
 function metrics(layout, count, iconSize, spacing, scale, radius, rows,
-                 padding, vertical, angle, polygonSides) {
+                 padding, vertical, angle, polygonSides, smallest) {
     const resolvedLayout = normalizedLayout(layout, vertical);
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
     const safeScale = finiteAtLeast(scale, 0.05, 1);
-    const size = Math.max(16, finiteAtLeast(iconSize, 1, 52) * safeScale);
+    const size = Math.max(finiteAtLeast(smallest, 1, 16), finiteAtLeast(iconSize, 1, 52) * safeScale);
     const gap = Math.max(0, finite(spacing, 0) * safeScale);
     const safePadding = Math.max(0, finite(padding, 0));
     const safeRadius = Math.max(size * 0.75, finite(radius, 0) * safeScale);
@@ -798,7 +800,7 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
 // as an ordinary panel. Entries already carry backend-validated segment IDs.
 function segmentGeometry(segments, entries, layout, size, spacing, scale,
                          padding, vertical, angle, orientation, profile, edge,
-                         places) {
+                         places, smallest) {
     // `places`: where along the panel each segment's first icon stands, by
     // segment id, from a bar that lays the segments out among its widgets.
     // The segments it names stand there, in that order; the rest follow one
@@ -828,7 +830,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         const local = metrics(layout, indices.length, size,
             Number(segment.spacing) >= 0 ? segment.spacing : spacing, scale,
             0, 1, Number(segment.padding) >= 0 ? segment.padding : padding,
-            vertical, angle, 6);
+            vertical, angle, 6, smallest);
         // Where its first icon stands inside it.
         const lead = indices.length > 0
             ? entryGeometry(layout, 0, indices.length, local, angle, 6, orientation, profile, edge) : null;
@@ -846,7 +848,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         thickness = Math.max(thickness, vertical ? local.width : local.height);
     }
     const combined = metrics(layout, entries.length, size, spacing, scale,
-        0, 1, padding, vertical, 0, 6);
+        0, 1, padding, vertical, 0, 6, smallest);
     combined.width = Math.max(1, vertical ? thickness : extent);
     combined.height = Math.max(1, vertical ? extent : thickness);
     for (const run of runs) {

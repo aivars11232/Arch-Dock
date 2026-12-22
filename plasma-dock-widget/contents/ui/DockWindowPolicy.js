@@ -110,6 +110,16 @@ function holdDropSwitch(held, wanted) {
         wanted.appletRequestsInhibitDnD = true;
 }
 
+// How far a row `overhang` longer than its panel is moved from the panel's
+// middle, so that it stays where it stands while the panel grows: a panel
+// grows away from the corner it stands at (`alignment`; a side panel's start
+// is its lower corner), and to both sides alike in the middle.
+function growthShift(overhang, vertical, alignment) {
+    if (!(overhang > 0) || (alignment !== "start" && alignment !== "end"))
+        return 0;
+    return (alignment === "start") !== vertical ? overhang / 2 : -overhang / 2;
+}
+
 // Panel Studio's Length for the Plasma panel the dock stands in, under
 // Plasma's own names, as Arch Dock keeps it (panelLengthChoice in
 // PanelEdgeSize.h): "fit" (Fit content), "fill" (Fill) or "fixed" (Custom);
@@ -128,13 +138,14 @@ function plasmaLengthChoice(inPlasmaPanel, dynamic, lengthMode) {
 // Plasma holds the panel between the length set and the room Arch Dock
 // gives it, as long as its widgets ask: the dock asks for its whole look at
 // full size (`natural`), held to the screen's side, so the panel grows with
-// its icons and they keep their size. Until it knows that, it asks for its
-// look as drawn (`drawn`), as it does at Fill, where the panel runs the
-// whole edge anyway. Fitting its content, its own size counts.
+// its icons and they keep their size. Fitting its content it asks the same,
+// also while its row is drawn smaller to fit the whole edge. Until it knows
+// that, it asks for its look as drawn (`drawn`), as it does at Fill, where
+// the panel runs the whole edge anyway.
 function edgeLengthAsked(choice, drawn, natural, side) {
     if (choice === "fill")
         return drawn;
-    if (choice !== "fixed")
+    if (choice !== "fixed" && choice !== "fit")
         return -1;
     if (!(natural > 0))
         return drawn;

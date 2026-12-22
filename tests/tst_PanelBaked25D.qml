@@ -234,6 +234,29 @@ TestCase {
         compare(fallback.activeTrackMetrics, null);
     }
 
+    // A platform on an edge panel is drawn to fit the panel's length whole,
+    // its icons with it, and tells its length at full size whatever the
+    // panel's. A platform does not grow evenly with its icons.
+    function test_anEdgePanelsPlatformFitsItsLength() {
+        const scene = createScene({ count: 6, definition: { edge: "bottom", screenEdge: "bottom", layout: "horizontal" } })
+        waitForTier(scene, "baked2.5d")
+        scene.entryDelegateContext = ({ hostKind: "native" })
+        scene.panelThickness = 200
+        const whole = scene.width
+        verify(whole > 600, "the platform is " + whole + " long")
+        for (const length of [500, 260, 120, whole + 100]) {
+            scene.panelLength = length
+            tryVerify(function() { return scene.edgeLengthSet && scene.width <= length + 1.01 }, 2000,
+                      "within " + length + ", is " + scene.width)
+            verify(scene.width > Math.min(length, whole) * 0.9, "no smaller than it needs, is " + scene.width)
+            fuzzy(scene.edgeLookLength, whole, "at full size")
+            for (let index = 0; index < 6; ++index) {
+                const place = scene.entryGeometryAt(index).entryBounds
+                verify(place.x >= -0.5 && place.x + place.width <= length + 1.5, "entry " + index + " at " + place.x)
+            }
+        }
+    }
+
     // Criterion: real application icons can pass behind and in front of
     // platform layers, and the theme's declared occlusion depth is what
     // decides which. The same scene is rendered twice with only that depth

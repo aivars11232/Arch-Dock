@@ -78,6 +78,7 @@ class PlasmaPanelAdapterTest final : public QObject
     Q_OBJECT
 
 private slots:
+    void roomIsDecidedAgainOnlyForAnAlwaysVisiblePanel();
     void edgeScriptsUseSupportedProperties_data();
     void edgeScriptsUseSupportedProperties();
     void appliesAndReadsBackEveryField();
@@ -1338,6 +1339,46 @@ void PlasmaPanelAdapterTest::shownLengthIsPlasmasOwnSum()
     QVERIFY(!fixtureAdapter(&unasked).readShownLengthWithin(42, QStringLiteral("panel-1"), QStringLiteral(" "),
                                                             minimum, maximum));
     QVERIFY(unasked.scripts.isEmpty());
+}
+
+// An Always visible panel is set to another hiding and back, which makes
+// Plasma decide again about its room; no other panel is touched. Run as
+// Plasma's script engine would, the hidings set are listed in their order.
+void PlasmaPanelAdapterTest::roomIsDecidedAgainOnlyForAnAlwaysVisiblePanel()
+{
+    QString script;
+    const ArchDock::PlasmaPanelAdapter adapter([&script](const QString &asked) -> std::optional<int>
+                                     {
+                                         script = asked;
+                                         return 1;
+                                     });
+    QVERIFY(adapter.decideRoomAgain(42, QStringLiteral("panel-1"), QStringLiteral("owner-1")));
+    const auto hidingsSet = [&script](const QString &hiding, int stored, const QString &owner)
+    {
+        QJSEngine engine;
+        const QJSValue seen = engine.evaluate(
+            QStringLiteral("var screenCount = 1, printed = '', set = [], hidingNow = '%1';"
+                           "function print(text) { printed += text; }"
+                           "function ConfigFile(file, group) { return { readEntry: function() { return '%2'; } }; }"
+                           "function panelById(id) { return { screen: 0,"
+                           " get hiding() { return hidingNow; },"
+                           " set hiding(value) { hidingNow = value; set.push(value); },"
+                           " readConfig: function(key) { return key === 'ownerToken' ? '%3' : 'panel-1'; } }; }")
+                .arg(hiding).arg(stored).arg(owner) + script +
+            QStringLiteral("\nset.concat([printed]).join(' ');"));
+        return seen.toString();
+    };
+    QCOMPARE(hidingsSet(QStringLiteral("none"), 0, QStringLiteral("owner-1")),
+             QStringLiteral("dodgewindows none ARCHDOCK_RESULT:1"));
+    QCOMPARE(hidingsSet(QStringLiteral("none"), 3, QStringLiteral("owner-1")), QStringLiteral("ARCHDOCK_RESULT:0"));
+    QCOMPARE(hidingsSet(QStringLiteral("autohide"), 1, QStringLiteral("owner-1")),
+             QStringLiteral("ARCHDOCK_RESULT:0"));
+    QVERIFY(!hidingsSet(QStringLiteral("none"), 0, QStringLiteral("another")).contains(QStringLiteral("none")));
+
+    script.clear();
+    QVERIFY(!adapter.decideRoomAgain(-1, QStringLiteral("panel-1"), QStringLiteral("owner-1")));
+    QVERIFY(!adapter.decideRoomAgain(42, QStringLiteral("panel-1"), QStringLiteral(" ")));
+    QVERIFY(script.isEmpty());
 }
 
 // What a panel takes of where along its edge Plasma's own settings put it

@@ -333,8 +333,8 @@ public slots:
     // it is not on it yet.
     bool setPanelDecorationSeat(const QString &panelId, const QString &entryId);
     bool seatPanelUrl(const QString &panelId, const QString &url);
-    // How many icons a panel's shape holds side by side (`capacity`, -1 for a
-    // shape that grows with its icons) and how many it has (`count`), with
+    // How many icons a panel holds: side by side on its shape, or at most on
+    // an edge panel (`capacity`, -1 for a shape that grows with its icons) and how many it has (`count`), with
     // the least radius and the largest icon size its icons fit at, and how
     // much of its track its icons get as drawn (`seen`).
     [[nodiscard]] QVariantMap panelIconRoom(const QString &panelId) const;
@@ -730,6 +730,11 @@ private:
     // Plans the edges with Plasma panels again and asks Plasma for each panel
     // whose place or length limits changed.
     void planEdgesAgain();
+    // Whether KWin shows a panel further from its edge than Plasma holds it:
+    // beside the room another panel keeps there.
+    [[nodiscard]] bool shownFurtherIn(const QString &panelId) const;
+    // Makes Plasma decide again which panel of such an edge keeps the room.
+    void decideEdgeRoomAgain();
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
@@ -1093,6 +1098,10 @@ private:
         QString windowId;
         int natural = 0;
         int slot = 0;
+        // Where Plasma holds the window, and whether Plasma was asked about
+        // the room on its edge since the panel was last shown further in.
+        QRectF bounds;
+        bool roomAsked = false;
     };
     QHash<QString, NativeHostReport> m_nativeHostReports;
     // Where Plasma was last asked to stand each of its panels, and its two
@@ -1110,6 +1119,9 @@ private:
     // The edges are planned again a moment after a report or a Plasma panel
     // window changes, once for a burst of them.
     QTimer m_edgePlanTimer;
+    // Plasma decides about a panel's room 200 ms after the panel moves; one
+    // still shown further in some time after that stays there.
+    QTimer m_edgeRoomTimer;
     // Free panels as drawn on the screen, with the room each one's folder
     // opening needs (reportFreePanelArea).
     QHash<QString, QVariantMap> m_freePanelAreas;
