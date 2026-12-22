@@ -291,4 +291,22 @@ TestCase {
         compare(DockWindowPolicy.growthShift(-20, false, "start"), 0, "the panel is long enough")
         compare(DockWindowPolicy.growthShift(NaN, false, "start"), 0)
     }
+
+    // How far along its edge KWin shows the panel's window from where Qt has
+    // it: down a side panel, along a row; as before while the answer does
+    // not tell, and never across the edge.
+    function test_alongShift() {
+        const asked = { x: 1188, y: 68, width: 92, height: 664 }
+        const seen = { available: true, windowId: "w", hidden: false, x: 1180, y: 40 }
+        compare(DockWindowPolicy.alongShift(seen, asked, "right", 0), -28)
+        compare(DockWindowPolicy.alongShift(seen, asked, "left", 0), -28)
+        compare(DockWindowPolicy.alongShift(seen, asked, "bottom", 0), -8)
+        compare(DockWindowPolicy.alongShift({ available: true, x: 1188, y: 68.4 }, asked, "right", -28), 0)
+        compare(DockWindowPolicy.alongShift({ available: false }, asked, "right", -28), -28)
+        compare(DockWindowPolicy.alongShift({ available: true }, asked, "right", -28), -28, "an older Arch Dock's answer")
+        compare(DockWindowPolicy.alongShift({}, asked, "right", -28), -28)
+        compare(DockWindowPolicy.alongShift(null, asked, "right", 0), 0)
+        compare(DockWindowPolicy.alongShift(seen, {}, "right", 0), 0)
+        compare(DockWindowPolicy.alongShift({ available: true, x: 0, y: NaN }, asked, "right", 5), 5)
+    }
 }

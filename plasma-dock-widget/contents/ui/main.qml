@@ -385,6 +385,15 @@ PlasmoidItem {
         slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width
     }) : ({})
     onNativeHostBoundsChanged: refreshNativeHostState()
+    // How far along its edge the panel's window stands from where Qt has it:
+    // KWin centres a side panel in the room the panels on the other edges
+    // leave, which Plasma's window is not told. The see-through window the
+    // dock is drawn in goes by it (OverflowHost). Read anew on another edge
+    // or screen.
+    property real nativeAlongShift: 0
+    readonly property string nativePlace: [panelId, drawnEdge, activeDockRepresentation
+        ? String(activeDockRepresentation.Screen.name || "") : ""].join("|")
+    onNativePlaceChanged: nativeAlongShift = 0
 
     function refreshNativeHostState() {
         if (freeSurface || panelId.length === 0 || !nativeHostWindow || !dockService.registered) {
@@ -392,9 +401,14 @@ PlasmoidItem {
             return;
         }
         const requestedPanel = panelId;
-        callDock("nativePanelHostState", [requestedPanel, nativeHostBounds], function(reply) {
+        const asked = nativeHostBounds;
+        const place = nativePlace;
+        callDock("nativePanelHostState", [requestedPanel, asked], function(reply) {
             if (root.panelId === requestedPanel)
                 root.nativeHostState = normalizeReply(reply) || ({});
+            if (root.nativePlace === place)
+                root.nativeAlongShift = DockWindowPolicy.alongShift(root.nativeHostState, asked,
+                                                                    root.drawnEdge, root.nativeAlongShift);
         }, function() { root.nativeHostState = ({}); });
     }
 
@@ -2337,6 +2351,7 @@ PlasmoidItem {
                 // stands: a panel moved in Plasma's own edit mode too.
                 edge: root.drawnEdge
                 placeholder: representation
+                alongShift: root.nativeAlongShift
                 wanted: root.dockReachesPastPanel && representation.authoritativeHost
                 // Plasma's edit mode handles the panel and its widgets: the
                 // dock is still drawn here, and every press goes to Plasma.

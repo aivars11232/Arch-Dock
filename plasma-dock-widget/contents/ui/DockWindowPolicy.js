@@ -40,6 +40,18 @@ function pointOnDock(point, width, height, shownRects, open) {
     return false
 }
 
+// How far along its edge KWin shows a panel's window from where Qt has it,
+// in whole pixels: `state` is what Arch Dock answered about the window
+// (nativePanelHostState), `asked` the place Qt had then. As before while the
+// answer does not tell (a panel growing just now).
+function alongShift(state, asked, edge, before) {
+    const axis = edge === "left" || edge === "right" ? "y" : "x"
+    if (!state || state.available !== true || state[axis] === undefined || !asked || asked[axis] === undefined)
+        return Number(before) || 0
+    const shift = Math.round(Number(state[axis]) - Number(asked[axis]))
+    return isFinite(shift) ? shift : Number(before) || 0
+}
+
 function barReachWanted(inBar, reachesPast) {
     return Boolean(inBar) && Boolean(reachesPast);
 }

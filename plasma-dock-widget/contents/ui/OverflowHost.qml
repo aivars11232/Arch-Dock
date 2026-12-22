@@ -22,6 +22,9 @@ Window {
     property string edge: "bottom"
     property Item placeholder: null
     property real reach: 0
+    // How far along the edge the panel's window stands from where Qt has it
+    // (DockWindowPolicy.alongShift).
+    property real alongShift: 0
     // Where the dock shows something past the panel, in the dock's own
     // coordinates (the placeholder's).
     property var shownRects: []
@@ -39,6 +42,10 @@ Window {
     readonly property bool alongWidth: edge === "top" || edge === "bottom"
     readonly property rect screenRect: screen
         ? Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height) : Qt.rect(0, 0, 1920, 1080)
+    // Where the panel's window stands on the screen.
+    readonly property point panelPlace: panelWindow
+        ? Qt.point(panelWindow.x + (alongWidth ? alongShift : 0), panelWindow.y + (alongWidth ? 0 : alongShift))
+        : Qt.point(0, 0)
     // The placeholder's place on the screen: the panel window's, which
     // Plasma sets, and the placeholder's within it, followed through every
     // item it stands in (Plasma moves the dock's container when widgets
@@ -57,7 +64,7 @@ Window {
         : Qt.point(screenRect.x, screenRect.y)
     // Where the dock lies in this window: over the placeholder.
     readonly property point dockPlace: panelWindow
-        ? Qt.point(panelWindow.x + placeholderInPanel.x - origin.x, panelWindow.y + placeholderInPanel.y - origin.y)
+        ? Qt.point(panelPlace.x + placeholderInPanel.x - origin.x, panelPlace.y + placeholderInPanel.y - origin.y)
         : Qt.point(0, 0)
     // The item the dock is drawn in, and where the dock lies in it.
     readonly property Item dockLayer: dockLayerItem
@@ -97,8 +104,8 @@ Window {
         id: dockLayerItem
 
         clip: host.clipsAlong
-        x: host.alongWidth && host.panelWindow ? host.panelWindow.x - host.origin.x : 0
-        y: !host.alongWidth && host.panelWindow ? host.panelWindow.y - host.origin.y : 0
+        x: host.alongWidth && host.panelWindow ? host.panelPlace.x - host.origin.x : 0
+        y: !host.alongWidth && host.panelWindow ? host.panelPlace.y - host.origin.y : 0
         width: host.alongWidth && host.panelWindow ? host.panelWindow.width : host.width
         height: !host.alongWidth && host.panelWindow ? host.panelWindow.height : host.height
     }

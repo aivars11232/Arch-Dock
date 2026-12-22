@@ -6799,6 +6799,9 @@ void PanelWindowCapabilityTest::nativePanelObservationsRequireUniqueFrame()
     update("native-1", 280, false);
     QVERIFY(watcher.nativePanelState(bounds).value("available").toBool());
     QVERIFY(!watcher.nativePanelState(bounds).value("hidden").toBool());
+    // Where KWin shows it, not where it was asked for.
+    QCOMPARE(watcher.nativePanelState(bounds).value("x").toReal(), 280.0);
+    QCOMPARE(watcher.nativePanelState(bounds).value("y").toReal(), 628.0);
     for (int i = 0; i < 10; ++i) update("native-1", 280, false);
     QCOMPARE(changed.count(), 1);
     update("native-1", 280, true);
@@ -15556,7 +15559,7 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             "? plasmaEdge : String(configuration.edge || \"bottom\")"),
              QStringLiteral("vertical: vertical, screenEdge: drawnEdge,"),
              QStringLiteral("pedestalOnPath: false screenEdge: root.drawnEdge"),
-             QStringLiteral("edge: root.drawnEdge placeholder: representation"),
+             QStringLiteral("edge: root.drawnEdge placeholder: representation alongShift: root.nativeAlongShift"),
              // Its folders and window lists open, and its reveal strip lies,
              // for that edge too.
              QStringLiteral("panelEdge: root.freeSurface ? \"free\" : root.drawnEdge "

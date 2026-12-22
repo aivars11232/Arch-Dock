@@ -64,6 +64,27 @@ TestCase {
         tryCompare(host, "placeholderInPanel", Qt.point(190, 30))
     }
 
+    function test_theDockLiesWhereThePanelIsShown_data() {
+        return [{ tag: "bottom", edge: "bottom", along: "x" }, { tag: "top", edge: "top", along: "x" },
+                { tag: "left", edge: "left", along: "y" }, { tag: "right", edge: "right", along: "y" }]
+    }
+
+    // KWin may show the panel's window further along its edge than Qt has
+    // it: the dock, the layer it is cut in and the pointer's places move
+    // along with it, and nothing moves across the edge.
+    function test_theDockLiesWhereThePanelIsShown(data) {
+        const host = makeHost(data.edge, 40)
+        const place = Qt.point(host.dockPlace.x, host.dockPlace.y)
+        const layer = Qt.point(host.dockLayer.x, host.dockLayer.y)
+        host.alongShift = -28
+        const across = data.along === "x" ? "y" : "x"
+        compare(host.dockPlace[data.along], place[data.along] - 28)
+        compare(host.dockPlace[across], place[across])
+        compare(host.dockLayer[data.along], layer[data.along] - 28)
+        compare(host.dockLayer[across], layer[across])
+        compare(Qt.point(host.layerPlace.x + host.dockLayer.x, host.layerPlace.y + host.dockLayer.y), host.dockPlace)
+    }
+
     // As deep as the panel's window, which reaches the screen's edge across
     // a floating panel's gap, and the dock's reach past it, on every edge.
     function test_growthAloneIsDrawnWithinThePanelsLength_data() {

@@ -310,10 +310,15 @@ QVariantMap WindowWatcher::nativePanelState(const QRectF &bounds) const
         ++matches;
         result.insert(QStringLiteral("windowId"), it.key());
         result.insert(QStringLiteral("hidden"), it->value(QStringLiteral("hidden")));
+        result.insert(QStringLiteral("x"), frame.x());
+        result.insert(QStringLiteral("y"), frame.y());
     }
     return matches == 1 ? QVariantMap{{QStringLiteral("available"), true},
         {QStringLiteral("windowId"), result.value(QStringLiteral("windowId"))},
-        {QStringLiteral("hidden"), result.value(QStringLiteral("hidden"))}}
+        {QStringLiteral("hidden"), result.value(QStringLiteral("hidden"))},
+        // Where KWin shows it, which Qt's own position can miss.
+        {QStringLiteral("x"), result.value(QStringLiteral("x"))},
+        {QStringLiteral("y"), result.value(QStringLiteral("y"))}}
         : QVariantMap{{QStringLiteral("available"), false}};
 }
 

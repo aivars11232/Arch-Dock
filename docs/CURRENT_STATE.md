@@ -399,11 +399,18 @@ to a deeper window's room, a shallow segment's whole swell, and free and
 bar scenes in a shallow window); tst_LivePanelPreview
 `test_deepSolidSegmentPreviewDrawnWhole`; visibility-window.py (the
 folder's deep segment in a hiding panel's own window and in the clear
-window, the measured window checked, across the panel, against KWin's
-geometry of Plasma's panel window; along the panel a difference is only
-noted, such as the 28 pixels by which the clear window lays the dock lower
-than Plasma's window on the right edge, recorded in
-EDGE-PANEL-FIXES-2026-11.md section 11).
+window, the measured window checked against KWin's geometry of Plasma's
+panel window).
+
+Where the panel's window really stands along its edge: KWin centres a
+layer-shell panel in the room the panels on the other edges leave, while Qt
+keeps the place Plasma asked for (a right panel beside a bottom one: y 40
+against 68). `WindowWatcher::nativePanelState` gives KWin's x and y in the
+answer to `nativePanelHostState`; main.qml keeps the difference
+(`nativeAlongShift`, by `DockWindowPolicy.alongShift`; reset on another
+panel, edge or screen, asked again at every change of KWin's panel windows),
+and `OverflowHost.alongShift` lays the dock, its layer and its input places
+by it.
 
 Piece 11, part 2 (fault 28): the Profiles guard (`operations.guard` in
 `PanelWindow::profileOperations()`) counts only the entries of

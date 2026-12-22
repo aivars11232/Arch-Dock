@@ -1555,22 +1555,14 @@ def run_interaction_matrix(free_panel):
             origin = current["sceneOrigin"]
             expected = [panel["x"] - drawn_in["x"] - origin[0], panel["y"] - drawn_in["y"] - origin[1],
                         panel["width"], panel["height"]]
-            # The room is taken across the panel only, so only that is held
-            # to the compositor's window. Along the panel the clear window
-            # lays the dock where Qt has Plasma's window, which the compositor
-            # may have put elsewhere: that difference is written down.
-            across = (0, 2) if current["vertical"] else (1, 3)
+            # The dock lies over Plasma's window as the compositor shows it,
+            # across the panel and along it, in the clear window too.
             measured = current["windowRect"]
-            if any(abs(measured[index] - expected[index]) >= 1.5 for index in across):
-                mismatch.update(reason="measured window differs across the panel", measured=measured,
-                                expected=expected, panel=panel, drawnIn=drawn_in, sceneOrigin=origin)
+            if any(abs(value - wanted) >= 1.5 for value, wanted in zip(measured, expected)):
+                mismatch.update(reason="the measured window is not where the compositor has the panel",
+                                measured=measured, expected=expected, panel=panel, drawnIn=drawn_in,
+                                sceneOrigin=origin)
                 return None
-            along = (1, 3) if current["vertical"] else (0, 2)
-            offset = [measured[index] - expected[index] for index in along]
-            if any(abs(value) >= 1.5 for value in offset):
-                print(f"Note: along the panel the measured window is {offset[0]:+.0f} px from Plasma's window as"
-                      f" the compositor has it (dock in the clear window: {hosting}; measured {measured},"
-                      f" compositor {expected})", flush=True)
             return seen
 
         try:

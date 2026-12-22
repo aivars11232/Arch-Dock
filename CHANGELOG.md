@@ -207,6 +207,13 @@
   tilted plate covered only the dock's icons, not the bar's widgets. A bar
   set to 3D before is drawn in its flat look.
 
+- **A side panel's dock no longer jumps along the panel.** With a panel on
+  another edge, KWin shows a left or right panel a little further along its
+  edge than Plasma's window says, so its dock moved (by 28 pixels in our
+  test) whenever it went between the panel and the see-through window that
+  holds stands, holograms and grown icons. It is now laid where the panel
+  really stands.
+
 - **Icons on a decoration stand bare.** On a panel wearing a decoration,
   free or along an edge, flat or in 3D, every icon stood in a tile again (a
   bubble in 3D), and on a free panel a hovered or focused icon got a square.
