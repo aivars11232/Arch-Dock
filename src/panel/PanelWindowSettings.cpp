@@ -853,9 +853,38 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const bool drawsTiles = candidate.iconStyle.tilesEnabled || std::any_of(
         candidate.iconStyle.perEntryOverrides.cbegin(), candidate.iconStyle.perEntryOverrides.cend(),
         [](const auto &entry) { return entry.tileEnabled.value_or(false); });
+    // Whether the icons stand bare on the panel's decoration, as IconScene
+    // decides it (tilePicked): no custom tile, no icon style with a tile of
+    // its own, no texture or thickness on a flat panel, and no icon with its
+    // own tile switched on. Looked up once, when asked.
+    std::optional<bool> bareOnDecoration;
+    const auto iconsBareOnDecoration = [&]() {
+        if (!bareOnDecoration.has_value())
+        {
+            const auto &style = candidate.iconStyle;
+            const bool flatTilePicked = tier != ArchDock::RendererTier::True3D
+                && (style.tileTexture != QStringLiteral("none") || style.tileThickness > 0.0);
+            const auto styleHasTile = [&]() {
+                const auto &layers = iconLayers();
+                return std::any_of(layers.cbegin(), layers.cend(), [](const QVariant &value) {
+                    const QVariantMap layer = value.toMap();
+                    const QString option = layer.value(QStringLiteral("option")).toString();
+                    return layer.value(QStringLiteral("role")).toString() == QStringLiteral("base")
+                        && option != QStringLiteral("shape-override") && option != QStringLiteral("pedestal");
+                });
+            };
+            bareOnDecoration = panelWearsDecoration(candidate, tier, generatedPlatform)
+                && style.tileMode != QStringLiteral("custom") && !flatTilePicked
+                && std::none_of(style.perEntryOverrides.cbegin(), style.perEntryOverrides.cend(),
+                                [](const auto &entry) { return entry.tileEnabled.value_or(false); })
+                && !styleHasTile();
+        }
+        return *bareOnDecoration;
+    };
     const auto layerDrawn = [&](const QVariantMap &layer) {
         const QString option = layer.value(QStringLiteral("option")).toString();
-        return drawsTiles && candidate.iconStyle.tileMode != QStringLiteral("custom")
+        return drawsTiles && !iconsBareOnDecoration()
+            && candidate.iconStyle.tileMode != QStringLiteral("custom")
             && layer.value(QStringLiteral("role")).toString() != QStringLiteral("mask")
             && !(option == QStringLiteral("pedestal") && !candidate.iconStyle.pedestalEnabled)
             && !(option == QStringLiteral("shape-override")
@@ -1073,8 +1102,15 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                             return layer.value(QStringLiteral("role")).toString() == QStringLiteral("base")
                                 && layer.value(QStringLiteral("followsIconShape")).toBool();
                         }));
-                inactive = available && !drawsTiles;
+                // A texture or a thickness picks a tile for icons standing
+                // bare on a decoration; the rest needs a tile to act on.
+                const bool picksTile = key == QStringLiteral("iconTileTexture")
+                    || key == QStringLiteral("iconTileThickness");
+                inactive = available && (!drawsTiles || (!picksTile && iconsBareOnDecoration()));
             }
+            // Told to Panel Studio, whose Tile appearance then says so.
+            if (available && key == QStringLiteral("iconTileMode"))
+                field.insert(QStringLiteral("bareOnDecoration"), drawsTiles && iconsBareOnDecoration());
             // The tile's fill colour, opacity and border colour the panel's
             // own tile and a 3D panel's bubble; a flat panel showing an icon
             // style's own tile keeps the style's colours.
@@ -1087,7 +1123,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                         return layer.value(QStringLiteral("role")).toString() == QStringLiteral("base");
                     });
                 available = tier == ArchDock::RendererTier::True3D || !styleTile;
-                inactive = available && !drawsTiles;
+                inactive = available && (!drawsTiles || iconsBareOnDecoration());
             }
             const bool parameter = key == QStringLiteral("iconDiameter") || key == QStringLiteral("iconLogoSize")
                 || key == QStringLiteral("iconOutlineWidth") || key == QStringLiteral("iconBodyColor")
@@ -1441,6 +1477,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     || hasIconLayer([](const QVariantMap &layer) {
                         return layer.value(QStringLiteral("followsIconShape")).toBool();
                     }));
+            inactive = available && iconsBareOnDecoration();
             break;
         case ArchDock::EditorCapability::Identity:
             available = true;

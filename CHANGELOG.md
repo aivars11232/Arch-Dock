@@ -207,6 +207,14 @@
   tilted plate covered only the dock's icons, not the bar's widgets. A bar
   set to 3D before is drawn in its flat look.
 
+- **Icons on a decoration stand bare.** On a panel wearing a decoration,
+  free or along an edge, flat or in 3D, every icon stood in a tile again (a
+  bubble in 3D), and on a free panel a hovered or focused icon got a square.
+  Icons now stand on it bare until you pick a tile for them: a custom tile,
+  a texture or a thickness, an icon style with a tile of its own, or an
+  icon's own tile switch. Panel Studio says so on Icon Tiles and leaves out
+  the settings of a tile that is not drawn.
+
 - **Icons on decorated edge panels stand bare.** On a flat edge panel or
   bar wearing a decoration, a hovered or focused icon got a translucent tile
   under it, unlike Panel Studio's preview and the rule that icons on a

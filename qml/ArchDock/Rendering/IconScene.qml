@@ -201,8 +201,8 @@ Item {
     property real visualScale: 1
     property string tileShape: "style-default"
     property string appearance: "glass"
-    // The panel wears a decoration: its icons stand on it bare, with no
-    // tile of the look's under them (one chosen for the icons still shows).
+    // The panel wears a decoration: its icons stand on it bare, unless a
+    // tile is picked for them (tilePicked).
     property bool panelDecorated: false
     // A piece of the panel's decoration for stands in the panel's look
     // (StandPiece2D), laid on this stand's top when it is made for its Shape.
@@ -298,7 +298,7 @@ Item {
         && failedStyleMaskSources[currentStyleMaskSource] === true
 
     readonly property bool styledLayersActive:
-        Boolean(resolvedIconStyle.renderStyledLayers) && !styleAssetsFailed
+        Boolean(resolvedIconStyle.renderStyledLayers) && !styleAssetsFailed && tileRenderingEnabled
     readonly property bool styleGlyphTreatmentActive:
         Boolean(resolvedIconStyle.valid)
         && (Boolean(resolvedIconStyle.parametersActive)
@@ -317,9 +317,20 @@ Item {
         styleAssetsFailed ? null : (resolvedIconStyle.maskLayer || null)
     readonly property bool styleMaskActive:
         styledLayersActive && styleMaskLayer !== null
-    readonly property bool tileRenderingEnabled:
+    // Whether tiles are switched on for the icon.
+    readonly property bool tilesOn:
         resolvedIconStyle.tileEnabled === undefined
         ? true : Boolean(resolvedIconStyle.tileEnabled)
+    // Whether a tile is picked for it, beyond tiles being on: a custom tile,
+    // an icon style with a tile of its own, a texture or a thickness (a flat
+    // panel's tile alone has those), or the icon's own settings switching its
+    // tile on. A tile shape alone picks none: panel presets set one too.
+    readonly property bool tilePicked: customTileActive
+        || (!styleAssetsFailed && IconStyleResolver.styleHasTile(resolvedIconStyle))
+        || IconStyleResolver.entryPicksTile(entry)
+        || (!meshVisualActive && (String(tileSettings.iconTileTexture || "none") !== "none"
+                                  || tileValue("iconTileThickness", 0, 0, 24) > 0))
+    readonly property bool tileRenderingEnabled: tilesOn && (!panelDecorated || tilePicked)
     // Whether the icon style draws a tile of its own (its base layers).
     // Without one, a shown tile is the panel's own (Icon Tiles: its fill,
     // border and opacity): every icon shown with tiles stands in one.
@@ -1454,8 +1465,9 @@ Item {
                     anchors.margins: Math.max(1, root.logicalSize * 0.04)
                     radius: root.tileRadius()
                     // Over the panel's own tile it shows the icon's state
-                    // alone, never a second tile.
-                    visible: root.tileRenderingEnabled && !root.customTileActive && !root.styledLayersActive
+                    // alone, never a second tile. On a decoration it marks
+                    // only where a drag would drop.
+                    visible: root.tilesOn && !root.customTileActive && !root.styledLayersActive
                         && (root.panelDecorated ? root.dropTarget
                             : (!root.panelTileDrawn && (root.appearance === "plate"
                                 || root.appearance === "platform"

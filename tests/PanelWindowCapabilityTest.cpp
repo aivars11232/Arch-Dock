@@ -1050,6 +1050,7 @@ private slots:
     void edgePanelsHoldTwentyIcons();
     void studioOffersTheMobiusStrip();
     void decorationSettingsFollowTheDecoration();
+    void tileSettingsFollowTheBareIconsOnADecoration();
     void hologramSettingsFollowEachPart();
     void studioHologramTabs();
     void panelGlowIsOfferedWhereItIsDrawn();
@@ -12598,6 +12599,116 @@ void PanelWindowCapabilityTest::standLooksLeaveOutPanelForms()
              QStringLiteral("plate"));
 }
 
+// Icons on a decoration stand bare till a tile is picked for them: Panel
+// Studio then offers what picks one, not the settings of a tile that is not
+// drawn, and its Overview lists no tiles. In 3D a texture and a thickness
+// draw nothing, so they pick none.
+void PanelWindowCapabilityTest::tileSettingsFollowTheBareIconsOnADecoration()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const auto field = [&](const QString &key) {
+        return fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList(), key);
+    };
+    const auto shown = [&](const QString &key) {
+        const QVariantMap found = field(key);
+        return !found.isEmpty() && !found.value("inactive").toBool();
+    };
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto bare = [&]() { return field("iconTileMode").value("bareOnDecoration").toBool(); };
+    const QStringList picks{QStringLiteral("iconTilesEnabled"), QStringLiteral("iconTileMode"),
+                            QStringLiteral("iconTileTexture"), QStringLiteral("iconTileThickness")};
+    const QStringList needATile{QStringLiteral("iconShape"), QStringLiteral("iconTileColor"),
+                                QStringLiteral("iconTileOpacity"), QStringLiteral("iconTileBorderColor"),
+                                QStringLiteral("iconTileBorderWidth"), QStringLiteral("iconTileIconOffsetX"),
+                                QStringLiteral("iconTileIconOffsetY"), QStringLiteral("iconTileIconScale")};
+    QVERIFY(apply({{"type", "launcher"}, {"layout", "circular"}, {"iconTilesEnabled", true}}));
+    for (const QString &key : picks + needATile)
+        QVERIFY2(shown(key), qPrintable(key));
+    QVERIFY(!bare());
+
+    QVERIFY(apply({{"panelDecoration", "starship-red-core"}}));
+    QVERIFY(bare());
+    for (const QString &key : picks)
+        QVERIFY2(shown(key), qPrintable(key));
+    for (const QString &key : needATile)
+        QVERIFY2(!shown(key), qPrintable(key));
+    // A shape alone, as panel presets set one, picks no tile.
+    QVERIFY(apply({{"iconShape", "circle"}}));
+    QVERIFY(bare());
+    QVERIFY(!shown("iconTileGlow"));
+
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    struct Studio { bool overview = true; QString about; QStringList keys; };
+    const auto studio = [&]() {
+        Studio result;
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", panel}, {"mainTabIndex", 3}, {"subTabIndex", 0}}));
+        if (!popup) return result;
+        QVariant offered, rows;
+        QMetaObject::invokeMethod(popup.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, offered),
+            Q_ARG(QVariant, 0), Q_ARG(QVariant, 2));
+        QMetaObject::invokeMethod(popup.get(), "iconTileRows", Q_RETURN_ARG(QVariant, rows));
+        result.overview = offered.toBool();
+        for (const QVariant &row : rows.toList())
+        {
+            const QString key = row.toMap().value(QStringLiteral("key")).toString();
+            if (!key.isEmpty()) result.keys.append(key);
+            if (key == QStringLiteral("iconTileMode"))
+                result.about = row.toMap().value(QStringLiteral("description")).toString();
+        }
+        return result;
+    };
+    Studio page = studio();
+    QVERIFY(!page.overview);
+    QVERIFY2(page.about.contains(QStringLiteral("bare")) && page.about.contains(QStringLiteral("texture")),
+             qPrintable(page.about));
+    for (const QString &key : needATile)
+        QVERIFY2(!page.keys.contains(key), qPrintable(key));
+
+    // Each way of picking a tile brings its settings back.
+    for (const QVariantMap &pick : {QVariantMap{{"iconTileMode", "custom"}}, QVariantMap{{"iconTileTexture", "glass"}},
+                                    QVariantMap{{"iconTileThickness", 6.0}}})
+    {
+        const QString what = pick.firstKey();
+        QVERIFY2(apply(pick), qPrintable(what));
+        QVERIFY2(!bare(), qPrintable(what));
+        QVERIFY2(shown("iconShape") && shown("iconTileIconScale"), qPrintable(what));
+        QVERIFY2(studio().overview, qPrintable(what));
+        QVERIFY(apply({{"iconTileMode", "style"}, {"iconTileTexture", "none"}, {"iconTileThickness", 0.0}}));
+        QVERIFY2(bare(), qPrintable(what));
+    }
+    // An icon style with a tile of its own is one.
+    QVERIFY(apply({{"iconStyle", "metallic-blue"}}));
+    QVERIFY(!bare());
+    QVERIFY(shown("iconTileIconScale"));
+    QVERIFY(apply({{"iconStyle", "plain-original"}}));
+
+    QVERIFY(apply({{"rendererTier", "true3d"}, {"iconTileTexture", "glass"}}));
+    QVERIFY(bare());
+    QVERIFY(!shown("iconTileTexture"));
+    QVERIFY(!shown("iconTileElevation"));
+    QVERIFY(!studio().about.contains(QStringLiteral("texture")));
+    QVERIFY(apply({{"iconTileMode", "custom"}}));
+    QVERIFY(!bare());
+    QVERIFY(shown("iconTileElevation"));
+    QVERIFY(shown("iconTileColor"));
+
+    // Without the decoration tiles are as before.
+    QVERIFY(apply({{"iconTileMode", "style"}, {"panelDecoration", ""}}));
+    QVERIFY(!bare());
+    QVERIFY(shown("iconTileIconScale"));
+}
+
 // A free panel's stands wearing its decoration (Same as the panel on a
 // panel wearing one, flat or 3D) are in the decoration's own colours, solid
 // or as light: their Colour and Opacity rows go, and come back with another
@@ -15423,8 +15534,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             "plasmaEditing)"),
              // An edge panel's or bar's names stand beside it on the desktop.
              QStringLiteral("nameBesidePanel: !root.freeSurface"),
-             // An edge panel's or bar's icons on a decoration stand bare.
-             QStringLiteral("panelDecorated: !root.freeSurface && parent.scenePanelDecorated === true"),
+             // Icons on a decoration stand bare, on free panels too.
+             QStringLiteral("panelDecorated: parent.scenePanelDecorated === true"),
              QStringLiteral("panelDecorated: root.barScene !== null && root.barScene.decorationDrawn"),
              // What hangs past an edge panel or bar is the dock's while it is open.
              QStringLiteral("containmentMask: root.freeSurface ? null : shownPastArea"),

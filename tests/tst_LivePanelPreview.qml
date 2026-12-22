@@ -590,6 +590,20 @@ TestCase {
         tryVerify(function() { return Math.abs(scene.width + scene.madeDecorationAlong - 720) < 1 }, 5000)
     }
 
+    // A free panel's icons on a decoration stand bare in its picture, as on
+    // the desktop; a picked tile shows.
+    function test_decoratedFreePanelPictureHasBareIcons() {
+        const preview = createPreview({ previewMode: "free", panelDefinition: definition({ edge: "free",
+            layout: "circular", panelDecoration: "starship-red-core", iconTilesEnabled: true }) })
+        const scene = preview.panelSceneItem
+        verify(scene.freeHost)
+        tryVerify(function() { return scene.wearsDecoration })
+        compare(iconAt(preview, 0).tileRenderingEnabled, false)
+        preview.panelDefinition = definition({ edge: "free", layout: "circular", iconTilesEnabled: true,
+                                               panelDecoration: "starship-red-core", iconTileMode: "custom" })
+        tryVerify(function() { return iconAt(preview, 0).tileRenderingEnabled })
+    }
+
     function test_segmentedEdgePanelPreviewDrawsAsTheDesktop_data() {
         const rows = []
         for (const edge of ["bottom", "top", "left", "right"])

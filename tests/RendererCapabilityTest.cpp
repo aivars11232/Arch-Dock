@@ -4241,6 +4241,12 @@ void RendererCapabilityTest::hologramsDrawAsLight()
         QVERIFY(materials.isValid() && materials.count() == 1);
         QCOMPARE(materials.at(0)->objectName(), QStringLiteral("mesh-platform-decoration-hologram"));
     }
+    // Each icon stands in its bubble, and bare on a decoration, where no tile
+    // was picked for it.
+    QCOMPARE(scene->property("wearsDecoration").toBool(), decorated);
+    auto *bubble = renderer->findChild<QObject *>(QStringLiteral("mesh-tile-bubble-0"));
+    QVERIFY(bubble);
+    QTRY_COMPARE(bubble->property("visible").toBool(), !decorated);
     // Every icon has its light and its lens, and its solid wears the hologram.
     for (int index = 0; index < 6; ++index)
     {

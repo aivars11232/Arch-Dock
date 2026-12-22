@@ -1360,9 +1360,12 @@ Window {
         return rows;
     }
 
+    // Whether the selected panel's icons stand bare on its decoration: tiles
+    // are on, and none is picked for them (the panel decides).
+    readonly property bool iconsBareOnDecoration: (fieldDescriptor("iconTileMode", "panel") || ({})).bareOnDecoration === true
     // Whether the selected panel draws icon tiles, or stands under its icons
     // (its own, its folder items' or the icon style's).
-    readonly property bool tilesApplied: Boolean(panelValue("iconTilesEnabled", false))
+    readonly property bool tilesApplied: Boolean(panelValue("iconTilesEnabled", false)) && !iconsBareOnDecoration
     readonly property bool folderStandsApplied: fieldOffered("folderPedestalShape")
         && !["same", "none"].includes(String(panelValue("folderPedestalShape", "same")))
     readonly property bool standsApplied: String(panelValue("pedestalShape", "none")) !== "none"
@@ -2107,12 +2110,17 @@ Window {
         // colour the tile (the panel decides). The shape is offered whenever
         // a tile is drawn with it, after the tile appearance.
         const shapeDescriptor = fieldDescriptor("iconShape", "panel");
-        const shape = shapeDescriptor ? [editorRow(shapeDescriptor)] : [];
+        const shape = shapeDescriptor && shapeDescriptor.inactive !== true ? [editorRow(shapeDescriptor)] : [];
         const filtered = rows.filter(function(row) { return row.key !== "iconShape"; });
         for (let index = 0; index < filtered.length; ++index) {
             if (filtered[index].key === "iconTileMode") {
                 filtered[index].options = [{value: "style", label: qsTr("From icon style")},
                     {value: "custom", label: qsTr("Custom tile")}];
+                // On a decoration the icons stand bare until one is picked.
+                if (iconsBareOnDecoration)
+                    filtered[index].description = fieldOffered("iconTileTexture")
+                        ? qsTr("The icons stand bare on the panel's decoration. A custom tile, a texture or a thickness gives them tiles.")
+                        : qsTr("The icons stand bare on the panel's decoration. A custom tile gives them tiles.");
                 filtered.splice.apply(filtered, [index + 1, 0].concat(shape));
                 break;
             }

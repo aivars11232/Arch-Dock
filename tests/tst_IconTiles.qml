@@ -255,4 +255,70 @@ TestCase {
         icon.tileSettings = {iconTileMode: "style", iconTilesEnabled: false}
         verify(!tile.visible)
     }
+
+    // An icon style as its package declares it: the plain style's one layer,
+    // which only shows a chosen tile shape, or a tile of the style's design.
+    function styleWithBase(option) {
+        const layer = { id: "test-base", kind: "procedural", shape: "rounded-rect", followsIconShape: true,
+                        color: "#123456", opacity: 1, inset: 0.06, radius: 0.2 }
+        if (option) layer.option = option
+        return { format: "org.archdock.icon-style", version: 1, id: "test-style", valid: true, loadable: true,
+                 glyphPolicy: { mode: "original", compatibleOnly: true },
+                 safeGlyphInset: { left: 0.1, top: 0.1, right: 0.1, bottom: 0.1 },
+                 layers: { rear: [], base: [layer], front: [] },
+                 states: [{ id: "normal", baseOpacity: 1, glyphOpacity: 1, glyphScale: 1 }], assetPaths: ({}) }
+    }
+
+    function test_aDecorationsIconsStandBareUntilATileIsPicked_data() {
+        const own = { iconOverrideResolution: { override: { tileEnabled: true }, tileEnabled: true } }
+        return [
+            { tag: "nothing", tile: false },
+            { tag: "a-tile-shape-alone", settings: { iconShape: "circle" }, tile: false },
+            { tag: "the-plain-styles-shape", settings: { iconShape: "circle" }, style: styleWithBase("shape-override"), tile: false },
+            { tag: "a-custom-tile", settings: { iconTileMode: "custom" }, tile: true },
+            { tag: "a-texture", settings: { iconTileTexture: "glass" }, tile: true, flatOnly: true },
+            { tag: "a-thickness", settings: { iconTileThickness: 6 }, tile: true, flatOnly: true },
+            { tag: "a-style-with-a-tile", style: styleWithBase(""), tile: true },
+            { tag: "the-icons-own-switch", entry: own, tile: true },
+            { tag: "tiles-off", settings: { iconTileMode: "custom", iconTilesEnabled: false }, tile: false, off: true }
+        ]
+    }
+
+    // On a panel wearing a decoration an icon has no tile, flat or in 3D,
+    // until one is picked for it; without a decoration it has one whenever
+    // tiles are on.
+    function test_aDecorationsIconsStandBareUntilATileIsPicked(data) {
+        const icon = createTemporaryObject(iconComponent, testCase, {
+            iconStyleDefinition: data.style || ({}), entry: data.entry || ({}),
+            tileSettings: Object.assign({ iconTileMode: "style", iconTilesEnabled: true, pedestalShape: "none" },
+                                        data.settings || ({})) })
+        const panelTile = findChild(icon, "icon-custom-tile")
+        verify(panelTile !== null)
+        compare(icon.tileRenderingEnabled, !data.off, "as set without a decoration")
+        icon.panelDecorated = true
+        compare(icon.tileRenderingEnabled, data.tile)
+        compare(panelTile.visible || icon.styleDrawsTile, data.tile, "drawn as told")
+        if (!data.tile)
+            verify(!icon.styledLayersActive, "nor the style's layers")
+        icon.meshVisualActive = true
+        compare(icon.tileRenderingEnabled, data.tile && !data.flatOnly, "a 3D panel's bubble by the same rule")
+    }
+
+    // Bare on a decoration, an icon is not marked by the pointer or by its
+    // window's focus; a drag still shows where it would drop.
+    function test_onlyADropMarksABareIcon() {
+        const icon = createTemporaryObject(iconComponent, testCase,
+            { panelDecorated: true, tileSettings: { iconTileMode: "style", iconTilesEnabled: true, pedestalShape: "none" } })
+        const mark = findChild(icon, "icon-highlight-tile")
+        verify(mark !== null)
+        verify(!mark.visible)
+        icon.hovered = true
+        icon.active = true
+        verify(!mark.visible)
+        icon.dropTarget = true
+        verify(mark.visible)
+        icon.panelDecorated = false
+        icon.dropTarget = false
+        verify(mark.visible, "without a decoration the pointer marks it")
+    }
 }

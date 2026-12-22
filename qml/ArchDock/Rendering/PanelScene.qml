@@ -1575,6 +1575,11 @@ Item {
     // room; across it the decoration fits the panel's thickness.
     // Whether a decoration is drawn in the look's place.
     readonly property bool decorationDrawn: surfaceLoader.decorationActive
+    // Whether the panel wears one, flat or in 3D: its icons stand on it bare
+    // (IconScene.panelDecorated).
+    readonly property bool wearsDecoration: decorationDrawn
+        || (surfaceLoader.true3DReady && surfaceLoader.true3DItem !== null
+            && surfaceLoader.true3DItem.decorationWanted === true)
     // The room its ends take along the panel (decorationAlongRoom) as
     // measured when it was last made. Its live reach is measured against the
     // scene's length, which a panel set to a length takes from this room;
@@ -2950,7 +2955,7 @@ Item {
                 readonly property var sceneStandPiece: root.standPiece
                 // Whether the panel wears a decoration: its icons stand on it
                 // bare (IconScene.panelDecorated).
-                readonly property bool scenePanelDecorated: root.decorationDrawn
+                readonly property bool scenePanelDecorated: root.wearsDecoration
                 // The screen edge an edge panel stands on: its stands stand
                 // at that side of their icons.
                 readonly property string sceneScreenEdge: root.screenEdge
@@ -2992,7 +2997,7 @@ Item {
             logicalSize: Number(parent.sceneGeometry.iconSize || width)
             tileShape: root.iconShape
             appearance: root.appearance
-            panelDecorated: surfaceLoader.decorationActive
+            panelDecorated: root.wearsDecoration
             standPiece: root.standPiece
             vertical: root.verticalLayout
             hovered: Number(root.runtimeState

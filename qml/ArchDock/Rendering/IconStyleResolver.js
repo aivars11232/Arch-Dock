@@ -186,6 +186,20 @@ function entryTileEnabled(entry, fallback) {
     return fallback;
 }
 
+// Whether the icon's own settings switch its tile on, whatever its panel does.
+function entryPicksTile(entry) {
+    const resolution = objectValue(objectValue(entry).iconOverrideResolution);
+    return objectValue(resolution.override).tileEnabled === true;
+}
+
+// Whether an icon style has a tile of its own: a base layer of its design,
+// not the plain tile that only shows a chosen tile shape, nor a stand.
+function styleHasTile(styleDefinition) {
+    return layersForRole(styleDefinition, "base").some(function(layer) {
+        return layer.option !== "shape-override" && layer.option !== "pedestal";
+    });
+}
+
 // A colorful application glyph must never be recolored just because a style
 // asked for it. Compatibility is an explicit entry declaration; the symbolic
 // naming convention is accepted as a second, equally explicit signal.

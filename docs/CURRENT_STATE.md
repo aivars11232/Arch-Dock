@@ -2082,11 +2082,18 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   true 3D nor baked (`decorationActive`), and passes its `decorationReach`
   and `decorationLauncher`; `PanelScene` grows its effect margins by the
   reach, and a native host by `decorationAlongRoom`; `IconScene`'s
-  `panelDecorated` leaves the icons bare (no look, hover or active tiles;
-  a tile the user chose stays). The scene's own delegates set it, and so do
-  the dock's icons on edge panels and bars (`scenePanelDecorated`, the bar's
-  widget icons) and Panel Studio's preview of one; the dock's icons on a
-  free panel do not yet.
+  `panelDecorated` leaves the icons bare: no tile or bubble, no hover or
+  active mark (a drag's drop mark stays), unless `tilePicked` (a custom
+  tile, an icon style with a tile of its own, a texture or a thickness on a
+  flat panel, the icon's own switch; a tile shape alone picks none, as
+  panel presets set one). `PanelScene.wearsDecoration` (flat, or 3D's
+  `decorationWanted`) sets it for the scene's own delegates, the dock's
+  icons on every panel (`scenePanelDecorated`), a bar's widget icons and
+  Panel Studio's preview. Panel Studio decides the same in
+  `PanelWindowSettings` (`iconsBareOnDecoration`): the settings that need a
+  tile are inactive, and `iconTileMode` carries `bareOnDecoration` for its
+  description and the Overview's Icon Tiles page. An opened folder's items
+  stand off the decoration and keep their tiles.
 - Settings (all `surface.parameters3D.<key>`, editor section
   `panels-appearance`, capability `decoration` or `decoration-colours`):
   `panelDecoration` (id, "" none), `panelDecorationAnimation` (true),

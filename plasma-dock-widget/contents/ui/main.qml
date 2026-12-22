@@ -2405,9 +2405,9 @@ PlasmoidItem {
             // undefined, and a free panel's stands stood as in a row).
             pedestalOnPath: parent.scenePedestalOnPath === true
             standPiece: parent.sceneStandPiece || null
-            // On an edge panel or bar wearing a decoration the icons stand
-            // bare, as in Panel Studio's preview (free panels as they were).
-            panelDecorated: !root.freeSurface && parent.scenePanelDecorated === true
+            // On a panel wearing a decoration the icons stand bare, as in
+            // Panel Studio's preview.
+            panelDecorated: parent.scenePanelDecorated === true
             screenEdge: String(parent.sceneScreenEdge || "bottom")
             panelThickness: root.freeSurface ? 0 : root.panelCrossSize
             seatAvailable: parent.sceneSeatAvailable === true

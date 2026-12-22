@@ -318,7 +318,7 @@ TestCase {
     }
 
     // The scene tells each entry whether the panel wears a decoration, for
-    // the dock's own icons on an edge panel or bar to stand bare.
+    // the dock's own icons to stand bare.
     function test_entriesAreToldThePanelWearsADecoration() {
         const window = createTemporaryObject(windowComponent, testCase)
         const plain = createTemporaryObject(sceneComponent, window.contentItem, {
@@ -355,6 +355,16 @@ TestCase {
         const tile = findChild(decorated, "icon-highlight-tile")
         verify(tile !== null)
         verify(!tile.visible, "no tile under an icon on a decoration")
+        // Nor the tile every icon has where tiles are on, till one is picked.
+        verify(findChild(plain, "icon-custom-tile").visible)
+        const own = findChild(decorated, "icon-custom-tile")
+        verify(own !== null)
+        verify(!own.visible, "no tile of its own either")
+        decorated.panelDefinition = sceneDefinition({ panelDecoration: "starship-red-core", iconTileMode: "custom" })
+        tryVerify(function() {
+            const picked = findChild(decorated, "icon-custom-tile")
+            return picked !== null && picked.visible
+        }, 5000, "a picked tile shows")
     }
 
     function test_edgePanelDecorationFacesIntoTheScreen() {
