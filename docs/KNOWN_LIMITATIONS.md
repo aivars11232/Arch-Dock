@@ -56,8 +56,14 @@ Plasma holds stand side by side on one edge only at the same corner and set
 to a length, the later one past the earlier (Arch Dock's usual place,
 below); in Plasma's edit mode Plasma stacks them.
 
-A panel switched off (Panels > Behavior > Visible) draws its dock in its
-Plasma panel, which Plasma hides with it.
+A panel switched off (Panels > Behavior > Visible), or Bottom, Top or Side
+taken away with Remove Panel, keeps its settings in Arch Dock but no Plasma
+panel. Switched on, it gets a new one: what was set only in Plasma's own
+panel settings (its opacity, say) and Plasma widgets put on it are not
+brought back, unless a profile holds them. While Plasma's layout is locked,
+Plasma does not remove a panel: it is hidden, slides in at its edge, and goes
+once Plasma allows it. With every panel switched off nothing starts Arch Dock
+at login; opening Arch Dock from the application menu does.
 
 A panel set to Hide for maximized windows follows the windows KWin reports
 to Arch Dock. While KWin has not sent that list (KWin restarting, or not
@@ -70,9 +76,10 @@ panel's page again, as when the panel is chosen again. A profile holding a
 panel set to it cannot be applied until the list is back. Panel Studio
 refuses a change of Visibility that leaves Plasma's panel as it already
 is, and Apply rolls it back: Hide for maximized windows to Always visible
-while the windows have the panel shown, Always visible to Hide for
+while the windows have the panel shown, and Always visible to Hide for
 maximized windows while they would show it (as while Panel Studio itself
-is in front), and any change of a switched-off panel's Visibility.
+is in front). A switched-off panel's Visibility is saved and used once it is
+switched on.
 
 A panel moved between a top or bottom edge and a side edge keeps its
 thickness and length. A change sent by a script that moves a panel and

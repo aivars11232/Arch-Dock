@@ -215,7 +215,10 @@ bool PanelWindow::showEdgePanelAsBar(const QString &panelId)
         qWarning().noquote() << "Panel" << panelId << "is not brought back:" << *refusal;
         return false;
     }
+    // A panel switched off or removed comes back as it was; only one that
+    // has never been a Plasma panel (its recovery never began) becomes a bar.
     if (!barHosted(panelId) && nativePanelId(panelId) < 0 && nativeOwnershipToken(panelId).trimmed().isEmpty()
+        && m_panelRegistry.panelValue(panelId, QStringLiteral("nativeRecoveryState")).toString() == QLatin1String("idle")
         && !m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool())
     {
         if (!m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("edgeHost"), QStringLiteral("bar")}}))

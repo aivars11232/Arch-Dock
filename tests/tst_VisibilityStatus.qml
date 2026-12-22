@@ -15,6 +15,16 @@ TestCase {
         verify(VisibilityStatus.isProblem({success: false, status: "failed", errorCode: "ownership-denied"}))
     }
 
+    // A panel switched off has no Plasma panel, which is no problem of its
+    // Visibility.
+    function test_aSwitchedOffPanelIsNoProblem() {
+        const result = {success: true, verified: true, status: "switched-off", errorCode: "",
+            requestedMode: "auto-hide", effectiveMode: "", fallbackApplied: false}
+        verify(!VisibilityStatus.isProblem(result))
+        compare(VisibilityStatus.problemText(result), "")
+        compare(VisibilityStatus.statusLabel(result.status), "Switched off; it has no native host")
+    }
+
     readonly property var labels: ({
         "always": "Always visible",
         "auto-hide": "Auto-hide",

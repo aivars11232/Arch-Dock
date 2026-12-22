@@ -83,6 +83,8 @@ function statusLabel(status) {
         return "Applied and verified"
     case "fallback-applied":
         return "Fallback applied and verified"
+    case "switched-off":
+        return "Switched off; it has no native host"
     case "deferred-no-host":
         return "Saved; no native host is available"
     case "rolled-back":

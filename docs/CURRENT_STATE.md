@@ -62,7 +62,9 @@ with the same never-turned check on the saved baseline; `rebase` drops
 sizes turned with an Edge change a newer one replaced). Fault 4:
 `DockWindowPolicy.overlayWanted` takes the panel's Visible
 (`configuration.visible`; undefined counts as on), so a switched-off
-Plasma-held panel draws its dock in its Plasma panel, which Plasma hides.
+Plasma-held panel draws its dock in its Plasma panel for as long as it still
+has one (piece 18 removes it at once; it stays, hidden, only where Plasma
+refuses that).
 Tests: PanelSettingsTransactionTest `movesAcrossKeepThicknessAndLength`,
 PresetPreviewSessionTest `anEdgeChangedInATrialTurnsThePresetsSize`,
 tst_SettingsEditorModel `test_edgeMovedAcrossTurnsWidthAndHeight`,
@@ -71,7 +73,7 @@ PanelWindowCapabilityTest `edgeMovesKeepThicknessAndLength`,
 `dockWindowsAndBarPopupsFollowTheirRules`, PanelRegistryTest
 `migratesLegacyBottomPanelSettings` (sizes), tst_DockWindowPolicy
 `test_aSwitchedOffPanelDrawsInItsPanel`, and visibility-window.py
-`switched_off_panel_with_stands` (end of the content matrix in
+`switched_off_panel_gives_its_edge_back` (end of the content matrix in
 folder-interaction-smoke). studioTruthMatrix's side-edge base now has the
 bottom panel's sizes turned. Noticed, not fixed: a preset trial moves an
 existing panel to the preset's own edge; a preset trial on an existing bar
@@ -1054,6 +1056,35 @@ step of visibility-window.py's interaction matrix, which then removes Plasma's
 own panel, and run-plasma-lifecycle.sh, whose fixture of Plasma's own stands on
 the right edge and steps aside where a panel is put there.
 
+Piece 18 (fault 27, a panel switched off is gone): the lifecycle answers
+`RemoveHostPermanently` to a `Synchronize` of a switched-off record with an
+owned, attached Plasma panel (`HideHost` is gone).
+`synchronizeNativePanelVisibility` then removes the Plasma panel, whatever
+widgets it holds, through `removeNativePanelHost` (the verified removal behind
+`removeNativeKdePanel`), which in one write lets the record go of it and saves
+`visible` off with `nativeRecoveryState` "detached" and `nativeRecoveryError`
+"switched-off"; its visibility cache and guards are dropped, and the visibility
+status reads "switched-off". Where Plasma does not remove it, it is hidden as
+before (Auto-hide with `temporaryHidden`) and the recovery passes try again.
+`setPanelVisible`, and so Remove Panel on Bottom, Top and Side, does this at
+once; so does a settings change that switches a panel
+(`followSwitchedPanel`, after the commit; its answer carries the record's
+revision from after it; not while a preset trial is kept, which the recovery
+passes follow). Switched on, `RecreateMissingHost` makes it again;
+`createNativePanelCandidate` puts a new panel on its own edge in the script that
+makes it. `showEdgePanelAsBar` makes a bar only of a panel that never was a
+Plasma panel (`nativeRecoveryState` "idle"). A switched-off panel without a
+Plasma panel holds Profiles up no longer by a last report of its widget
+(`panelReportsGuards`), and a preset is not tried on it (`panel-switched-off`).
+Tests: `switched-off-panel-test` (PanelWindowCapabilityTest
+`switchedOffPanelsGiveTheirEdgeBack`, `aPanelPlasmaDoesNotRemoveIsHidden`,
+`switchedOffPanelsHoldNothingUp`; its stand-in for Plasma removes and makes
+panels), PanelRegistryTest `selectsNativeContainmentLifecycleIntent`,
+tst_VisibilityStatus; on the private desktop run-plasma-lifecycle.sh
+(`require_switched_off_panel_gone`, `switched_on_panel_record`) and
+visibility-window.py `switched_off_panel_gives_its_edge_back`, whose
+`visibility_discriminator` now hides the panel with Auto-hide.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):
@@ -1920,8 +1951,9 @@ Plasma widgets in bars.
   which KWin's screen edges never take the pointer).
 - **Step 3, Panel Studio, profiles, presets, login**: Studio's new edge
   panel is a bar (`createBar(edge, "launcher")`), several to an edge; a
-  hidden built-in edge panel with nothing of it in Plasma comes back as a
-  bar (`showEdgePanelAsBar`). `occupiedScreenEdges` counts Plasma panels and
+  built-in edge panel that never was a Plasma panel comes up as a bar, one
+  switched off or removed as the Plasma panel it was
+  (`showEdgePanelAsBar`). `occupiedScreenEdges` counts Plasma panels and
   other docks only. A preset tried on a new panel, or one needing another
   kind of panel, is tried on a bar (`preparePresetPreview`), listed to the
   bar host while the trial is active (`barHostRecordsJson`) and kept with
@@ -5476,9 +5508,10 @@ disposable private Plasma Wayland session, not inferred from inspection.
   rechecks both immediately before removal and verifies absence afterward.
   Wrong-token and wrong-renderer runtime cases preserve the containment, applet,
   and full registry record; `removePanel` also preserves the record on refusal.
-- Temporary hide/show changes verified Plasma presentation on the existing
-  containment and keeps the containment id, dock applet id, and ownership token
-  stable. It does not implement visibility by deleting and recreating the host.
+- Switching an edge panel off removes its containment through the same verified
+  removal and keeps its record; switching it on makes a new one. Only where
+  Plasma does not remove it is the panel hidden instead, on the existing
+  containment with its ids and ownership token unchanged, until it can be.
 - Free panels are **not retired**. Panel Studio and the Plasma layout-template
   route converge on one backend transaction that creates a real
   `org.archdock.dock` desktop applet, verifies its exact panel id/token/type and

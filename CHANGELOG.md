@@ -458,6 +458,17 @@
   A profile with a panel there is not applied, and Profiles names the panel
   and the edge. A panel that already shares an edge with Plasma's stays.
 
+- **An edge panel switched off or removed is really gone.** Bottom, Top and
+  Side taken away with Remove Panel, and any panel Plasma holds switched off
+  with Panels > Behavior > Visible, were only hidden: they slid in when the
+  pointer touched the edge, and Panel Studio's new-panel page kept the edge
+  greyed out. Their Plasma panel is now removed at once, with whatever Plasma
+  widgets it holds, and the edge and its room are free. Arch Dock keeps the
+  panel's own settings and makes it again when it is switched on, or when its
+  edge is picked on the new-panel page: as the Plasma panel it was, no longer
+  as a bar. Panels switched off before this version are removed from Plasma
+  the first time it starts.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

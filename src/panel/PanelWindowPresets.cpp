@@ -129,6 +129,11 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
             (snapshot->host.kind == PanelHostKind::NativeEdge && !isBar(*snapshot) &&
                 panelTypeNeedsDockApplet(snapshot->content.type) != panelTypeNeedsDockApplet(preset.panel.configuration.content.type));
         prepared.record.temporary = temporary;
+        // Switched off, a panel Plasma holds has no Plasma panel to try the
+        // preset on.
+        if (!temporary && snapshot->host.kind == PanelHostKind::NativeEdge && !isBar(*snapshot) &&
+            !snapshot->visibility.visible && snapshot->host.nativePanelId < 0)
+            return fail(QStringLiteral("panel-switched-off"));
         // A preset made for an edge where a panel of Plasma's own stands
         // leaves an edge panel on the edge it has, and takes a new one to
         // the opposite edge, unless Plasma has a panel there too.
@@ -417,7 +422,7 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
         {
             // Only panels that are still there hold Profiles up: one that
             // went while it was being edited never said that editing was over.
-            if (!runtimePanelDefinition(it.key())) continue;
+            if (!panelReportsGuards(it.key())) continue;
             if (it->editMode) return QStringLiteral("edit-mode-active");
             if (it->popupOpen) return QStringLiteral("popup-open");
             if (it->dragActive) return QStringLiteral("drag-active");

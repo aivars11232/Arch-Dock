@@ -1859,6 +1859,36 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
             state);
     }
 
+    // What is reported of a panel that has no Plasma panel to hide or show.
+    const auto recordWithoutHost = [&](bool success, const QString &status, const QString &errorCode)
+    {
+        recordNativePanelVisibilityResult(panelId, {
+            {QStringLiteral("success"), success},
+            {QStringLiteral("verified"), success},
+            {QStringLiteral("status"), status},
+            {QStringLiteral("errorCode"), errorCode},
+            {QStringLiteral("requestedMode"),
+             ArchDock::panelVisibilityModeToString(
+                 requestedMode.value_or(
+                     ArchDock::panelVisibilityModeFromString(
+                         m_panelRegistry.panelValue(
+                             panelId, QStringLiteral("visibilityMode")).toString())))},
+            {QStringLiteral("effectiveMode"), QString{}},
+            {QStringLiteral("hostMode"), QString{}},
+            {QStringLiteral("supportedModes"),
+             ArchDock::supportedNativeVisibilityModes(nativeVisibilityCapabilities(panelId))},
+            {QStringLiteral("watcherAvailable"), m_windowWatcher.available()},
+            {QStringLiteral("fallbackAttempted"), false},
+            {QStringLiteral("fallbackApplied"), false},
+            {QStringLiteral("fallbackReason"), QString{}},
+            {QStringLiteral("fallbackErrorCode"), QString{}},
+            {QStringLiteral("ownershipVerified"), false},
+            {QStringLiteral("rollbackAttempted"), false},
+            {QStringLiteral("rollbackSucceeded"), false},
+            {QStringLiteral("rollbackErrorCode"), QString{}},
+        });
+    };
+
     switch (intent)
     {
     case ArchDock::NativeContainmentLifecycleIntent::NoAction:
@@ -1873,46 +1903,41 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
                 m_panelRegistry.updatePanelChecked(panelId, persistValues);
             if (!persistValues.isEmpty())
             {
-                const ArchDock::NativeVisibilityCapabilities capabilities =
-                    nativeVisibilityCapabilities(panelId);
-                QVariantMap deferred{
-                    {QStringLiteral("success"), false},
-                    {QStringLiteral("verified"), false},
-                    {QStringLiteral("status"), QStringLiteral("deferred-no-host")},
-                    {QStringLiteral("errorCode"),
-                     persisted
-                         ? QStringLiteral("containment-missing")
-                         : QStringLiteral("persistence-failed")},
-                    {QStringLiteral("requestedMode"),
-                     ArchDock::panelVisibilityModeToString(
-                         requestedMode.value_or(
-                             ArchDock::panelVisibilityModeFromString(
-                                 m_panelRegistry.panelValue(
-                                     panelId,
-                                     QStringLiteral("visibilityMode")).toString())))},
-                    {QStringLiteral("effectiveMode"), QString{}},
-                    {QStringLiteral("hostMode"), QString{}},
-                    {QStringLiteral("supportedModes"),
-                     ArchDock::supportedNativeVisibilityModes(capabilities)},
-                    {QStringLiteral("watcherAvailable"), m_windowWatcher.available()},
-                    {QStringLiteral("fallbackAttempted"), false},
-                    {QStringLiteral("fallbackApplied"), false},
-                    {QStringLiteral("fallbackReason"), QString{}},
-                    {QStringLiteral("fallbackErrorCode"), QString{}},
-                    {QStringLiteral("ownershipVerified"), false},
-                    {QStringLiteral("rollbackAttempted"), false},
-                    {QStringLiteral("rollbackSucceeded"), false},
-                    {QStringLiteral("rollbackErrorCode"), QString{}},
-                };
-                recordNativePanelVisibilityResult(panelId, std::move(deferred));
+                recordWithoutHost(false, QStringLiteral("deferred-no-host"),
+                                  persisted ? QStringLiteral("containment-missing")
+                                            : QStringLiteral("persistence-failed"));
             }
             return persisted;
         }
         break;
     case ArchDock::NativeContainmentLifecycleIntent::ShowHost:
         break;
-    case ArchDock::NativeContainmentLifecycleIntent::HideHost:
+    case ArchDock::NativeContainmentLifecycleIntent::RemoveHostPermanently:
+    {
+        QVariantMap switchedOff = persistValues;
+        switchedOff.insert(QStringLiteral("visible"), false);
+        switchedOff.insert(QStringLiteral("nativeRecoveryState"), QStringLiteral("detached"));
+        switchedOff.insert(QStringLiteral("nativeRecoveryError"), QStringLiteral("switched-off"));
+        if (removeNativePanelHost(panelId, switchedOff))
+        {
+            // Its widget went with it, and a panel made later may get the
+            // same number in Plasma.
+            m_nativePanelVisibilityStateCache.remove(panelId);
+            forgetPanelInteraction(panelId);
+            recordWithoutHost(true, QStringLiteral("switched-off"), {});
+            return true;
+        }
+        // Plasma did not remove it (its layout is locked, or it did not
+        // answer): hidden as well as Plasma hides a panel, until a recovery
+        // pass can remove it.
+        qWarning() << "Switched off, the Plasma panel of" << panelId
+                   << "could not be removed yet; it is hidden until then.";
+        if (!m_nativePanelRecoveryActive)
+        {
+            scheduleNativePanelRecovery();
+        }
         break;
+    }
     case ArchDock::NativeContainmentLifecycleIntent::RecreateMissingHost:
         if (!createNativeKdePanel(panelId))
         {
@@ -1923,7 +1948,6 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
         break;
     case ArchDock::NativeContainmentLifecycleIntent::CreateHost:
     case ArchDock::NativeContainmentLifecycleIntent::AttachRenderer:
-    case ArchDock::NativeContainmentLifecycleIntent::RemoveHostPermanently:
         qWarning() << "Unexpected native visibility lifecycle intent for" << panelId;
         return false;
     }

@@ -1888,7 +1888,7 @@ void PanelRegistryTest::selectsNativeContainmentLifecycleIntent()
         Intent expectedIntent;
     };
 
-    const std::array<LifecycleCase, 16> cases{{
+    const std::array<LifecycleCase, 18> cases{{
         {"create a new missing host",
          Request::CreateNew,
          {true, HostStatus::Missing, false, Presentation::Hidden},
@@ -1901,10 +1901,10 @@ void PanelRegistryTest::selectsNativeContainmentLifecycleIntent()
          Request::Synchronize,
          {true, HostStatus::Owned, true, Presentation::Hidden},
          Intent::ShowHost},
-        {"hide an owned renderer host for a hidden record",
+        {"remove the owned host of a panel switched off",
          Request::Synchronize,
          {false, HostStatus::Owned, true, Presentation::Shown},
-         Intent::HideHost},
+         Intent::RemoveHostPermanently},
         {"recreate a missing host for a visible record",
          Request::Synchronize,
          {true, HostStatus::Missing, false, Presentation::Hidden},
@@ -1929,9 +1929,17 @@ void PanelRegistryTest::selectsNativeContainmentLifecycleIntent()
          Request::Synchronize,
          {true, HostStatus::Owned, true, Presentation::Shown},
          Intent::NoAction},
-        {"leave a converged hidden host unchanged",
+        {"remove the host a switched-off panel was only hidden in",
          Request::Synchronize,
          {false, HostStatus::Owned, true, Presentation::Hidden},
+         Intent::RemoveHostPermanently},
+        {"attach the renderer of a switched-off panel, which its removal checks",
+         Request::Synchronize,
+         {false, HostStatus::Owned, false, Presentation::Hidden},
+         Intent::AttachRenderer},
+        {"do not remove a host asked to be made",
+         Request::CreateNew,
+         {false, HostStatus::Owned, true, Presentation::Shown},
          Intent::NoAction},
         {"do not attach a renderer to an unowned host",
          Request::Synchronize,

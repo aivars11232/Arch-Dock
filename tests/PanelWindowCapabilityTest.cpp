@@ -441,6 +441,19 @@ public:
     int dockId = 42;
     int dockAttaches = 0;
     bool refusesDock = false;
+    // Whether Plasma removes the panel held when Arch Dock asks it to, and
+    // makes the one it asks for next (51, then 61 and so on, its dock's
+    // number one more); off, it refuses both, as while its layout is locked.
+    bool removesAndMakes = false;
+    // The panel held: its number and its owner's mark, and whether it is
+    // there.
+    int panelNumber = 41;
+    QString ownersMark = QStringLiteral("cover-hiding-test");
+    bool panelPresent = true;
+    // The panels removed, and the edge each panel made was put on by the
+    // script that made it.
+    int removals = 0;
+    QStringList madeOn;
     // Called while a widget is put in: the new widget's first report can
     // come then (inside a recovery pass, Arch Dock answers other calls
     // while Plasma puts the widget in).
@@ -667,12 +680,17 @@ private:
     // (dockPresent), as asked after by the check of a removal reported for
     // it, is put back by that check or by the last pass. These scripts
     // quote names as JSON does, in double quotes; a script that removes
-    // the panel is not played.
+    // the panel, or makes one, is played only where the test asks for it
+    // (removesAndMakes).
     std::optional<int> recoveryAnswer(const QString &script)
     {
         if (script.contains(QStringLiteral("panel.remove()")))
         {
-            return std::nullopt;
+            if (!removesAndMakes || script.contains(QStringLiteral("panelById(43)")))
+            {
+                return std::nullopt;
+            }
+            return script.contains(QStringLiteral("new Panel")) ? panelMade(script) : panelRemoved(script);
         }
         // The second panel's scripts name its owner's mark or its number.
         if (second.held && (script.contains(QStringLiteral("\"second-panel-test\"")) ||
@@ -683,7 +701,55 @@ private:
             return panelAnswer(script, 43, QStringLiteral("second-panel-test"), second.panel, second.host,
                                present, dock);
         }
-        return panelAnswer(script, 41, QStringLiteral("cover-hiding-test"), heldPanel, host, dockPresent, dockId);
+        if (!panelPresent)
+        {
+            // Gone, it is not found, neither by its number nor by its marks.
+            return script.contains(QStringLiteral("String(panelById(%1) ? 1 : 0)").arg(panelNumber)) ? 0
+                : script.contains(QStringLiteral("var candidates = panels();"))                      ? -1
+                                                                                                     : -1003;
+        }
+        return panelAnswer(script, panelNumber, ownersMark, heldPanel, host, dockPresent, dockId);
+    }
+
+    // The panel held removed, where the script names it and its owner's mark.
+    std::optional<int> panelRemoved(const QString &script)
+    {
+        if (!panelPresent || !script.contains(QStringLiteral("panelById(%1)").arg(panelNumber)) ||
+            !script.contains(QStringLiteral("\"%1\"").arg(ownersMark)))
+        {
+            return -1;
+        }
+        panelPresent = false;
+        dockPresent = false;
+        ++removals;
+        return 1;
+    }
+
+    // A panel made in the place of the one removed, with the marks the
+    // script gives it.
+    std::optional<int> panelMade(const QString &script)
+    {
+        const auto given = [&script](const QString &pattern)
+        {
+            return QRegularExpression(pattern).match(script).captured(1);
+        };
+        if (panelPresent)
+        {
+            return -1;
+        }
+        const QString edge = given(QStringLiteral("panel\\.location = \"([a-z]+)\";"));
+        madeOn.append(edge.isEmpty() ? QStringLiteral("no edge given") : edge);
+        panelNumber = 41 + 10 * int(madeOn.size());
+        dockId = panelNumber + 1;
+        ownersMark = given(QStringLiteral("panel\\.writeConfig\\('ownerToken', \"([^\"]+)\"\\)"));
+        heldPanel = given(QStringLiteral("panel\\.writeConfig\\('panelId', \"([^\"]+)\"\\)"));
+        panelPresent = true;
+        dockPresent = true;
+        // Plasma shows a new panel on its first free edge until told.
+        host.values.insert(QStringLiteral("edge"), std::max(0, int(edges().indexOf(edge))));
+        host.values.insert(QStringLiteral("hiding"), 0);
+        host.values.insert(QStringLiteral("temporaryHidden"), 0);
+        return panelNumber;
     }
 
     // Plasma's answer for one panel it holds: Plasma panel `id`, with the
@@ -970,6 +1036,10 @@ private slots:
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
+    void switchedOffPanelsGiveTheirEdgeBack_data();
+    void switchedOffPanelsGiveTheirEdgeBack();
+    void aPanelPlasmaDoesNotRemoveIsHidden();
+    void switchedOffPanelsHoldNothingUp();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -5686,6 +5756,9 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
+        QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
+        QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
+        QStringLiteral("switchedOffPanelsHoldNothingUp"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -10066,6 +10139,216 @@ void PanelWindowCapabilityTest::noPanelIsPutOnAnEdgeOfPlasmasOwnPanel()
     QVERIFY(apply(bar, {{QStringLiteral("edge"), QStringLiteral("top")}})
                 .value(QStringLiteral("success")).toBool());
     QCOMPARE(edgeOf(bar), QStringLiteral("top"));
+}
+
+// An edge panel Plasma holds, switched off or removed in any way, is gone
+// from Plasma at once, its record and settings kept; switched on again it is
+// made in Plasma again at once, on its own edge from the start, with its
+// settings. Picked again as a freed edge on Panel Studio's new-panel page, a
+// removed panel comes back as the Plasma panel it was, not as a bar.
+void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack_data()
+{
+    QTest::addColumn<QString>("way");
+    QTest::newRow("Panel Studio's Visible") << "Visible";
+    QTest::newRow("Remove Panel, its edge picked again") << "Remove Panel";
+    QTest::newRow("a call on the session bus") << "call";
+}
+
+void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack()
+{
+    QFETCH(QString, way);
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("alignment"), QStringLiteral("end")},
+                                                {QStringLiteral("width"), 640}}));
+    QCOMPARE(bus.shell.removals, 0);
+    const auto switched = [&](bool on)
+    {
+        if (way == QLatin1String("call"))
+        {
+            return window.setPanelVisible(panel, on);
+        }
+        if (way == QLatin1String("Remove Panel"))
+        {
+            return on ? window.showEdgePanelAsBar(panel)
+                      : window.removePanel(panel).value(QStringLiteral("success")).toBool();
+        }
+        const QVariantMap applied = window.applyPanelSettingsTransaction(
+            panel, registry->panelDefinition(panel)->settingsRevision, {{QStringLiteral("visible"), on}});
+        // The revision told is the record's own after its Plasma panel went
+        // or came: the next change of the panel names it.
+        return applied.value(QStringLiteral("success")).toBool() &&
+            applied.value(QStringLiteral("revision")).toULongLong() ==
+                quint64(registry->panelDefinition(panel)->settingsRevision);
+    };
+    const auto settings = [&] { return edgePanelSettings(*registry, panel); };
+    const QString before = settings();
+
+    // Gone from Plasma without a recovery pass waited for.
+    QVERIFY(switched(false));
+    QCOMPARE(bus.shell.removals, 1);
+    QVERIFY(!bus.shell.panelPresent);
+    auto definition = registry->panelDefinition(panel);
+    QVERIFY(definition);
+    QVERIFY(!definition->visibility.visible);
+    QCOMPARE(definition->host.nativePanelId, -1);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeDockAppletId")).toInt(), -1);
+    QVERIFY(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString().isEmpty());
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("detached"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryError")).toString(),
+             QStringLiteral("switched-off"));
+    QCOMPARE(settings(), before);
+    const QVariantMap status = window.nativePanelVisibilityStatus(panel);
+    QVERIFY(status.value(QStringLiteral("success")).toBool());
+    QCOMPARE(status.value(QStringLiteral("status")).toString(), QStringLiteral("switched-off"));
+    QVERIFY(!window.occupiedScreenEdges().contains(panel));
+    // No pass makes it again while it is switched off.
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.removals, 1);
+    QVERIFY(bus.shell.madeOn.isEmpty());
+
+    QVERIFY(switched(true));
+    QCOMPARE(bus.shell.madeOn, QStringList{panel});
+    definition = registry->panelDefinition(panel);
+    QVERIFY(definition);
+    QVERIFY(definition->visibility.visible);
+    QCOMPARE(definition->host.nativePanelId, 51);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeDockAppletId")).toInt(), 52);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("edgeHost")).toString(), QStringLiteral("plasma"));
+    QCOMPARE(settings(), before);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.state(), QStringLiteral("none|0"));
+    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+    QCOMPARE(bus.shell.madeOn.size(), 1);
+    QCOMPARE(bus.shell.removals, 1);
+}
+
+// Where Plasma does not remove a panel switched off (its layout is locked,
+// say), the panel is hidden, stays off, and is removed by a later pass once
+// Plasma does. One that was only hidden when Arch Dock started, as before,
+// is removed by the passes of the start.
+void PanelWindowCapabilityTest::aPanelPlasmaDoesNotRemoveIsHidden()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry));
+
+    QVERIFY(window.setPanelVisible(panel, false));
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|1"));
+    QVERIFY(!bottomValue(*registry, QStringLiteral("visible")).toBool());
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, 41);
+    // Neither do the passes that follow, and nothing else changes.
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|1"));
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, 41);
+    QVERIFY(bus.shell.panelPresent);
+
+    // Plasma starts again, its layout no longer locked.
+    bus.shell.removesAndMakes = true;
+    QVERIFY(bus.plasmaLeaves());
+    QVERIFY(bus.plasmaReturns());
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.removals, 1, 10000);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, -1);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryError")).toString(),
+             QStringLiteral("switched-off"));
+    QVERIFY(bus.shell.madeOn.isEmpty());
+}
+
+// A panel switched off while it was edited or open, whose widget still
+// reports so as it goes, does not hold Profiles up; and a preset cannot be
+// tried on it until it is switched on.
+void PanelWindowCapabilityTest::switchedOffPanelsHoldNothingUp()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && profiles && trials);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry));
+    const auto made = [&](const QString &name)
+    {
+        const QVariantMap result = profiles->createProfile(name);
+        if (result.value(QStringLiteral("success")).toBool())
+        {
+            const auto stored = ArchDock::ProfileStore().load(result.value(QStringLiteral("profileId")).toString());
+            if (!stored || !ArchDock::ProfileStore().remove(stored->id, stored->revision))
+            {
+                return QStringLiteral("not taken away again");
+            }
+        }
+        return result.value(QStringLiteral("errorCode")).toString();
+    };
+
+    const QVariantMap open{{QStringLiteral("popupOpen"), true}};
+    QVERIFY(window.reportPanelInteractionGuards(panel, open));
+    QCOMPARE(made(QStringLiteral("While it is open")), QStringLiteral("popup-open"));
+    QVERIFY(window.setPanelVisible(panel, false));
+    QCOMPARE(bus.shell.removals, 1);
+    QCOMPARE(made(QStringLiteral("Switched off")), QString());
+    (void)window.reportPanelInteractionGuards(panel, open);
+    QCOMPARE(made(QStringLiteral("Its widget reports once more")), QString());
+    (void)window.reportPanelInteractionGuards(panel, {});
+
+    QVERIFY(panelPassesOver(window));
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+                                                    {QStringLiteral("panelId"), panel}});
+    const auto endTrial = qScopeGuard([&]
+    {
+        if (trials->active())
+            trials->cancel();
+    });
+    QVERIFY(!trial.value(QStringLiteral("success")).toBool());
+    QCOMPARE(trial.value(QStringLiteral("errorCode")).toString(), QStringLiteral("panel-switched-off"));
+    QVERIFY(!registry->panelValue(panel, QStringLiteral("visible")).toBool());
+
+    // Its settings can be changed meanwhile, its Visibility too, which its
+    // new Plasma panel has once it is switched on.
+    QVERIFY(window.applyPanelSettingsTransaction(
+                      panel, registry->panelDefinition(panel)->settingsRevision,
+                      {{QStringLiteral("visibilityMode"), QStringLiteral("auto-hide")},
+                       {QStringLiteral("iconSize"), 44}})
+                .value(QStringLiteral("success")).toBool());
+    QVERIFY(bus.shell.madeOn.isEmpty());
+    QVERIFY(window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn, QStringList{panel});
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
 }
 
 // The live applet's resting presentation state is

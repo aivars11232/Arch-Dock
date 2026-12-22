@@ -69,10 +69,11 @@ NativeContainmentLifecycleIntent nativeContainmentLifecycleIntent(
         return NativeContainmentLifecycleIntent::ShowHost;
     }
 
-    if (!state.recordVisible &&
-        state.presentation == NativeContainmentPresentation::Shown)
+    // Switched off, a panel gives its edge back: its Plasma panel goes and
+    // its record stays, from which the panel is made again when switched on.
+    if (request == NativeContainmentLifecycleRequest::Synchronize && !state.recordVisible)
     {
-        return NativeContainmentLifecycleIntent::HideHost;
+        return NativeContainmentLifecycleIntent::RemoveHostPermanently;
     }
 
     return NativeContainmentLifecycleIntent::NoAction;

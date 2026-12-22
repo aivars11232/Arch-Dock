@@ -3124,6 +3124,26 @@ QVariantMap PanelWindow::applyPanelSettingsChange(
     return commitPanelSettingsDraft(*draft, outcome);
 }
 
+bool PanelWindow::followSwitchedPanel(const ArchDock::PanelSettingsTransactionDraft &draft)
+{
+    const ArchDock::PanelDefinition &panel = draft.candidatePanel;
+    if (panel.visibility.visible == draft.previousPanel.visibility.visible ||
+        panel.host.kind != ArchDock::PanelHostKind::NativeEdge || barHosted(panel.identity.id) ||
+        (m_presetAudition && m_presetAudition->active()))
+    {
+        // A trial being kept still looks at its Plasma panel: the recovery
+        // passes follow once it has ended.
+        return false;
+    }
+    // Where Plasma does not answer, the recovery passes try again.
+    if (!synchronizeNativePanelVisibility(panel.identity.id, panel.visibility.visible))
+    {
+        qWarning() << "Panel" << panel.identity.id << "was switched"
+                   << (panel.visibility.visible ? "on" : "off") << "but Plasma did not take it yet.";
+    }
+    return true;
+}
+
 QVariantMap PanelWindow::commitPanelSettingsDraft(
     ArchDock::PanelSettingsTransactionDraft draft,
     ArchDock::PanelSettingsTransactionOutcome outcome)
@@ -3210,6 +3230,12 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         m_panelRegistry.notifyPanelSettingsTransactionAdopted(
             panelSettingsTopologyChanged(
                 draft.previousPanel, draft.candidatePanel));
+        if (followSwitchedPanel(draft))
+        {
+            // The record names the Plasma panel, or that there is none.
+            outcome.revision = m_panelRegistry.panelDefinition(draft.candidatePanel.identity.id)
+                                   .value_or(draft.candidatePanel).settingsRevision;
+        }
         return outcome.toVariantMap();
     }
 

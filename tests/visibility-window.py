@@ -1303,6 +1303,9 @@ def run_interaction_matrix(free_panel):
                             ("bottom", current["settingsRevision"], {}, values(mapping)))
         assert result["success"], result
 
+    # The bottom panel hidden by Plasma (Auto-hide, the pointer away from it):
+    # KWin hides its window, and its dock says so once. Shown again with
+    # bottom_shown_again().
     def visibility_discriminator():
         def evidence():
             configuration = panel_call("dockConfiguration", "(s)", ("bottom",))
@@ -1321,17 +1324,20 @@ def run_interaction_matrix(free_panel):
         # auto-hiding Plasma panel stays revealed while the pointer rests
         # on it, and the hide below is proved by the panel going away.
         motion([320, 100])
+        configure("bottom", {"visibilityMode": "always"})
+        wait_for(lambda: opened("bottom"), "the panel shown before Plasma hides it")
         before = evidence()
         host_trace.clear()
-        succeeded = panel_call("setPanelVisible", "(sb)", ("bottom", False))
+        succeeded = False
         try:
-            assert succeeded
+            configure("bottom", {"visibilityMode": "auto-hide"})
+            succeeded = True
             wait_for(lambda: not panel_call("contentRuntimeSnapshot", "(s)", ("bottom",))["visible"]
                      and panel_call("panelPresentationState", "(s)", ("bottom",)).get("hostPhase") == "concealed",
                      "last status consumer hidden by native host")
         finally:
             after = evidence()
-            print("Visibility discriminator: " + json.dumps({"before": before, "apiSucceeded": succeeded,
+            print("Visibility discriminator: " + json.dumps({"before": before, "setToHide": succeeded,
                   "after": after, "trace": host_trace}), flush=True)
         observed = after["host"]["nativeState"]
         assert observed["available"]
@@ -1344,33 +1350,119 @@ def run_interaction_matrix(free_panel):
         print(f"PASS: native hide -> KWin hidden -> one concealed report in {after['time'] - before['time']:.3f}s; widget IDs unchanged", flush=True)
         return observed["windowId"]
 
-    # An edge panel always shown with stands draws its dock in Arch Dock's
-    # see-through window over the panel, and Plasma keeps a panel shown while
-    # that window shows. Switched off, the dock is drawn in its Plasma panel
-    # again, which Plasma then hides with it; switched on, it is drawn past
-    # the panel again.
-    def switched_off_panel_with_stands():
+    # And shown again: the same window, not hidden.
+    def bottom_shown_again(window_id):
+        configure("bottom", {"visibilityMode": "always"})
+        wait_for(lambda: opened("bottom") and any(window["id"] == window_id and not window["hidden"]
+                 for window in kwin_geometry()["windows"]), "same native window revealed and reported")
+
+    # A panel switched off or removed goes from Plasma, whatever it is drawn
+    # in: nothing of it is left on the desktop, nothing slides in at its edge,
+    # the edge can be picked for another panel and its room is the windows'
+    # again. Switched on, it is made anew at once with its settings, here
+    # with stands, which draw the dock in Arch Dock's see-through window over
+    # the panel.
+    def switched_off_panel_gives_its_edge_back():
         def drawn_over_panel():
             return observations.get(("host", "bottom", ""), {}).get("overflowHosting")
 
+        def record():
+            return panel_call("dockConfiguration", "(s)", ("bottom",))
+
+        def in_plasma(native_id):
+            return call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                        (f"print(panelById({native_id}) ? 1 : 0);",)).strip() == "1"
+
+        # The panel's own window and the see-through one over it (Plasma's,
+        # around the panel's frame, and not the desktop's own).
+        def panel_windows():
+            windows = kwin_geometry()["windows"]
+            window_id = (observations.get(("host", "bottom", ""), {}).get("nativeState") or {}).get("windowId")
+            panel = next((window for window in windows if window["id"] == window_id), None)
+            if not panel or panel["hidden"]:
+                return []
+            return [window["id"] for window in windows
+                    if window["app"] in ("plasmashell", "org.kde.plasmashell")
+                    and (window["width"] < screen_width or window["height"] < screen_height)
+                    and window["x"] <= panel["x"] and window["y"] <= panel["y"]
+                    and window["x"] + window["width"] >= panel["x"] + panel["width"]
+                    and window["y"] + window["height"] >= panel["y"] + panel["height"]]
+
+        def docks_at_the_edge():
+            return [window for window in kwin_geometry()["windows"] if window["dock"]
+                    and window["width"] > window["height"] and window["y"] > screen_height / 2]
+
+        def switched_on(native_id, what):
+            again = record()
+            assert again["visible"] and int(again["nativePanelId"]) not in (-1, native_id), (what, again)
+            assert again.get("edgeHost", "plasma") == "plasma", (what, again)
+            shown[:] = wait_for(lambda: panel_windows() if drawn_over_panel() is True and opened("bottom")
+                                and len(panel_windows()) == 2 else None,
+                                what + ": the panel shows again with its stands drawn past it")
+            changed = {key: (before.get(key), again.get(key)) for key in kept if before.get(key) != again.get(key)}
+            assert not changed, (what, changed)
+            return int(again["nativePanelId"])
+
+        def switched_off(native_id, what):
+            gone = record()
+            assert not gone["visible"] and int(gone["nativePanelId"]) == -1, (what, gone)
+            assert not in_plasma(native_id), what + ": still in Plasma"
+            wait_for(lambda: not docks_at_the_edge()
+                     and not any(window["id"] in shown for window in kwin_geometry()["windows"]),
+                     what + ": no window of the panel is left")
+            wait_for(lambda: "bottom" not in panel_call("occupiedScreenEdges"), what + ": the edge is free")
+            wait_for(lambda: kwin_geometry()["area"][3] > room[3], what + ": windows have the edge's room again")
+            # The pointer on the edge brings nothing in.
+            motion([screen_width // 2, screen_height - 1])
+            until = time.monotonic() + 1.5
+            while time.monotonic() < until:
+                pump()
+                time.sleep(0.02)
+            assert not docks_at_the_edge(), (what, docks_at_the_edge())
+            evidence_shot("switched-off-" + what.replace(" ", "-").replace("'", "") + "-pointer-on-the-edge")
+            motion([320, 100])
+
+        motion([320, 100])
         configure("bottom", {"visibilityMode": "always", "pedestalShape": "column"})
-        wait_for(lambda: drawn_over_panel() is True, "stands drawn in the see-through window")
-        window_id = visibility_discriminator()
-        wait_for(lambda: drawn_over_panel() is False, "a switched-off panel's dock drawn in its hidden panel")
-        assert panel_call("setPanelVisible", "(sb)", ("bottom", True))
-        wait_for(lambda: drawn_over_panel() is True and opened("bottom")
-                 and any(window["id"] == window_id and not window["hidden"]
-                         for window in kwin_geometry()["windows"]),
-                 "switched on, the panel shows and its stands are drawn past it again")
+        wait_for(lambda: drawn_over_panel() is True and opened("bottom"), "stands drawn in the see-through window")
+        kept = ("edge", "alignment", "width", "height", "dynamic", "iconSize", "type", "visibilityMode",
+                "pedestalShape", "segments", "rendererTier")
+        before = record()
+        native_id = int(before["nativePanelId"])
+        shown = wait_for(lambda: panel_windows() if len(panel_windows()) == 2 else None,
+                         "the panel's own window and the see-through one over it")
+        assert in_plasma(native_id) and docks_at_the_edge(), before
+        assert "bottom" in panel_call("occupiedScreenEdges")
+        room = kwin_geometry()["area"]
+        evidence_shot("switched-off-before")
+
+        # Panel Studio's Visible, off and on.
+        for on in (False, True):
+            current = record()
+            result = panel_call("applyPanelSettingsTransaction", "(sta{sv}a{sv})",
+                                ("bottom", current["settingsRevision"], values({"visible": on}), {}))
+            assert result["success"] and int(result["revision"]) == int(record()["settingsRevision"]), result
+            if on:
+                native_id = switched_on(native_id, "Visible on")
+            else:
+                switched_off(native_id, "Visible off")
+        # Remove Panel, and its edge picked again on the new-panel page.
+        removed = panel_call("removePanel", "(s)", ("bottom",))
+        assert removed["success"], removed
+        switched_off(native_id, "Remove Panel")
+        assert panel_call("showEdgePanelAsBar", "(s)", ("bottom",))
+        switched_on(native_id, "its edge picked again")
+        evidence_shot("switched-on-again")
+
         # Without stands, and with no icon growing past the panel, the dock
         # is drawn in its panel.
-        growth = panel_call("dockConfiguration", "(s)", ("bottom",)).get("magnificationEnabled", True)
+        growth = record().get("magnificationEnabled", True)
         configure_global({"magnificationEnabled": False})
         configure("bottom", {"pedestalShape": "none"})
         wait_for(lambda: drawn_over_panel() is False, "without stands the dock is drawn in its panel")
         configure_global({"magnificationEnabled": bool(growth)})
-        print("PASS: a switched-off panel with stands hides with its Plasma panel; switched on, "
-              "it is drawn past the panel again", flush=True)
+        print("PASS: a panel switched off or removed is gone from Plasma and its edge is free; switched on, "
+              "it is made again with its settings", flush=True)
 
     # A glowing always-shown panel is drawn in the see-through window, as
     # deep as its glow reaches; one that hides fades its glow at its edge.
@@ -4440,7 +4532,7 @@ def run_interaction_matrix(free_panel):
             assert snapshot("bottom")["revision"] == current["revision"]
             free_segments = snapshot(free_panel)["panelValues"]["segments"]
             configure(free_panel, {"segments": free_segments[:2]})
-            visibility_discriminator()
+            hidden_window = visibility_discriminator()
             # Allow an already queued worker result to settle before measuring.
             time.sleep(0.25)
             concealed = runtime()["sampleCount"]
@@ -4453,7 +4545,7 @@ def run_interaction_matrix(free_panel):
             assert runtime()["sampleCount"] == concealed, "concealed status polling continued"
             assert overlay("bottom")["badge"] == "99", "concealed host consumed overlay refreshes"
             assert overlay(free_panel)["badge"] == "155", "visible free host lost live updates"
-            assert panel_call("setPanelVisible", "(sb)", ("bottom", True))
+            bottom_shown_again(hidden_window)
             configure(free_panel, {"segments": free_segments})
             wait_for(lambda: all(opened(panel) and overlay(panel).get("badgeVisible")
                      and overlay(panel).get("badge") == "155" and overlay(panel).get("progress") == 0.55
@@ -4469,7 +4561,7 @@ def run_interaction_matrix(free_panel):
             assert not {"showBadges", "showProgress"} & fields(panel).keys(), "unavailable controls remain exposed"
             wait_for(lambda: not overlay(panel).get("temporary"), "temporary backend outcome expires")
         print("PASS: source disconnect removes native/free feedback and controls; temporary status expires", flush=True)
-        switched_off_panel_with_stands()
+        switched_off_panel_gives_its_edge_back()
         grown_icons_past_the_panel()
         glowing_panel_reaches_past()
         segmented_panel_draws_its_whole_look()
@@ -5512,10 +5604,7 @@ def run_interaction_matrix(free_panel):
                                  "panelThemeId": "", "completeThemeId": ""})
             click([1200, 500])
             wait_for(lambda: opened("bottom") and observations.get(("host", "bottom", "")), "native host ready")
-            window_id = visibility_discriminator()
-            assert panel_call("setPanelVisible", "(sb)", ("bottom", True))
-            wait_for(lambda: opened("bottom") and any(window["id"] == window_id and not window["hidden"]
-                     for window in kwin_geometry()["windows"]), "same native window revealed and reported")
+            bottom_shown_again(visibility_discriminator())
             print("PASS: native reveal restores the same compositor window and lifecycle", flush=True)
             return
         if os.environ.get("ARCHDOCK_RENDERING_MECHANISMS") == "1":

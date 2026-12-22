@@ -180,10 +180,9 @@ public slots:
     // thickness, length, margin, visibility and whether windows keep clear
     // of it). barHostRecordsChanged says when it changes.
     QString barHostRecordsJson() const;
-    // Brings a hidden edge panel back as a bar of Arch Dock's own. One that
-    // was a Plasma panel becomes a bar only when nothing of it is left in
-    // Plasma (no Plasma panel, no ownership token); such a panel keeps its
-    // Plasma panel. Whether the panel shows now.
+    // Brings a hidden edge panel back: as a bar of Arch Dock's own where it
+    // has never been a Plasma panel, else as the Plasma panel it was. Whether
+    // the panel shows now.
     bool showEdgePanelAsBar(const QString &panelId);
     // The windows that may cover a bar, for bars that hide from them: those
     // shown on the virtual desktop in use, Panel Studio's too, as a JSON list (each one's
@@ -780,6 +779,17 @@ private:
     [[nodiscard]] std::optional<bool> nativePanelTemporarilyHidden(
         const QString &panelId,
         int containmentId) const;
+    // Removes the panel's own Plasma panel, whatever widgets it holds, once
+    // it is proven to be Arch Dock's, and then lets the record go of it with
+    // `values` in the same write. Whether nothing of it is left in Plasma.
+    bool removeNativePanelHost(const QString &panelId, const QVariantMap &values);
+    // A panel switched on or off in a change of its settings is made in
+    // Plasma, or removed there, at once: the recovery passes would do it
+    // some seconds later. Whether there was such a change to follow.
+    bool followSwitchedPanel(const ArchDock::PanelSettingsTransactionDraft &draft);
+    // Whether the panel can have a widget that reports its guards: a panel
+    // Plasma holds has none once it is switched off and its Plasma panel gone.
+    [[nodiscard]] bool panelReportsGuards(const QString &panelId) const;
     bool synchronizeNativePanelVisibility(const QString &panelId,
                                           bool visible,
                                           bool allowMissingHostRecovery = true,

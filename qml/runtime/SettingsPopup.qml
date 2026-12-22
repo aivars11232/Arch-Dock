@@ -2599,9 +2599,9 @@ Window {
             }
             // An edge panel is a bar of Arch Dock's own, which can stand
             // beside others on its edge. Bottom, Top and Side, the built-in
-            // edge panels, come back as bars when their edge is picked while
-            // they are hidden; any other one is a new dock with nothing on it
-            // yet.
+            // edge panels, come back when their edge is picked while they are
+            // hidden, as the Plasma panels they were, or as bars where they
+            // never were; any other one is a new dock with nothing on it yet.
             const builtIn = Array.from(panelRegistry.panelIds).find(function(id) {
                 return panelRegistry.isBuiltIn(id) && String(panelRegistry.panelValue(id, "edge")) === edge
                     && !Boolean(panelRegistry.panelValue(id, "visible"));
@@ -2651,6 +2651,8 @@ Window {
         }
         studioError = result && result.errorCode === "plasma-panel-on-edge"
             ? qsTr("Plasma's own panel stands on that edge. Pick another edge, or move or remove Plasma's panel first.")
+            : result && result.errorCode === "panel-switched-off"
+            ? qsTr("This panel is switched off. Switch it on first, then try the preset.")
             : qsTr("Desktop preview action refused (%1).")
                 .arg(String(result && result.errorCode || "unavailable"));
         return false;

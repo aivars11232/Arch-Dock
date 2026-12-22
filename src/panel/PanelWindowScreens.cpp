@@ -338,6 +338,14 @@ void PanelWindow::endLostWidgetReport(const QString &panelId)
     }
 }
 
+bool PanelWindow::panelReportsGuards(const QString &panelId) const
+{
+    const auto definition = runtimePanelDefinition(panelId);
+    return definition && (definition->host.kind != ArchDock::PanelHostKind::NativeEdge
+        || definition->host.edgeHost == QLatin1String("bar") || definition->host.nativePanelId >= 0
+        || definition->visibility.visible);
+}
+
 void PanelWindow::forgetPanelInteraction(const QString &panelId)
 {
     // Nor can it end an editing in Plasma: nothing of that is taken. What a

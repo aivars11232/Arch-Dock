@@ -24,9 +24,10 @@ mismatch remains unchanged and is not used as a mutation or replacement target.
 ## Native Panel Lifecycle Decision Contract
 
 The lifecycle helper defines a pure decision contract. `PanelWindow` executes
-the `ShowHost` and `HideHost` intents for temporary native presentation and the
-`RecreateMissingHost` intent for verified missing-host recovery and the
-`RemoveHostPermanently` intent for explicitly verified destructive removal.
+the `ShowHost` intent for native presentation, the `RecreateMissingHost` intent
+for verified missing-host recovery and for a panel switched on again, and the
+`RemoveHostPermanently` intent for verified destructive removal, asked for
+explicitly or by a panel switched off.
 
 The contract uses these state terms:
 
@@ -55,27 +56,31 @@ returns exactly one lifecycle intent:
 | Any non-removal request with an `UnownedOrUnverified` host | `NoAction` |
 | Existing `Owned` host without its renderer | `AttachRenderer` |
 | Visible record with an attached, `Owned`, `Hidden` host | `ShowHost` |
-| Hidden record with an attached, `Owned`, `Shown` host | `HideHost` |
+| `Synchronize`, hidden record with an attached, `Owned` host | `RemoveHostPermanently` |
 | An `Owned` host already matching the record | `NoAction` |
 
 Permanent removal is evaluated first. Unowned or unverified hosts are then
 rejected before attachment or presentation decisions. Missing-host creation or
-recreation precedes renderer attachment, which precedes show/hide convergence.
+recreation precedes renderer attachment, which precedes showing the host or
+removing that of a hidden record.
 
-`HideHost` is temporary: it must preserve the containment association, renderer
-association, and ownership token. `RemoveHostPermanently` is destructive,
-requires an explicit removal request, verified ownership, and the expected
-renderer association, and remains a separate operation. For an `empty` panel,
+`RemoveHostPermanently` is destructive and requires verified ownership and the
+expected renderer association. It follows an explicit removal request, or a
+record switched off: the record then stays, marked `detached` with the reason
+`switched-off`, and names no host. For an `empty` panel,
 renderer verification means proving that no `org.archdock.dock` applet is
 attached. `CreateHost` and `RecreateMissingHost` may create a new owned host only
 when no existing host is being targeted.
 
 ## Temporary Native Presentation
 
-`PanelWindow::setPanelVisible()` applies native presentation before committing
-the registry's `visible` value. It targets only the stored containment after
-verifying the exact `ownerToken` and `panelId` again inside the Plasma mutation
-script.
+`PanelWindow::setPanelVisible()` removes the host of a panel switched off and
+makes one for a panel switched on. Only where Plasma does not remove it (its
+layout is locked, or it does not answer) is the panel hidden temporarily
+instead, until a recovery pass can remove it. That applies native presentation
+before committing the registry's `visible` value. It targets only the stored
+containment after verifying the exact `ownerToken` and `panelId` again inside
+the Plasma mutation script.
 
 For an owned panel in Plasma's `none` hiding mode, temporary hide switches the
 host to the supported `autohide` mode and records `temporaryHidden=1` in the
@@ -90,8 +95,7 @@ scripting API. A temporarily hidden panel therefore retains Plasma's standard
 screen-edge reveal behavior. A host already using another hiding mode is
 reported as unsupported for this temporary transition and is left unchanged;
 TASK-0020 and TASK-0021 own general auto-hide, dodge, maximized/fullscreen, and
-capability-driven visibility policy. Temporary-hide failure never falls back to
-containment removal.
+capability-driven visibility policy.
 
 ## Missing Native Host Recovery
 
@@ -435,18 +439,18 @@ inventory, and empty Arch Dock ownership fields with the original snapshot.
 
 The managed cases cover cold recovery of a visible record with missing ids,
 native containment creation, exact ownership markers, visual dock applet
-attachment, temporary hide/show with stable containment/applet ids, safe
-rejection of an unsupported temporary transition, legacy-control cleanup,
-fallback during virtual-output removal, stable-id restoration after KWin
-reorders outputs, visible missing-host replacement, hidden missing-host detach,
-repeated synchronization without duplication, stale-id token rediscovery,
-multiple-token conflict refusal and convergence, PlasmaShell restart recovery,
-and verified permanent removal. Destructive negative cases alter the disposable
-managed containment's token or renderer type and prove that both direct removal
-and the higher-level record-removal path preserve the containment, applet, and
-full registry record until the exact association is restored. The harness
-deletes its temporary state after a normal exit and never contacts the running
-desktop session.
+attachment, a panel switched off gone from Plasma and made anew when switched
+on, safe rejection of an unsupported temporary transition, legacy-control
+cleanup, fallback during virtual-output removal, stable-id restoration after
+KWin reorders outputs, visible missing-host replacement, hidden missing-host
+detach, repeated synchronization without duplication, stale-id token
+rediscovery, multiple-token conflict refusal and convergence, PlasmaShell
+restart recovery, and verified permanent removal. Destructive negative cases
+alter the disposable managed containment's token or renderer type and prove that
+both direct removal and the higher-level record-removal path preserve the
+containment, applet, and full registry record until the exact association is
+restored. The harness deletes its temporary state after a normal exit and never
+contacts the running desktop session.
 
 The free-host cases cover verified Studio and template creation, complete
 registry/host ownership, explicit template bridge and control-applet absence,

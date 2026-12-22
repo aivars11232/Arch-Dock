@@ -1239,6 +1239,54 @@ wait_for_native_panel_presentation() {
     return 1
 }
 
+# Switches off a panel Plasma holds and proves that its Plasma panel is gone
+# at once, with nothing of it left in Plasma, while its record stays.
+require_switched_off_panel_gone() {
+    local panel_id="$1"
+    local containment_id="$2"
+    local ownership_token="$3"
+    local phase="$4"
+    require_true_reply "$(panel_call setPanelVisible "$panel_id" false)"
+    [[ "$(native_panel_presentation "$containment_id")" == 'missing|-1' &&
+        "$(owned_panel_match_count "$panel_id" "$ownership_token")" == '0' &&
+        "$(owned_panel_record "$panel_id")" == '-1|' ]] || {
+        printf 'A panel switched off is still in Plasma during %s: %s\n' \
+            "$phase" "$(owned_panel_record "$panel_id")" >&2
+        exit 1
+    }
+    [[ "$(panel_registry_value "$panel_id" visible)" == 'false' &&
+        "$(panel_registry_value "$panel_id" nativePanelId)" == '-1' &&
+        "$(panel_registry_value "$panel_id" nativeDockAppletId)" == '-1' &&
+        -z "$(panel_registry_value "$panel_id" nativeOwnershipToken)" &&
+        "$(panel_registry_value "$panel_id" nativeRecoveryState)" == 'detached' &&
+        "$(panel_registry_value "$panel_id" nativeRecoveryError)" == 'switched-off' ]] || {
+        printf 'The record of a switched-off panel still names a Plasma panel during %s: %s\n' \
+            "$phase" "$(panel_registry_record_snapshot "$panel_id")" >&2
+        exit 1
+    }
+}
+
+# Switches the panel on again and prints the record of the Plasma panel made
+# for it, which is not the one it had.
+switched_on_panel_record() {
+    local panel_id="$1"
+    local previous_token="$2"
+    local phase="$3"
+    local record
+    require_true_reply "$(panel_call setPanelVisible "$panel_id" true)"
+    record="$(owned_panel_record "$panel_id")"
+    [[ "$record" =~ ^[0-9]+\|[0-9a-f-]+$ && "${record#*|}" != "$previous_token" &&
+        "$(owned_panel_match_count "$panel_id" "${record#*|}")" == '1' &&
+        "$(native_panel_presentation "${record%%|*}")" == 'none|0' &&
+        "$(panel_registry_value "$panel_id" visible)" == 'true' &&
+        "$(panel_registry_value "$panel_id" nativePanelId)" == "${record%%|*}" &&
+        "$(panel_registry_value "$panel_id" nativeRecoveryState)" == 'ready' ]] || {
+        printf 'A panel switched on was not made in Plasma at once during %s: %s\n' "$phase" "$record" >&2
+        exit 1
+    }
+    printf '%s\n' "$record"
+}
+
 reload_visibility_probe() {
     local kwin_log="$ARCHDOCK_TEST_LOG_DIR/kwin.log"
     local first_line
@@ -1658,6 +1706,13 @@ native_widget_count() {
 create_unrelated_panel_fixture() {
     plasma_script \
         "var result = (function() { var panel = null; try { panel = new Panel; if (!panel || panel.id < 0) { return -1; } panel.screen = 0; panel.location = 'right'; var widget = panel.addWidget('org.kde.plasma.digitalclock'); if (!widget) { panel.remove(); return -2; } return panel.id; } catch (error) { if (panel) { panel.remove(); } return -3; } })(); print(result);" |
+        gvariant_string
+}
+
+# How many panels Plasma holds on an edge of a screen.
+plasma_panels_on_edge() {
+    plasma_script \
+        "var count = 0; var all = panels(); for (var index = 0; index < all.length; ++index) { if (Number(all[index].screen) === $1 && String(all[index].location) === '$2') { ++count; } } print(count);" |
         gvariant_string
 }
 
@@ -2442,47 +2497,38 @@ run_session() {
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" 'managed panel creation'
 
-    require_true_reply "$(panel_call setPanelVisible "$panel_id" false)"
-    log_session_phase 'temporarily hid native panel'
-    [[ "$(owned_panel_record "$panel_id")" == "$first_record" ]] || {
-        printf 'Temporary hide changed the containment or ownership token.\n' >&2
-        exit 1
-    }
-    [[ "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" ]] || {
-        printf 'Temporary hide changed the native dock applet id.\n' >&2
-        exit 1
-    }
-    [[ "$(native_panel_presentation "$first_containment_id")" == 'autohide|1' ]] || {
-        printf 'Temporary hide did not apply the verified Plasma presentation.\n' >&2
-        exit 1
-    }
-    [[ "$(panel_ids)" == "$ids_before_hide" ]] || {
-        printf 'Temporary hide changed the Plasma panel id set.\n' >&2
+    local count_before_off
+    count_before_off="$(panel_count)"
+    require_switched_off_panel_gone \
+        "$panel_id" "$first_containment_id" "$first_token" 'switch off'
+    [[ "$(panel_count)" == "$((count_before_off - 1))" ]] || {
+        printf 'Switching one panel off did not take exactly one Plasma panel away: %s, then %s.\n' \
+            "$ids_before_hide" "$(panel_ids)" >&2
         exit 1
     }
     require_unrelated_panel_unchanged \
-        "$unrelated_containment_id" "$unrelated_snapshot" 'temporary hide'
+        "$unrelated_containment_id" "$unrelated_snapshot" 'switch off'
+    log_session_phase 'switched native panel off: gone from Plasma'
 
-    require_true_reply "$(panel_call setPanelVisible "$panel_id" true)"
-    log_session_phase 'showed existing native panel'
-    [[ "$(owned_panel_record "$panel_id")" == "$first_record" ]] || {
-        printf 'Show changed the containment or ownership token.\n' >&2
+    # Switched on, it stands where it stood, as long and as thick.
+    first_record="$(switched_on_panel_record "$panel_id" "$first_token" 'switch on')"
+    first_containment_id="${first_record%%|*}"
+    first_token="${first_record#*|}"
+    require_visual_dock "$first_containment_id" "$panel_id" hybrid
+    first_dock_id="$(owned_dock_id "$first_containment_id" "$panel_id")"
+    require_native_panel_placement \
+        "$first_containment_id" "$panel_id" bottom center 'switch on'
+    require_native_panel_geometry \
+        "$first_containment_id" 76 custom 720 room '*' 'switch on'
+    [[ "$(panel_count)" == "$count_before_off" ]] || {
+        printf 'Switching a panel on did not make exactly one Plasma panel: %s, now %s.\n' \
+            "$ids_before_hide" "$(panel_ids)" >&2
         exit 1
     }
-    [[ "$(owned_dock_id "$first_containment_id" "$panel_id")" == "$first_dock_id" ]] || {
-        printf 'Show changed the native dock applet id.\n' >&2
-        exit 1
-    }
-    [[ "$(native_panel_presentation "$first_containment_id")" == 'none|0' ]] || {
-        printf 'Show did not restore the verified Plasma presentation.\n' >&2
-        exit 1
-    }
-    [[ "$(panel_ids)" == "$ids_before_hide" ]] || {
-        printf 'Show duplicated or removed a Plasma panel.\n' >&2
-        exit 1
-    }
+    ids_before_hide="$(panel_ids)"
     require_unrelated_panel_unchanged \
-        "$unrelated_containment_id" "$unrelated_snapshot" 'show after temporary hide'
+        "$unrelated_containment_id" "$unrelated_snapshot" 'switch on'
+    log_session_phase 'switched native panel on: made in Plasma again'
 
     local visibility_screen_index
     visibility_screen_index="$(panel_call screenIndexForPanel "$panel_id" | gvariant_integer)"
@@ -2591,22 +2637,33 @@ run_session() {
         "$unrelated_containment_id" "$unrelated_snapshot" \
         'maximized and fullscreen cover mode'
 
-    require_true_reply "$(panel_call setPanelVisible "$panel_id" false)"
+    # Switched off and on, the panel keeps this mode, in a Plasma panel and
+    # a window of its own made anew.
+    require_switched_off_panel_gone \
+        "$panel_id" "$first_containment_id" "$first_token" 'switch off in cover mode'
+    first_record="$(switched_on_panel_record "$panel_id" "$first_token" 'switch on in cover mode')"
+    first_containment_id="${first_record%%|*}"
+    first_token="${first_record#*|}"
+    first_dock_id="$(owned_dock_id "$first_containment_id" "$panel_id")"
+    ids_before_hide="$(panel_ids)"
+    [[ "$(panel_registry_value "$panel_id" visibilityMode)" == 'cover' ]] || {
+        printf 'Switching a panel off and on lost its cover mode.\n' >&2
+        exit 1
+    }
+    command_visibility_window 8 maximized
+    wait_for_visibility_fixture_state maximized
     wait_for_native_panel_presentation \
-        "$first_containment_id" 'autohide|1' 'manual hide in cover mode'
-    wait_for_visibility_panel_hidden \
-        "$visibility_panel_window_id" true 'manual hide in cover mode'
-    require_true_reply "$(panel_call setPanelVisible "$panel_id" true)"
+        "$first_containment_id" 'autohide|0' 'cover maximized window after switch on'
+    command_visibility_window 9 normal
+    wait_for_visibility_fixture_state normal
     wait_for_native_panel_presentation \
-        "$first_containment_id" 'none|0' 'manual restore in cover mode'
-    wait_for_visibility_panel_hidden \
-        "$visibility_panel_window_id" false 'manual restore in cover mode'
+        "$first_containment_id" 'none|0' 'cover normal window after switch on'
 
     visibility_reply="$(panel_call applyNativePanelVisibilityMode \
         "$panel_id" always)"
     require_structured_visibility_reply \
         "$visibility_reply" applied true '' always none
-    command_visibility_window 8 quit
+    command_visibility_window 10 quit
     stop_process "$ARCHDOCK_VISIBILITY_WINDOW_PID"
     ARCHDOCK_VISIBILITY_WINDOW_PID=''
 
@@ -2623,7 +2680,7 @@ run_session() {
         "$unrelated_containment_id" "$unrelated_snapshot" \
         'visibility mode restoration'
     log_session_phase \
-        'verified always, auto-hide, dodge, maximized/fullscreen cover, and manual restore'
+        'verified always, auto-hide, dodge, maximized/fullscreen cover, and switch off and on'
 
     local launcher_type_reply
     launcher_type_reply="$(panel_call setNativePanelType "$panel_id" launcher)"
@@ -3104,9 +3161,30 @@ run_session() {
     }
     require_unrelated_panel_unchanged \
         "$unrelated_containment_id" "$unrelated_snapshot" 'hidden-detach panel creation'
-    require_true_reply "$(panel_call setPanelVisible "$hidden_panel_id" false)"
+    # Switched off, it gives the top edge back; switched on again it is made
+    # there anew.
+    local hidden_screen
+    hidden_screen="$(panel_call screenIndexForPanel "$hidden_panel_id" | gvariant_integer)"
+    local panels_on_top
+    panels_on_top="$(plasma_panels_on_edge "$hidden_screen" top)"
+    require_switched_off_panel_gone \
+        "$hidden_panel_id" "$hidden_containment_id" "$hidden_token" 'top panel switch off'
+    [[ "$panels_on_top" == '1' &&
+        "$(plasma_panels_on_edge "$hidden_screen" top)" == '0' ]] || {
+        printf 'The top edge is not free after its panel was switched off: %s, then %s panels there.\n' \
+            "$panels_on_top" "$(plasma_panels_on_edge "$hidden_screen" top)" >&2
+        exit 1
+    }
     require_unrelated_panel_unchanged \
-        "$unrelated_containment_id" "$unrelated_snapshot" 'hidden-detach temporary hide'
+        "$unrelated_containment_id" "$unrelated_snapshot" 'top panel switch off'
+    hidden_record="$(switched_on_panel_record "$hidden_panel_id" "$hidden_token" 'top panel switch on')"
+    hidden_containment_id="${hidden_record%%|*}"
+    hidden_token="${hidden_record#*|}"
+    require_visual_dock "$hidden_containment_id" "$hidden_panel_id" launcher
+    log_session_phase 'gave the edge of a switched-off panel back'
+
+    # Its Plasma panel taken away by another program and the panel then
+    # switched off: nothing is made for it.
     local hidden_removed
     hidden_removed="$(plasma_script "var panel = panelById($hidden_containment_id); if (!panel) { print(0); } else { panel.currentConfigGroup = ['ArchDock']; var owned = panel.readConfig('panelId', '') === '$hidden_panel_id' && panel.readConfig('ownerToken', '') === '$hidden_token'; if (owned) { panel.remove(); print(1); } else { print(0); } }" | gvariant_string)"
     [[ "$hidden_removed" == '1' ]] || {
@@ -3125,7 +3203,8 @@ run_session() {
         "$(panel_registry_value "$hidden_panel_id" nativeDockAppletId)" == '-1' &&
         -z "$(panel_registry_value "$hidden_panel_id" nativeOwnershipToken)" &&
         "$(panel_registry_value "$hidden_panel_id" nativeRecoveryState)" == 'detached' &&
-        "$(panel_registry_value "$hidden_panel_id" nativeRecoveryError)" == 'owned-host-not-found' ]] || {
+        "$(panel_registry_value "$hidden_panel_id" nativeRecoveryError)" == 'owned-host-not-found' &&
+        "$(panel_registry_value "$hidden_panel_id" visible)" == 'false' ]] || {
         printf 'Hidden zero-match recovery did not persist a safe detached state.\n' >&2
         exit 1
     }

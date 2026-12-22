@@ -462,6 +462,9 @@ int PanelWindow::createNativePanelCandidate(const ArchDock::PanelDefinition &def
         // while its screen is gone is taken away again unchanged
         // (PlasmaPanelScreenGuard.h).
         "if %3 { panel.remove(); panel = null; return -7; }"
+        // On its own edge from the start: Plasma shows a new panel on the
+        // first free edge, and its placement comes in a call of its own.
+        "panel.location = %4;"
         "panel.writeConfig('temporaryHidden', '0');"
         "panel.hiding = 'none';"
         "panel.reloadConfig();"
@@ -472,7 +475,8 @@ int PanelWindow::createNativePanelCandidate(const ArchDock::PanelDefinition &def
         "{ panel.remove(); panel = null; return -6; }")
         .arg(plasmaScriptStringLiteral(ownershipToken))
         .arg(plasmaScriptStringLiteral(panelId))
-        .arg(ArchDock::plasmaPanelScreenGone());
+        .arg(ArchDock::plasmaPanelScreenGone())
+        .arg(plasmaScriptStringLiteral(edge));
     const QString rendererAttachment = needsRenderer
         ? QStringLiteral(
               "var dock = panel.addWidget('org.archdock.dock');"
@@ -1101,6 +1105,11 @@ bool PanelWindow::addKdeWidget(const QString &panelId, const QString &appletId)
 
 bool PanelWindow::removeNativeKdePanel(const QString &panelId)
 {
+    return removeNativePanelHost(panelId, {});
+}
+
+bool PanelWindow::removeNativePanelHost(const QString &panelId, const QVariantMap &values)
+{
     if (ArchDock::Updates::UpdateHold::held())
         return false;
     if (profileBusy()) return false;
@@ -1124,14 +1133,14 @@ bool PanelWindow::removeNativeKdePanel(const QString &panelId)
         return false;
     }
 
-    const auto clearNativeAssociation = [this, &panelId]
+    const auto clearNativeAssociation = [this, &panelId, &values]
     {
-        m_panelRegistry.updatePanel(
-            panelId,
-            {{QStringLiteral("nativePanelId"), -1},
-             {QStringLiteral("nativeControlAppletId"), -1},
-             {QStringLiteral("nativeDockAppletId"), -1},
-             {QStringLiteral("nativeOwnershipToken"), QString{}}});
+        QVariantMap cleared{{QStringLiteral("nativePanelId"), -1},
+                            {QStringLiteral("nativeControlAppletId"), -1},
+                            {QStringLiteral("nativeDockAppletId"), -1},
+                            {QStringLiteral("nativeOwnershipToken"), QString{}}};
+        cleared.insert(values);
+        m_panelRegistry.updatePanel(panelId, cleared);
     };
 
     const int containmentId = nativePanelId(panelId);
@@ -1330,8 +1339,8 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
     if (m_panelRegistry.isBuiltIn(panelId))
     {
         if (!setPanelVisible(panelId, false))
-            return refused(QStringLiteral("hide-failed"), tr("Plasma did not hide this panel. Try again."));
-        qInfo() << "Edge panel" << panelId << "is hidden: its owner removed it.";
+            return refused(QStringLiteral("hide-failed"), tr("Plasma did not remove this panel. Try again."));
+        qInfo() << "Edge panel" << panelId << "is switched off: its owner removed it.";
         return removed;
     }
 
