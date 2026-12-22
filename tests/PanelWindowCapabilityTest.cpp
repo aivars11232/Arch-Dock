@@ -1118,6 +1118,7 @@ private slots:
     void studioEdgePreviewPictures();
     void standLooksLeaveOutPanelForms();
     void standsWearingTheDecorationHideColourAndOpacity();
+    void folderStandSettingsShowOnlyWhereTheyAct();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
     void groupedWindowsFollowLiveKWinUpdates();
@@ -14092,6 +14093,104 @@ void PanelWindowCapabilityTest::studioIconSizePictures()
     QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("p8-41-icons-appearance-bottom.png"))));
 }
 
+// The stands under an opened folder's items: their View angle is offered on a
+// flat panel only, since a 3D panel's are seen as its own stands are, and the
+// relief of their picture nowhere, since they are drawn flat. On content that
+// holds no folders the whole section goes, from Pedestals and from the
+// Overview, on free panels, edge panels and bars; the choices are kept.
+void PanelWindowCapabilityTest::folderStandSettingsShowOnlyWhereTheyAct()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QVariantMap copy = registry->importPicture(
+        QUrl::fromLocalFile(QFINDTESTDATA("fixtures/pictures/red-blue.png")));
+    QVERIFY2(copy.value("success").toBool(), qPrintable(copy.value("message").toString()));
+
+    const int standsSection = 4, overviewStands = 3;
+    const QString heading = QStringLiteral("Folder item stands");
+    const auto headingOn = [&](const QString &panel, int section, int tab) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", panel}, {"mainTabIndex", section}, {"subTabIndex", tab}}));
+        QVariant rows;
+        if (popup)
+            QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        for (const QVariant &row : jsList(rows))
+            if (row.toMap().value("kind").toString() == QLatin1String("section")
+                && row.toMap().value("label").toString() == heading)
+                return true;
+        return false;
+    };
+    const auto overviewOffered = [&](const QString &panel) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", panel}}));
+        QVariant offered;
+        if (popup)
+            QMetaObject::invokeMethod(popup.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, offered),
+                                      Q_ARG(QVariant, 0), Q_ARG(QVariant, overviewStands));
+        return offered.toBool();
+    };
+
+    const QString free = registry->addFreePanel();
+    const QString top = registry->addPanel(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!free.isEmpty() && !top.isEmpty() && !bar.isEmpty());
+    QVERIFY(backend.applyPanelSettingsTransaction(free, registry->panelDefinition(free)->settingsRevision,
+                                                  {{"layout", "circular"}}).value("success").toBool());
+    for (const QString &panel : {free, top, bar})
+    {
+        const auto shown = [&](const QString &key) {
+            const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+                .value("panelFields").toList(), key);
+            return !field.isEmpty() && !field.value("inactive").toBool();
+        };
+        const auto apply = [&](const QVariantMap &values) {
+            return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+                                                         values).value("success").toBool();
+        };
+        const auto reliefShown = [&]() {
+            for (const char *name : {"Depth", "Rise", "Direction", "Level", "Contrast", "Smoothing"})
+                if (shown(QStringLiteral("folderPedestalPicture") + QLatin1String(name)))
+                    return true;
+            return false;
+        };
+        QVERIFY2(apply({{"rendererTier", "procedural2d"}, {"pedestalShape", "none"}, {"folderPedestalShape", "disc"},
+                        {"folderPedestalOwnStyle", true}, {"folderPedestalPicture", copy.value("url")},
+                        {"folderPedestalMaterial", "picture"}}), qPrintable(panel));
+        QVERIFY2(shown(QStringLiteral("folderPedestalViewAngle")), qPrintable(panel));
+        QVERIFY2(shown(QStringLiteral("folderPedestalSize")), qPrintable(panel));
+        QVERIFY2(!reliefShown(), qPrintable(panel));
+        QVERIFY2(headingOn(panel, standsSection, 0), qPrintable(panel));
+        QVERIFY2(overviewOffered(panel), qPrintable(panel));
+        QVERIFY2(headingOn(panel, 0, overviewStands), qPrintable(panel));
+        // A bar is always drawn flat.
+        if (panel != bar && ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT)
+        {
+            QVERIFY2(apply({{"rendererTier", "true3d"}}), qPrintable(panel));
+            QCOMPARE(backend.panelRendererConfiguration(panel).value("effectiveRendererTier").toString(),
+                     QStringLiteral("true3d"));
+            QVERIFY2(!shown(QStringLiteral("folderPedestalViewAngle")), qPrintable(panel));
+            QVERIFY2(shown(QStringLiteral("folderPedestalSize")), qPrintable(panel));
+            QVERIFY2(!reliefShown(), qPrintable(panel));
+            QVERIFY2(apply({{"rendererTier", "procedural2d"}}), qPrintable(panel));
+        }
+        // Running applications: no folder to open, so nothing of its stands.
+        QVERIFY2(apply({{"type", "tasks"}}), qPrintable(panel));
+        for (const char *key : {"folderPedestalShape", "folderPedestalOwnStyle", "folderPedestalSize",
+                                "folderPedestalViewAngle", "folderPedestalMaterial"})
+            QVERIFY2(!shown(QLatin1String(key)), qPrintable(panel + QLatin1Char(' ') + QLatin1String(key)));
+        QVERIFY2(!headingOn(panel, standsSection, 0), qPrintable(panel));
+        QVERIFY2(!overviewOffered(panel), qPrintable(panel));
+        QCOMPARE(registry->panelValue(panel, QStringLiteral("folderPedestalShape")).toString(), QStringLiteral("disc"));
+        QVERIFY2(apply({{"type", panel == free ? "empty" : "launcher"}}), qPrintable(panel));
+        QVERIFY2(headingOn(panel, standsSection, 0), qPrintable(panel));
+    }
+}
+
 // Panels > General of a Plasma-held edge panel offers "Make it an Arch Dock
 // bar", where Plasma widgets beside the dock stand inside its look; never on
 // a bar, a free panel or a saved profile's copy. With pictures of the page
@@ -14134,8 +14233,39 @@ void PanelWindowCapabilityTest::edgePanelsOfferTheBarForWidgetsBeside()
     const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
     const QString free = registry->addFreePanel();
     QVERIFY(!left.isEmpty() && !bar.isEmpty() && !free.isEmpty());
-    QVERIFY(generalOffers(QStringLiteral("bottom")));
-    QVERIFY(generalOffers(left));
+    const auto apply = [&](const QString &panel, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    // Shown always and without stands, the offer acts: it asks for the move,
+    // which here, with no Plasma panel to move, says that it could not.
+    const auto moveAnswers = [&](const QString &id) {
+        std::unique_ptr<QObject> studio = openStudio(component, id, 1, 0);
+        if (!studio)
+            return QStringLiteral("no Panel Studio");
+        QMetaObject::invokeMethod(studio.get(), "performStudioAction", Q_ARG(QVariant, "move-into-bar"),
+                                  Q_ARG(QVariant, QVariantMap{}));
+        return studio->property("studioError").toString();
+    };
+    for (const QString &id : {QStringLiteral("bottom"), left})
+    {
+        QVERIFY(apply(id, {{"visible", true}, {"visibilityMode", "always"}, {"pedestalShape", "none"}}));
+        QVERIFY(generalOffers(id));
+        QCOMPARE(moveAnswers(id), QStringLiteral("%1 could not be made an Arch Dock bar.").arg(registry->panelName(id)));
+        // Switched off it has no Plasma panel, and nothing is offered.
+        QVERIFY(apply(id, {{"visible", false}}));
+        QVERIFY(!generalOffers(id));
+        QCOMPARE(moveAnswers(id), QString());
+        QVERIFY(apply(id, {{"visible", true}}));
+        // Bars that cannot hide take a panel that does not hide only.
+        backend.setBarsCanHideForTesting(false);
+        QVERIFY(generalOffers(id));
+        QVERIFY(apply(id, {{"visibilityMode", "dodge"}}));
+        QVERIFY(!generalOffers(id));
+        QCOMPARE(moveAnswers(id), QString());
+        backend.setBarsCanHideForTesting(true);
+        QVERIFY(generalOffers(id));
+    }
     QVERIFY(!generalOffers(bar));
     QVERIFY(!generalOffers(free));
     // A saved profile's copy is no panel on the desktop to replace.

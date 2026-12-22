@@ -259,6 +259,13 @@ Window {
         pedestalShape: panelValue("pedestalShape", "none"),
         hologramIcons: panelValue("hologramIcons", false) === true,
         hologramBeam: panelValue("hologramBeam", true) })
+    // Whether the panel menu's "Make it an Arch Dock bar" can act on the panel
+    // shown here: a panel Plasma holds and shows, as it is saved. Bars that
+    // cannot hide would end its hiding.
+    readonly property bool canBecomeBar: isNativePanel() && !editedPanelIsBar
+        && !profileMode && !auditionBusy && !hasPendingChanges && panelValue("visible", true) !== false
+        && (panelController.barsCanHide !== false
+            || !VisibilityStatus.hidesAtTimes(panelValue("visibilityMode", "always")))
     // The bar's widgets in their order along it, read while its page is shown.
     readonly property var selectedBarWidgets: {
         const revision = panelRevision;
@@ -1195,7 +1202,7 @@ Window {
             ? qsTr("This panel hides at times, so Plasma cuts off whatever reaches past its edge: holographic icons, which float out of the panel, show only in part or not at all.")
             : qsTr("This panel hides at times, so Plasma cuts off whatever reaches past its edge: icons over their stands show only the part inside the panel.");
         const rows = [notice(barHides ? cut + " " + qsTr("As an Arch Dock bar it hides the same way and shows them whole.") : cut, true)];
-        if (barHides && !hasPendingChanges)
+        if (canBecomeBar)
             rows.push({kind: "action", action: "move-into-bar", label: qsTr("Arch Dock bar"),
                 description: qsTr("The Plasma panel is replaced by a bar of Arch Dock's own; its Plasma widgets move with it, with their settings, except the system tray, which starts afresh."),
                 buttonText: qsTr("Make it an Arch Dock bar"), icon: "transform-move"});
@@ -1356,8 +1363,10 @@ Window {
     // Whether the selected panel draws icon tiles, or stands under its icons
     // (its own, its folder items' or the icon style's).
     readonly property bool tilesApplied: Boolean(panelValue("iconTilesEnabled", false))
+    readonly property bool folderStandsApplied: fieldOffered("folderPedestalShape")
+        && !["same", "none"].includes(String(panelValue("folderPedestalShape", "same")))
     readonly property bool standsApplied: String(panelValue("pedestalShape", "none")) !== "none"
-        || !["same", "none"].includes(String(panelValue("folderPedestalShape", "same")))
+        || folderStandsApplied
         || Boolean(panelValue("iconPedestalEnabled", false))
 
     // A setting offered on this panel as one Overview line: its label and its
@@ -1446,7 +1455,7 @@ Window {
                 "pedestalOpacity", "pedestalLookBackground", "pedestalLookColour",
                 "pedestalGlow", "pedestalGlowReach", "pedestalGlowColor", "pedestalAnimation",
                 "pedestalAnimationSpeed"]));
-        if (!["same", "none"].includes(String(panelValue("folderPedestalShape", "same")))) {
+        if (folderStandsApplied) {
             rows.push(section(qsTr("Folder item stands"), ""));
             rows = rows.concat(summaryRows(["folderPedestalShape", "folderPedestalOwnStyle", "folderPedestalSize",
                 "folderPedestalThickness", "folderPedestalLift", "folderPedestalMaterial", "folderPedestalTexture",
@@ -1488,7 +1497,7 @@ Window {
         // Plasma's widgets added beside the dock (a clock, the application
         // launcher) stand on no panel, as the dock draws its own look: in a
         // bar of Arch Dock's own they stand inside its look.
-        if (plasmaHeldPanel() && !profileMode && !auditionActive && !hasPendingChanges)
+        if (canBecomeBar)
             rows.push({kind: "action", action: "move-into-bar", label: qsTr("Arch Dock bar"),
                 description: qsTr("Plasma widgets added beside the dock, such as a clock, stand on no panel here, since the dock draws its own look. In a bar of Arch Dock's own they stand inside its look. The Plasma panel is replaced by the bar; its Plasma widgets move with it, with their settings, except the system tray, which starts afresh."),
                 buttonText: qsTr("Make it an Arch Dock bar"), icon: "transform-move"});
@@ -1971,9 +1980,11 @@ Window {
         insertAfterKey(rows, "pedestalShape", plasmaCutRows("stands"));
         rows.push.apply(rows, glowRows("pedestals-glow",
             qsTr("Light round each stand: how strong, how far it reaches, and its colour (the stand's when empty).")));
-        rows.push(section(qsTr("Folder item stands"),
-            qsTr("The stands under the items of an opened folder: the icons' own (Same), none, or a shape of their own. With Own settings on, they take their own size, thickness, float height, material, texture, colour, opacity, glow and motion.")));
+        // Only on content that holds folders.
         const fields = fieldsForSection("pedestals-folder");
+        if (fields.length > 0)
+            rows.push(section(qsTr("Folder item stands"),
+                qsTr("The stands under the items of an opened folder: the icons' own (Same), none, or a shape of their own. With Own settings on, they take their own size, thickness, float height, material, texture, colour, opacity, glow and motion.")));
         for (let index = 0; index < fields.length; ++index)
             rows.push(fields[index]);
         // The pedestal an icon style draws under its icons, such as Dark Orb's.
@@ -2472,10 +2483,7 @@ Window {
 
     function performStudioAction(action, data) {
         if (action === "move-into-bar") {
-            // The saved panel, held by Plasma and cut there (plasmaCutRows);
-            // bars that cannot hide would end its hiding.
-            if (hasPendingChanges || auditionBusy || profileMode || plasmaCut.length === 0
-                    || panelController.barsCanHide === false)
+            if (!canBecomeBar)
                 return;
             if (!panelController.moveEdgePanelIntoBar(selectedPanelId))
                 studioError = qsTr("%1 could not be made an Arch Dock bar.").arg(panelRegistry.panelName(selectedPanelId));

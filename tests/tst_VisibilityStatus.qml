@@ -157,4 +157,11 @@ TestCase {
         compare(VisibilityStatus.plasmaCut(with_({ hologramIcons: true, hologramBeam: false })), "stands")
         compare(VisibilityStatus.plasmaCut(undefined), "")
     }
+
+    function test_whichModesHideAtTimes() {
+        for (const mode of ["auto-hide", "autohide", "dodge", "cover", "hide-maximized"])
+            verify(VisibilityStatus.hidesAtTimes(mode), mode)
+        for (const mode of ["always", "none", "", undefined, "sideways"])
+            verify(!VisibilityStatus.hidesAtTimes(mode), String(mode))
+    }
 }

@@ -474,6 +474,16 @@
   windows had it shown, and back, because Plasma's panel was already as asked.
   The change is now taken.
 
+- **"Make it an Arch Dock bar" on Panels > General works.** The button did
+  nothing unless the panel hides at times and has stands or holographic icons.
+  It now makes a bar of any edge panel Plasma holds, and is not shown on a
+  switched-off panel.
+
+- **No settings that change nothing for folder item stands.** Pedestals no
+  longer shows Folder item stands on a panel of running applications, which
+  has no folders, nor their View angle on a 3D panel, where they are seen as
+  the panel's own stands are, nor relief settings, as they are drawn flat.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

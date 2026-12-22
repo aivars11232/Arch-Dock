@@ -862,8 +862,8 @@ part of the change fails; it too fails on a step of the ruler or menu the
 stand-in does not follow).
 
 Piece 12 (fault 42): SettingsPopup's `panelGeneralRows` offers the
-`move-into-bar` action on a Plasma-held edge panel (`plasmaHeldPanel()`, not
-in profile mode, a trial or with pending changes), as the hiding-panel line
+`move-into-bar` action on a Plasma-held edge panel (`canBecomeBar`, piece 20:
+not in profile mode, a trial or with pending changes), as the hiding-panel line
 does; KNOWN_LIMITATIONS says Plasma widgets beside the dock stand on no
 panel. Test: PanelWindowCapabilityTest `edgePanelsOfferTheBarForWidgetsBeside`.
 
@@ -1081,6 +1081,19 @@ visibility-window.py `switched_off_panel_gives_its_edge_back`, whose
 Piece 19 (Visibility where Plasma's panel stays as it is): see the state key
 under fault 26. Test: `cover-hiding-test`
 `visibilityIsChangedWherePlasmasPanelStaysAsItIs`.
+
+Piece 20 (Panel Studio rows that could not act): in `panelSettingsEditorFields`'s
+Pedestals case the `folderPedestal*` fields are inactive on content that takes
+no folders (Tasks), `folderPedestalViewAngle` also on a 3D panel (its
+`standSeenAngle` is used) and the relief fields everywhere (an opened folder's
+stands are `IconScene`'s flat ones); SettingsPopup's `folderStandsApplied`
+keeps their section off Pedestals and the Overview then. `canBecomeBar`
+decides both offers of `move-into-bar` and the action itself: a shown,
+Plasma-held panel without pending changes, and a bar must be able to hide only
+where the panel hides (`VisibilityStatus.hidesAtTimes`). Before it, General's
+offer acted only while Plasma cut something (`plasmaCut`). Tests:
+`folderStandSettingsShowOnlyWhereTheyAct`,
+`edgePanelsOfferTheBarForWidgetsBeside`, tst_VisibilityStatus.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
@@ -2480,10 +2493,9 @@ Arch Dock's own settings, a KDE wallpaper as the test picture.
   a second `PictureRelief`, the picture laid on each face at 0.4 repeats
   per unit, a quarter of a unit deep at the full Relief depth) with
   `pedestalPictureDepth`, `pedestalPictureRise`, `pedestalPictureDirection`
-  (Outward by default: a stand is a thin plate) and their `folderPedestal`
-  twins (Pedestals
-  rows shown only for a 3D stand wearing its own picture; the folder items'
-  stands take theirs through `folderPedestalSettings`). On a mesh cut by
+  (Outward by default: a stand is a thin plate; Pedestals rows shown only for
+  a 3D stand wearing its own picture). Their `folderPedestal` twins are kept
+  but not offered: an opened folder's stands are drawn flat. On a mesh cut by
   `reliefMesh` each face's points carry in uv1's y the plane the picture is
   laid on that face from (`boxFace`), read by `picture-relief.vert`, so no
   face is torn between two sides.

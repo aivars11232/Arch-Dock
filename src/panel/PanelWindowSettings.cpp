@@ -1412,8 +1412,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // Auto is a column on flat and 3D panels alike; new panels have
             // none. A setting that draws nothing is kept unseen: the panel's
             // stand settings without a shape, the speed without a motion,
-            // the folder items' settings without stands under them or
-            // without Own settings.
+            // the folder items' settings on content that holds no folders,
+            // without stands under them or without Own settings.
             available = true;
             const QVariantMap &values = candidate.surface.parameters3D;
             const QString shape = values.value(QStringLiteral("pedestalShape"), QStringLiteral("none")).toString();
@@ -1427,12 +1427,19 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     inactive = !folderDrawn;
                 else if (key != QStringLiteral("folderPedestalShape"))
                     inactive = !folderDrawn || !folderOwn;
+                if (!droppedContent)
+                    inactive = true;
+                // On a 3D panel an opened folder's stands are seen as the
+                // panel's own are, whatever their View angle.
+                if (key == QStringLiteral("folderPedestalViewAngle"))
+                    inactive = inactive || tier == ArchDock::RendererTier::True3D;
                 if (key == QStringLiteral("folderPedestalAnimationSpeed"))
                     inactive = inactive || values.value(QStringLiteral("folderPedestalAnimation"),
                         QStringLiteral("none")).toString() == QStringLiteral("none");
                 // A stand's colour does nothing under its own picture, nor
                 // on stands wearing the panel's decoration (with no opacity
-                // either); its relief is a 3D stand's wearing one.
+                // either). They are drawn flat on every panel, so a picture
+                // on them never stands out in relief.
                 const bool folderWearsDecoration
                     = standsWearDecoration(candidate, tier, generatedPlatform, freeHost, QStringLiteral("folderPedestal"));
                 if (key == QStringLiteral("folderPedestalColor"))
@@ -1441,8 +1448,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 if (key == QStringLiteral("folderPedestalOpacity"))
                     inactive = inactive || folderWearsDecoration;
                 if (key.startsWith(QStringLiteral("folderPedestalPicture")) && key != QStringLiteral("folderPedestalPicture"))
-                    inactive = inactive || tier != ArchDock::RendererTier::True3D
-                        || !standWearsOwnPicture(candidate, QStringLiteral("folderPedestal"));
+                    inactive = true;
                 // Glow where light round the stand makes sense; its reach
                 // only while it shines.
                 if (key.startsWith(QStringLiteral("folderPedestalGlow")))

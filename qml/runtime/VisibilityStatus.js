@@ -10,6 +10,11 @@ function hasValue(map, key) {
         && Object.prototype.hasOwnProperty.call(map, key)
 }
 
+// Whether a panel in this mode hides at times.
+function hidesAtTimes(mode) {
+    return ["auto-hide", "dodge", "cover"].indexOf(canonicalMode(mode)) >= 0
+}
+
 // What Plasma cuts of an edge panel it holds for Arch Dock: "holograms",
 // "stands" or "" (nothing). Such a panel that hides at times draws its dock
 // inside Plasma's panel window, cut where the panel ends (overlayWanted and
@@ -20,7 +25,7 @@ function plasmaCut(values) {
     const v = values || ({})
     if (v.plasmaHeld !== true || v.visible === false)
         return ""
-    if (["auto-hide", "dodge", "cover"].indexOf(canonicalMode(v.visibilityMode)) < 0)
+    if (!hidesAtTimes(v.visibilityMode))
         return ""
     if (v.hologramIcons === true && v.hologramBeam !== false)
         return "holograms"

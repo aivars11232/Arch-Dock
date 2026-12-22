@@ -142,9 +142,9 @@ angle.
 **Folder item stands** gives the items of an opened folder the icons' own
 stand (Same), none, or a shape of their own: on a free panel's openings and
 in an edge panel's or a bar's folder popup. With **Own settings** on they
-take their own size, thickness, float height, view angle, material,
-texture, colour, opacity, glow and motion; with it off they follow the icon
-stands.
+take their own size, thickness, float height, view angle (on a flat panel;
+on a 3D one they are seen as its icon stands are), material, texture,
+colour, opacity, glow and motion; with it off they follow the icon stands.
 
 ## Panels on the desktop
 

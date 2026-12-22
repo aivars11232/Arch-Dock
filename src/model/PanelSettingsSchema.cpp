@@ -1031,8 +1031,9 @@ const QVector<Descriptor> &schemaFields()
         panel("folderPedestalPicture", Access::Editor, Type::String, Normalization::PictureUrl,
               QString{}, "surface.parameters3D.folderPedestalPicture", {}, {}, {}, true, true,
               editor("pedestals-folder", "Imported picture", "picture", {"studio"}, "pedestals")),
-        // A 3D stand wearing a picture of its own stands out in relief as the
-        // panel does, with the same three choices (see panelPictureDepth).
+        // The relief of a picture on them, as a 3D stand's (see
+        // pedestalPictureDepth). They are drawn flat, so Panel Studio does
+        // not offer it; saved panels and profiles keep the values.
         panel("folderPedestalPictureDepth", Access::Editor, Type::Real, Normalization::RealRange,
               0.8, "surface.parameters3D.folderPedestalPictureDepth", 0.0, 1.0, {}, true, true,
               editor("pedestals-folder", "Relief depth", "slider", {"studio"}, "pedestals",
