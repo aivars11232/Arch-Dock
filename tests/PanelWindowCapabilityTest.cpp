@@ -418,6 +418,10 @@ public:
     int hidingWrites = 0;
     // The panels Plasma was asked to decide about the room of again.
     QStringList roomAsked;
+    // The edges of the first screen where a panel of Plasma's own stands,
+    // and whether Plasma says so when asked.
+    QStringList plasmasEdges;
+    bool tellsPlasmasEdges = true;
     // Whether the scripts that read or set the panel's edge, thickness,
     // alignment and lengths are played too.
     bool playsPlacement = false;
@@ -493,6 +497,15 @@ public Q_SLOTS:
     {
         mostChangesUnderWay =
             std::max(mostChangesUnderWay, ArchDock::Updates::UpdateHold::changesUnderWay());
+        if (script.contains(QStringLiteral("var names = ['top','bottom','left','right'];")))
+        {
+            int held = 0;
+            for (const QString &edge : std::as_const(plasmasEdges))
+            {
+                held |= 1 << edges().indexOf(edge);
+            }
+            return QStringLiteral("ARCHDOCK_RESULT:%1").arg(tellsPlasmasEdges ? held : -1);
+        }
         if (const std::optional<int> answer = playsPlacement ? recoveryAnswer(script) : std::nullopt)
         {
             return QStringLiteral("ARCHDOCK_RESULT:%1").arg(*answer);
@@ -956,6 +969,7 @@ private slots:
     void presetTrialLeavesAGrownPanelsLengthToPlasma();
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
+    void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -5671,6 +5685,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
+        QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -9883,6 +9898,174 @@ void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
     show(QStringLiteral("second-window"), secondHeld.translated(0, -30));
     (void)dockTells(second, secondHeld);
     QTRY_COMPARE(bus.shell.roomAsked.size(), 4);
+}
+
+// Where a panel of Plasma's own stands, no Arch Dock panel is put: not added
+// there, moved there by Panel Studio, a script, Plasma's own edit mode or a
+// preset, switched on there, nor put there by a profile. A panel that stands
+// there already stays and can be changed. Where Plasma cannot say what
+// stands where, nothing is refused.
+void PanelWindowCapabilityTest::noPanelIsPutOnAnEdgeOfPlasmasOwnPanel()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && profiles && trials);
+    const QString panel = QStringLiteral("bottom");
+    const QString refusal = QStringLiteral("plasma-panel-on-edge");
+    QVERIFY(holdEditedPanel(window, *registry));
+
+    const auto apply = [&](const QString &id, const QVariantMap &values)
+    {
+        return window.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto edgeOf = [&](const QString &id)
+    {
+        return registry->panelValue(id, QStringLiteral("edge")).toString();
+    };
+    // The edges Panel Studio offers; its answer is kept until KWin tells of
+    // a Plasma panel's window that changed.
+    int told = 0;
+    const auto offered = [&](const QString &id)
+    {
+        window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("plasmas-own"),
+                                                                     QRectF(0, 0, 100, 40 + ++told));
+        return fieldByKey(window.panelSettingsEditorSnapshot(id, QStringLiteral("studio"))
+                              .value(QStringLiteral("panelFields")).toList(), QStringLiteral("edge"))
+            .value(QStringLiteral("choices")).toStringList();
+    };
+
+    // Plasma's own panel comes to the edge the panel stands on: the panel
+    // stays, keeps its edge in the list and takes other changes.
+    bus.shell.plasmasEdges = {QStringLiteral("bottom")};
+    QCOMPARE(offered(panel), QStringList({QStringLiteral("top"), QStringLiteral("bottom"),
+                                          QStringLiteral("left"), QStringLiteral("right")}));
+    QVERIFY(apply(panel, {{QStringLiteral("iconSize"), 44}}).value(QStringLiteral("success")).toBool());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(edgeOf(panel), QStringLiteral("bottom"));
+
+    // It leaves for the left edge and cannot come back: not from Panel
+    // Studio, whose list no longer has the edge and whose draft says why,
+    // nor from a script.
+    QVERIFY(apply(panel, {{QStringLiteral("edge"), QStringLiteral("left")}})
+                .value(QStringLiteral("success")).toBool());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(offered(panel), QStringList({QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("right")}));
+    const QVariantMap back = apply(panel, {{QStringLiteral("edge"), QStringLiteral("bottom")}});
+    QVERIFY(!back.value(QStringLiteral("success")).toBool());
+    QCOMPARE(back.value(QStringLiteral("errorCode")).toString(), refusal);
+    QVERIFY(back.value(QStringLiteral("errorMessage")).toString().contains(QStringLiteral("bottom edge")));
+    const QVariantMap draft = window.previewPanelSettingsEditorDraft(
+        panel, registry->panelDefinition(panel)->settingsRevision,
+        {{QStringLiteral("edge"), QStringLiteral("bottom")}}, {}, QStringLiteral("studio"));
+    QVERIFY(!draft.value(QStringLiteral("previewShown")).toBool());
+    QVERIFY(!draft.value(QStringLiteral("previewRefusal")).toString().isEmpty());
+    window.clearPanelSettingsPreview();
+    QCOMPARE(window.applyNativePanelPlacementDraft(panel, {{QStringLiteral("edge"), QStringLiteral("bottom")}})
+                 .value(QStringLiteral("errorCode")).toString(), refusal);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(edgeOf(panel), QStringLiteral("left"));
+
+    // Moved there in Plasma's own edit mode, it goes back once that closes,
+    // and takes the hiding set with it.
+    QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("edge"), 1}, {QStringLiteral("hiding"), 1}}));
+    QTRY_COMPARE(bus.shell.held().section(QLatin1Char('|'), 0, 0), QStringLiteral("left"));
+    QTRY_COMPARE(coverPanelMode(*registry), QStringLiteral("auto-hide"));
+    QCOMPARE(edgeOf(panel), QStringLiteral("left"));
+    QVERIFY(panelPassesOver(window));
+
+    // No panel is added there; one beside it is, and cannot move there.
+    const QStringList before = registry->panelIds();
+    QVERIFY(window.createBar(QStringLiteral("bottom"), QStringLiteral("launcher")).isEmpty());
+    QVERIFY(window.createNativePanel(QStringLiteral("bottom"), QStringLiteral("launcher")).isEmpty());
+    QCOMPARE(registry->panelIds(), before);
+    const QString bar = window.createBar(QStringLiteral("right"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(!offered(bar).contains(QStringLiteral("bottom")));
+    QCOMPARE(apply(bar, {{QStringLiteral("edge"), QStringLiteral("bottom")}})
+                 .value(QStringLiteral("errorCode")).toString(), refusal);
+
+    // A preset made for the bottom edge leaves the panel on its own edge,
+    // and takes a new one to the top; with Plasma's panels on both there is
+    // no place for a new one.
+    QVariantMap request{{QStringLiteral("kind"), QStringLiteral("panel")},
+                        {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+                        {QStringLiteral("panelId"), panel}};
+    bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+    QVERIFY(panelPassesOver(window));
+    QVariantMap trial = trials->beginPreview(request);
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    // A failed check below still ends the trial.
+    const auto endTrial = qScopeGuard([&]
+    {
+        if (trials->active())
+            trials->cancel();
+    });
+    QCOMPARE(trials->previewDefinition(panel)->placement.edge, QStringLiteral("left"));
+    QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+    request.insert(QStringLiteral("newPanel"), true);
+    trial = trials->beginPreview(request);
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(trials->previewDefinition(trials->status().value(QStringLiteral("panelId")).toString())->placement.edge,
+             QStringLiteral("top"));
+    QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+    bus.shell.plasmasEdges = {QStringLiteral("top"), QStringLiteral("bottom")};
+    trial = trials->beginPreview(request);
+    QVERIFY(!trial.value(QStringLiteral("success")).toBool());
+    QCOMPARE(trial.value(QStringLiteral("errorCode")).toString(), refusal);
+
+    // Switched off, the bar is not switched on again where Plasma's own
+    // panel came meanwhile, until that has gone.
+    QVERIFY(window.setPanelVisible(bar, false));
+    bus.shell.plasmasEdges = {QStringLiteral("right")};
+    QVERIFY(!window.setPanelVisible(bar, true));
+    QCOMPARE(apply(bar, {{QStringLiteral("visible"), true}}).value(QStringLiteral("errorCode")).toString(), refusal);
+    QVERIFY(!registry->panelValue(bar, QStringLiteral("visible")).toBool());
+    bus.shell.plasmasEdges.clear();
+    QVERIFY(window.setPanelVisible(bar, true));
+
+    // A profile that has the bar on the top edge is not applied while a
+    // panel of Plasma's own stands there, and says which panel and where;
+    // nothing changes.
+    auto kept = *registry->panelDefinition(bar);
+    kept.placement.edge = QStringLiteral("top");
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Top bar"), {kept}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const auto removeProfile = qScopeGuard([&]
+    {
+        if (const auto stored = ArchDock::ProfileStore().load(profile->id))
+            QVERIFY(ArchDock::ProfileStore().remove(profile->id, stored->revision));
+    });
+    bus.shell.plasmasEdges = {QStringLiteral("top")};
+    QVERIFY(panelPassesOver(window));
+    const QVariantMap applied = profiles->applyProfile(profile->id, profile->revision);
+    QVERIFY(!applied.value(QStringLiteral("success")).toBool());
+    QCOMPARE(applied.value(QStringLiteral("errorCode")).toString(), refusal);
+    QVERIFY(applied.value(QStringLiteral("diagnostics")).toStringList()
+                .contains(refusal + QStringLiteral(":top:") + kept.identity.name));
+    QVERIFY(!profiles->active());
+    QCOMPARE(edgeOf(bar), QStringLiteral("right"));
+
+    // Plasma not saying what stands where refuses nothing.
+    bus.shell.tellsPlasmasEdges = false;
+    QVERIFY(offered(bar).contains(QStringLiteral("top")));
+    QVERIFY(apply(bar, {{QStringLiteral("edge"), QStringLiteral("top")}})
+                .value(QStringLiteral("success")).toBool());
+    QCOMPARE(edgeOf(bar), QStringLiteral("top"));
 }
 
 // The live applet's resting presentation state is

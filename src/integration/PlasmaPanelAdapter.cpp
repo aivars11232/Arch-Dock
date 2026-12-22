@@ -1524,4 +1524,46 @@ std::optional<int> PlasmaPanelAdapter::readShownLengthWithin(int containmentId,
         m_executor(shownLengthScript(containmentId, panelId, ownershipToken, std::pair{least, most}));
     return executionFailure(reply).has_value() ? std::nullopt : reply;
 }
+
+std::optional<QStringList> PlasmaPanelAdapter::edgesOfPlasmasOwnPanels(int screenIndex) const
+{
+    if (screenIndex < 0 || !m_executor)
+    {
+        return std::nullopt;
+    }
+    // One bit for each edge, in the order of the names below.
+    static const QStringList edges{QStringLiteral("top"), QStringLiteral("bottom"),
+                                   QStringLiteral("left"), QStringLiteral("right")};
+    const std::optional<int> reply = m_executor(QStringLiteral(
+        "var result = (function() { try {"
+        "var names = ['%1'];"
+        "var held = 0;"
+        "var all = panels();"
+        "for (var i = 0; i < all.length; ++i) {"
+        "var panel = panelById(Number(all[i].id));"
+        "if (!panel || Number(panel.screen) !== %2) { continue; }"
+        "panel.currentConfigGroup = ['ArchDock'];"
+        "if (String(panel.readConfig('panelId', '')) !== '' ||"
+        " String(panel.readConfig('ownerToken', '')) !== '') { continue; }"
+        "var edge = names.indexOf(String(panel.location));"
+        "if (edge >= 0) { held |= 1 << edge; }"
+        "}"
+        "return held;"
+        "} catch (error) { return -1; } })();"
+        "print('ARCHDOCK_RESULT:' + String(result));")
+        .arg(edges.join(QStringLiteral("','"))).arg(screenIndex));
+    if (!reply || *reply < 0 || *reply >= (1 << edges.size()))
+    {
+        return std::nullopt;
+    }
+    QStringList held;
+    for (qsizetype index = 0; index < edges.size(); ++index)
+    {
+        if (*reply & (1 << index))
+        {
+            held.append(edges.at(index));
+        }
+    }
+    return held;
+}
 }

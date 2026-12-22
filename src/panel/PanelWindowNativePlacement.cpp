@@ -758,6 +758,69 @@ bool PanelWindow::anotherPanelOnEdge(const QString &panelId, const QString &edge
     return false;
 }
 
+QStringList PanelWindow::plasmasOwnPanelEdges(int screenIndex, bool fresh) const
+{
+    if (!fresh)
+    {
+        const auto kept = m_plasmasOwnPanelEdges.constFind(screenIndex);
+        if (kept != m_plasmasOwnPanelEdges.cend())
+        {
+            return *kept;
+        }
+    }
+    m_plasmasOwnPanelEdges.remove(screenIndex);
+    const ArchDock::PlasmaPanelAdapter adapter(
+        [this](const QString &script)
+        {
+            return evaluatePlasmaScriptResultOptional(script);
+        });
+    const std::optional<QStringList> edges = adapter.edgesOfPlasmasOwnPanels(screenIndex);
+    // Kept only while KWin reports Plasma's panels: nothing else says when
+    // one comes, goes or moves.
+    if (edges && m_windowWatcher.available())
+    {
+        m_plasmasOwnPanelEdges.insert(screenIndex, *edges);
+    }
+    return edges.value_or(QStringList{});
+}
+
+std::optional<QString> PanelWindow::plasmasPanelRefusal(const QString &panelId, const QString &edge,
+                                                        int screenIndex, bool visible) const
+{
+    if (!visible || !isNativeDockPanelEdge(edge))
+    {
+        return std::nullopt;
+    }
+    // A panel that stood there before Plasma's came, or before this rule,
+    // stays.
+    const bool standsThere = m_panelRegistry.panelIds().contains(panelId) &&
+        m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool() &&
+        m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() == edge &&
+        screenIndexForPanel(panelId) == screenIndex;
+    if (standsThere || !plasmasOwnPanelEdges(screenIndex, true).contains(edge))
+    {
+        return std::nullopt;
+    }
+    return tr("Plasma's own panel stands on the screen's %1 edge: pick another edge, or move or remove "
+              "Plasma's panel first").arg(edge);
+}
+
+std::optional<QString> PanelWindow::draftPlasmasPanelRefusal(
+    const ArchDock::PanelSettingsTransactionDraft &draft) const
+{
+    const ArchDock::PanelDefinition &panel = draft.candidatePanel;
+    if (panel.host.kind != ArchDock::PanelHostKind::NativeEdge)
+    {
+        return std::nullopt;
+    }
+    int screenIndex = -1;
+    if (!screenAreaFor(panel.host.screenId, panel.host.screenIndex, &screenIndex))
+    {
+        return std::nullopt;
+    }
+    return plasmasPanelRefusal(panel.identity.id, panel.placement.edge, screenIndex, panel.visibility.visible);
+}
+
 bool PanelWindow::panelBeforeAtCorner(const QString &panelId, const QString &edge, int screenIndex,
                                       ArchDock::EdgeEnd end) const
 {
@@ -2321,6 +2384,19 @@ QVariantMap PanelWindow::applyNativePanelPlacementDraft(const QString &panelId,
         candidate.insert(
             QStringLiteral("screenId"),
             ArchDock::persistentScreenId(screens.at(requestedScreen)));
+    }
+    if (const auto refusal = plasmasPanelRefusal(
+            panelId,
+            candidate.value(QStringLiteral("edge"), m_panelRegistry.panelValue(panelId, QStringLiteral("edge")))
+                .toString().trimmed().toLower(),
+            candidate.value(QStringLiteral("screen"), screenIndexForPanel(panelId)).toInt(),
+            m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool()))
+    {
+        qWarning().noquote() << "Panel" << panelId << "stays where it is:" << *refusal;
+        ArchDock::PlasmaPanelPlacementApplyResult refused;
+        refused.errorCode = QStringLiteral("plasma-panel-on-edge");
+        recordNativePanelPlacementResult(panelId, refused);
+        return nativePanelPlacementStatus(panelId);
     }
 
     ArchDock::PlasmaPanelPlacementApplyResult result = applyNativePanelPlacementTransaction(

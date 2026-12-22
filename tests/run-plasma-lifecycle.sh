@@ -1653,10 +1653,30 @@ native_widget_count() {
         gvariant_string
 }
 
+# A panel of Plasma's own, on the right edge: Arch Dock puts no panel on an
+# edge where one stands, and its panels here stand on the other edges.
 create_unrelated_panel_fixture() {
     plasma_script \
-        "var result = (function() { var panel = null; try { panel = new Panel; if (!panel || panel.id < 0) { return -1; } panel.screen = 0; var widget = panel.addWidget('org.kde.plasma.digitalclock'); if (!widget) { panel.remove(); return -2; } return panel.id; } catch (error) { if (panel) { panel.remove(); } return -3; } })(); print(result);" |
+        "var result = (function() { var panel = null; try { panel = new Panel; if (!panel || panel.id < 0) { return -1; } panel.screen = 0; panel.location = 'right'; var widget = panel.addWidget('org.kde.plasma.digitalclock'); if (!widget) { panel.remove(); return -2; } return panel.id; } catch (error) { if (panel) { panel.remove(); } return -3; } })(); print(result);" |
         gvariant_string
+}
+
+# Moves Plasma's own panel to another edge, for a step that puts an Arch Dock
+# panel where it stands.
+move_unrelated_panel() {
+    local containment_id="$1"
+    local edge="$2"
+    local attempt
+    local location=''
+    plasma_script "var panel = panelById($containment_id); if (panel) { panel.location = '$edge'; } print('');" >/dev/null
+    for ((attempt = 0; attempt < 100; ++attempt)); do
+        location="$(plasma_script "var panel = panelById($containment_id); print(panel ? String(panel.location) : 'missing');" |
+            gvariant_string)"
+        [[ "$location" == "$edge" ]] && return
+        sleep 0.1
+    done
+    printf "Plasma's own panel did not move to the %s edge: %s\n" "$edge" "${location:-unavailable}" >&2
+    exit 1
 }
 
 unrelated_panel_archdock_marker() {
@@ -2681,6 +2701,25 @@ run_session() {
         else
             typed_type=tasks
         fi
+        local typed_unrelated_snapshot="$unrelated_snapshot"
+        if [[ "$typed_edge" == right ]]; then
+            # Refused while Plasma's own panel stands there, with nothing
+            # changed, and made once that one stands elsewhere.
+            local refused_registry refused_panel_ids refused_panel_id
+            refused_registry="$(panel_registry_json)"
+            refused_panel_ids="$(panel_ids)"
+            refused_panel_id="$(panel_call createNativePanel right "$typed_type" | gvariant_string)"
+            [[ -z "$refused_panel_id" && "$(panel_registry_json)" == "$refused_registry" &&
+                "$(panel_ids)" == "$refused_panel_ids" ]] || {
+                printf "A panel was put on the edge of Plasma's own panel: %s\n" "$refused_panel_id" >&2
+                exit 1
+            }
+            require_unrelated_panel_unchanged \
+                "$unrelated_containment_id" "$unrelated_snapshot" "refusal on the edge of Plasma's own panel"
+            log_session_phase "refused a new panel on the edge of Plasma's own panel"
+            move_unrelated_panel "$unrelated_containment_id" bottom
+            typed_unrelated_snapshot="$(unrelated_panel_snapshot "$unrelated_containment_id")"
+        fi
         local typed_panel_id
         typed_panel_id="$(panel_call createNativePanel "$typed_edge" "$typed_type" | gvariant_string)"
         [[ -n "$typed_panel_id" ]] || {
@@ -2698,12 +2737,15 @@ run_session() {
         require_native_panel_geometry \
             "$typed_containment_id" 76 fit 48 4096 '*' "$typed_edge fit panel creation"
         require_unrelated_panel_unchanged \
-            "$unrelated_containment_id" "$unrelated_snapshot" "$typed_type panel creation"
+            "$unrelated_containment_id" "$typed_unrelated_snapshot" "$typed_type panel creation"
         require_true_reply "$(panel_call removeNativeKdePanel "$typed_panel_id")"
         panel_call removePanel "$typed_panel_id" >/dev/null
         require_unrelated_panel_unchanged \
-            "$unrelated_containment_id" "$unrelated_snapshot" "$typed_type panel permanent removal"
+            "$unrelated_containment_id" "$typed_unrelated_snapshot" "$typed_type panel permanent removal"
     done
+    move_unrelated_panel "$unrelated_containment_id" right
+    require_unrelated_panel_unchanged \
+        "$unrelated_containment_id" "$unrelated_snapshot" "return of Plasma's own panel to its edge"
 
     stop_arch_dock_for_settings_fixture
     set_panel_registry_placement "$panel_id" left start

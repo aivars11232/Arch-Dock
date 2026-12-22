@@ -449,6 +449,15 @@
   Plasma's edit mode the shortest-length handle sets the panel's length. Panel
   Studio's preview grows the same way.
 
+- **No panel on an edge where Plasma's own panel stands.** Plasma's panel
+  and Arch Dock's on one edge could lie over each other. An edge where a
+  panel of Plasma's own stands is no longer offered in Panel Studio's Edge,
+  and a panel cannot be added, moved, dragged in Plasma's edit mode or
+  switched on there; Panel Studio says why. A preset made for such an edge
+  leaves a panel on the edge it has, and puts a new one on the opposite edge.
+  A profile with a panel there is not applied, and Profiles names the panel
+  and the edge. A panel that already shares an edge with Plasma's stays.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

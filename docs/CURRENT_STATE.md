@@ -1030,6 +1030,30 @@ Tests: PanelPlacementTest (planEdge), PlasmaPanelAdapterTest and `plasmaEditsKee
 `plasma_panels_at_one_end_stand_side_by_side` in folder-interaction-smoke;
 run-plasma-lifecycle.sh's `room` for the longer limit.
 
+Piece 17 (no panel on an edge where a panel of Plasma's own stands):
+`PlasmaPanelAdapter::edgesOfPlasmasOwnPanels` asks Plasma for the edges of a
+screen that hold a Plasma panel without Arch Dock's mark (`panelId`,
+`ownerToken` in its `ArchDock` group). `PanelWindow::plasmasPanelRefusal` turns
+that into the one rule: a switched-on panel is refused an edge of a screen where
+it does not stand already and Plasma's own panel does; no answer from Plasma
+refuses nothing. It is asked by `applyPanelSettingsChange` (Panel Studio, a
+script, and `followPlasmaPanelEdit`, which then puts the panel back),
+`previewPanelSettingsEditorDraft` (`previewRefusal`),
+`applyNativePanelPlacementDraft`, `setPanelVisible`, `createBar`,
+`createNativePanel`, `showEdgePanelAsBar`, `moveEdgePanelIntoBar`, a preset
+trial's `validateDraft` and a profile's `prepare`, before anything changes
+(`plasma-panel-on-edge`; the profile's diagnostics name the edge and the panel,
+for Panel Studio's sentence). `preparePresetPreview` moves a preset made for
+such an edge to the panel's own edge, or to the opposite one for a new panel.
+Panel Studio's Edge list uses `plasmasOwnPanelEdges`' kept answer, dropped when
+KWin reports a change of a Plasma panel's window. Recovery passes and moves
+after a screen change do not ask. Tests: `plasma-own-edge-test`
+(`noPanelIsPutOnAnEdgeOfPlasmasOwnPanel`) and PlasmaPanelAdapterTest
+`edgesOfPlasmasOwnPanelsLeaveOutArchDocks`; on the private desktop, the first
+step of visibility-window.py's interaction matrix, which then removes Plasma's
+own panel, and run-plasma-lifecycle.sh, whose fixture of Plasma's own stands on
+the right edge and steps aside where a panel is put there.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

@@ -12,6 +12,7 @@
 #include "../integration/PlasmaPanelAdapter.h"
 #include "../integration/PlasmaPanelScreenGuard.h"
 #include "FreeGeometrySettle.h"
+#include "../model/PanelEdgeSize.h"
 #include "../model/PanelIconCapacity.h"
 #include "../model/PanelSettingsSchema.h"
 #include "../presets/PresetApplication.h"
@@ -25,6 +26,7 @@
 #include <QEventLoop>
 #include <QDir>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -127,6 +129,37 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
             (snapshot->host.kind == PanelHostKind::NativeEdge && !isBar(*snapshot) &&
                 panelTypeNeedsDockApplet(snapshot->content.type) != panelTypeNeedsDockApplet(preset.panel.configuration.content.type));
         prepared.record.temporary = temporary;
+        // A preset made for an edge where a panel of Plasma's own stands
+        // leaves an edge panel on the edge it has, and takes a new one to
+        // the opposite edge, unless Plasma has a panel there too.
+        if (preset.panel.configuration.host.kind == PanelHostKind::NativeEdge &&
+            (temporary || snapshot->host.kind == PanelHostKind::NativeEdge))
+        {
+            const int screenIndex = temporary
+                ? qBound(0, m_settings.monitorIndex(), qMax(0, int(QGuiApplication::screens().size()) - 1))
+                : screenIndexForPanel(snapshot->identity.id);
+            const auto held = [&](const QString &edge) {
+                return plasmasPanelRefusal(temporary ? QString{} : snapshot->identity.id, edge, screenIndex, true)
+                    .has_value();
+            };
+            auto &configuration = preset.panel.configuration;
+            if (held(configuration.placement.edge))
+            {
+                static const QHash<QString, QString> opposite{
+                    {QStringLiteral("top"), QStringLiteral("bottom")}, {QStringLiteral("bottom"), QStringLiteral("top")},
+                    {QStringLiteral("left"), QStringLiteral("right")}, {QStringLiteral("right"), QStringLiteral("left")}};
+                const QString edge = temporary ? opposite.value(configuration.placement.edge)
+                                               : snapshot->placement.edge;
+                if (temporary && held(edge)) return fail(QStringLiteral("plasma-panel-on-edge"));
+                QVariantMap record = configuration.toLegacyMap();
+                QVariantMap moved{{QStringLiteral("edge"), edge}};
+                keepThicknessAcrossEdges(record, &moved);
+                record.insert(moved);
+                const auto placed = PanelDefinition::fromLegacyMap(record, errorCode);
+                if (!placed) return std::nullopt;
+                configuration = *placed;
+            }
+        }
         // A preset gives a panel that already exists its look. What the panel
         // holds - its type: its own folders, files and applications, the
         // shared launchers, the open applications or both - stays its own.
@@ -442,6 +475,15 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
                     return fail(QStringLiteral("profile-native-placement-unsupported"));
                 if (!supportedNativeVisibilityModes({true, true, m_windowWatcher.available()}).contains(panel.visibility.hostMode))
                     return fail(QStringLiteral("profile-visibility-unsupported"));
+                // Named with its panel and edge, so that the reason can be
+                // told and the panel moved in the profile.
+                if (plasmasPanelRefusal(panel.identity.id, panel.placement.edge, screen.index, panel.visibility.visible))
+                {
+                    if (diagnostics)
+                        diagnostics->append(QStringLiteral("plasma-panel-on-edge:%1:%2")
+                                                .arg(panel.placement.edge, panel.identity.name));
+                    return fail(QStringLiteral("plasma-panel-on-edge"));
+                }
             }
             // Refuse a foreign physical host using this logical ID. Only the
             // exact previous ownership token may be present before mutation.
@@ -825,6 +867,12 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             (prepared.record.kind == QStringLiteral("panel") && candidate.host.screenId.isEmpty()) ||
             candidate.host.screenIndex != prepared.draft.previousPanel.host.screenIndex)
             candidate.host.screenId = persistentScreenId(screens.at(candidate.host.screenIndex));
+        // An Edge or a Monitor changed in the trial goes by the same rule as
+        // one changed in Panel Studio.
+        if (candidate.host.kind == PanelHostKind::NativeEdge &&
+            plasmasPanelRefusal(prepared.record.temporary ? QString{} : candidate.identity.id,
+                candidate.placement.edge, candidate.host.screenIndex, candidate.visibility.visible))
+            return fail(QStringLiteral("plasma-panel-on-edge"));
         if (!candidate.isValid(error)) return false;
         if (prepared.record.kind == QStringLiteral("icon") && !PresetApplication::iconOnlyChange(prepared.draft.previousPanel, candidate))
             return fail(QStringLiteral("icon-only-violation"));

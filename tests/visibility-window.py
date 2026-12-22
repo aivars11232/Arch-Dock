@@ -1260,6 +1260,41 @@ def run_interaction_matrix(free_panel):
         wait_for(lambda: observations.get(("host", panel, ""), {}).get("profile") == expected,
                  "applet applied the configured presentation profile")
 
+    # Arch Dock puts no panel on an edge where a panel of Plasma's own stands.
+    # The private desktop starts with one at the bottom, beside Arch Dock's:
+    # moved to the top edge, no panel can be added or moved there. It is
+    # removed afterwards, so that the steps after this one can move Arch
+    # Dock's panel to every edge and switch it off and on.
+    def no_panel_on_the_edge_of_plasmas_own():
+        def plasmas_own():
+            return json.loads(call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell",
+                                   "evaluateScript", "(s)", (
+                "print(JSON.stringify(panels().map(p => panelById(Number(p.id))).filter(p => {"
+                " p.currentConfigGroup = ['ArchDock'];"
+                " return !String(p.readConfig('panelId', '')) && !String(p.readConfig('ownerToken', '')); })"
+                ".map(p => ({id: Number(p.id), edge: String(p.location)}))));",)).strip())
+
+        def tell_each(change):
+            for panel in plasmas_own():
+                call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)",
+                     (f"var p = panelById({panel['id']}); {change} print('');",))
+
+        assert plasmas_own(), "the private desktop has no panel of Plasma's own"
+        tell_each("p.location = 'top';")
+        wait_for(lambda: all(panel["edge"] == "top" for panel in plasmas_own()), "Plasma's own panel on the top edge")
+        added = panel_call("createNativePanel", "(ss)", ("top", "launcher"))
+        assert not added, f"panel {added} added on the edge of Plasma's own panel"
+        current = panel_call("dockConfiguration", "(s)", ("bottom",))
+        moved = panel_call("applyPanelSettingsTransaction", "(sta{sv}a{sv})",
+                           ("bottom", current["settingsRevision"], values({"edge": "top"}), {}))
+        assert not moved["success"] and moved["errorCode"] == "plasma-panel-on-edge", moved
+        assert panel_call("dockConfiguration", "(s)", ("bottom",))["edge"] == current["edge"] != "top", current
+        evidence_shot("plasmas-own-panel-on-the-top-edge")
+        tell_each("p.remove();")
+        wait_for(lambda: not plasmas_own(), "Plasma's own panel removed")
+        print("PASS: on an edge where a panel of Plasma's own stands no panel is added, and none is moved there",
+              flush=True)
+
     # Arch Dock's shared settings (Magnification is the whole dock's), sent
     # with the bottom panel's transaction.
     def configure_global(mapping):
@@ -1842,8 +1877,8 @@ def run_interaction_matrix(free_panel):
             return wait_for(same, f"Plasma's panel settled on the {edge} edge", 20)
 
         # Along the whole edge as Plasma's Fill lays it out: from the edge's
-        # start to its end, or to where another panel keeps its room (the
-        # private desktop's own panel, 48 px and its gap).
+        # start to its end, or to where another panel keeps its room (48 px
+        # and its gap).
         def along_the_whole_edge():
             window = panel_window(edge)
             return bool(window) and window[0] == 0 and whole - 64 <= window[1] <= whole
@@ -2171,10 +2206,9 @@ def run_interaction_matrix(free_panel):
         # As the panel was, to be set back so afterwards.
         initial = basics(held())
 
-        # Set to a length its icons fit in, and that the edge has room for
-        # beside the private desktop's own panel, and centred: Plasma's
-        # shorter limit is that length. The panel may stand on a side edge
-        # here, where its length is its Height.
+        # Set to a length its icons fit in, and that the edge has room for,
+        # and centred: Plasma's shorter limit is that length. The panel may
+        # stand on a side edge here, where its length is its Height.
         own_length = 560
         length_key = "height" if initial["edge"] in ("left", "right") else "width"
         configure("bottom", dict(plain_look, visibilityMode="always", alignment="center", dynamic=False,
@@ -2563,8 +2597,7 @@ def run_interaction_matrix(free_panel):
     # is refused. A panel listed after one that fits its content, at
     # the same corner, stands past the length that one shows. Pictures are
     # taken before the checks, and a check that fails is reported once
-    # everything is set back. On the top edge, where the private desktop has
-    # no panel of its own.
+    # everything is set back. On the top edge.
     def panels_grow_with_their_icons():
         icons = ("system-file-manager", "utilities-terminal", "internet-web-browser", "accessories-calculator",
                  "applications-graphics", "applications-games", "applications-multimedia", "applications-office",
@@ -5467,6 +5500,7 @@ def run_interaction_matrix(free_panel):
         kwin_geometry(studio["id"])
         wait_for(lambda: not any(window["id"] == studio["id"] for window in kwin_geometry()["windows"]),
                  "private Studio closed before desktop input")
+        no_panel_on_the_edge_of_plasmas_own()
         if os.environ.get("ARCHDOCK_RUNTIME_UI") == "1":
             run_runtime_ui_matrix()
             return

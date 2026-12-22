@@ -163,6 +163,12 @@ public:
         int least,
         int most) const;
 
+    // The edges of a screen where a panel of Plasma's own stands ("top",
+    // "bottom", "left", "right"), whatever its hiding: every Plasma panel
+    // there that does not carry Arch Dock's mark. Read without changing
+    // anything, and none where Plasma cannot say it.
+    [[nodiscard]] std::optional<QStringList> edgesOfPlasmasOwnPanels(int screenIndex) const;
+
 private:
     PlasmaPanelScriptExecutor m_executor;
 };

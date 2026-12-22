@@ -178,6 +178,13 @@ bool PanelWindow::setPanelVisible(const QString &panelId, bool visible)
     {
         return false;
     }
+    if (const auto refusal = plasmasPanelRefusal(
+            panelId, m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString(),
+            screenIndexForPanel(panelId), visible))
+    {
+        qWarning().noquote() << "Panel" << panelId << "stays switched off:" << *refusal;
+        return false;
+    }
 
     return synchronizeNativePanelVisibility(
         panelId,

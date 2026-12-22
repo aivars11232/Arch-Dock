@@ -79,6 +79,7 @@ class PlasmaPanelAdapterTest final : public QObject
 
 private slots:
     void roomIsDecidedAgainOnlyForAnAlwaysVisiblePanel();
+    void edgesOfPlasmasOwnPanelsLeaveOutArchDocks();
     void edgeScriptsUseSupportedProperties_data();
     void edgeScriptsUseSupportedProperties();
     void appliesAndReadsBackEveryField();
@@ -1378,6 +1379,60 @@ void PlasmaPanelAdapterTest::roomIsDecidedAgainOnlyForAnAlwaysVisiblePanel()
     script.clear();
     QVERIFY(!adapter.decideRoomAgain(-1, QStringLiteral("panel-1"), QStringLiteral("owner-1")));
     QVERIFY(!adapter.decideRoomAgain(42, QStringLiteral("panel-1"), QStringLiteral(" ")));
+    QVERIFY(script.isEmpty());
+}
+
+// The edges where a panel of Plasma's own stands: any Plasma panel on that
+// screen without Arch Dock's mark, whatever else it is. Run as Plasma's
+// script engine would.
+void PlasmaPanelAdapterTest::edgesOfPlasmasOwnPanelsLeaveOutArchDocks()
+{
+    QString script;
+    std::optional<int> answer = 0;
+    const ArchDock::PlasmaPanelAdapter adapter([&](const QString &asked) -> std::optional<int>
+                                     {
+                                         script = asked;
+                                         return answer;
+                                     });
+    QCOMPARE(adapter.edgesOfPlasmasOwnPanels(0), std::optional<QStringList>(QStringList{}));
+    // Each panel: its number, screen, edge, and Arch Dock's marks on it.
+    const auto found = [&script](const QString &held)
+    {
+        QJSEngine engine;
+        const QJSValue seen = engine.evaluate(
+            QStringLiteral("var printed = '', held = [%1];"
+                           "function print(text) { printed += text; }"
+                           "function wrapped(p) { return { id: p[0], screen: p[1], location: p[2],"
+                           " readConfig: function(key, fallback) {"
+                           "  return String(this.currentConfigGroup) !== 'ArchDock' ? 'elsewhere'"
+                           "   : key === 'panelId' ? p[3] : key === 'ownerToken' ? p[4] : fallback; } }; }"
+                           "function panels() { return held.map(wrapped); }"
+                           "function panelById(id) {"
+                           " var one = held.filter(function(p) { return p[0] === id; })[0];"
+                           " return one ? wrapped(one) : null; }").arg(held) + script +
+            QStringLiteral("\nprinted;"));
+        return seen.toString();
+    };
+    QCOMPARE(found(QString()), QStringLiteral("ARCHDOCK_RESULT:0"));
+    // Plasma's own at the bottom and on the left; Arch Dock's at the top (a
+    // mark of either kind) and one of Plasma's on another screen.
+    QCOMPARE(found(QStringLiteral("[1,0,'bottom','',''],[2,0,'left','',''],[3,0,'top','panel-1','owner-1'],"
+                                  "[4,0,'top','panel-2',''],[5,1,'right','','']")),
+             QStringLiteral("ARCHDOCK_RESULT:6"));
+    // Beside one of Arch Dock's on the same edge, and a floating one.
+    QCOMPARE(found(QStringLiteral("[1,0,'top','panel-1','owner-1'],[2,0,'top','',''],[3,0,'floating','','']")),
+             QStringLiteral("ARCHDOCK_RESULT:1"));
+
+    answer = 6;
+    QCOMPARE(adapter.edgesOfPlasmasOwnPanels(0),
+             std::optional<QStringList>(QStringList({QStringLiteral("bottom"), QStringLiteral("left")})));
+    for (const std::optional<int> &failed : {std::optional<int>(), std::optional<int>(-1), std::optional<int>(16)})
+    {
+        answer = failed;
+        QVERIFY(!adapter.edgesOfPlasmasOwnPanels(0));
+    }
+    script.clear();
+    QVERIFY(!adapter.edgesOfPlasmasOwnPanels(-1));
     QVERIFY(script.isEmpty());
 }
 

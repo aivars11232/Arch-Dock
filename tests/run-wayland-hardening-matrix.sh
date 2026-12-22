@@ -35,9 +35,14 @@ hardening_scale_group() {
         panel_call setPanelScreen bottom "$output" >/dev/null
         for edge in bottom top left right; do
             local width=320 height=64
-            # At 200% a side is 360 px long and Plasma's own panel takes its
-            # end: short enough here for a centred panel to stand clear of it,
-            # as one that cannot leaves the middle.
+            # Plasma's own panel stands on the right edge of the first screen,
+            # where Arch Dock then puts none: for that edge it steps aside.
+            local plasmas_edge=right
+            if [[ "$edge" == right && "$output" == 0 ]]; then plasmas_edge=bottom; fi
+            move_unrelated_panel "$PRESET_UNRELATED_ID" "$plasmas_edge"
+            # At 200% a side is 360 px long and Plasma's own panel, at the
+            # bottom then, takes its end: short enough here for a centred
+            # panel to stand clear of it, as one that cannot leaves the middle.
             if [[ "$edge" == left || "$edge" == right ]]; then width=64; height=200; fi
             require_structured_placement_reply "$(panel_call applyNativePanelPlacementDraft bottom \
                 "{'edge': <'$edge'>, 'alignment': <'center'>, 'dynamic': <false>, 'width': <int32 $width>, 'height': <int32 $height>}")" applied true ''

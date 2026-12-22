@@ -702,6 +702,19 @@ private:
     // `edge` of screen `screenIndex`; with `filling`, only one that fills it.
     [[nodiscard]] bool anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
                                           bool filling) const;
+    // The edges of screen `screenIndex` where a panel of Plasma's own
+    // stands; none where Plasma cannot say it. Kept until a Plasma panel's
+    // window changes, unless a `fresh` answer is asked for.
+    [[nodiscard]] QStringList plasmasOwnPanelEdges(int screenIndex, bool fresh) const;
+    // Why the panel may not stand switched on at `edge` of screen
+    // `screenIndex`: a panel of Plasma's own stands there. Nothing where it
+    // may, where it stands there already or where Plasma cannot say it.
+    // `panelId` is empty for a panel still to be made.
+    [[nodiscard]] std::optional<QString> plasmasPanelRefusal(const QString &panelId, const QString &edge,
+                                                             int screenIndex, bool visible) const;
+    // The same for where a change of settings puts a panel.
+    [[nodiscard]] std::optional<QString> draftPlasmasPanelRefusal(
+        const ArchDock::PanelSettingsTransactionDraft &draft) const;
     // Whether a switched-on edge panel or bar listed before `panelId` stands
     // at the corner `end` of `edge` on screen `screenIndex`. Plasma stands a
     // panel fitting its content at its corner whatever its offset: there,
@@ -1178,4 +1191,6 @@ private:
     QTimer m_barWindowsTimer;
     mutable QVariantMap m_installedBarWidgets;
     mutable bool m_installedBarWidgetsRead = false;
+    // The edges of each screen last found to hold a panel of Plasma's own.
+    mutable QHash<int, QStringList> m_plasmasOwnPanelEdges;
 };

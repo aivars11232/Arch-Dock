@@ -562,7 +562,8 @@ preset_defaults_group() {
     preset_ok setAsDefault panel obsidian-glass-dock true >/dev/null
     log_session_phase 'S11 independent Icon Preset defaults / new native and free instances'
     registry="$(panel_registry_json)"
-    id="$(panel_call createNativePanel right launcher | gvariant_string)"
+    # The left edge: Plasma's own panel stands on the right one.
+    id="$(panel_call createNativePanel left launcher | gvariant_string)"
     [[ -n "$id" ]]
     preset_require_equal "$registry" "$(panel_registry_json | jq -c --arg id "$id" '[.[] | select(.id!=$id)]')" 'S11 icon-only native creation preserves earlier records'
     panel_registry_record_snapshot "$id" | jq -e '.presetOrigin.iconPresetId=="glass-tile" and (.presetOrigin.panelPresetId // "")==""' >/dev/null

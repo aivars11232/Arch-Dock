@@ -354,7 +354,11 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_edgePlanTimer.setSingleShot(true);
     m_edgePlanTimer.setInterval(150);
     connect(&m_edgePlanTimer, &QTimer::timeout, this, &PanelWindow::planEdgesAgain);
-    connect(&m_windowWatcher, &WindowWatcher::nativePanelsChanged, this, [this] { m_edgePlanTimer.start(); });
+    connect(&m_windowWatcher, &WindowWatcher::nativePanelsChanged, this, [this]
+            {
+                m_plasmasOwnPanelEdges.clear();
+                m_edgePlanTimer.start();
+            });
     m_edgeRoomTimer.setSingleShot(true);
     m_edgeRoomTimer.setInterval(700);
     connect(&m_edgeRoomTimer, &QTimer::timeout, this, &PanelWindow::decideEdgeRoomAgain);
@@ -732,6 +736,11 @@ void PanelWindow::syncRegistryFromLegacySettings()
         {QStringLiteral("visibilityMode"), m_settings.autoHide()
             ? QStringLiteral("auto-hide")
             : QStringLiteral("always")}};
+    // Never put on an edge where a panel of Plasma's own stands.
+    if (plasmasPanelRefusal(QStringLiteral("bottom"), m_settings.position(),
+                            screenIndexForPanel(QStringLiteral("bottom")),
+                            m_panelRegistry.panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool()))
+        bottomValues.remove(QStringLiteral("edge"));
     // Put back on the edge the old settings name, the bottom panel keeps its
     // thickness and length (PanelEdgeSize.h).
     if (const auto stored = m_panelRegistry.panelDefinition(QStringLiteral("bottom")))

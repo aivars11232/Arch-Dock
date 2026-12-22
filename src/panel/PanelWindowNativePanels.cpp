@@ -49,6 +49,12 @@ QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
     {
         return {};
     }
+    // A new panel starts on the first screen.
+    if (const auto refusal = plasmasPanelRefusal({}, normalizedEdge, 0, true))
+    {
+        qWarning().noquote() << "No panel is added:" << *refusal;
+        return {};
+    }
 
     notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Panel);
     const QString panelId = m_panelRegistry.addPanel(normalizedEdge, normalizedType);

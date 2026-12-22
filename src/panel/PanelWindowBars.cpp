@@ -108,6 +108,12 @@ QString PanelWindow::createBar(const QString &edge, const QString &type)
     {
         return {};
     }
+    // A new panel starts on the first screen.
+    if (const auto refusal = plasmasPanelRefusal({}, normalizedEdge, 0, true))
+    {
+        qWarning().noquote() << "No bar is added:" << *refusal;
+        return {};
+    }
     notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Panel);
     const QString panelId = m_panelRegistry.addPanel(normalizedEdge, normalizedType, QStringLiteral("bar"));
     if (panelId.isEmpty())
@@ -200,6 +206,13 @@ bool PanelWindow::showEdgePanelAsBar(const QString &panelId)
     if (ArchDock::Updates::UpdateHold::held() || profileBusy() || !m_panelRegistry.panelIds().contains(panelId)
         || !isNativeDockPanelEdge(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString()))
     {
+        return false;
+    }
+    if (const auto refusal = plasmasPanelRefusal(
+            panelId, m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString(),
+            screenIndexForPanel(panelId), true))
+    {
+        qWarning().noquote() << "Panel" << panelId << "is not brought back:" << *refusal;
         return false;
     }
     if (!barHosted(panelId) && nativePanelId(panelId) < 0 && nativeOwnershipToken(panelId).trimmed().isEmpty()
@@ -364,6 +377,15 @@ bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId)
     const int containmentId = nativePanelId(panelId);
     if (containmentId < 0 || !nativePanelIsOwned(panelId, containmentId))
         return false;
+    // The bar is shown once made, so a switched-off panel is not made one
+    // where a panel of Plasma's own stands.
+    if (const auto refusal = plasmasPanelRefusal(
+            panelId, m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString(),
+            screenIndexForPanel(panelId), true))
+    {
+        qWarning().noquote() << "Panel" << panelId << "is not made a bar:" << *refusal;
+        return false;
+    }
 
     // What the Plasma panel holds, in its order, each widget with its
     // settings as Plasma keeps them: by group under the widget's own settings

@@ -1842,9 +1842,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 QStringLiteral("right"),
             };
             // An edge another switched-on panel fills has no room for this
-            // one, nor, for a Plasma panel fitting its content, one where a
-            // panel listed before it stands at its corner: Plasma would
-            // stand it over that panel. Its own edge stays.
+            // one, nor one where a panel of Plasma's own stands, nor, for a
+            // Plasma panel fitting its content, one where a panel listed
+            // before it stands at its corner: Plasma would stand it over
+            // that panel. Its own edge stays.
             if (!freeHost)
             {
                 const QString saved = m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("edge")).toString();
@@ -1852,9 +1853,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     && ArchDock::panelLengthChoice(candidate.placement.dynamic,
                                                    candidate.placement.lengthMode.value_or(QString()))
                         == QLatin1String("fit");
+                const QStringList plasmas = plasmasOwnPanelEdges(candidateScreenIndex(), false);
                 choices.removeIf([&](const QString &edge) {
                     return edge != candidate.placement.edge && edge != saved
-                        && (anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true)
+                        && (plasmas.contains(edge)
+                            || anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true)
                             || (fitting
                                 && panelBeforeAtCorner(candidate.identity.id, edge, candidateScreenIndex(),
                                                        ArchDock::edgeEnd(edge, candidate.placement.alignment,
@@ -2750,7 +2753,11 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
     // Panel Studio leaves it to them.
     const bool previewed = profileBusy() ||
         (m_presetAudition && m_presetAudition->previewDefinition(panelId));
-    const auto refusal = draftIconRoomRefusal(*draft);
+    auto refusal = draftIconRoomRefusal(*draft);
+    if (!refusal)
+    {
+        refusal = draftPlasmasPanelRefusal(*draft);
+    }
     if (refusal)
     {
         projection.insert(QStringLiteral("previewRefusal"), *refusal);
@@ -3103,6 +3110,13 @@ QVariantMap PanelWindow::applyPanelSettingsChange(
     {
         outcome.status = ArchDock::PanelSettingsTransactionStatus::ValidationFailed;
         outcome.errorCode = QStringLiteral("panel-too-small");
+        outcome.errorMessage = *refusal;
+        return outcome.toVariantMap();
+    }
+    if (const auto refusal = draftPlasmasPanelRefusal(*draft))
+    {
+        outcome.status = ArchDock::PanelSettingsTransactionStatus::ValidationFailed;
+        outcome.errorCode = QStringLiteral("plasma-panel-on-edge");
         outcome.errorMessage = *refusal;
         return outcome.toVariantMap();
     }

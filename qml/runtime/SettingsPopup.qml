@@ -2649,8 +2649,10 @@ Window {
             studioError = "";
             return true;
         }
-        studioError = qsTr("Desktop preview action refused (%1).")
-            .arg(String(result && result.errorCode || "unavailable"));
+        studioError = result && result.errorCode === "plasma-panel-on-edge"
+            ? qsTr("Plasma's own panel stands on that edge. Pick another edge, or move or remove Plasma's panel first.")
+            : qsTr("Desktop preview action refused (%1).")
+                .arg(String(result && result.errorCode || "unavailable"));
         return false;
     }
 
@@ -2755,7 +2757,14 @@ Window {
         if (profileNoticeIsError && result && result.errorCode === "profile-creates-too-many-free-panels")
             profileNotice = qsTr("Not applied: this profile would create %1 free panels on the desktop, and Apply Profile creates at most %2 at once. Put only the panels you want on the desktop, then use Save Current to Profile: the profile then holds those panels only.")
                 .arg(Number(result.freePanelsToCreate)).arg(Number(result.freePanelLimit));
-        else profileNotice = profileNoticeIsError
+        else if (profileNoticeIsError && result && result.errorCode === "plasma-panel-on-edge") {
+            // "plasma-panel-on-edge:<edge>:<the panel's name>"
+            const place = Array.from(result.diagnostics || []).map(String)
+                .find(function(entry) { return entry.startsWith(result.errorCode + ":"); }) || "";
+            const parts = place.split(":");
+            profileNotice = qsTr("Not applied: this profile puts %1 on the screen's %2 edge, where Plasma's own panel stands. Move or remove Plasma's panel, or give the panel another edge in the profile.")
+                .arg(parts.slice(2).join(":")).arg(parts[1] || "");
+        } else profileNotice = profileNoticeIsError
             ? qsTr("Profile action failed (%1).%2").arg(String(result && result.errorCode || "unknown-error"))
                 .arg(result && result.rollbackStatus === "complete" ? qsTr(" The previous arrangement was restored.") : "")
             : action === "apply" ? qsTr("The profile arrangement was applied.")
