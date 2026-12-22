@@ -44,6 +44,18 @@ function barReachWanted(inBar, reachesPast) {
     return Boolean(inBar) && Boolean(reachesPast);
 }
 
+// How far a glow drawn over `glow` (its box, in the scene's coordinates, the
+// scene standing at `sceneX`, `sceneY` in the dock) reaches out of the dock
+// on the side at the screen's edge.
+function glowPastEdgeSide(edge, glow, sceneX, sceneY, width, height) {
+    if (!glow || !(glow.width > 0 && glow.height > 0))
+        return 0;
+    const left = Number(sceneX) + glow.x, top = Number(sceneY) + glow.y;
+    const past = edge === "top" ? -top : edge === "left" ? -left
+        : edge === "right" ? left + glow.width - Number(width) : top + glow.height - Number(height);
+    return Math.max(0, past);
+}
+
 // How far an icon reaches past its panel's inner side when grown by the
 // magnification, swollen by its animation and moved by its hop, in pixels:
 // the panel's thickness centred on the icons' row. `cell` is an icon's cell

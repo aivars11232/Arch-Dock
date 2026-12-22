@@ -47,6 +47,10 @@ public:
     // the bar. The dock is never drawn in a second window over the bar,
     // which took the clicks meant for the bar's widgets.
     [[nodiscard]] int wantedReach() const;
+    // How far its dock's glow reaches past the bar's outer side, toward the
+    // screen's edge: a bar standing off that edge has its window cover so
+    // much of the gap, so that the glow is not cut there.
+    [[nodiscard]] int wantedEdgeReach() const;
     // The bar on the screen: its window without the room past its inner side
     // and the gap its window covers at the screen's edge.
     [[nodiscard]] QRect barGeometry() const;
@@ -55,13 +59,15 @@ public:
     // long, `thickness` deep and `margin` pixels off the edge. Shown unless
     // it has no length. Its window reaches `roomBefore` pixels past its start
     // and `roomAfter` past its end, for edit mode's + to stand outside it,
-    // and the wanted reach past its inner side. Of the margin, `edgeGap` (a
-    // bar's own floating gap while it hides at times, with nothing between it
-    // and the screen's edge) is covered by its window: KWin shows such a bar
-    // when the pointer hits the screen's edge, which then lies in the bar's
-    // window, so the bar knows when the pointer came and went.
+    // and the wanted reach past its inner side. Of the margin, `edgeGap`
+    // pixels next to the bar are covered by its window. A bar that hides at
+    // times, with nothing between it and the screen's edge, covers its whole
+    // floating gap and takes the pointer there (`gapTakesPointer`): KWin
+    // shows such a bar when the pointer hits the screen's edge, which then
+    // lies in the bar's window, so the bar knows when the pointer came and
+    // went. A gap covered for the dock's glow alone lets the pointer through.
     void place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
-               int roomBefore = 0, int roomAfter = 0, int edgeGap = 0);
+               int roomBefore = 0, int roomAfter = 0, int edgeGap = 0, bool gapTakesPointer = true);
 
     // Whether the bar hides at times (it auto-hides or keeps out of windows'
     // way): it then has KWin's auto-hide edge along its screen edge, by which
@@ -84,6 +90,7 @@ public:
 Q_SIGNALS:
     void wantedLengthChanged();
     void wantedReachChanged();
+    void wantedEdgeReachChanged();
     void pointerInsideChanged();
     void concealedChanged();
 

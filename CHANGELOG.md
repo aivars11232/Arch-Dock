@@ -490,6 +490,14 @@
   where the panel is. Presets can also be tried on Arch Dock's own bars, which
   was refused before.
 
+- **Glow: three corrections.** A 3D holographic panel's glow now reaches as
+  far as its Glow reach (Panels > Hologram) says; before, the setting changed
+  nothing in 3D. A bar standing off the screen's edge shows its glow on that
+  side too, no longer cut there; clicks in the gap still reach what lies under
+  it. Panels > Glow is offered only where the panel is drawn with it: not on a
+  holographic panel, which has a glow of its own, nor on a free panel divided
+  into segments, nor where the look it is drawn in takes none.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

@@ -5974,6 +5974,22 @@ void RendererCapabilityTest::edgePanelGlowAgreesWithTheView()
                  qPrintable(QStringLiteral("%1: counted %2, drawn %3").arg(look.first)
                      .arg(scene->property("panelGlows").toBool()).arg(drawn)));
     }
+    // A holographic panel's glow reaches as far as its own Glow reach says,
+    // not as Panels > Glow, which draws nothing on it.
+    for (const double reach : {0.0, 0.5, 1.0})
+    {
+        QVariantMap definition = base;
+        definition.insert(QStringLiteral("hologramPanel"), true);
+        definition.insert(QStringLiteral("hologramPanelGlowReach"), reach);
+        definition.insert(QStringLiteral("panelGlowReach"), 1.0 - reach);
+        scene->setProperty("panelDefinition", definition);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->property("bloomReach").toDouble(), reach, 3000);
+        QCOMPARE(renderer->property("bloomLevels").toInt(), 3 + qRound(4 * reach));
+        QCOMPARE(renderer->property("glowRoomBesidesMotion").toDouble(), renderer->property("glowRoom").toDouble());
+        definition.insert(QStringLiteral("hologramPanelGlow"), 0.0);
+        scene->setProperty("panelDefinition", definition);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer->property("bloomReach").toDouble(), 0.0, 3000);
+    }
     // With the glow drawn, the panel is drawn past its inner edge by the
     // glow's room, and no layer fades it where no window reaches.
     scene->setProperty("panelDefinition", base);

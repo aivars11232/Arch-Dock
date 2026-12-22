@@ -1104,6 +1104,20 @@ without a `previewToken`, as nothing of it is in Plasma; every host step
 already passes bars over (`isBar`). Tests: `presetTrialsLeaveAPanelOnItsEdge`,
 `plasma-own-edge-test`, `recoveryJournalTakesABarWithoutAPlasmaMark`.
 
+Piece 22 (glow): `PanelScene3D.litPanelReach` is a holographic panel's own
+`hologramPanelGlowReach` while it glows, else Panels > Glow's, and feeds
+`bloomReach` and `glowReachBesidesMotion`, so the view's room follows. A bar's
+dock tells how far its glow passes the side at the screen's edge
+(`DockWindowPolicy.glowPastEdgeSide` of `edgeGlowBounds`; `barEdgeReach`, the
+containment's and `Bar.qml`'s `wantedEdgeReach`), and `BarHost::layoutBars`
+has the window cover that much of the bar's own margin as `edgeGap`, with
+`edgeGapTakesPointer` false: only a hiding bar's gap takes the pointer.
+Studio's `panelGlowDrawn` mirrors `PanelScene.panelGlows` (hologram, segments
+on a free panel, a decoration, in 3D the platform's texture); the stands' own
+rule (`standGlowFits`) is unchanged. `glowFitsPanel` goes by the renderer in
+use, not the one asked for. Tests: `panelGlowIsOfferedWhereItIsDrawn`,
+`edgePanelGlowAgreesWithTheView`, tst_BarView, tst_DockWindowPolicy.
+
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 
 Released as 0.1.1-56 on 30 November 2026 (recipe 19f6ca2, tag v0.1.1-56):

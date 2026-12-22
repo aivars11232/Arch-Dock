@@ -169,6 +169,10 @@ ContainmentItem {
     // own coordinates: the bar's window reaches that far (the bar's view).
     readonly property real wantedReach: dockApplet && dockApplet.barReach !== undefined
         ? Math.max(0, Number(dockApplet.barReach)) : 0
+    // How far its glow reaches past the bar's outer side, toward the screen's
+    // edge: a bar standing off that edge has its window reach that far too.
+    readonly property real wantedEdgeReach: dockApplet && dockApplet.barEdgeReach !== undefined
+        ? Math.max(0, Number(dockApplet.barEdgeReach)) : 0
     readonly property var shownPastRects: dockApplet && dockApplet.barShownRects ? dockApplet.barShownRects : []
     readonly property var launcherPlugins: ["org.kde.plasma.kickoff", "org.kde.plasma.kicker",
         "org.kde.plasma.kickerdash"]

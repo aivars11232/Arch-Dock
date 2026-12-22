@@ -229,6 +229,9 @@ PlasmoidItem {
     // where its icons show there, in the dock's own coordinates.
     readonly property real barReach: DockWindowPolicy.barReachWanted(drawsBarSurface, reachesPastPanel)
         && activeDockRepresentation ? Math.max(0, Math.ceil(activeDockRepresentation.reachPast || 0)) : 0
+    // How far its glow reaches the other way, toward the screen's edge.
+    readonly property real barEdgeReach: barReach > 0
+        ? Math.ceil(activeDockRepresentation.glowPastEdgeSide || 0) : 0
     readonly property var barShownRects: barReach > 0 ? activeDockRepresentation.shownPast || [] : []
     // How thick the edge panel is across its edge: the widget's own size
     // there, which Plasma gives it.
@@ -1774,6 +1777,9 @@ PlasmoidItem {
             readonly property bool glowsPast: panelScene.panelGlows
             readonly property real reachPast: overflowHost.reach
             readonly property var shownPast: overflowHost.shownRects
+            // How far the glow is drawn past the side at the screen's edge.
+            readonly property real glowPastEdgeSide: DockWindowPolicy.glowPastEdgeSide(
+                root.drawnEdge, panelScene.edgeGlowBounds, panelScene.x, panelScene.y, width, height)
 
             function publishHostConcealed() {
                 if (authoritativeHost)

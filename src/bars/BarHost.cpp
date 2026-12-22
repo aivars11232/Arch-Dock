@@ -366,6 +366,7 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             m_wholeCollections.reset();
             connect(bar, &BarWindow::wantedLengthChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedReachChanged, this, &BarHost::scheduleLayout);
+            connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::pointerInsideChanged, this, [this] { m_evaluateTimer.start(); });
         }
     }
@@ -508,10 +509,13 @@ void BarHost::layoutBars()
             const bool hides = ArchDock::panelVisibilityModeFromString((*record)->visibilityMode)
                 != ArchDock::PanelVisibilityMode::AlwaysVisible;
             // A bar that hides at times covers its own floating gap when
-            // nothing stands between it and the screen's edge (BarWindow).
+            // nothing stands between it and the screen's edge; any other
+            // covers as much of the gap as its glow shines into (BarWindow).
+            const int margin = (*record)->floatingMargin;
+            const bool coversGap = hides && beside == 0;
             bar->place(edge.screen, edge.edge, freeStart + placement.start, placement.length, (*record)->thickness,
-                       (*record)->floatingMargin + beside, roomBefore, roomAfter,
-                       hides && beside == 0 ? (*record)->floatingMargin : 0);
+                       margin + beside, roomBefore, roomAfter,
+                       coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
             if ((*record)->reservesSpace && placement.length > 0)
                 depth = std::max(depth, (*record)->thickness + (*record)->floatingMargin);

@@ -65,6 +65,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
     {
         connect(root, SIGNAL(wantedLengthChanged()), this, SIGNAL(wantedLengthChanged()));
         connect(root, SIGNAL(wantedReachChanged()), this, SIGNAL(wantedReachChanged()));
+        connect(root, SIGNAL(wantedEdgeReachChanged()), this, SIGNAL(wantedEdgeReachChanged()));
     }
 
     m_concealTimer.setSingleShot(true);
@@ -92,6 +93,12 @@ int BarWindow::wantedReach() const
     return root ? std::max(0, root->property("wantedReach").toInt()) : 0;
 }
 
+int BarWindow::wantedEdgeReach() const
+{
+    const QQuickItem *root = rootObject();
+    return root ? std::max(0, root->property("wantedEdgeReach").toInt()) : 0;
+}
+
 QRect BarWindow::barGeometry() const
 {
     const QRect window = geometry();
@@ -105,7 +112,7 @@ QRect BarWindow::barGeometry() const
 }
 
 void BarWindow::place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
-                      int roomBefore, int roomAfter, int edgeGap)
+                      int roomBefore, int roomAfter, int edgeGap, bool gapTakesPointer)
 {
     using LayerShellQt::Window;
     if (!screen || length <= 0 || thickness <= 0)
@@ -124,6 +131,7 @@ void BarWindow::place(QScreen *screen, const QString &edge, int start, int lengt
         root->setProperty("editRoomAfter", roomAfter);
         root->setProperty("barThickness", thickness);
         root->setProperty("edgeGap", m_gap);
+        root->setProperty("edgeGapTakesPointer", gapTakesPointer);
     }
     start -= roomBefore;
     length += roomBefore + roomAfter;

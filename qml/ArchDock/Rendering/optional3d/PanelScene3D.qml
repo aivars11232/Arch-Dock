@@ -794,8 +794,12 @@ Item {
     // margin given here past what glows.
     readonly property real pedestalGlowReach: bounded("pedestalGlowReach", 0.75, 0, 1)
     readonly property real panelGlowReach: bounded("panelGlowReach", 0.75, 0, 1)
-    readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
-                                                panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
+    // The panel's glow as lit now: a holographic panel glows by its own
+    // settings (Panels > Hologram), Panels > Glow drawing nothing on it.
+    readonly property real litPanelReach: panelHologramShown
+        ? (panelHologram.glow > 0 ? panelHologram.glowReach : 0)
+        : panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0
+    readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0, litPanelReach,
                                                 iconGlowAmount > 0 || motionGlowCount > 0 ? iconGlowReach : 0,
                                                 tileGlowAmount > 0 ? tileGlowReach : 0,
                                                 iconHologram.beam && iconHologram.beamGlow > 0
@@ -814,7 +818,7 @@ Item {
         || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
         || hologramShown
     readonly property real glowReachBesidesMotion: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
-                                                            panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0,
+                                                            litPanelReach,
                                                             iconGlowAmount > 0 ? iconGlowReach : 0,
                                                             tileGlowAmount > 0 ? tileGlowReach : 0,
                                                             iconHologram.beam && iconHologram.beamGlow > 0

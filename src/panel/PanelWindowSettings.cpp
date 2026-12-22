@@ -206,14 +206,65 @@ bool looksGlow(const QStringList &looks)
     return glowFitsLook(looks.first()) && (looks.last() == QStringLiteral("none") || glowFitsLook(looks.last()));
 }
 
-// Whether the panel's surface takes light round it. Skins and baked
-// artwork glow round their shape.
+// Whether a stand in the panel's look takes light round it: skins and baked
+// artwork do.
 bool panelGlowFits(const ArchDock::PanelDefinition &candidate,
                    const std::optional<ArchDock::RendererTier> &tier)
 {
     if (tier == ArchDock::RendererTier::Skinned2D || tier == ArchDock::RendererTier::Baked2_5D)
         return true;
     return looksGlow(panelLooks(candidate, tier));
+}
+
+// Whether the panel is drawn as segments of their own, each a strip on its
+// background (PanelScene.segmentedScene).
+bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
+                     const std::optional<ArchDock::RendererTier> &tier)
+{
+    static const QStringList straight{QStringLiteral("horizontal"), QStringLiteral("vertical"),
+                                      QStringLiteral("adaptive")};
+    if (tier != ArchDock::RendererTier::Procedural2D || !straight.contains(candidate.layout.pathType))
+        return false;
+    const QString inherited = QStringLiteral("inherited");
+    return candidate.segments.size() > 1
+        || std::any_of(candidate.segments.cbegin(), candidate.segments.cend(),
+                       [&inherited](const ArchDock::PanelSegmentDefinition &segment) {
+            return segment.background != inherited || segment.corners != inherited
+                || segment.padding >= 0 || segment.spacing >= 0
+                || segment.presentation == QStringLiteral("closed") || !segment.motionProfile.isEmpty();
+        });
+}
+
+// Whether Panels > Glow draws light round the panel, as the renderer decides
+// it (PanelScene.panelGlows): the look it is drawn in takes a glow, in 3D the
+// one its platform is textured with; a decoration's lights and a holographic
+// panel give a glow of their own, and a free panel's segments have none.
+bool panelGlowDrawn(const ArchDock::PanelDefinition &candidate,
+                    const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform)
+{
+    const QVariantMap &values = candidate.surface.parameters3D;
+    if (values.value(QStringLiteral("hologramPanel")).toBool()
+        || panelWearsDecoration(candidate, tier, generatedPlatform)
+        || (candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop && drawnInSegments(candidate, tier)))
+        return false;
+    if (tier != ArchDock::RendererTier::True3D)
+        return glowFitsLook(candidate.surface.appearance);
+    // Picture without a picture is the panel's own look.
+    const auto chosen = [&](const char *name) {
+        const QString look = values.value(QLatin1String(name), QStringLiteral("theme")).toString();
+        return look == QStringLiteral("picture") && candidate.surface.picture.isEmpty()
+            ? QStringLiteral("theme") : look;
+    };
+    const QString material = chosen("material"), texture = chosen("texture");
+    if (texture != QStringLiteral("theme"))
+        return glowFitsLook(texture);
+    if (material != QStringLiteral("theme"))
+        return glowFitsLook(material);
+    // A platform made for the layout, a Möbius strip's too, wears the flat
+    // look; a 3D theme with artwork of its own glows whatever flat look is
+    // kept.
+    const bool madeForLayout = generatedPlatform || candidate.layout.pathType == QStringLiteral("mobius");
+    return !madeForLayout || glowFitsLook(candidate.surface.appearance);
 }
 
 bool standGlowFits(const ArchDock::PanelDefinition &candidate,
@@ -1527,8 +1578,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             };
             if (key.startsWith(QStringLiteral("panelGlow")))
             {
-                // A decoration's lights give their own glow.
-                inactive = !panelGlowFits(candidate, tier) || panelWearsDecoration(candidate, tier, generatedPlatform)
+                inactive = !panelGlowDrawn(candidate, tier, generatedPlatform)
                     || (key != QStringLiteral("panelGlow") && !shining(QStringLiteral("panelGlow")));
             }
             else if (key.startsWith(QStringLiteral("iconTileGlow")))

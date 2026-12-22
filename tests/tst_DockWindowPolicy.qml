@@ -118,6 +118,21 @@ TestCase {
         verify(!DockWindowPolicy.barReachWanted(false, true))
     }
 
+    // How far a glow is drawn past the dock's side at the screen's edge: the
+    // glow's box in the scene, the scene's place in the dock, and the dock's
+    // size, on each edge.
+    function test_glowPastTheSideAtTheScreensEdge() {
+        const glow = Qt.rect(-60, -70, 720, 200)
+        compare(DockWindowPolicy.glowPastEdgeSide("bottom", glow, 0, 5, 600, 76), 59)
+        compare(DockWindowPolicy.glowPastEdgeSide("top", glow, 0, 5, 600, 76), 65)
+        const tall = Qt.rect(-50, -60, 170, 720)
+        compare(DockWindowPolicy.glowPastEdgeSide("left", tall, 4, 0, 76, 600), 46)
+        compare(DockWindowPolicy.glowPastEdgeSide("right", tall, 4, 0, 76, 600), 48)
+        compare(DockWindowPolicy.glowPastEdgeSide("bottom", Qt.rect(0, 0, 0, 0), 0, 5, 600, 2), 0, "no glow")
+        compare(DockWindowPolicy.glowPastEdgeSide("bottom", Qt.rect(0, 10, 600, 40), 0, 5, 600, 76), 0,
+                "a glow inside the dock")
+    }
+
     // Every bar with stands or holograms reaches past itself in its own
     // window, whether it hides at times or not.
     function test_everyBarWithStandsOrHologramsReachesPast() {

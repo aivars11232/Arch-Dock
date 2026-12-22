@@ -341,7 +341,7 @@ Item {
     // a 3D panel's material and texture, a flat panel's look.
     readonly property bool glowFitsPanel: {
         const definition = root.panelDefinition || ({})
-        const looks = String(definition.rendererTier || "") === "true3d"
+        const looks = resolvedRendererTier === "true3d"
             ? [String(definition.scene3DMaterial || "theme"), String(definition.scene3DTexture || "theme")]
             : [String(definition.appearance || "glass")]
         return looks.every(function(look) { return LayoutEngine.glowFitsLook(look) })

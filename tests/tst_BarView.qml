@@ -17,6 +17,7 @@ TestCase {
         id: containmentComponent
         Item {
             property real wantedReach: 0
+            property real wantedEdgeReach: 0
             property var shownPastRects: []
             implicitWidth: 300
             implicitHeight: 60
@@ -102,6 +103,33 @@ TestCase {
         compareRect(shape.rects[0], band[0], band[1], band[2], band[3], "the bar and the gap take the pointer")
         const w = data.inWindow
         compareRect(shape.rects[1], w[0], w[1], w[2], w[3], "and what the dock shows past the bar")
+    }
+
+    // A bar always shown off the screen's edge, its glow shining into the
+    // gap: its window covers that much of the gap, the bar keeps its place
+    // off the edge, and the gap lets the pointer through to what lies under
+    // it.
+    function test_aGlowInTheEdgeGapLetsThePointerThrough_data() {
+        return [
+            { tag: "top", edge: "top", bar: [0, 8, 300, 60] },
+            { tag: "bottom", edge: "bottom", bar: [0, 40, 300, 60] },
+            { tag: "left", edge: "left", bar: [8, 0, 60, 300] },
+            { tag: "right", edge: "right", bar: [40, 0, 60, 300] }
+        ]
+    }
+
+    function test_aGlowInTheEdgeGapLetsThePointerThrough(data) {
+        const view = makeView(data.edge, 40, [], 8)
+        view.edgeGapTakesPointer = false
+        const b = data.bar
+        compareRect(view.containment, b[0], b[1], b[2], b[3], "the bar keeps its place off the edge")
+        compare(view.reachPast, 40, "the gap is not room past the bar")
+        const shape = inputShape(view)
+        compare(shape.rects.length, 1)
+        compareRect(shape.rects[0], b[0], b[1], b[2], b[3], "the bar alone takes the pointer")
+        compare(view.wantedEdgeReach, 0, "a bar that asks for no room at the edge")
+        view.containment.wantedEdgeReach = 20.4
+        compare(view.wantedEdgeReach, 21, "how far the glow shines toward the edge is read from the bar")
     }
 
     // With nothing past the bar the whole window is its outline: Plasma

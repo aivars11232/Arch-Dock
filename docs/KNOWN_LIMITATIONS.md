@@ -276,11 +276,12 @@ A bar whose dock has stands or holograms, grown or moving icons or a glow
 reaching past it, hiding or always shown, makes its own window that much
 deeper, so they are not cut and hide with the bar; the tooltips of the bar's
 widgets may open past what reaches off the bar, where their popups open at
-the bar. A bar standing off the screen's edge by its margin has its glow cut
-on its screen-edge side. An edge panel that hides draws its stands and
-holograms inside itself, cut at its edge. Over a full-screen window KWin keeps
-its screen edges shut, so a bar hidden by it comes back only when the window
-leaves full screen, as Plasma's own panels do.
+the bar. A bar standing off the screen's edge by its margin shows its glow in
+that gap, up to the screen's edge, or up to the panel or bar it stands beside.
+An edge panel that hides draws its stands and holograms inside itself, cut at
+its edge. Over a full-screen window KWin keeps its screen edges shut, so a bar
+hidden by it comes back only when the window leaves full screen, as Plasma's
+own panels do.
 
 KDE's own widgets (the clock, the application launcher, Panel Colorizer)
 can be added to an edge panel with Plasma's Add Widgets, since it is a

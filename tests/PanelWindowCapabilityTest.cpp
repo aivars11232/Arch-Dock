@@ -1052,6 +1052,7 @@ private slots:
     void decorationSettingsFollowTheDecoration();
     void hologramSettingsFollowEachPart();
     void studioHologramTabs();
+    void panelGlowIsOfferedWhereItIsDrawn();
     void decorationSeatTakesAnIcon();
     void panelsNobodyNamedFollowTheirShape();
     void studioDraftsShowOnTheDesktopAtOnce();
@@ -1716,6 +1717,82 @@ void PanelWindowCapabilityTest::studioHologramTabs()
     panels = page(1, 11);
     for (const char *key : {"hologramPanelColours", "hologramPanelGlowReach", "hologramPanelFlicker"})
         QVERIFY2(keys(panels).contains(QLatin1String(key)), key);
+}
+
+// Panels > Glow is offered where the panel is drawn with it, and nowhere
+// else: by the look the panel is drawn in, never on a holographic panel or a
+// free panel's segments, whatever is kept from before.
+void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto offered = [&](const QString &panel, const QString &key = QStringLiteral("panelGlow")) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+            .value("panelFields").toList(), key);
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const auto apply = [&](const QString &panel, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const QString free = registry->addFreePanel();
+    QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"appearance", "neon"}, {"panelGlow", 0.5}}));
+    QVERIFY(offered(free));
+    QVERIFY(offered(free, "panelGlowReach"));
+
+    // Flat: the look itself.
+    QVERIFY(apply(free, {{"appearance", "organic"}}));
+    QVERIFY(!offered(free));
+    QVERIFY(!offered(free, "panelGlowReach"));
+    QVERIFY(apply(free, {{"appearance", "neon"}}));
+    QVERIFY(offered(free));
+
+    // A holographic panel glows by its own settings.
+    QVERIFY(apply(free, {{"hologramPanel", true}}));
+    QVERIFY(!offered(free));
+    QVERIFY(!offered(free, "panelGlowReach"));
+    QVERIFY(offered(free, "hologramPanelGlowReach"));
+    QVERIFY(apply(free, {{"hologramPanel", false}}));
+    QVERIFY(offered(free));
+
+    // In 3D: what the platform is textured with, the flat look only where
+    // the platform wears it - a Möbius strip's band too.
+    QVERIFY(apply(free, {{"rendererTier", "true3d"}}));
+    QVERIFY(offered(free));
+    QVERIFY(apply(free, {{"appearance", "organic"}}));
+    QVERIFY(!offered(free));
+    QVERIFY(apply(free, {{"layout", "mobius"}}));
+    QVERIFY(!offered(free));
+    QVERIFY(apply(free, {{"layout", "circular"}, {"scene3DMaterial", "metallic"}}));
+    QVERIFY(offered(free));
+    QVERIFY(apply(free, {{"scene3DTexture", "lime"}}));
+    QVERIFY(!offered(free));
+    QVERIFY(apply(free, {{"scene3DMaterial", "organic"}, {"scene3DTexture", "none"}}));
+    QVERIFY(offered(free));
+
+    // A free panel divided into segments is drawn as strips with no glow;
+    // one along a screen edge keeps its look, and its glow, behind them.
+    QVERIFY(apply(free, {{"rendererTier", "procedural2d"}, {"layout", "horizontal"}, {"appearance", "neon"}}));
+    QVERIFY(offered(free));
+    const auto divided = [&](const QString &panel) {
+        ArchDock::PanelSegmentDefinition second;
+        second.id = QStringLiteral("second");
+        second.source = QStringLiteral("custom");
+        second.order = 1;
+        return apply(panel, {{"segments", QVariantList{
+            registry->panelDefinition(panel)->segments.first().toVariantMap(), second.toVariantMap()}}});
+    };
+    QVERIFY(divided(free));
+    QVERIFY(!offered(free));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(apply(bar, {{"appearance", "neon"}}));
+    QVERIFY(offered(bar));
+    QVERIFY(divided(bar));
+    QVERIFY(offered(bar));
 }
 
 // A decoration's launcher seat takes an icon: dropped on it, an item the
@@ -15379,6 +15456,12 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("readonly property bool panelGlowsPast: pastPanelAllowed && activeDockRepresentation !== null "
                             "&& activeDockRepresentation.glowsPast === true"),
              QStringLiteral("readonly property bool glowsPast: panelScene.panelGlows"),
+             // A bar standing off the screen's edge has its window reach as
+             // far as its glow shines there.
+             QStringLiteral("readonly property real barEdgeReach: barReach > 0 "
+                            "? Math.ceil(activeDockRepresentation.glowPastEdgeSide || 0) : 0"),
+             QStringLiteral("readonly property real glowPastEdgeSide: DockWindowPolicy.glowPastEdgeSide( "
+                            "root.drawnEdge, panelScene.edgeGlowBounds, panelScene.x, panelScene.y, width, height)"),
              QStringLiteral("roomPastPanel: root.freeSurface || (root.drawsBarSurface ? root.reachesPastPanel "
                             ": overflowHost.hosting)"),
              QStringLiteral("readonly property bool settingsAnswered: configuration.builtInDefaults !== true"),

@@ -22,16 +22,21 @@ Item {
     // as far as the bar asks: the containment keeps the bar's depth at the
     // edge.
     property int barThickness: 0
-    // While the bar hides at times off the screen's edge, its window also
-    // covers that gap, set by the bar host: the containment keeps its place
-    // off the edge, and the gap takes the pointer, where KWin shows the bar.
+    // Off the screen's edge, the window may also cover the gap between the
+    // bar and the edge, or a part of it, set by the bar host: the containment
+    // keeps its place off the edge. A bar that hides at times takes the
+    // pointer there too, where KWin shows it; a glow shining into the gap
+    // lets the pointer through.
     property int edgeGap: 0
+    property bool edgeGapTakesPointer: true
     readonly property int reachPast: barThickness > 0
         ? Math.max(0, (vertical ? width : height) - barThickness - edgeGap) : 0
     readonly property int wantedLength: containment
         ? Math.ceil(vertical ? containment.implicitHeight : containment.implicitWidth) : 0
     readonly property int wantedReach: containment && containment.wantedReach !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedReach))) : 0
+    readonly property int wantedEdgeReach: containment && containment.wantedEdgeReach !== undefined
+        ? Math.max(0, Math.ceil(Number(containment.wantedEdgeReach))) : 0
 
     onContainmentChanged: {
         if (!containment)
@@ -52,19 +57,20 @@ Item {
     // Past the bar the window takes the pointer only where the dock shows
     // something (given in the containment's coordinates); everywhere else
     // there it passes through to what lies under it. The bar's own part
-    // reaches the window's outer side, the edge gap with it. The outline is
-    // set even with nothing past the bar (then the whole window): Plasma
-    // places the popups and tooltips of the bar's widgets against its
-    // bounds, and without one it put them at the window's corner, over a
-    // bar on the left edge.
+    // reaches the window's outer side, the edge gap with it where that takes
+    // the pointer. The outline is set even with nothing past the bar (then
+    // the whole window): Plasma places the popups and tooltips of the bar's
+    // widgets against its bounds, and without one it put them at the window's
+    // corner, over a bar on the left edge.
     WindowInputShape {
         window: root.Window.window
         enabled: true
         rects: {
             const along = root.vertical ? root.height : root.width
-            const across = (root.vertical ? root.width : root.height) - root.reachPast
-            const bar = root.edge === "top" ? Qt.rect(0, 0, along, across)
-                : root.edge === "left" ? Qt.rect(0, 0, across, along)
+            const gap = root.edgeGapTakesPointer ? 0 : root.edgeGap
+            const across = (root.vertical ? root.width : root.height) - root.reachPast - gap
+            const bar = root.edge === "top" ? Qt.rect(0, gap, along, across)
+                : root.edge === "left" ? Qt.rect(gap, 0, across, along)
                 : root.edge === "right" ? Qt.rect(root.reachPast, 0, across, along)
                 : Qt.rect(0, root.reachPast, along, across)
             if (!root.containment)
