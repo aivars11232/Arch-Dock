@@ -753,6 +753,12 @@ function scene(decoration, path, halfWidth, slots, options) {
         // A soft body (one that fades at its edges, a nebula's) has no
         // straight wall round it: its edge is rounded.
         result.roundEdges = (body.feather || 0) > 0
+        // What the band wears runs on down the solid's walls. With an
+        // ornament in the band's middle (a gem, a crest, a gauge) it turns
+        // back halfway down, or half an ornament would show at their foot.
+        result.wallsTurnBack = (decoration.contour.parts || []).some(function(p) {
+            return (p.at === "between" || p.at === "icons") && !p.on
+        }) || (decoration.contour.lines || []).some(function(line) { return line.kind === "widgets" })
         // For a 3D scene, what is round all the way round (a trunk, its
         // branches) is made a tube of its own: its centre line with the
         // radius at each point and what it is made of; the rest stays

@@ -85,8 +85,8 @@ void boundsOf(ReliefMesh &mesh)
 class WallBuilder
 {
 public:
-    WallBuilder(const DecorationSurface &surface, float underside, float step)
-        : s(surface), W(surface.size.width()), H(surface.size.height()), below(underside)
+    WallBuilder(const DecorationSurface &surface, float underside, float step, bool turnBack)
+        : s(surface), W(surface.size.width()), H(surface.size.height()), below(underside), turnsBack(turnBack)
     {
         NX = std::max(2, int(std::ceil(float(W - 1) / step)) + 1);
         NY = std::max(2, int(std::ceil(float(H - 1) / step)) + 1);
@@ -123,7 +123,7 @@ public:
         // the mean of the walls meeting there.
         struct WallPoint
         {
-            quint32 top, bottom;
+            quint32 top, middle, bottom;
             QPointF place;
             QVector3D normal;
         };
@@ -142,7 +142,8 @@ public:
             // Down the coverage's slope, y turned up.
             const QVector3D falling(-gx, gy, 0);
             if (falling.lengthSquared() > 1e-8f && QVector3D::dotProduct(falling, n) > 0) n = falling;
-            points.push_back({at, wallBottom[key], place, n.lengthSquared() > 1e-12f ? n.normalized() : QVector3D(1, 0, 0)});
+            points.push_back({at, turnsBack ? wallMiddle[key] : 0, wallBottom[key], place,
+                              n.lengthSquared() > 1e-12f ? n.normalized() : QVector3D(1, 0, 0)});
         }
         // Those turned smoothly along the outline: each the mean, weighted
         // by nearness, of the wall points round it facing its own way (a
@@ -174,20 +175,29 @@ public:
                     }
                 }
             const QVector3D n = sum.lengthSquared() > 1e-12f ? sum.normalized() : w.normal;
-            // The wall wears what the decoration is made of a pixel and a
-            // half inside its outline, not the outline's own half-covered
-            // pixels, which differ from one to the next.
-            const float u = (float(w.place.x()) + 0.5f - n.x() * 1.5f) / float(W);
-            const float v = (float(w.place.y()) + 0.5f + n.y() * 1.5f) / float(H);
-            for (quint32 index : {w.top, w.bottom})
-            {
+            // The maps run on down the wall as if folded over the edge: a
+            // point of it wears what lies as far inside the outline as it
+            // stands below the edge, or, where they turn back, as it is away
+            // from the nearer edge. Where the decoration is narrower than
+            // that they are drawn out over the wall; a thin part has too
+            // little to go round.
+            const float high = (mesh.vertices[std::size_t(w.top) * ReliefMesh::stride + 2]
+                                - mesh.vertices[std::size_t(w.bottom) * ReliefMesh::stride + 2]) * float(s.scale);
+            const float most = std::max(1e-3f, turnsBack ? high / 2 : high);
+            const float room = std::clamp(roomInside(w.place, n, most + edgeInset) - edgeInset, 0.0f, most);
+            const float share = std::clamp((room / most - 0.3f) / 0.4f, 0.0f, 1.0f);
+            const auto wear = [&](quint32 index, float inside) {
                 float *p = &mesh.vertices[std::size_t(index) * ReliefMesh::stride];
                 p[3] = n.x();
                 p[4] = n.y();
                 p[5] = n.z();
-                p[6] = u;
-                p[7] = v;
-            }
+                p[6] = (float(w.place.x()) + 0.5f - n.x() * inside) / float(W);
+                p[7] = (float(w.place.y()) + 0.5f + n.y() * inside) / float(H);
+                p[9] = 1 + share * share * (3 - 2 * share);
+            };
+            wear(w.top, edgeInset);
+            if (turnsBack) wear(w.middle, edgeInset + (share > 0 ? room : 0));
+            wear(w.bottom, edgeInset + (share > 0 && !turnsBack ? room : 0));
         }
         boundsOf(mesh);
         return std::move(mesh);
@@ -204,10 +214,26 @@ private:
         QVector3D normal, downward;
     };
 
+    // A wall wears what the decoration is made of from a pixel and a half
+    // inside its outline, not the outline's own half-covered pixels, which
+    // differ from one to the next.
+    static constexpr float edgeInset = 1.5f;
+
     std::size_t index(int i, int j) const { return std::size_t(j) * NX + i; }
     float px(int i) const { return float(i) * sx; }
     float py(int j) const { return float(j) * sy; }
     bool inside(int i, int j) const { return cover[index(i, j)] >= 0.5f; }
+
+    // How far the decoration goes on inside its outline from a point of it,
+    // straight in from the wall there (`outward` with y up), up to `most`,
+    // in the maps' pixels.
+    float roomInside(const QPointF &place, const QVector3D &outward, float most) const
+    {
+        for (float in = edgeInset; in < most; in += 1)
+            if (sampled(s.cover, W, H, float(place.x()) - outward.x() * in, float(place.y()) + outward.y() * in) < 0.5f)
+                return in - 1;
+        return most;
+    }
 
     // The upper surface's normal at a grid point, from its height's slopes.
     QVector3D slopeNormal(int i, int j) const
@@ -291,7 +317,8 @@ private:
             float(s.bounds.x()) + (x + 0.5f) / scale, -(float(s.bounds.y()) + (y + 0.5f) / scale), z / scale,
             n.x(), n.y(), n.z(),
             (x + 0.5f) / float(W), (y + 0.5f) / float(H),
-            // No curve round its edge: as if its curve has ended.
+            // No curve round its edge: as if its curve has ended. (A wall's
+            // points say more, see build().)
             top, 1.0f});
         return at;
     }
@@ -321,6 +348,7 @@ private:
         if (wallTop.find(p.key) == wallTop.end())
         {
             wallTop.emplace(p.key, vertex(p.x, p.y, p.z, outward, 0));
+            if (turnsBack) wallMiddle.emplace(p.key, vertex(p.x, p.y, (p.z - p.depth) / 2, outward, 0));
             wallBottom.emplace(p.key, vertex(p.x, p.y, -p.depth, outward, 0));
             wallPlace.emplace(p.key, QPointF(p.x, p.y));
         }
@@ -371,8 +399,12 @@ private:
             wallPoint(b, outward);
             const quint32 at = wallTop[a.key], bt = wallTop[b.key];
             const quint32 ab = wallBottom[a.key], bb = wallBottom[b.key];
-            triangle(at, bt, bb, outward);
-            triangle(at, bb, ab, outward);
+            const quint32 am = turnsBack ? wallMiddle[a.key] : ab, bm = turnsBack ? wallMiddle[b.key] : bb;
+            triangle(at, bt, bm, outward);
+            triangle(at, bm, am, outward);
+            if (!turnsBack) continue;
+            triangle(am, bm, bb, outward);
+            triangle(am, bb, ab, outward);
         }
     }
 
@@ -418,10 +450,13 @@ private:
     const DecorationSurface &s;
     const int W, H;
     const float below;
+    // Whether the maps turn back halfway down the walls.
+    const bool turnsBack;
     int NX = 2, NY = 2;
     float sx = 1, sy = 1;
     std::vector<float> cover, height, under, smoothCover;
-    std::unordered_map<qint64, quint32> topCorners, topCrossings, bottomCorners, bottomCrossings, wallTop, wallBottom;
+    std::unordered_map<qint64, quint32> topCorners, topCrossings, bottomCorners, bottomCrossings, wallTop, wallMiddle,
+        wallBottom;
     std::unordered_map<qint64, QVector3D> wallNormal;
     std::unordered_map<qint64, QPointF> wallPlace;
     ReliefMesh mesh;
@@ -653,7 +688,7 @@ private:
 
 } // namespace
 
-ReliefMesh reliefMesh(const DecorationSurface &surface, float underside, int maximumTriangles)
+ReliefMesh reliefMesh(const DecorationSurface &surface, float underside, int maximumTriangles, bool wallsTurnBack)
 {
     const int W = surface.size.width(), H = surface.size.height();
     const std::size_t n = std::size_t(W) * H;
@@ -669,7 +704,8 @@ ReliefMesh reliefMesh(const DecorationSurface &surface, float underside, int max
     float step = std::max(1.0f, std::sqrt((rounded ? 5.0f : 4.4f) * float(covered) / (0.9f * float(budget))));
     for (int attempt = 0; attempt < 8; ++attempt)
     {
-        ReliefMesh mesh = rounded ? RoundBuilder(surface, step).build() : WallBuilder(surface, underside, step).build();
+        ReliefMesh mesh = rounded ? RoundBuilder(surface, step).build()
+                                  : WallBuilder(surface, underside, step, wallsTurnBack).build();
         if (int(mesh.indices.size() / 3) <= budget || attempt == 7) return mesh;
         step *= 1.25f;
     }

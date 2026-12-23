@@ -23,7 +23,8 @@ struct ReliefMesh
     // Per vertex: position (3), normal (3), the surface maps' texture
     // coordinate (2), 1 on the upper surface and 0 on the walls and the
     // underside, and how far round a rounded edge's curve it lies (0 on the
-    // outline, 1 where the curve has ended or there is none).
+    // outline, 1 where the curve has ended or there is none; on a wall 1 to
+    // 2, how much of it wears the maps folded round the edge, 2 all).
     static constexpr int stride = 10;
     std::vector<float> vertices;
     std::vector<quint32> indices;
@@ -38,7 +39,10 @@ struct ReliefMesh
 // outline is where the decoration covers half a pixel (marching squares, the
 // four-corner case table of Lorensen and Cline's marching cubes in two
 // dimensions, a saddle decided by its cell's middle), or, its edge rounded,
-// where the curve round it begins.
-ReliefMesh reliefMesh(const DecorationSurface &surface, float underside, int maximumTriangles = 48000);
+// where the curve round it begins. The maps run on over the outline and down
+// the walls, further in the further down, or, `wallsTurnBack`, in to the
+// walls' middle and out again to their foot.
+ReliefMesh reliefMesh(const DecorationSurface &surface, float underside, int maximumTriangles = 48000,
+                      bool wallsTurnBack = false);
 
 } // namespace ArchDock

@@ -63,7 +63,10 @@ float studio(vec3 r)
 void MAIN()
 {
     vec2 uv = mapUv;
-    // A wall wears what the decoration is made of at its edge, evened out (a
+    // The maps run on down a wall as if folded over the edge, as they are,
+    // as far as the decoration has room for it (`folded`, 0 to 1), and the
+    // flat underside wears them as the top does (`under`). A thin part's
+    // wall wears what it is made of at its edge instead, evened out (a
     // blurrier level of the maps): the edge's small details (a row of studs)
     // would otherwise run down it as streaks. So does a steep side, over
     // which the maps, laid on it from above, stretch. Round a rounded edge
@@ -73,20 +76,23 @@ void MAIN()
     float curve = 1.0 - smoothstep(0.75, 1.0, edgeRound);
     float steep = 1.0 - smoothstep(0.25, 0.7, facingUp);
     float evenOut = mix(3.0, 1.0, curve);
-    float detail = upperSurface > 0.5 ? evenOut * steep : evenOut;
+    float folded = (1.0 - upperSurface) * clamp(edgeRound - 1.0, 0.0, 1.0);
+    float under = (1.0 - upperSurface) * smoothstep(0.7, 0.9, -facingUp) * (1.0 - curve);
+    float detail = upperSurface > 0.5 ? evenOut * steep : evenOut * (1.0 - max(folded, under));
     vec4 albedo = texture(albedoMap, uv, detail);
     vec4 finish = texture(finishMap, uv, detail);
     vec4 shape = texture(shapeMap, uv, detail);
     vec3 n = normalize(NORMAL);
-    // A wall, seen edge on, shows what the decoration is made of mixed with
-    // the empty dark round it, as much of each as covers the round about it
-    // (a thin part's walls darker than a broad one's); both evened out along
+    vec3 smoothNormal = n;
+    // A thin part's wall, seen edge on, shows what the decoration is made of
+    // mixed with the empty dark round it, as much of each as covers the round
+    // about it (the thinner the part, the darker); both evened out along
     // the edge, over a few dozen pixels, as the grain of a material laid
     // along the band (a brushed metal's) and a finely scalloped outline
     // change along the edge, and each change would otherwise run down the
     // wall as a streak. The maps' levels are chosen from the slopes outside
     // the branch, where neighbouring pixels all go the same way.
-    float wall = (1.0 - upperSurface) * (1.0 - smoothstep(0.3, 0.6, abs(facingUp))) * (1.0 - curve);
+    float wall = (1.0 - upperSurface) * (1.0 - smoothstep(0.3, 0.6, abs(facingUp))) * (1.0 - curve) * (1.0 - folded);
     // So does a steep top by the edge, seen as much from the side.
     float edgeOn = max(wall, upperSurface * steep * (1.0 - curve));
     float covered = texture(shapeMap, uv).b;
@@ -140,6 +146,25 @@ void MAIN()
             }
             lit = 1.0 - clamp(blocked, 0.0, 1.0) * 0.75;
         }
+    } else if (folded > 0.0) {
+        // The relief's grain on the wall it runs on down: its slope along
+        // the wall, and down it, which is further in on the maps, or further
+        // out again where they turn back.
+        vec2 outward = normalize(vec2(dot(n, axisX), -dot(n, axisY)) + vec2(1e-6, 0.0));
+        vec2 along = vec2(-outward.y, outward.x);
+        float slopeAlong = (heightAt(uv + along * mapTexel) - heightAt(uv - along * mapTexel)) * 0.5;
+        float slopeDown = (heightAt(uv - outward * mapTexel) - heightAt(uv + outward * mapTexel)) * 0.5;
+        slopeDown *= -sign(dot(baseX, outward) * dot(dFdx(worldPoint), -axisZ)
+                           + dot(baseY, outward) * dot(dFdy(worldPoint), -axisZ));
+        vec3 side = axisX * along.x - axisY * along.y;
+        n = normalize(n - (side * slopeAlong - axisZ * slopeDown) * folded);
+        NORMAL = n;
+    } else if (under > 0.0) {
+        // The top's relief hangs from the underside, mirrored.
+        float hx = (heightAt(uv + vec2(mapTexel.x, 0.0)) - heightAt(uv - vec2(mapTexel.x, 0.0))) * 0.5;
+        float hy = (heightAt(uv + vec2(0.0, mapTexel.y)) - heightAt(uv - vec2(0.0, mapTexel.y))) * 0.5;
+        n = normalize(n + (axisY * hy - axisX * hx) * under);
+        NORMAL = n;
     }
     vec3 colour = linearColour(albedo.rgb) * held;
     float occlusion = albedo.a * held;
@@ -172,6 +197,8 @@ void MAIN()
     float blur = clamp(rough * 1.7, 0.0, 1.0);
     float room = sharp * (1.0 - blur) + 0.7 * blur + tent * 0.85;
     float facing = clamp(dot(n, view), 0.0, 1.0);
+    // The grain on a wall mirrors no more at a glance than the wall itself.
+    facing = max(facing, folded * clamp(dot(smoothNormal, view), 0.0, 1.0));
     float grazing = 1.0 - facing;
     float fresnel = grazing * grazing * grazing * grazing * grazing * reflections;
     vec3 base = mix(vec3(0.04), colour, metal);
@@ -186,7 +213,7 @@ void MAIN()
         + lightIn(blinkAMap, blinkARect, uv, lightDetail) * blinkALevel
         + lightIn(blinkBMap, blinkBRect, uv, lightDetail) * blinkBLevel
         + lightIn(arcsMap, arcsRect, uv, lightDetail) * arcsLevel;
-    lights *= mix(wallLights, 1.0, step(0.5, upperSurface));
+    lights *= mix(wallLights, 1.0, max(step(0.5, upperSurface), folded));
     // The round light under the pointer lights up: through from a white core
     // in its own colour, brighter than full light, so the scene's bloom
     // spreads its halo round it.

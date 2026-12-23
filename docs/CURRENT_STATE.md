@@ -1,5 +1,23 @@
 # Arch Dock current state
 
+## 3D decorations' side walls — 2026-12-23
+
+- `reliefMesh` gives a wall's foot its own map coordinate, as far inside the
+  outline as the wall is high (`roomInside`, less where the band is thin), so
+  the surface maps run on down the wall as if folded over the edge. With
+  `wallsTurnBack` (`DecorationScene.scene`: a part "between" or at the
+  "icons", or a line of widgets) a wall has a middle row and its foot is back
+  at the edge.
+- A wall's `edgeRound` is 1 plus how much of it wears the folded maps; a
+  part too thin for them keeps the evened-out colour of its edge.
+  `decoration-surface.frag` reads the maps sharp there and on the flat
+  underside, with the relief's grain and the lights.
+- Stands: `decoration-stand.vert` and `decoration-stand-hologram.vert` fold
+  the piece over the stand's edge (`standFold`: top's height, depth over
+  width, how far in a side may read).
+- Tests: `DecorationLightingTest::mapsRunOnDownTheWalls`,
+  `tst_DecorationScene::test_wallsTurnBackUnderOrnaments`.
+
 ## Reflections switch, hologram glow, projector light — 2026-12-23
 
 - `showReflections` (Icons > Appearance, "Reflections") reaches the 3D scene

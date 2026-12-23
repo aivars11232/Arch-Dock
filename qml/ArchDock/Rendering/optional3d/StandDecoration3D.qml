@@ -151,6 +151,10 @@ Node {
             return Qt.vector4d(-b.x / b.width, -b.y / b.height, root.patternUnit / b.width, root.patternUnit / b.height)
         }
         property real standTurn: root.turn * Math.PI / 180
+        // How the piece folds down over the stand's edge: the height of its
+        // top, how much deeper than wide it is drawn, and how far in from the
+        // edge a side may read the piece (to where it ends across the stand).
+        property vector3d standFold: Qt.vector3d(root.topHeight, root.depthRatio, 1.8 * root.standReach)
         // The relief in the stand's own units: a map pixel of height as long
         // as one across, in proportion however deep the stand is drawn, round
         // the height of the piece's plates; sinking at most into the top's
@@ -185,5 +189,6 @@ Node {
         brightness: root.hologramLook ? root.hologramLook.brightness : 1
         property vector4d standWindow: surface.standWindow
         property real standTurn: surface.standTurn
+        property vector3d standFold: surface.standFold
     }
 }

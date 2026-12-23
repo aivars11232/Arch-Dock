@@ -236,6 +236,18 @@ TestCase {
         verify(Math.max(channel(0), channel(1), channel(2)) - Math.min(channel(0), channel(1), channel(2)) < 32, girdle)
     }
 
+    // On a 3D solid's walls the band's picture runs on down, and turns back
+    // halfway where ornaments stand in the band's middle.
+    function test_wallsTurnBackUnderOrnaments_data() {
+        return [{ tag: "red-gold-cabochon", back: true }, { tag: "alien-hud", back: true },
+                { tag: "collective-hull", back: false }, { tag: "polished-gold-tennis", back: false }]
+    }
+    function test_wallsTurnBackUnderOrnaments(data) {
+        const solid = DecorationScene.scene(DecorationCatalogue.decoration(data.tag), bar(), 26, [60, 240, 420, 600],
+                                            { step: 4, solids: true })
+        compare(solid.wallsTurnBack, data.back)
+    }
+
     function test_chosenColoursReachTheScene() {
         const decoration = DecorationCatalogue.decoration("starship-red-core")
         const plain = DecorationScene.scene(decoration, bar(), 26, [60, 240, 420, 600], { step: 4 })

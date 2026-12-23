@@ -157,7 +157,8 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     if (scene.value(QLatin1String("roundEdges")).toBool()) ArchDock::roundSurfaceEdges(*surface, float(request.underside));
     if (cancelled()) return;
     auto solid = std::make_shared<ArchDock::ReliefMesh>(
-        ArchDock::reliefMesh(*surface, float(request.underside), request.triangles));
+        ArchDock::reliefMesh(*surface, float(request.underside), request.triangles,
+                             scene.value(QLatin1String("wallsTurnBack")).toBool()));
     if (cancelled()) return;
     // What is round all the way round, swept as tubes.
     auto tubes = std::make_shared<ArchDock::DecorationTubes>(ArchDock::decorationTubes(

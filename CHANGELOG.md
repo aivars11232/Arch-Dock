@@ -1,5 +1,16 @@
 # Changelog
 
+## 3D decorations wear their texture on their sides — 2026-12-23
+
+- **The texture runs on over the edge.** On a 3D panel a decoration's side
+  walls were one plain dark colour. Its plates, stone, wood, engraving and
+  lights now run on down them, and its underside wears them too, so a panel
+  tilted far back looks made of the same thing all round. Where an ornament
+  stands in the middle of the band (a gem, a gauge), the wall shows the edge
+  twice instead, so no ornament is cut in half.
+- **Stands that look like the panel** (Pedestals > Look > Same as the panel)
+  do the same.
+
 ## Reflections: on or off, and nothing else — 2026-12-23
 
 - **Reflections is one switch** (Icons > Appearance), for everything a panel

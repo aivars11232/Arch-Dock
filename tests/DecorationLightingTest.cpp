@@ -370,7 +370,7 @@ private slots:
                 const float *v = &solid.vertices[std::size_t(solid.indices[t + k]) * ReliefMesh::stride];
                 p[k] = QVector3D(v[0], v[1], v[2]);
                 top += v[8];
-                QCOMPARE(v[9], 1.0f);
+                QVERIFY(v[9] >= 1.0f);
             }
             const QVector3D n = QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]).normalized();
             if (top == 3)
@@ -392,6 +392,58 @@ private slots:
             }
         }
         QVERIFY(upper > 100 && walls > 20 && under > 100);
+    }
+
+    void mapsRunOnDownTheWalls()
+    {
+        // How far in from the outline the maps are read along the long walls
+        // of a bar (20 pixels high, away from its corners): at their head,
+        // their middle and their foot, and the least of the maps they wear.
+        struct Walls
+        {
+            float head = 0, middle = -1, foot = 0, share = 2;
+            int points = 0;
+        };
+        const auto wallsOf = [](double width, bool turnBack) {
+            DecorationSurface surface = decorationSurface(sceneOf({rectangle(60, 40, 200, width)}, QRect(0, 0, 320, 160)),
+                                                          materials(), 1);
+            fillSurfaceMargins(surface);
+            const ReliefMesh solid = reliefMesh(surface, 20, 48000, turnBack);
+            Walls walls;
+            const float across = 40 + float(width) / 2;
+            float head = 0, middle = 0, foot = 0;
+            int heads = 0, middles = 0, feet = 0;
+            for (std::size_t v = 0; v < solid.vertices.size(); v += ReliefMesh::stride)
+            {
+                const float *p = &solid.vertices[v];
+                if (std::abs(p[4]) < 0.99f || p[0] < 100 || p[0] > 220) continue;
+                const float inside = std::abs(-p[1] - across) - std::abs(p[7] * 160 - across);
+                if (p[2] > -1) head += inside, ++heads;
+                else if (p[2] < -19) foot += inside, ++feet;
+                else middle += inside, ++middles;
+                walls.share = std::min(walls.share, p[9] - 1);
+            }
+            walls.points = std::min(heads, feet);
+            if (heads) walls.head = head / float(heads);
+            if (feet) walls.foot = foot / float(feet);
+            if (middles) walls.middle = middle / float(middles);
+            return walls;
+        };
+        const auto near = [](float value, float wanted) { return std::abs(value - wanted) < 1.0f; };
+        // As far in as the wall is high (and the pixel and a half it begins in).
+        const Walls broad = wallsOf(60, false);
+        QVERIFY(broad.points > 20);
+        QVERIFY2(near(broad.head, 1.5f) && near(broad.foot, 21.5f), qPrintable(QString::number(broad.foot)));
+        QVERIFY(broad.share > 0.99f);
+        // Turned back halfway down.
+        const Walls turned = wallsOf(60, true);
+        QVERIFY2(near(turned.head, 1.5f) && near(turned.middle, 11.5f) && near(turned.foot, 1.5f),
+                 qPrintable(QString::number(turned.middle)));
+        // Too thin to go round: one colour down the wall.
+        const Walls thin = wallsOf(5, false);
+        QVERIFY(thin.points > 20);
+        QVERIFY2(near(thin.head, 1.5f) && near(thin.foot, 1.5f), qPrintable(QString::number(thin.foot)));
+        QVERIFY(thin.share < 0.01f);
     }
 
     void solidIsRoundAllRoundItsOutline()
