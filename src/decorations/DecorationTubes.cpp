@@ -65,7 +65,7 @@ public:
         return QVector3D(p[3], p[4], p[5]);
     }
 
-    // The last vertex's spare value (a mark's blue).
+    // The last vertex's spare value (a mark's blue, a column's way's y).
     float &lastSpare() { return mesh.vertices.back(); }
 
     // A triangle facing `facing`'s way; one with no area is left out.
@@ -125,6 +125,53 @@ private:
     std::vector<bool> smoothed;
     std::vector<std::pair<quint32, quint32>> pairs;
 };
+
+// The frame at each point of a centre line: its way along, a side in the
+// panel's plane, and its up.
+struct Frames
+{
+    std::vector<QVector3D> way, side, up;
+};
+
+Frames framesAlong(const std::vector<QVector3D> &centre, bool closed)
+{
+    const int count = int(centre.size());
+    Frames frames;
+    for (int k = 0; k < count; ++k)
+    {
+        const QVector3D before = closed ? centre[(k - 1 + count) % count] : centre[std::max(0, k - 1)];
+        const QVector3D after = closed ? centre[(k + 1) % count] : centre[std::min(count - 1, k + 1)];
+        QVector3D t = after - before;
+        t = t.lengthSquared() > 1e-12f ? t.normalized() : QVector3D(1, 0, 0);
+        QVector3D s = QVector3D::crossProduct(QVector3D(0, 0, 1), t);
+        s = s.lengthSquared() > 1e-8f ? s.normalized() : QVector3D(0, 1, 0);
+        frames.way.push_back(t);
+        frames.side.push_back(s);
+        frames.up.push_back(QVector3D::crossProduct(t, s).normalized());
+    }
+    return frames;
+}
+
+// The skin between a tube's rings of points (`round` + 1 each, the last its
+// first again), `firsts` each ring's first point; a closed tube's last ring
+// is its first again.
+void joinRings(Builder &builder, const std::vector<quint32> &firsts, const std::vector<QVector3D> &centre, int round,
+               bool closed)
+{
+    const int rings = int(firsts.size()), count = int(centre.size());
+    for (int k = 0; k < rings; ++k) builder.twins(firsts[k], firsts[k] + quint32(round));
+    if (closed)
+        for (int j = 0; j <= round; ++j) builder.twins(firsts[0] + quint32(j), firsts[rings - 1] + quint32(j));
+    for (int k = 0; k + 1 < rings; ++k)
+        for (int j = 0; j < round; ++j)
+        {
+            const quint32 a = firsts[k] + quint32(j), b = a + 1;
+            const quint32 c = firsts[k + 1] + quint32(j), d = c + 1;
+            const QVector3D outward = builder.position(a) - centre[k % count];
+            builder.triangle(a, c, b, outward);
+            builder.triangle(b, c, d, outward);
+        }
+}
 
 } // namespace
 
@@ -227,21 +274,7 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
         meanRadius /= float(count);
         const float roundRepeats = std::max(1.0f, std::round(float(2 * M_PI) * meanRadius / repeat));
 
-        // The frame at each point: its way along, a side in the panel's
-        // plane, and its up.
-        std::vector<QVector3D> way(count), side(count), up(count);
-        for (int k = 0; k < count; ++k)
-        {
-            const QVector3D before = closed ? centre[(k - 1 + count) % count] : centre[std::max(0, k - 1)];
-            const QVector3D after = closed ? centre[(k + 1) % count] : centre[std::min(count - 1, k + 1)];
-            QVector3D t = after - before;
-            t = t.lengthSquared() > 1e-12f ? t.normalized() : QVector3D(1, 0, 0);
-            QVector3D s = QVector3D::crossProduct(QVector3D(0, 0, 1), t);
-            s = s.lengthSquared() > 1e-8f ? s.normalized() : QVector3D(0, 1, 0);
-            way[k] = t;
-            side[k] = s;
-            up[k] = QVector3D::crossProduct(t, s).normalized();
-        }
+        const auto [way, side, up] = framesAlong(centre, closed);
 
         // The skin: a ring of points at each point (a closed tube's first
         // ring again at its end, where the picture's last repeat ends).
@@ -264,19 +297,8 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
                 const quint32 at = builder.vertex(centre[c] + out * (radius[c] + bump), out, tu, tv, 1, true);
                 if (j == 0) firsts[k] = at;
             }
-            builder.twins(firsts[k], firsts[k] + quint32(around));
         }
-        if (closed)
-            for (int j = 0; j <= around; ++j) builder.twins(firsts[0] + quint32(j), firsts[rings - 1] + quint32(j));
-        for (int k = 0; k + 1 < rings; ++k)
-            for (int j = 0; j < around; ++j)
-            {
-                const quint32 a = firsts[k] + quint32(j), b = a + 1;
-                const quint32 c = firsts[k + 1] + quint32(j), d = c + 1;
-                const QVector3D outward = builder.position(a) - centre[k % count];
-                builder.triangle(a, c, b, outward);
-                builder.triangle(b, c, d, outward);
-            }
+        joinRings(builder, firsts, centre, around, closed);
 
         // A cut end: a disc, its face the design's cut end where it has one.
         if (!closed)
@@ -343,6 +365,106 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
     }
     result.mesh = builder.finish();
     return result;
+}
+
+void addPlasma(DecorationTubes &tubes, const QJsonObject &plasma)
+{
+    // How much wider than the flat blade the column is, and the points round
+    // it (its outline shows, where a trunk's bark hides it).
+    constexpr float wider = 1.25f;
+    constexpr int round = 32;
+    const QJsonArray lines = plasma.value(QLatin1String("lines")).toArray();
+    float radius = 0;
+    for (const QJsonValue &line : lines)
+        for (const QJsonValue &point : line.toObject().value(QLatin1String("points")).toArray())
+            radius = std::max(radius, wider * float(point.toArray().at(2).toDouble()));
+    if (radius < 0.5f) return;
+    tubes.plasmaRadius = radius;
+    tubes.plasmaColour = QColor(plasma.value(QLatin1String("colour")).toString());
+    tubes.plasmaCore = QColor(plasma.value(QLatin1String("core")).toString());
+    tubes.plasmaFinish = plasma.value(QLatin1String("finish")).toString();
+
+    Builder builder;
+    for (const QJsonValue &value : lines)
+    {
+        const QJsonObject line = value.toObject();
+        const bool closed = line.value(QLatin1String("closed")).toBool();
+        const QJsonArray points = line.value(QLatin1String("points")).toArray();
+        std::vector<QVector3D> centre;
+        std::vector<float> share; // of the column's radius
+        for (qsizetype k = 0; k < points.size(); ++k)
+        {
+            const QJsonArray p = points.at(k).toArray();
+            const QVector3D at(float(p.at(0).toDouble()), -float(p.at(1).toDouble()), 0);
+            const float r = std::clamp(wider * float(p.at(2).toDouble()) / radius, 0.02f, 1.0f);
+            // No finer than a fifth of its radius along it, except where it
+            // narrows to its tip.
+            const bool end = k == 0 || (!closed && k + 1 == points.size());
+            if (!centre.empty() && !end && std::abs(r - share.back()) < 0.02f
+                && (at - centre.back()).length() < radius * 0.2f)
+                continue;
+            if (!centre.empty() && (at - centre.back()).lengthSquared() < 1e-6f) continue;
+            centre.push_back(at);
+            share.push_back(r);
+        }
+        if (centre.size() < 3) continue;
+        DecorationTubes::Spine spine;
+        for (std::size_t k = 0; k < centre.size(); ++k)
+        {
+            spine.points.emplace_back(centre[k].x(), -centre[k].y(), radius * share[k]);
+            spine.lift.push_back(0);
+        }
+        tubes.spines.push_back(std::move(spine));
+        // An end cut off square (in a hilt's mouth) is closed by half a ball,
+        // which reaches back into the hilt.
+        if (!closed)
+            for (const bool start : {true, false})
+            {
+                const float r = start ? share.front() : share.back();
+                if (r < 0.3f) continue;
+                const QVector3D end = start ? centre.front() : centre.back();
+                const QVector3D way = (end - (start ? centre[1] : centre[centre.size() - 2])).normalized();
+                for (int k = 1; k <= 6; ++k)
+                {
+                    const float turn = float(M_PI_2) * float(k) / 6;
+                    const QVector3D at = end + way * (radius * r * std::sin(turn));
+                    const float narrow = std::max(0.02f, r * std::cos(turn));
+                    centre.insert(start ? centre.begin() : centre.end(), at);
+                    share.insert(start ? share.begin() : share.end(), narrow);
+                }
+            }
+        const int count = int(centre.size());
+        std::vector<float> along(std::size_t(count) + 1, 0.0f);
+        for (int k = 1; k < count; ++k) along[k] = along[k - 1] + (centre[k] - centre[k - 1]).length();
+        along[count] = along[count - 1] + (centre[0] - centre[count - 1]).length();
+        // Measured in its radii; a closed one's threads meet themselves after
+        // a whole number of steps of every noise they are bent by.
+        float unit = radius;
+        if (closed)
+        {
+            const float whole = 8 * std::max(1.0f, std::round(along[count] / radius / 8));
+            unit = along[count] / whole;
+            tubes.plasmaRound = whole;
+        }
+        const auto [way, side, up] = framesAlong(centre, closed);
+        const int rings = closed ? count + 1 : count;
+        std::vector<quint32> firsts(rings);
+        for (int k = 0; k < rings; ++k)
+        {
+            const int c = k % count;
+            for (int j = 0; j <= round; ++j)
+            {
+                const float theta = float(2 * M_PI) * float(j) / float(round);
+                const QVector3D out = side[c] * std::cos(theta) + up[c] * std::sin(theta);
+                const quint32 at = builder.vertex(centre[c] + out * (radius * share[c]), out, along[k] / unit, share[c],
+                                                  way[c].x(), true);
+                builder.lastSpare() = way[c].y();
+                if (j == 0) firsts[k] = at;
+            }
+        }
+        joinRings(builder, firsts, centre, round, closed);
+    }
+    tubes.plasma = builder.finish();
 }
 
 float tubeHeightAt(const DecorationTubes &tubes, QPointF point)

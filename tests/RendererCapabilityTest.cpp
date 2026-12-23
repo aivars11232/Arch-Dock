@@ -157,8 +157,11 @@ public:
     int blockedUrls = 0;
     QUrl intercept(const QUrl &url, DataType) override
     {
+        // Arch Dock's own 3D module as well: it is linked to Qt Quick 3D and
+        // cannot be loaded where that is missing.
         if (url.path().contains(QStringLiteral("/QtQuick3D/")) ||
-            url.path().contains(QStringLiteral("/QtQuick3D.")))
+            url.path().contains(QStringLiteral("/QtQuick3D.")) ||
+            url.path().contains(QStringLiteral("/ArchDock/Decorations3D")))
         {
             ++blockedUrls;
             return QUrl(QStringLiteral("file:///__archdock_missing_module__/qmldir"));
@@ -2018,8 +2021,9 @@ private slots:
 
     // A panel decoration on a 3D panel stands as a solid of its own, drawn by
     // the real RHI: a soft one rounded (a nebula, in its own colours), walled
-    // ones (gold filigree, a starship's hull with its lights) and one round
-    // all the way round (an oak branch's tubes). Its shaders build - one that
+    // ones (gold filigree, a starship's hull with its lights), one round
+    // all the way round (an oak branch's tubes) and one of plasma, its stands
+    // too, its threads seen in its gas. Its shaders build - one that
     // does not leaves the panel bare with no other sign - and it is drawn
     // across the band between every two icons.
     void decorationsStandAsSolids_data();
@@ -3998,6 +4002,42 @@ private slots:
         QCOMPARE(scene->property("errorReason").toString(), QStringLiteral("scene3d-mesh-unavailable"));
     }
 
+    // A model whose mesh parts in two (a platform with its glowing rim)
+    // takes another mesh without its bindings going round in a circle.
+    void anotherMeshLeavesNoBindingLoop()
+    {
+        if (!ARCHDOCK_SCENE3D_BUILT || qEnvironmentVariableIsSet("ARCHDOCK_TEST_MISSING_3D"))
+            return;
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Binding loop")));
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine, QUrl::fromLocalFile(importRoot()
+            + QStringLiteral("/ArchDock/Rendering/optional3d/IconStyle3D.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        const auto mesh = [](double size) {
+            const auto point = [](double x, double y, double z) { return QVariant(QVariantList{x, y, z}); };
+            QVariantList normals, places;
+            for (int k = 0; k < 4; ++k)
+            {
+                normals.append(point(0, 0, 1));
+                places.append(QVariant(QVariantList{0.0, 0.0}));
+            }
+            return QVariantMap{{QStringLiteral("format"), QStringLiteral("org.archdock.mesh")},
+                {QStringLiteral("positions"), QVariantList{point(0, 0, 0), point(size, 0, 0), point(size, size, 0), point(0, size, 0)}},
+                {QStringLiteral("normals"), normals}, {QStringLiteral("uv0s"), places},
+                {QStringLiteral("indexes"), QVariantList{0, 1, 2, 0, 2, 3}},
+                {QStringLiteral("rimOffset"), 3}, {QStringLiteral("rimCount"), 3}};
+        };
+        std::unique_ptr<QObject> model(component.createWithInitialProperties({{QStringLiteral("meshData"), mesh(1)}}));
+        QVERIFY2(model != nullptr, qPrintable(component.errorString()));
+        QVERIFY(model->property("meshReady").toBool());
+        QCOMPARE(model->property("rimCount").toInt(), 3);
+        model->setProperty("meshData", QVariant());
+        QVERIFY(!model->property("meshReady").toBool());
+        model->setProperty("meshData", mesh(2));
+        QCOMPARE(model->property("rimCount").toInt(), 3);
+    }
+
     void consumerFactsAndSafeFallback()
     {
         const bool missing = qEnvironmentVariableIsSet("ARCHDOCK_TEST_MISSING_3D");
@@ -4328,7 +4368,8 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
 void RendererCapabilityTest::decorationsStandAsSolids_data()
 {
     QTest::addColumn<QString>("decoration");
-    for (const char *id : {"carina-nebula", "yellow-gold-filigree", "starship-red-core", "oak-branch"})
+    for (const char *id : {"carina-nebula", "yellow-gold-filigree", "starship-red-core", "oak-branch",
+                           "plasma-blade-blue"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -4387,6 +4428,7 @@ void RendererCapabilityTest::decorationsStandAsSolids()
             panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150,
                                scene3DQuality: "high", iconSize: 40, layoutPadding: 10, appearance: "neon",
                                scene3DCameraPitch: 25, scene3DTransitions: false, scene3DIconDepth: 0,
+                               pedestalShape: decorationId.startsWith("plasma") ? "disc" : "none", pedestalMaterial: "panel",
                                panelDecoration: decorationId, panelDecorationAnimation: false})
             entryDelegateContext: ({hostKind: "free"})
             hostCapabilities: ({rotation: {available: true}})
@@ -4461,6 +4503,20 @@ void RendererCapabilityTest::decorationsStandAsSolids()
     const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
     if (!evidence.isEmpty()) frame.save(QDir(evidence).filePath(QStringLiteral("decoration-3d-%1.png").arg(decoration)));
     QVERIFY2(bare.isEmpty(), qPrintable(decoration + QStringLiteral(" is not drawn ") + bare.join(QStringLiteral(", "))));
+    if (!decoration.startsWith(QLatin1String("plasma"))) return;
+    QVERIFY(renderer->property("standDecorationShown").toBool());
+    // Plasma is bright threads in darker gas of its own colour, not one white
+    // light: over the whole ring (its icons and stands with it).
+    int white = 0, gas = 0;
+    for (int y = 0; y < frame.height(); ++y)
+        for (int x = 0; x < frame.width(); ++x)
+        {
+            const QColor c = frame.pixelColor(x, y);
+            white += c.red() > 225 && c.green() > 235 && c.blue() > 235;
+            gas += c.blue() > 90 && c.blue() > c.red() + 50 && c.red() < 150;
+        }
+    qInfo().noquote() << QStringLiteral("Plasma: %1 white pixels, %2 of its gas").arg(white).arg(gas);
+    QVERIFY2(gas > 2000 && white * 5 < gas, qPrintable(QStringLiteral("%1 white pixels, %2 of its gas").arg(white).arg(gas)));
 }
 
 void RendererCapabilityTest::hologramsDrawAsLight_data()

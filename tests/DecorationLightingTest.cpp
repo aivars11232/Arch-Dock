@@ -6,6 +6,7 @@
 // them by eye.
 #include "DecorationLighting.h"
 #include "DecorationRelief.h"
+#include "DecorationTubes.h"
 
 #include <QColor>
 #include <QElapsedTimer>
@@ -340,6 +341,67 @@ private slots:
         const auto *light = reinterpret_cast<const qfloat16 *>(star.data.constData());
         const std::size_t core = (std::size_t(60 - star.rect.top()) * star.rect.width() + (100 - star.rect.left())) * 4;
         QVERIFY(float(light[core]) > 1.0f);
+    }
+
+    // Plasma is a round column with whole steps of its threads' bends round
+    // a closed one, so that they meet; one with ends closes at both.
+    void plasmaIsARoundColumn()
+    {
+        const auto plasma = [](const QJsonArray &points, bool closed) {
+            return QJsonObject{{QStringLiteral("colour"), QStringLiteral("#2e8dff")},
+                               {QStringLiteral("core"), QStringLiteral("#f2fbff")},
+                               {QStringLiteral("lines"), QJsonArray{QJsonObject{{QStringLiteral("points"), points},
+                                                                                {QStringLiteral("closed"), closed}}}}};
+        };
+        QJsonArray ring, line;
+        for (int k = 0; k < 200; ++k)
+            ring.append(QJsonArray{200 + 150 * std::cos(k * M_PI / 100), 200 + 150 * std::sin(k * M_PI / 100), 12});
+        for (int k = 0; k <= 100; ++k) line.append(QJsonArray{100 + 4 * k, 60, 12});
+        for (const bool closed : {true, false})
+        {
+            DecorationTubes tubes;
+            addPlasma(tubes, plasma(closed ? ring : line, closed));
+            const TubeMesh &mesh = tubes.plasma;
+            QVERIFY(!mesh.indices.empty());
+            const float radius = tubes.plasmaRadius;
+            QVERIFY(radius > 12 && radius < 18);
+            QVERIFY(std::abs(mesh.maximum.z() - radius) < 0.5f && std::abs(mesh.minimum.z() + radius) < 0.5f);
+            float furthest = 0;
+            for (std::size_t v = 0; v < mesh.vertices.size(); v += TubeMesh::stride)
+            {
+                const float *p = &mesh.vertices[v];
+                furthest = std::max(furthest, p[6]);
+                // The column's way there, in the panel's plane.
+                QVERIFY(std::abs(std::hypot(p[8], p[9]) - 1) < 1e-3f);
+            }
+            QCOMPARE(tubes.plasmaRound > 0, closed);
+            if (closed)
+            {
+                QCOMPARE(std::fmod(tubes.plasmaRound, 8.0f), 0.0f);
+                QVERIFY(std::abs(furthest - tubes.plasmaRound) < 1e-2f);
+            }
+            else
+            {
+                QVERIFY(mesh.minimum.x() < 100 && mesh.maximum.x() > 500);
+            }
+            // Icons stand on it.
+            QVERIFY(std::abs(tubeHeightAt(tubes, closed ? QPointF(350, 200) : QPointF(300, 60)) - radius) < 0.5f);
+            // Every face faces out of it.
+            for (std::size_t t = 0; t < mesh.indices.size(); t += 3)
+            {
+                QVector3D p[3], out;
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float *v = &mesh.vertices[std::size_t(mesh.indices[t + k]) * TubeMesh::stride];
+                    p[k] = QVector3D(v[0], v[1], v[2]);
+                    out += QVector3D(v[3], v[4], v[5]);
+                }
+                QVERIFY(QVector3D::dotProduct(QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]), out) > 0);
+            }
+        }
+        DecorationTubes none;
+        addPlasma(none, {});
+        QVERIFY(none.plasma.indices.empty() && none.spines.empty());
     }
 
     void solidStandsOnItsOutline()

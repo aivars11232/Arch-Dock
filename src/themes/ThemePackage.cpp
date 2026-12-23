@@ -1268,7 +1268,7 @@ private:
                                   QStringLiteral("avoid"), QStringLiteral("margin"), QStringLiteral("ink"),
                                   QStringLiteral("recess"), QStringLiteral("window"), QStringLiteral("gloss"),
                                   QStringLiteral("gleam"), QStringLiteral("free"), QStringLiteral("z"),
-                                  QStringLiteral("depth")}, at);
+                                  QStringLiteral("depth"), QStringLiteral("plasma")}, at);
             oneOf(layer, QStringLiteral("side"), at, {QStringLiteral("outer"), QStringLiteral("inner"), QStringLiteral("middle")});
             bounded(layer, QStringLiteral("inset"), at, -2, 3);
             bounded(layer, QStringLiteral("width"), at, 0, 4);
@@ -1283,7 +1283,7 @@ private:
             material(layer, QStringLiteral("material"), at, true);
             numbers(layer, QStringLiteral("dash"), at, 2, 2, 0.01, 10);
             for (const QString flag : {QStringLiteral("ink"), QStringLiteral("recess"), QStringLiteral("window"),
-                                       QStringLiteral("gloss"), QStringLiteral("free")})
+                                       QStringLiteral("gloss"), QStringLiteral("free"), QStringLiteral("plasma")})
                 boolean(layer, flag, at);
             oneOf(layer, QStringLiteral("z"), at, {QStringLiteral("under"), QStringLiteral("over")});
         });

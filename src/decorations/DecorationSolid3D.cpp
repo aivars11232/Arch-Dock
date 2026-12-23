@@ -29,16 +29,17 @@ void DecorationSolid::setPart(const QString &part)
 
 void DecorationSolid::refresh()
 {
-    const bool tubes = m_part == QLatin1String("tubes");
+    const bool plasma = m_part == QLatin1String("plasma");
+    const bool tubes = plasma || m_part == QLatin1String("tubes");
     const auto relief = m_baker && !tubes ? m_baker->solid() : nullptr;
     const auto swept = m_baker && tubes ? m_baker->tubes() : nullptr;
     const std::shared_ptr<const void> now = tubes ? std::shared_ptr<const void>(swept) : std::shared_ptr<const void>(relief);
     if (now == m_shown && now) return;
     m_shown = now;
-    m_relief = relief;
     clear();
-    const std::vector<float> *vertices = relief ? &relief->vertices : swept ? &swept->mesh.vertices : nullptr;
-    const std::vector<quint32> *indices = relief ? &relief->indices : swept ? &swept->mesh.indices : nullptr;
+    const ArchDock::TubeMesh *round = !swept ? nullptr : plasma ? &swept->plasma : &swept->mesh;
+    const std::vector<float> *vertices = relief ? &relief->vertices : round ? &round->vertices : nullptr;
+    const std::vector<quint32> *indices = relief ? &relief->indices : round ? &round->indices : nullptr;
     static_assert(ArchDock::ReliefMesh::stride == ArchDock::TubeMesh::stride, "one vertex layout for both");
     if (vertices && indices && !indices->empty())
     {
@@ -54,27 +55,9 @@ void DecorationSolid::refresh()
         addAttribute(QQuick3DGeometry::Attribute::TexCoord1Semantic, 8 * sizeof(float), QQuick3DGeometry::Attribute::F32Type);
         addAttribute(QQuick3DGeometry::Attribute::IndexSemantic, 0, QQuick3DGeometry::Attribute::U32Type);
         if (relief) setBounds(relief->minimum, relief->maximum);
-        else setBounds(swept->mesh.minimum, swept->mesh.maximum);
+        else setBounds(round->minimum, round->maximum);
     }
     update();
-}
-
-QVariantList DecorationSolid::outline(int most) const
-{
-    QVariantList points;
-    if (!m_relief) return points;
-    const auto &vertices = m_relief->vertices;
-    const int stride = ArchDock::ReliefMesh::stride;
-    const int count = int(vertices.size() / size_t(stride));
-    const int step = qMax(1, count / qMax(1, most));
-    for (int index = 0; index < count; index += step)
-    {
-        const float *vertex = vertices.data() + size_t(index) * size_t(stride);
-        points.append(qreal(vertex[0]));
-        points.append(qreal(vertex[1]));
-        points.append(qreal(vertex[2]));
-    }
-    return points;
 }
 
 DecorationMap::DecorationMap(QQuick3DObject *parent)

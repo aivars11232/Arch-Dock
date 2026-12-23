@@ -1772,7 +1772,8 @@ run_outer() {
     # The private session's own limit; the Studio truth matrix draws every
     # field of 21 panels and the travel matrix twelve
     # layouts step by step, so they need longer.
-    local session_seconds=240
+    # A slow machine without a graphics card takes some 280 s.
+    local session_seconds=600
     if [[ "${ARCHDOCK_RENDERING_TRUTH_MATRIX:-}" == '1' ]]; then
         session_seconds=900
     elif [[ "${ARCHDOCK_RENDERING_WINDOW_MOVES:-}" == '1' ]]; then

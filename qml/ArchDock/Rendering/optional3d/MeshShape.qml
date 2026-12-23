@@ -21,15 +21,20 @@ MeshGeometry {
     // What of the mesh is drawn, worked out at once from what it is given,
     // so that a new mesh is handed over once and never in halves.
     readonly property var drawing: describe(meshData, tangentsWanted, risesWanted, parting)
+    function drawable(mesh) {
+        return !!mesh && mesh.format === "org.archdock.mesh" && !!mesh.positions && mesh.positions.length >= 4
+            && !!mesh.indexes && mesh.indexes.length >= 3
+    }
     function describe(mesh, tangentsWanted, risesWanted, parting) {
-        if (!mesh || mesh.format !== "org.archdock.mesh" || !mesh.positions || mesh.positions.length < 4
-                || !mesh.indexes || mesh.indexes.length < 3)
+        if (!drawable(mesh))
             return { mesh: null, rises: false, tangents: false, colours: false, parting: 0 }
         const each = function(list) { return Array.isArray(list) && list.length === mesh.positions.length }
         return { mesh: mesh, rises: risesWanted && each(mesh.uv1s), tangents: tangentsWanted && each(mesh.tangents),
                  colours: mesh.colors !== undefined && mesh.colors.length === mesh.positions.length, parting: parting }
     }
-    readonly property bool ready: drawing.mesh !== null
+    // From the mesh alone, not from `drawing`: where a mesh parts in two is
+    // worked out once this says that there is one (IconStyle3D).
+    readonly property bool ready: drawable(meshData)
     readonly property bool tangentsReady: ready && Array.isArray(meshData.tangents)
         && meshData.tangents.length === meshData.positions.length
     readonly property bool risesReady: drawing.rises

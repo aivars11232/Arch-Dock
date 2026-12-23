@@ -1083,8 +1083,8 @@ var decorations = [
         ends: {start: {kind: "square"}, end: {kind: "pill"}},
         body: {fill: "none", glow: "#2e8dff"},
         layers: [
-            {side: "middle", width: 0.8, fill: "#2e8dff", opacity: 0.75, glow: "#2e8dff"},
-            {side: "middle", width: 0.4, fill: "#f2fbff", glow: "#2e8dff"}
+            {side: "middle", width: 0.8, fill: "#2e8dff", opacity: 0.75, glow: "#2e8dff", plasma: true},
+            {side: "middle", width: 0.4, fill: "#f2fbff", glow: "#2e8dff", plasma: true}
         ],
         parts: [
             {kind: "box", at: "start", s: -0.55, w: 1.1, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
@@ -1110,8 +1110,8 @@ var decorations = [
         ends: {start: {kind: "square"}, end: {kind: "pill"}},
         body: {fill: "none", glow: "#2fd84a"},
         layers: [
-            {side: "middle", width: 0.8, fill: "#2fd84a", opacity: 0.75, glow: "#2fd84a"},
-            {side: "middle", width: 0.4, fill: "#f4fff2", glow: "#2fd84a"}
+            {side: "middle", width: 0.8, fill: "#2fd84a", opacity: 0.75, glow: "#2fd84a", plasma: true},
+            {side: "middle", width: 0.4, fill: "#f4fff2", glow: "#2fd84a", plasma: true}
         ],
         parts: [
             {kind: "box", at: "start", s: -0.55, w: 1.1, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
@@ -1137,8 +1137,8 @@ var decorations = [
         ends: {start: {kind: "square"}, end: {kind: "pill"}},
         body: {fill: "none", glow: "#ff2a1f"},
         layers: [
-            {side: "middle", width: 0.8, fill: "#ff2a1f", opacity: 0.75, glow: "#ff2a1f"},
-            {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f"}
+            {side: "middle", width: 0.8, fill: "#ff2a1f", opacity: 0.75, glow: "#ff2a1f", plasma: true},
+            {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f", plasma: true}
         ],
         parts: [
             {kind: "box", at: "start", s: -0.55, w: 1.1, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
@@ -1164,8 +1164,8 @@ var decorations = [
         ends: {start: {kind: "square"}, end: {kind: "pill"}},
         body: {fill: "none", glow: "#a03cff"},
         layers: [
-            {side: "middle", width: 0.8, fill: "#a03cff", opacity: 0.75, glow: "#a03cff"},
-            {side: "middle", width: 0.4, fill: "#fbf2ff", glow: "#a03cff"}
+            {side: "middle", width: 0.8, fill: "#a03cff", opacity: 0.75, glow: "#a03cff", plasma: true},
+            {side: "middle", width: 0.4, fill: "#fbf2ff", glow: "#a03cff", plasma: true}
         ],
         parts: [
             {kind: "box", at: "start", s: -0.55, w: 1.1, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
@@ -1190,8 +1190,8 @@ var decorations = [
         ends: {kind: "pill"},
         body: {fill: "none", glow: "#ff2a1f"},
         layers: [
-            {side: "middle", width: 0.8, fill: "#ff2a1f", opacity: 0.75, glow: "#ff2a1f"},
-            {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f"}
+            {side: "middle", width: 0.8, fill: "#ff2a1f", opacity: 0.75, glow: "#ff2a1f", plasma: true},
+            {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f", plasma: true}
         ],
         parts: [
             {kind: "box", at: "middle", w: 3.6, h: 0.95, r: 0.08, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true},

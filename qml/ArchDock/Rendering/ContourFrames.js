@@ -1865,6 +1865,8 @@ function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, s
                               window: layer.window === true,
                               // glossy as enamel under a clear glaze
                               gloss: layer.gloss === true,
+                              // glowing gas, a round column of its own in a 3D scene: how wide it is
+                              plasma: layer.plasma === true ? width : 0,
                               gleam: clamp(finite(layer.gleam, 1), 0.5, 3),
                               // how far along the band its middle is, for lights chasing along it
                               along: shareAlong((interval[0] + interval[1]) / 2, length, closed) })

@@ -1119,6 +1119,7 @@ private slots:
     void decorationSettingsFollowTheDecoration();
     void tileSettingsFollowTheBareIconsOnADecoration();
     void hologramSettingsFollowEachPart();
+    void reflectionsShowWhereSomethingMirrors();
     void studioHologramTabs();
     void panelGlowIsOfferedWhereItIsDrawn();
     void decorationSeatTakesAnIcon();
@@ -1583,6 +1584,34 @@ void PanelWindowCapabilityTest::decorationSettingsFollowTheDecoration()
     QVERIFY(!shown("panelDecoration"));
     for (const QString &key : motion + colours)
         QVERIFY2(!shown(key), qPrintable(key));
+}
+
+// Reflections is offered on a 3D panel and with 3D icons, which mirror their
+// surroundings, not on a flat panel whose icons are pictures.
+void PanelWindowCapabilityTest::reflectionsShowWhereSomethingMirrors()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const auto shown = [&]() {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+            .value("globalFields").toList(), "showReflections");
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    QVERIFY(apply({{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "procedural2d"},
+                   {"iconSolid", false}}));
+    QVERIFY(!shown());
+    QVERIFY(apply({{"iconSolid", true}}));
+    QVERIFY(shown());
+    QVERIFY(apply({{"iconSolid", false}, {"rendererTier", "true3d"}}));
+    QVERIFY(shown());
 }
 
 // Holograms: each part's switch on its own Hologram tab, its settings only

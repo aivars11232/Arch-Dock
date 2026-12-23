@@ -49,8 +49,10 @@ Node {
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool ready: baker.triangleCount > 0 && baker.error.length === 0
-        && baker.mapSize.width > 1 && baker.bounds.width > 0
-    readonly property Material material: surface
+        && (plasma || (baker.mapSize.width > 1 && baker.bounds.width > 0))
+    // A panel of plasma stands its icons on discs of it (PlasmaStand).
+    readonly property bool plasma: (Number(baker.plasma.radius) || 0) > 0
+    readonly property Material material: plasma ? plasmaDisc : surface
     readonly property Material hologramMaterial: hologram
     property alias baker: baker
     // How far the band reaches either way from its middle line, at its
@@ -74,7 +76,7 @@ Node {
     readonly property real pieceLength: Math.max(2 * reachPixels * fit, 2 * halfWidth)
     // How far its relief rises over its plates' height on a stand at rest
     // (scene pixels): what the icon over it floats above.
-    readonly property real rise: ready ? Math.max(0, baker.reliefTop - baker.reliefBase) / Math.max(1e-6, fit) : 0
+    readonly property real rise: ready && !plasma ? Math.max(0, baker.reliefTop - baker.reliefBase) / Math.max(1e-6, fit) : 0
 
     DecorationBaker {
         id: baker
@@ -168,6 +170,20 @@ Node {
             * baker.mapSize.width / Math.max(1, baker.bounds.width) / 2)) / Math.LN2)
         property vector3d lightInScene: root.lightDirection
     }
+    PlasmaStand {
+        id: plasmaDisc
+        objectName: "stand-decoration-plasma"
+        plasmaColour: baker.plasma.colour || "#2e8dff"
+        plasmaCore: baker.plasma.core || "#ffffff"
+        rainbow: baker.plasma.finish === "rainbow" ? 1 : 0
+        time: root.panelDecoration ? Number(root.panelDecoration.plasmaTime) || 0 : 0
+        halo: root.panelDecoration ? Number(root.panelDecoration.plasmaGlow) || 0 : 0
+        level: root.level("lights")
+        emissionScale: root.emissionScale
+        standReach: root.standReach
+        standTurn: root.turn * Math.PI / 180
+        reflections: root.reflections ? 1 : 0
+    }
     // As light: its own colours made light, as the panel's decoration is
     // when it is a hologram, laid on the stands as the lit piece is.
     HologramSurface {
@@ -175,7 +191,8 @@ Node {
         objectName: "stand-decoration-hologram"
         vertexShader: "decoration-stand-hologram.vert"
         picture: TextureInput { texture: albedoTexture }
-        usePicture: 1
+        usePicture: root.plasma ? 0 : 1
+        ownColour: plasmaDisc.plasmaColour
         keepColour: 1
         seed: 0.37
         body: 0.75

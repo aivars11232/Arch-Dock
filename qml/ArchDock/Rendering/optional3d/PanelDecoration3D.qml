@@ -82,7 +82,12 @@ Node {
     // How high the decoration stands under each icon, in the scene's
     // pixels, for the icons to stand on it.
     readonly property var iconHeights: decorationBaker.iconHeights
-    readonly property bool glows: decorationBaker.layers.length > 0
+    readonly property bool glows: decorationBaker.layers.length > 0 || plasmaShown
+    // Its blades of plasma (DecorationBaker.plasma), and how far the panel's
+    // own Glow lifts them from clear threads to a bright light, 0 to 1.
+    readonly property var plasma: decorationBaker.plasma
+    readonly property bool plasmaShown: (Number(plasma.radius) || 0) > 0
+    property real plasmaGlow: 0
     // The box the decoration fills (DecorationBaker.solidBox), null until it
     // is made, and which decoration that is.
     readonly property var box: decorationBaker.solidBox.length === 6 ? decorationBaker.solidBox : null
@@ -123,11 +128,11 @@ Node {
     readonly property int triangleCount: decorationBaker.triangleCount
     property alias baker: decorationBaker
     // The decoration's outline as drawn, for what keeps clear of it: about
-    // six hundred of its solid's vertices as one flat list of x, y, z in the
+    // six hundred of its points as one flat list of x, y, z in the
     // solid's own frame, read once per bake, and the solid's frame in the
     // scene - its origin and a unit step along each of its axes - to carry
     // them with.
-    readonly property var outlineVertices: ready && decorationBaker.revision >= 0 ? solidGeometry.outline(600) : []
+    readonly property var outlineVertices: ready && decorationBaker.revision >= 0 ? decorationBaker.solidPoints(600) : []
     function solidFrame() {
         const seen = function(x, y, z) { return solid.mapPositionToScene(Qt.vector3d(x, y, z)) }
         return { origin: seen(0, 0, 0), x: seen(1, 0, 0), y: seen(0, 1, 0), z: seen(0, 0, 1) }
@@ -224,6 +229,11 @@ Node {
         const r = decorationBaker.revision >= 0 ? decorationBaker.lightRect(group) : Qt.rect(0, 0, 0, 0)
         return Qt.vector4d(r.x, r.y, r.width, r.height)
     }
+    // The plasma's own clock: its threads begin again unseen after 64 steps of
+    // the slowest of their bends (plasma-column.frag), so a dock left on for
+    // days keeps moving smoothly.
+    readonly property real plasmaTime: clock % 256
+    readonly property real plasmaFinish: plasma.finish === "rainbow" ? 1 : 0
     readonly property size mapSize: decorationBaker.mapSize.width > 0 ? decorationBaker.mapSize : Qt.size(1, 1)
 
     // Its own colours, worn lit or as a hologram's.
@@ -347,6 +357,23 @@ Node {
         glowStrength: hologramSolid.glowStrength
     }
 
+    HologramPart {
+        id: hologramPlasma
+        objectName: "mesh-platform-decoration-plasma-hologram"
+        usePicture: 0
+        ownColour: plasmaMaterial.plasmaColour
+        foldTurn: hologramSolid.foldTurn
+        outlineColour: hologramSolid.outlineColour
+        inlineColour: hologramSolid.inlineColour
+        volumeColour: hologramSolid.volumeColour
+        own: hologramSolid.own
+        time: hologramSolid.time
+        flicker: hologramSolid.flicker
+        brightness: hologramSolid.brightness
+        glowColour: hologramSolid.glowColour
+        glowStrength: hologramSolid.glowStrength
+    }
+
     // The decoration's pixels are the scene's: the platform's units are
     // `unit` of them; its ground lies on the platform's top.
     Node {
@@ -357,7 +384,7 @@ Node {
             objectName: "mesh-platform-decoration"
             depthBias: root.depthBias
             visible: root.ready
-            geometry: DecorationSolid { id: solidGeometry; baker: decorationBaker }
+            geometry: DecorationSolid { baker: decorationBaker }
             materials: root.hologram ? hologramSolid : surfaceMaterial
         }
         // What is round all the way round (a trunk and its branches), as
@@ -369,6 +396,29 @@ Node {
             geometry: DecorationSolid { baker: decorationBaker; part: "tubes" }
             materials: root.hologram ? hologramTubes : tubeMaterial
         }
+        // Its blades of plasma.
+        Model {
+            objectName: "mesh-platform-decoration-plasma"
+            depthBias: root.depthBias
+            visible: root.ready && root.plasmaShown
+            geometry: DecorationSolid { baker: decorationBaker; part: "plasma" }
+            materials: root.hologram ? hologramPlasma : plasmaMaterial
+        }
+    }
+    PlasmaColumn {
+        id: plasmaMaterial
+        objectName: "platform-decoration-plasma"
+        plasmaColour: root.plasma.colour || "#2e8dff"
+        plasmaCore: root.plasma.core || "#ffffff"
+        columnRound: Number(root.plasma.round) || 0
+        rainbow: root.plasmaFinish
+        time: root.plasmaTime
+        level: root.level("lights")
+        halo: root.plasmaGlow
+        emissionScale: root.emissionScale
+        foldTurn: surfaceMaterial.foldTurn
+        bladeWay: surfaceMaterial.bladeWay
+        bladesBack: surfaceMaterial.bladesBack
     }
     DecorationTube {
         id: tubeMaterial

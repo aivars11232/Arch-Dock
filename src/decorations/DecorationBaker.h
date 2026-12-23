@@ -127,6 +127,10 @@ class DecorationBaker : public QObject
     Q_PROPERTY(qreal tubeReliefDepth READ tubeReliefDepth NOTIFY baked)
     Q_PROPERTY(qreal tubeRoughness READ tubeRoughness NOTIFY baked)
     Q_PROPERTY(qreal tubeMetalness READ tubeMetalness NOTIFY baked)
+    // Its blades of plasma, round columns of glowing gas in a 3D scene:
+    // { colour, core, finish, radius (path pixels), round (how many of its
+    // radii long a closed one is, 0 with ends) }; empty when it has none.
+    Q_PROPERTY(QVariantMap plasma READ plasma NOTIFY baked)
 
 public:
     // Where a decoration's own places are (the properties of these names).
@@ -194,13 +198,20 @@ public:
     QVariantList solidBox() const;
     int triangleCount() const
     {
-        return (m_solid ? int(m_solid->indices.size() / 3) : 0) + (m_tubes ? int(m_tubes->mesh.indices.size() / 3) : 0);
+        return (m_solid ? int(m_solid->indices.size() / 3) : 0)
+            + (m_tubes ? int((m_tubes->mesh.indices.size() + m_tubes->plasma.indices.size()) / 3) : 0);
     }
     QSize mapSize() const { return m_surface ? m_surface->size : QSize(); }
     qreal mapHalfWidth() const { return m_surface ? qreal(m_surface->halfWidth) : 0; }
     qreal tubeReliefDepth() const { return m_tubes ? qreal(m_tubes->reliefDepth) : 0; }
     qreal tubeRoughness() const { return m_tubes ? qreal(m_tubes->roughness) : 0.7; }
     qreal tubeMetalness() const { return m_tubes ? qreal(m_tubes->metalness) : 0; }
+    QVariantMap plasma() const;
+    // As a solid: points of all of it - its relief, its tubes, its plasma -
+    // about `most` of them spread evenly through the meshes, as one flat list
+    // of x, y, z (y up): enough for the outline of the decoration as drawn,
+    // which a folder's opening keeps clear of.
+    Q_INVOKABLE QVariantList solidPoints(int most) const;
 
     // A layer's picture ("base", "lights", ...) in a frame, empty when the
     // frame has none; the frames past those lit so far show the last.
@@ -216,7 +227,8 @@ public:
     // geometry and textures (null until made, and when not a solid).
     std::shared_ptr<const ArchDock::DecorationSurface> surface() const { return m_surface; }
     std::shared_ptr<const ArchDock::ReliefMesh> solid() const { return m_solid; }
-    // What is round all the way round (a trunk, its branches), as tubes.
+    // What is round all the way round (a trunk, its branches), as tubes, and
+    // its plasma.
     std::shared_ptr<const ArchDock::DecorationTubes> tubes() const { return m_tubes; }
     // Where a group's light map lies on the surface maps, 0 to 1 across
     // them; empty when the group has none.

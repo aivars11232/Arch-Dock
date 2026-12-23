@@ -304,6 +304,26 @@ TestCase {
         compare(solid.wallsTurnBack, data.back)
     }
 
+    // A blade of plasma is a column of gas of its own in a 3D scene, going
+    // round a closed panel without an end, and lit strips on a flat one.
+    function test_plasmaIsAColumnInTheSolidScene() {
+        const blade = DecorationCatalogue.decoration("plasma-blade-blue")
+        const flat = DecorationScene.scene(blade, ring(), 26, [], { step: 4 })
+        verify(!flat.plasma && flat.elements.some(function(e) { return e.glow === "#2e8dff" }))
+        const round = DecorationScene.scene(blade, ring(), 26, [], { step: 4, solids: true })
+        compare(round.elements.length, 0)
+        compare(round.plasma.colour, "#2e8dff")
+        compare(round.plasma.core, "#f2fbff")
+        compare(round.plasma.lines.length, 1)
+        verify(round.plasma.lines[0].closed)
+        fuzzyCompare(round.plasma.lines[0].points[0][2], 26 * 0.4, 0.2)
+        const straight = DecorationScene.scene(blade, bar(), 26, [], { step: 4, solids: true })
+        verify(!straight.plasma.lines[0].closed)
+        verify(straight.elements.length > 0 && !straight.elements.some(function(e) { return e.plasma }), "its hilt stays")
+        const red = DecorationScene.scene(blade, ring(), 26, [], { step: 4, solids: true, choices: { light: "#ff2010" } })
+        verify(red.plasma.colour !== round.plasma.colour, "the light colour chosen is the gas's")
+    }
+
     function test_chosenColoursReachTheScene() {
         const decoration = DecorationCatalogue.decoration("starship-red-core")
         const plain = DecorationScene.scene(decoration, bar(), 26, [60, 240, 420, 600], { step: 4 })

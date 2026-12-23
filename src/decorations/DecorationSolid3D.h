@@ -17,7 +17,7 @@
 // none) (`part` "relief"); or
 // its tubes (`part` "tubes": a trunk and its branches, the bark's texture
 // coordinates in the first, and in the second's x 1 on the bark and 2 on a
-// cut end).
+// cut end); or its plasma (`part` "plasma": DecorationTubes' `plasma`).
 class DecorationSolid : public QQuick3DGeometry
 {
     Q_OBJECT
@@ -33,11 +33,6 @@ public:
     void setBaker(QObject *baker);
     QString part() const { return m_part; }
     void setPart(const QString &part);
-    // The solid's vertices, at most about `most` of them spread evenly
-    // through the mesh, as one flat list of x, y, z in the solid's own
-    // frame: enough for the outline of the decoration as drawn, which a
-    // folder's opening keeps clear of. Empty for the tubes.
-    Q_INVOKABLE QVariantList outline(int most) const;
 
 signals:
     void bakerChanged();
@@ -50,7 +45,6 @@ private:
     QMetaObject::Connection m_baked;
     QString m_part = QStringLiteral("relief");
     std::shared_ptr<const void> m_shown;
-    std::shared_ptr<const ArchDock::ReliefMesh> m_relief;
 };
 
 // One of a solid decoration's surface maps as a texture: "albedo",

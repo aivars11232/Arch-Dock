@@ -299,6 +299,12 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/DecorationTube.qml
     optional3d/decoration-tube.vert
     optional3d/decoration-tube.frag
+    optional3d/PlasmaColumn.qml
+    optional3d/plasma-column.vert
+    optional3d/plasma-column.frag
+    optional3d/PlasmaStand.qml
+    optional3d/plasma-stand.vert
+    optional3d/plasma-stand.frag
     optional3d/HologramSurface.qml
     optional3d/hologram-surface.vert
     optional3d/hologram-folded.vert
@@ -2284,11 +2290,11 @@ if(BUILD_TESTING)
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(
     rendering-import-smoke
-    # The private session is limited to 240 s; it takes about 190 (the
-    # real-RHI generated platform rows about 15 s of it, the 3D preview
-    # switch with freed memory overwritten about 8 s, the pictures in relief
-    # about 10 s).
-    PROPERTIES DEPENDS rendering-module-import-test TIMEOUT 270)
+    # The private session is limited to 600 s; it takes about 190, and some
+    # 280 on a slow machine without a graphics card (the real-RHI generated
+    # platform rows about 15 s of it, the 3D preview switch with freed memory
+    # overwritten about 8 s, the pictures in relief about 10 s).
+    PROPERTIES DEPENDS rendering-module-import-test TIMEOUT 630)
 
   add_test(
     NAME window-interaction-smoke

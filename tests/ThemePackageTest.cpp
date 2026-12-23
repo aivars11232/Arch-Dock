@@ -725,6 +725,8 @@ void ThemePackageTest::contourMistakesAreRefused_data()
                                          << QStringLiteral("/contour/parts/0/sparkle");
     QTest::newRow("covers not yes or no") << QByteArray(R"({"parts":[{"kind":"box","covers":"all"}]})")
                                           << QStringLiteral("/contour/parts/0/covers");
+    QTest::newRow("plasma not yes or no") << QByteArray(R"({"layers":[{"side":"middle","glow":"#2e8dff","plasma":2}]})")
+                                          << QStringLiteral("/contour/layers/0/plasma");
     QTest::newRow("unknown gem cut") << QByteArray(R"({"parts":[{"kind":"gem","cut":"rose"}]})")
                                      << QStringLiteral("/contour/parts/0/cut");
     QTest::newRow("gleam out of range") << QByteArray(R"({"body":{"gleam":9}})") << QStringLiteral("/contour/body/gleam");

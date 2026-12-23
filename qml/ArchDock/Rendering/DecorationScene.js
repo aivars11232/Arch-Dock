@@ -570,7 +570,9 @@ function scene(decoration, path, halfWidth, slots, options) {
                  glow: layer.glow ? paint(layer.glow).c : null, along: layer.along }
     }
     const layerElement = function(layer) {
-        return shining(layerElementPlain(layer), layer.gleam)
+        const element = shining(layerElementPlain(layer), layer.gleam)
+        if (layer.plasma > 0 && element.glow) element.plasma = layer.plasma
+        return element
     }
     for (const layer of d.layers) if (layer.z !== "over") elements.push(layerElement(layer))
     // Lines: lights glow, carvings are grooves, drawn things stand up a
@@ -759,6 +761,26 @@ function scene(decoration, path, halfWidth, slots, options) {
         result.wallsTurnBack = (decoration.contour.parts || []).some(function(p) {
             return (p.at === "between" || p.at === "icons") && !p.on
         }) || (decoration.contour.lines || []).some(function(line) { return line.kind === "widgets" })
+        // A blade of plasma is no solid thing with a lamp in it: in a 3D scene
+        // it is a round column of glowing gas (PlasmaColumn): its middle line
+        // with the radius at each point, the gas's own colour (its outermost
+        // layer's) and that of its hottest threads (the innermost's).
+        const gas = elements.filter(function(e) { return e.plasma })
+        if (gas.length) {
+            result.plasma = { colour: gas[0].albedo.colour, core: gas[gas.length - 1].albedo.colour,
+                              finish: gas[0].lightFinish || "",
+                              lines: gas.filter(function(e) { return e.plasma === gas[0].plasma })
+                                        .reduce(function(lines, e) { return lines.concat(centreLines(e.rings)) }, []) }
+            for (const line of result.plasma.lines) {
+                // A layer's strip goes round a closed panel as one that ends
+                // where it began.
+                const points = line.points, first = points[0], last = points[points.length - 1]
+                if (points.length < 4 || path.closed !== true || Math.hypot(first[0] - last[0], first[1] - last[1]) > hw * 0.2)
+                    continue
+                points.pop()
+                line.closed = true
+            }
+        }
         // For a 3D scene, what is round all the way round (a trunk, its
         // branches) is made a tube of its own: its centre line with the
         // radius at each point and what it is made of; the rest stays
@@ -767,6 +789,7 @@ function scene(decoration, path, halfWidth, slots, options) {
         const startPart = (decoration.contour.parts || []).find(function(p) { return p.at === "start" && p.material && p.material.fit })
         const cap = startPart ? albedoOf(startPart.material, startPart.fill) : null
         result.elements = elements.filter(function(e) {
+            if (e.plasma) return false
             if (e.solid !== "round") return true
             const looks = { albedo: e.albedo, recolour: e.recolour, adjust: e.adjust, finish: e.finish,
                             metal: e.metal, rough: e.rough, coat: e.coat }
@@ -784,6 +807,10 @@ function scene(decoration, path, halfWidth, slots, options) {
             return false
         })
         result.tubes = tubes
+        // Nothing but plasma (a ring has no hilt): its surface maps would be
+        // empty ones as large as the panel.
+        if (result.plasma && !result.elements.length)
+            result.bounds = { x: bounds.x, y: bounds.y, width: 8, height: 8 }
         // What is drawn on a round trunk in plain colours (a knot hole, a
         // birch's dark marks) lies on its bark, as marks on it, not lights.
         if (roundSolid) {

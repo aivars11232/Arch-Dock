@@ -164,8 +164,9 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     auto tubes = std::make_shared<ArchDock::DecorationTubes>(ArchDock::decorationTubes(
         scene.value(QLatin1String("tubes")).toArray(), scene.value(QLatin1String("tubeMarks")).toArray(), float(halfWidth),
         request.directory + QStringLiteral("/materials")));
+    ArchDock::addPlasma(*tubes, scene.value(QLatin1String("plasma")).toObject());
     if (cancelled()) return;
-    if (solid->indices.empty() && tubes->mesh.indices.empty()) return fail(QStringLiteral("empty-solid"));
+    if (solid->indices.empty() && tubes->mesh.indices.empty() && tubes->plasma.indices.empty()) return fail(QStringLiteral("empty-solid"));
     QVariantList heights;
     for (const QJsonValue &point : scene.value(QLatin1String("iconPoints")).toArray())
     {
@@ -685,8 +686,35 @@ QVariantList DecorationBaker::solidBox() const
     };
     if (m_solid) take(*m_solid);
     if (m_tubes) take(m_tubes->mesh);
+    if (m_tubes) take(m_tubes->plasma);
     if (!found) return {};
     return {least.x(), least.y(), least.z(), greatest.x(), greatest.y(), greatest.z()};
+}
+
+QVariantMap DecorationBaker::plasma() const
+{
+    if (!m_tubes || m_tubes->plasma.indices.empty()) return {};
+    return {{QStringLiteral("colour"), m_tubes->plasmaColour}, {QStringLiteral("core"), m_tubes->plasmaCore},
+            {QStringLiteral("finish"), m_tubes->plasmaFinish}, {QStringLiteral("radius"), qreal(m_tubes->plasmaRadius)},
+            {QStringLiteral("round"), qreal(m_tubes->plasmaRound)}};
+}
+
+QVariantList DecorationBaker::solidPoints(int most) const
+{
+    QVariantList points;
+    const std::vector<float> *solid = m_solid ? &m_solid->vertices : nullptr;
+    const std::vector<float> *bark = m_tubes ? &m_tubes->mesh.vertices : nullptr;
+    const std::vector<float> *plasma = m_tubes ? &m_tubes->plasma.vertices : nullptr;
+    static_assert(ArchDock::ReliefMesh::stride == ArchDock::TubeMesh::stride, "one vertex layout for both");
+    constexpr std::size_t stride = ArchDock::ReliefMesh::stride;
+    std::size_t count = 0;
+    for (const auto *each : {solid, bark, plasma})
+        if (each) count += each->size() / stride;
+    const std::size_t step = std::max<std::size_t>(1, count / std::size_t(std::max(1, most)));
+    for (const auto *each : {solid, bark, plasma})
+        for (std::size_t at = 0; each && at + stride <= each->size(); at += step * stride)
+            for (std::size_t axis = 0; axis < 3; ++axis) points.append(qreal((*each)[at + axis]));
+    return points;
 }
 
 QRectF DecorationBaker::lightRect(const QString &name) const

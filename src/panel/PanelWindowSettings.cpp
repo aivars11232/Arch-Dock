@@ -1800,6 +1800,17 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // and launchers, which mark those of theirs that run. An Empty
             // panel's own items never run; a free panel offers none.
             available = key != QStringLiteral("showIndicators") || (!freeHost && applicationContent);
+            // Reflections: a 3D panel and 3D icons mirror their surroundings,
+            // and an icon style may bring a reflection of its own. A flat
+            // panel with plain icons has nothing that mirrors.
+            if (key == QStringLiteral("showReflections"))
+            {
+                inactive = tier != ArchDock::RendererTier::True3D
+                    && !candidate.surface.parameters3D.value(QStringLiteral("iconSolid"), false).toBool()
+                    && !hasIconLayer([](const QVariantMap &layer) {
+                        return layer.value(QStringLiteral("role")).toString() == QStringLiteral("reflection");
+                    }, true);
+            }
             break;
         case ArchDock::EditorCapability::Count:
             break;

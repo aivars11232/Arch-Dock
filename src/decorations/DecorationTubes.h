@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QColor>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QPointF>
 #include <QString>
 #include <QVector3D>
@@ -52,6 +54,21 @@ struct DecorationTubes
         std::vector<float> lift;
     };
     std::vector<Spine> spines;
+    // Glowing gas (DecorationScene's `plasma`: a blade of light), as round
+    // columns of its own, their middle on the ground as a trunk's: the skin
+    // PlasmaColumn's shader looks into. In a vertex's texture coordinate how
+    // far along its column the point lies (in radii of the column; round a
+    // closed one a whole number of them, a multiple of eight) and its
+    // radius there as a share of the column's; in the last two values the
+    // column's way there (x and y).
+    TubeMesh plasma;
+    QColor plasmaColour;
+    QColor plasmaCore;
+    QString plasmaFinish;
+    // The column's radius (the scene's pixels), and how many radii long a
+    // closed one is (0: it has ends).
+    float plasmaRadius = 0;
+    float plasmaRound = 0;
 };
 
 // The tubes a decoration's scene describes (DecorationScene's `tubes`: each a
@@ -65,6 +82,11 @@ struct DecorationTubes
 // marks) are laid on the bark under them.
 DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks, float halfWidth,
                                 const QString &materialDirectory);
+
+// The columns of glowing gas a decoration's scene describes (DecorationScene's
+// `plasma`), added to its tubes: a little wider than the flat blade, whose
+// light also reaches past its edge.
+void addPlasma(DecorationTubes &tubes, const QJsonObject &plasma);
 
 // How high a decoration's tubes stand above the ground over a point (the
 // scene's pixels, y down): the top of the highest tube there, 0 where none

@@ -5009,6 +5009,7 @@ Item {
                 // grain holds as it turns toward the viewer or is scaled up.
                 pictureScale: 2 * (root.Window.window ? root.Window.window.devicePixelRatio : 1)
                 emissionScale: root.emissionScale
+                plasmaGlow: root.panelGlowAmount
                 // A holographic panel's decoration is drawn as light, as its
                 // platform would be.
                 hologram: root.panelHologramShown
