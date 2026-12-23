@@ -57,7 +57,7 @@ void MAIN()
     // side's.
     float farSide = facing < 0.0 ? 1.0 : 0.0;
     vec3 seen = facing < 0.0 ? -normal : normal;
-    float rim = pow(1.0 - abs(facing), 2.0);
+    float rim = pow(max(0.0, 1.0 - abs(facing)), 2.0);
     vec2 change = pictureChange(pictureUv);
     float inner = clamp(change.x * 2.0, 0.0, 1.0) * (1.0 - farSide);
     float edge = clamp(change.y * 1.5, 0.0, 1.0);

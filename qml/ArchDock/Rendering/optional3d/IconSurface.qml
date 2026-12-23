@@ -8,6 +8,8 @@ CustomMaterial {
     // the light, as Icon lighting keeps it.
     property real roughness: 0.5
     property real own: 0.25
+    // Whether it mirrors the lamps (Icons > Appearance > Reflections), 1 or 0.
+    property real reflections: 1
     // The slide PanelScene3D gives an icon so that it is seen straight on, in
     // the scene's frame (none elsewhere): undone here, the icon is measured,
     // outlined and lit as it is seen straight on.

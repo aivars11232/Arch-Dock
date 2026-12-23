@@ -26,6 +26,8 @@ CustomMaterial {
     // The length of the mesh's steps, which the relief is blurred to.
     property real meshStep: 0.02
     property real surfaceRoughness: 0.5
+    // Whether it mirrors the lamps (Icons > Appearance > Reflections), 1 or 0.
+    property real reflections: 1
     // The way toward the scene's key light, in the scene's space, which
     // the relief's own shadows fall from.
     property vector3d keyLightDirection: Qt.vector3d(0, 0, 1)

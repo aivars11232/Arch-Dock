@@ -31,7 +31,10 @@ float streakLayer(float x, float count, float shift, float up, float phase)
 
 void MAIN()
 {
-    float up = 1.0 - pictureUv.y;
+    // A pixel on the strip's edge may be read a little outside it, where a
+    // power of less than nothing is no number and drew a dark line across the
+    // stand.
+    float up = clamp(1.0 - pictureUv.y, 0.0, 1.0);
     float half_ = mix(startHalf, endHalf, pow(up, 0.85));
     float across = (pictureUv.x - 0.5) / half_;
     float body = 1.0 - smoothstep(0.55, 1.0, abs(across));
@@ -40,15 +43,23 @@ void MAIN()
     // The rays drift sideways and back, the fine ones faster.
     float driftA = motion.y * sin(time * 0.35 + seed) * 1.6;
     float driftB = motion.y * sin(time * 0.6 + seed * 1.7 + 1.0) * 2.4;
-    float streak = streakLayer(x, streaks, driftA, up, 0.0)
-        + 0.35 * streakLayer(x, streaks * 2.6, driftB, up, 5.0);
+    // The rays are about as fine as the pixels: read twice across each, they
+    // stay smooth where the view draws every pixel once.
+    float aside = 0.25 * fwidth(x);
+    float streak = 0.0;
+    for (int side = -1; side <= 1; side += 2) {
+        float at = x + float(side) * aside;
+        streak += 0.5 * (streakLayer(at, streaks, driftA, up, 0.0)
+            + 0.35 * streakLayer(at, streaks * 2.6, driftB, up, 5.0));
+    }
     float core = 1.0 - smoothstep(0.0, 0.8, abs(across));
     float lit = body * fading * (0.55 + 1.4 * streak + 0.45 * core);
     // Rings of light rising through it.
     float ring = smoothstep(0.86, 1.0, 0.5 + 0.5 * sin((up * 3.0 - time * 0.9) * 6.2831853));
     lit *= 1.0 + motion.z * 1.3 * ring;
     // A bright band sweeping across it.
-    float band = exp(-pow((across - 0.85 * sin(time * 0.8 + seed)) / 0.28, 2.0));
+    float off = (across - 0.85 * sin(time * 0.8 + seed)) / 0.28;
+    float band = exp(-off * off);
     lit *= 1.0 + motion.w * 1.4 * band;
     vec2 grid = vec2(x * 9.0, up * 14.0 - time * 1.2 * motion.x);
     vec2 cell = floor(grid);

@@ -29,6 +29,8 @@ CustomMaterial {
     property real roughness: 0.5
     // A built-in material's own (PrincipledMaterial.specularAmount).
     property real specularAmount: 1
+    // Whether it mirrors the lamps (Icons > Appearance > Reflections), 1 or 0.
+    property real reflections: 1
     property vector3d straightOnSlide: Qt.vector3d(0, 0, 0)
 
     shadingMode: CustomMaterial.Shaded

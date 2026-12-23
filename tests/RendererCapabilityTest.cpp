@@ -2036,6 +2036,11 @@ private slots:
     void edgePanelDrawsAtItsRenderQuality();
     void edgePlateWearsItsPanelpaper_data();
     void edgePlateWearsItsPanelpaper();
+    void reflectionsAreOnOrOff_data();
+    void reflectionsAreOnOrOff();
+    void projectorLightOnlyAddsLight();
+    void hologramGlowRisesWithItsSetting_data();
+    void hologramGlowRisesWithItsSetting();
     // A flat 3D icon's view loads, and every node in it stands directly in
     // its scene: the hologram's glow beside the solid, not inside it.
     void flatIconSolidViewKeepsEveryNodeInItsScene();
@@ -4147,8 +4152,8 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
     values.remove("iconTileGlow");
     // An icon is a flat icon, a 3D icon or a hologram of either, never a 3D
     // icon with a flat copy of its picture: a 3D icon's glows are shells of
-    // its solid, a flat icon's (a flat hologram's thin card too) the flat
-    // glows.
+    // its solid, a flat icon's Icons > Glow the flat one; a hologram's light
+    // shines round its own solid or thin card.
     const auto shown = [&renderer](const char *name) {
         auto *model = renderer->findChild<QObject *>(QString::fromLatin1(name));
         return model && model->property("visible").toBool();
@@ -4169,8 +4174,9 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
         scene->setProperty("tileValues", parts);
         QTRY_VERIFY(shown("mesh-glyph-glow-0"));
         QVERIFY(!shown("mesh-icon-solid-glow-0"));
-        QVERIFY(!shown("mesh-hologram-solid-glow-0"));
-        QCOMPARE(shown("mesh-hologram-glow-0"), hologram);
+        // A flat hologram's own card glows as a 3D one's solid does.
+        QTRY_COMPARE(shown("mesh-hologram-solid-glow-0"), hologram);
+        QVERIFY(!shown("mesh-hologram-glow-0"));
     }
     // An icon in a bubble faces the viewer, a turning hologram too, and so
     // does its bubble; without tiles the hologram turns.
@@ -6648,6 +6654,206 @@ void RendererCapabilityTest::edgePlateWearsItsPanelpaper()
     const double apart = std::abs(difference.x()) + std::abs(difference.y()) + std::abs(difference.z());
     printf("Edge plate panelpaper (%s): glass and metal %.1f apart\n", qPrintable(edge), apart);
     QVERIFY2(apart > 6, qPrintable(QStringLiteral("glass and metal plates differ by %1").arg(apart)));
+}
+
+void RendererCapabilityTest::reflectionsAreOnOrOff_data()
+{
+    QTest::addColumn<QVariantMap>("look");
+    for (const char *look : {"glass", "metallic", "river"})
+        QTest::newRow(look) << QVariantMap{{QStringLiteral("appearance"), QString::fromLatin1(look)}};
+    QTest::newRow("bubbles") << QVariantMap{{QStringLiteral("iconTilesEnabled"), true},
+        {QStringLiteral("iconTileMode"), QStringLiteral("custom")}, {QStringLiteral("iconShape"), QStringLiteral("circle")}};
+}
+
+// Reflections are one switch: on, what a 3D panel mirrors adds the same light
+// whether something glows or not; off, it mirrors nothing.
+void RendererCapabilityTest::reflectionsAreOnOrOff()
+{
+    QFETCH(QVariantMap, look);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // Only the real RHI scene mirrors its lamps.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const auto definition = [&](bool reflections, bool glows) {
+        QVariantMap made = look;
+        made.insert(QStringLiteral("scene3DQuality"), QStringLiteral("high"));
+        made.insert(QStringLiteral("showReflections"), reflections);
+        made.insert(QStringLiteral("reducedMotion"), true);
+        // A glow of the stands alone, so the scene's light is spread.
+        made.insert(QStringLiteral("pedestalShape"), QStringLiteral("disc"));
+        made.insert(QStringLiteral("pedestalMaterial"), QStringLiteral("minimal"));
+        made.insert(QStringLiteral("pedestalGlow"), glows ? 0.01 : 0.0);
+        made.insert(QStringLiteral("pedestalGlowReach"), 0.0);
+        return edgeView3D(QStringLiteral("bottom"), made);
+    };
+    EdgeView view;
+    QVERIFY2(showEdgeView(view, QStringLiteral("bottom"), definition(true, false)), qPrintable(view.component.errorString()));
+    QTRY_COMPARE_WITH_TIMEOUT(view.scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    view.renderer = objectValue(view.scene->property("activeSurfaceRenderer"));
+    QVERIFY(view.renderer);
+    QTRY_VERIFY_WITH_TIMEOUT(view.renderer->property("rendererReady").toBool(), 10000);
+    const auto picture = [&](bool reflections, bool glows) {
+        view.scene->setProperty("panelDefinition", definition(reflections, glows));
+        QTest::qWait(900);
+        return view.window.grabWindow().convertToFormat(QImage::Format_RGB32);
+    };
+    // The light the reflections add: at its strongest pixel, and in how many
+    // pixels much of it is seen.
+    struct Mirrored { int most = 0; int much = 0; };
+    const auto mirrored = [&](bool glows) {
+        const QImage on = picture(true, glows), off = picture(false, glows);
+        Mirrored found;
+        for (int y = 0; y < std::min(on.height(), off.height()); ++y)
+            for (int x = 0; x < std::min(on.width(), off.width()); ++x)
+            {
+                const int light = qGray(on.pixel(x, y)) - qGray(off.pixel(x, y));
+                found.most = std::max(found.most, light);
+                found.much += light > 90;
+            }
+        return found;
+    };
+    const Mirrored plain = mirrored(false), lit = mirrored(true);
+    QVERIFY(view.renderer->property("bloomWanted").toBool());
+    qInfo().noquote() << QStringLiteral("Reflections add %1 at most and much in %2 pixels; with a glow %3 and %4")
+        .arg(plain.most).arg(plain.much).arg(lit.most).arg(lit.much);
+    QVERIFY2(plain.most >= 10, qPrintable(QStringLiteral("nothing is mirrored: %1").arg(plain.most)));
+    QVERIFY2(lit.much <= plain.much * 1.5 + 60, qPrintable(QStringLiteral(
+        "a glow spreads the reflections: much light in %1 pixels, %2 without it").arg(lit.much).arg(plain.much)));
+}
+
+// A projector's light is added to what lies behind it: nothing of the panel
+// may turn darker for it, at the default quality too, whose smoothing reads
+// the light's strip a little past its edge.
+void RendererCapabilityTest::projectorLightOnlyAddsLight()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // The light is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const auto definition = [](double tilt) {
+        return edgeView3D(QStringLiteral("bottom"), {{QStringLiteral("scene3DQuality"), QStringLiteral("medium")},
+            {QStringLiteral("reducedMotion"), true}, {QStringLiteral("iconTilesEnabled"), false},
+            {QStringLiteral("pedestalShape"), QStringLiteral("projector")}, {QStringLiteral("hologramIcons"), true},
+            {QStringLiteral("hologramIconFlicker"), 0}, {QStringLiteral("hologramIconFloat"), false},
+            {QStringLiteral("hologramIconTurning"), QStringLiteral("still")},
+            {QStringLiteral("hologramBeamMotion"), QStringLiteral("still")}, {QStringLiteral("scene3DCameraPitch"), tilt}});
+    };
+    EdgeView view;
+    QVERIFY2(showEdgeView(view, QStringLiteral("bottom"), definition(25)), qPrintable(view.component.errorString()));
+    QTRY_COMPARE_WITH_TIMEOUT(view.scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    view.renderer = objectValue(view.scene->property("activeSurfaceRenderer"));
+    QVERIFY(view.renderer);
+    QTRY_VERIFY_WITH_TIMEOUT(view.renderer->property("rendererReady").toBool(), 10000);
+    QList<QObject *> lights;
+    for (int index = 0; index < 6; ++index)
+    {
+        lights << view.renderer->findChild<QObject *>(QStringLiteral("mesh-hologram-light-%1").arg(index));
+        QVERIFY(lights.last());
+        QTRY_VERIFY(lights.last()->property("visible").toBool());
+    }
+    const auto picture = [&](bool shown) {
+        for (QObject *light : std::as_const(lights))
+            light->setProperty("visible", shown);
+        QTest::qWait(500);
+        return view.window.grabWindow().convertToFormat(QImage::Format_RGB32);
+    };
+    for (const double tilt : {18.0, 25.0, 32.0})
+    {
+        view.scene->setProperty("panelDefinition", definition(tilt));
+        const QImage lit = picture(true), dark = picture(false);
+        int darker = 0, brighter = 0;
+        for (int y = 0; y < std::min(lit.height(), dark.height()); ++y)
+            for (int x = 0; x < std::min(lit.width(), dark.width()); ++x)
+            {
+                const int light = qGray(lit.pixel(x, y)) - qGray(dark.pixel(x, y));
+                darker += light < -12;
+                brighter += light > 24;
+            }
+        qInfo().noquote() << QStringLiteral("Projector light at %1: %2 pixels brighter, %3 darker").arg(tilt).arg(brighter).arg(darker);
+        QVERIFY2(brighter > 400, qPrintable(QStringLiteral("no light is seen at %1: %2 pixels").arg(tilt).arg(brighter)));
+        QVERIFY2(darker < 12, qPrintable(QStringLiteral("the light darkens %1 pixels at %2").arg(darker).arg(tilt)));
+    }
+}
+
+void RendererCapabilityTest::hologramGlowRisesWithItsSetting_data()
+{
+    QTest::addColumn<bool>("solid");
+    QTest::newRow("3d-icons") << true;
+    QTest::newRow("flat-icons") << false;
+}
+
+// Icons > Hologram > Glow intensity: more light round the icons at every
+// step, and the icon's own drawing still seen in it.
+void RendererCapabilityTest::hologramGlowRisesWithItsSetting()
+{
+    QFETCH(bool, solid);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // The glow is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_EDGE_3D).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader|Binding loop")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const auto definition = [&](double glow) {
+        return edgeView3D(QStringLiteral("bottom"), {{QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+            {QStringLiteral("iconTilesEnabled"), false}, {QStringLiteral("reducedMotion"), true},
+            {QStringLiteral("scene3DIconSolid"), solid}, {QStringLiteral("scene3DIconDepth"), 0.3},
+            {QStringLiteral("hologramIcons"), true}, {QStringLiteral("hologramBeam"), false},
+            {QStringLiteral("hologramIconFlicker"), 0}, {QStringLiteral("hologramIconFloat"), false},
+            {QStringLiteral("hologramIconTurning"), QStringLiteral("still")}, {QStringLiteral("hologramIconGlow"), glow}});
+    };
+    EdgeView view;
+    QVERIFY2(showEdgeView(view, QStringLiteral("bottom"), definition(0)), qPrintable(view.component.errorString()));
+    QVariantList entries;
+    for (int index = 0; index < 6; ++index)
+        entries.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("entry-%1").arg(index)},
+            {QStringLiteral("displayName"), QStringLiteral("Entry %1").arg(index)},
+            {QStringLiteral("iconName"), QUrl::fromLocalFile(glyph).toString()}});
+    view.scene->setProperty("orderedEntries", entries);
+    QTRY_COMPARE_WITH_TIMEOUT(view.scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    view.renderer = objectValue(view.scene->property("activeSurfaceRenderer"));
+    QVERIFY(view.renderer);
+    auto *made = view.renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-2"));
+    QTRY_VERIFY_WITH_TIMEOUT((made = view.renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-2")))
+                                 && made->property("visible").toBool(), 10000);
+    // The whole window's light, and how far apart the light and dark parts of
+    // the third icon's picture are.
+    struct Seen { double light = 0; int drawing = 0; };
+    const auto seen = [&](double glow) {
+        view.scene->setProperty("panelDefinition", definition(glow));
+        QTest::qWait(900);
+        const QImage frame = view.window.grabWindow().convertToFormat(QImage::Format_RGB32);
+        Seen found;
+        for (int y = 0; y < frame.height(); ++y)
+            for (int x = 0; x < frame.width(); ++x)
+                found.light += qGray(frame.pixel(x, y));
+        const double ratio = frame.width() / double(view.window.width());
+        const QVariantMap place = plainValue(view.renderer->property("projectedEntryGeometry")).toList().value(2).toMap();
+        const QPointF middle = view.scene->mapToScene(QPointF(place.value(QStringLiteral("centerX")).toDouble(),
+                                                              place.value(QStringLiteral("centerY")).toDouble()));
+        const double half = place.value(QStringLiteral("width")).toDouble() * 0.3;
+        int least = 255, most = 0;
+        for (double dy = -half; dy <= half; dy += 1)
+            for (double dx = -half; dx <= half; dx += 1)
+            {
+                const int light = qGray(frame.pixel(((middle + QPointF(dx, dy)) * ratio).toPoint()));
+                least = std::min(least, light);
+                most = std::max(most, light);
+            }
+        found.drawing = most - least;
+        return found;
+    };
+    const Seen none = seen(0), half = seen(0.5), full = seen(1);
+    qInfo().noquote() << QStringLiteral("Hologram glow 0, 0.5, 1: light %1, %2, %3; the drawing %4, %5, %6")
+        .arg(none.light, 0, 'f', 0).arg(half.light, 0, 'f', 0).arg(full.light, 0, 'f', 0)
+        .arg(none.drawing).arg(half.drawing).arg(full.drawing);
+    const double first = half.light - none.light, second = full.light - half.light;
+    QVERIFY2(first > 0 && second > 0.25 * first && second < 4 * first, qPrintable(QStringLiteral(
+        "the glow does not rise steadily: %1, then %2 more light").arg(first).arg(second)));
+    QVERIFY2(full.drawing > none.drawing / 2, qPrintable(QStringLiteral(
+        "the icon's drawing drowns in its glow: %1 apart, %2 without it").arg(full.drawing).arg(none.drawing)));
 }
 
 void RendererCapabilityTest::edgeStandsStandUnderTheirIcons_data()

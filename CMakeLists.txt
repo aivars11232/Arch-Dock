@@ -311,6 +311,9 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/hologram-object.frag
     optional3d/HologramHalo.qml
     optional3d/hologram-halo.frag
+    optional3d/HologramInside.qml
+    optional3d/hologram-inside.vert
+    optional3d/hologram-inside.frag
     optional3d/HologramLight.qml
     optional3d/hologram-light.frag
     optional3d/HologramOpening.qml

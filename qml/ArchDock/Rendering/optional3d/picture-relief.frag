@@ -85,3 +85,12 @@ void MAIN()
     CLEARCOAT_AMOUNT = 0.2;
     CLEARCOAT_ROUGHNESS = 0.35;
 }
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off it mirrors nothing.
+void POST_PROCESS()
+{
+    vec3 matt = DIFFUSE.rgb + EMISSIVE;
+    COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
+}

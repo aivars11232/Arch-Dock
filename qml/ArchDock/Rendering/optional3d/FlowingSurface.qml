@@ -30,6 +30,9 @@ CustomMaterial {
     // How far the surface has flowed along the band, in repeats: 0 to 1 is
     // one loop.
     property real flowOffset: 0
+    // Whether it mirrors the sky and the lamps (Icons > Appearance >
+    // Reflections), 1 or 0.
+    property real reflections: 1
 
     shadingMode: CustomMaterial.Shaded
     cullMode: Material.BackFaceCulling

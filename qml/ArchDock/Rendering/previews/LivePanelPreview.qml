@@ -313,6 +313,10 @@ Item {
 
     function definitionForMode(definition, mode) {
         const result = copied(definition || {})
+        // The desktop's shared switch, where a saved profile's copy has none.
+        const reflections = (drawnGlobals || ({})).showReflections
+        if (result.showReflections === undefined && reflections !== undefined)
+            result.showReflections = reflections
         const normalizedMode = modeOf(mode)
         let layout = "horizontal"
         let edge = "bottom"

@@ -1,5 +1,22 @@
 # Changelog
 
+## Reflections: on or off, and nothing else — 2026-12-23
+
+- **Reflections is one switch** (Icons > Appearance), for everything a panel
+  draws: its material, stands, decorations, 3D icons, glass bubbles and
+  water. Switched off, nothing is mirrored anywhere and metal is dark and
+  matt. Switched on, reflections look the same with a glow and without one.
+- **No more dots of light on glossy panels.** The lamps that light a 3D
+  panel were mirrored in glass, metal and water as small hard spots, and the
+  panel's glow blew them up into balls of light. They are soft now, and a
+  glow no longer spreads them.
+- **Glow intensity works on holographic icons.** It moved the light in jumps
+  and washed the icon's drawing out. The glow now rises steadily with the
+  setting, and the drawing stays visible inside it, for 2D and 3D icons.
+- **No dark line across projector stands.** At the usual quality (Medium) a
+  thin dark line ran over the stands and the light above them. The rays of
+  that light are smoother too.
+
 ## Icons stand upright and stands lie level on 3D panels — 2026-12-23
 
 - **Icons stay upright however a 3D panel is tilted.** 3D icons, holograms

@@ -63,7 +63,7 @@ void MAIN()
         float bank = 1.0 - sin(3.1415927 * clamp(flowUv.y, 0.0, 1.0));
         water *= 1.0 + 0.8 * bank * bank;
         float facing = clamp(dot(view, NORMAL), 0.0, 1.0);
-        float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+        float fresnel = (0.02 + 0.98 * pow(1.0 - facing, 5.0)) * reflections;
         vec3 reflected = reflect(-view, NORMAL);
         // The sky is far brighter than the bed, so its mirror image shows
         // even where Fresnel keeps the share small.
@@ -84,8 +84,17 @@ void MAIN()
         }
         BASE_COLOR = vec4(mix(water, sky * 0.9, fresnel), 1.0);
         EMISSIVE_COLOR = sky * fresnel * 0.25;
-        ROUGHNESS = 0.05;
+        ROUGHNESS = 0.25;
         METALNESS = 0.0;
         SPECULAR_AMOUNT = 1.0;
     }
+}
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off it mirrors nothing.
+void POST_PROCESS()
+{
+    vec3 matt = DIFFUSE.rgb + EMISSIVE;
+    COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
 }

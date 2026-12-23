@@ -55,6 +55,8 @@ Node {
     property var project: null
     property real pictureScale: 1
     property real emissionScale: 1
+    // Whether it mirrors the lamps and the room round it.
+    property bool reflections: true
     // Drawn as a hologram: HologramSurface's colours and `own`, its time,
     // flicker and brightness, as the panel's platform wears them.
     property bool hologram: false
@@ -232,6 +234,7 @@ Node {
     }
     DecorationSurface {
         id: surfaceMaterial
+        reflections: root.reflections ? 1 : 0
         albedoMap: TextureInput { texture: albedoTexture }
         finishMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "finish" } }
         shapeMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "shape" } }
@@ -369,6 +372,7 @@ Node {
     }
     DecorationTube {
         id: tubeMaterial
+        reflections: root.reflections ? 1 : 0
         barkMap: TextureInput { texture: barkTexture }
         reliefMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeRelief"; repeats: true } }
         capMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeCap"; repeats: true } }

@@ -1,5 +1,37 @@
 # Arch Dock current state
 
+## Reflections switch, hologram glow, projector light — 2026-12-23
+
+- `showReflections` (Icons > Appearance, "Reflections") reaches the 3D scene
+  as `reflections` (`PanelScene` scene parameters, `PanelSurfaceLoader`) and
+  is the only thing that decides whether something is mirrored. In
+  `PanelScene3D` every material passes through `mirroring()`: off takes the
+  mirror light away and makes metals fully rough (kept metals, so they stay
+  dark); on keeps the roughness at `mirrorRoughness` or more, so that a lamp
+  is a soft patch and never a dot. The water's mirrors need it as well.
+- Our shaded materials (`straight-on-surface`, `icon-surface`,
+  `picture-relief`, `flowing-surface`, `decoration-surface`,
+  `decoration-tube`) take `reflections` 0 or 1 and finish in
+  `POST_PROCESS()`: on, their light stays at or below white unless the
+  surface shines by itself, so a glow never spreads a mirrored lamp; off,
+  only the matt light is kept. `SPECULAR_AMOUNT = 0` alone does not do that:
+  Qt 6.12's custom materials still add the lamps' mirror light.
+- A holographic icon is drawn in this order at every angle (`depthBias`):
+  its solid's back, nearly black (`HologramInside`), its light, and its glow
+  behind it (`HologramHalo` in a slightly larger shell of the solid, as
+  bright as Glow intensity says). The glow so shines round the shape and not
+  through it, and the drawing stays visible. The flat card's glow is shown
+  only until the icon's solid is cut.
+- Medium quality draws with MSAA, which reads a shader's inputs a little
+  outside the triangle at its edge. `pow()` of a value just below nought is
+  not a number, which the glow turned into a black line: `hologram-light`
+  and `hologram-beam` clamp their height, `hologram-object`, `-solid` and
+  `-surface` their rim. `hologram-light` reads its rays twice across each
+  pixel.
+- Tests (`RendererCapabilityTest`, edge-panel-3d-smoke):
+  `reflectionsAreOnOrOff`, `projectorLightOnlyAddsLight`,
+  `hologramGlowRisesWithItsSetting`.
+
 ## Plasma blades: opening and hilt — 2026-12-23
 
 - `DecorationCatalogue`: `hilt` (`at` start or middle, `mouth`, `cap`) on the

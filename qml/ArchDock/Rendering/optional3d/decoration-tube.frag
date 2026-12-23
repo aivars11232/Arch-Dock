@@ -41,8 +41,18 @@ void MAIN()
     }
     float crevice = cut || mark || hasRelief < 0.5 ? 1.0 : 0.6 + 0.4 * smoothstep(0.1, 0.7, height);
     BASE_COLOR = vec4(linearColour(colour) * crevice, 1.0);
-    ROUGHNESS = clamp(roughness, 0.04, 1.0);
+    ROUGHNESS = mix(clamp(roughness, 0.04, 1.0), 1.0, metalness * (1.0 - reflections));
     METALNESS = metalness;
     SPECULAR_AMOUNT = 0.3;
     OCCLUSION_AMOUNT = crevice;
+}
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off it mirrors nothing; a metal, whose colour is all
+// mirrored light, is matt.
+void POST_PROCESS()
+{
+    vec3 matt = DIFFUSE.rgb + EMISSIVE;
+    COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt + SPECULAR * metalness;
 }

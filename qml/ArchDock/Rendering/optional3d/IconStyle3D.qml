@@ -99,6 +99,8 @@ Model {
             ? Material.OpaqueOnlyDepthDraw : Material.AlwaysDepthDraw
         metalness: Math.max(0, Math.min(1, Number(values.metalness || 0)))
         roughness: Math.max(0, Math.min(1, Number(values.roughness || 0)))
+        // How much it mirrors the scene's lamps (0: nothing).
+        specularAmount: Math.max(0, Math.min(1, Number(values.specular === undefined ? 1 : values.specular)))
         emissiveFactor: Qt.vector3d(emission.r * strength,
                                    emission.g * strength, emission.b * strength)
         cullMode: Material.BackFaceCulling
@@ -114,6 +116,7 @@ Model {
         vertexColorsEnabled: root.vertexColoured
         metalness: Math.max(0, Math.min(1, Number(values.metalness || 0)))
         roughness: Math.max(0, Math.min(1, Number(values.roughness || 0)))
+        specularAmount: root.bodyMaterial.specularAmount
         emissiveFactor: Qt.vector3d(emission.r * strength,
                                    emission.g * strength, emission.b * strength)
         // A lightning platform's rim shows as much as its storm does.

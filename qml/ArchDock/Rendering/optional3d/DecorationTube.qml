@@ -16,6 +16,8 @@ CustomMaterial {
     property real reliefDepth: 1
     property real roughness: 0.7
     property real metalness: 0
+    // Whether it mirrors the lamps (Icons > Appearance > Reflections), 1 or 0.
+    property real reflections: 1
     // The platform folded (radians): its far half turned about its middle.
     property real foldTurn: 0
 

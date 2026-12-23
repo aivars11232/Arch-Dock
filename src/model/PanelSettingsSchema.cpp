@@ -1727,7 +1727,7 @@ const QVector<Descriptor> &schemaFields()
                Normalization::RealRange, 0.88, 0.35, 1.0),
         exposedTo(global("showReflections", Access::Editor, Type::Boolean,
                Normalization::Boolean, true, {}, {}, {},
-               editor("icons-appearance", "Reflection", "switch",
+               editor("icons-appearance", "Reflections", "switch",
                       {"studio"}, "global-renderer")), {"dock-configuration"}),
         exposedTo(global("showIndicators", Access::Editor, Type::Boolean,
                Normalization::Boolean, true, {}, {}, {},

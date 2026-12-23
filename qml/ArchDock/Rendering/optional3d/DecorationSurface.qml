@@ -62,6 +62,9 @@ CustomMaterial {
     property vector4d hoverSpot: Qt.vector4d(0, 0, 0, 0)
     property real hoverLevel: 0
     property vector3d hoverColour: Qt.vector3d(1, 0.25, 0.1)
+    // Whether it mirrors anything: the lamps, the room round it (Icons >
+    // Appearance > Reflections), 1 or 0.
+    property real reflections: 1
 
     shadingMode: CustomMaterial.Shaded
     cullMode: Material.BackFaceCulling

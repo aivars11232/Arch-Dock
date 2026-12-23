@@ -684,9 +684,10 @@ run_private_session() {
                     return 1
                 }
         sed -n '/Edge glow fade/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/glow-fade-edge.log"
-        printf 'Checking 3D edge panels drawn at their render quality and wearing their panelpaper under private KWin.\n'
+        printf 'Checking 3D edge panels drawn at their render quality, wearing their panelpaper, and their reflections and hologram light under private KWin.\n'
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
             "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgePanelDrawsAtItsRenderQuality edgePlateWearsItsPanelpaper \
+            reflectionsAreOnOrOff projectorLightOnlyAddsLight hologramGlowRisesWithItsSetting \
                 >"$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log" 2>&1 || {
                     keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log"
                     tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log" >&2

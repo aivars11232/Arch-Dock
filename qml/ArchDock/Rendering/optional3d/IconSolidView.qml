@@ -19,6 +19,8 @@ View3D {
     readonly property var mesh: icon ? icon.solidMesh : null
     readonly property real depth: icon ? Number(icon.solidDepth || 0) : 0
     readonly property real lighting: icon ? Number(icon.solidLighting) : 0.5
+    // Whether it mirrors the lamps (Icons > Appearance > Reflections).
+    readonly property bool reflections: icon ? icon.showReflection === true : true
     readonly property bool hologram: icon ? icon.hologramDrawn === true : false
     readonly property var hologramColours: icon ? icon.hologramColours || ({}) : ({})
     // The view's size in icons.
@@ -90,6 +92,7 @@ View3D {
         property Material surfaceMaterial: IconSurface {
             roughness: 0.7 - 0.5 * root.lighting
             own: 0.5 * (1 - root.lighting)
+            reflections: root.reflections ? 1 : 0
         }
         // As on a 3D panel: the light models the parts as far as Icon
         // lighting says; the rest is the picture's own brightness.
@@ -103,6 +106,7 @@ View3D {
             alphaCutoff: 0.25
             roughness: 0.7 - 0.5 * root.lighting
             metalness: 0
+            specularAmount: root.reflections ? 1 : 0
             cullMode: Material.BackFaceCulling
         }
         // As a hologram, as on a 3D panel: the solid made of light.

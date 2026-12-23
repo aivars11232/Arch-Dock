@@ -16,3 +16,12 @@ void MAIN()
     if (dot(straightOnSlide, straightOnSlide) > 0.0)
         NORMAL = normalize(NORMAL + normalize(CAMERA_DIRECTION) * dot(straightOnSlide, NORMAL));
 }
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off it mirrors nothing.
+void POST_PROCESS()
+{
+    vec3 matt = DIFFUSE.rgb + EMISSIVE;
+    COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
+}

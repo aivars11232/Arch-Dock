@@ -469,7 +469,7 @@ Item {
                     if (parameters[key] !== undefined && parameters[key] !== null
                             && Number.isFinite(Number(parameters[key])))
                         merged[key] = Number(parameters[key])
-                for (const key of ["transitions", "float", "iconSolid", "hologramIcons", "hologramIconFloat", "hologramBeam",
+                for (const key of ["transitions", "float", "reflections", "iconSolid", "hologramIcons", "hologramIconFloat", "hologramBeam",
                                    "hologramPanel", "hologramPedestals"])
                     if (typeof parameters[key] === "boolean") merged[key] = parameters[key]
                 for (const [key, target] of [["color", "materialColor"], ["material", "materialLook"],

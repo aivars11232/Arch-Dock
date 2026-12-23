@@ -27,10 +27,20 @@ void MAIN()
     BASE_COLOR = vec4(colour, alpha);
     EMISSIVE_COLOR = glow;
     METALNESS = metalness;
-    ROUGHNESS = roughness;
+    ROUGHNESS = mix(roughness, 1.0, metalness * (1.0 - reflections));
     SPECULAR_AMOUNT = specularAmount;
     // Slid to be seen straight on, it is lit with the normal it had before:
     // n = n' - v (s . n'), v toward the viewer.
     if (dot(straightOnSlide, straightOnSlide) > 0.0)
         NORMAL = normalize(NORMAL + normalize(CAMERA_DIRECTION) * dot(straightOnSlide, NORMAL));
+}
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off it mirrors nothing; a metal, whose colour is all
+// mirrored light, is matt.
+void POST_PROCESS()
+{
+    vec3 matt = DIFFUSE.rgb + EMISSIVE;
+    COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt + SPECULAR * metalness;
 }

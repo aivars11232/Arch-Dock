@@ -38,6 +38,8 @@ Node {
     property matrix4x4 cameraTransform: Qt.matrix4x4()
     property real pictureScale: 1
     property real emissionScale: 1
+    // Whether it mirrors the lamps and the room round it.
+    property bool reflections: true
     // The stands' own spin now, in degrees: the piece holds still while the
     // stands turn under it.
     property real turn: 0
@@ -112,6 +114,7 @@ Node {
     }
     DecorationSurface {
         id: surface
+        reflections: root.reflections ? 1 : 0
         objectName: "stand-decoration-surface"
         vertexShader: "decoration-stand.vert"
         albedoMap: TextureInput { texture: albedoTexture }

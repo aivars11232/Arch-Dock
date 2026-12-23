@@ -18,6 +18,13 @@ VARYING vec3 axisZ;
 VARYING float facingUp;
 VARYING vec3 lightWay;
 
+// The light it gives itself, apart from what it mirrors, and how much of it
+// is metal.
+SHARED_VARS {
+    vec3 ownLight;
+    float metal;
+};
+
 // sRGB colours made linear, as built-in materials do.
 vec3 linearColour(vec3 c)
 {
@@ -137,8 +144,10 @@ void MAIN()
     vec3 colour = linearColour(albedo.rgb) * held;
     float occlusion = albedo.a * held;
     float metal = finish.r * held;
-    float rough = mix(0.5, finish.g, held);
-    float coat = finish.b * held;
+    // With reflections off it is matt: its metal takes the room's even light,
+    // and nothing in the room shows on it.
+    float rough = mix(1.0, mix(0.5, finish.g, held), reflections);
+    float coat = finish.b * held * reflections;
     float tent = max(0.0, finish.a * 3.0 - 1.0) * held;
     // A light's own face shows its light, not the room's; what gives its own
     // light (a nebula's picture) gives that share of its colour itself, the
@@ -147,6 +156,7 @@ void MAIN()
     float face = (1.0 - 0.85 * shape.g) * (1.0 - 0.85 * own);
     BASE_COLOR = vec4(colour * face * lit, 1.0);
     METALNESS = metal;
+    SHARED.metal = metal;
     ROUGHNESS = max(rough, 0.04);
     CLEARCOAT_AMOUNT = coat;
     CLEARCOAT_ROUGHNESS = 0.06;
@@ -163,7 +173,7 @@ void MAIN()
     float room = sharp * (1.0 - blur) + 0.7 * blur + tent * 0.85;
     float facing = clamp(dot(n, view), 0.0, 1.0);
     float grazing = 1.0 - facing;
-    float fresnel = grazing * grazing * grazing * grazing * grazing;
+    float fresnel = grazing * grazing * grazing * grazing * grazing * reflections;
     vec3 base = mix(vec3(0.04), colour, metal);
     vec3 mirrored = room * (base + (vec3(1.0) - base) * fresnel) * (0.35 + 0.65 * metal) * occlusion * face;
     float coatShare = (0.05 + 0.95 * fresnel) * coat;
@@ -184,5 +194,16 @@ void MAIN()
     float spot = 1.0 - smoothstep(0.0, 1.0, length(fromSpot));
     vec3 litUp = mix(hoverColour, vec3(1.0), 0.25 * (1.0 - smoothstep(0.0, 0.35, length(fromSpot))));
     vec3 hover = litUp * spot * spot * hoverLevel * 3.5 * step(1e-6, hoverSpot.z);
-    EMISSIVE_COLOR = mirrored + colour * own + lights * emissionScale + hover;
+    SHARED.ownLight = colour * own + lights * emissionScale + hover;
+    EMISSIVE_COLOR = mirrored + SHARED.ownLight;
+}
+
+// What it mirrors never lifts it past white, so a glow in the scene, which
+// spreads what is brighter than white, leaves its reflections as they are.
+// With reflections off only its metal, matt, shows the lamps' light.
+void POST_PROCESS()
+{
+    COLOR_SUM.rgb = reflections > 0.5
+        ? min(COLOR_SUM.rgb, max(DIFFUSE.rgb + SHARED.ownLight, vec3(1.0)))
+        : DIFFUSE.rgb + EMISSIVE + SPECULAR * SHARED.metal;
 }

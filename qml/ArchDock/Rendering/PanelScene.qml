@@ -2872,6 +2872,7 @@ Item {
                     ["scene3DScale", "scale"], ["scene3DScaleX", "scaleX"], ["scene3DScaleY", "scaleY"], ["scene3DFieldOfView", "fieldOfView"],
                     ["scene3DKeyLight", "keyLightBrightness"], ["scene3DFillLight", "fillLightBrightness"],
                     ["scene3DTransitions", "transitions"], ["scene3DFloat", "float"],
+                    ["showReflections", "reflections"],
                     ["scene3DBand", "band"], ["scene3DBend", "bend"],
                     ["scene3DFold", "fold"],
                     ["scene3DColor", "color"], ["scene3DMaterial", "material"],

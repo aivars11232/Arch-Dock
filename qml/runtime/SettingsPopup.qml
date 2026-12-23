@@ -142,12 +142,14 @@ Window {
     // Who shows it along its edge, for the preview to draw it so.
     readonly property string editedPanelHost: editedPanelIsBar ? "bar" : "plasma"
     // A saved profile's copy keeps no shared settings; once applied, the dock
-    // draws it with the desktop's (Magnification), so its preview does too.
+    // draws it with the desktop's (Magnification, Reflections), so its preview
+    // does too.
     readonly property var desktopDrawnGlobals: {
         if (!profileMode || !panelController)
             return ({});
         const drawn = panelController.dockConfiguration(profileReturnPanelId || "bottom") || ({});
-        return ({ magnificationEnabled: drawn.magnificationEnabled, magnification: drawn.magnification });
+        return ({ magnificationEnabled: drawn.magnificationEnabled, magnification: drawn.magnification,
+                  showReflections: drawn.showReflections });
     }
     readonly property var editedProfile: {
         for (const profile of profiles)

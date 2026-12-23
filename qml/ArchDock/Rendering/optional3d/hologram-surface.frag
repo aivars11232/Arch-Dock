@@ -28,7 +28,7 @@ void MAIN()
     vec3 toEye = normalize(CAMERA_POSITION - worldPoint);
     // Kept colours have a narrower rim, so a rounded solid is not edged
     // all over.
-    float rim = pow(1.0 - abs(dot(normalize(worldNormal), toEye)), 2.0 + 2.0 * keepColour);
+    float rim = pow(max(0.0, 1.0 - abs(dot(normalize(worldNormal), toEye))), 2.0 + 2.0 * keepColour);
     float inner = 0.0;
     float edge = 0.0;
     if (usePicture > 0.5) {

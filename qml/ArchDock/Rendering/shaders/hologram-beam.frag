@@ -56,7 +56,7 @@ float streakLayer(float x, float count, float shift, float up, float phase)
 
 void main()
 {
-    float up = 1.0 - qt_TexCoord0.y;
+    float up = clamp(1.0 - qt_TexCoord0.y, 0.0, 1.0);
     float half_ = mix(startHalf, endHalf, pow(up, 0.85));
     float across = (qt_TexCoord0.x - 0.5) / half_;
     float body = 1.0 - smoothstep(0.55, 1.0, abs(across));
@@ -73,7 +73,8 @@ void main()
     float ring = smoothstep(0.86, 1.0, 0.5 + 0.5 * sin((up * 3.0 - time * 0.9) * 6.2831853));
     lit *= 1.0 + motion.z * 1.3 * ring;
     // A bright band sweeping across it.
-    float band = exp(-pow((across - 0.85 * sin(time * 0.8 + seed)) / 0.28, 2.0));
+    float off = (across - 0.85 * sin(time * 0.8 + seed)) / 0.28;
+    float band = exp(-off * off);
     lit *= 1.0 + motion.w * 1.4 * band;
     vec2 grid = vec2(x * 9.0, up * 14.0 - time * 1.2 * motion.x);
     vec2 cell = floor(grid);

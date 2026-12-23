@@ -418,7 +418,7 @@ Item {
     // the scene crashes the scene's teardown), and the mirror images follow
     // the icons' every move through their bindings.
     property bool reflectionsAllowed: true
-    readonly property bool waterReflections: flowingSurface && !moltenFlow && reflectionsAllowed
+    readonly property bool waterReflections: flowingSurface && !moltenFlow && reflections && reflectionsAllowed
         && rendererReady && !sceneConcealed
     readonly property vector3d mirrorNormal: sceneContent.mapDirectionToScene(Qt.vector3d(0, 0, 1)).normalized()
     readonly property vector3d mirrorPoint: sceneContent.mapPositionToScene(Qt.vector3d(0, 0, platformTop))
@@ -542,7 +542,26 @@ Item {
         }
         if (textureMaterial === "picture")
             wearPicture(material)
-        return material
+        return mirroring(material)
+    }
+    // Reflections (Icons > Appearance): one switch for all that mirrors
+    // something here - the lamps in every surface, the studio in a
+    // decoration, the sky and the icons in the water. On, they are soft and
+    // never brighter than white, so no glow, which spreads what is brighter
+    // than white, changes them; off, every surface is matt, a metal keeping
+    // its dark colour.
+    readonly property bool reflections: (sceneDefinition || ({})).reflections !== false
+    // As rough as a surface has to be for a lamp's light on it to stay below
+    // white, at the key light's brightness: smoother, a flat plate mirrored
+    // the lamps as small white dots.
+    readonly property real mirrorRoughness: 0.5 * Math.pow(Math.max(1, bounded("keyLightBrightness", 1, 0, 4)), 0.25)
+    function mirroring(material) {
+        const values = Object.assign({}, material || ({}))
+        const metal = Number(values.metalness || 0) > 0
+        if (!reflections)
+            values.specular = 0
+        values.roughness = !reflections && metal ? 1 : Math.max(Number(values.roughness || 0), mirrorRoughness)
+        return values
     }
     // The theme's own surface texture, for everything drawn in its material:
     // its meshes map it from above, so a pedestal or a part takes the colour
@@ -721,7 +740,7 @@ Item {
             base.emissiveStrength = Math.max(Number(base.emissiveStrength || 0), pedestalGlowAmount * 0.3)
             base.emissiveThroughTexture = false
         }
-        return base
+        return mirroring(base)
     }
     // The stands' glow: how strong, in what colour (the stand's own, or its
     // look's line colour), and the light of its shell - brighter than white
@@ -1442,7 +1461,7 @@ Item {
         const tint = Qt.color(String(values.iconTileColor || "#334155"))
         return {format: "org.archdock.material",
             baseColor: Qt.rgba(0.62 + 0.38 * tint.r, 0.62 + 0.38 * tint.g, 0.62 + 0.38 * tint.b, 1),
-            metalness: 0, roughness: 0.06,
+            metalness: 0, roughness: 0.3,
             opacity: 0.4 * Math.max(0.05, Math.min(1, root.number(values, "iconTileOpacity", 0.8))),
             surfaceOpacity: 1, emissiveColor: base.emissiveColor, emissiveStrength: 0, look: "glass"}
     }
@@ -1453,7 +1472,7 @@ Item {
         const style = LayoutEngine.themeStyle(look, "", 52)
         const palette = PlatformGeometry.paletteFromStyle(style)
         const colour = Qt.rgba(palette.top[0],palette.top[1],palette.top[2],1)
-        return {format: "org.archdock.material", baseColor: look === "minimal"
+        return mirroring({format: "org.archdock.material", baseColor: look === "minimal"
                 ? String(values.iconTileColor || "#334155") : colour,
             metalness: ["metallic", "platform", "plate", "pedestal", "futuristic"].includes(look) ? 0.85 : 0,
             roughness: ["glass", "floating-glass", "crystal"].includes(look) ? 0.12
@@ -1462,7 +1481,7 @@ Item {
                 ? Math.max(0, Math.min(1, root.number(values, "iconTileOpacity", 0.8))) : 1),
             surfaceOpacity: style.alpha, emissiveColor: colour,
             emissiveStrength: ["neon", "plasma", "lightning", "aurora", "futuristic"].includes(look) ? 0.2 : 0,
-            look: look}
+            look: look})
     }
     readonly property int triangleCount: platform.triangleCount
         + partTriangles(panelParts) + entryTriangleCount
@@ -2713,6 +2732,7 @@ Item {
 
     // An icon's or a tile's picture on a flat card, as see-through as it is.
     component PictureCard: StraightOnSurface {
+        reflections: root.reflections ? 1 : 0
         usePicture: 1
         seeThrough: 1
         // Only what is fully clear is left out.
@@ -3230,6 +3250,7 @@ Item {
         }
         PictureRelief {
             id: platformRelief
+            reflections: root.reflections ? 1 : 0
             pictureMap: TextureInput {
                 texture: pictureReliefTexture
                 enabled: root.pictureRelief
@@ -3260,6 +3281,7 @@ Item {
         }
         PictureRelief {
             id: standRelief
+            reflections: root.reflections ? 1 : 0
             pictureMap: TextureInput {
                 texture: pedestalReliefTexture
                 enabled: root.pedestalPictureRelief
@@ -3302,6 +3324,7 @@ Item {
         }
         FlowingSurface {
             id: platformFlow
+            reflections: root.reflections ? 1 : 0
             surfaceMap: TextureInput {
                 texture: flowSurfaceTexture
                 enabled: root.flowingSurface
@@ -4215,7 +4238,7 @@ Item {
                             partDefinition: root.entryParts[index].definition
                             visible: partDefinition.mechanism === root.mechanism
                             meshData: root.entryParts[index].resources.mesh || null
-                            materialData: root.entryParts[index].resources.material || ({})
+                            materialData: root.mirroring(root.entryParts[index].resources.material)
                             surfaceTexture: root.themeTexture
                             surfaceNormalTexture: root.themeNormalTexture
                             openAmount: root.partOpenAmount(partDefinition)
@@ -4467,6 +4490,7 @@ Item {
                             // Its glass, lit as it is seen straight on: the look
                             // of the body material IconStyle3D gives other parts.
                             property Material glass: StraightOnSurface {
+                                reflections: root.reflections ? 1 : 0
                                 surfaceColour: entryNode.bubbleMaterial.baseColor
                                 surfaceOpacity: entryNode.bubbleMaterial.opacity
                                 roughness: entryNode.bubbleMaterial.roughness
@@ -4597,11 +4621,17 @@ Item {
                             scale: Qt.vector3d(glyphModel.scale.x, glyphModel.scale.y,
                                                glyphModel.scale.x * IconSolid.depthStretch(mesh, root.iconDepth))
                             opacity: glyphModel.pictureOpacity
+                            // A hologram is drawn in this order, whatever the
+                            // angle: its dark inside, its light, its glow.
+                            readonly property bool asLight: shown && root.iconHologram.on
+                            readonly property real drawStep: asLight ? entryNode.size * 0.1 : 0
+                            depthBias: drawStep
                             geometry: IconModelGeometry { model: solidModel.mesh }
                             // An object's surface: each point in the object's
                             // own colour there, the light modelling it as far as
                             // Icon lighting says.
                             property Material surfaceMaterial: IconSurface {
+                                reflections: root.reflections ? 1 : 0
                                 roughness: 0.7 - 0.5 * root.iconLighting
                                 own: 0.5 * (1 - root.iconLighting)
                                 straightOnSlide: entryNode.straightOnSlide
@@ -4615,6 +4645,7 @@ Item {
                             // Whole it hides what lies behind it; drawn less than whole
                             // (fading in or out) it lets that through by as much.
                             property Material litMaterial: StraightOnSurface {
+                                reflections: root.reflections ? 1 : 0
                                 readonly property bool fading: entryNode.opacity * solidModel.opacity < 1
                                 usePicture: 1
                                 picture.texture: glyphTexture
@@ -4640,7 +4671,7 @@ Item {
                                 time: root.iconHologramTime
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
-                                brightness: 1 + 0.6 * root.iconHologram.glow
+                                brightness: 1 + 0.3 * root.iconHologram.glow
                                 cullMode: Material.BackFaceCulling
                             }
                             // As a 3D hologram: the solid itself made of light,
@@ -4656,7 +4687,7 @@ Item {
                                 time: root.iconHologramTime
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
-                                brightness: 1 + 0.6 * root.iconHologram.glow
+                                brightness: 1 + 0.3 * root.iconHologram.glow
                                 straightOnSlide: entryNode.straightOnSlide
                             }
                             // An object as a 3D hologram: made of light from its own
@@ -4694,35 +4725,44 @@ Item {
                                     cullMode: Material.FrontFaceCulling
                                 }
                             }
+                            // What a hologram is seen against: its own back,
+                            // nearly black, so that its light keeps its colours on
+                            // a bright desktop, and so that its glow, drawn behind
+                            // it, shines round its shape and not through it.
+                            Model {
+                                objectName: "mesh-hologram-solid-inside-" + entryNode.index
+                                pickable: false
+                                visible: solidModel.asLight
+                                depthBias: 2 * solidModel.drawStep
+                                geometry: solidModel.geometry
+                                materials: HologramInside {}
+                            }
+                            // Its glow (Glow intensity, none at 0), in the glow's
+                            // colour or in its picture's own mean colour, made as
+                            // bright as a light of that colour is.
                             Model {
                                 objectName: "mesh-hologram-solid-glow-" + entryNode.index
-                                readonly property real spread: 1.06 + 0.12 * root.iconHologram.glowReach
-                                // In the glow's colour, or the picture's own as one
-                                // colour, its mean, as bright as a flat hologram's glow
-                                // in its picture's colours: a solid's glow wears no
-                                // picture.
+                                readonly property real spread: 1.03 + 0.03 * root.iconHologram.glowReach
                                 readonly property bool ownGlow: Boolean(root.iconHologramColours.glow
                                     && root.iconHologramColours.glow.own && solidModel.mesh && solidModel.mesh.colour)
                                 readonly property var glowRgb: ownGlow ? solidModel.mesh.colour
                                     : PlatformGeometry.parseColour(root.hologramColour(root.iconHologramColours.glow))
                                         || [0.13, 0.85, 1, 1]
+                                readonly property real strength: root.iconHologram.glow * 2.6
+                                    / Math.max(0.05, glowRgb[0], glowRgb[1], glowRgb[2])
                                 pickable: false
-                                visible: solidModel.threeD && root.iconHologram.on && root.iconHologram.glow > 0
+                                visible: solidModel.asLight && root.iconHologram.glow > 0
+                                // Behind the dark inside, a flat hologram's thin card
+                                // too, which grows hardly thicker with it.
+                                position: Qt.vector3d(0, 0, -entryNode.size * 0.02 / Math.max(1e-6, solidModel.scale.z))
                                 scale: Qt.vector3d(spread, spread, spread)
-                                opacity: 0.85
                                 geometry: solidModel.geometry
-                                materials: PrincipledMaterial {
-                                    baseColor: "#000000"
-                                    roughness: 1
-                                    specularAmount: 0
-                                    emissiveFactor: parent.ownGlow
-                                        ? Qt.vector3d(1.4 * root.iconHologram.glow * parent.glowRgb[0],
-                                                      1.4 * root.iconHologram.glow * parent.glowRgb[1],
-                                                      1.4 * root.iconHologram.glow * parent.glowRgb[2])
-                                        : root.glowLight(parent.glowRgb, root.iconHologram.glow)
-                                    alphaMode: PrincipledMaterial.Blend
-                                    cullMode: Material.FrontFaceCulling
-                                    depthDrawMode: Material.NeverDepthDraw
+                                materials: HologramHalo {
+                                    glowColour: "#ffffff"
+                                    light: Qt.vector3d(parent.glowRgb[0] * parent.strength,
+                                                       parent.glowRgb[1] * parent.strength,
+                                                       parent.glowRgb[2] * parent.strength)
+                                    gathering: 0
                                 }
                             }
                         }
@@ -4777,21 +4817,21 @@ Item {
                                 time: root.iconHologramTime
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
-                                brightness: 1 + 0.6 * root.iconHologram.glow
+                                brightness: 1 + 0.3 * root.iconHologram.glow
                                 cullMode: Material.NoCulling
                             }
                             materials: root.iconHologram.on ? [hologramMaterial] : [litMaterial]
                         }
-                        // A flat hologram's glow: its picture's shape, a little
-                        // larger, just behind it, brighter than white in the glow's
-                        // colour or the picture's own, which the view spreads round
-                        // it. A 3D hologram's is a shell of its solid.
+                        // A hologram's glow until its solid is cut: its picture's
+                        // shape, a little larger, just behind it, brighter than
+                        // white in the glow's colour or the picture's own, which
+                        // the view spreads round it. The solid's is a shell of it.
                         Model {
                             objectName: "mesh-hologram-glow-" + entryNode.index
                             source: "#Rectangle"
                             pickable: false
                             visible: root.iconHologram.on && root.iconHologram.glow > 0 && glyphModel.visible
-                                && !solidModel.threeD
+                                && !solidModel.shown
                             position: Qt.vector3d(glyphModel.position.x, glyphModel.position.y, -entryNode.size * 0.02)
                             eulerRotation: glyphModel.eulerRotation
                             scale: Qt.vector3d(glyphModel.scale.x * (1.06 + 0.12 * root.iconHologram.glowReach),
@@ -4931,7 +4971,7 @@ Item {
                     visible: partDefinition.mechanism === root.mechanism && !root.decorationShown
                     meshData: PlatformGeometry.foldMesh(root.panelParts[index].resources.mesh || null,
                         root.platformFold, root.baseTopHeight)
-                    materialData: root.panelParts[index].resources.material || ({})
+                    materialData: root.mirroring(root.panelParts[index].resources.material)
                     surfaceTexture: root.themeTexture
                     surfaceNormalTexture: root.themeNormalTexture
                     openAmount: root.partOpenAmount(partDefinition)
@@ -4954,6 +4994,7 @@ Item {
                     ? Number(root.decorationLine.hiltAt) : -1
                 unit: root.platformScale
                 halfWidth: root.decorationHalfWidth
+                reflections: root.reflections
                 fold: root.platformFold
                 lightDirection: keyLight.forward.times(-1)
                 cameraTransform: camera.sceneTransform
@@ -4999,6 +5040,7 @@ Item {
                     : root.pedestalKind === "column" ? 0.4 * root.pedestalThickness / Math.max(1e-6, root.pedestalShapeScale)
                     : root.pedestalThickness
                 panelDecoration: platformDecoration
+                reflections: root.reflections
                 lightDirection: keyLight.forward.times(-1)
                 cameraTransform: camera.sceneTransform
                 pictureScale: platformDecoration.pictureScale
