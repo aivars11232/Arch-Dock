@@ -767,7 +767,10 @@ function scene(decoration, path, halfWidth, slots, options) {
                 for (const line of centreLines(e.rings))
                     tubes.push(Object.assign({ points: line.points, closed: line.closed, body: true, cap: cap }, looks))
             } else {
-                for (const spine of e.spines || [])
+                // Drawn by its outline alone (a hilt, a column's shaft, a
+                // hull's arm) it has no centre line to sweep a tube along.
+                if (!(e.spines || []).length) return true
+                for (const spine of e.spines)
                     tubes.push(Object.assign({ points: spine.map(function(p) { return [p[0], p[1], round1(p[2] / 2)] }),
                                                closed: false, body: false }, looks))
             }
@@ -788,6 +791,17 @@ function scene(decoration, path, halfWidth, slots, options) {
         }
     }
     return result
+}
+
+// The decoration as a stand wears a piece of it: without the round things
+// that stand on the band in one place (a hilt, a column's shaft, a broom's
+// body), which are no part of its surface. Null when it has none.
+function withoutRoundParts(decoration) {
+    const contour = decoration && decoration.contour
+    const round = function(part) { return part.shade === "cylinder" }
+    if (!contour || !(contour.parts || []).some(round)) return null
+    return Object.assign({}, decoration, { contour: Object.assign({}, contour, {
+        parts: contour.parts.filter(function(part) { return !round(part) }) }) })
 }
 
 // A band's centre line and its half width at each point, from its outline

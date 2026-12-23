@@ -62,6 +62,10 @@ Node {
     property real hologramTime: 0
     property real hologramFlicker: 0
     property real hologramBrightness: 1
+    property color hologramGlowColour: "#22d9ff"
+    property real hologramGlowStrength: 0
+    // Drawn this much earlier than its place in the view says (Model).
+    property real depthBias: 0
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool ready: decorationBaker.triangleCount > 0
@@ -210,30 +214,23 @@ Node {
     }
     readonly property size mapSize: decorationBaker.mapSize.width > 0 ? decorationBaker.mapSize : Qt.size(1, 1)
 
-    // Each map read clamped at its edges; a light's map, like the others,
-    // with its blurrier levels for the steep sides.
-    component SurfaceMap: Texture {
-        tilingModeHorizontal: Texture.ClampToEdge
-        tilingModeVertical: Texture.ClampToEdge
-        generateMipmaps: true
-        mipFilter: Texture.Linear
-    }
     // Its own colours, worn lit or as a hologram's.
-    SurfaceMap {
+    DecorationTexture {
         id: albedoTexture
-        textureData: DecorationMap { baker: decorationBaker; map: "albedo" }
+        baker: decorationBaker
+        map: "albedo"
     }
     DecorationSurface {
         id: surfaceMaterial
         albedoMap: TextureInput { texture: albedoTexture }
-        finishMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "finish" } } }
-        shapeMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "shape" } } }
-        lightsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "lights" } } }
-        starsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "stars" } } }
-        starsBMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "starsB" } } }
-        blinkAMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "blinkA" } } }
-        blinkBMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "blinkB" } } }
-        arcsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: decorationBaker; map: "arcs" } } }
+        finishMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "finish" } }
+        shapeMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "shape" } }
+        lightsMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "lights" } }
+        starsMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "stars" } }
+        starsBMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "starsB" } }
+        blinkAMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "blinkA" } }
+        blinkBMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "blinkB" } }
+        arcsMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "arcs" } }
         lightsRect: root.lightRect("lights")
         starsRect: root.lightRect("stars")
         starsBRect: root.lightRect("starsB")
@@ -272,13 +269,11 @@ Node {
     }
 
     // The bark of what is round all the way round.
-    Texture {
+    DecorationTexture {
         id: barkTexture
-        textureData: DecorationMap { baker: decorationBaker; map: "tubeBark" }
-        generateMipmaps: true
-        mipFilter: Texture.Linear
-        tilingModeHorizontal: Texture.Repeat
-        tilingModeVertical: Texture.Repeat
+        baker: decorationBaker
+        map: "tubeBark"
+        repeats: true
     }
     // As a hologram: the solid and its tubes see-through, their colours
     // made light, folded with the platform.
@@ -303,6 +298,8 @@ Node {
         time: root.hologramTime
         flicker: root.hologramFlicker
         brightness: root.hologramBrightness
+        glowColour: root.hologramGlowColour
+        glowStrength: root.hologramGlowStrength
     }
     HologramPart {
         id: hologramTubes
@@ -316,6 +313,8 @@ Node {
         time: hologramSolid.time
         flicker: hologramSolid.flicker
         brightness: hologramSolid.brightness
+        glowColour: hologramSolid.glowColour
+        glowStrength: hologramSolid.glowStrength
     }
 
     // The decoration's pixels are the scene's: the platform's units are
@@ -326,6 +325,7 @@ Node {
         Model {
             id: solid
             objectName: "mesh-platform-decoration"
+            depthBias: root.depthBias
             visible: root.ready
             pickable: true
             geometry: DecorationSolid { id: solidGeometry; baker: decorationBaker }
@@ -335,6 +335,7 @@ Node {
         // tubes wearing their bark.
         Model {
             objectName: "mesh-platform-decoration-tubes"
+            depthBias: root.depthBias
             visible: root.ready
             pickable: true
             geometry: DecorationSolid { baker: decorationBaker; part: "tubes" }
@@ -344,11 +345,8 @@ Node {
     DecorationTube {
         id: tubeMaterial
         barkMap: TextureInput { texture: barkTexture }
-        reliefMap: TextureInput { texture: Texture { textureData: DecorationMap { baker: decorationBaker; map: "tubeRelief" }
-                                                     generateMipmaps: true; mipFilter: Texture.Linear
-                                                     tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat } }
-        capMap: TextureInput { texture: Texture { textureData: DecorationMap { baker: decorationBaker; map: "tubeCap" }
-                                                  generateMipmaps: true; mipFilter: Texture.Linear } }
+        reliefMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeRelief"; repeats: true } }
+        capMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeCap"; repeats: true } }
         hasRelief: decorationBaker.tubeReliefDepth > 0 ? 1 : 0
         reliefDepth: Math.max(0.01, decorationBaker.tubeReliefDepth)
         roughness: decorationBaker.tubeRoughness

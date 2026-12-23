@@ -46,5 +46,9 @@ void MAIN()
     float scan = 0.7 + 0.3 * sin((FRAGCOORD.y / max(1.0, lineSpacing) + time * 1.6) * 6.2831853);
     float blink = 1.0 - min(1.0, flicker) * 0.55 * step(1.0 - 0.06 * flicker, hash(floor(time * 14.0)));
     float alpha = a * (0.55 * body + 0.45 * max(outer, inner)) * blink;
-    FRAGCOLOR = vec4(result * scan * 1.15 * alpha * brightness, 0.0);
+    // The glow's light, along the outline alone: a face turned to the eye
+    // keeps its own look.
+    vec3 ownGlow = lit / max(0.05, max(lit.r, max(lit.g, lit.b)));
+    vec3 halo = mix(glowColour.rgb, ownGlow, own.w) * pow(outer, 2.0 - keepColour) * a * glowStrength;
+    FRAGCOLOR = vec4(result * scan * 1.15 * alpha * brightness + halo, 0.0);
 }

@@ -157,9 +157,11 @@ void DecorationMap::refresh()
             data = QByteArray(reinterpret_cast<const char *>(none), sizeof(none));
         }
     }
+    const bool another = !textureData().isEmpty() && this->size() == size;
     setFormat(colour ? QQuick3DTextureData::RGBA8 : QQuick3DTextureData::RGBA16F);
     setSize(size);
     setHasTransparency(false);
     setTextureData(data);
     update();
+    if (another) emit replaced();
 }

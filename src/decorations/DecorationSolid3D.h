@@ -58,7 +58,8 @@ private:
 // ("lights", "stars", "starsB", "blinkA", "blinkB", "arcs"), which covers
 // only DecorationBaker::lightRect of the surface, or its tubes' bark
 // ("tubeBark", "tubeRelief", "tubeCap"). A map the decoration does not have
-// is one dark pixel.
+// is one dark pixel. In QML it is worn through DecorationTexture, which
+// answers `replaced`.
 class DecorationMap : public QQuick3DTextureData
 {
     Q_OBJECT
@@ -77,6 +78,8 @@ public:
 signals:
     void bakerChanged();
     void mapChanged();
+    // Another picture of the same size has taken the last one's place.
+    void replaced();
 
 private:
     void refresh();

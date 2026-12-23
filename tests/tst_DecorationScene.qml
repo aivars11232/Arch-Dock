@@ -35,6 +35,47 @@ TestCase {
         }
     }
 
+    // In a 3D scene a round part becomes a tube along its centre line; one
+    // drawn by its outline alone (a hull's arm, a column's shaft) has none
+    // and stays an element, or it would be missing there.
+    function test_everyRoundPartIsInTheSolidScene() {
+        const outlined = []
+        for (const decoration of DecorationCatalogue.decorations) {
+            const flat = DecorationScene.scene(decoration, bar(), 26, [60, 240, 420, 600], { step: 4 })
+            const solid = DecorationScene.scene(decoration, bar(), 26, [60, 240, 420, 600], { step: 4, solids: true })
+            const drawn = solid.elements.map(function(e) { return JSON.stringify(e.rings || []) })
+            const parts = flat.elements.filter(function(e) { return e.solid === "round" && e.role === "part" })
+            for (const part of parts) {
+                if ((part.spines || []).length) {
+                    verify(solid.tubes.length > 0, decoration.id)
+                    continue
+                }
+                verify(drawn.includes(JSON.stringify(part.rings)), decoration.id + " keeps its " + part.kind)
+                if (!outlined.includes(decoration.id)) outlined.push(decoration.id)
+            }
+        }
+        verify(outlined.includes("raptor-hull") && outlined.includes("marble-column"), outlined.join(", "))
+    }
+
+    // A stand wears a piece of the band, not what stands on it in one place:
+    // a hilt there raised the icon over every stand.
+    function test_aStandsPieceHasNoRoundParts() {
+        const without = []
+        for (const decoration of DecorationCatalogue.decorations) {
+            const piece = DecorationScene.withoutRoundParts(decoration)
+            const parts = decoration.contour.parts || []
+            compare(piece !== null, parts.some(function(p) { return p.shade === "cylinder" }), decoration.id)
+            if (!piece) continue
+            without.push(decoration.id)
+            const elements = DecorationScene.scene(piece, bar(), 26, [], { step: 4, solids: true }).elements
+            verify(!elements.some(function(e) { return e.solid === "round" }), decoration.id)
+            verify(elements.length > 0, decoration.id)
+            compare(piece.id, decoration.id)
+        }
+        verify(without.includes("plasma-blade-red") && without.includes("raptor-hull"), without.join(", "))
+        compare(DecorationScene.withoutRoundParts(null), null)
+    }
+
     function test_motionLoopsMeetThemselves() {
         compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("starship-red-core")), 0)
         compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("carina-nebula")), 12)

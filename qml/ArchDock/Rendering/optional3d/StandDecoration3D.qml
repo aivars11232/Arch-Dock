@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick3D
 import ArchDock.Rendering 1.0
 import ArchDock.Decorations 1.0
-import ArchDock.Decorations3D 1.0
 
 // A panel's decoration worn by its stands (a stand's Look "Same as the panel"
 // on a panel wearing one): one short straight piece of it, worked out once
@@ -80,6 +79,7 @@ Node {
         relief: true
         directory: Qt.resolvedUrl("..")
         decoration: root.entry ? root.decoration : ""
+        decorationData: DecorationScene.withoutRoundParts(root.entry)
         // Along x, its outer side toward -y as the stands lie on the panel
         // (their +y toward the band's inner side); y down as on a flat panel.
         path: root.entry ? ({ points: [{ x: -root.pieceLength / 2, y: 0 }, { x: root.pieceLength / 2, y: 0 }],
@@ -104,30 +104,25 @@ Node {
     }
     readonly property size mapSize: baker.mapSize.width > 0 ? baker.mapSize : Qt.size(1, 1)
 
-    component SurfaceMap: Texture {
-        tilingModeHorizontal: Texture.ClampToEdge
-        tilingModeVertical: Texture.ClampToEdge
-        generateMipmaps: true
-        mipFilter: Texture.Linear
-    }
     // Its own colours, worn lit or as light.
-    SurfaceMap {
+    DecorationTexture {
         id: albedoTexture
-        textureData: DecorationMap { baker: baker; map: "albedo" }
+        baker: baker
+        map: "albedo"
     }
     DecorationSurface {
         id: surface
         objectName: "stand-decoration-surface"
         vertexShader: "decoration-stand.vert"
         albedoMap: TextureInput { texture: albedoTexture }
-        finishMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "finish" } } }
-        shapeMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "shape" } } }
-        lightsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "lights" } } }
-        starsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "stars" } } }
-        starsBMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "starsB" } } }
-        blinkAMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "blinkA" } } }
-        blinkBMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "blinkB" } } }
-        arcsMap: TextureInput { texture: SurfaceMap { textureData: DecorationMap { baker: baker; map: "arcs" } } }
+        finishMap: TextureInput { texture: DecorationTexture { baker: baker; map: "finish" } }
+        shapeMap: TextureInput { texture: DecorationTexture { baker: baker; map: "shape" } }
+        lightsMap: TextureInput { texture: DecorationTexture { baker: baker; map: "lights" } }
+        starsMap: TextureInput { texture: DecorationTexture { baker: baker; map: "stars" } }
+        starsBMap: TextureInput { texture: DecorationTexture { baker: baker; map: "starsB" } }
+        blinkAMap: TextureInput { texture: DecorationTexture { baker: baker; map: "blinkA" } }
+        blinkBMap: TextureInput { texture: DecorationTexture { baker: baker; map: "blinkB" } }
+        arcsMap: TextureInput { texture: DecorationTexture { baker: baker; map: "arcs" } }
         lightsRect: root.lightRect("lights")
         starsRect: root.lightRect("stars")
         starsBRect: root.lightRect("starsB")

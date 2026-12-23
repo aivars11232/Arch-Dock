@@ -819,10 +819,15 @@ Item {
         || [0.5, 0.83, 1, 1]
     readonly property vector3d tileGlowLight: glowLight(tileGlowRgb, tileGlowAmount)
     readonly property real tileGlowSpread: 1.04 + 0.08 * tileGlowReach
-    readonly property real pedestalGlowSpread: 1.06 + 0.08 * pedestalGlowReach
-    readonly property vector3d pedestalGlowShift: {
+    readonly property real pedestalGlowSpread: standGlowSpread(pedestalGlowReach)
+    readonly property vector3d pedestalGlowShift: standShellShift(pedestalGlowSpread)
+    // A stand's glow shell, this many times the stand's size at that Glow
+    // reach.
+    function standGlowSpread(reach) { return 1.06 + 0.08 * reach }
+    // Where a stand's shell, `spread` times its size, stands round it.
+    function standShellShift(spread) {
         const box = pedestalBox || [0, 0, 0, 0, 0, 0]
-        const share = pedestalGlowSpread - 1
+        const share = spread - 1
         return Qt.vector3d(-(box[0] + box[3]) / 2 * share, -(box[1] + box[4]) / 2 * share,
                            -(box[2] + box[5]) / 2 * share)
     }
@@ -857,7 +862,11 @@ Item {
     readonly property real litPanelReach: panelHologramShown
         ? (panelHologram.glow > 0 ? panelHologram.glowReach : 0)
         : panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0
-    readonly property real bloomReach: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0, litPanelReach,
+    // The stands' the same (Pedestals > Hologram, else Pedestals > Glow).
+    readonly property real litStandReach: standHologramShown
+        ? (standHologram.glow > 0 ? standHologram.glowReach : 0)
+        : pedestalGlowAmount > 0 ? pedestalGlowReach : 0
+    readonly property real bloomReach: Math.max(litStandReach, litPanelReach,
                                                 iconGlowAmount > 0 || motionGlowCount > 0 ? iconGlowReach : 0,
                                                 tileGlowAmount > 0 ? tileGlowReach : 0,
                                                 iconHologram.beam && iconHologram.beamGlow > 0
@@ -875,8 +884,7 @@ Item {
     readonly property bool glowLitBesidesMotion: pedestalGlowAmount > 0 || panelGlowing || panelGlowAmount > 0
         || iconGlowAmount > 0 || tileGlowAmount > 0 || (decorationShown && platformDecoration.glows)
         || hologramShown
-    readonly property real glowReachBesidesMotion: Math.max(pedestalGlowAmount > 0 ? pedestalGlowReach : 0,
-                                                            litPanelReach,
+    readonly property real glowReachBesidesMotion: Math.max(litStandReach, litPanelReach,
                                                             iconGlowAmount > 0 ? iconGlowReach : 0,
                                                             tileGlowAmount > 0 ? tileGlowReach : 0,
                                                             iconHologram.beam && iconHologram.beamGlow > 0
@@ -983,7 +991,24 @@ Item {
     function hologramOwn(colours) {
         const c = colours || ({})
         return Qt.vector4d(c.outline && c.outline.own ? 1 : 0, c.inline && c.inline.own ? 1 : 0,
-                           c.volume && c.volume.own ? 1 : 0, 0)
+                           c.volume && c.volume.own ? 1 : 0, c.glow && c.glow.own ? 1 : 0)
+    }
+    // How bright a panel's or a stand's own glow is (Glow intensity, 0 to
+    // 1.5): on top of the hologram's own light it goes past white, by which
+    // the view spreads it, and leaves the icons clear.
+    function hologramGlowStrength(settings) {
+        return settings.glow > 0 ? 0.4 + 0.7 * settings.glow : 0
+    }
+    // The glow's colour, or its material's (`ownColour`).
+    function hologramGlowRgb(colours, ownColour) {
+        return PlatformGeometry.parseColour(String(colours.glow.own ? ownColour : colours.glow.colour))
+            || [0.6, 0.85, 1, 1]
+    }
+    // That light in its colour.
+    function hologramGlowLight(settings, colours, ownColour) {
+        const rgb = hologramGlowRgb(colours, ownColour)
+        const light = hologramGlowStrength(settings) / Math.max(0.05, rgb[0], rgb[1], rgb[2])
+        return Qt.vector3d(rgb[0] * light, rgb[1] * light, rgb[2] * light)
     }
     // The stands and the platform as holograms: in their own material's
     // colour, or their set's.
@@ -1016,8 +1041,54 @@ Item {
         seed: 0.37
         body: 0.75
         brightness: 0.6 + 0.4 * root.panelHologram.glow
+        // A platform of a theme's own has no rim to light (below).
+        glowColour: root.hologramColour(root.panelHologramColours.glow)
+        glowStrength: root.platformHologramRim ? 0 : root.hologramGlowStrength(root.panelHologram)
         cullMode: Material.BackFaceCulling
     }
+    // The glow round a holographic platform: its rim drawn once more in the
+    // glow's light. Round a holographic stand: the stand, a little larger,
+    // seen from inside.
+    readonly property var platformHologramRim: {
+        const rim = Number((platformMesh || ({})).rimOffset || 0)
+        if (!panelHologramShown || !(panelHologram.glow > 0) || rim <= 0)
+            return null
+        const mesh = extrudedMesh(platformMesh, 0.004)
+        if (mesh)
+            mesh.indexes = mesh.indexes.slice(rim)
+        return mesh
+    }
+    readonly property bool standHologramGlows: standHologramShown && standHologram.glow > 0
+    readonly property real standHologramSpread: standGlowSpread(standHologram.glowReach)
+    readonly property vector3d standHologramShift: standShellShift(standHologramSpread)
+    HologramHalo {
+        id: platformHologramGlow
+        glowColour: "#ffffff"
+        light: root.hologramGlowLight(root.panelHologram, root.panelHologramColours, platformHologramMaterial.ownColour)
+        gathering: 0
+        cullMode: Material.NoCulling
+    }
+    HologramHalo {
+        id: standHologramGlow
+        glowColour: "#ffffff"
+        light: root.glowLight(root.hologramGlowRgb(root.standHologramColours, standHologramMaterial.ownColour),
+                              root.standHologram.glow)
+        gathering: 0
+        // Less than round a solid stand: its light is added to the desktop's.
+        strength: 0.7
+    }
+    // A holographic stand hides nothing, so the inside of its glow shell
+    // would shine through it and burn it white. Its body, unseen, hides the
+    // shell as a solid stand does (underGlow): the light lies round the
+    // stand and its face keeps its own look. What the stand stands on is
+    // drawn before that body (underStandsBias) and still shows through.
+    HologramHalo {
+        id: standHologramBody
+        light: Qt.vector3d(0, 0, 0)
+        depthDrawMode: Material.AlwaysDepthDraw
+        cullMode: Material.BackFaceCulling
+    }
+    readonly property real underStandsBias: standHologramGlows ? cameraDistance * 8 : 0
     // The camera's right and up, seen from the entries' frame: how far an
     // icon turned to face the viewer leans toward the platform. Its stand
     // and icon rise by that much, so no part of them dips into the platform
@@ -3887,6 +3958,25 @@ Item {
                             position: root.pedestalGlowShift
                             scale: Qt.vector3d(root.pedestalGlowSpread, root.pedestalGlowSpread, root.pedestalGlowSpread)
                         }
+                        IconStyle3D {
+                            objectName: "mesh-pedestal-hologram-body-" + entryNode.index
+                            visible: root.standHologramGlows
+                            meshData: root.pedestalMesh
+                            materialData: ({})
+                            shellMaterial: standHologramBody
+                            // Just before its glow shell.
+                            depthBias: 0.01
+                        }
+                        IconStyle3D {
+                            objectName: "mesh-pedestal-hologram-glow-" + entryNode.index
+                            visible: root.standHologramGlows
+                            meshData: root.pedestalMesh
+                            materialData: ({})
+                            shellMaterial: standHologramGlow
+                            position: root.standHologramShift
+                            scale: Qt.vector3d(root.standHologramSpread, root.standHologramSpread,
+                                               root.standHologramSpread)
+                        }
                     }
                 }
                 Node {
@@ -3949,6 +4039,25 @@ Item {
                                     position: root.pedestalGlowShift
                                     scale: Qt.vector3d(root.pedestalGlowSpread, root.pedestalGlowSpread,
                                                        root.pedestalGlowSpread)
+                                }
+                                IconStyle3D {
+                                    objectName: "mesh-pedestal-facing-hologram-body-" + entryNode.index
+                                    visible: root.standHologramGlows
+                                    meshData: root.pedestalMesh
+                                    materialData: ({})
+                                    shellMaterial: standHologramBody
+                                    // Just before its glow shell.
+                                    depthBias: 0.01
+                                }
+                                IconStyle3D {
+                                    objectName: "mesh-pedestal-facing-hologram-glow-" + entryNode.index
+                                    visible: root.standHologramGlows
+                                    meshData: root.pedestalMesh
+                                    materialData: ({})
+                                    shellMaterial: standHologramGlow
+                                    position: root.standHologramShift
+                                    scale: Qt.vector3d(root.standHologramSpread, root.standHologramSpread,
+                                                       root.standHologramSpread)
                                 }
                             }
                         }
@@ -4662,6 +4771,7 @@ Item {
                 visible: !root.decorationShown
                 pickable: true
                 underGlow: root.platformGlowMesh !== null
+                depthBias: root.underStandsBias + (underGlow ? 10 : 0)
                 meshData: root.platformMesh
                 materialData: root.platformMaterial
                 surfaceTexture: root.themeTexture
@@ -4681,7 +4791,15 @@ Item {
                     // as if furthest away: its light, all round the band,
                     // never shows through an icon's soft edge in front of it.
                     depthBias: root.generatedPlatform !== null && root.generatedPlatform.shape === "mobius"
-                        ? root.cameraDistance * 8 : 0
+                        ? root.cameraDistance * 8 : root.underStandsBias
+                }
+                IconStyle3D {
+                    objectName: "mesh-platform-hologram-glow"
+                    visible: root.platformHologramRim !== null
+                    meshData: root.platformHologramRim
+                    materialData: ({})
+                    shellMaterial: platformHologramGlow
+                    depthBias: root.underStandsBias
                 }
                 IconStyle3D {
                     objectName: "mesh-platform-glow-wash"
@@ -4689,6 +4807,7 @@ Item {
                     meshData: root.platformWashMesh
                     materialData: ({})
                     shellMaterial: platformWashMaterial
+                    depthBias: root.underStandsBias
                     opacity: root.panelGlowWash
                 }
             }
@@ -4743,6 +4862,10 @@ Item {
                 hologramTime: platformHologramMaterial.time
                 hologramFlicker: platformHologramMaterial.flicker
                 hologramBrightness: platformHologramMaterial.brightness
+                hologramGlowColour: platformHologramMaterial.glowColour
+                // Its outline is thinner than a platform's rim.
+                hologramGlowStrength: 2 * root.hologramGlowStrength(root.panelHologram)
+                depthBias: root.underStandsBias
             }
             // The panel's decoration as its stands wear it: one piece of it
             // worked out for them all, lit as the panel's is and its lights

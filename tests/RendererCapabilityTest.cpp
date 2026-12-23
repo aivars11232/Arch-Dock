@@ -36,6 +36,7 @@
 #include <QElapsedTimer>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -3473,6 +3474,230 @@ private slots:
         QTRY_VERIFY2(qAbs(scene->property("wheelRotationTarget").toDouble() - before - 15) < 0.01,
                      qPrintable(QStringLiteral("straight after the view grew: target %1 from %2")
                                     .arg(scene->property("wheelRotationTarget").toDouble()).arg(before)));
+    }
+
+    // A 3D holographic panel, its decoration drawn as light and holographic
+    // stands glow as their own settings say (Panels and Pedestals >
+    // Hologram): the light lies on the desktop round them, further with
+    // more reach, in the glow's colour, and is gone at no intensity.
+    void holographicGlowShinesRoundPanelsAndStands_data()
+    {
+        QTest::addColumn<QVariantMap>("look");
+        QTest::addColumn<QString>("part");
+        QTest::newRow("panel") << QVariantMap{{QStringLiteral("hologramPanel"), true}} << QStringLiteral("Panel");
+        QTest::newRow("decorated panel") << QVariantMap{{QStringLiteral("hologramPanel"), true},
+            {QStringLiteral("panelDecoration"), QStringLiteral("starship-red-core")}} << QStringLiteral("Panel");
+        QTest::newRow("stands") << QVariantMap{{QStringLiteral("hologramPedestals"), true},
+            {QStringLiteral("pedestalShape"), QStringLiteral("disc")}} << QStringLiteral("Pedestal");
+        QTest::newRow("stands on a holographic panel") << QVariantMap{{QStringLiteral("hologramPanel"), true},
+            {QStringLiteral("hologramPanelGlow"), 0.0}, {QStringLiteral("hologramPedestals"), true},
+            {QStringLiteral("pedestalShape"), QStringLiteral("disc")}} << QStringLiteral("Pedestal");
+    }
+
+    void holographicGlowShinesRoundPanelsAndStands()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QFETCH(QVariantMap, look);
+        QFETCH(QString, part);
+        const QString glyphFixture = QFINDTESTDATA("fixtures/icon-style-v1/assets/base.svg");
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                required property string glyphFixture
+                property var look: ({})
+                panelDefinition: Object.assign({rendererTier: "true3d", layout: "ring", layoutRadius: 120,
+                    iconTilesEnabled: false, scene3DQuality: "low", iconSize: 40, spacing: 8, layoutPadding: 10,
+                    scene3DTransitions: false, scene3DIconDepth: 0, scene3DCameraPitch: 25}, look)
+                animationProfiles: ({reducedMotion: true})
+                entryDelegateContext: ({hostKind: "free"})
+                orderedEntries: [0, 1, 2, 3].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyphFixture}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/HologramGlowConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.setColor(QColor(48, 48, 48));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+            {QStringLiteral("glyphFixture"), QUrl::fromLocalFile(glyphFixture).toString()}}));
+        QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+        auto *scene = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(scene);
+        scene->setParentItem(window.contentItem());
+        scene->setPosition(QPointF(scene->width(), scene->height()));
+        window.resize(qCeil(scene->width() * 3), qCeil(scene->height() * 3));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+        auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+        QVERIFY(renderer);
+        const QString frames = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+        const auto frameOf = [&](double glow, double reach, const QString &colour) {
+            QVariantMap definition = look;
+            definition.insert(QStringLiteral("hologram%1Glow").arg(part), glow);
+            definition.insert(QStringLiteral("hologram%1GlowReach").arg(part), reach);
+            definition.insert(QStringLiteral("hologram%1GlowColor").arg(part), colour);
+            scene->setProperty("look", definition);
+            if (look.contains(QStringLiteral("panelDecoration")))
+                (void)QTest::qWaitFor([&]() { return renderer->property("decorationShown").toBool(); }, 20000);
+            (void)QTest::qWaitFor([&]() {
+                return renderer->property("overflowX").toDouble() >= renderer->property("glowReach").toDouble();
+            });
+            QTest::qWait(900);
+            const QImage frame = window.grabWindow().convertToFormat(QImage::Format_RGB32);
+            if (!frames.isEmpty())
+                frame.save(QStringLiteral("%1/holo-glow-%2-%3-%4%5.png").arg(frames,
+                    QString::fromLatin1(QTest::currentDataTag()).replace(QLatin1Char(' '), QLatin1Char('-')))
+                    .arg(glow).arg(reach).arg(colour.isEmpty() ? QString() : QStringLiteral("-coloured")));
+            return frame;
+        };
+        const QImage unlit = frameOf(0.0, 1.0, QString());
+        // The light added to the bare desktop, red, green and blue.
+        const auto lightOnDesktop = [&](const QImage &frame) {
+            std::array<double, 3> light{};
+            for (int y = 0; y < unlit.height(); ++y)
+                for (int x = 0; x < unlit.width(); ++x) {
+                    const QRgb before = unlit.pixel(x, y), after = frame.pixel(x, y);
+                    if (qAbs(qRed(before) - 48) > 1 || qAbs(qGreen(before) - 48) > 1 || qAbs(qBlue(before) - 48) > 1)
+                        continue;
+                    light[0] += (qRed(after) - qRed(before)) / 255.0;
+                    light[1] += (qGreen(after) - qGreen(before)) / 255.0;
+                    light[2] += (qBlue(after) - qBlue(before)) / 255.0;
+                }
+            return light;
+        };
+        const auto total = [](const std::array<double, 3> &light) { return light[0] + light[1] + light[2]; };
+        const QImage close = frameOf(1.0, 0.0, QString());
+        const double near = total(lightOnDesktop(close));
+        const double far = total(lightOnDesktop(frameOf(1.0, 1.0, QString())));
+        const auto red = lightOnDesktop(frameOf(1.0, 1.0, QStringLiteral("#ff2010")));
+        const QString measured = QStringLiteral("light on the desktop: %1 at no reach, %2 at full reach, "
+                                                "in red %3 %4 %5").arg(near).arg(far).arg(red[0]).arg(red[1]).arg(red[2]);
+        qInfo().noquote() << measured;
+        QVERIFY2(near > 60, qPrintable(measured));
+        QVERIFY2(far > near * 1.5, qPrintable(measured));
+        // The hologram's own light shines along, so not in red alone.
+        QVERIFY2(red[0] > 1.5 * red[2] && red[0] > 60, qPrintable(measured));
+        // Round a stand, never through it: its face is not burnt white.
+        if (part == QLatin1String("Pedestal")) {
+            int white = 0;
+            for (int y = 0; y < close.height(); ++y)
+                for (int x = 0; x < close.width(); ++x) {
+                    const QRgb pixel = close.pixel(x, y);
+                    white += qMin(qRed(pixel), qMin(qGreen(pixel), qBlue(pixel))) >= 253 ? 1 : 0;
+                }
+            QVERIFY2(white < 1500, qPrintable(QStringLiteral("%1 white pixels on four stands").arg(white)));
+        }
+    }
+
+    // A decoration picked after another one of the same shape and size looks
+    // as it does when it is picked first. Its texture's smaller copies, which
+    // the steep sides show, stayed the last one's: a red blade shone green.
+    void aNewDecorationKeepsNothingOfTheLast_data()
+    {
+        QTest::addColumn<QVariantMap>("look");
+        QTest::newRow("panel") << QVariantMap{};
+        QTest::newRow("stands") << QVariantMap{{QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+                                               {QStringLiteral("pedestalMaterial"), QStringLiteral("panel")}};
+        QTest::newRow("holographic panel") << QVariantMap{{QStringLiteral("hologramPanel"), true}};
+    }
+
+    void aNewDecorationKeepsNothingOfTheLast()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QFETCH(QVariantMap, look);
+        const QString glyphFixture = QFINDTESTDATA("fixtures/icon-style-v1/assets/base.svg");
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                required property string glyphFixture
+                property var look: ({})
+                panelDefinition: Object.assign({rendererTier: "true3d", layout: "ring", layoutRadius: 120,
+                    iconTilesEnabled: false, scene3DQuality: "low", iconSize: 40, spacing: 8, layoutPadding: 10,
+                    scene3DTransitions: false, scene3DIconDepth: 0, scene3DCameraPitch: 50,
+                    panelDecorationAnimation: false}, look)
+                animationProfiles: ({reducedMotion: true})
+                entryDelegateContext: ({hostKind: "free"})
+                orderedEntries: [0, 1, 2, 3].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyphFixture}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/NextDecorationConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        const QString frames = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+        // The panel after each decoration in turn has been worn.
+        const auto photograph = [&](const QStringList &decorations) {
+            QImage frame;
+            QQuickWindow window;
+            window.setColor(QColor(48, 48, 48));
+            QVariantMap definition = look;
+            definition.insert(QStringLiteral("panelDecoration"), decorations.constFirst());
+            std::unique_ptr<QObject> object(component.createWithInitialProperties({
+                {QStringLiteral("themeDefinition"), proceduralLookTheme()}, {QStringLiteral("look"), definition},
+                {QStringLiteral("glyphFixture"), QUrl::fromLocalFile(glyphFixture).toString()}}));
+            auto *scene = qobject_cast<QQuickItem *>(object.get());
+            if (!scene) return frame;
+            scene->setParentItem(window.contentItem());
+            window.resize(qCeil(scene->width()), qCeil(scene->height()));
+            window.show();
+            if (!QTest::qWaitForWindowExposed(&window)
+                || !QTest::qWaitFor([&]() { return objectValue(scene->property("activeSurfaceRenderer")) != nullptr; }))
+                return frame;
+            for (const QString &decoration : decorations) {
+                definition.insert(QStringLiteral("panelDecoration"), decoration);
+                scene->setProperty("look", definition);
+                const auto worn = [&]() {
+                    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+                    auto *solid = renderer ? renderer->findChild<QObject *>(QStringLiteral("mesh-platform-decoration-node"))
+                                           : nullptr;
+                    return solid && solid->property("madeDecoration").toString() == decoration
+                        && renderer->property("decorationShown").toBool();
+                };
+                if (!QTest::qWaitFor(worn, 20000)) return frame;
+                QTest::qWait(900);
+            }
+            frame = window.grabWindow().convertToFormat(QImage::Format_RGB32);
+            if (!frames.isEmpty())
+                frame.save(QStringLiteral("%1/next-decoration-%2-%3.png").arg(frames,
+                    QString::fromLatin1(QTest::currentDataTag()).replace(QLatin1Char(' '), QLatin1Char('-')),
+                    decorations.join(QLatin1Char('-'))));
+            return frame;
+        };
+        const QString green = QStringLiteral("plasma-blade-green"), red = QStringLiteral("plasma-blade-red");
+        const QImage alone = photograph({red});
+        const QImage after = photograph({green, red});
+        const QImage other = photograph({green});
+        QVERIFY(!alone.isNull() && !after.isNull() && !other.isNull());
+        QCOMPARE(after.size(), alone.size());
+        QCOMPARE(other.size(), alone.size());
+        // How far two pictures are apart, summed over their pixels.
+        const auto apart = [](const QImage &one, const QImage &two) {
+            double sum = 0;
+            for (int y = 0; y < one.height(); ++y)
+                for (int x = 0; x < one.width(); ++x) {
+                    const QRgb a = one.pixel(x, y), b = two.pixel(x, y);
+                    const int most = qMax(qAbs(qRed(a) - qRed(b)), qMax(qAbs(qGreen(a) - qGreen(b)), qAbs(qBlue(a) - qBlue(b))));
+                    if (most > 4) sum += most / 255.0;
+                }
+            return sum;
+        };
+        const double left = apart(after, alone), whole = apart(other, alone);
+        const QString measured = QStringLiteral("a red blade after a green one is %1 from a red one, a green one %2")
+                                     .arg(left).arg(whole);
+        qInfo().noquote() << measured;
+        QVERIFY2(whole > 100, qPrintable(measured));
+        QVERIFY2(left < whole * 0.02, qPrintable(measured));
     }
 
     // A ring that fits its box, lightning

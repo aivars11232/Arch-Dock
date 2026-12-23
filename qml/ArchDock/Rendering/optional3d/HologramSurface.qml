@@ -14,6 +14,11 @@ CustomMaterial {
     property color inlineColour: "#e6fdff"
     property color volumeColour: "#5aeaff"
     property vector4d own: Qt.vector4d(0, 0, 0, 0)
+    // Its glow: light along its outline in this colour
+    // (or its own, `own`'s fourth), so bright that the view spreads it round
+    // what is drawn.
+    property color glowColour: "#22d9ff"
+    property real glowStrength: 0
     property real time: 0
     property real flicker: 0
     property real seed: 0

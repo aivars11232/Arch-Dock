@@ -287,6 +287,7 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/flowing-surface.frag
     optional3d/PanelDecoration3D.qml
     optional3d/DecorationSurface.qml
+    optional3d/DecorationTexture.qml
     optional3d/decoration-surface.vert
     optional3d/decoration-surface.frag
     optional3d/StandDecoration3D.qml
