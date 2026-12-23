@@ -5,6 +5,7 @@ import QtQuick3D.Helpers
 import "../GizmoMath.js" as GizmoMath
 import "../LayoutEngine.js" as LayoutEngine
 import "../PlatformGeometry.js" as PlatformGeometry
+import "../DecorationScene.js" as DecorationScene
 import "../HologramLook.js" as HologramLook
 import "../IconSolid.js" as IconSolid
 import ".."
@@ -132,9 +133,17 @@ Item {
     // How thick the edge panel itself is: this scene is deeper (room for
     // magnification) and centred across it. 0 where it is not known.
     property real panelThickness: 0
+    // How thick a panel Plasma holds was set to be; its decoration may make
+    // it thicker (thicknessWanted). 0 for one that does not grow.
+    property real setThickness: 0
+    readonly property bool edgeGrows: edgePanel && setThickness > 0 && panelThickness > 0
+        && decoration.length > 0 && generatedSpec !== null
     // Its size across the edge and along it.
-    readonly property real edgeAcross: Math.max(1, Math.min(edgeStanding ? width : height,
-        panelThickness > 0 ? panelThickness : Infinity))
+    readonly property real edgeAcross: Math.max(1, edgeGrows ? panelThickness
+        : Math.min(edgeStanding ? width : height, panelThickness > 0 ? panelThickness : Infinity))
+    // How much of it the platform and the icons' stands take: all of it, but
+    // for what a decoration makes it thicker by.
+    readonly property real edgeBand: edgeGrows ? Math.max(1, Math.min(edgeAcross, setThickness)) : edgeAcross
     readonly property real edgeAlong: Math.max(1, edgeStanding ? height : width)
     // How far it tilts, and which way: 0 faces the viewer; above 0 its side
     // toward the screen's middle goes into the screen, below 0 its side on
@@ -144,47 +153,91 @@ Item {
     readonly property real edgeTilt: edgePanel
         ? Math.max(-edgeTiltLimit, Math.min(edgeTiltLimit, bounded("cameraPitch", 25, -180, 180))) : 0
     // The platform's band across the panel, in its own units, bevels
-    // included; its pixels per unit fill the panel's thickness with it.
+    // included; its pixels per unit fill the band's thickness with it.
     readonly property real edgeBandReach: PlatformGeometry.maximumBand
         + (PlatformGeometry.innerBevel + PlatformGeometry.outerBevel) / 2
-    readonly property real edgeUnit: edgeAcross / 2 / edgeBandReach
+    readonly property real edgeUnit: edgeBand / 2 / edgeBandReach
     // It is a thin plate: tilted far, a slab's near wall comes into view as
     // large as its top and looks like the top itself, the panel then seeming
     // tilted the other way.
     readonly property real edgePlateThickness: 0.25
-    // The platform's frame: its top in the panel's own plane, turned by the
-    // tilt about the edge that stays in that plane - its outer edge, on the
-    // screen's edge, when its far side goes in toward the middle, its inner
-    // edge when it leans the other way. Its near wall then shows past that
-    // edge, so it moves in by as much; where its far side would still reach
-    // out of the panel (at a small tilt, the near wall pushing it out), the
-    // whole is drawn a little smaller.
+    // The platform's frame, tilted about the panel's edge
+    // (PlatformGeometry.edgeFrame): its parts, and as this scene's node takes
+    // them.
+    readonly property var edgeFrameParts: edgePanel ? PlatformGeometry.edgeFrame(screenEdge, edgeAcross, rowShift,
+        edgeTilt, cameraDistance,
+        (PlatformGeometry.topHeight - PlatformGeometry.bottomHeight) * edgeUnit * edgePlateThickness,
+        PlatformGeometry.topHeight * edgeUnit * edgePlateThickness) : null
     readonly property var edgeFrame: {
-        if (!edgePanel) return null
-        const theta = Math.abs(edgeTilt) * Math.PI / 180
-        const sine = Math.sin(theta), cosine = Math.cos(theta)
-        const across = edgeAcross, depth = cameraDistance
-        const wall = (PlatformGeometry.topHeight - PlatformGeometry.bottomHeight) * edgeUnit * edgePlateThickness
-        const reach = (across * cosine + wall * sine) * depth - across * across / 2 * sine
-        const scale = reach > across * depth ? across * depth / reach : 1
-        const inward = scale * wall * sine
-        const top = PlatformGeometry.topHeight * edgeUnit * edgePlateThickness
-        const frames = {
-            bottom: { hinge: [0, -across / 2], inward: [0, 1], turn: Qt.vector3d(-edgeTilt, 0, 0) },
-            top: { hinge: [0, across / 2], inward: [0, -1], turn: Qt.vector3d(edgeTilt, 0, 0) },
-            left: { hinge: [-across / 2, 0], inward: [1, 0], turn: Qt.vector3d(0, edgeTilt, 0) },
-            right: { hinge: [across / 2, 0], inward: [-1, 0], turn: Qt.vector3d(0, -edgeTilt, 0) }
-        }
-        const frame = frames[screenEdge]
-        // Leaning the other way, the same turn about the opposite edge.
-        const side = edgeTilt < 0 ? -1 : 1
-        return {
-            position: Qt.vector3d(side * (frame.hinge[0] + frame.inward[0] * inward),
-                                  side * (frame.hinge[1] + frame.inward[1] * inward), 0),
-            pivot: Qt.vector3d(side * frame.hinge[0], side * frame.hinge[1], top),
-            turn: frame.turn,
-            scale: scale
-        }
+        const parts = edgeFrameParts
+        if (!parts) return null
+        const vector = function(p) { return Qt.vector3d(p[0], p[1], p[2]) }
+        return { position: vector(parts.position), pivot: vector(parts.pivot), turn: vector(parts.turn),
+                 scale: parts.scale }
+    }
+
+    // ---- A decoration on an edge panel -----------------------------------
+    // It keeps the size it was designed at round the icons, and the panel
+    // makes room for it: thicker for what rises past its band, longer for its
+    // ends.
+    // The line it is worn along, { from, to } in this item's pixels (the flat
+    // panel's own); null: the platform's whole length.
+    property var decorationLine: null
+    readonly property var decorationBaker: platformDecoration.baker
+    // As wide as the decorations were designed round an icon.
+    readonly property real decorationHalfWidth: Math.max(6, iconCellSize / 1.7)
+    // Into the screen, y down.
+    readonly property var edgeOutward: screenEdge === "bottom" ? ({ x: 0, y: -1 }) : screenEdge === "top" ? ({ x: 0, y: 1 })
+        : screenEdge === "left" ? ({ x: 1, y: 0 }) : screenEdge === "right" ? ({ x: -1, y: 0 }) : null
+    // The box it fills round the icons' line, once it is made.
+    readonly property var edgeDecorationBox: edgePanel && decorationWanted
+        && platformDecoration.madeDecoration === decoration ? platformDecoration.box : null
+    // How far it reaches from that line into the screen and toward its edge:
+    // no less than the band itself, on which the icons stand.
+    readonly property var edgeRises: {
+        const box = edgeDecorationBox, half = decorationHalfWidth
+        if (!box) return null
+        const down = Math.max(half, -box[1]), up = Math.max(half, box[4])
+        const left = Math.max(half, -box[0]), right = Math.max(half, box[3])
+        return screenEdge === "bottom" ? ({ out: up, inward: down }) : screenEdge === "top" ? ({ out: down, inward: up })
+            : screenEdge === "left" ? ({ out: right, inward: left }) : ({ out: left, inward: right })
+    }
+    readonly property real edgeDecorationMargin: 4
+    // How thick the panel has to be to hold it whole. 0: no thicker than set;
+    // -1: not known yet.
+    readonly property real thicknessWanted: {
+        if (!edgeGrows || !decorationWanted || platformDecoration.errorReason.length > 0) return 0
+        if (platformDecoration.madeDecoration !== decoration) return -1
+        return edgeRises ? DecorationScene.edgeThickness(edgeRises.out, edgeRises.inward, edgeDecorationMargin,
+                                                         setThickness) : 0
+    }
+    // How far the icons' line stands from the panel's middle, toward the
+    // screen's edge, and the same along this item's axis across the panel.
+    readonly property real rowShift: edgeGrows && edgeRises
+        ? DecorationScene.edgeRowShift(edgeRises.out, edgeRises.inward, edgeDecorationMargin, panelThickness) : 0
+    readonly property real rowShiftAcross: screenEdge === "bottom" || screenEdge === "right" ? rowShift : -rowShift
+    // Where it is seen, from this item's middle (y down).
+    readonly property var edgeDecorationSeen: {
+        const box = edgeDecorationBox
+        if (!box || !decorationShown || !edgeFrameParts) return null
+        const top = edgeFrameParts.pivot[2]
+        return PlatformGeometry.edgeSeenBox(edgeFrameParts, cameraDistance,
+            [box[0], box[1], top, box[3], box[4], top + Math.max(0, box[5]) * platformThickness])
+    }
+    onEdgeDecorationSeenChanged: hitTestsChanged()
+    // How far its ends reach past this scene along the panel, measured
+    // against the length it was last made for; null until it is drawn.
+    property real edgeMadeAlong: 0
+    Connections {
+        target: platformDecoration.baker
+        function onBaked() { root.edgeMadeAlong = root.edgeAlong }
+    }
+    readonly property var edgeDecorationReach: {
+        const seen = edgeDecorationSeen, half = edgeMadeAlong / 2
+        if (!seen || !(half > 0)) return null
+        const past = function(reach) { return Math.max(0, Math.ceil(reach - half)) }
+        return edgeStanding ? ({ left: 0, right: 0, top: past(-seen.top), bottom: past(seen.bottom) })
+                            : ({ left: past(-seen.left), right: past(seen.right), top: 0, bottom: 0 })
     }
     property string appearance: ""
     property string customColor: ""
@@ -407,8 +460,13 @@ Item {
     // The decoration, for what follows its lights' levels (level(group)) from
     // another window: an opened folder's stands.
     readonly property var decorationLevels: platformDecoration
-    readonly property var decorationRuns: decorationWanted
-        ? PlatformGeometry.centreLine(generatedShape, 96, generatedPlatform.track,
+    readonly property var decorationRuns: decorationWanted && edgePanel && decorationLine ? [{ closed: false,
+            samples: Array.from({ length: 72 }, function(unused, index) {
+                const from = decorationLine.from, to = decorationLine.to, t = index / 71
+                return { c: platformPlace(from.x + (to.x - from.x) * t - width / 2,
+                                          height / 2 - from.y - (to.y - from.y) * t) }
+            }) }]
+        : decorationWanted ? PlatformGeometry.centreLine(generatedShape, 96, generatedPlatform.track,
             Math.max(PlatformGeometry.minimumBand, Math.min(PlatformGeometry.maximumBand, resolvedBand))
             + PlatformGeometry.outerBevel)
         : []
@@ -1099,7 +1157,7 @@ Item {
             across = seen.top - seen.bottom
         }
         const made = across * iconCellSize * pedestalShapeScale * pedestalSize
-        return Math.max(0.05, Math.min(1, edgeAcross * 0.86 / Math.max(1e-6, made)))
+        return Math.max(0.05, Math.min(1, edgeBand * 0.86 / Math.max(1e-6, made)))
     }
     readonly property real pedestalShownSize: edgeStandFit < 1 ? pedestalSize * edgeStandFit : pedestalSize
     // A picture is worn as it is: in its own colours and solid, with no
@@ -2417,6 +2475,11 @@ Item {
                     box[corner & 1 ? 3 : 0], box[corner & 2 ? 4 : 1], box[corner & 4 ? 5 : 2]))))
         }
         takeBox(platform, platformBox)
+        // An edge panel's decoration, drawn in the platform's place.
+        if (edgeDecorationSeen) {
+            take({ x: width / 2 + edgeDecorationSeen.left, y: height / 2 + edgeDecorationSeen.top })
+            take({ x: width / 2 + edgeDecorationSeen.right, y: height / 2 + edgeDecorationSeen.bottom })
+        }
         for (let index = 0; index < panelPartNodes.count; ++index) {
             const part = panelPartNodes.objectAt(index)
             if (part) takeBox(part, part.meshBox)
@@ -4656,10 +4719,10 @@ Item {
                 motionSpeed: root.decorationSpeed
                 running: root.motionAllowed
                 centreRuns: root.decorationRuns
+                outward: root.edgeOutward
                 iconPoints: root.decorationIconPoints
                 unit: root.platformScale
-                // As wide as the decorations were designed round an icon.
-                halfWidth: Math.max(6, root.iconCellSize / 1.7)
+                halfWidth: root.decorationHalfWidth
                 fold: root.platformFold
                 lightDirection: keyLight.forward.times(-1)
                 cameraTransform: camera.sceneTransform

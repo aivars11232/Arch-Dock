@@ -1921,6 +1921,58 @@ function standPoint(offsetX, offsetY, layoutRadius, track) {
     return [offsetX / radius * centre, offsetY / radius * centre]
 }
 
+// An edge panel's platform tilted about the panel's edge (PanelScene3D's
+// edgeFrame), as a node's parts, y up: its top in the panel's own plane,
+// turned by `tilt` degrees about the edge that stays in that plane - the
+// screen's edge when its far side goes in toward the screen's middle, the
+// panel's inner edge when it leans the other way (below 0). Its near wall
+// (`wall` deep) then shows past that edge, so it moves in by as much; where
+// its far side would still reach out of the panel, `across` thick, the whole
+// is drawn a little smaller. The icons' line is the frame's own middle: it
+// stands `rowShift` from the panel's toward the screen's edge. `distance`:
+// the camera's from the panel's plane; `top`: the platform's top.
+function edgeFrame(edge, across, rowShift, tilt, distance, wall, top) {
+    const inward = ({ bottom: [0, 1], top: [0, -1], left: [1, 0], right: [-1, 0] })[edge]
+    if (!inward) return null
+    const theta = Math.abs(tilt) * Math.PI / 180, sine = Math.sin(theta), cosine = Math.cos(theta)
+    const side = tilt < 0 ? -1 : 1
+    // From the icons' line to the edge it turns about.
+    const hinge = across / 2 - side * rowShift
+    const reach = (across * cosine + wall * sine) * distance - (across - hinge) * across * sine
+    const scale = reach > across * distance ? across * distance / reach : 1
+    const at = side * (scale * wall * sine - hinge)
+    return {
+        position: [inward[0] * at, inward[1] * at, 0],
+        pivot: [-side * inward[0] * hinge, -side * inward[1] * hinge, top],
+        turn: [-inward[1] * tilt, inward[0] * tilt, 0],
+        scale: scale
+    }
+}
+
+// The box all of a tilted edge panel's `box` ([least x, y, z, greatest x, y,
+// z] in the platform's frame, y up) is seen in: pixels from the view's
+// middle, y down. What comes near the camera is taken as a tenth of its
+// distance away.
+function edgeSeenBox(frame, distance, box) {
+    const ax = frame.turn[0] * Math.PI / 180, ay = frame.turn[1] * Math.PI / 180
+    const seen = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+    for (let corner = 0; corner < 8; ++corner) {
+        const x = (box[corner & 1 ? 3 : 0] - frame.pivot[0]) * frame.scale
+        const y = (box[corner & 2 ? 4 : 1] - frame.pivot[1]) * frame.scale
+        const z = (box[corner & 4 ? 5 : 2] - frame.pivot[2]) * frame.scale
+        // It turns about one axis only, x or y.
+        const up = y * Math.cos(ax) - z * Math.sin(ax), near = y * Math.sin(ax) + z * Math.cos(ax)
+        const across = x * Math.cos(ay) + near * Math.sin(ay), toward = near * Math.cos(ay) - x * Math.sin(ay)
+        const factor = distance / Math.max(distance / 10, distance - toward - frame.position[2])
+        const px = (across + frame.position[0]) * factor, py = -(up + frame.position[1]) * factor
+        seen.left = Math.min(seen.left, px)
+        seen.right = Math.max(seen.right, px)
+        seen.top = Math.min(seen.top, py)
+        seen.bottom = Math.max(seen.bottom, py)
+    }
+    return seen
+}
+
 // Fold the rear half about its top's horizontal diameter.
 // Positive is up, negative down, bounded to a right angle. Mesh vertices and
 // icon feet use this same transform, so the icons stay on the platform.

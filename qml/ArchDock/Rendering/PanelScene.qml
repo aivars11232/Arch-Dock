@@ -1578,9 +1578,10 @@ Item {
     readonly property bool decorationDrawn: surfaceLoader.decorationActive
     // Whether the panel wears one, flat or in 3D: its icons stand on it bare
     // (IconScene.panelDecorated).
-    readonly property bool wearsDecoration: decorationDrawn
-        || (surfaceLoader.true3DReady && surfaceLoader.true3DItem !== null
-            && surfaceLoader.true3DItem.decorationWanted === true)
+    readonly property bool wearsDecoration: decorationDrawn || decoratedScene !== null
+    // The 3D scene that wears it in its platform's place, null elsewhere.
+    readonly property var decoratedScene: surfaceLoader.true3DReady && surfaceLoader.true3DItem !== null
+        && surfaceLoader.true3DItem.decorationWanted === true ? surfaceLoader.true3DItem : null
     // The room its ends take along the panel (decorationAlongRoom) as
     // measured when it was last made. Its live reach is measured against the
     // scene's length, which a panel set to a length takes from this room;
@@ -1588,25 +1589,42 @@ Item {
     // yet true, and reading it at once would chase itself. A change of a
     // pixel or two (rounding) is left, so that it settles.
     property real madeDecorationAlong: 0
+    // That room whole, kept for a 3D scene whose decoration is still being
+    // made (the flat one it was drawn as had about the same), so that the
+    // panel does not shrink and grow again meanwhile.
+    property var madeDecorationRoom: null
     // Without a decoration there is no room to keep (read by a handler: the
-    // decoration's readiness follows its size, which this room sets).
-    onDecorationDrawnChanged: if (!decorationDrawn) madeDecorationAlong = 0
+    // decoration's readiness follows its size, which this room sets; and once
+    // a change from flat to 3D is through).
+    onWearsDecorationChanged: Qt.callLater(root.dropDecorationRoom)
+    function dropDecorationRoom() {
+        if (wearsDecoration) return
+        madeDecorationAlong = 0
+        madeDecorationRoom = null
+    }
     Connections {
-        target: surfaceLoader.decorationItem ? surfaceLoader.decorationItem.baker : null
+        target: decoratedScene ? decoratedScene.decorationBaker
+            : surfaceLoader.decorationItem ? surfaceLoader.decorationItem.baker : null
         ignoreUnknownSignals: true
         // Read once the decoration has noted the box it was made for (after
         // this signal's other handlers), outside the signal's own pass.
         function onBaked() { Qt.callLater(root.takeMadeDecorationAlong) }
     }
+    // A 3D one's room follows its tilt too.
+    onDecorationAlongRoomChanged: if (decoratedScene) Qt.callLater(root.takeMadeDecorationAlong)
     function takeMadeDecorationAlong() {
-        if (!decorationDrawn) return
+        if (!wearsDecoration || (decoratedScene && !decoratedScene.edgeDecorationReach)) return
         const room = Number((verticalLayout ? decorationAlongRoom.height : decorationAlongRoom.width) || 0)
-        if (Math.abs(room - madeDecorationAlong) > 2)
+        if (Math.abs(room - madeDecorationAlong) > 2 || !madeDecorationRoom) {
             madeDecorationAlong = room
+            madeDecorationRoom = decorationAlongRoom
+        }
     }
     readonly property var decorationAlongRoom: {
-        const reach = sceneDecorationReach
-        if (freeHost || inBar || !surfaceLoader.decorationActive) return ({ width: 0, height: 0, offsetX: 0, offsetY: 0 })
+        const none = ({ width: 0, height: 0, offsetX: 0, offsetY: 0 })
+        if (freeHost || inBar || !(decoratedScene || surfaceLoader.decorationActive)) return none
+        const reach = decoratedScene ? decoratedScene.edgeDecorationReach : sceneDecorationReach
+        if (!reach) return madeDecorationRoom || none
         return verticalLayout
             ? ({ width: 0, height: reach.top + reach.bottom, offsetX: 0, offsetY: (reach.top - reach.bottom) / 2 })
             : ({ width: reach.left + reach.right, height: 0, offsetX: (reach.left - reach.right) / 2, offsetY: 0 })
@@ -1636,7 +1654,11 @@ Item {
     // be drawn whole, its band as wide as the thickness set holds it. 0:
     // nothing asked; -1: not known yet, the decoration still being made.
     readonly property real thicknessWanted: {
-        if (!inPlasmaPanel || !surfaceLoader.decorationActive) return 0
+        if (!inPlasmaPanel || !panelDecoration.length) return 0
+        if (decoratedScene) return Number(decoratedScene.thicknessWanted)
+        // In 3D, whose scene is still on its way.
+        if (edgePanel3D && surfaceLoader.fallbackReason === "renderer-loading") return -1
+        if (!surfaceLoader.decorationActive) return 0
         const item = surfaceLoader.decorationItem
         return item ? Number(item.thicknessWanted) : -1
     }
@@ -1644,7 +1666,8 @@ Item {
     // decoration that rises farther one way has the room there. The host
     // places the scene by it.
     readonly property point rowShift: {
-        const item = surfaceLoader.decorationActive && !freeHost && !inBar ? surfaceLoader.decorationItem : null
+        const item = freeHost || inBar ? null
+            : decoratedScene || (surfaceLoader.decorationActive ? surfaceLoader.decorationItem : null)
         const across = item ? Number(item.rowShiftAcross) || 0 : 0
         return verticalLayout ? Qt.point(across, 0) : Qt.point(0, across)
     }
@@ -1973,6 +1996,9 @@ Item {
     readonly property bool edgePanelBand: !freeHost && !inBar && panelThickness > 0
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
         && resolvedRendererTier === "procedural2d"
+    // The same panel in 3D.
+    readonly property bool edgePanel3D: !freeHost && !inBar && panelThickness > 0
+        && ["horizontal", "vertical", "adaptive"].includes(layoutPath) && resolvedRendererTier === "true3d"
     // The panel's own look drawn along the whole panel, segmented or not: a
     // bar's, or a Plasma-held edge panel's band.
     readonly property bool lookAlongPanel: surfaceSpanned || edgePanelBand
@@ -1984,7 +2010,7 @@ Item {
     // None) would be left bare under the decoration, which takes the band's
     // place: the line runs to its middle.
     readonly property var segmentedDecorationLine: {
-        if (!edgePanelBand || !segmentLayout || !panelDecoration.length) return null
+        if (!(edgePanelBand || edgePanel3D) || !segmentLayout || !panelDecoration.length) return null
         const along = verticalLayout ? "y" : "x", length = verticalLayout ? "height" : "width"
         let first = Infinity, last = -Infinity
         // Where the row stands on a panel longer than it (contentX/Y, read
@@ -2621,6 +2647,7 @@ Item {
         decorationPanelThickness: root.freeHost || root.inBar ? 0 : root.panelThickness
         decorationSetThickness: root.freeHost || root.inBar ? 0 : root.setThickness
         edgePanelThickness: root.freeHost ? 0 : root.inBar ? root.surfaceSpanThickness : root.panelThickness
+        segmentedDecorationLine: root.edgePanel3D ? root.segmentedDecorationLine : null
         iconCentres: root.surfaceIconCentres
         restEntryCentres: root.restEntryCentres
         geometry: root.surfaceSpanned ? root.spannedRendererGeometry

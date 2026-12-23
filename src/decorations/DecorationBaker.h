@@ -111,6 +111,10 @@ class DecorationBaker : public QObject
     // and the highest it stands anywhere, in path pixels above its ground.
     Q_PROPERTY(qreal reliefBase READ reliefBase NOTIFY baked)
     Q_PROPERTY(qreal reliefTop READ reliefTop NOTIFY baked)
+    // As a solid: the box all of it fills, its tubes too, as [least x, y, z,
+    // greatest x, y, z] in the path's pixels, y up and z out of its ground;
+    // empty when there is none.
+    Q_PROPERTY(QVariantList solidBox READ solidBox NOTIFY baked)
     // The surface maps' size in their pixels, and the band's half width in
     // them (the maps may be made smaller than asked for a long panel).
     Q_PROPERTY(QSize mapSize READ mapSize NOTIFY baked)
@@ -176,6 +180,7 @@ public:
     QVariantList iconHeights() const { return m_iconHeights; }
     qreal reliefBase() const { return m_reliefBase; }
     qreal reliefTop() const { return m_reliefTop; }
+    QVariantList solidBox() const;
     int triangleCount() const
     {
         return (m_solid ? int(m_solid->indices.size() / 3) : 0) + (m_tubes ? int(m_tubes->mesh.indices.size() / 3) : 0);

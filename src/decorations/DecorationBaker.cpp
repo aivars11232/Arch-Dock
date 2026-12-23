@@ -652,6 +652,25 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const QVarian
     emit baked();
 }
 
+QVariantList DecorationBaker::solidBox() const
+{
+    QVector3D least, greatest;
+    bool found = false;
+    const auto take = [&](const auto &mesh) {
+        if (mesh.vertices.empty()) return;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            least[axis] = found ? std::min(least[axis], mesh.minimum[axis]) : mesh.minimum[axis];
+            greatest[axis] = found ? std::max(greatest[axis], mesh.maximum[axis]) : mesh.maximum[axis];
+        }
+        found = true;
+    };
+    if (m_solid) take(*m_solid);
+    if (m_tubes) take(m_tubes->mesh);
+    if (!found) return {};
+    return {least.x(), least.y(), least.z(), greatest.x(), greatest.y(), greatest.z()};
+}
+
 QRectF DecorationBaker::lightRect(const QString &name) const
 {
     if (!m_surface || m_surface->size.isEmpty()) return {};

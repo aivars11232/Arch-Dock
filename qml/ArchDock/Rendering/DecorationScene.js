@@ -814,6 +814,27 @@ function centreLines(bandRings) {
     return lines
 }
 
+// How thick a panel Plasma holds along an edge has to be for a decoration
+// that reaches `out` pixels from the icons' line toward the screen's middle
+// and `inward` toward its edge, with `margin` left at each side: a launcher
+// seat, spires or a crown rise past the band. 0 where that is less than a
+// tenth more than the thickness `set`: nothing is asked then.
+function edgeThickness(out, inward, margin, set) {
+    const wanted = out + inward + 2 * margin
+    return wanted > set * 1.1 ? Math.ceil(wanted) : 0
+}
+
+// How far the icons' line then stands from the middle of a panel `thickness`
+// thick, toward the screen's edge (below 0: away from it), so that a
+// decoration rising farther one way has the room there. Only in a panel
+// thick enough for all of it: in a thinner one, until it has grown, the line
+// stays in the middle.
+function edgeRowShift(out, inward, margin, thickness) {
+    if (out + inward + 2 * margin > thickness + 1) return 0
+    const half = thickness / 2 - margin
+    return Math.max(0, out - half) - Math.max(0, inward - half)
+}
+
 // The colour settings that fit a decoration: light
 // colour, main colour, palette, picture colours, metal; each with what the
 // decoration is as designed.

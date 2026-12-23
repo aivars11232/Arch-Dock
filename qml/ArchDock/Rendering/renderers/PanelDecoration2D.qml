@@ -141,19 +141,12 @@ Item {
     readonly property real thicknessWanted: {
         if (!inPlasmaPanel || !entry || decorationBaker.error.length > 0) return 0
         if (madeDecoration !== decoration) return -1
-        const wanted = risesOut + risesIn + 2 * barMargin
-        return wanted > (setThickness > 0 ? setThickness : panelThickness) * 1.1 ? Math.ceil(wanted) : 0
+        return DecorationScene.edgeThickness(risesOut, risesIn, barMargin, setThickness > 0 ? setThickness : panelThickness)
     }
     // How far the row stands from the panel's middle toward the screen's
-    // edge (below 0: away from it), so that a decoration rising farther one
-    // way has the room there. Only in a panel thick enough for all of it: in
-    // a thinner one, until it has grown, the row stays in the middle.
-    readonly property real rowShift: {
-        if (!inPlasmaPanel || madeDecoration !== decoration) return 0
-        if (risesOut + risesIn + 2 * barMargin > panelThickness + 1) return 0
-        const half = panelThickness / 2 - barMargin
-        return Math.max(0, risesOut - half) - Math.max(0, risesIn - half)
-    }
+    // edge, so that a decoration rising farther one way has the room there.
+    readonly property real rowShift: inPlasmaPanel && madeDecoration === decoration
+        ? DecorationScene.edgeRowShift(risesOut, risesIn, barMargin, panelThickness) : 0
     // The same along this item's axis across the panel.
     readonly property real rowShiftAcross: outward ? (outward.x + outward.y < 0 ? rowShift : -rowShift) : 0
     // An edge panel's room across its band, either side of its path, and

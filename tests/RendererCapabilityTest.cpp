@@ -1994,6 +1994,10 @@ private slots:
     // the light reaches into their near part. The panel leans either way.
     void edgeHologramsFloatAwayFromTheEdge_data();
     void edgeHologramsFloatAwayFromTheEdge();
+    // A decoration on an edge panel in 3D keeps the size it was designed at:
+    // it asks for a panel thick enough, and in one it is seen whole.
+    void edgeDecorationsKeepTheirSize_data();
+    void edgeDecorationsKeepTheirSize();
     void edgeStandsStandUnderTheirIcons_data();
     void edgeStandsStandUnderTheirIcons();
     void edgeGlowFadesWhereNoWindowReaches_data();
@@ -5763,6 +5767,141 @@ void RendererCapabilityTest::edgeHologramsFloatAwayFromTheEdge()
     }
     scene->setProperty("panelDefinition", definition(-80));
     QTRY_COMPARE(renderer->property("edgeTilt").toDouble(), -60.0);
+}
+
+void RendererCapabilityTest::edgeDecorationsKeepTheirSize_data()
+{
+    QTest::addColumn<QString>("edge");
+    for (const char *edge : {"bottom", "top", "left", "right"})
+        QTest::newRow(edge) << QString::fromLatin1(edge);
+}
+
+// The Raptor Hull on a 3D panel Plasma holds along an edge: the scene asks
+// for a panel thick enough for its dome and room for its ends, and in a
+// panel that thick it is seen whole at every tilt, its row nearer the
+// screen's edge. Growing changes neither the platform's scale nor the
+// stands', and starts no new making of the hull.
+void RendererCapabilityTest::edgeDecorationsKeepTheirSize()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // A 3D edge panel is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|ReferenceError|Binding loop|Cannot read property|Unable to assign")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    const double set = 64;
+    const auto definition = [&edge, standing](double tilt, const QString &decoration) {
+        return QVariantMap{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+            {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+            {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+            {QStringLiteral("screenEdge"), edge},
+            {QStringLiteral("iconSize"), 40}, {QStringLiteral("layoutPadding"), 10},
+            {QStringLiteral("appearance"), QStringLiteral("glass")},
+            {QStringLiteral("scene3DQuality"), QStringLiteral("high")},
+            {QStringLiteral("scene3DTransitions"), false}, {QStringLiteral("scene3DCameraPitch"), tilt},
+            {QStringLiteral("panelDecoration"), decoration}, {QStringLiteral("panelDecorationAnimation"), false}};
+    };
+    const QString hull = QStringLiteral("raptor-hull");
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: [0, 1, 2, 3, 4].map(function(index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/EdgeDecorationConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()}, {QStringLiteral("panelDefinition"), definition(25, hull)},
+        {QStringLiteral("panelThickness"), set}, {QStringLiteral("setThickness"), set},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setPosition(QPointF(160, 160));
+    window.resize(qCeil(scene->width()) + 320, qCeil(scene->height()) + 320);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    QCOMPARE(renderer->property("screenEdge").toString(), edge);
+    QTRY_VERIFY_WITH_TIMEOUT(scene->property("thicknessWanted").toDouble() > 1.1 * set, 60000);
+    const double wanted = scene->property("thicknessWanted").toDouble();
+    const double half = renderer->property("decorationHalfWidth").toDouble();
+    QVERIFY2(wanted > 3 * half && wanted < 6 * half, qPrintable(QStringLiteral("asks for %1 px round a band %2 wide")
+        .arg(wanted).arg(2 * half)));
+    QCOMPARE(scene->property("rowShift").toPointF(), QPointF(0, 0));
+    QObject *baker = objectValue(renderer->property("decorationBaker"));
+    QVERIFY(baker);
+    // Every making for the row's own places is done before the panel grows.
+    int revision = -1;
+    QTRY_VERIFY_WITH_TIMEOUT([&]() {
+        const int now = baker->property("revision").toInt();
+        const bool still = now == revision && !baker->property("busy").toBool();
+        revision = now;
+        if (!still) QTest::qWait(400);
+        return still;
+    }(), 30000);
+    const double unit = renderer->property("edgeUnit").toDouble(), stands = renderer->property("edgeStandFit").toDouble();
+    const QVariantMap room = plainValue(scene->property("decorationAlongRoom")).toMap();
+    QVERIFY2(room.value(standing ? "height" : "width").toDouble() > half,
+             qPrintable(QStringLiteral("room for its ends: %1").arg(room.value(standing ? "height" : "width").toDouble())));
+
+    scene->setProperty("panelThickness", wanted);
+    QTRY_VERIFY(!scene->property("rowShift").toPointF().isNull());
+    const QPointF shift = scene->property("rowShift").toPointF();
+    const QPointF toEdge = edge == QStringLiteral("bottom") ? QPointF(0, 1) : edge == QStringLiteral("top") ? QPointF(0, -1)
+        : edge == QStringLiteral("left") ? QPointF(-1, 0) : QPointF(1, 0);
+    QVERIFY2(QPointF::dotProduct(shift, toEdge) > 5, qPrintable(QStringLiteral("the row moved %1,%2").arg(shift.x()).arg(shift.y())));
+    QTest::qWait(700);
+    QCOMPARE(baker->property("revision").toInt(), revision);
+    QCOMPARE(renderer->property("edgeUnit").toDouble(), unit);
+    QCOMPARE(renderer->property("edgeStandFit").toDouble(), stands);
+    QCOMPARE(scene->property("thicknessWanted").toDouble(), wanted);
+
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
+    const double middle = -(standing ? shift.x() : shift.y());
+    for (const double tilt : {25.0, 0.0, -25.0})
+    {
+        scene->setProperty("panelDefinition", definition(tilt, hull));
+        QTRY_COMPARE(renderer->property("edgeTilt").toDouble(), tilt);
+        const QVariantMap seen = plainValue(renderer->property("edgeDecorationSeen")).toMap();
+        QVERIFY(!seen.isEmpty());
+        const QRectF box(QPointF(seen.value("left").toDouble(), seen.value("top").toDouble()),
+                         QPointF(seen.value("right").toDouble(), seen.value("bottom").toDouble()));
+        const double low = standing ? box.left() : box.top(), high = standing ? box.right() : box.bottom();
+        QVERIFY2(low >= middle - wanted / 2 - 1 && high <= middle + wanted / 2 + 1,
+                 qPrintable(QStringLiteral("tilt %1: seen from %2 to %3 in a panel from %4 to %5").arg(tilt).arg(low).arg(high)
+                     .arg(middle - wanted / 2).arg(middle + wanted / 2)));
+        // The view reaches as far as it is seen.
+        const QRectF placed = box.translated(renderer->property("width").toDouble() / 2, renderer->property("height").toDouble() / 2);
+        QTRY_VERIFY2(renderer->property("drawnBounds").toRectF().adjusted(-1, -1, 1, 1).contains(placed),
+                     qPrintable(QStringLiteral("tilt %1: the view cuts it").arg(tilt)));
+        if (!evidence.isEmpty())
+        {
+            QTest::qWait(500);
+            window.grabWindow().save(QDir(evidence).filePath(QStringLiteral("edge-decoration-%1-%2.png").arg(edge).arg(tilt)));
+        }
+    }
+
+    // Without it the panel is as thick as set again, its row in the middle.
+    scene->setProperty("panelDefinition", definition(25, QString()));
+    QTRY_COMPARE(scene->property("thicknessWanted").toDouble(), 0.0);
+    QTRY_COMPARE(scene->property("rowShift").toPointF(), QPointF(0, 0));
+    QTRY_COMPARE(plainValue(scene->property("decorationAlongRoom")).toMap().value(standing ? "height" : "width").toDouble(), 0.0);
 }
 
 void RendererCapabilityTest::edgeGlowFadesWhereNoWindowReaches_data()

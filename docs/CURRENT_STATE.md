@@ -1031,6 +1031,26 @@ as the one set. Bars fit their decoration instead. Tests: `panel-grows-test`
 `aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet`, tst_PanelDecoration2D,
 tst_LivePanelPreview, tst_DockWindowPolicy `test_thicknessAsked`.
 
+In 3D the decoration keeps its designed half width whatever the thickness.
+`DecorationBaker.solidBox` is the box the solid and its tubes fill, y up about
+the line's middle; `PanelScene3D.edgeRises` reads the reach either side of the
+icons' line from it, and `thicknessWanted`, `rowShift` follow by the flat
+panel's own rules (`DecorationScene.edgeThickness`, `edgeRowShift`). The
+platform's scale and the stands' fit follow `edgeBand`, the thickness set, so
+growing changes neither and starts no new bake; the tilt's hinge and the camera
+follow `edgeAcross`, the panel's real thickness (`PlatformGeometry.edgeFrame`,
+the icons' line its middle). The decoration runs along `decorationLine`, the
+flat panel's own line, its tall side into the screen (`edgeOutward`).
+`edgeDecorationSeen` (`PlatformGeometry.edgeSeenBox`) is where the box is seen
+at the present tilt: the view reaches that far (`updateOverflow`), and
+`edgeDecorationReach` along the panel is the room PanelScene asks for its ends
+(`decorationAlongRoom`; `madeDecorationRoom` keeps the last while the solid is
+made). While the 3D scene is loading `thicknessWanted` is -1. Tests:
+tst_PlatformGeometry `test_edgeFrameKeepsThePlateInItsPanel`,
+tst_DecorationScene `test_anEdgePanelHoldsWhatRises`, tst_PanelDecoration2D
+`test_aSolidTellsTheBoxItFills`, RendererCapabilityTest
+`edgeDecorationsKeepTheirSize` (in `decoration-3d-smoke`'s session).
+
 Plasma 6.8 lets one Always visible panel per edge keep room (the thickest; a
 tie goes by Plasma's own order) and asks a panel only 200 ms after that panel
 moved or was resized. When another panel comes to keep the room, the one that

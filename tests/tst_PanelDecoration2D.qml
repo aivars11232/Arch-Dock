@@ -56,6 +56,16 @@ TestCase {
         Window { width: 1000; height: 400; visible: true; color: "#1b2333" }
     }
 
+    // A decoration made as a 3D panel's solid.
+    Component {
+        id: solidComponent
+        DecorationBaker {
+            relief: true
+            ends: 2.5
+            triangles: 40000
+        }
+    }
+
     function rowGeometry(count) {
         return LayoutEngine.metrics("horizontal", count, 52, 8, 1, 150, 2, 18, false, 0, 6)
     }
@@ -210,6 +220,39 @@ TestCase {
         renderer.panelThickness = 200
         tryVerify(function() { return Math.abs(renderer.baker.drawnHalfWidth - renderer.halfWidth) < 0.5 }, 30000)
         compare(renderer.thicknessWanted, 0)
+    }
+
+    // A 3D panel's solid tells the box it fills: about its line's middle, y
+    // up, past both ends of the line, and its dome on the side into the
+    // screen, whichever edge the panel stands on.
+    function test_aSolidTellsTheBoxItFills_data() {
+        return [{ tag: "bottom", outward: { x: 0, y: -1 }, out: 4, inward: 1, along: 0, sign: 1 },
+                { tag: "top", outward: { x: 0, y: 1 }, out: 1, inward: 4, along: 0, sign: -1 },
+                { tag: "left", outward: { x: 1, y: 0 }, out: 3, inward: 0, along: 1, sign: 1 },
+                { tag: "right", outward: { x: -1, y: 0 }, out: 0, inward: 3, along: 1, sign: -1 }]
+    }
+
+    function test_aSolidTellsTheBoxItFills(data) {
+        // Where the module's own pictures are.
+        const directory = made({ decoration: "", geometry: rowGeometry(3) }).baker.directory
+        const half = 35, length = 300, points = []
+        for (let k = 0; k < 72; ++k) {
+            const at = (k / 71 - 0.5) * length
+            points.push(data.along ? { x: 0, y: at } : { x: at, y: 0 })
+        }
+        const solid = createTemporaryObject(solidComponent, testCase, {
+            decoration: "raptor-hull", halfWidth: half, directory: directory,
+            iconPlaces: [20, 85, 150, 215, 280], path: { points: points, closed: false, outward: data.outward } })
+        compare(solid.solidBox.length, 0, "none before it is made")
+        tryVerify(function() { return solid.triangleCount > 0 }, 60000)
+        const box = solid.solidBox
+        compare(box.length, 6)
+        const said = JSON.stringify(box)
+        const out = data.sign * box[data.out], inward = -data.sign * box[data.inward]
+        verify(out > 1.5 * half && out < 4.5 * half, "its dome rises into the screen: " + said)
+        verify(inward > 0.5 * half && inward < 1.5 * half, "its hull ends near its band: " + said)
+        verify(box[data.along] < -length / 2 && box[data.along + 3] > length / 2, "past both ends: " + said)
+        verify(box[5] > box[2] && box[5] > 0, said)
     }
 
     function test_whatAsksForNoThickerPanel_data() {

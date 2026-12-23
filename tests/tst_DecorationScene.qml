@@ -74,6 +74,22 @@ TestCase {
         fuzzyCompare(places[2], 800, 0.01)
     }
 
+    // A decoration that rises 90 px one way and 34 the other needs a panel
+    // thick enough for both, and its line then stands off the middle by what
+    // the higher side needs.
+    function test_anEdgePanelHoldsWhatRises() {
+        compare(DecorationScene.edgeThickness(90, 34, 4, 68), 132)
+        compare(DecorationScene.edgeThickness(34, 34, 4, 76), 0, "it fits as set")
+        compare(DecorationScene.edgeThickness(38, 34, 4, 76), 0, "less than a tenth more is not asked")
+        compare(DecorationScene.edgeRowShift(90, 34, 4, 68), 0, "in the middle until the panel has grown")
+        const shift = DecorationScene.edgeRowShift(90, 34, 4, 132)
+        compare(shift, 28)
+        compare(132 / 2 + shift, 90 + 4)
+        compare(132 / 2 - shift, 34 + 4)
+        compare(DecorationScene.edgeRowShift(34, 90, 4, 132), -28)
+        compare(DecorationScene.edgeRowShift(90, 34, 4, 260), 0, "room enough in the middle")
+    }
+
     function test_stonesAreCut() {
         const scene = DecorationScene.scene(DecorationCatalogue.decoration("polished-gold-tennis"), bar(), 26,
                                             [60, 240, 420, 600], { step: 4 })

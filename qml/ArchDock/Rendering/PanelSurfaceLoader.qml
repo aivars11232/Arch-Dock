@@ -162,6 +162,19 @@ Item {
     // bar's own depth - which its 3D platform fills; 0 for a free panel.
     // This scene is deeper (room for magnification) and centred across it.
     property real edgePanelThickness: 0
+    // Where a segmented edge panel's decoration runs
+    // (PanelScene.segmentedDecorationLine), null on any other.
+    property var segmentedDecorationLine: null
+    // The line a 3D panel Plasma holds wears its decoration along, { from, to }
+    // in the scene's pixels: the flat one's own, so that it is as long. A
+    // single icon's row has no length: null, the whole platform's.
+    readonly property var edgeDecorationLine: {
+        if (!true3DRequested || !decoration.length || !(decorationPanelThickness > 0)) return null
+        if (segmentedDecorationLine) return segmentedDecorationLine
+        const points = LayoutEngine.surface(layout, geometry, 0, polygonSides).points
+        const from = points[0], to = points[points.length - 1]
+        return points.length > 1 && Math.hypot(to.x - from.x, to.y - from.y) > 1 ? ({ from: from, to: to }) : null
+    }
     // The icons' places at rest, in the scene's pixels, for a 3D panel's
     // decoration (PanelScene.restEntryCentres).
     property var restEntryCentres: []
@@ -502,6 +515,12 @@ Item {
             // away from, and its thickness; empty and 0 for a free panel.
             screenEdge: Qt.binding(function() { return root.decorationEdge }),
             panelThickness: Qt.binding(function() { return root.edgePanelThickness }),
+            // As set, for a panel its decoration may make thicker.
+            setThickness: Qt.binding(function() {
+                return root.decorationPanelThickness <= 0 ? 0
+                    : root.decorationSetThickness > 0 ? root.decorationSetThickness : root.decorationPanelThickness
+            }),
+            decorationLine: Qt.binding(function() { return root.edgeDecorationLine }),
             appearance: Qt.binding(function() { return root.appearance }),
             customColor: Qt.binding(function() { return root.customColor }),
             entryVisuals: Qt.binding(function() { return root.entryVisuals }),

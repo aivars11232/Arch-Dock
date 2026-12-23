@@ -525,6 +525,14 @@
   thicker or thinner. Panel Studio's preview shows the same. Arch Dock's own
   bars still fit a decoration to their thickness.
 
+- **A decoration on a 3D edge panel is shown whole.** On a Bottom, Top or
+  Side panel in 3D a decoration kept its full size, but the panel did not make
+  room for it: its ends and whatever rose past the panel were cut off, and on a
+  Top panel and one of the Side panels the Raptor Hull's dome pointed at the
+  screen's edge. The panel now grows thicker and longer until the decoration
+  is seen whole at every tilt, and its tall parts always rise into the screen.
+  The icons and their stands keep their size.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

@@ -30,6 +30,9 @@ Node {
     // the icons' places on the platform, in its units; the scene's pixels
     // per unit; the band's half width in the scene's pixels.
     property var centreRuns: []
+    // Which way is into the screen from an edge panel, y down (null on a free
+    // panel): the side a decoration's tall parts rise on, as on a flat panel.
+    property var outward: null
     property var iconPoints: []
     property real unit: 100
     property real halfWidth: 30
@@ -67,6 +70,10 @@ Node {
     // pixels, for the icons to stand on it.
     readonly property var iconHeights: decorationBaker.iconHeights
     readonly property bool glows: decorationBaker.layers.length > 0
+    // The box the decoration fills (DecorationBaker.solidBox), null until it
+    // is made, and which decoration that is.
+    readonly property var box: decorationBaker.solidBox.length === 6 ? decorationBaker.solidBox : null
+    property string madeDecoration: ""
     // The round light (a lens) under the pointer, -1 for none: each lens's
     // middle and edge carried to the view's pixels as the panel stands now.
     readonly property var lightSpots: decorationBaker.lightSpots
@@ -125,7 +132,7 @@ Node {
             for (let k = 0; k < count; ++k)
                 points.push({ x: samples[k].c[0] * unit, y: -samples[k].c[1] * unit })
         }
-        return { points: points, closed: closed }
+        return outward ? { points: points, closed: closed, outward: outward } : { points: points, closed: closed }
     }
     readonly property var iconPlaces: DecorationScene.slotsOnPath(path, (iconPoints || []).map(function(p) {
         return { x: p[0] * unit, y: -p[1] * unit }
@@ -147,6 +154,7 @@ Node {
         // Fine enough for the relief's smaller parts to stand as they are
         // drawn.
         triangles: 120000
+        onBaked: root.madeDecoration = root.decoration
         scale: root.pictureScale
     }
 

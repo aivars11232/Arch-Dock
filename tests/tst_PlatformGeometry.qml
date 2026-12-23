@@ -688,6 +688,46 @@ TestCase {
         compare(PlatformGeometry.standDirection("top", true).name, "up", "a free panel's path keeps its icons up")
     }
 
+    // An edge panel's plate, as thick as the panel, turns about the edge that
+    // stays in the panel's plane and is seen inside the panel at every tilt,
+    // on every edge, also where the icons' line - the frame's own middle -
+    // stands off the panel's middle.
+    function test_edgeFrameKeepsThePlateInItsPanel_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"])
+            for (const shift of [0, 30, -20])
+                rows.push({ tag: edge + " " + shift, edge: edge, shift: shift })
+        return rows
+    }
+    function test_edgeFrameKeepsThePlateInItsPanel(data) {
+        const across = 140, distance = 190, wall = 5, top = 2, length = 400
+        const standing = data.edge === "left" || data.edge === "right"
+        // Toward the screen's edge, x right and y up as the scene has it.
+        const toEdge = data.edge === "bottom" || data.edge === "left" ? -1 : 1
+        const plate = function(height) {
+            const near = toEdge * (across / 2 - data.shift), far = -toEdge * (across / 2 + data.shift)
+            const low = Math.min(near, far), high = Math.max(near, far)
+            return standing ? [low, -length / 2, top - height, high, length / 2, top]
+                            : [-length / 2, low, top - height, length / 2, high, top]
+        }
+        for (const tilt of [0, 5, 25, 60, -5, -25, -60]) {
+            const frame = PlatformGeometry.edgeFrame(data.edge, across, data.shift, tilt, distance, wall, top)
+            const seen = PlatformGeometry.edgeSeenBox(frame, distance, plate(wall))
+            // Down the view, or along it: how far it is seen to reach toward
+            // the screen's edge and into the screen.
+            const down = data.edge === "bottom" || data.edge === "right"
+            const low = standing ? seen.left : seen.top, high = standing ? seen.right : seen.bottom
+            const toward = down ? high : -low, inward = down ? -low : high
+            const what = "tilt " + tilt + ": " + toward + " toward the edge, " + inward + " into the screen"
+            verify(toward <= across / 2 - data.shift + 0.01 && inward <= across / 2 + data.shift + 0.01, what)
+            // The edge it turns about stays at the panel's own, but for the
+            // room its near wall takes there.
+            const left = tilt < 0 ? across / 2 + data.shift - inward : across / 2 - data.shift - toward
+            verify(left < wall * Math.sin(Math.abs(tilt) * Math.PI / 180) + 0.01, what)
+        }
+        compare(PlatformGeometry.edgeFrame("", across, 0, 25, distance, wall, top), null)
+    }
+
     // A stand on any edge panel's plate, measured away from that panel's
     // screen edge, reaches exactly as the same stand on a bottom panel does.
     function test_edgeStandsMeasureAwayFromTheEdge() {

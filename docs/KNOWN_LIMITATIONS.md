@@ -448,7 +448,11 @@ past its band (the Raptor Hull's launcher seat, spires, a crown), at most to
 half the screen; one that needs less than a tenth more than the thickness set
 is drawn that little smaller instead. How thick it has to be is known once
 the decoration is drawn, so a newly chosen one is shown smaller for a moment
-first. One of Arch Dock's own bars does not grow: there such a decoration
+first. In 3D a decoration is never drawn smaller: the panel grows for it, a
+little even for a plain band at the default thickness, and one that would need
+more than half the screen runs past the panel. A free 3D panel's view does not
+measure its decoration, so a very tall one could be cut at the view's edge.
+One of Arch Dock's own bars does not grow: there such a decoration
 shrinks to fit the bar's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
