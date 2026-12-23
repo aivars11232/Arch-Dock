@@ -12,8 +12,8 @@
   seen a little from above, each as the next, and lie on the panel only when
   it is tilted far back; on an edge panel they flatten with the panel's tilt
   (Stand facing, Auto: the new default; panels keep a stand facing chosen as
-  Auto or Viewer). Pedestals > Stand facing > On
-  panel lays them on the panel at every tilt, as before.
+  Auto or Viewer). Pedestals > Stand facing > On panel lays them on the
+  panel at every tilt, as before.
 - **Nothing sinks into a panel or its decoration.** The upper half of an
   icon could be hidden behind the edge of a tall decoration such as the
   Collective Hull, and a level stand could cover a part of the icon beside
@@ -34,6 +34,12 @@
   stands with it, until Plasma was started again. Qt Quick 3D can mix up the
   steps such a glow is drawn in once it has been off; Arch Dock's glow is now
   drawn so that a mix-up changes nothing.
+- **No white clouds round icons and pictures.** Where an icon's or a look's
+  picture is fully clear, Qt's own material can come out with a broken
+  colour, and on some graphics cards the panel's glow spread that as a white
+  cloud over the panel. Arch Dock draws flat icons and tiles on 3D panels
+  itself now, and its glow leaves broken colours out. Nothing else looks
+  different.
 
 ## Plasma blades open like lightsabers — 2026-12-23
 

@@ -2026,6 +2026,7 @@ private slots:
     // right shader: Qt keeps pipelines by the address of a shader that is
     // gone, and a panel with nothing bright on it glowed white.
     void aGlowSwitchedOnAgainIsItself();
+    void clearPicturePartsDoNotGlow();
     void edgeIconsAreSeenStraightOn_data();
     void edgeIconsAreSeenStraightOn();
     void edgeIconMaterialsMatchTheBuiltInLook();
@@ -7099,6 +7100,127 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
                  qPrintable(QStringLiteral("an Orb at Thickness 4 puts its icon %1 px past the plate")
                      .arg(along(away, icon.center()) - plateAway.second)));
     }
+}
+
+void RendererCapabilityTest::clearPicturePartsDoNotGlow()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // Only the real RHI scene draws a glow.
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Failed to compile|Failed to parse shader")));
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // A picture whose corners are fully clear, half of it half clear. In the
+    // first four views a flat icon and a lit tile in Qt's own material and in
+    // the scene's; in the last three, under the panel's glow, the scene's flat
+    // icon, its tile and a solid surface that wears the picture in Qt's own
+    // material, which works out no colour at all in the clear corners.
+    component.setData(R"(
+        import QtQuick
+        import QtQuick3D
+        Item {
+            id: root
+            width: 910; height: 120
+            Item {
+                id: art
+                width: 64; height: 64
+                Rectangle { x: 8; y: 8; width: 48; height: 24; color: "#3080c0"; opacity: 0.5 }
+                Rectangle { x: 8; y: 32; width: 48; height: 24; radius: 8; color: "#c04030" }
+            }
+            ShaderEffectSource {
+                id: sheet
+                width: 64; height: 64
+                sourceItem: art
+                hideSource: true
+                visible: false
+                mipmap: true
+            }
+            Repeater {
+                model: 7
+                View3D {
+                    id: view
+                    required property int index
+                    x: index * 130; width: 120; height: 120
+                    camera: eye
+                    environment: index < 4 ? plain : lit
+                    SceneEnvironment { id: plain; backgroundMode: SceneEnvironment.Transparent }
+                    SceneEnvironment {
+                        id: lit
+                        backgroundMode: SceneEnvironment.Transparent
+                        tonemapMode: SceneEnvironment.TonemapModeNone
+                        effects: PanelGlow { levels: 6 }
+                    }
+                    PerspectiveCamera { id: eye; z: 300 }
+                    DirectionalLight { brightness: 0.4; eulerRotation: Qt.vector3d(-35, -35, 0) }
+                    Texture { id: texture; sourceItem: sheet; generateMipmaps: true; mipFilter: Texture.Linear }
+                    property Material builtInIcon: PrincipledMaterial {
+                        lighting: PrincipledMaterial.NoLighting
+                        alphaMode: PrincipledMaterial.Blend
+                        baseColorMap: texture
+                    }
+                    property Material icon: PanelScene3D.PictureCard {
+                        picture.texture: texture
+                        unlit: 1; own: 1; specularAmount: 0
+                    }
+                    property Material builtInTile: PrincipledMaterial {
+                        alphaMode: PrincipledMaterial.Blend
+                        baseColorMap: texture
+                        baseColor: "#e0d0b0"; metalness: 0.3; roughness: 0.4; opacity: 0.8
+                    }
+                    property Material tile: PanelScene3D.PictureCard {
+                        picture.texture: texture
+                        surfaceColour: "#e0d0b0"; metalness: 0.3; roughness: 0.4; surfaceOpacity: 0.8
+                    }
+                    property Material solid: PrincipledMaterial {
+                        lighting: PrincipledMaterial.NoLighting
+                        baseColorMap: texture
+                    }
+                    Model {
+                        source: "#Rectangle"
+                        materials: [[view.builtInIcon, view.icon, view.builtInTile, view.tile,
+                                     view.icon, view.tile, view.solid][view.index]]
+                    }
+                }
+            }
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/ArchDock/Rendering/optional3d/ClearPartsConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#203040")));
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    window.resize(910, 120);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(1500);
+    const QImage frame = window.grabWindow();
+    const qreal ratio = frame.devicePixelRatio();
+    const auto at = [&](int view, int x, int y) {
+        return QColor(frame.pixel(qRound((view * 130 + x) * ratio), qRound(y * ratio)));
+    };
+    const auto apart = [](const QColor &a, const QColor &b) {
+        return std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())});
+    };
+    // Each card looks as in Qt's own material, all over.
+    for (const int own : {1, 3})
+    {
+        int worst = 0, drawn = 0;
+        for (int y = 2; y < 118; ++y)
+            for (int x = 2; x < 118; ++x)
+            {
+                worst = std::max(worst, apart(at(own, x, y), at(own - 1, x, y)));
+                drawn += apart(at(own, x, y), QColor(QStringLiteral("#203040"))) > 12 ? 1 : 0;
+            }
+        QVERIFY2(drawn > 200, qPrintable(QStringLiteral("card %1 is drawn (%2 px)").arg(own).arg(drawn)));
+        QVERIFY2(worst <= 6, qPrintable(QStringLiteral("card %1 differs from Qt's own by %2/255").arg(own).arg(worst)));
+    }
+    // Nothing here is brighter than white: beside the picture it stays dark.
+    for (const int view : {4, 5, 6})
+        QVERIFY2(apart(at(view, 6, 6), QColor(QStringLiteral("#203040"))) <= 6, qPrintable(QStringLiteral(
+            "view %1: the clear parts of a picture shine: %2 beside it").arg(view).arg(at(view, 6, 6).name())));
 }
 
 void RendererCapabilityTest::aGlowSwitchedOnAgainIsItself()

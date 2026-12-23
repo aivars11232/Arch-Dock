@@ -2711,11 +2711,25 @@ Item {
         return Number.isFinite(value) ? value : fallback
     }
 
-    // Lightning's bolts over the dark storm, as strong as each Lightning
-    // background asks, for the 3D surfaces drawn in lightning: the
-    // platform's and the stands'. Drawn only into their textures.
+    // An icon's or a tile's picture on a flat card, as see-through as it is.
+    component PictureCard: StraightOnSurface {
+        usePicture: 1
+        seeThrough: 1
+        // Only what is fully clear is left out.
+        alphaCut: 1 / 255
+        sourceBlend: CustomMaterial.SrcAlpha
+        destinationBlend: CustomMaterial.OneMinusSrcAlpha
+        sourceAlphaBlend: CustomMaterial.One
+        destinationAlphaBlend: CustomMaterial.OneMinusSrcAlpha
+        cullMode: Material.NoCulling
+    }
+
     // A clear-ground look - lightning, aurora - in its palette over its dark
-    // sky, as strong as the Background asks.
+    // sky, as strong as the Background asks, for the 3D surfaces drawn in it:
+    // the platform's and the stands'. Drawn only into their textures. It is
+    // never fully clear: a built-in material makes a fully clear part of an
+    // item's picture glow white on some graphics cards (StraightOnSurface), so
+    // the sky, however faint, is always there.
     component LookComposite: Item {
         // Whether a surface is drawn in this look: only then is it loaded.
         property bool active: false
@@ -2729,7 +2743,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "rgb(" + LayoutEngine.themeStyle(parent.look, "", 48).skyColour + ")"
-            opacity: Math.max(0, Math.min(1, parent.background))
+            opacity: Math.max(1 / 255, Math.min(1, parent.background))
         }
         Image {
             id: light
@@ -4389,22 +4403,22 @@ Item {
                                 * root.number(entryNode.iconMotion, "scaleX", 1),
                             entryNode.hoverScale * root.number(entryNode.iconMotion, "scale", 1)
                                 * root.number(entryNode.iconMotion, "scaleY", 1), 1)
-                        PrincipledMaterial {
+                        PictureCard {
                             id: tileFaceMaterial
-                            lighting: entryNode.tileMaterial.look === "minimal"
-                                ? PrincipledMaterial.NoLighting : PrincipledMaterial.FragmentLighting
-                            alphaMode: PrincipledMaterial.Blend
-                            baseColor: entryNode.tileMaterial.look === "minimal" ? "#ffffff" : entryNode.tileMaterial.baseColor
-                            baseColorMap: tileTexture
-                            metalness: entryNode.tileMaterial.metalness
+                            readonly property bool minimal: entryNode.tileMaterial.look === "minimal"
+                            picture.texture: tileTexture
+                            unlit: minimal ? 1 : 0
+                            own: unlit
+                            specularAmount: 1 - unlit
+                            surfaceColour: minimal ? "#ffffff" : entryNode.tileMaterial.baseColor
+                            surfaceOpacity: entryNode.tileMaterial.surfaceOpacity
+                            metalness: minimal ? 0 : entryNode.tileMaterial.metalness
                             roughness: entryNode.tileMaterial.roughness
-                            opacity: entryNode.tileMaterial.surfaceOpacity
                             // Riding a Möbius strip, its solid part keeps whatever
                             // see-through part of the panel is drawn after it (a
                             // glow, a rim) behind it.
                             depthDrawMode: root.tileGlowAmount > 0 ? Material.AlwaysDepthDraw
                                 : entryNode.riding ? Material.OpaquePrePassDepthDraw : Material.OpaqueOnlyDepthDraw
-                            cullMode: Material.NoCulling
                         }
                         IconStyle3D {
                             objectName: "mesh-tile-solid-" + entryNode.index
@@ -4739,11 +4753,11 @@ Item {
                             // yet still there: the scene's hit tests and the
                             // water's mirror images go by this picture.
                             opacity: pictureOpacity * (solidModel.shown ? 0 : 1)
-                            property Material litMaterial: PrincipledMaterial {
-                                lighting: PrincipledMaterial.NoLighting
-                                alphaMode: PrincipledMaterial.Blend
-                                baseColorMap: glyphTexture
-                                cullMode: Material.NoCulling
+                            property Material litMaterial: PictureCard {
+                                picture.texture: glyphTexture
+                                unlit: 1
+                                own: 1
+                                specularAmount: 0
                                 // Riding a Möbius strip, the picture's solid part keeps
                                 // the panel's see-through parts drawn after it (its
                                 // glowing rim) behind it, as they are; its clear corners

@@ -4879,17 +4879,21 @@ def run_interaction_matrix(free_panel):
         plasma_panel_settings(bottom_native)
         try:
             settings_shown = wait_for(lambda: bottom_host() if bottom_host().get("panelSettingsOpen") is True else None,
-                              "the panel's own settings opened")
+                              "the panel's own settings opened", seconds=30)
             print("Panel settings opened; Plasma's edit mode:", settings_shown.get("plasmaEditMode"), flush=True)
             wait_for(lambda: drops_held(False),
                      "with the panel's own settings open the dock lets go of the panel's drop switch")
         finally:
-            # The same call closes them again.
-            if bottom_host().get("panelSettingsOpen"):
-                plasma_panel_settings(bottom_native)
+            # They close with the edit mode; should they stay, the call that
+            # opened them closes them. Never both at once: made as they close,
+            # the call could open them again.
             plasma_edit_mode(False)
+            try:
+                wait_for(lambda: bottom_host().get("panelSettingsOpen") is False, "the panel's settings closed", seconds=10)
+            except AssertionError:
+                plasma_panel_settings(bottom_native)
         wait_for(lambda: bottom_host().get("panelSettingsOpen") is False and drops_held(True),
-                 "after the panel's settings close its drops are held off again")
+                 "after the panel's settings close its drops are held off again", seconds=20)
         # Plasma's own task manager, standing in the same panel, lets the
         # switch go as each of its drags ends. A stand-in widget beside the
         # dock lets it go once, and finds it already taken back.

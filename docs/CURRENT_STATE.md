@@ -193,7 +193,14 @@ flat panel's saved picture). Smaller versions (mipmaps) of an item's picture
 exist only when the item makes them (`mipmap: true`; the Texture's
 `generateMipmaps` does nothing there), and custom materials read them only
 when the Texture says `generateMipmaps` and `mipFilter` too (`glyphTexture`).
-Test: `edgeIconMaterialsMatchTheBuiltInLook`. Hover: the seven
+That division gives "not a number" where the picture is fully clear. A
+see-through built-in material keeps it on some drivers (llvmpipe; not on a
+Radeon), a solid one on all tried, and a bloom spreads one such pixel over
+the whole panel in white. So flat icons and tile cards are `PictureCard`
+(`StraightOnSurface` with `seeThrough`, and `unlit` for icons), the sky of
+`LookComposite` is never below 1/255, and `glow.frag` reads the scene
+through `sound()`. Tests: `edgeIconMaterialsMatchTheBuiltInLook`,
+`clearPicturePartsDoNotGlow`. Hover: the seven
 `!edgePanel` gates of f2eeb96 lifted; `edgeAlongPadding` caps the glow room
 along long edge views at the texture limit. Tests: ctest
 `edge-panel-3d-smoke` (RendererCapabilityTest

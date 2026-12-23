@@ -5,6 +5,13 @@
 // panel with nothing bright on it glowed white. With one shader for all,
 // whichever pipeline Qt picks is the right one.
 
+// What a material could not work out (a division of nothing by nothing) is no
+// light: spread by the blurs, one such pixel turned the whole panel white.
+vec4 sound(vec4 c)
+{
+    return mix(max(c, vec4(0.0)), vec4(0.0), isnan(c));
+}
+
 // Two neighbouring pixels in one read, mixed by the filter as their weights
 // ask.
 vec4 pair(float first, vec2 weights, float y)
@@ -47,6 +54,7 @@ vec4 across()
 // as bright, at most 12.
 vec4 brightOnly(vec4 c)
 {
+    c = sound(c);
     float brightest = max(c.r, max(c.g, c.b));
     return min(c * smoothstep(1.0, 3.0, brightest), vec4(12.0));
 }
@@ -109,7 +117,7 @@ vec3 shown(vec3 light)
 // the scene the glow stays light on nothing, so the desktop shows through it.
 vec4 finished()
 {
-    vec4 scene = texture(INPUT, INPUT_UV);
+    vec4 scene = sound(texture(INPUT, INPUT_UV));
     vec2 pixel = 1.0 / INPUT_SIZE;
     vec2 p = INPUT_UV - 0.2 * pixel, q = INPUT_UV + pixel;
     vec3 light = (25.0 * textureLod(light1, p, 0.0).rgb + 5.0 * textureLod(light1, vec2(q.x, p.y), 0.0).rgb
