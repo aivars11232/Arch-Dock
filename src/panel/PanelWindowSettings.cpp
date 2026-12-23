@@ -1666,16 +1666,13 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             }
             else if (key.startsWith(QStringLiteral("iconTileGlow")))
             {
-                // Only a tile that is drawn can glow: a custom tile, or the
-                // icon style's own base under the icon.
-                const bool tileDrawn = drawsTiles && (candidate.iconStyle.tileMode == QStringLiteral("custom")
-                    || hasIconLayer([](const QVariantMap &layer) {
-                        return layer.value(QStringLiteral("role")).toString() == QStringLiteral("base")
-                            && layer.value(QStringLiteral("option")).toString() != QStringLiteral("pedestal");
-                    }, true));
-                inactive = !tileDrawn
-                    || !glowFitsLook(candidate.iconStyle.tileMaterial)
-                    || (candidate.iconStyle.tileTexture != QStringLiteral("none")
+                // Any tile that is drawn can glow: a custom one, the icon
+                // style's own or, where the style has none, the panel's. The
+                // texture is a flat tile's alone; a 3D panel's bubble glows
+                // whatever the flat tile wears.
+                inactive = !drawsTiles || iconsBareOnDecoration()
+                    || (tier != ArchDock::RendererTier::True3D
+                        && candidate.iconStyle.tileTexture != QStringLiteral("none")
                         && !glowFitsLook(candidate.iconStyle.tileTexture))
                     || (key != QStringLiteral("iconTileGlow") && !shining(QStringLiteral("iconTileGlow")));
             }
@@ -1757,6 +1754,14 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                                             : panelLooks(candidate, tier);
             const bool lightning = looks.contains(QStringLiteral("lightning"));
             const bool aurora = looks.contains(QStringLiteral("aurora"));
+            // A 3D panel's scene paces the lightning on its stands too,
+            // whatever the panel itself wears; stands wearing its decoration
+            // have none.
+            const bool standsStrike = !stand && drawn && tier == ArchDock::RendererTier::True3D
+                && standLooks(candidate, tier, QStringLiteral("pedestal")).contains(QStringLiteral("lightning"))
+                && !standsWearDecoration(candidate, tier, generatedPlatform, freeHost);
+            // A decoration is drawn in the panel's look's place.
+            const bool lookCovered = !stand && panelWearsDecoration(candidate, tier, generatedPlatform);
             if (key.endsWith(QStringLiteral("LookBackground")))
             {
                 // The dark sky behind a clear-ground look's light.
@@ -1805,18 +1810,21 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             else if (key == QStringLiteral("lookMotionSpeed"))
             {
                 // Only an animated look moves: lightning strikes, plasma,
-                // circuitry and aurora flow; reduced motion keeps them still.
-                inactive = !lightning && !aurora && !looks.contains(QStringLiteral("plasma"))
-                    && !looks.contains(QStringLiteral("futuristic"));
-                field.insert(QStringLiteral("label"), lightning ? QStringLiteral("Strike rate")
-                                                                : QStringLiteral("Flow speed"));
+                // circuitry, aurora, water and lava flow; reduced motion
+                // keeps them still.
+                const bool flows = !lookCovered && (aurora || looks.contains(QStringLiteral("plasma"))
+                    || looks.contains(QStringLiteral("futuristic")) || looks.contains(QStringLiteral("river"))
+                    || looks.contains(QStringLiteral("magma")));
+                const bool strikes = lightning && !lookCovered;
+                inactive = !strikes && !flows && !standsStrike;
+                field.insert(QStringLiteral("label"), strikes || !flows ? QStringLiteral("Strike rate")
+                                                                        : QStringLiteral("Flow speed"));
             }
             if (stand)
                 inactive = inactive || !drawn;
             else if (tier == ArchDock::RendererTier::True3D && freeHost)
                 field.insert(QStringLiteral("section"), QStringLiteral("panels-3d"));
-            // A decoration is drawn in the panel's look's place.
-            if (!stand && panelWearsDecoration(candidate, tier, generatedPlatform))
+            if (lookCovered && key != QStringLiteral("lookMotionSpeed"))
                 inactive = true;
             break;
         }

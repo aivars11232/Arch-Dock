@@ -17,6 +17,7 @@ class PanelSettingsTransactionTest final : public QObject
 private slots:
     void completeCandidateIsNormalizedAndRevisioned();
     void tileDraftPersistsWithoutChangingTheBaseline();
+    void everyOfferedMagnificationReachIsKept();
     void invalidCandidateIsRejectedWithoutChangingSnapshot();
     void unknownAndHiddenCandidatesAreRejectedWithoutChangingSnapshot();
     void staleRevisionIsAConflict();
@@ -87,6 +88,22 @@ void PanelSettingsTransactionTest::tileDraftPersistsWithoutChangingTheBaseline()
     const auto safe = PanelSettingsTransaction::prepare(current, {}, {}, request, &outcome);
     QVERIFY(safe);
     QCOMPARE(safe->candidatePanel.iconStyle.tileColor, QStringLiteral("#334155"));
+}
+
+void PanelSettingsTransactionTest::everyOfferedMagnificationReachIsKept()
+{
+    const auto current = PanelDefinition::defaults("reach", "Reach", "bottom", false);
+    for (const double reach : {2.3, 2.4, 2.5})
+    {
+        PanelSettingsTransactionOutcome outcome;
+        const auto draft = PanelSettingsTransaction::prepare(
+            current, {}, {}, {"reach", 0, {{"magnificationRadius", reach}}, {}}, &outcome);
+        QVERIFY(draft);
+        QCOMPARE(draft->candidatePanel.motion.magnifyRadius, reach);
+        const auto restored = PanelDefinition::fromLegacyMap(draft->candidatePanel.toPersistedMap());
+        QVERIFY(restored);
+        QCOMPARE(restored->motion.magnifyRadius, reach);
+    }
 }
 
 void PanelSettingsTransactionTest::invalidCandidateIsRejectedWithoutChangingSnapshot()

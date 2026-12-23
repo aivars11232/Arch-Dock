@@ -348,12 +348,15 @@ std::optional<PanelDefinition> PanelDefinition::fromLegacyMap(
 
     // Records written before the hover reached the hovered icon alone carry
     // the magnification's old default reach (2.4 icons: the neighbours
-    // reacted too) as a value of their own, since defaults are saved. A
-    // stored 2.4 is read as the new default (1.0): it was never chosen by
-    // hand, and the version is not raised for one value, as a raised version
-    // makes every record legacy and sends the registry through a backup and
-    // rewrite on its next load.
-    if (qFuzzyCompare(record.value(QStringLiteral("magnificationRadius"), 1.0).toDouble(), 2.4))
+    // reacted too) as a value of their own, since defaults are saved. It was
+    // never chosen by hand there, so it is read as the new default (1.0).
+    // Every record written since carries a mark, and its 2.4 was chosen. The
+    // version is not raised for one value, as a raised version makes every
+    // record legacy and sends the registry through a backup and rewrite on
+    // its next load.
+    const bool reachUnmarked = !record.value(magnificationReachMark()).toBool();
+    if (reachUnmarked && isOldDefaultMagnificationReach(
+            record.value(QStringLiteral("magnificationRadius"), 1.0).toDouble()))
     {
         record.insert(QStringLiteral("magnificationRadius"), 1.0);
     }
@@ -664,6 +667,16 @@ std::optional<PanelDefinition> PanelDefinition::fromLegacyMap(
         if (record.contains(QLatin1String(key)))
             definition.surface.parameters2D.insert(QLatin1String(key),
                 normalized(QLatin1String(key), fallback));
+    }
+    // The flat look a 3D panel remembers holds every setting, so an unmarked
+    // record's holds the old default reach too.
+    const QString flatLookKey = QStringLiteral("previousFlatLook");
+    QVariantMap flatLook = definition.surface.parameters2D.value(flatLookKey).toMap();
+    if (reachUnmarked && isOldDefaultMagnificationReach(
+            flatLook.value(QStringLiteral("magnificationRadius"), 1.0).toDouble()))
+    {
+        flatLook.insert(QStringLiteral("magnificationRadius"), 1.0);
+        definition.surface.parameters2D.insert(flatLookKey, flatLook);
     }
     definition.surface.parameters2_5D = record.value(QStringLiteral("surface2_5D")).toMap();
     definition.surface.parameters3D = record.value(QStringLiteral("surface3D")).toMap();
@@ -1605,6 +1618,7 @@ QVariantMap PanelDefinition::toLegacyMap() const
     record.insert(QStringLiteral("animationSpeed"), motion.speed);
     record.insert(QStringLiteral("animationIntensity"), motion.intensity);
     record.insert(QStringLiteral("magnificationRadius"), motion.magnifyRadius);
+    record.insert(magnificationReachMark(), true);
     record.insert(QStringLiteral("magnificationFalloff"), motion.magnifyFalloff);
     record.insert(QStringLiteral("physicsEnabled"), motion.physicsEnabled);
     insertIfNotEmpty(&record, QStringLiteral("panelMotionProfile"), motion.panelProfile);
@@ -1722,6 +1736,16 @@ QStringList PanelContent::canonicalEntryOrder() const
 bool PanelDefinition::isDurableLegacyKey(const QString &key)
 {
     return PanelSettingsSchema::isKnownPanelField(key);
+}
+
+QString PanelDefinition::magnificationReachMark()
+{
+    return QStringLiteral("magnificationReachChosen");
+}
+
+bool PanelDefinition::isOldDefaultMagnificationReach(double reach)
+{
+    return qFuzzyCompare(reach, 2.4);
 }
 
 QVariant PanelDefinition::normalizeLegacyValue(const QString &key, const QVariant &value)

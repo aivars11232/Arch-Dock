@@ -413,6 +413,11 @@ public:
     [[nodiscard]] QVariantMap toPersistedMap() const;
 
     [[nodiscard]] static bool isDurableLegacyKey(const QString &key);
+    // The key every record written now carries, telling a magnification reach
+    // of 2.4 chosen by hand from the default of the same size that records
+    // without it were saved with.
+    [[nodiscard]] static QString magnificationReachMark();
+    [[nodiscard]] static bool isOldDefaultMagnificationReach(double reach);
     [[nodiscard]] static QVariant normalizeLegacyValue(const QString &key,
                                                        const QVariant &value);
     [[nodiscard]] static QString hostKindName(PanelHostKind kind);

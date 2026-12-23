@@ -449,6 +449,21 @@ TestCase {
         compare(layer.glowStrength, 0.3, "Same as a Glass panel does")
     }
 
+    function test_tileGlowsOnlyRoundATextureThatShines() {
+        // The tile's glow shines where Panel Studio offers it, not round a
+        // texture that takes no light round it.
+        const scene = createScene({ tileSettings: ({ iconTileGlow: 0.5, iconTileTexture: "neon" }) })
+        const frame = findChild(scene, "icon-tile-glow")
+        verify(frame !== null)
+        verify(scene.tileGlowActive && frame.layer.enabled, "a Neon tile glows")
+        for (const look of ["organic", "Lime", "pedestal", "river"]) {
+            scene.tileSettings = ({ iconTileGlow: 0.5, iconTileTexture: look })
+            verify(!scene.tileGlowActive && !frame.layer.enabled, look + " takes no light round it")
+        }
+        scene.tileSettings = ({ iconTileGlow: 0.5 })
+        verify(scene.tileGlowActive, "a plain tile glows")
+    }
+
     function test_chosenColourTintsAStandInItsOwnColours() {
         // River is worn in its own colours until a colour is chosen, which
         // tints it, as a 3D stand is tinted.

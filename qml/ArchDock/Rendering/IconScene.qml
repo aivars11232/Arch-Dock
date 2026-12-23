@@ -85,12 +85,16 @@ Item {
     readonly property string iconGlowColour: String(tileSettings.iconGlowColor || "").length
         ? String(tileSettings.iconGlowColor) : "#a8dcff"
     readonly property bool iconGlowActive: iconGlow > 0 && !meshVisualActive && !hologramDrawn
+    readonly property string tileTextureLook: String(tileSettings.iconTileTexture || "none").toLowerCase()
     readonly property real tileGlow: tileValue("iconTileGlow", 0, 0, 1)
     readonly property real tileGlowReach: tileValue("iconTileGlowReach", 0.75, 0, 1)
     readonly property string tileGlowColour: String(tileSettings.iconTileGlowColor || "").length
         ? String(tileSettings.iconTileGlowColor)
         : String(tileSettings.iconTileBorderColor || "#94a3b8")
+    // No glow where Panel Studio offers none: round a texture that does not
+    // shine.
     readonly property bool tileGlowActive: tileGlow > 0 && tileRenderingEnabled && !meshVisualActive
+        && (tileTextureLook === "none" || LayoutEngine.glowFitsLook(tileTextureLook))
     readonly property string pedestalMaterial: String(tileSettings.pedestalMaterial || "panel").toLowerCase()
     readonly property string pedestalTexture: String(tileSettings.pedestalTexture || "material").toLowerCase()
     readonly property string pedestalColor: String(tileSettings.pedestalColor || "")

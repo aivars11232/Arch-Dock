@@ -1059,7 +1059,7 @@ Window {
             const previous = String(panelValue(field.key, ""));
             // The Look worn before the picture comes back with its removal.
             if (value === "picture" && pictureFor[field.key] !== undefined && previous !== "picture")
-                lookBeforePicture[selectedPanelId + "/" + field.key] = previous;
+                lookBeforePicture[lookBeforeKey(field.key)] = previous;
             // Moved across (a top or bottom edge to a side edge, or back),
             // the panel keeps its thickness: the draft turns its sizes.
             editorSession = String(field.key) === "edge" ? EditorModel.setPanelEdge(editorSession, value)
@@ -2302,8 +2302,12 @@ Window {
     })
     // The Look a part had before it wore a picture, by panel and setting:
     // removing the picture while this window is open puts it back (a Neon
-    // panel is Neon again), otherwise the plain one above.
+    // panel is Neon again), otherwise the plain one above. A saved profile's
+    // copy of a panel has the panel's own id, so the profile counts too.
     property var lookBeforePicture: ({})
+    function lookBeforeKey(key) {
+        return profileId + "/" + selectedPanelId + "/" + key;
+    }
     // A Look and the setting paired with it, as choosing it in its list sets them.
     function setLook(key, value) {
         editorSession = EditorModel.setPanelValue(editorSession, key, value);
@@ -2314,13 +2318,13 @@ Window {
     function putOnPicture(key) {
         const before = String(panelValue(key, ""));
         if (before !== "picture")
-            lookBeforePicture[selectedPanelId + "/" + key] = before;
+            lookBeforePicture[lookBeforeKey(key)] = before;
         setLook(key, "picture");
     }
     function takeOffPicture(key, plain) {
         if (String(panelValue(key, "")) !== "picture")
             return;
-        const before = String(lookBeforePicture[selectedPanelId + "/" + key] || "");
+        const before = String(lookBeforePicture[lookBeforeKey(key)] || "");
         setLook(key, before.length ? before : plain);
     }
     // An open colour or picture chooser answers for the panel it was opened

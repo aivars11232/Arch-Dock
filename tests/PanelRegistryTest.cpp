@@ -4698,6 +4698,23 @@ void PanelRegistryTest::resolvesThemeCandidatesWithoutMutation()
     QCOMPARE(registry.panelSnapshot(QStringLiteral("bottom")), before);
     QCOMPARE(registry.revision(), revisionBefore);
     QVERIFY(!registry.panelIds().contains(preview.identity.id));
+
+    // A flat theme brings back the icons an edge panel had before its 3D,
+    // no larger than the panel holds now.
+    auto thinner = ArchDock::PanelDefinition::defaults(QStringLiteral("thinner"),
+        QStringLiteral("Thinner"), QStringLiteral("bottom"), false);
+    thinner.surface.rendererTier = QStringLiteral("true3d");
+    thinner.surface.parameters2D.insert(QStringLiteral("previousFlatLook"),
+        QVariantMap{{QStringLiteral("iconSize"), 96}});
+    const auto iconSizeWithFlatTheme = [&registry](const ArchDock::PanelDefinition &panel) {
+        return registry.themeCandidateForDefinition(panel, QStringLiteral("obsidian-glass"),
+            QStringLiteral("panel")).value(QStringLiteral("values")).toMap()
+            .value(QStringLiteral("iconSize")).toInt();
+    };
+    thinner.placement.height = 60;
+    QCOMPARE(iconSizeWithFlatTheme(thinner), 52);
+    thinner.placement.height = 120;
+    QCOMPARE(iconSizeWithFlatTheme(thinner), 96);
 }
 
 // A free radial panel can be drawn in 3D without changing its

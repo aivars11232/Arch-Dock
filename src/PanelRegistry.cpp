@@ -2711,6 +2711,16 @@ QVariantMap PanelRegistry::themeCandidateForTheme(const ArchDock::PanelDefinitio
             for (auto it = restored.begin(); it != restored.end();)
                 if (!allowed.contains(it.key())) it = restored.erase(it);
                 else ++it;
+            // An edge panel can be thinner now than when its look was
+            // remembered: its icons come back no larger than the panel
+            // holds, its thickness less 8.
+            const QString iconSizeKey = QStringLiteral("iconSize");
+            const int thickness = snapshot.placement.edge == QLatin1String("free") ? 0
+                : ArchDock::isSideEdge(snapshot.placement.edge) ? snapshot.placement.width
+                                                               : snapshot.placement.height;
+            if (thickness > 0 && restored.contains(iconSizeKey))
+                restored.insert(iconSizeKey,
+                    qMin(restored.value(iconSizeKey).toInt(), qMax(24, thickness - 8)));
             for (auto it = changes.cbegin(); it != changes.cend(); ++it)
                 restored.insert(it.key(), it.value());
             restored.insert(QStringLiteral("previousFlatLook"), QVariantMap{});

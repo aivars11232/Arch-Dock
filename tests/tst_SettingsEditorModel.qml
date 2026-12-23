@@ -43,6 +43,32 @@ TestCase {
         compare(EditorModel.panelCandidate(cancelled).previousFlatLook, remembered)
     }
 
+    // The flat look an edge panel remembers holds the icons it had; made
+    // thinner meanwhile, saved or in the draft, the panel gets them back only
+    // as large as it holds.
+    function test_platformOffKeepsIconsWithinAThinnerEdgePanel() {
+        const source = snapshot("bottom", 3)
+        const flat = { rendererTier: "procedural2d", iconSize: 96 }
+        source.panelValues = Object.assign(source.panelValues, {
+            edge: "bottom", width: 700, height: 60, iconSize: 48, rendererTier: "true3d", previousFlatLook: flat })
+        source.flatLookValues = { rendererTier: "true3d", iconSize: 48 }
+        const iconSizeAfter = function(session) {
+            return EditorModel.panelCandidate(EditorModel.platformOff(session)).iconSize
+        }
+        const loaded = EditorModel.load(source)
+        compare(iconSizeAfter(loaded), 52)
+        compare(iconSizeAfter(EditorModel.setPanelValue(loaded, "height", 80)), 72)
+        compare(iconSizeAfter(EditorModel.setPanelValue(loaded, "height", 20)), 24)
+        compare(iconSizeAfter(EditorModel.setPanelValue(loaded, "height", 120)), 96)
+        // A side edge's thickness is its width; a free panel has none.
+        source.panelValues.edge = "left"
+        compare(iconSizeAfter(EditorModel.load(source)), 96)
+        source.panelValues.width = 64
+        compare(iconSizeAfter(EditorModel.load(source)), 56)
+        source.panelValues.edge = "free"
+        compare(iconSizeAfter(EditorModel.load(source)), 96)
+    }
+
     function test_lookStagingCannotIntroduceProtectedKeys() {
         const source = snapshot("free-1", 1)
         source.flatLookValues = { opacity: 0.9, rendererTier: "procedural2d" }

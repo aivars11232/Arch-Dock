@@ -1421,8 +1421,9 @@ const QVector<Descriptor> &schemaFields()
                "ember", "blaze", "molten"},
               true, true,
               editor("pedestals", "Colour", "combo", {"studio"}, "lightning")),
-        // How fast an animated look moves: plasma and circuitry flow,
-        // lightning strikes (named for the look on the page).
+        // How fast an animated look moves: plasma, circuitry, aurora, water
+        // and lava flow, lightning strikes, on a 3D panel's stands too (named
+        // for the look on the page).
         panel("lookMotionSpeed", Access::Editor, Type::Real, Normalization::RealRange,
               1.0, "surface.parameters3D.lookMotionSpeed", 0.1, 3.0, {}, true, true,
               editor("panels-appearance", "Motion speed", "slider", {"studio"}, "lightning",
@@ -1687,6 +1688,9 @@ const QVector<Descriptor> &schemaFields()
                      {{QStringLiteral("step"), 0.1},
                       {QStringLiteral("decimals"), 1}})),
                   {"dock-configuration"}),
+        // PanelDefinition::magnificationReachMark(), written with every record.
+        panel("magnificationReachChosen", Access::Protected, Type::Boolean,
+              Normalization::Boolean, false, "motion.magnifyRadius"),
         exposedTo(panel("magnificationFalloff", Access::Editor, Type::String,
               Normalization::ChoiceLower, QStringLiteral("linear"),
               "motion.magnifyFalloff", {}, {},

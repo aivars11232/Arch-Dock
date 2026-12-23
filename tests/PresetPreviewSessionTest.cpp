@@ -22,6 +22,7 @@ private slots:
     void iconParameterPreparationAndSnapshotsStayInScope();
     void customizedSnapshotsAreIndependentUserResources();
     void aCopyOfAPanelsIconsGivesThemBack();
+    void aChosenMagnificationReachStaysInUserPresets();
     void styleCustomizationLeavesNoStaleOverrides();
     void lineageChangesOnlyForGovernedSettings();
     void defaultsAreSeparateAndVersioned();
@@ -247,6 +248,60 @@ void PresetPreviewSessionTest::aCopyOfAPanelsIconsGivesThemBack()
     QCOMPARE(plainCopy.icon.iconStyleId, icon->icon.iconStyleId);
     QVERIFY(plainCopy.icon.visualOverrides.isEmpty());
     QVERIFY(plainCopy.icon.stateOverrides.isEmpty());
+}
+
+void PresetPreviewSessionTest::aChosenMagnificationReachStaysInUserPresets()
+{
+    const auto panel = PanelPresetDefinition::fromVariantMap(PresetTestSupport::panelPresetMap());
+    const auto icon = IconPresetDefinition::fromVariantMap(PresetTestSupport::iconPresetMap());
+    QVERIFY(panel && icon);
+    const auto before = PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+        QStringLiteral("bottom"), true).normalized();
+    const QString reach = QStringLiteral("magnificationRadius");
+    const auto chosen = PresetApplication::prepareIcon(before, {}, *icon, {{reach, 2.4}});
+    QVERIFY(chosen);
+    QCOMPARE(chosen->candidatePanel.motion.magnifyRadius, 2.4);
+    QTemporaryDir temporary;
+    UserPresetStore store(temporary.path());
+    QString error;
+    const auto savedIcon = store.save(PresetApplication::iconSnapshot(
+        *icon, chosen->candidatePanel, QStringLiteral("Icons")), &error);
+    QVERIFY2(savedIcon, qPrintable(error));
+    const auto savedPanel = store.save(PresetApplication::panelSnapshot(
+        *panel, chosen->candidatePanel, QStringLiteral("Panel")), &error);
+    QVERIFY2(savedPanel, qPrintable(error));
+    QCOMPARE(store.panelPresets().first().panel.configuration.motion.magnifyRadius, 2.4);
+    const auto withIcons = PresetApplication::prepareIcon(before, {}, store.iconPresets().first(), {});
+    QVERIFY(withIcons);
+    QCOMPARE(withIcons->candidatePanel.motion.magnifyRadius, 2.4);
+    // The copy of the preset inside a panel's record stays one that earlier
+    // versions read.
+    QVERIFY(!withIcons->candidatePanel.iconStyle.globalDefaults.value(QStringLiteral("presetOverrides"))
+        .toMap().value(QStringLiteral("motion")).toMap().contains(PanelDefinition::magnificationReachMark()));
+
+    // A preset that holds the old default, as the supplied ones do, gives
+    // the default there is now.
+    auto oldIcon = PresetTestSupport::iconPresetMap();
+    auto iconObject = oldIcon.value(QStringLiteral("icon")).toMap();
+    auto motion = iconObject.value(QStringLiteral("motion")).toMap();
+    motion.insert(reach, 2.4);
+    iconObject.insert(QStringLiteral("motion"), motion);
+    oldIcon.insert(QStringLiteral("icon"), iconObject);
+    const auto oldIconPreset = IconPresetDefinition::fromVariantMap(oldIcon);
+    QVERIFY(oldIconPreset);
+    const auto oldIcons = PresetApplication::prepareIcon(before, {}, *oldIconPreset, {});
+    QVERIFY(oldIcons);
+    QCOMPARE(oldIcons->candidatePanel.motion.magnifyRadius, 1.0);
+
+    auto oldPanel = PresetTestSupport::panelPresetMap();
+    auto panelObject = oldPanel.value(QStringLiteral("panel")).toMap();
+    motion = panelObject.value(QStringLiteral("motion")).toMap();
+    motion.insert(reach, 2.4);
+    panelObject.insert(QStringLiteral("motion"), motion);
+    oldPanel.insert(QStringLiteral("panel"), panelObject);
+    const auto oldPanelPreset = PanelPresetDefinition::fromVariantMap(oldPanel);
+    QVERIFY(oldPanelPreset);
+    QCOMPARE(oldPanelPreset->panel.configuration.motion.magnifyRadius, 1.0);
 }
 
 void PresetPreviewSessionTest::styleCustomizationLeavesNoStaleOverrides()

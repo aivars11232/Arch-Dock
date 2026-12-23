@@ -3004,6 +3004,29 @@ void PanelWindowCapabilityTest::studioPicturesComeAndGo()
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "fieldOffered", Q_RETURN_ARG(QVariant, offered),
         Q_ARG(QVariant, QStringLiteral("pedestalColor"))));
     QVERIFY(offered.toBool());
+
+    // A saved profile's copy of the panel wears a picture of its own: the
+    // look the desktop's panel had before its picture is not put on it.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+    auto pictured = *registry->panelDefinition(panel);
+    pictured.surface.appearance = QStringLiteral("picture");
+    pictured.surface.picture = copy.toString();
+    QString error;
+    const auto profile = ArchDock::ProfileStore().create(QStringLiteral("Pictured"), {pictured}, &error);
+    QVERIFY2(profile, qPrintable(error));
+    const QString profileId = profile->id;
+    const auto removeProfile = qScopeGuard([&] {
+        if (const auto left = ArchDock::ProfileStore().load(profileId))
+            QVERIFY(ArchDock::ProfileStore().remove(profileId, left->revision));
+    });
+    QVariant opened;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+        Q_ARG(QVariant, profileId), Q_ARG(QVariant, panel)));
+    QVERIFY(opened.toBool());
+    QCOMPARE(value("appearance").toString(), QStringLiteral("picture"));
+    QVERIFY(remove("panelPicture"));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("glass"));
 }
 
 void PanelWindowCapabilityTest::studioIconTiles()
@@ -3598,6 +3621,33 @@ void PanelWindowCapabilityTest::edgePanelIn3DWearsItsOwnPanelpaper()
     const QVariantMap freeColour = fieldByKey(freeFields, "panelLookColour");
     QCOMPARE(freeColour.value("section").toString(), QStringLiteral("panels-3d"));
     QCOMPARE(freeColour.value("label").toString(), QStringLiteral("Lightning colour"));
+
+    // Every look that moves offers its speed, flat and in 3D; one that rests
+    // offers it for the lightning a 3D panel's stands wear.
+    const auto speed = [&](const QString &id) { return fieldByKey(fieldsOf(id), "lookMotionSpeed"); };
+    for (const char *look : {"river", "magma"})
+    {
+        QVERIFY2(apply(free, {{"scene3DMaterial", look}, {"scene3DTexture", "theme"}}).value("success").toBool(), look);
+        QVERIFY2(!speed(free).isEmpty() && !speed(free).value("inactive").toBool(), look);
+        QCOMPARE(speed(free).value("label").toString(), QStringLiteral("Flow speed"));
+        QVERIFY2(apply(QStringLiteral("bottom"), {{"rendererTier", "procedural2d"}, {"appearance", look}})
+            .value("success").toBool(), look);
+        QVERIFY2(!speed(QStringLiteral("bottom")).isEmpty()
+                 && !speed(QStringLiteral("bottom")).value("inactive").toBool(), look);
+    }
+    QVERIFY(apply(free, {{"scene3DMaterial", "metallic"}, {"pedestalShape", "disc"}, {"pedestalMaterial", "glass"}})
+        .value("success").toBool());
+    QVERIFY(speed(free).value("inactive").toBool());
+    QVERIFY(apply(free, {{"pedestalMaterial", "lightning"}}).value("success").toBool());
+    QVERIFY(!speed(free).isEmpty() && !speed(free).value("inactive").toBool());
+    QCOMPARE(speed(free).value("label").toString(), QStringLiteral("Strike rate"));
+    // Lightning stands on a decorated panel keep striking; a flat panel's
+    // stands wear a still picture of it.
+    QVERIFY(apply(free, {{"panelDecoration", "starship-red-core"}}).value("success").toBool());
+    QVERIFY(!speed(free).value("inactive").toBool());
+    QVERIFY(apply(free, {{"panelDecoration", ""}, {"rendererTier", "procedural2d"}, {"appearance", "glass"}})
+        .value("success").toBool());
+    QVERIFY(speed(free).value("inactive").toBool());
 }
 
 // Every colour offered for a look, of the panel and of its stands, is the one
@@ -6192,8 +6242,8 @@ void PanelWindowCapabilityTest::meshSceneEditorIsGatedAndTransactional()
         QVERIFY(standPlain.value("success").toBool());
         QVERIFY(standField(QStringLiteral("pedestalPictureDepth")).value(QStringLiteral("inactive")).toBool());
         QVERIFY(!standField(QStringLiteral("pedestalColor")).value(QStringLiteral("inactive")).toBool());
-        // The flowing looks are plain looks: the panel wears them with no
-        // rows of their own, and takes them off again.
+        // The flowing looks are plain looks: the panel wears them, and takes
+        // them off again.
         for (const QString &look : {QStringLiteral("river"), QStringLiteral("magma"), QStringLiteral("theme")})
         {
             const auto flowing = window.applyPanelSettingsTransaction(panelId,
@@ -13356,6 +13406,30 @@ void PanelWindowCapabilityTest::edgeFolderPopupsTakeTheirSettings()
              QStringLiteral("pedestalSettings: root.panelEdge === \"free\" ? ({}) : root.pedestalSettings"),
              QStringLiteral("standAppearance: root.standAppearance")})
         QVERIFY2(host.contains(code), qPrintable(code));
+    // Stands that follow the panel's wear its glow colour and its look's
+    // palette and background; in their own settings, which have none of the
+    // three, they keep their look's.
+    const QRegularExpressionMatch stands = QRegularExpression(
+        QStringLiteral("readonly property var folderPedestalSettings: (\\{.*?\\n    \\})\\n"),
+        QRegularExpression::DotMatchesEverythingOption)
+        .match(sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")));
+    QVERIFY(stands.hasMatch());
+    QJSEngine script;
+    const QJSValue settingsFor = script.evaluate(
+        QStringLiteral("(function(configuration) ") + stands.captured(1) + QStringLiteral(")"));
+    QVERIFY2(settingsFor.isCallable(), qPrintable(settingsFor.toString()));
+    QVariantMap panel{{"pedestalShape", "disc"}, {"pedestalGlowColor", "#ff0000"}, {"pedestalLookColour", "ice"},
+                      {"pedestalLookBackground", 0.9}, {"folderPedestalMaterial", "aurora"}};
+    const QVariantMap following = settingsFor.call({script.toScriptValue(panel)}).toVariant().toMap();
+    panel.insert("folderPedestalOwnStyle", true);
+    const QVariantMap own = settingsFor.call({script.toScriptValue(panel)}).toVariant().toMap();
+    QCOMPARE(own.value("pedestalMaterial").toString(), QStringLiteral("aurora"));
+    for (const QString &key : {QStringLiteral("pedestalGlowColor"), QStringLiteral("pedestalLookColour"),
+                               QStringLiteral("pedestalLookBackground")})
+    {
+        QVERIFY2(following.value(key).isValid() && following.value(key) == panel.value(key), qPrintable(key));
+        QVERIFY2(!own.contains(key), qPrintable(key));
+    }
 }
 
 // An Empty free panel holds the folders, files and applications dropped on
@@ -13882,6 +13956,23 @@ void PanelWindowCapabilityTest::tileSettingsFollowTheBareIconsOnADecoration()
     for (const QString &key : picks + needATile)
         QVERIFY2(shown(key), qPrintable(key));
     QVERIFY(!bare());
+    // The ordinary tile takes a glow, its reach and colour while it shines.
+    QVERIFY(shown("iconTileGlow"));
+    QVERIFY(!shown("iconTileGlowReach"));
+    QVERIFY(apply({{"iconTileGlow", 0.6}}));
+    QVERIFY(shown("iconTileGlowReach") && shown("iconTileGlowColor"));
+    // A texture that does not shine takes none, a material no page offers
+    // counts for nothing, and a 3D panel's bubbles wear no texture.
+    registry->setPanelValue(panel, QStringLiteral("iconTileMaterial"), QStringLiteral("river"));
+    QVERIFY(shown("iconTileGlow"));
+    QVERIFY(apply({{"iconTileTexture", "river"}}));
+    QVERIFY(!shown("iconTileGlow"));
+    QVERIFY(apply({{"rendererTier", "true3d"}}));
+    QVERIFY(shown("iconTileGlow") && shown("iconTileGlowReach"));
+    QVERIFY(apply({{"rendererTier", "procedural2d"}, {"iconTileTexture", "none"}}));
+    QVERIFY(shown("iconTileGlow"));
+    registry->setPanelValue(panel, QStringLiteral("iconTileMaterial"), QStringLiteral("minimal"));
+    QVERIFY(apply({{"iconTileGlow", 0.0}}));
 
     QVERIFY(apply({{"panelDecoration", "starship-red-core"}}));
     QVERIFY(bare());

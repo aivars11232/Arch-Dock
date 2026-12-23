@@ -30,10 +30,19 @@ std::optional<PanelSettingsTransactionDraft> prepare(
 void applyIconMetadata(PanelDefinition *candidate, const IconPresetDefinition &preset)
 {
     if (candidate->iconStyle.styleReference == preset.icon.iconStyleId)
+    {
+        // The panel has the reach and its mark in its own record. Earlier
+        // versions refuse a copy with a field they do not know, and the
+        // panel's icons with it.
+        IconPresetIcon icon = preset.icon;
+        icon.motion.magnificationReachChosen = false;
         candidate->iconStyle.globalDefaults.insert(
-            QStringLiteral("presetOverrides"), preset.icon.toVariantMap());
+            QStringLiteral("presetOverrides"), icon.toVariantMap());
+    }
     else
+    {
         candidate->iconStyle.globalDefaults.remove(QStringLiteral("presetOverrides"));
+    }
     auto origin = candidate->presetOrigin.value_or(PanelPresetOrigin{});
     origin.iconPresetId = preset.identity.id;
     origin.iconPresetRevision = preset.identity.revision;
@@ -238,6 +247,8 @@ IconPresetDefinition PresetApplication::iconSnapshot(
     result.icon.motion.speed = draft.motion.speed;
     result.icon.motion.intensity = draft.motion.intensity;
     result.icon.motion.magnificationRadius = draft.motion.magnifyRadius;
+    result.icon.motion.magnificationReachChosen =
+        PanelDefinition::isOldDefaultMagnificationReach(draft.motion.magnifyRadius);
     result.icon.motion.magnificationFalloff = draft.motion.magnifyFalloff;
     return result;
 }

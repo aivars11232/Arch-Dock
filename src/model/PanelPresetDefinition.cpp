@@ -198,6 +198,14 @@ QVariantMap PanelPresetDefinition::toVariantMap() const
                 object.insert(key, record.value(key));
             }
         }
+        // Only where the reach needs it: earlier versions refuse a preset
+        // with a field they do not know.
+        if (object.contains(QStringLiteral("magnificationRadius")) &&
+            PanelDefinition::isOldDefaultMagnificationReach(
+                panel.configuration.motion.magnifyRadius))
+        {
+            object.insert(PanelDefinition::magnificationReachMark(), true);
+        }
         panelObject.insert(group.name, object);
     }
     if (!panel.recommendedIconPresetId.isEmpty())
@@ -368,6 +376,7 @@ std::optional<PanelPresetDefinition> PanelPresetDefinition::fromVariantMap(
 
     QVariantMap values;
     QSet<QString> declaredKeys;
+    bool reachChosen = false;
     for (const ValueGroup &group : valueGroups())
     {
         const QString groupPointer = pointerChild(panelPointer, group.name);
@@ -376,6 +385,13 @@ std::optional<PanelPresetDefinition> PanelPresetDefinition::fromVariantMap(
         for (auto it = object.cbegin(); it != object.cend(); ++it)
         {
             const QString pointer = pointerChild(groupPointer, it.key());
+            if (it.key() == PanelDefinition::magnificationReachMark() &&
+                group.keys.contains(QStringLiteral("magnificationRadius")))
+            {
+                reachChosen = booleanMember(
+                    object, it.key(), groupPointer, false, false, &found);
+                continue;
+            }
             if (!group.keys.contains(it.key()))
             {
                 unsupportedField(pointer);
@@ -443,6 +459,8 @@ std::optional<PanelPresetDefinition> PanelPresetDefinition::fromVariantMap(
     QVariantMap record = PanelDefinition::defaults(
         result.identity.id.isEmpty() ? QStringLiteral("preset") : result.identity.id,
         result.identity.name, edge, false).toLegacyMap();
+    // The mark comes from the preset: one without it holds the old default.
+    record.insert(PanelDefinition::magnificationReachMark(), reachChosen);
     for (auto it = values.cbegin(); it != values.cend(); ++it)
     {
         record.insert(it.key(), it.value());

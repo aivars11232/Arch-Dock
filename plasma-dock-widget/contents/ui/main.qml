@@ -326,6 +326,12 @@ PlasmoidItem {
                       "Glow", "GlowReach", "Animation", "AnimationSpeed"]
         for (const key of ["pedestalShape"].concat(keys.map(name => "pedestal" + name)))
             if (source[key] !== undefined) settings[key] = source[key]
+        // The glow's colour and the look's palette and background have no
+        // folder settings of their own, so stands with "Own settings" on keep
+        // their look's.
+        if (source.folderPedestalOwnStyle !== true)
+            for (const key of ["pedestalGlowColor", "pedestalLookColour", "pedestalLookBackground"])
+                if (source[key] !== undefined) settings[key] = source[key]
         // The panel's picture, worn by stands in the panel's look.
         if (source.panelPicture !== undefined) settings.panelPicture = source.panelPicture
         const folderShape = String(source.folderPedestalShape || "same").toLowerCase()

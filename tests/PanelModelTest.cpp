@@ -403,6 +403,43 @@ void PanelModelTest::oldDefaultMagnificationReachFollowsTheNewDefault()
     const auto current = PanelDefinition::fromLegacyMap(record);
     QVERIFY(current.has_value());
     QCOMPARE(current->motion.magnifyRadius, 1.0);
+
+    // The same reach chosen over a record as it is written now is kept, also
+    // once saved and read again, as a restart, a profile or a backup does.
+    QVariantMap edited = current->toLegacyMap();
+    edited.insert(QStringLiteral("magnificationRadius"), 2.4);
+    const auto picked = PanelDefinition::fromLegacyMap(edited);
+    QVERIFY(picked.has_value());
+    QCOMPARE(picked->motion.magnifyRadius, 2.4);
+    QCOMPARE(picked->normalized(), *picked);
+    QVERIFY(!picked->extensions.contains(PanelDefinition::magnificationReachMark()));
+    const auto reloaded = SettingsMigration::migratePanelRecords(
+        SettingsMigration::serializeVersionTwo({*picked}));
+    QVERIFY2(reloaded.ok(), qPrintable(reloaded.diagnostic));
+    QCOMPARE(reloaded.definitions.first(), *picked);
+    QVERIFY(!reloaded.rewriteRequired);
+
+    // The flat look a 3D panel remembers is read the same way: the old
+    // default without the mark, a chosen reach with it.
+    const auto flatReach = [](const QVariantMap &saved) {
+        const auto panel = PanelDefinition::fromLegacyMap(saved);
+        return panel ? panel->toLegacyMap().value(QStringLiteral("previousFlatLook")).toMap()
+                           .value(QStringLiteral("magnificationRadius")).toDouble() : 0.0;
+    };
+    QVariantMap in3D = current->toLegacyMap();
+    in3D.insert(QStringLiteral("previousFlatLook"),
+                QVariantMap{{QStringLiteral("magnificationRadius"), 2.4}});
+    QCOMPARE(flatReach(in3D), 2.4);
+    in3D.remove(PanelDefinition::magnificationReachMark());
+    QCOMPARE(flatReach(in3D), 1.0);
+
+    // A record saved without the mark is not rewritten for want of it.
+    QVariantMap unmarked = current->toPersistedMap();
+    QVERIFY(unmarked.remove(PanelDefinition::magnificationReachMark()) == 1);
+    const auto untouched = SettingsMigration::migratePanelRecords(
+        QJsonDocument(QJsonArray{QJsonObject::fromVariantMap(unmarked)}).toJson());
+    QVERIFY2(untouched.ok(), qPrintable(untouched.diagnostic));
+    QVERIFY(!untouched.rewriteRequired);
 }
 
 void PanelModelTest::settingsRevisionRoundTripsWithoutSchemaBump()

@@ -36,6 +36,9 @@ struct IconPresetMotion
     qreal speed = 1.0;
     qreal intensity = 1.0;
     qreal magnificationRadius = 1.0;
+    // Whether a reach of 2.4 was chosen by hand
+    // (PanelDefinition::magnificationReachMark()).
+    bool magnificationReachChosen = false;
     QString magnificationFalloff = QStringLiteral("linear");
 
     [[nodiscard]] QVariantMap toVariantMap() const;

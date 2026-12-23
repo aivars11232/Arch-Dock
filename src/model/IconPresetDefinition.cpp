@@ -1,5 +1,6 @@
 // The Icon Preset parser and its projection to panel settings.
 #include "IconPresetDefinition.h"
+#include "PanelDefinition.h"
 #include "PanelSettingsSchema.h"
 
 #include <QMetaType>
@@ -165,6 +166,7 @@ IconPresetMotion motionMember(const QVariantMap &icon,
         QStringLiteral("animationSpeed"), QStringLiteral("animationIntensity"),
         QStringLiteral("magnificationRadius"),
         QStringLiteral("magnificationFalloff"),
+        PanelDefinition::magnificationReachMark(),
     }, motionPointer, diagnostics);
     motion.profileId = identifierMember(
         object, QStringLiteral("profileId"), motionPointer, true, diagnostics);
@@ -200,6 +202,9 @@ IconPresetMotion motionMember(const QVariantMap &icon,
     {
         motion.magnificationFalloff = value->toString();
     }
+    motion.magnificationReachChosen = booleanMember(
+        object, PanelDefinition::magnificationReachMark(), motionPointer, false,
+        false, diagnostics);
     return motion;
 }
 
@@ -219,7 +224,7 @@ QVariantMap IconPresetCompatibility::toVariantMap() const
 
 QVariantMap IconPresetMotion::toVariantMap() const
 {
-    return {
+    QVariantMap result{
         {QStringLiteral("animationIntensity"), intensity},
         {QStringLiteral("animationSpeed"), speed},
         {QStringLiteral("animationTrigger"), trigger},
@@ -227,6 +232,13 @@ QVariantMap IconPresetMotion::toVariantMap() const
         {QStringLiteral("magnificationRadius"), magnificationRadius},
         {QStringLiteral("profileId"), profileId},
     };
+    // Only where the reach needs it: earlier versions refuse a preset with a
+    // field they do not know.
+    if (magnificationReachChosen)
+    {
+        result.insert(PanelDefinition::magnificationReachMark(), true);
+    }
+    return result;
 }
 
 QVariantMap IconPresetIcon::toVariantMap() const
@@ -328,13 +340,19 @@ const QStringList &IconPresetDefinition::parameterValueKeys()
 
 QVariantMap IconPresetDefinition::panelValues() const
 {
+    // Without the mark a reach of 2.4 is the old default and gives the
+    // default there is now.
+    const bool oldDefaultReach = !icon.motion.magnificationReachChosen &&
+        PanelDefinition::isOldDefaultMagnificationReach(icon.motion.magnificationRadius);
     QVariantMap result{
         {QStringLiteral("iconStyle"), icon.iconStyleId},
         {QStringLiteral("iconAnimation"), icon.motion.profileId},
         {QStringLiteral("animationTrigger"), icon.motion.trigger},
         {QStringLiteral("animationSpeed"), icon.motion.speed},
         {QStringLiteral("animationIntensity"), icon.motion.intensity},
-        {QStringLiteral("magnificationRadius"), icon.motion.magnificationRadius},
+        {QStringLiteral("magnificationRadius"),
+         oldDefaultReach ? IconPresetMotion{}.magnificationRadius
+                         : icon.motion.magnificationRadius},
         {QStringLiteral("magnificationFalloff"), icon.motion.magnificationFalloff},
     };
     for (const auto &key : parameterValueKeys()) {

@@ -333,6 +333,14 @@ function rememberFlatLook(session) {
 
 function platformOff(session) {
     const saved = copyValue(panelValue(session, "previousFlatLook", {}));
+    // An edge panel can be thinner now than when its look was remembered:
+    // its icons come back no larger than the panel holds, its thickness
+    // less 8.
+    const edge = String(panelValue(session, "edge", "free"));
+    const thickness = edge === "free" ? 0
+        : Number(panelValue(session, edge === "left" || edge === "right" ? "width" : "height", 0));
+    if (thickness > 0 && hasOwn(saved, "iconSize"))
+        saved.iconSize = Math.min(Number(saved.iconSize), Math.max(24, thickness - 8));
     let result;
     if (Object.keys(saved).length) {
         result = stageLookValues(session, saved);
