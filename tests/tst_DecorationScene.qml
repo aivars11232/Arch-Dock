@@ -68,9 +68,10 @@ TestCase {
             compare(piece !== null, parts.some(function(p) { return p.shade === "cylinder" }), decoration.id)
             if (!piece) continue
             without.push(decoration.id)
-            const elements = DecorationScene.scene(piece, bar(), 26, [], { step: 4, solids: true }).elements
-            verify(!elements.some(function(e) { return e.solid === "round" }), decoration.id)
-            verify(elements.length > 0, decoration.id)
+            const scene = DecorationScene.scene(piece, bar(), 26, [], { step: 4, solids: true })
+            verify(!scene.elements.some(function(e) { return e.solid === "round" }), decoration.id)
+            // A twin blade without its hilt is gas alone.
+            verify(scene.elements.length > 0 || scene.plasma.lines.length > 0, decoration.id)
             compare(piece.id, decoration.id)
         }
         verify(without.includes("plasma-blade-red") && without.includes("raptor-hull"), without.join(", "))
@@ -114,6 +115,11 @@ TestCase {
 
     function test_eachDecorationOffersTheColoursItHas() {
         const controls = function(id) { return DecorationScene.colourControls(DecorationCatalogue.decoration(id)) }
+        // Which decorations are plasma, for the glow they take in 3D.
+        compare(controls("plasma-blade-blue").plasma, true)
+        compare(controls("twin-plasma-blade").plasma, true)
+        for (const id of ["starship-red-core", "carina-nebula", "laser-gate"])
+            compare(controls(id).plasma, undefined, id)
         const red = controls("starship-red-core")
         verify(red.light !== undefined && red.main !== undefined && red.palette !== undefined)
         const nebula = controls("carina-nebula")
@@ -322,6 +328,77 @@ TestCase {
         verify(straight.elements.length > 0 && !straight.elements.some(function(e) { return e.plasma }), "its hilt stays")
         const red = DecorationScene.scene(blade, ring(), 26, [], { step: 4, solids: true, choices: { light: "#ff2010" } })
         verify(red.plasma.colour !== round.plasma.colour, "the light colour chosen is the gas's")
+    }
+
+    // The gas of a blade with its hilt in the middle ends inside the hilt's
+    // mouths, on a straight panel as two lines, on a round one as one with
+    // ends, so that it never shines over the hilt.
+    function test_plasmaStaysOutOfAMiddleHilt() {
+        const twin = DecorationCatalogue.decoration("twin-plasma-blade")
+        const hw = 26, mouth = twin.hilt.mouth * hw
+        const solid = function(decoration, path) {
+            return DecorationScene.scene(decoration, path, hw, [], { step: 4, solids: true })
+        }
+        // How near the lines come to a point, and how near their open ends.
+        const nearest = function(lines, x, y) {
+            return Math.min(...lines.map(function(line) {
+                return Math.min(...line.points.map(function(p) { return Math.hypot(p[0] - x, p[1] - y) })) }))
+        }
+        for (const row of [{ path: bar(), x: 440 }, { path: Object.assign(bar(), { middleAt: 200 }), x: 240 }]) {
+            const lines = solid(twin, row.path).plasma.lines
+            compare(lines.length, 2)
+            verify(!lines[0].closed && !lines[1].closed)
+            const gap = nearest(lines, row.x, 100)
+            verify(gap < mouth && gap > mouth - 0.5 * hw, "ends just inside the mouths: " + gap)
+            fuzzyCompare(row.x - lines[0].points[lines[0].points.length - 1][0], lines[1].points[0][0] - row.x, 0.3)
+            // Cut across in the hilt, coming to a tip at the band's ends.
+            fuzzyCompare(lines[1].points[0][2], hw * 0.4, 0.2)
+            verify(lines[0].points[0][2] < hw * 0.2 && lines[1].points[lines[1].points.length - 1][2] < hw * 0.2)
+        }
+        // A closed band's hilt stands where the band starts.
+        const round = solid(twin, ring())
+        compare(round.plasma.lines.length, 1)
+        verify(!round.plasma.lines[0].closed)
+        const gap = nearest(round.plasma.lines, 460, 300)
+        verify(gap < mouth && gap > mouth - 0.6 * hw, "ends just inside the mouths: " + gap)
+        verify(nearest(round.plasma.lines, 140, 300) < 4, "it goes round the far side")
+        verify(round.elements.length > 0, "its hilt stays")
+        // Without its hilt (a stand's piece) the gas is whole.
+        const piece = solid(DecorationScene.withoutRoundParts(twin), bar()).plasma.lines
+        compare(piece.length, 1)
+        verify(nearest(piece, 440, 100) < 4)
+    }
+
+    // A white, a pale or a grey light colour gives colourless lights, not red
+    // ones: no hue is no red.
+    function test_aColourlessLightIsNotRed_data() {
+        return [{ tag: "#ffffff", bright: true }, { tag: "#fffefe", bright: true }, { tag: "#f4f6ff", bright: true },
+                { tag: "#808080", bright: false }, { tag: "#202020", bright: false }, { tag: "#000000", bright: false }]
+    }
+    function test_aColourlessLightIsNotRed(data) {
+        const part = function(colour, k) { return parseInt(colour.slice(1 + 2 * k, 3 + 2 * k), 16) }
+        for (const id of ["plasma-blade-blue", "plasma-blade-red"]) {
+            const blade = DecorationCatalogue.decoration(id)
+            const gas = DecorationScene.scene(blade, bar(), 26, [], { step: 4, solids: true,
+                                                                      choices: { light: data.tag } }).plasma.colour
+            compare(part(gas, 0), part(gas, 1), id + ": " + gas)
+            compare(part(gas, 1), part(gas, 2), id + ": " + gas)
+            // A dark choice does not put the light out.
+            verify(data.bright ? part(gas, 0) > 240 : part(gas, 0) > 120 && part(gas, 0) < 200, id + ": " + gas)
+        }
+        // What it lets through is kept, and a colour still moves the hue.
+        compare(DecorationScene.recolourLight("#2e8dff80", "#ffffff"), "#ffffff80")
+        const green = DecorationScene.recolourLight("#2e8dff", "#20c040")
+        verify(part(green, 1) > part(green, 0) + 60 && part(green, 1) > part(green, 2) + 60, green)
+        // A flame keeps the hue it was made with.
+        const candles = DecorationCatalogue.decoration("floating-candles")
+        const flames = function(light) {
+            return DecorationScene.scene(candles, bar(), 26, [60, 240, 420, 600], { step: 4, choices: { light: light } })
+                .elements.filter(function(e) { return e.flame })
+        }
+        verify(flames("#2060ff").length > 0)
+        verify(flames("#2060ff").every(function(e) { return e.flameHue > 200 }))
+        verify(flames(data.tag).every(function(e) { return e.flameHue === undefined }))
     }
 
     function test_chosenColoursReachTheScene() {

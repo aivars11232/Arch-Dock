@@ -399,6 +399,39 @@ private slots:
                 QVERIFY(QVector3D::dotProduct(QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]), out) > 0);
             }
         }
+        // Two blades with a hilt between them: nothing is drawn between, both
+        // are closed there by half a ball, and the second one's threads run
+        // on from the first one's.
+        QJsonArray left, right;
+        for (int k = 0; k <= 40; ++k) left.append(QJsonArray{100 + 4 * k, 60, 12});
+        for (int k = 0; k <= 40; ++k) right.append(QJsonArray{360 + 4 * k, 60, 12});
+        QJsonObject two = plasma(left, false);
+        QJsonArray blades = two.value(QStringLiteral("lines")).toArray();
+        blades.append(plasma(right, false).value(QStringLiteral("lines")).toArray().first());
+        two.insert(QStringLiteral("lines"), blades);
+        DecorationTubes twin;
+        addPlasma(twin, two);
+        const float reach = twin.plasmaRadius;
+        QVERIFY(!twin.plasma.indices.empty() && twin.spines.size() == 2);
+        QCOMPARE(twin.plasmaRound, 0.0f);
+        float leftEnd = 0, rightStart = 1e9f, leftAlong = 0, rightAlong = 1e9f;
+        for (std::size_t v = 0; v < twin.plasma.vertices.size(); v += TubeMesh::stride)
+        {
+            const float *p = &twin.plasma.vertices[v];
+            if (p[0] < 310)
+            {
+                leftEnd = std::max(leftEnd, p[0]);
+                leftAlong = std::max(leftAlong, p[6]);
+            }
+            else
+            {
+                rightStart = std::min(rightStart, p[0]);
+                rightAlong = std::min(rightAlong, p[6]);
+            }
+        }
+        QVERIFY(std::abs(leftEnd - 260 - reach) < 0.5f && std::abs(360 - rightStart - reach) < 0.5f);
+        QVERIFY(std::abs(rightAlong - leftAlong) < 1e-2f);
+        QCOMPARE(tubeHeightAt(twin, QPointF(310, 60)), 0.0f);
         DecorationTubes none;
         addPlasma(none, {});
         QVERIFY(none.plasma.indices.empty() && none.spines.empty());

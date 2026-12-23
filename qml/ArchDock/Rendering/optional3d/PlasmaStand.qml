@@ -8,6 +8,9 @@ CustomMaterial {
     property color plasmaColour: "#2e8dff"
     property color plasmaCore: "#f2fbff"
     property real time: 0
+    // How far ahead of that clock this disc is, so that its threads are not
+    // the next one's.
+    property real threadSeed: 0
     property real level: 1
     property real emissionScale: 1
     // The panel's own glow, and every colour in turn, as on its column

@@ -385,6 +385,9 @@ void addPlasma(DecorationTubes &tubes, const QJsonObject &plasma)
     tubes.plasmaFinish = plasma.value(QLatin1String("finish")).toString();
 
     Builder builder;
+    // How long the lines with ends before this one are together: the next is
+    // measured on from there, so two blades never show the same threads.
+    float before = 0;
     for (const QJsonValue &value : lines)
     {
         const QJsonObject line = value.toObject();
@@ -434,8 +437,9 @@ void addPlasma(DecorationTubes &tubes, const QJsonObject &plasma)
                 }
             }
         const int count = int(centre.size());
-        std::vector<float> along(std::size_t(count) + 1, 0.0f);
+        std::vector<float> along(std::size_t(count) + 1, closed ? 0.0f : before);
         for (int k = 1; k < count; ++k) along[k] = along[k - 1] + (centre[k] - centre[k - 1]).length();
+        if (!closed) before = along[count - 1];
         along[count] = along[count - 1] + (centre[0] - centre[count - 1]).length();
         // Measured in its radii; a closed one's threads meet themselves after
         // a whole number of steps of every noise they are bent by.

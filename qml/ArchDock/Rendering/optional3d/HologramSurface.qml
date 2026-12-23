@@ -11,6 +11,11 @@ CustomMaterial {
     property TextureInput picture: TextureInput {}
     property real usePicture: 0
     property color ownColour: "#9fdcff"
+    // Every colour in turn instead of `ownColour` (1 or 0), once round in this
+    // much of the picture's coordinate across, or at 0 round its nought (a
+    // stand's middle).
+    property real rainbow: 0
+    property real rainbowSpan: 64
     property color outlineColour: "#ffffff"
     property color inlineColour: "#e6fdff"
     property color volumeColour: "#5aeaff"

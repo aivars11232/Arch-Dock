@@ -4369,7 +4369,7 @@ void RendererCapabilityTest::decorationsStandAsSolids_data()
 {
     QTest::addColumn<QString>("decoration");
     for (const char *id : {"carina-nebula", "yellow-gold-filigree", "starship-red-core", "oak-branch",
-                           "plasma-blade-blue"})
+                           "plasma-blade-blue", "twin-plasma-blade"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -4503,8 +4503,66 @@ void RendererCapabilityTest::decorationsStandAsSolids()
     const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
     if (!evidence.isEmpty()) frame.save(QDir(evidence).filePath(QStringLiteral("decoration-3d-%1.png").arg(decoration)));
     QVERIFY2(bare.isEmpty(), qPrintable(decoration + QStringLiteral(" is not drawn ") + bare.join(QStringLiteral(", "))));
+    if (decoration == QLatin1String("twin-plasma-blade"))
+    {
+        // Its hilt, where the ring's band starts, is dark metal: the red gas
+        // does not shine over it. The icons go half a slot on, so that none
+        // stands over it.
+        scene->setProperty("wheelTravel", 0.5);
+        scene->setProperty("wheelTravelTarget", 0.5);
+        QTest::qWait(300);
+        for (int k = 0; k < 4; ++k)
+        {
+            QSignalSpy swapped(&window, &QQuickWindow::frameSwapped);
+            window.update();
+            QVERIFY(swapped.wait(5000));
+        }
+        const QImage hilt = window.grabWindow();
+        QVERIFY(!hilt.isNull());
+        if (!evidence.isEmpty()) hilt.save(QDir(evidence).filePath(QStringLiteral("decoration-3d-%1-hilt.png").arg(decoration)));
+        QVariant axesValue;
+        QVERIFY(QMetaObject::invokeMethod(node, "solidFrame", Q_RETURN_ARG(QVariant, axesValue)));
+        const QVariantMap axes = plainValue(axesValue).toMap();
+        const QVector3D origin = axes.value("origin").value<QVector3D>();
+        const QVariantMap start = plainValue(node->property("path")).toMap().value("points").toList().value(0).toMap();
+        const double half = node->property("halfWidth").toDouble();
+        QVERIFY(half > 0 && !start.isEmpty());
+        const auto seen = [&](double x, double y) {
+            // The solid's own frame, y up, at the top of the hilt.
+            const QVector3D place = origin + (axes.value("x").value<QVector3D>() - origin) * float(start.value("x").toDouble() + x)
+                + (axes.value("y").value<QVector3D>() - origin) * float(-start.value("y").toDouble() + y)
+                + (axes.value("z").value<QVector3D>() - origin) * float(0.45 * half);
+            QVector3D point;
+            projectScenePoint(objectValue(renderer->property("viewport")), place, point);
+            return (scene->mapToScene(QPointF(point.x(), point.y())) * scale).toPoint();
+        };
+        int red = 0, all = 0;
+        for (int across = -6; across <= 6; ++across)
+            for (int along = -6; along <= 6; ++along)
+            {
+                const QPoint at = seen(0.3 * half * across / 6, 0.3 * half * along / 6);
+                QVERIFY(hilt.rect().contains(at));
+                const QColor c = hilt.pixelColor(at);
+                ++all;
+                red += c.red() > c.green() + 60 && c.red() > c.blue() + 60;
+            }
+        QVERIFY2(red * 5 < all, qPrintable(QStringLiteral("%1 of %2 points of the hilt are red").arg(red).arg(all)));
+        return;
+    }
     if (!decoration.startsWith(QLatin1String("plasma"))) return;
     QVERIFY(renderer->property("standDecorationShown").toBool());
+    // Each stand's disc has threads of its own, wherever it stands.
+    QSet<int> seeds;
+    for (int k = 0; k < 6; ++k)
+    {
+        QObject *stand = renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-%1").arg(k));
+        QObject *disc = stand ? objectValue(stand->property("reliefMaterial")) : nullptr;
+        QVERIFY2(disc, qPrintable(QStringLiteral("stand %1 wears a disc of plasma").arg(k)));
+        QCOMPARE(disc->property("plasmaColour").value<QColor>(), QColor(QStringLiteral("#2e8dff")));
+        QVERIFY(disc->property("threadSeed").isValid());
+        seeds.insert(qRound(disc->property("threadSeed").toDouble() * 10));
+    }
+    QCOMPARE(seeds.size(), 6);
     // Plasma is bright threads in darker gas of its own colour, not one white
     // light: over the whole ring (its icons and stands with it).
     int white = 0, gas = 0;
@@ -4533,6 +4591,11 @@ void RendererCapabilityTest::hologramsDrawAsLight_data()
     // A decoration standing in the platform's place is drawn as light too.
     QTest::newRow("decorated-panel") << QVariantMap{{QStringLiteral("hologramIcons"), true},
         {QStringLiteral("panelDecoration"), QStringLiteral("carina-nebula")},
+        {QStringLiteral("hologramPanel"), true}};
+    // Plasma made light keeps its Light finish.
+    QTest::newRow("rainbow-plasma") << QVariantMap{{QStringLiteral("hologramIcons"), true},
+        {QStringLiteral("panelDecoration"), QStringLiteral("plasma-blade-blue")},
+        {QStringLiteral("panelDecorationLightFinish"), QStringLiteral("rainbow")},
         {QStringLiteral("hologramPanel"), true}};
     // 3D icons as holograms: each icon's solid made of light.
     QTest::newRow("3d-icons") << QVariantMap{{QStringLiteral("hologramIcons"), true},
@@ -4631,6 +4694,17 @@ void RendererCapabilityTest::hologramsDrawAsLight()
         QVERIFY(materials.isValid() && materials.count() == 1);
         QCOMPARE(materials.at(0)->objectName(), QStringLiteral("mesh-platform-decoration-hologram"));
     }
+    const bool rainbow = settings.value(QStringLiteral("panelDecorationLightFinish")).toString() == QLatin1String("rainbow");
+    if (rainbow)
+    {
+        auto *column = renderer->findChild<QObject *>(QStringLiteral("mesh-platform-decoration-plasma"));
+        QVERIFY(column && column->property("visible").toBool());
+        QQmlListReference materials(column, "materials");
+        QVERIFY(materials.isValid() && materials.count() == 1);
+        QCOMPARE(materials.at(0)->objectName(), QStringLiteral("mesh-platform-decoration-plasma-hologram"));
+        QCOMPARE(materials.at(0)->property("rainbow").toDouble(), 1.0);
+        QVERIFY(materials.at(0)->property("rainbowSpan").toDouble() > 0);
+    }
     // Each icon stands in its bubble, and bare on a decoration, where no tile
     // was picked for it.
     QCOMPARE(scene->property("wearsDecoration").toBool(), decorated);
@@ -4711,6 +4785,7 @@ void RendererCapabilityTest::hologramsDrawAsLight()
             middle += icons.last();
         }
         middle /= icons.size();
+        QSet<int> hues; // sixths of the colour wheel
         for (int k = 0; k < icons.size(); ++k)
         {
             const QPointF between = (icons[k] + icons[(k + 1) % icons.size()]) / 2;
@@ -4723,10 +4798,12 @@ void RendererCapabilityTest::hologramsDrawAsLight()
                 const QColor c = frame.pixelColor(at);
                 drawn += std::abs(c.red() - background.red()) + std::abs(c.green() - background.green())
                          + std::abs(c.blue() - background.blue()) > 30;
+                if (c.value() > 110 && c.saturation() > 90) hues.insert(c.hue() / 60);
             }
             if (drawn < 6) dark << QStringLiteral("the band between icons %1 and %2 (%3 drawn)").arg(k)
                                        .arg((k + 1) % icons.size()).arg(drawn);
         }
+        if (rainbow && hues.size() < 4) dark << QStringLiteral("the rainbow (%1 of 6 colours)").arg(hues.size());
     }
     const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
     if (!evidence.isEmpty())
@@ -6506,15 +6583,28 @@ void RendererCapabilityTest::edgePanelGlowAgreesWithTheView()
             {QStringLiteral("scene3DTexture"), QStringLiteral("none")}}},
         {QStringLiteral("theme on organic"), {{QStringLiteral("appearance"), QStringLiteral("organic")}}},
         {QStringLiteral("holographic panel"), {{QStringLiteral("panelGlow"), 0.0},
-            {QStringLiteral("hologramPanel"), true}}}};
+            {QStringLiteral("hologramPanel"), true}}},
+        {QStringLiteral("plasma"), {{QStringLiteral("panelDecoration"), QStringLiteral("plasma-blade-blue")}}},
+        {QStringLiteral("hull"), {{QStringLiteral("panelDecoration"), QStringLiteral("collective-hull")}}}};
     for (const auto &look : looks)
     {
         QVariantMap definition = base;
         for (auto it = look.second.cbegin(); it != look.second.cend(); ++it)
             definition.insert(it.key(), it.value());
         scene->setProperty("panelDefinition", definition);
+        if (look.second.contains(QStringLiteral("panelDecoration")))
+        {
+            // The glow reaches far only round plasma, whose light it is; a
+            // decoration's own lights keep their near halo.
+            QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 60000);
+            const bool plasma = look.first == QLatin1String("plasma");
+            QTRY_COMPARE_WITH_TIMEOUT(renderer->property("plasmaGlowAmount").toDouble(), plasma ? 1.0 : 0.0, 60000);
+            QCOMPARE(renderer->property("panelGlowAmount").toDouble(), 0.0);
+            QCOMPARE(renderer->property("bloomReach").toDouble(), plasma ? 1.0 : 0.0);
+        }
         QTest::qWait(300);
         const bool drawn = renderer->property("panelGlowAmount").toDouble() > 0
+            || renderer->property("plasmaGlowAmount").toDouble() > 0
             || renderer->property("panelHologramShown").toBool();
         QVERIFY2(scene->property("panelGlows").toBool() == drawn,
                  qPrintable(QStringLiteral("%1: counted %2, drawn %3").arg(look.first)

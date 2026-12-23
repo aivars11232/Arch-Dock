@@ -362,6 +362,9 @@ Node {
         objectName: "mesh-platform-decoration-plasma-hologram"
         usePicture: 0
         ownColour: plasmaMaterial.plasmaColour
+        // Along the column, as its gas shows it.
+        rainbow: root.plasmaFinish
+        rainbowSpan: Number(root.plasma.round) || 64
         foldTurn: hologramSolid.foldTurn
         outlineColour: hologramSolid.outlineColour
         inlineColour: hologramSolid.inlineColour

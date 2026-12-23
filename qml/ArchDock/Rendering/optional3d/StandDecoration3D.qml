@@ -50,9 +50,11 @@ Node {
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool ready: baker.triangleCount > 0 && baker.error.length === 0
         && (plasma || (baker.mapSize.width > 1 && baker.bounds.width > 0))
-    // A panel of plasma stands its icons on discs of it (PlasmaStand).
+    // A panel of plasma stands its icons on discs of it: each stand on one of
+    // its own (PlasmaStand) that looks as `disc` does, its threads its own.
     readonly property bool plasma: (Number(baker.plasma.radius) || 0) > 0
-    readonly property Material material: plasma ? plasmaDisc : surface
+    property alias disc: plasmaDisc
+    readonly property Material material: surface
     readonly property Material hologramMaterial: hologram
     property alias baker: baker
     // How far the band reaches either way from its middle line, at its
@@ -176,9 +178,9 @@ Node {
         plasmaColour: baker.plasma.colour || "#2e8dff"
         plasmaCore: baker.plasma.core || "#ffffff"
         rainbow: baker.plasma.finish === "rainbow" ? 1 : 0
-        time: root.panelDecoration ? Number(root.panelDecoration.plasmaTime) || 0 : 0
+        time: root.plasma && root.panelDecoration ? Number(root.panelDecoration.plasmaTime) || 0 : 0
         halo: root.panelDecoration ? Number(root.panelDecoration.plasmaGlow) || 0 : 0
-        level: root.level("lights")
+        level: root.plasma ? root.level("lights") : 1
         emissionScale: root.emissionScale
         standReach: root.standReach
         standTurn: root.turn * Math.PI / 180
@@ -193,6 +195,9 @@ Node {
         picture: TextureInput { texture: albedoTexture }
         usePicture: root.plasma ? 0 : 1
         ownColour: plasmaDisc.plasmaColour
+        // Round the disc, as its threads show it.
+        rainbow: root.plasma ? plasmaDisc.rainbow : 0
+        rainbowSpan: 0
         keepColour: 1
         seed: 0.37
         body: 0.75

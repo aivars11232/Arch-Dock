@@ -542,8 +542,10 @@ Item {
         const decorated = panelDecoration.length > 0 && Boolean(DecorationCatalogue.decoration(panelDecoration))
         const tier = resolvedRendererTier
         if (tier === "true3d") {
-            // A decoration stands in a generated platform's place.
-            if (decorated && theme3D.generated) return false
+            // A decoration stands in a generated platform's place; only one
+            // of plasma shines brighter by this glow.
+            if (decorated && theme3D.generated)
+                return DecorationScene.hasPlasma(DecorationCatalogue.decoration(panelDecoration))
             const own = function(value) {
                 const v = String(value || "theme")
                 return v === "picture" && !picture.length ? "theme" : v

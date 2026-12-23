@@ -1638,6 +1638,12 @@ TestCase {
               tier: "true3d", theme: generated, glows: true },
             { tag: "3d-decorated-generated", own: { panelGlow: 0.6, panelDecoration: decoration },
               tier: "true3d", theme: generated, glows: false },
+            // Plasma in 3D shines by this glow; made light, by its hologram's.
+            { tag: "3d-plasma", own: { panelGlow: 0.6, panelDecoration: "plasma-blade-blue" },
+              tier: "true3d", theme: generated, glows: true },
+            { tag: "3d-plasma-no-glow", own: { panelGlow: 0, panelDecoration: "plasma-blade-blue" },
+              tier: "true3d", theme: generated, glows: false },
+            { tag: "flat-plasma", own: { panelGlow: 0.6, panelDecoration: "plasma-blade-blue" }, glows: false },
             { tag: "3d-decorated-own-theme", own: { panelGlow: 0.6, panelDecoration: decoration },
               tier: "true3d", theme: { scene3D: ({}) }, glows: true },
             // A segmented edge panel draws its band whole, and its glow

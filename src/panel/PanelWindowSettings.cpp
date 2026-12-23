@@ -238,15 +238,19 @@ bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
 // Whether Panels > Glow draws light round the panel, as the renderer decides
 // it (PanelScene.panelGlows): the look it is drawn in takes a glow, in 3D the
 // one its platform is textured with; a decoration's lights and a holographic
-// panel give a glow of their own, and a free panel's segments have none.
+// panel give a glow of their own, and a free panel's segments have none. A 3D
+// panel wearing a decoration keeps it for the blades of plasma, which it
+// makes brighter: which decorations are plasma Panel Studio knows, and hides
+// it for the others (DecorationScene.colourControls).
 bool panelGlowDrawn(const ArchDock::PanelDefinition &candidate,
                     const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform)
 {
     const QVariantMap &values = candidate.surface.parameters3D;
     if (values.value(QStringLiteral("hologramPanel")).toBool()
-        || panelWearsDecoration(candidate, tier, generatedPlatform)
         || (candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop && drawnInSegments(candidate, tier)))
         return false;
+    if (panelWearsDecoration(candidate, tier, generatedPlatform))
+        return tier == ArchDock::RendererTier::True3D;
     if (tier != ArchDock::RendererTier::True3D)
         return glowFitsLook(candidate.surface.appearance);
     // Picture without a picture is the panel's own look.
@@ -1653,8 +1657,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             };
             if (key.startsWith(QStringLiteral("panelGlow")))
             {
+                // Plasma shines in its own colour (Light colour), so the
+                // glow's has nothing to colour on a decoration.
                 inactive = !panelGlowDrawn(candidate, tier, generatedPlatform)
-                    || (key != QStringLiteral("panelGlow") && !shining(QStringLiteral("panelGlow")));
+                    || (key != QStringLiteral("panelGlow") && !shining(QStringLiteral("panelGlow")))
+                    || (key == QStringLiteral("panelGlowColor")
+                        && panelWearsDecoration(candidate, tier, generatedPlatform));
             }
             else if (key.startsWith(QStringLiteral("iconTileGlow")))
             {

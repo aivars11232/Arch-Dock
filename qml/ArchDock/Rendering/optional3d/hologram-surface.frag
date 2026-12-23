@@ -2,7 +2,8 @@
 // its picture's own shapes, see-through, its outline - where the solid turns
 // away from the eye, and where the picture ends - and its inline - where
 // the picture's brightness changes - brighter, each part in its colour or
-// in the picture's own made light (`own`), crossed by scan lines across the
+// in the picture's own made light (`own`; with no picture `ownColour`, or
+// every colour in turn, `rainbow`), crossed by scan lines across the
 // view and blinking now and then as a weak signal does. After the
 // holographic material for three.js by Anderson Mancini (MIT): a Fresnel
 // rim, screen-space scan lines, a signal's blink, added light.
@@ -15,7 +16,15 @@ float luminance(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 void MAIN()
 {
-    vec4 c = usePicture > 0.5 ? texture(picture, pictureUv) : vec4(ownColour.rgb, 1.0);
+    vec3 plain = ownColour.rgb;
+    if (rainbow > 0.5) {
+        // The colour wheel, as plasma's own shaders lay it.
+        float share = rainbowSpan > 0.0 ? pictureUv.x / rainbowSpan
+            : dot(pictureUv, pictureUv) > 1e-10 ? atan(pictureUv.y, pictureUv.x) / 6.2831853 : 0.0;
+        vec3 wheel = abs(fract(vec3(share) + vec3(0.0, 2.0, 1.0) / 3.0) * 6.0 - 3.0);
+        plain = clamp(wheel - 1.0, 0.0, 1.0);
+    }
+    vec4 c = usePicture > 0.5 ? texture(picture, pictureUv) : vec4(plain, 1.0);
     float a = c.a;
     if (a < 0.03)
         discard;

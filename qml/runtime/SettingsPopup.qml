@@ -1432,7 +1432,7 @@ Window {
             readOnlyRow(qsTr("Panelpaper"), look),
             readOnlyRow(qsTr("Color"), color.length > 0 ? color : qsTr("Default")),
             readOnlyRow(qsTr("Opacity"), Math.round(Number(panelValue("opacity", 0.9)) * 100) + "%")]
-            .concat(Number(panelValue("panelGlow", 0)) > 0
+            .concat(Number(panelValue("panelGlow", 0)) > 0 && panelGlowApplies()
                 ? summaryRows(["panelGlow", "panelGlowReach", "panelGlowColor"]) : [])
             .concat(Boolean(panelValue("hologramPanel", false))
                 ? summaryRows(["hologramPanel", "hologramPanelColours"]) : []);
@@ -1553,8 +1553,8 @@ Window {
                 icon: "edit-reset", action: "reset-3d-material", available: true}]}]);
     }
 
-    // The colour settings each decoration has (DecorationScene.colourControls),
-    // worked out once per decoration.
+    // The colour settings each decoration has, and whether it is plasma
+    // (DecorationScene.colourControls), worked out once per decoration.
     property var decorationControlsCache: ({})
     function decorationControls(id) {
         if (decorationControlsCache[id] === undefined) {
@@ -1562,6 +1562,14 @@ Window {
             decorationControlsCache[id] = decoration ? DecorationScene.colourControls(decoration) : ({});
         }
         return decorationControlsCache[id];
+    }
+
+    // Whether Panels > Glow draws anything on the panel as it is: on one
+    // wearing a decoration (its colour settings are offered then) only where
+    // that is a blade of plasma, which the glow makes brighter.
+    function panelGlowApplies() {
+        return !fieldOffered("panelDecorationLight")
+            || decorationControls(String(panelValue("panelDecoration", ""))).plasma === true;
     }
 
     // The panel's decoration: chosen from its tree, then only the settings
@@ -1663,8 +1671,10 @@ Window {
             rows.push.apply(rows, [section(qsTr("Panel decorations"),
                 qsTr("Outlines, contours and parts the panel's design gives it: a built-in decoration, or an imported decoration package."))]
                 .concat(decorations));
-        rows.push.apply(rows, glowRows("panels-glow",
-            qsTr("Light round the panel's shape: how strong, how far it reaches out of the panel, and its colour (the look's own when empty).")));
+        if (panelGlowApplies())
+            rows.push.apply(rows, glowRows("panels-glow", fieldOffered("panelDecorationLight")
+                ? qsTr("How bright the plasma shines, from clear threads to one bright light, and how far that light reaches out of the panel.")
+                : qsTr("Light round the panel's shape: how strong, how far it reaches out of the panel, and its colour (the look's own when empty).")));
         if (subtabAvailable(1, 10))
             rows.push({ kind: "actions", label: qsTr("3D"),
                 description: qsTr("Drawing this panel in 3D, and every 3D setting, is on the 3D page."),

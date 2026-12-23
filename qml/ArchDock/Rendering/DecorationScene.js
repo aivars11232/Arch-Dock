@@ -65,15 +65,27 @@ function hslToHex(h, s, l) {
     return "#" + f(0) + f(8) + f(4)
 }
 
+// Whether a colour is a white, a grey or black: next to nothing between its
+// strongest and its weakest part. (Its HSL strength is high for any very pale
+// tint, and its hue then means nothing.)
+function colourless(hex) {
+    const c = paint(hex).c
+    const parts = [1, 3, 5].map(function(at) { return parseInt(c.slice(at, at + 2), 16) / 255 })
+    return Math.max(...parts) - Math.min(...parts) < 0.06
+}
+
 // A light's colour moved to the chosen hue, keeping how bright it is; a
-// white-hot or grey light stays as it is.
+// white-hot or grey light stays as it is. A white, a grey or black has no hue
+// to move to: the light loses its colour, as bright as the chosen one but no
+// dimmer than it was made, as a dark blue gives a bright blue light too.
 function recolourLight(hex, target) {
     if (!target || !hex) return hex
     const p = paint(hex)
     const hsl = hexToHsl(p.c)
     if (hsl[1] < 0.15 || hsl[2] > 0.96 || hsl[2] < 0.04) return hex
     const t = hexToHsl(target)
-    const out = hslToHex(t[0], Math.min(1, Math.max(t[1], hsl[1] * 0.8)), hsl[2])
+    const out = colourless(target) ? hslToHex(0, 0, Math.max(hsl[2], t[2]))
+        : hslToHex(t[0], Math.min(1, Math.max(t[1], hsl[1] * 0.8)), hsl[2])
     if (p.o >= 1) return out
     const alpha = Math.round(p.o * 255).toString(16)
     return out + (alpha.length < 2 ? "0" + alpha : alpha)
@@ -684,7 +696,8 @@ function scene(decoration, path, halfWidth, slots, options) {
             if (element.albedo && element.albedo.colour) element.albedo.colour = recolourLight(element.albedo.colour, choices.light)
             if (element.albedo && element.albedo.gradient)
                 element.albedo.gradient = element.albedo.gradient.map(function(c) { return recolourLight(c, choices.light) })
-            if (element.flame) element.flameHue = hexToHsl(choices.light)[0] * 360
+            // A flame keeps its own hue under a colour that has none.
+            if (element.flame && !colourless(choices.light)) element.flameHue = hexToHsl(choices.light)[0] * 360
         }
         if (choices.main && (element.role === "body" || element.bodyMaterial) && !picture)
             element.recolour = mainColour(choices.main)
@@ -780,6 +793,19 @@ function scene(decoration, path, halfWidth, slots, options) {
                 points.pop()
                 line.closed = true
             }
+            // A hilt in the middle is solid metal: the gas ends a little way
+            // inside its mouths, or it would run through the hilt and shine
+            // over it. (A stand's piece of the decoration has no hilt.)
+            const hilt = decoration.hilt
+            if (hilt && hilt.at === "middle" && (decoration.contour.parts || []).some(function(part) {
+                return String(part.at || "middle") === "middle" && part.shade === "cylinder" })) {
+                const lay = Frames.ribbon(path)
+                const middle = lay.point(path.closed === true ? 0
+                    : path.middleAt >= 0 ? Math.min(lay.length, path.middleAt) : lay.length / 2, 0)
+                const inside = Math.max(0, (Number(hilt.mouth) || 0) - 0.45) * hw
+                result.plasma.lines = result.plasma.lines.reduce(function(lines, line) {
+                    return lines.concat(clearOfHilt(line, middle, inside)) }, [])
+            }
         }
         // For a 3D scene, what is round all the way round (a trunk, its
         // branches) is made a tube of its own: its centre line with the
@@ -874,6 +900,40 @@ function centreLines(bandRings) {
         across(ring.slice(0, half), ring.slice(half).reverse(), false)
     }
     return lines
+}
+
+// A centre line (centreLines) without the stretch that lies nearer than
+// `reach` along it to `middle`: the two lines left of one with ends, or the
+// one with ends left of a closed one. A line that comes nowhere near stays
+// as it is.
+function clearOfHilt(line, middle, reach) {
+    const points = line.points
+    if (!points.some(function(p) { return Math.hypot(p[0] - middle.x, p[1] - middle.y) < reach })) return [line]
+    const at = slotsOnPath({ points: points.map(function(p) { return { x: p[0], y: p[1] } }), closed: line.closed },
+                           [middle])[0]
+    // A closed line is followed twice round, so that what is left of it can
+    // run on over its first point.
+    const list = line.closed ? points.concat(points, [points[0]]) : points
+    const along = [0]
+    for (let k = 1; k < list.length; ++k)
+        along.push(along[k - 1] + Math.hypot(list[k][0] - list[k - 1][0], list[k][1] - list[k - 1][1]))
+    const piece = function(from, to) {
+        const kept = []
+        for (let k = 1; k < list.length; ++k) {
+            const start = along[k - 1], end = along[k]
+            if (!(end > start) || end <= from || start >= to) continue
+            const place = function(s) {
+                const u = (s - start) / (end - start)
+                return list[k - 1].map(function(v, axis) { return round1(v + (list[k][axis] - v) * u) })
+            }
+            if (!kept.length) kept.push(place(Math.max(start, from)))
+            kept.push(place(Math.min(end, to)))
+        }
+        return { points: kept, closed: false }
+    }
+    const length = along[line.closed ? points.length : along.length - 1]
+    return (line.closed ? [piece(at + reach, at + length - reach)] : [piece(0, at - reach), piece(at + reach, length)])
+        .filter(function(part) { return part.points.length > 2 })
 }
 
 // How thick a panel Plasma holds along an edge has to be for a decoration
@@ -975,6 +1035,14 @@ function bladeReach(blades, share, x, y, size) {
     return Math.max(0, Math.min(1, reach))
 }
 
+// Whether a decoration is a blade of plasma: a strip of glowing gas, which in
+// a 3D scene Panels > Glow makes brighter.
+function hasPlasma(decoration) {
+    return (((decoration || {}).contour || {}).layers || []).some(function(layer) {
+        return layer.plasma === true && String(layer.glow || "").length > 0
+    })
+}
+
 // The colour settings that fit a decoration: light
 // colour, main colour, palette, picture colours, metal; each with what the
 // decoration is as designed.
@@ -1016,6 +1084,7 @@ function colourControls(decoration) {
     if (palette && palette.length > 2) result.palette = { colours: palette.slice() }
     if (pictures) result.picture = ({})
     if (metals) result.metal = ({})
+    if (hasPlasma(decoration)) result.plasma = true
     // A body made of a material can be made of another.
     if (decoration.material && decoration.material.id && ((decoration.contour || {}).body || {}).fill !== "none")
         result.material = { id: String(decoration.material.id) }

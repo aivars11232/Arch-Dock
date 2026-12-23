@@ -1859,10 +1859,12 @@ void PanelWindowCapabilityTest::studioHologramTabs()
 
 // Panels > Glow is offered where the panel is drawn with it, and nowhere
 // else: by the look the panel is drawn in, never on a holographic panel or a
-// free panel's segments, whatever is kept from before.
+// free panel's segments, whatever is kept from before; on a decoration only
+// where that is a 3D panel's plasma.
 void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
 {
     QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
     PanelWindow backend(engine);
     auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
         ->contextProperty("panelRegistry").value<QObject *>());
@@ -1913,6 +1915,51 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
     QVERIFY(!offered(free));
     QVERIFY(apply(free, {{"scene3DMaterial", "organic"}, {"scene3DTexture", "none"}}));
     QVERIFY(offered(free));
+
+    // A 3D panel's decoration keeps the glow and its reach for plasma, which
+    // shines in its own colour; Panel Studio shows them only for plasma.
+    QVERIFY(offered(free, "panelGlowColor"));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto toList = [](const QVariant &value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>()
+            ? value.value<QJSValue>().toVariant().toList() : value.toList();
+    };
+    // The glow's settings on Appearance, and its lines on Overview.
+    const auto studioShows = [&]() {
+        QStringList shown;
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", free}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
+        if (!popup) return QStringList{QStringLiteral("no Panel Studio")};
+        QVariant appearance, overview;
+        QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, appearance));
+        QMetaObject::invokeMethod(popup.get(), "overviewPanelRows", Q_RETURN_ARG(QVariant, overview));
+        for (const QVariant &row : toList(appearance))
+            if (row.toMap().value("key").toString().startsWith(QStringLiteral("panelGlow")))
+                shown << row.toMap().value("key").toString();
+        for (const QVariant &row : toList(overview))
+            if (row.toMap().value("label").toString().startsWith(QStringLiteral("Glow")))
+                shown << row.toMap().value("label").toString();
+        return shown;
+    };
+    const QString glow = QStringLiteral("panelGlow"), reach = QStringLiteral("panelGlowReach");
+    const QString glowLine = QStringLiteral("Glow intensity"), reachLine = QStringLiteral("Glow reach");
+    QCOMPARE(studioShows(), (QStringList{glow, reach, QStringLiteral("panelGlowColor"),
+                                         glowLine, reachLine, QStringLiteral("Glow colour")}));
+    QVERIFY(apply(free, {{"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(offered(free));
+    QVERIFY(offered(free, reach));
+    QVERIFY(!offered(free, "panelGlowColor"));
+    QCOMPARE(studioShows(), (QStringList{glow, reach, glowLine, reachLine}));
+    QVERIFY(apply(free, {{"panelDecoration", "starship-red-core"}}));
+    QCOMPARE(studioShows(), QStringList{});
+    // Plasma made light, and plasma on a flat panel, do not take it.
+    QVERIFY(apply(free, {{"panelDecoration", "plasma-blade-blue"}, {"hologramPanel", true}}));
+    QVERIFY(!offered(free));
+    QVERIFY(apply(free, {{"hologramPanel", false}}));
+    QVERIFY(apply(free, {{"rendererTier", "procedural2d"}}));
+    QVERIFY(!offered(free));
+    QVERIFY(apply(free, {{"panelDecoration", ""}}));
 
     // A free panel divided into segments is drawn as strips with no glow;
     // one along a screen edge keeps its look, and its glow, behind them.

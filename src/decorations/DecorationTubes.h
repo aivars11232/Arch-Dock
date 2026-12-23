@@ -58,7 +58,8 @@ struct DecorationTubes
     // columns of its own, their middle on the ground as a trunk's: the skin
     // PlasmaColumn's shader looks into. In a vertex's texture coordinate how
     // far along its column the point lies (in radii of the column; round a
-    // closed one a whole number of them, a multiple of eight) and its
+    // closed one a whole number of them, a multiple of eight; one with ends
+    // measured on from the one before it) and its
     // radius there as a share of the column's; in the last two values the
     // column's way there (x and y).
     TubeMesh plasma;

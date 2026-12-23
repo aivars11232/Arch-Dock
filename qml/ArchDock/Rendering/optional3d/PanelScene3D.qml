@@ -780,9 +780,15 @@ Item {
     // The panel's own glow, light round its shape: in its colour or its
     // look's line colour, from a shell of the platform pushed out along its
     // surface, so a ring glows on its inner and outer edges alike. A panel
-    // wearing a picture does not glow, as stone does not.
-    readonly property real panelGlowAmount: pictureRelief || !LayoutEngine.glowFitsLook(textureMaterial)
-        ? 0 : bounded("panelGlow", 0, 0, 1)
+    // wearing a picture does not glow, as stone does not, nor does a platform
+    // with a decoration in its place: the decoration's own lights do.
+    readonly property real panelGlowAmount: decorationShown || pictureRelief
+        || !LayoutEngine.glowFitsLook(textureMaterial) ? 0 : bounded("panelGlow", 0, 0, 1)
+    // On a decoration of plasma the same setting lifts the gas, and the
+    // stands' discs of it, from clear threads to a bright light that spreads;
+    // as a hologram the panel glows by its own settings.
+    readonly property real plasmaGlowAmount: decorationShown && platformDecoration.plasmaShown && !panelHologramShown
+        ? bounded("panelGlow", 0, 0, 1) : 0
     readonly property var panelGlowRgb: PlatformGeometry.parseColour(
         String((sceneDefinition || ({})).panelGlowColor || "").length
             ? String(sceneDefinition.panelGlowColor) : materialColour.length ? materialColour
@@ -857,7 +863,7 @@ Item {
     // shell, and the panel's glowing rim or energy look when Glow intensity
     // is turned past 1. Only while something glows: the glow costs a few
     // passes of every frame. Its halo reaches about this far.
-    readonly property bool panelGlowing: glowIntensity > 1.001
+    readonly property bool panelGlowing: !decorationShown && glowIntensity > 1.001
         && (Number(platformMaterial.rimEmissiveStrength || 0) > 0
             || Number(platformMaterial.emissiveStrength || 0) > 0)
     // The icons whose animation lights their glow now, and whether the
@@ -879,10 +885,11 @@ Item {
     readonly property real pedestalGlowReach: bounded("pedestalGlowReach", 0.75, 0, 1)
     readonly property real panelGlowReach: bounded("panelGlowReach", 0.75, 0, 1)
     // The panel's glow as lit now: a holographic panel glows by its own
-    // settings (Panels > Hologram), Panels > Glow drawing nothing on it.
+    // settings (Panels > Hologram), Panels > Glow drawing nothing on it, nor
+    // on a decoration without plasma.
     readonly property real litPanelReach: panelHologramShown
         ? (panelHologram.glow > 0 ? panelHologram.glowReach : 0)
-        : panelGlowing || panelGlowAmount > 0 ? panelGlowReach : 0
+        : panelGlowing || panelGlowAmount > 0 || plasmaGlowAmount > 0 ? panelGlowReach : 0
     // The stands' the same (Pedestals > Hologram, else Pedestals > Glow).
     readonly property real litStandReach: standHologramShown
         ? (standHologram.glow > 0 ? standHologram.glowReach : 0)
@@ -3546,6 +3553,25 @@ Item {
                     glow: root.iconHologram.beamGlow
                     reach: root.iconHologram.beamGlowReach
                 }
+                // The panel's decoration on this stand: the one piece for them
+                // all, or on a panel of plasma a disc of its own, so that no two
+                // show the same threads.
+                readonly property Material standDecorationMaterial: !root.standDecorationShown ? null
+                    : standDecoration.plasma ? standPlasma : standDecoration.material
+                readonly property Material standPlasma: PlasmaStand {
+                    objectName: "mesh-stand-plasma-" + entryNode.index
+                    plasmaColour: standDecoration.disc.plasmaColour
+                    plasmaCore: standDecoration.disc.plasmaCore
+                    rainbow: standDecoration.disc.rainbow
+                    time: standDecoration.disc.time
+                    threadSeed: entryNode.index * 7.3
+                    halo: standDecoration.disc.halo
+                    level: standDecoration.disc.level
+                    emissionScale: standDecoration.disc.emissionScale
+                    standReach: standDecoration.disc.standReach
+                    standTurn: standDecoration.disc.standTurn
+                    reflections: standDecoration.disc.reflections
+                }
                 // A hologram's gentle float, each icon a little after the one
                 // before it.
                 readonly property real hologramFloat: root.iconHologram.on && root.iconHologram.float
@@ -4068,7 +4094,7 @@ Item {
                         materialData: root.pedestalMaterialData
                         shellMaterial: root.standShellMaterial
                         reliefMaterial: root.pedestalPictureRelief ? standRelief
-                            : root.standDecorationShown ? standDecoration.material : null
+                            : entryNode.standDecorationMaterial
                         surfaceTexture: root.pedestalTexture
                         surfaceNormalTexture: root.pedestalNormalTexture
                         emissionScale: root.emissionScale * entryNode.pedestalShine * (1 + entryNode.glow)
@@ -4154,7 +4180,7 @@ Item {
                                 materialData: root.pedestalMaterialData
                                 shellMaterial: root.standShellMaterial
                                 reliefMaterial: root.pedestalPictureRelief ? standRelief
-                                    : root.standDecorationShown ? standDecoration.material : null
+                                    : entryNode.standDecorationMaterial
                                 surfaceTexture: root.pedestalTexture
                                 surfaceNormalTexture: root.pedestalNormalTexture
                                 emissionScale: root.emissionScale * entryNode.pedestalShine * (1 + entryNode.glow)
@@ -5009,7 +5035,7 @@ Item {
                 // grain holds as it turns toward the viewer or is scaled up.
                 pictureScale: 2 * (root.Window.window ? root.Window.window.devicePixelRatio : 1)
                 emissionScale: root.emissionScale
-                plasmaGlow: root.panelGlowAmount
+                plasmaGlow: root.plasmaGlowAmount
                 // A holographic panel's decoration is drawn as light, as its
                 // platform would be.
                 hologram: root.panelHologramShown
