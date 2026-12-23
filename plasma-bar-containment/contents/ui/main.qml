@@ -947,6 +947,7 @@ ContainmentItem {
         widgetWindow.setSource(Qt.resolvedUrl("WidgetWindow.qml"), {
             containment: Plasmoid,
             explorerUrl: Plasmoid.corona.widgetExplorerUrl(),
+            barWindow: root.Window.window,
             screenHeight: Screen.height
         })
     }
@@ -956,7 +957,7 @@ ContainmentItem {
             ? Qt.rect(Screen.virtualX, Screen.virtualY, item.shownWidth, Screen.height) : Qt.rect(0, 0, 0, 0)
         onAreaChanged: {
             if (Plasmoid.corona && typeof Plasmoid.corona.setWidgetWindow === "function")
-                Plasmoid.corona.setWidgetWindow(area)
+                Plasmoid.corona.setWidgetWindow(Plasmoid, area)
         }
         Connections {
             target: widgetWindow.item

@@ -6,6 +6,8 @@
 using ArchDock::Bars::BarPlacement;
 using ArchDock::Bars::BarRequest;
 using ArchDock::Bars::placeOnEdge;
+using ArchDock::Bars::takenAtCorners;
+using ArchDock::Bars::TakenEnds;
 
 class BarLayoutTest : public QObject
 {
@@ -42,7 +44,7 @@ private slots:
         QCOMPARE(find(placed, QStringLiteral("b")), (BarPlacement{QStringLiteral("b"), 208, 300}));
         QCOMPARE(find(placed, QStringLiteral("z")), (BarPlacement{QStringLiteral("z"), 1520, 400}));
         // In from the ends when asked.
-        const auto inset = placeOnEdge({bar("a", "start", 0, 200), bar("z", "end", 0, 400)}, 1920, 8, 12);
+        const auto inset = placeOnEdge({bar("a", "start", 0, 200), bar("z", "end", 0, 400)}, 1920, 8, {12, 12});
         QCOMPARE(find(inset, QStringLiteral("a")).start, 12);
         QCOMPARE(find(inset, QStringLiteral("z")).start, 1508);
     }
@@ -85,6 +87,55 @@ private slots:
         QCOMPARE(m.length, 184);
         for (const BarPlacement &placement : crowded)
             QVERIFY(placement.start >= 0 && placement.start + placement.length <= 1200);
+    }
+
+    void takenEndsMoveOnlyBarsThatReachThem()
+    {
+        const TakenEnds taken{40, 60};
+        // One as long as the room left fills it, wherever it is aligned.
+        for (const char *alignment : {"start", "center", "end"})
+            QCOMPARE(find(placeOnEdge({bar("full", alignment, 0, 980)}, 1080, 8, taken), QStringLiteral("full")),
+                     (BarPlacement{QStringLiteral("full"), 40, 980}));
+        // Longer ones are held to the room, those at an end begin past what
+        // is taken there.
+        QCOMPARE(find(placeOnEdge({bar("long", "center", 0, 1080)}, 1080, 8, taken), QStringLiteral("long")),
+                 (BarPlacement{QStringLiteral("long"), 40, 980}));
+        const auto ends = placeOnEdge({bar("s", "start", 0, 200), bar("e", "end", 0, 300)}, 1080, 8, taken);
+        QCOMPARE(find(ends, QStringLiteral("s")), (BarPlacement{QStringLiteral("s"), 40, 200}));
+        QCOMPARE(find(ends, QStringLiteral("e")), (BarPlacement{QStringLiteral("e"), 720, 300}));
+        // A short one in the middle, and those moved clear by their offsets,
+        // stand where they would without them.
+        const auto clear = placeOnEdge({bar("s", "start", 0, 200, 50), bar("m", "center", 0, 300),
+                                        bar("e", "end", 0, 200, 70)}, 1080, 8, taken);
+        QCOMPARE(find(clear, QStringLiteral("s")), (BarPlacement{QStringLiteral("s"), 50, 200}));
+        QCOMPARE(find(clear, QStringLiteral("m")), (BarPlacement{QStringLiteral("m"), 390, 300}));
+        QCOMPARE(find(clear, QStringLiteral("e")), (BarPlacement{QStringLiteral("e"), 810, 200}));
+        // Nothing left: nothing is placed past it.
+        QCOMPARE(find(placeOnEdge({bar("x", "center", 0, 300)}, 100, 8, taken), QStringLiteral("x")).length, 0);
+    }
+
+    void whatReachesACornerTakesItFromTheSideEdge()
+    {
+        // The second screen of two, and a bar 50 deep on its left edge.
+        const QRect screen(1920, 0, 1280, 720);
+        const QRect side(1920, 0, 50, 720);
+        // A panel along the whole bottom, and a bar from the top left corner.
+        QCOMPARE(takenAtCorners(screen, side, {QRect(1920, 676, 1280, 44), QRect(1920, 0, 500, 60)}),
+                 (TakenEnds{60, 44}));
+        // The deepest one counts, a floating one with the gap under it.
+        QCOMPARE(takenAtCorners(screen, side, {QRect(1920, 676, 1280, 44), QRect(1928, 652, 1264, 60)}),
+                 (TakenEnds{0, 68}));
+        // Two along the same edge, one on top of the other, take the depth of
+        // both; one well inside the screen takes nothing.
+        QCOMPARE(takenAtCorners(screen, side, {QRect(1920, 676, 1280, 44), QRect(1920, 646, 1280, 30),
+                                               QRect(1920, 340, 1280, 44)}), (TakenEnds{0, 74}));
+        // Beside the bar, on the other screen, or a panel tall at the side:
+        // nothing.
+        QCOMPARE(takenAtCorners(screen, side, {QRect(1970, 676, 800, 44), QRect(0, 676, 1920, 44),
+                                               QRect(1920, 0, 400, 720)}), TakenEnds{});
+        // The right edge's corners are its own.
+        QCOMPARE(takenAtCorners(screen, QRect(3140, 0, 60, 720), {QRect(1920, 0, 500, 60), QRect(2700, 644, 500, 76)}),
+                 (TakenEnds{0, 76}));
     }
 
     void anUnknownAlignmentIsTheMiddle()

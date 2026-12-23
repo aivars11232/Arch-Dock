@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QList>
+#include <QRect>
 #include <QString>
 
 namespace ArchDock::Bars
@@ -36,10 +37,27 @@ struct BarPlacement
     bool operator==(const BarPlacement &) const = default;
 };
 
-// Places one screen edge's bars side by side, `gap` apart and `margin` in
-// from the edge's ends: those aligned to the start from the start, those to
+// How much of a screen edge is taken at its start and at its end, in pixels.
+struct TakenEnds
+{
+    int start = 0;
+    int end = 0;
+
+    bool operator==(const TakenEnds &) const = default;
+};
+
+// Places one screen edge's bars side by side, `gap` apart and clear of the
+// edge's taken ends: those aligned to the start from the start, those to
 // the end from the end, the middle ones centred as one group, moved aside
-// where the others already stand. Nothing is placed past the edge: a bar
-// that does not fit is shortened to the room left, down to nothing.
-QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap = 8, int margin = 0);
+// where the others already stand. Offsets and the middle are the whole
+// edge's, so a bar clear of the taken ends stands as it would without them.
+// Nothing is placed past the edge: a bar that does not fit is shortened to
+// the room left, down to nothing.
+QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap = 8, const TakenEnds &taken = {});
+
+// How much of a left or right edge of `screen` is taken at its top and its
+// bottom by `across`, the panels and bars along the screen's top and bottom.
+// `side` is where the side edge's bars stand, as deep as they are: only what
+// reaches into it takes anything. All in one coordinate system.
+TakenEnds takenAtCorners(const QRect &screen, const QRect &side, const QList<QRect> &across);
 }

@@ -473,6 +473,18 @@ void BarHost::layoutBars()
         }
         edge->bars.append(&record);
     }
+    // The top and bottom edges first: their bars keep their length, and a
+    // side edge's bars give way where those reach its corners.
+    std::stable_partition(edges.begin(), edges.end(),
+                          [](const Edge &edge) { return !edge.bars.constFirst()->vertical(); });
+    // What stands along the top and bottom of the screens for the side bars
+    // to give way to: Plasma's own panels, and the always shown bars as they
+    // are placed below. One that hides at times is left out: the side bars
+    // would jump each time it comes and goes.
+    QList<QRect> across;
+    for (const QRect &panel : std::as_const(m_plasmaSides))
+        if (panel.width() > panel.height())
+            across.append(panel);
 
     QSet<QString> reserving;
     for (const Edge &edge : std::as_const(edges))
@@ -502,6 +514,17 @@ void BarHost::layoutBars()
                 beside = std::max(beside, shared.width());
         }
         const int edgeLength = std::max(0, freeEnd - freeStart);
+        TakenEnds taken;
+        if (vertical)
+        {
+            int deepest = 0;
+            for (const BarRecord *record : edge.bars)
+                deepest = std::max(deepest, record->thickness + record->floatingMargin);
+            const int left = edge.edge == QStringLiteral("left") ? area.left() + beside
+                                                                 : area.left() + area.width() - beside - deepest;
+            taken = takenAtCorners(area, QRect(left, area.top(), deepest, area.height()), across);
+        }
+        const int room = std::max(0, edgeLength - taken.start - taken.end);
         QList<BarRequest> requests;
         for (const BarRecord *record : edge.bars)
         {
@@ -509,16 +532,16 @@ void BarHost::layoutBars()
             // nothing in it is squeezed or cut off.
             const auto *window = m_bars.value(record->id);
             const int wanted = window ? window->wantedLength() : 0;
-            int length = std::max(record->fixedLength, std::min(wanted, edgeLength));
+            int length = std::max(record->fixedLength, std::min(wanted, room));
             if (record->lengthMode == QStringLiteral("fill"))
-                length = edgeLength;
+                length = room;
             else if (record->lengthMode == QStringLiteral("fit"))
                 length = std::clamp(wanted, record->minimumLength, record->maximumLength);
             requests.append({record->id, record->alignment, record->order, length, record->offset});
         }
 
         int depth = 0;
-        const QList<BarPlacement> placements = placeOnEdge(requests, edgeLength);
+        const QList<BarPlacement> placements = placeOnEdge(requests, edgeLength, 8, taken);
         QList<BarPlacement> along = placements;
         std::sort(along.begin(), along.end(), [](const BarPlacement &a, const BarPlacement &b) { return a.start < b.start; });
         for (const BarPlacement &placement : placements)
@@ -533,8 +556,8 @@ void BarHost::layoutBars()
             if (m_corona->isEditMode())
             {
                 const auto at = std::find(along.cbegin(), along.cend(), placement);
-                const int previousEnd = at == along.cbegin() ? 0 : std::prev(at)->start + std::prev(at)->length;
-                const int nextStart = std::next(at) == along.cend() ? edgeLength : std::next(at)->start;
+                const int previousEnd = at == along.cbegin() ? taken.start : std::prev(at)->start + std::prev(at)->length;
+                const int nextStart = std::next(at) == along.cend() ? edgeLength - taken.end : std::next(at)->start;
                 if (nextStart - (placement.start + placement.length) >= EditRoom)
                     ends.editAfter = EditRoom;
                 else if (placement.start - previousEnd >= EditRoom)
@@ -558,6 +581,13 @@ void BarHost::layoutBars()
             bar->place(edge.screen, edge.edge, start, placement.length, (*record)->thickness, margin + beside, ends,
                        coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
+            if (!vertical && !hides && placement.length > 0)
+            {
+                const int reach = (*record)->thickness + margin;
+                across.append(QRect(area.left() + start,
+                                    edge.edge == QStringLiteral("top") ? area.top() : area.top() + area.height() - reach,
+                                    placement.length, reach));
+            }
             if ((*record)->reservesSpace && placement.length > 0)
                 depth = std::max(depth, (*record)->thickness + (*record)->floatingMargin);
         }

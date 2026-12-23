@@ -4,14 +4,15 @@
 # Dock's dock, and one on the left edge - each where the list puts it, with
 # one strip per edge keeping a maximised window clear of them. When the list
 # changes, the bars follow: a bar taken off the list goes with what it held,
-# and a middle bar moves aside of a corner bar instead of covering it. Bars
-# that hide do so through KWin's own auto-hide edges: a dodging bar while a
-# window covers it, an auto-hiding one unless the pointer is on it; pushing
-# the pointer against the screen edge along a hidden bar brings it back. A
-# floating hiding bar's window covers the gap between it and the screen's
-# edge, so the bar knows the pointer that brought it back, and hides again
-# when it goes. A hiding bar Panel Studio edits stays shown until the Studio,
-# or Arch Dock stopping, lets it go.
+# and a middle bar moves aside of a corner bar instead of covering it. A side
+# bar stops at the bars and panels along the top and bottom. Bars that hide do
+# so through KWin's own auto-hide edges: a dodging bar while a window covers
+# it, an auto-hiding one unless the pointer is on it; pushing the pointer
+# against the screen edge along a hidden bar brings it back. A floating hiding
+# bar's window covers the gap between it and the screen's edge, so the bar
+# knows the pointer that brought it back, and hides again when it goes. A
+# hiding bar Panel Studio edits stays shown until the Studio, or Arch Dock
+# stopping, lets it go.
 set -euo pipefail
 
 build_dir="${ARCHDOCK_BUILD_DIR:?ARCHDOCK_BUILD_DIR is required}"
@@ -299,7 +300,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     elif "=" in line and current is not None:
         key, value = line.split("=", 1); groups[current][key] = value
 for group, values in groups.items():
-    if len(group) != 2 or group[0] != "Containments" or values.get("archDockBar") not in ("bar-d", "bar-e", "bar-f", "bar-g", "bar-h"):
+    if len(group) != 2 or group[0] != "Containments" or values.get("archDockBar") not in ("bar-d", "bar-e", "bar-f", "bar-g", "bar-h", "bar-i"):
         continue
     keys = {g[3]: v["archDockWidget"] for g, v in groups.items()
             if len(g) == 5 and g[:3] == group + ("Applets",) and "archDockWidget" in v}
@@ -320,29 +321,38 @@ expect 'what was kept is still there' 'kept false' bar_d_clock
 write_records "[$two_bars, $(clock_bar bar-e wdclock)]"
 expect 'the bar back under a new id, the clock is as it was' 'bar-e - - false' clock_bar_arranged
 expect 'the old bar'"'"'s own copy stays, for a profile that holds it' 'bar false, kept false' bar_d_clock
-# Arranged as by dragging, while the bar host is stopped.
-stop_host
-python3 - "$layout" <<'PY'
+# Arranged as by dragging, while the bar host is stopped: a bar, its clock's
+# key, and its places and free room, the clock given as "@"; and a keyboard
+# shortcut for the clock, which Plasma keeps in the widget's [Shortcuts].
+arrange_bar() {
+    python3 - "$layout" "$@" <<'PY'
 import re, sys
+wanted_bar, wanted_clock, places, gaps = sys.argv[2:6]
+shortcut = sys.argv[6] if len(sys.argv) > 6 else ""
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 group, bar, clock = None, None, None
 for line in lines:
     if line.startswith("["):
         group = re.findall(r"\[([^\]]*)\]", line)
-    elif line == "archDockBar=bar-e":
+    elif line == "archDockBar=" + wanted_bar:
         bar = group[1]
-    elif line == "archDockWidget=wdclock" and group[0] == "Containments":
+    elif line == "archDockWidget=" + wanted_clock and group[0] == "Containments":
         clock = group[3]
 for index, line in enumerate(lines):
     if line.startswith("["):
         group = re.findall(r"\[([^\]]*)\]", line)
     elif line.startswith("AppletOrder=") and group[:2] == ["Containments", bar]:
-        lines[index + 1:index + 1] = [f"Arrangement=group:main;{clock}", f"AppletGaps=group:main:12;{clock}:34"]
+        lines[index + 1:index + 1] = ["Arrangement=" + places.replace("@", clock), "AppletGaps=" + gaps.replace("@", clock)]
         break
 else:
     sys.exit("the bar's order is not in the layout")
+if shortcut:
+    lines += [f"[Containments][{bar}][Applets][{clock}][Shortcuts]", "global=" + shortcut, ""]
 open(sys.argv[1], "w", encoding="utf-8").write("\n".join(lines))
 PY
+}
+stop_host
+arrange_bar bar-e wdclock 'group:main;@' 'group:main:12;@:34'
 # The bar host started again finds the old bar in its layout only now, and
 # the new one in its list.
 write_records "[$two_bars, $(clock_bar bar-f wdclock)]"
@@ -360,6 +370,57 @@ expect 'the arranged bar again' 'bar-f group:main;wdclock group:main:12;wdclock:
 write_records "[$two_bars, $(clock_bar bar-h wdclock | sed 's/{"id": "bar-h"/&, "formerId": "bar-d"/')]"
 expect 'back with the id it had, the bar is as that one was' 'bar-h - - false' clock_bar_arranged
 
+# A bar both profiles hold, with another widget in each. Its dock's icons
+# stand in two groups: bar-i with a clock's key and the groups' order.
+bar_i() { clock_bar bar-i "$1" "${3:-}" | sed "s/{\"id\": \"bar-i\"/&, \"groups\": $2/"; }
+# Whether its clock shows the date, whatever its places are called.
+clock_bar_date() { clock_bar_arranged | awk '{print $1, $4}'; }
+# The keyboard shortcut of its first clock, on the bar.
+wiclock_shortcut() {
+    python3 - "$layout" <<'PY'
+import re, sys
+groups, current = {}, None
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if line.startswith("["):
+        current = tuple(re.findall(r"\[([^\]]*)\]", line)); groups.setdefault(current, {})
+    elif "=" in line and current is not None:
+        key, value = line.split("=", 1); groups[current][key] = value
+for group, values in groups.items():
+    if group[0] == "Containments" and values.get("archDockWidget") == "wiclock":
+        print(groups.get(group[:4] + ("Shortcuts",), {}).get("global", "-"))
+PY
+}
+write_records "[$two_bars, $(bar_i wiclock '["a", "b"]' ', "settings": {"Appearance": {"showDate": "false"}}')]"
+expect 'a bar with a clock set not to show the date' 'bar-i false' clock_bar_date
+stop_host
+arrange_bar bar-i wiclock 'group:a;@;group:b' '@:34' 'Meta+F7'
+start_host
+# Its segments change places in Panel Studio: so do the groups on the bar.
+write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
+expect 'the groups of an arranged bar follow the order of its segments' \
+    'bar-i group:b;wiclock;group:a wiclock:34 false' clock_bar_arranged
+write_records "[$two_bars, $(bar_i wiother '["b", "a"]')]"
+expect 'another clock on that bar, new, has nothing of the first one' 'bar-i -' clock_bar_date
+stop_host
+start_host
+write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
+expect 'the first clock listed again is as it was and where it stood' \
+    'bar-i group:b;wiclock;group:a wiclock:34 false' clock_bar_arranged
+expect 'its keyboard shortcut is back too' 'Meta+F7' wiclock_shortcut
+# The bar itself goes while it holds the other clock, and comes back.
+write_records "[$two_bars, $(bar_i wiother '["b", "a"]')]"
+expect 'the other clock again' 'bar-i -' clock_bar_date
+write_records "[$two_bars]"
+expect 'the bar with the other clock gone' '' clock_bar_date
+write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
+expect 'the bar back with the first clock, that is as it was' 'bar-i - - false' clock_bar_arranged
+write_records "[$two_bars]"
+expect 'the bar with the first clock gone' '' clock_bar_date
+write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
+expect 'back with its bar, the clock is as it was' 'bar-i - - false' clock_bar_arranged
+expect 'its keyboard shortcut came with it' 'Meta+F7' wiclock_shortcut
+
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.
 write_records '[
@@ -370,6 +431,28 @@ write_records '[
 ]'
 expect 'a deeper bar' "$(printf '%s\n' '1|0|719|1280|1' '3|332|660|500|60' '3|840|630|400|90' | sort)" bar_windows
 expect 'the maximised window makes room for the deeper bar' '0|0|1280|630' test_window
+
+# A left bar as long as its edge, a bottom bar at the same corner and a
+# Plasma panel along the top: the left bar stands between the two, covering
+# neither. A bottom bar that hides takes nothing from it.
+bars_alone() { bar_windows | grep '^3'; }
+corner_bars() {
+    printf '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500, "visibilityMode": "%s"},
+  {"id": "bar-c", "type": "empty", "edge": "left", "alignment": "center", "thickness": 50, "lengthMode": "fill"}
+]' "$1"
+}
+printf '[{"x": 0, "y": 0, "width": 1280, "height": 40, "plasmaSide": true}]\n' > "$windows.new"
+mv -f "$windows.new" "$windows"
+write_records "$(corner_bars always)"
+expect 'a filling left bar stops at the bottom bar and at the panel above' \
+    "$(printf '%s\n' '3|0|40|50|620' '3|0|660|500|60' | sort)" bars_alone
+write_records "$(corner_bars auto-hide)"
+expect 'the bottom bar hiding, the left one reaches the bottom' \
+    "$(printf '%s\n' '3|0|40|50|680' '3|0|660|500|60' | sort)" bars_alone
+printf '[]\n' > "$windows.new"
+mv -f "$windows.new" "$windows"
 
 # Bars that hide: the left one dodges windows, the right one hides itself.
 pointer 640 300

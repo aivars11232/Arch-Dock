@@ -129,22 +129,84 @@ private slots:
         QCOMPARE(now.order, order);
         QCOMPARE(now.places, places);
         QCOMPARE(now.gaps, gaps);
+        const BarArrangement grouped{kept.order, kept.places, kept.gaps, list("a b")};
+        QCOMPARE(reorderedArrangement(grouped, order, QStringLiteral("2")).groups, list("a b"));
         // A bar nothing was dragged on follows its record's order by itself.
         const BarArrangement plain{kept.order, {}, {}};
         QCOMPARE(reorderedArrangement(plain, order, QStringLiteral("2")).places, QStringList{});
+    }
+
+    // Panel Studio moves a segment of a bar arranged by dragging: the dock
+    // (applet 2) in the groups a, b and c, widget 3 between the first two.
+    void anArrangedBarFollowsItsSegments_data()
+    {
+        QTest::addColumn<QStringList>("groups");
+        QTest::addColumn<QStringList>("places");
+        QTest::addColumn<QStringList>("gaps");
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const QStringList arranged = list("group:a 3 group:b group:c 1");
+        const QStringList room = list("group:a:10 3:20 group:b:30 group:c:40");
+        QTest::newRow("same") << list("a b c") << arranged << room;
+        QTest::newRow("one up") << list("b a c") << list("group:b 3 group:a group:c 1") << list("3:20 group:c:40");
+        QTest::newRow("to the end") << list("b c a") << list("group:b 3 group:c group:a 1")
+                                    << list("3:20 group:b:30 group:c:40");
+        QTest::newRow("all") << list("c b a") << list("group:c 3 group:b group:a 1") << list("3:20");
+        // One added or removed moves nothing, and is not in the way of a move.
+        QTest::newRow("added") << list("d a b c") << arranged << room;
+        QTest::newRow("removed") << list("a c") << arranged << room;
+        QTest::newRow("added and moved") << list("b d a c") << list("group:b 3 group:a group:c 1")
+                                         << list("3:20 group:c:40");
+        // A record that lists no groups says nothing of their order.
+        QTest::newRow("none") << QStringList{} << arranged << room;
+    }
+
+    void anArrangedBarFollowsItsSegments()
+    {
+        QFETCH(QStringList, groups);
+        QFETCH(QStringList, places);
+        QFETCH(QStringList, gaps);
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const QString dock = QStringLiteral("2");
+        const BarArrangement kept{list("1 2 3"), list("group:a 3 group:b group:c 1"),
+                                  list("group:a:10 3:20 group:b:30 group:c:40"), list("a b c")};
+        const BarArrangement now = reorderedGroups(kept, groups, dock);
+        QCOMPARE(now.order, kept.order);
+        QCOMPARE(now.places, places);
+        QCOMPARE(now.gaps, gaps);
+        QCOMPARE(now.groups, groups.isEmpty() ? kept.groups : groups);
+
+        // Nothing dragged: the bar follows its segments by itself.
+        const BarArrangement plain{kept.order, {}, {}, kept.groups};
+        QCOMPARE(reorderedGroups(plain, groups, dock).places, QStringList{});
+        // A bar whose segments' order was never noted keeps its arrangement.
+        const BarArrangement unknown{kept.order, kept.places, kept.gaps};
+        QCOMPARE(reorderedGroups(unknown, groups, dock).places, kept.places);
+    }
+
+    // A segment made after the bar was arranged has no place named there: it
+    // stands last, and moves from there.
+    void aSegmentAddedToAnArrangedBarMoves()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3"), list("3 group:a 1"), list("3:20 group:a:30"), list("a b")};
+        const BarArrangement now = reorderedGroups(kept, list("b a"), QStringLiteral("2"));
+        QCOMPARE(now.places, list("3 group:b 1 group:a"));
+        QCOMPARE(now.gaps, list("3:20"));
     }
 
     // A bar taken away and brought back: its widgets have new applet ids.
     void anArrangementOutlivesItsWidgetsIds()
     {
         const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
-        const BarArrangement kept{list("1 2 3"), list("3 group:a 1 group:b"), list("3:30 group:b:20 1:10")};
+        const BarArrangement kept{list("1 2 3"), list("3 group:a 1 group:b"), list("3:30 group:b:20 1:10"),
+                                  list("b a")};
         const BarArrangement away = renamedArrangement(kept, {{QStringLiteral("1"), QStringLiteral("w1")},
                                                              {QStringLiteral("2"), BarWidget::dockKey()},
                                                              {QStringLiteral("3"), QStringLiteral("w3")}});
         QCOMPARE(away.order, list("w1 dock w3"));
         QCOMPARE(away.places, list("w3 group:a w1 group:b"));
         QCOMPARE(away.gaps, list("w3:30 group:b:20 w1:10"));
+        QCOMPARE(away.groups, list("b a"));
         const BarArrangement back = renamedArrangement(away, {{QStringLiteral("w1"), QStringLiteral("11")},
                                                               {BarWidget::dockKey(), QStringLiteral("12")}});
         QCOMPARE(back.order, list("11 12"));

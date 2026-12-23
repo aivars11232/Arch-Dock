@@ -11,9 +11,11 @@ import org.kde.layershell as LayerShell
 Item {
     id: root
 
-    // The bar the widgets are for, Plasma's explorer page, and the screen
-    // the window stands on, at its left side from the top.
+    // The bar the widgets are for and its window, Plasma's explorer page, and
+    // the height of the bar's screen: the window stands there, at its left
+    // side from the top.
     property QtObject containment
+    property QtObject barWindow
     property url explorerUrl
     property real screenHeight: 0
     // What Plasma's explorer page keeps in the view holding it: its list of
@@ -81,6 +83,10 @@ Item {
     }
 
     Component.onCompleted: {
+        // A layer-shell window keeps the screen it is first shown on.
+        const corona = root.containment ? root.containment.corona : null
+        if (corona && typeof corona.putOnBarScreen === "function")
+            corona.putOnBarScreen(sidePanel, root.barWindow)
         sidePanelStack.setSource(root.explorerUrl, { containment: root.containment, sidePanel: sidePanel })
         sidePanel.visible = true
     }

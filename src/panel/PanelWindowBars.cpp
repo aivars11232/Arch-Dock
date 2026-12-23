@@ -186,10 +186,18 @@ QString PanelWindow::barHostRecordsJson() const
                 listed.insert(QStringLiteral("settings"), QJsonObject::fromVariantMap(settings));
             widgets.append(listed);
         }
+        // The dock's groups of icons in the order that is saved, not a
+        // draft's or a preview's: the bar host rearranges a bar by it for
+        // good, which Cancel could not undo.
+        QStringList groups;
+        const auto saved = m_panelRegistry.panelDefinition(panelId);
+        for (const ArchDock::PanelSegmentDefinition &segment : saved ? saved->segments : definition->segments)
+            groups.append(segment.id);
         bars.append(QJsonObject{
             {QStringLiteral("id"), panelId},
             {QStringLiteral("type"), definition->content.type},
             {QStringLiteral("widgets"), widgets},
+            {QStringLiteral("groups"), QJsonArray::fromStringList(groups)},
             {QStringLiteral("screen"), definition->host.screenIndex},
             {QStringLiteral("screenId"), definition->host.screenId},
             {QStringLiteral("edge"), edgeName(placement.edge)},

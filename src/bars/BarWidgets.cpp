@@ -17,6 +17,34 @@ bool groupPlace(const QString &place)
 {
     return place.startsWith(QLatin1String("group:"));
 }
+
+// The names that are among the others too, in their own order: only what the
+// bar held before and holds now tells whether anything moved.
+QStringList sharedNames(const QStringList &names, const QStringList &others)
+{
+    QStringList both;
+    std::copy_if(names.cbegin(), names.cend(), std::back_inserter(both),
+                 [&others](const QString &name) { return others.contains(name); });
+    return both;
+}
+
+// Which of the same names moved between two orders: the one without which
+// nothing changed, or either of two that changed places; none after more than
+// one move.
+QStringList movedNames(const QStringList &stood, const QStringList &stand)
+{
+    QStringList moved;
+    for (const QString &name : stand)
+    {
+        QStringList before = stood;
+        QStringList after = stand;
+        before.removeOne(name);
+        after.removeOne(name);
+        if (before == after)
+            moved.append(name);
+    }
+    return moved;
+}
 }
 
 bool validWidgetKey(const QString &key)
@@ -92,18 +120,10 @@ QStringList movedInOrder(const QStringList &order, const QString &name, int inde
 
 BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringList &order, const QString &dock)
 {
-    BarArrangement result{order, kept.places, kept.gaps};
-    // Only what the bar held before and holds now tells whether anything
-    // moved: a widget added or removed leaves the others where they stand.
-    const auto shared = [](const QStringList &names, const QStringList &others)
-    {
-        QStringList both;
-        std::copy_if(names.cbegin(), names.cend(), std::back_inserter(both),
-                     [&others](const QString &name) { return others.contains(name); });
-        return both;
-    };
-    const QStringList stood = shared(kept.order, order);
-    const QStringList stand = shared(order, kept.order);
+    BarArrangement result{order, kept.places, kept.gaps, kept.groups};
+    // A widget added or removed leaves the others where they stand.
+    const QStringList stood = sharedNames(kept.order, order);
+    const QStringList stand = sharedNames(order, kept.order);
     if (kept.places.isEmpty() || stood == stand)
         return result;
 
@@ -116,19 +136,9 @@ BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringLis
             result.places.append(name);
     }
 
-    // The one that moved is the one without which nothing changed: either of
-    // two that changed places, and beside the dock the widget. After more
-    // than one move all the free room goes.
-    QStringList moved;
-    for (const QString &name : stand)
-    {
-        QStringList before = stood;
-        QStringList after = stand;
-        before.removeOne(name);
-        after.removeOne(name);
-        if (before == after)
-            moved.append(name);
-    }
+    // Of the dock and a widget that changed places the widget moved. After
+    // more than one move all the free room goes.
+    QStringList moved = movedNames(stood, stand);
     if (moved.size() > 1)
         moved.removeOne(dock);
     result.gaps.removeIf([&moved, &dock](const QString &gap)
@@ -139,10 +149,61 @@ BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringLis
     return result;
 }
 
+BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &groups, const QString &dock)
+{
+    if (groups.isEmpty())
+        return kept;
+    BarArrangement result = kept;
+    result.groups = groups;
+    const QStringList stood = sharedNames(kept.groups, groups);
+    const QStringList stand = sharedNames(groups, kept.groups);
+    if (kept.places.isEmpty() || stood == stand)
+        return result;
+
+    const auto placeOf = [](const QString &group) { return QStringLiteral("group:") + group; };
+    // What came to the bar after it was arranged stands after the rest, as
+    // the bar draws it; its place is named now, so it can change.
+    const auto name = [&result](const QString &place)
+    {
+        if (!result.places.contains(place))
+            result.places.append(place);
+    };
+    for (const QString &held : kept.order)
+    {
+        if (held != dock)
+        {
+            name(held);
+            continue;
+        }
+        for (const QString &group : kept.groups)
+            name(placeOf(group));
+    }
+
+    QStringList standing;
+    for (const QString &group : stand)
+        if (const QString place = placeOf(group); result.places.contains(place))
+            standing.append(place);
+    qsizetype next = 0;
+    for (QString &place : result.places)
+        if (next < standing.size() && standing.contains(place))
+            place = standing.at(next++);
+
+    const QStringList moved = movedNames(stood, stand);
+    result.gaps.removeIf([&](const QString &gap)
+    {
+        const QString place = gap.left(gap.lastIndexOf(QLatin1Char(':')));
+        return moved.isEmpty() ? standing.contains(place)
+                               : std::any_of(moved.cbegin(), moved.cend(),
+                                             [&](const QString &group) { return place == placeOf(group); });
+    });
+    return result;
+}
+
 BarArrangement renamedArrangement(const BarArrangement &arrangement, const QHash<QString, QString> &names)
 {
     const auto renamed = [&names](const QString &place) { return groupPlace(place) ? place : names.value(place); };
     BarArrangement result;
+    result.groups = arrangement.groups;
     for (const QString &name : arrangement.order)
         if (const QString other = names.value(name); !other.isEmpty())
             result.order.append(other);

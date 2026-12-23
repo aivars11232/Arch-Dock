@@ -45,17 +45,18 @@ QList<BarWidget> barWidgetsFromEntries(const QStringList &entries);
 QStringList barWidgetEntries(const QList<BarWidget> &widgets);
 
 // How a bar stands arranged, as its containment keeps it in its settings
-// AppletOrder, Arrangement and AppletGaps: what it holds in its record's
-// order, the places along it, once anything on it was dragged, of its widgets
-// and of its dock's groups of icons ("group:<id>"), and the free room kept
-// before them ("<place>:<pixels>"). The widgets and the dock go by one name
-// each in all three: their applet ids there, their keys while the bar is
-// away.
+// AppletOrder, Arrangement, AppletGaps and GroupOrder: what it holds in its
+// record's order, the places along it, once anything on it was dragged, of
+// its widgets and of its dock's groups of icons ("group:<id>"), the free room
+// kept before them ("<place>:<pixels>"), and the ids of the dock's groups in
+// its record's order. The widgets and the dock go by one name each in the
+// first three: their applet ids there, their keys while the bar is away.
 struct BarArrangement
 {
     QStringList order;
     QStringList places;
     QStringList gaps;
+    QStringList groups = {};
 
     bool operator==(const BarArrangement &) const = default;
 };
@@ -70,6 +71,13 @@ QStringList movedInOrder(const QStringList &order, const QString &name, int inde
 // place, and what moved lets go of the free room it kept. A widget added or
 // removed alone rearranges nothing.
 BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringList &order, const QString &dock);
+
+// A bar's arrangement once its record lists the dock's groups of icons in
+// `groups`: groups in another order than the bar followed last change places
+// with each other, in the places groups hold, and what moved lets go of the
+// free room it kept. A group added or removed alone rearranges nothing, nor
+// does a record that lists none.
+BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &groups, const QString &dock);
 
 // An arrangement with its widgets and its dock called by other names, given
 // by the ones they have; what has no other name is left out.

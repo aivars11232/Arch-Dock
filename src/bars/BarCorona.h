@@ -48,10 +48,13 @@ public:
     // Every bar this corona holds, and which bar a containment is.
     QList<Plasma::Containment *> barContainments() const;
     static QString barId(const Plasma::Containment *containment);
-    // Keeps the settings of a bar's widgets and their places along it, for a
-    // bar that comes back: with a profile under its own id, or as a removed
-    // panel brought back, which has a new id and is known by its widgets'
-    // keys. They are let go once the bar is back under its own id.
+    // Keeps the settings and keyboard shortcuts of the widgets of a bar about
+    // to be removed, and their places along it, for a bar that comes back:
+    // with a profile under its own id, or as a removed panel brought back,
+    // which has a new id and is known by its widgets' keys. They are let go
+    // once the bar is back under its own id. What is kept of a widget taken
+    // out of a bar that stays, or that comes back without it, waits for that
+    // widget's key to be listed on that bar again.
     void keepForLater(const Plasma::Containment *containment);
     // Takes a bar off the screen, with what it holds. What is to come back
     // is kept first (keepForLater).
@@ -71,8 +74,12 @@ public:
     Q_INVOKABLE void removeWidget(QObject *containment, QObject *applet);
     // Plasma's own widget explorer page, which a bar's widget window holds.
     Q_INVOKABLE QUrl widgetExplorerUrl() const;
-    // Where a bar's widget window shows on the screen; empty once it closed.
-    Q_INVOKABLE void setWidgetWindow(const QRect &area);
+    // Puts a bar's widget window, before it is shown, on the screen the bar's
+    // own window stands on: Qt would show it on the primary one.
+    Q_INVOKABLE void putOnBarScreen(QObject *widgetWindow, QObject *barWindow);
+    // Where this bar's widget window shows on the screen; empty once it
+    // closed.
+    Q_INVOKABLE void setWidgetWindow(QObject *containment, const QRect &area);
 
 Q_SIGNALS:
     // A widget was removed from a bar through its own menu, not because the
@@ -118,8 +125,10 @@ private:
     QHash<QString, std::pair<QString, int>> m_ownMoves;
     // A widget this corona is adding to a bar from its record.
     bool m_creating = false;
-    // Where a bar's widget window shows, empty while none does.
+    // Where a bar's widget window shows, empty while none does, and the
+    // containment of that bar.
     QRect m_widgetWindow;
+    QPointer<QObject> m_widgetWindowBar;
     // A bar's edit mode, entered or left from its menu a moment later.
     QPointer<Plasma::Containment> m_toggling;
     QTimer m_toggle;

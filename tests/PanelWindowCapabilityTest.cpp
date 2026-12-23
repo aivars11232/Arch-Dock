@@ -4895,6 +4895,29 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
     QVERIFY(backend.setPanelVisible(right, true));
     QTRY_VERIFY(bars().value(right).value("visible").toBool());
 
+    // The bar host is told the segments' saved order. A draft of Panel
+    // Studio's is not in it: the bar would keep that order after Cancel.
+    const auto groups = [&] { return bars().value(right).value("groups").toVariant().toStringList(); };
+    ArchDock::PanelSegmentDefinition first = registry->panelDefinition(right)->segments.first();
+    ArchDock::PanelSegmentDefinition second;
+    second.id = QStringLiteral("second");
+    second.source = QStringLiteral("custom");
+    second.order = 1;
+    QCOMPARE(groups(), QStringList{first.id});
+    QVERIFY(apply(right, {{"segments", QVariantList{first.toVariantMap(), second.toVariantMap()}}}));
+    QCOMPARE(groups(), (QStringList{first.id, second.id}));
+    first.order = 1;
+    second.order = 0;
+    const QVariantMap swapped{{"segments", QVariantList{second.toVariantMap(), first.toVariantMap()}}};
+    QVERIFY(backend.previewPanelSettingsEditorDraft(right, registry->panelDefinition(right)->settingsRevision,
+                                                    swapped, {}, QStringLiteral("studio"))
+                .value("previewShown").toBool());
+    QCOMPARE(groups(), (QStringList{first.id, second.id}));
+    backend.clearPanelSettingsPreview();
+    QCOMPARE(groups(), (QStringList{first.id, second.id}));
+    QVERIFY(apply(right, swapped));
+    QCOMPARE(groups(), (QStringList{second.id, first.id}));
+
     // Offset: a bar's own; a Plasma panel's only where it moves it, at the
     // start or end of its edge (not in the middle, as this one stands); a
     // free panel has no edge.

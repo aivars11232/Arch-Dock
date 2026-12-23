@@ -3,6 +3,7 @@
 
 #include <PlasmaQuick/ContainmentView>
 
+#include <QEvent>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QQuickWindow>
@@ -95,7 +96,8 @@ public:
     void setConcealWanted(bool conceal);
     // Hidden now: the dock in it rests its motion, nothing of it being seen.
     [[nodiscard]] bool concealed() const { return m_concealed; }
-    [[nodiscard]] bool pointerInside() const { return m_pointerInside; }
+    // The pointer is on the bar, or something dragged over it, or a finger.
+    [[nodiscard]] bool pointerInside() const { return m_mouseInside || m_dragInside || m_touched; }
 
     // Whether this Qt has the window part through which a bar asks KWin's
     // screen edge to hide it. It is one of Qt's private interfaces, which a
@@ -116,6 +118,7 @@ protected:
 private:
     void attachEdge();
     void setConcealed(bool concealed);
+    void followPointer(QEvent::Type type);
 
     LayerShellQt::Window *m_layer = nullptr;
     QPointer<QScreen> m_screen;
@@ -134,7 +137,11 @@ private:
     bool m_roleReady = false;
     bool m_hides = false;
     bool m_concealed = false;
-    bool m_pointerInside = false;
+    // Kept apart: a drag takes the pointer from the bar before it gives it
+    // back, and a finger lifted leaves a mouse where it rests.
+    bool m_mouseInside = false;
+    bool m_dragInside = false;
+    bool m_touched = false;
 };
 
 // The room a screen edge's bars take: a see-through strip along the whole

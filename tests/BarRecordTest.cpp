@@ -131,6 +131,18 @@ private slots:
         QCOMPARE(records.at(2).widgets.last().key, QStringLiteral("w1"));
     }
 
+    // The dock's groups of icons, by their segments' ids.
+    void groupsAreReadInTheirOrder()
+    {
+        const QList<BarRecord> records = parseBarRecords(R"([
+            {"id": "panel-1", "edge": "bottom", "groups": ["side", "main", "", "side", "a;b", 3]},
+            {"id": "panel-2", "edge": "top"}
+        ])");
+        QCOMPARE(records.size(), 2);
+        QCOMPARE(records.at(0).groups, (QStringList{QStringLiteral("side"), QStringLiteral("main")}));
+        QVERIFY(records.at(1).groups.isEmpty());
+    }
+
     // A widget moved from a Plasma panel brings its settings, by group, to
     // the widget the bar host makes for it.
     void movedWidgetsBringTheirSettings()

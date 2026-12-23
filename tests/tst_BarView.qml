@@ -238,6 +238,42 @@ TestCase {
         compare(shape.rects.length, 1, "a bar that stays shown leaves the edge past its ends free")
     }
 
+    // A bar's corona, taking what the widget window asks of it.
+    Component {
+        id: coronaComponent
+        QtObject {
+            property var asked: []
+            function putOnBarScreen(widgetWindow, barWindow) {
+                asked = asked.concat([{ widgetWindow: widgetWindow, barWindow: barWindow,
+                                        shown: widgetWindow.visible }])
+            }
+        }
+    }
+    Component {
+        id: plasmoidComponent
+        QtObject { property QtObject corona }
+    }
+
+    // On another display than the primary one the window opens beside its bar:
+    // its screen is that of the bar's window, set before it shows.
+    function test_theWidgetWindowOpensOnItsBarsScreen() {
+        const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/WidgetWindow.qml"))
+        verify(component.status === Component.Ready, component.errorString())
+        const corona = createTemporaryObject(coronaComponent, testCase)
+        const plasmoid = createTemporaryObject(plasmoidComponent, testCase, { corona: corona })
+        const barWindow = testCase.Window.window
+        const window = createTemporaryObject(component, testCase,
+            { containment: plasmoid, barWindow: barWindow, screenHeight: 200 })
+        verify(window)
+        tryCompare(window, "shown", true)
+        compare(corona.asked.length, 1)
+        verify(corona.asked[0].widgetWindow.mainItem !== undefined, "the widget window itself is asked for")
+        verify(barWindow && corona.asked[0].barWindow === barWindow)
+        compare(corona.asked[0].shown, false, "before it shows")
+        window.close()
+        tryCompare(window, "shown", false)
+    }
+
     // Widgets marked to be uninstalled in a bar's widget window wait a minute
     // there; the window is unloaded as it closes, so they go then.
     Component {

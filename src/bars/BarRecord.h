@@ -22,6 +22,9 @@ struct BarRecord
     QString type = QStringLiteral("hybrid");
     // What it holds, in order along it: the dock and Plasma widgets.
     QList<BarWidget> widgets{BarWidget{BarWidget::dockKey(), {}}};
+    // The dock's groups of icons, one per segment, by id in their saved
+    // order; a draft of Panel Studio's is not in it.
+    QStringList groups = {};
     // Its screen: by the screen's lasting name, else by its place in the
     // screen list (ScreenIdentity).
     QString screenId;
@@ -58,7 +61,7 @@ struct BarRecord
 
 // Reads the backend's list of bars, a JSON array of objects with the fields
 // above; "widgets" is a list of {"key", "plugin"} objects, the dock's key
-// being "dock". A record without an id, with an id already listed, or with
+// being "dock", and "groups" a list of ids. A record without an id, with an id already listed, or with
 // no screen edge is left out; an unknown or missing value takes the default
 // above, numbers are kept in bounds, a missing order is the record's place in
 // the list, and the widgets are kept as normalizedBarWidgets keeps them. On a

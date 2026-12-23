@@ -66,6 +66,12 @@ QList<BarRecord> parseBarRecords(const QByteArray &json, QString *error)
                             widget.value(QLatin1String("settings")).toObject().toVariantMap()});
         }
         record.widgets = normalizedBarWidgets(widgets);
+        // The bar keeps them joined by ";".
+        const QJsonArray groups = object.value(QLatin1String("groups")).toArray();
+        for (const QJsonValue &value : groups)
+            if (const QString group = value.toString().trimmed();
+                !group.isEmpty() && !group.contains(QLatin1Char(';')) && !record.groups.contains(group))
+                record.groups.append(group);
         record.screenId = object.value(QLatin1String("screenId")).toString().trimmed();
         record.screenIndex = number(object, "screen", 0, 0, 64);
         record.alignment = choice(object, "alignment",

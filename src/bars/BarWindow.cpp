@@ -286,8 +286,9 @@ void BarWindow::setConcealWanted(bool conceal)
         }
         return;
     }
-    // A bar KWin shows by its edge has the pointer on it at once, which
-    // marks it shown again; one still hidden needs nothing more.
+    // A bar KWin shows by its edge has the pointer, or what is dragged, on
+    // it at once, which marks it shown again; one still hidden needs nothing
+    // more. One shown by a swipe is known to be shown once it is touched.
     if (!m_concealed && !m_concealTimer.isActive())
         m_concealTimer.start();
 }
@@ -311,16 +312,48 @@ bool BarWindow::event(QEvent *event)
         m_roleReady = false;
         m_autoHide.reset();
     }
-    if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-    {
-        const bool inside = event->type() == QEvent::Enter;
-        if (inside != m_pointerInside)
-        {
-            m_pointerInside = inside;
-            Q_EMIT pointerInsideChanged();
-        }
-    }
+    followPointer(event->type());
     return PlasmaQuick::ContainmentView::event(event);
+}
+
+void BarWindow::followPointer(QEvent::Type type)
+{
+    const bool before = pointerInside();
+    switch (type)
+    {
+    case QEvent::Enter:
+        m_mouseInside = true;
+        break;
+    case QEvent::Leave:
+        m_mouseInside = false;
+        break;
+    // While something is dragged the pointer itself is on no window. After a
+    // drop it enters the one under it anew.
+    case QEvent::DragEnter:
+        m_dragInside = true;
+        break;
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+        m_dragInside = false;
+        break;
+    // The end comes with the last finger lifted.
+    case QEvent::TouchBegin:
+        m_touched = true;
+        break;
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+        m_touched = false;
+        break;
+    // The end of a drag or a touch is not told to a window that is gone.
+    case QEvent::Hide:
+        m_dragInside = false;
+        m_touched = false;
+        break;
+    default:
+        return;
+    }
+    if (pointerInside() != before)
+        Q_EMIT pointerInsideChanged();
 }
 
 ReservedStrip::ReservedStrip(QScreen *screen, const QString &edge)
