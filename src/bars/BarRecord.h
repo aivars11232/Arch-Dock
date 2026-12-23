@@ -14,6 +14,9 @@ namespace ArchDock::Bars
 struct BarRecord
 {
     QString id;
+    // The id a removed bar had before it was brought back, empty for any
+    // other: what the bar host kept of it is under that one.
+    QString formerId;
     // What Arch Dock's dock in it shows; an empty bar's shows the bar's own
     // items.
     QString type = QStringLiteral("hybrid");

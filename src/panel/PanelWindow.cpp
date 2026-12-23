@@ -204,6 +204,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                 {
                     m_edgePlanTimer.start();
                     m_edgeRoomTimer.start();
+                    // Also after a pass under way as the update began.
+                    m_nativePanelRecoveryHeld = true;
                     resumeHeldPanelRecovery();
                 }
             });

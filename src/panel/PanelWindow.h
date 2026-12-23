@@ -1319,6 +1319,9 @@ private:
     ArchDock::Updates::ArchDockUpdates *m_updates = nullptr;
     QTimer m_barRecordsTimer;
     QString m_barRecordsJson;
+    // The removed bars brought back since Arch Dock started: each one's new
+    // id, and the id it had (BarRecord::formerId).
+    QHash<QString, QString> m_formerBarIds;
     QTimer m_barWindowsTimer;
     mutable QVariantMap m_installedBarWidgets;
     mutable bool m_installedBarWidgetsRead = false;

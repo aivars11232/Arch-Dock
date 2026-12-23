@@ -1588,6 +1588,8 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
                                                 : addNativePanel(edge, type, keptScreen);
         if (panelId.isEmpty())
             return failed(QStringLiteral("panel-creation-failed"), tr("The panel could not be added. Try again."));
+        if (kind == QStringLiteral("bar"))
+            m_formerBarIds.insert(panelId, record.value(QStringLiteral("id")).toString());
     }
 
     // Everything but what ties the old record to its place in Plasma, which

@@ -178,16 +178,18 @@ void keepBar(const Plasma::Corona *corona, const Plasma::Containment *containmen
     all.writeEntry(KeptBarsList, bars);
 }
 
-// The id under which what a bar about to be made held was kept: its own, or
-// that of the bar last taken away that held one of its widgets, for a removed
-// bar brought back, which has a new id and its old widgets' keys. Empty when
-// nothing was kept.
+// The id under which what a bar about to be made held was kept: its own; for
+// a removed bar brought back, which has a new id, the one it had, or that of
+// the bar last taken away that held one of its widgets. Empty when nothing
+// was kept.
 QString keptBarFor(const Plasma::Corona *corona, const BarRecord &record)
 {
     const KConfigGroup all = keptBars(corona);
     const QStringList bars = all.readEntry(KeptBarsList, QStringList());
     if (bars.contains(record.id))
         return record.id;
+    if (!record.formerId.isEmpty() && bars.contains(record.formerId))
+        return record.formerId;
     for (auto bar = bars.crbegin(); bar != bars.crend(); ++bar)
     {
         const QStringList order = all.group(*bar).readEntry("Order", QStringList());

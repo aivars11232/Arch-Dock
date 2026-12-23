@@ -349,6 +349,8 @@ function rotationEnvelope(geometry) {
         result[key] = source[key];
     result.width = side;
     result.height = side;
+    result.plainWidth = 0;
+    result.plainHeight = 0;
     result.rotationEnvelope = true;
     return result;
 }
@@ -458,12 +460,12 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
     const radians = finite(angle, 0) * Math.PI / 180;
     const cosine = Math.abs(Math.cos(radians));
     const sine = Math.abs(Math.sin(radians));
-    // A turned vertical curve still runs its row over the box's height
-    // (entryGeometry), so with a hilt in it the box stays as high as the row.
-    const least = resolvedLayout === "vertical-curve" && hilt > 0 ? height : 1;
     return {
         width: Math.max(1, Math.ceil(width * cosine + height * sine)),
-        height: Math.max(1, Math.ceil(least), Math.ceil(width * sine + height * cosine)),
+        height: Math.max(1, Math.ceil(width * sine + height * cosine)),
+        // The box before the angle turned it (unturnedBox).
+        plainWidth: width,
+        plainHeight: height,
         iconSize: size,
         spacing: gap,
         spacingReference: canonicalSpacing * safeScale,
@@ -504,11 +506,24 @@ function safeGeometry(geometry, layout) {
         count: Math.max(0, Math.round(finite(source.count, 0))),
         padding: Math.max(0, finite(source.padding, 0)),
         hiltRoom: Math.max(0, finite(source.hiltRoom, 0)),
+        // The box before a layout angle turned it, 0 where it is not known.
+        plainWidth: Math.max(0, finite(source.plainWidth, 0)),
+        plainHeight: Math.max(0, finite(source.plainHeight, 0)),
         layout: source.layout || normalizedLayout(layout, false),
         // Set by rotationEnvelope(): open paths are then centred on the box
         // so a turning scene pivots on its own circle centre.
         rotationEnvelope: Boolean(source.rotationEnvelope)
     };
+}
+
+// Where a panel's entries are laid out before its layout angle turns them:
+// a turned panel's box is larger or lies the other way, and its row keeps the
+// length and the middle it had.
+function unturnedBox(geometry, angle) {
+    const turned = finite(angle, 0) !== 0 && geometry.plainWidth > 0 && geometry.plainHeight > 0;
+    const width = turned ? geometry.plainWidth : geometry.width;
+    const height = turned ? geometry.plainHeight : geometry.height;
+    return { x: (geometry.width - width) / 2, y: (geometry.height - height) / 2, width: width, height: height };
 }
 
 function rotate(point, centerX, centerY, degrees) {
@@ -724,8 +739,9 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
         : safeIndex / safeCount;
     let surfaceProgress = 0;
     const profile = compatibilityProfile || "canonical";
-    let x = geometry.padding;
-    let y = geometry.padding;
+    const box = unturnedBox(geometry, angle);
+    let x = box.x + geometry.padding;
+    let y = box.y + geometry.padding;
     let rotation = 0;
     let tangent = 0;
     let radial = -90;
@@ -800,7 +816,7 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
             : (runtimeProfile ? 0.64 : 0.58);
         const pathCenterY = geometry.rotationEnvelope
             ? centerY
-            : geometry.height - geometry.padding - size * verticalFactor;
+            : box.y + box.height - geometry.padding - size * verticalFactor;
         x = centerX + Math.cos(radians) * geometry.radius - size / 2;
         y = pathCenterY + Math.sin(radians) * geometry.radius - size / 2;
         radial = radians * 180 / Math.PI;
@@ -829,8 +845,7 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
     } else if (resolvedLayout === "vertical-curve") {
         x = centerX - size / 2
             + Math.sin(progress * Math.PI * 2) * size * 0.6;
-        y = geometry.padding + progress
-            * Math.max(0, geometry.height - geometry.padding * 2 - size);
+        y += progress * Math.max(0, box.height - geometry.padding * 2 - size);
         tangent = 90 - Math.atan2(
             Math.cos(progress * Math.PI * 2) * size * 0.6 * Math.PI * 2,
             Math.max(slot, 1)) * 180 / Math.PI;
@@ -1005,6 +1020,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         0, 1, padding, vertical, 0, 6, smallest);
     combined.width = Math.max(1, vertical ? thickness : extent);
     combined.height = Math.max(1, vertical ? extent : thickness);
+    combined.plainWidth = combined.plainHeight = 0;
     for (const run of runs) {
         if (vertical) run.x = (thickness - run.width) / 2;
         else run.y = (thickness - run.height) / 2;
@@ -1360,6 +1376,7 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
     const geometry = safeGeometry(rawGeometry, layout);
     const resolvedLayout = geometry.layout;
     const angle = finite(rawAngle, 0);
+    const box = unturnedBox(geometry, angle);
     const centerX = geometry.width / 2;
     const centerY = geometry.height / 2;
     const radius = geometry.radius;
@@ -1409,7 +1426,7 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
             const radians = (start + index / (samples - 1) * sweep)
                 * Math.PI / 180;
             const yCenter = resolvedLayout === "radial" || geometry.rotationEnvelope
-                ? centerY : geometry.height - geometry.padding
+                ? centerY : box.y + box.height - geometry.padding
                     - geometry.iconSize * 0.58;
             points.push(rotate({
                 x: centerX + Math.cos(radians) * radius,
@@ -1443,28 +1460,27 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
                 ? Math.sin(progress * Math.PI * 2) * geometry.iconSize * 0.6 : 0;
             points.push(rotate({
                 x: centerX + wave,
-                y: geometry.padding + geometry.iconSize / 2
-                    + progress * Math.max(0, geometry.height
+                y: box.y + geometry.padding + geometry.iconSize / 2
+                    + progress * Math.max(0, box.height
                         - geometry.padding * 2 - geometry.iconSize)
             }, centerX, centerY, angle));
         }
     } else if (resolvedLayout === "grid" || resolvedLayout === "floating") {
         const inset = geometry.padding + geometry.iconSize * 0.16;
-        points.push(
-            { x: inset, y: inset },
-            { x: geometry.width - inset, y: inset },
-            { x: geometry.width - inset, y: geometry.height - inset },
-            { x: inset, y: geometry.height - inset });
+        const left = box.x + inset, right = box.x + box.width - inset;
+        const top = box.y + inset, bottom = box.y + box.height - inset;
+        for (const corner of [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }])
+            points.push(rotate(corner, centerX, centerY, angle));
         closed = true;
     } else {
         for (let index = 0; index < samples; ++index) {
             const progress = index / (samples - 1);
-            const x = geometry.padding + geometry.iconSize / 2
-                + progress * Math.max(0, geometry.width
+            const x = box.x + geometry.padding + geometry.iconSize / 2
+                + progress * Math.max(0, box.width
                     - geometry.padding * 2 - geometry.iconSize);
             let y = centerY;
             if (resolvedLayout === "diagonal")
-                y += (progress - 0.5) * Math.max(0, geometry.height
+                y += (progress - 0.5) * Math.max(0, box.height
                     - geometry.padding * 2 - geometry.iconSize);
             else if (resolvedLayout === "ribbon"
                      || resolvedLayout === "horizontal-curve")

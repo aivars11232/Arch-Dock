@@ -299,7 +299,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     elif "=" in line and current is not None:
         key, value = line.split("=", 1); groups[current][key] = value
 for group, values in groups.items():
-    if len(group) != 2 or group[0] != "Containments" or values.get("archDockBar") not in ("bar-d", "bar-e", "bar-f", "bar-g"):
+    if len(group) != 2 or group[0] != "Containments" or values.get("archDockBar") not in ("bar-d", "bar-e", "bar-f", "bar-g", "bar-h"):
         continue
     keys = {g[3]: v["archDockWidget"] for g, v in groups.items()
             if len(g) == 5 and g[:3] == group + ("Applets",) and "archDockWidget" in v}
@@ -353,6 +353,12 @@ expect 'back under a new id after a restart, the bar is as it was' \
 # kept of it, not what the bars made from it were given since.
 write_records "[$two_bars, $(clock_bar bar-d wdclock)]"
 expect 'the first bar is as it was itself' 'bar-d - - false' clock_bar_arranged
+# One brought back says which id it had: it has what was kept of that bar, not
+# of the one taken away last with the same clock.
+write_records "[$two_bars, $(clock_bar bar-f wdclock)]"
+expect 'the arranged bar again' 'bar-f group:main;wdclock group:main:12;wdclock:34 false' clock_bar_arranged
+write_records "[$two_bars, $(clock_bar bar-h wdclock | sed 's/{"id": "bar-h"/&, "formerId": "bar-d"/')]"
+expect 'back with the id it had, the bar is as that one was' 'bar-h - - false' clock_bar_arranged
 
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.

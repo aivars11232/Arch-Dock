@@ -4964,6 +4964,9 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
     QCOMPARE(registry->panelDefinition(again)->host.screenIndex, 0);
     QCOMPARE(registry->panelDefinition(again)->host.screenId, QStringLiteral("output:gone"));
     QTRY_COMPARE(bars().size(), 2);
+    // The bar host kept its arrangement under its old number.
+    QCOMPARE(bars().value(again).value("formerId").toString(), left);
+    QCOMPARE(bars().value(right).value("formerId").toString(), QString{});
     QCOMPARE(bars().value(again).value("alignment").toString(), QStringLiteral("start"));
     QCOMPARE(bars().value(again).value("fixedLength").toInt(), 640);
     for (const QVariant &entry : backend.removedPanels())

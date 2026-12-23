@@ -98,6 +98,39 @@ TestCase {
         compare(places(1), places(0))
     }
 
+    // A row turned by a layout angle turns about its middle: it stays in its
+    // box and on the line drawn under it, whatever the layout.
+    function test_aTurnedRowStaysInItsBox() {
+        const size = 52, count = 9
+        for (const layout of ["horizontal", "vertical", "diagonal", "ribbon", "horizontal-curve", "vertical-curve",
+                              "grid", "floating", "arc", "semicircle", "fan"]) {
+            const plain = LayoutEngine.metrics(layout, count, size, 8, 1, 190, 2, 18, false, 0, 6)
+            for (const angle of [30, 45, 90, -120, 180]) {
+                const box = LayoutEngine.metrics(layout, count, size, 8, 1, 190, 2, 18, false, angle, 6)
+                const cos = Math.cos(angle * Math.PI / 180), sin = Math.sin(angle * Math.PI / 180)
+                for (let k = 0; k < count; ++k) {
+                    const tag = layout + " turned by " + angle + ": " + k
+                    const at = LayoutEngine.entryGeometry(layout, k, count, plain, 0, 6, "upright", "canonical", "")
+                    const place = LayoutEngine.entryGeometry(layout, k, count, box, angle, 6, "upright", "canonical", "")
+                    const x = at.x + size / 2 - plain.width / 2, y = at.y + size / 2 - plain.height / 2
+                    // (The box is a whole number of pixels.)
+                    fuzzyCompare(place.x + size / 2 - box.width / 2, x * cos - y * sin, 1, tag)
+                    fuzzyCompare(place.y + size / 2 - box.height / 2, x * sin + y * cos, 1, tag)
+                    verify(place.x >= -1 && place.y >= -1 && place.x + size <= box.width + 1
+                           && place.y + size <= box.height + 1, tag + " is inside")
+                }
+                const line = LayoutEngine.surface(layout, plain, 0, 6).points
+                const turned = LayoutEngine.surface(layout, box, angle, 6).points
+                compare(turned.length, line.length)
+                for (const k of [0, line.length - 1]) {
+                    const x = line[k].x - plain.width / 2, y = line[k].y - plain.height / 2
+                    fuzzyCompare(turned[k].x - box.width / 2, x * cos - y * sin, 1, layout + ": the line turned by " + angle)
+                    fuzzyCompare(turned[k].y - box.height / 2, x * sin + y * cos, 1, layout + ": the line turned by " + angle)
+                }
+            }
+        }
+    }
+
     // A vertical curve too short for its row and the hilt grows with its
     // icons; with room enough, or without a hilt, it is as it was.
     function test_aFullVerticalCurveKeepsTheHiltClear() {

@@ -4,6 +4,7 @@ import QtQuick3D
 import "../GizmoMath.js" as GizmoMath
 import "../LayoutEngine.js" as LayoutEngine
 import "../PlatformGeometry.js" as PlatformGeometry
+import "../DecorationCatalogue.js" as DecorationCatalogue
 import "../DecorationScene.js" as DecorationScene
 import "../HologramLook.js" as HologramLook
 import "../IconSolid.js" as IconSolid
@@ -468,10 +469,22 @@ Item {
                 return { c: platformPlace(from.x + (to.x - from.x) * t - width / 2,
                                           height / 2 - from.y - (to.y - from.y) * t) }
             }) }]
-        : decorationWanted ? PlatformGeometry.centreLine(generatedShape, 96, generatedPlatform.track,
+        : decorationWanted ? hiltAtTop(PlatformGeometry.centreLine(generatedShape, 96, generatedPlatform.track,
             Math.max(PlatformGeometry.minimumBand, Math.min(PlatformGeometry.maximumBand, resolvedBand))
-            + PlatformGeometry.outerBevel)
+            + PlatformGeometry.outerBevel))
         : []
+    // A ring's centre line starts at its right, the row round it, which parts
+    // for a hilt in the middle of a blade, at its top. The hilt stands where
+    // the line starts, so for such a blade it starts at the top too.
+    function hiltAtTop(runs) {
+        const hilt = (DecorationCatalogue.decoration(decoration) || ({})).hilt
+        if (!hilt || hilt.at !== "middle" || generatedShape.kind !== "ring") return runs
+        return runs.map(function(run) {
+            const round = run.samples.slice(0, -1), quarter = Math.round(round.length / 4)
+            const turned = round.slice(quarter).concat(round.slice(0, quarter))
+            return Object.assign({}, run, { samples: turned.concat([turned[0]]) })
+        })
+    }
     // The icons' places at rest in the panel's own pixels (PanelScene's
     // restEntryCentres): the decoration is worked out round them once. The
     // icons travel over it as they turn round the dock; their drawn places

@@ -1975,8 +1975,10 @@ Item {
         const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
         const last = own[Math.ceil(own.length / 2) - 1], next = own[Math.ceil(own.length / 2)]
         const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
+        const segment = segmentedScene ? segmentDefinitions.filter(function(own) { return String(own.id) === id })[0] : null
+        const spacing = segment && Number(segment.spacing) >= 0 ? Number(segment.spacing) : iconSpacing
         return { id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]), hiltAlone: !next,
-                 hiltExtra: next ? Math.max(0, room - (iconSize + iconSpacing) * scale) : room }
+                 hiltExtra: next ? Math.max(0, room - (iconSize + spacing) * scale) : room }
     }
     // How far the icons in `rects` (those at `indices`, or all) reach along
     // the bar, from the first to the end of the last.

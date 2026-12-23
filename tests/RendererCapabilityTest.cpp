@@ -4506,20 +4506,8 @@ void RendererCapabilityTest::decorationsStandAsSolids()
     if (decoration == QLatin1String("twin-plasma-blade"))
     {
         // Its hilt, where the ring's band starts, is dark metal: the red gas
-        // does not shine over it. The icons go half a slot on, so that none
-        // stands over it.
-        scene->setProperty("wheelTravel", 0.5);
-        scene->setProperty("wheelTravelTarget", 0.5);
-        QTest::qWait(300);
-        for (int k = 0; k < 4; ++k)
-        {
-            QSignalSpy swapped(&window, &QQuickWindow::frameSwapped);
-            window.update();
-            QVERIFY(swapped.wait(5000));
-        }
-        const QImage hilt = window.grabWindow();
-        QVERIFY(!hilt.isNull());
-        if (!evidence.isEmpty()) hilt.save(QDir(evidence).filePath(QStringLiteral("decoration-3d-%1-hilt.png").arg(decoration)));
+        // does not shine over it. It stands where the icons part for it.
+        const QImage &hilt = frame;
         QVariant axesValue;
         QVERIFY(QMetaObject::invokeMethod(node, "solidFrame", Q_RETURN_ARG(QVariant, axesValue)));
         const QVariantMap axes = plainValue(axesValue).toMap();
@@ -4527,6 +4515,16 @@ void RendererCapabilityTest::decorationsStandAsSolids()
         const QVariantMap start = plainValue(node->property("path")).toMap().value("points").toList().value(0).toMap();
         const double half = node->property("halfWidth").toDouble();
         QVERIFY(half > 0 && !start.isEmpty());
+        const QVariantList places = plainValue(node->property("iconPoints")).toList();
+        const double unit = node->property("unit").toDouble();
+        QCOMPARE(places.size(), 6);
+        for (const QVariant &place : places)
+        {
+            const QVariantList at = place.toList();
+            const double away = std::hypot(at.at(0).toDouble() * unit - start.value("x").toDouble(),
+                                           at.at(1).toDouble() * unit + start.value("y").toDouble());
+            QVERIFY2(away > 1.9 * half, qPrintable(QStringLiteral("an icon stands %1 of its band's halves off the hilt").arg(away / half)));
+        }
         const auto seen = [&](double x, double y) {
             // The solid's own frame, y up, at the top of the hilt.
             const QVector3D place = origin + (axes.value("x").value<QVector3D>() - origin) * float(start.value("x").toDouble() + x)

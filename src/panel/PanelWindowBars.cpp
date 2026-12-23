@@ -206,6 +206,7 @@ QString PanelWindow::barHostRecordsJson() const
             {QStringLiteral("reservesSpace"), reserves},
             {QStringLiteral("visible"), definition->visibility.visible},
             {QStringLiteral("heldShown"), studioHoldsShown(panelId)},
+            {QStringLiteral("formerId"), m_formerBarIds.value(panelId)},
         });
     }
     return QString::fromUtf8(QJsonDocument(bars).toJson(QJsonDocument::Compact));
