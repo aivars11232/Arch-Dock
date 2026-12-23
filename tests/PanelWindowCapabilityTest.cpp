@@ -12802,7 +12802,11 @@ void PanelWindowCapabilityTest::tileSettingsFollowTheBareIconsOnADecoration()
     QVERIFY(shown("iconTileIconScale"));
     QVERIFY(apply({{"iconStyle", "plain-original"}}));
 
-    QVERIFY(apply({{"rendererTier", "true3d"}, {"iconTileTexture", "glass"}}));
+    // A texture picks a tile on a flat panel; in 3D, where there is none to
+    // pick, the one the panel keeps picks nothing.
+    QVERIFY(apply({{"iconTileTexture", "glass"}}));
+    QVERIFY(!bare());
+    QVERIFY(apply({{"rendererTier", "true3d"}}));
     QVERIFY(bare());
     QVERIFY(!shown("iconTileTexture"));
     QVERIFY(!shown("iconTileElevation"));
