@@ -7930,6 +7930,28 @@ bool editInPlasma(PanelWindow &window, StandInPlasmaShell &shell, const QMap<QSt
         closes);
 }
 
+// What the panel the stand-in holds wears that can ask for a thicker panel,
+// as its dock is told with its settings.
+QString wornByHeldPanel(const PanelWindow &window, const StandInPlasmaShell &shell)
+{
+    return window.panelRendererConfiguration(shell.heldPanel).value(QStringLiteral("wornLook")).toString();
+}
+
+// The dock in the panel the stand-in holds telling how thick `wearing` needs
+// the panel to be (0: no thicker than set), as a real dock does as soon as it
+// has its settings.
+void dockTellsThickness(PanelWindow &window, const StandInPlasmaShell &shell, int thick, const QString &wearing)
+{
+    const int held = shell.host.values.value(QStringLiteral("height"));
+    (void)window.nativePanelHostState(
+        shell.heldPanel, {{QStringLiteral("x"), 200},
+                          {QStringLiteral("y"), QGuiApplication::primaryScreen()->geometry().height() - held},
+                          {QStringLiteral("width"), 400},
+                          {QStringLiteral("height"), held},
+                          {QStringLiteral("thick"), thick},
+                          {QStringLiteral("wearing"), wearing}});
+}
+
 // The screen's free area changing, as when Plasma moves a panel or makes it
 // thicker: Arch Dock's screen-change pass follows a tenth of a second later.
 void screenAreaChanges()
@@ -8454,6 +8476,7 @@ void PanelWindowCapabilityTest::plasmaEditsArchDockDoesNotTakeArePutBack()
         QStringLiteral("bottom"),
         {{QStringLiteral("panelThemeId"), QStringLiteral("metallic-shelf")},
          {QStringLiteral("completeThemeId"), QStringLiteral("metallic-shelf")}}));
+    dockTellsThickness(window, bus.shell, 0, wornByHeldPanel(window, bus.shell));
     QVERIFY(window.reportPanelInteractionGuards(QStringLiteral("bottom"), plasmaEditing));
     QTest::qWait(100);
     bus.shell.host.values.insert(QStringLiteral("edge"), 2);
@@ -8667,6 +8690,9 @@ void PanelWindowCapabilityTest::plasmaEditsWaitForStudioTrialsAndRemovals()
             trials->cancel();
         }
     });
+    // The panel, 80 thick, wears the preset's theme now, which needs it no
+    // thicker than the preset sets.
+    dockTellsThickness(window, bus.shell, 0, wornByHeldPanel(window, bus.shell));
     QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
     QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("edge"), 2}, {QStringLiteral("height"), 96}}));
     trial = trials->updateDraft({{QStringLiteral("height"), 84}});
@@ -8683,6 +8709,7 @@ void PanelWindowCapabilityTest::plasmaEditsWaitForStudioTrialsAndRemovals()
     QTRY_COMPARE(bottomValue(*registry, QStringLiteral("edge")).toString(), QStringLiteral("left"));
     QCOMPARE(bottomValue(*registry, QStringLiteral("width")).toInt(), 96);
     QCOMPARE(bus.shell.panelType, QStringLiteral("hybrid"));
+    dockTellsThickness(window, bus.shell, 0, wornByHeldPanel(window, bus.shell));
     QTest::qWait(600);
     QCOMPARE(bus.shell.held(), QStringLiteral("left|96|none"));
 
@@ -8693,6 +8720,7 @@ void PanelWindowCapabilityTest::plasmaEditsWaitForStudioTrialsAndRemovals()
     trial = trials->beginPreview(preset);
     QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
              qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    dockTellsThickness(window, bus.shell, 0, wornByHeldPanel(window, bus.shell));
     QTRY_COMPARE(bus.shell.held(), QStringLiteral("left|76|none"));
     QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("height"), 100}}));
     QTest::qWait(600);
@@ -10729,12 +10757,7 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
 
     const auto dockTells = [&](int thick, const QString &wearing)
     {
-        const QRectF held(200, screen.height() - thickness(), 400, thickness());
-        (void)window.nativePanelHostState(panel, {{QStringLiteral("x"), held.x()}, {QStringLiteral("y"), held.y()},
-                                                  {QStringLiteral("width"), held.width()},
-                                                  {QStringLiteral("height"), held.height()},
-                                                  {QStringLiteral("thick"), thick},
-                                                  {QStringLiteral("wearing"), wearing}});
+        dockTellsThickness(window, bus.shell, thick, wearing);
     };
     const auto settled = [&window]
     {
@@ -10772,9 +10795,9 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
     // A skin in its place makes the panel as thick as its icons need inside
     // it. The dock tells back what it was told it wears; what the panel wore
     // before tells nothing of it.
-    const auto worn = [&window, &panel]
+    const auto worn = [&window, &bus]
     {
-        return window.panelRendererConfiguration(panel).value(QStringLiteral("wornLook")).toString();
+        return wornByHeldPanel(window, bus.shell);
     };
     QCOMPARE(worn(), QString());
     QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("rendererTier"), QStringLiteral("skinned2d")},
@@ -10786,8 +10809,10 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
     dockTells(150, worn());
     QTRY_COMPARE(thickness(), 150);
     QCOMPARE(edgePanelSettings(*registry, panel), QStringLiteral("bottom|center|none|400|89|false"));
-    // Another theme: as thick as it is until the dock has told of it.
+    // Another theme: as thick as it is until the dock has told of it, also
+    // where Arch Dock put the panel in its place meanwhile.
     QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelThemeId"), QStringLiteral("energy-frame-cyan")}}));
+    screenAreaChanges();
     QVERIFY(settled());
     QCOMPARE(thickness(), 150);
     dockTells(0, worn());

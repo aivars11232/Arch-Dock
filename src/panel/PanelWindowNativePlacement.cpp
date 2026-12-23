@@ -2391,7 +2391,7 @@ ArchDock::PlasmaPanelPlacementApplyResult PanelWindow::applyNativePanelPlacement
                                   asked.minimumLength,
                                   asked.maximumLength,
                                   asked.growsWithContent,
-                                  asked.thickness});
+                                  asked.thickerStays ? std::nullopt : std::optional<int>(asked.thickness)});
     }
 
     for (const ArchDock::PlasmaPanelFieldResult &field : result.fields)

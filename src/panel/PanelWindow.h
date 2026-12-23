@@ -1170,7 +1170,9 @@ private:
         int minimumLength = 0;
         int maximumLength = 0;
         bool grows = false;
-        int thickness = 0;
+        // Nothing while the thickness its look needs was not known: Plasma
+        // may hold it thicker then.
+        std::optional<int> thickness;
     };
     QHash<QString, NativeEdgeAsked> m_nativeEdgeAsked;
     // The edges are planned again a moment after a report or a Plasma panel

@@ -1088,7 +1088,8 @@ as `wearing` (`nativePanelHostState`; DockWindowPolicy `plasmaMargin`,
 screen; the placement asks for the larger of it and the thickness set, and
 `planEdgesAgain` asks again when it changes. While it is not known (a start,
 another decoration) `NativePanelPlacement::thickerStays` leaves a thicker panel
-as it is. `thicknessSetByDrag` reads a thickness dragged in Plasma's edit mode
+as it is, and a panel placed then is placed again once the dock has told
+(`NativeEdgeAsked::thickness` stays empty). `thicknessSetByDrag` reads a thickness dragged in Plasma's edit mode
 as the one set. Bars fit their decoration instead. Tests: `panel-grows-test`
 `aTallDecorationMakesItsPlasmaPanelThicker`, PlasmaPanelAdapterTest
 `aThickerPanelStaysUntilItsDecorationIsKnown` and
