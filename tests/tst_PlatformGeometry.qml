@@ -220,6 +220,28 @@ TestCase {
         }
     }
 
+    // A platform made once is kept: asked for again it is the same one, and in
+    // other colours it is the same shape, coloured as if made anew.
+    function test_aMadePlatformIsKeptAndRecoloured() {
+        const spec = function(layout, top, more) {
+            return JSON.stringify(Object.assign({ shape: PlatformGeometry.shapeForLayout(layout, 6), band: 0.1, bend: 0,
+                palette: { top: top, rim: [0.9, 0.5, 0.2, 1], wall: top } }, more || ({})))
+        }
+        const red = PlatformGeometry.platformFor(spec("circular", [0.8, 0.1, 0.1, 1]))
+        compare(PlatformGeometry.platformFor(spec("circular", [0.8, 0.1, 0.1, 1])), red)
+        const blue = PlatformGeometry.platformFor(spec("circular", [0.1, 0.1, 0.8]))
+        verify(blue !== red)
+        compare(blue.indexes, red.indexes)
+        const fresh = PlatformGeometry.platform(JSON.parse(spec("circular", [0.1, 0.1, 0.8])))
+        compare(JSON.stringify(blue), JSON.stringify(fresh))
+        compare(red.colors[red.indexes[0]][3], 1)
+        verify(PlatformGeometry.platformFor(spec("star", [0.8, 0.1, 0.1, 1])).shape === "star")
+        verify(PlatformGeometry.platformFor(spec("circular", [0.8, 0.1, 0.1, 1], { bend: 0.5 })).indexes !== red.indexes)
+        for (let turn = 0; turn < 8; ++turn)
+            PlatformGeometry.platformFor(spec("circular", [0.8, 0.1, 0.1, 1], { bend: turn / 10 }))
+        verify(PlatformGeometry.platformsMade.length <= PlatformGeometry.platformsKept)
+    }
+
     // The point of a generated platform: the layout's own icon positions,
     // carried onto it, stand on its flat top.
     function test_everyIconStandsOnThePlatform_data() {

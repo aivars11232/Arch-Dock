@@ -68,7 +68,7 @@ MeshGeometry {
         if (drawn && Object.keys(next).every(function(key) { return next[key] === drawn[key] })) return
         drawn = next
         if (next.mesh)
-            draw(packed(next.mesh, next.rises, next.tangents, next.colours), Uint32Array.from(next.mesh.indexes).buffer,
+            draw(packed(next.mesh, next.rises, next.tangents, next.colours), new Uint32Array(next.mesh.indexes).buffer,
                  next.rises, next.tangents, next.colours, next.parting)
         else
             draw(new ArrayBuffer(0), new ArrayBuffer(0), false, false, false, 0)

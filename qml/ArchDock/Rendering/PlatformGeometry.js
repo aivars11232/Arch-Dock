@@ -78,8 +78,9 @@ MeshBuilder.prototype.vertex = function(point, normal, color, uv, tangent, uv1, 
     }
     if (uv1)
         this.uv1s.push([uv1[0], uv1[1]])
+    // One colour is shared by all the points it was given for.
     if (color)
-        this.colors.push([color[0], color[1], color[2], color.length > 3 ? color[3] : 1])
+        this.colors.push(color)
     return this.positions.length - 1
 }
 
@@ -1282,9 +1283,15 @@ var profileFaces = [
     { from: 5, to: 0, part: "under" }
 ]
 
-function colour(palette, part) {
-    const value = (palette || ({}))[part]
-    return value && value.length >= 3 ? value : [1, 1, 1, 1]
+// The colour of each part of the band a palette gives, [r, g, b, a].
+function partColours(palette) {
+    const colours = ({})
+    for (const part of ["top", "rim", "wall", "under"]) {
+        const value = (palette || ({}))[part]
+        colours[part] = value && value.length >= 3
+            ? [value[0], value[1], value[2], value.length > 3 ? value[3] : 1] : [1, 1, 1, 1]
+    }
+    return colours
 }
 
 // A point of a run between two of its samples, `t` of the way: on the
@@ -1328,6 +1335,33 @@ var reliefSteps = 72
 var reliefPoints = 15000
 var reliefEdge = 0.2
 var reliefTriangles = 24000
+
+// The platform made from `key`, the JSON text of a platform()'s spec. The last
+// few shapes are kept: a look tried and taken back and panels of one shape
+// find theirs made, and a new palette only colours it anew. One cut for a
+// picture's relief is many times larger and is not kept.
+var platformsMade = []
+var platformsKept = 4
+function platformFor(key) {
+    const spec = JSON.parse(key)
+    if (spec.relief === true) return platform(spec)
+    const shapeKey = JSON.stringify(Object.assign({}, spec, { palette: null }))
+    const at = platformsMade.findIndex(function(made) { return made.key === shapeKey })
+    const made = at < 0 ? { key: shapeKey, platform: platform(spec) } : platformsMade.splice(at, 1)[0]
+    if (at >= 0) made.platform = recoloured(made.platform, partColours(spec.palette))
+    platformsMade.unshift(made)
+    platformsMade.splice(platformsKept)
+    return made.platform
+}
+
+// A made platform in other colours: the same one if they are its own.
+function recoloured(made, colours) {
+    if (!made || JSON.stringify(made.colours) === JSON.stringify(colours)) return made
+    const parts = Object.keys(colours)
+    return Object.assign({}, made, { colours: colours, colors: made.colors.map(function(old) {
+        return colours[parts.find(function(part) { return made.colours[part] === old })]
+    }) })
+}
 
 // A generated platform. `spec`: shape (from shapeForLayout), band (half the
 // flat top's width, 0.06 to 0.16 of the outer radius), bend (-1 to 1, the
@@ -1389,6 +1423,7 @@ function platform(spec) {
     if (relief)
         return reliefPlatform(options, shape, half, twisted, section, faces, track, runs, sectionLength, across)
     const topFace = faces.find(function(face) { return face.part === "top" }) || null
+    const colours = partColours(options.palette)
     const addFace = function(mesh, run, face) {
         const from = section[face.from], to = section[face.to]
         // The section runs clockwise (up the inner wall, over the top, down
@@ -1396,7 +1431,7 @@ function platform(spec) {
         // the section plane is its direction turned by +90 degrees.
         const along = [to[0] - from[0], to[1] - from[1]]
         const sectionNormal = normalized([-along[1], along[0], 0])
-        const color = colour(options.palette, face.part)
+        const color = colours[face.part]
         // The underside runs back from the outer foot to the inner one.
         let vFrom = face.part === "under" ? 1 : across(face.from)
         let vTo = face.part === "under" ? 0 : twisted && face.to === 0 ? across(section.length) : across(face.to)
@@ -1460,7 +1495,7 @@ function platform(spec) {
         for (const end of ends) {
             const tangent = normalized([end.next.c[0] - end.sample.c[0], end.next.c[1] - end.sample.c[1], 0])
             const facing = [tangent[0] * end.sign, tangent[1] * end.sign, 0]
-            const color = colour(options.palette, "wall")
+            const color = colours.wall
             const points = section.map(function(p) {
                 return body.vertex([end.sample.c[0] + end.sample.m[0] * p[0],
                                     end.sample.c[1] + end.sample.m[1] * p[0], p[1]], facing, color,
@@ -1486,7 +1521,8 @@ function platform(spec) {
         shape: shape.kind,
         band: half,
         track: track,
-        textureRepeats: textureRepeats
+        textureRepeats: textureRepeats,
+        colours: colours
     })
 }
 

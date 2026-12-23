@@ -281,16 +281,14 @@ Item {
     readonly property url materialNormalSource: textureMaterial.length && textureMaterial !== "picture"
         ? Qt.resolvedUrl("../materials/" + textureMaterial + "-normal.png") : ""
     // The energy looks flow round the band while the scene is animated.
-    property real flowOffset: 0
+    readonly property real flowOffset: flow.phase
     // How fast an animated look moves (its Flow speed or Strike rate).
     readonly property real motionPace: bounded("lookMotionSpeed", 1, 0.1, 3)
-    NumberAnimation on flowOffset {
+    SteadyPhase {
+        id: flow
         running: root.materialAnimationActive
-        loops: Animation.Infinite
-        from: 0
-        to: 1
         // Lava creeps; the other looks flow.
-        duration: Math.round((root.moltenFlow ? 26000 : 9000) / root.motionPace)
+        duration: (root.moltenFlow ? 26000 : 9000) / root.motionPace
     }
     // A texture that is being replaced keeps the scene ready: while the new
     // file loads, the platform keeps drawing (without that texture for a
@@ -308,12 +306,11 @@ Item {
         && textureMaterial !== "picture"
         && LayoutEngine.themeStyle(effectiveMaterialLook, "", 48).animated
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
-    property real materialPulse: 0
-    SequentialAnimation on materialPulse {
+    readonly property real materialPulse: breath.beat
+    SteadyPhase {
+        id: breath
         running: root.materialAnimationActive
-        loops: Animation.Infinite
-        NumberAnimation { to: 1; duration: Math.round(2400 / root.motionPace); easing.type: Easing.InOutSine }
-        NumberAnimation { to: 0; duration: Math.round(2400 / root.motionPace); easing.type: Easing.InOutSine }
+        duration: 4800 / root.motionPace
     }
     // An energy look's light: the energy looks breathe; lightning flickers
     // and flashes brighter than white when it strikes, which a glow spreads.
@@ -449,7 +446,7 @@ Item {
         bend: edgePanel ? 0 : bounded("bend", 0, -1, 1), palette: generatedPalette,
         allRound: textureChoice !== "none" && textureMaterial.length > 0 }, pictureRelief ? { relief: true } : {})) : ""
     readonly property var generatedPlatform: generatedKey.length > 0
-        ? PlatformGeometry.platform(JSON.parse(generatedKey)) : null
+        ? PlatformGeometry.platformFor(generatedKey) : null
     // A decoration is worn in a generated platform's place, along its
     // centre line with the icons where they stand; a Möbius strip, whose
     // band turns over, and a theme's own mesh keep their own look.
@@ -915,18 +912,16 @@ Item {
     // behind the one before it.
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
-    property real pedestalPhase: 0
+    readonly property real pedestalPhase: pedestalMotion.phase
     // The stands' own turn now (degrees): Spin's whole turns, Float's slow
     // quarter turn.
     readonly property real pedestalTurn: !pedestalMotionActive ? 0
         : pedestalAnimation === "spin" ? pedestalPhase * 360
         : pedestalAnimation === "float" ? pedestalPhase * 90 : 0
-    NumberAnimation on pedestalPhase {
+    SteadyPhase {
+        id: pedestalMotion
         running: root.pedestalMotionActive
-        loops: Animation.Infinite
-        from: 0
-        to: 1
-        duration: Math.round(4000 / Math.max(0.1, root.pedestalAnimationSpeed))
+        duration: 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
     }
     // Holograms (the Hologram tabs): the icons' solids, the stands and the
     // platform drawn as light (HologramSurface), each icon floating over
@@ -1487,7 +1482,19 @@ Item {
     // Flat corner coordinates of the meshes the hit tests walk, rebuilt only
     // when a mesh changes (plain arrays: the JavaScript engine's typed arrays
     // and weak maps stay out of this hot path).
-    readonly property var platformTriangles: flatTriangles(platformMesh)
+    readonly property var platformTriangles: platformMeasured(platformMesh).triangles
+    // A new look or colour leaves the platform's corners where they are:
+    // they are gone over again only for a new shape.
+    readonly property var platformMeasures: ({ corners: null, triangles: null, box: null })
+    function platformMeasured(mesh) {
+        const measures = root.platformMeasures
+        if (!mesh || !mesh.indexes || measures.corners !== mesh.indexes) {
+            measures.corners = mesh ? mesh.indexes : null
+            measures.triangles = flatTriangles(mesh)
+            measures.box = meshBox(mesh)
+        }
+        return measures
+    }
     onPedestalKindChanged: projectionStale = true
     onPlatformTopChanged: projectionStale = true
     function hitTestsChanged() {
@@ -1860,14 +1867,18 @@ Item {
     // A slow rise and fall, off unless chosen, and never under reduced motion.
     readonly property bool floatRunning: (sceneDefinition || ({})).float === true && !edgePanel
         && !reducedMotion && motionAllowed && !gizmoDragging
-    property real floatOffset: 0
-    onFloatRunningChanged: if (!floatRunning) floatOffset = 0
-    SequentialAnimation on floatOffset {
+    // It rests a moment at its place, at the top and at the bottom.
+    readonly property real floatOffset: {
+        if (!floatRunning) return 0
+        const at = floating.phase, eased = function(share) { return (1 - Math.cos(Math.PI * share)) / 2 }
+        return platformScale * 0.03 * (at < 0.25 ? eased(at * 4)
+            : at < 0.75 ? 1 - 2 * eased((at - 0.25) * 2) : eased((at - 0.75) * 4) - 1)
+    }
+    onFloatRunningChanged: if (!floatRunning) floating.phase = 0
+    SteadyPhase {
+        id: floating
         running: root.floatRunning
-        loops: Animation.Infinite
-        NumberAnimation { to: root.platformScale * 0.03; duration: 1800; easing.type: Easing.InOutSine }
-        NumberAnimation { to: -root.platformScale * 0.03; duration: 3600; easing.type: Easing.InOutSine }
-        NumberAnimation { to: 0; duration: 1800; easing.type: Easing.InOutSine }
+        duration: 7200
     }
 
     // Qt 6.11 picks custom meshes against their bounding volume. Refine that
@@ -2514,7 +2525,7 @@ Item {
             }
         return box.every(Number.isFinite) ? box : null
     }
-    readonly property var platformBox: meshBox(platformMesh)
+    readonly property var platformBox: platformMeasured(platformMesh).box
     readonly property var pedestalBox: meshBox(pedestalMesh)
     // An icon's picture, a #Rectangle, in its own units.
     readonly property var pictureBox: [-50, -50, 0, 50, 50, 0]

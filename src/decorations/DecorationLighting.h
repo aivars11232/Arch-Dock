@@ -103,6 +103,11 @@ struct DecorationSurface
     // all in the maps' pixels.
     std::vector<float> edgeAlong, edgeLevel;
     float edgeDeep = 0;
+    // As a solid (DecorationBaker): the height most of its top lies at and
+    // the highest it stands, in the scene's pixels. Once its mesh is cut,
+    // what only that needed (cover, rise, the edge's curve) is let go: they
+    // are as large as the maps the graphics card draws from.
+    qreal levelMost = 0, levelTop = 0;
     QString error;
 };
 

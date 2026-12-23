@@ -20,6 +20,6 @@ function cut(pixels, width, height, relief, globe) {
         points[at + 3] = normal[0]; points[at + 4] = normal[1]; points[at + 5] = normal[2]
         points[at + 6] = uv[0]; points[at + 7] = uv[1]
     }
-    return { points: points.buffer, corners: Uint32Array.from(mesh.indexes).buffer, kind: mesh.kind,
+    return { points: points.buffer, corners: new Uint32Array(mesh.indexes).buffer, kind: mesh.kind,
              depth: mesh.depth, reach: Number(mesh.reach || mesh.depth || 0), colour: mesh.colour }
 }

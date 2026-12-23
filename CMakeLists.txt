@@ -174,6 +174,8 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     RenderingModuleProbe.qml
     HologramClock.qml
     HologramPointer.qml
+    MotionClock.qml
+    SteadyPhase.qml
     LayoutEngine.js
     GizmoMath.js
     PlatformGeometry.js

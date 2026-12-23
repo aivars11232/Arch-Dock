@@ -37,7 +37,7 @@ Item {
     // The host reports that nothing can be seen. Continuous motion stops.
     property bool sceneConcealed: false
 
-    property real glowPhase: 0
+    readonly property real glowPhase: glowMotion.phase
 
     // Rasterise large perspective artwork at the drawn size, capped per axis.
     // Share matching URL/size/crop rasters between the background, foreground
@@ -328,11 +328,9 @@ Item {
 
     opacity: Math.max(0, Math.min(1, panelOpacity))
 
-    NumberAnimation on glowPhase {
-        from: 0
-        to: 1
+    SteadyPhase {
+        id: glowMotion
         duration: 4200
-        loops: Animation.Infinite
         running: root.glowAnimationRunning
     }
 

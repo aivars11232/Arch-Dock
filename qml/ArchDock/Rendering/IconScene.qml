@@ -189,13 +189,11 @@ Item {
     // quarter turn a loop runs on over four loops, so a whole turn never
     // jumps back (a piece of the panel's decoration on its top would).
     readonly property int pedestalLoops: pedestalAnimation === "float" ? 4 : 1
-    property real pedestalPhase: 0
-    NumberAnimation on pedestalPhase {
+    readonly property real pedestalPhase: pedestalMotion.phase * pedestalLoops
+    SteadyPhase {
+        id: pedestalMotion
         running: root.pedestalMotionActive
-        loops: Animation.Infinite
-        from: 0
-        to: root.pedestalLoops
-        duration: Math.round(root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed))
+        duration: root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
     }
     property real logicalSize: 52
     property real visualScale: 1

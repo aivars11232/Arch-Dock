@@ -39,9 +39,12 @@ var turnings = ["turn", "sway", "still"]
 // The parts with a Hologram tab, by their settings' prefix.
 var parts = ["Icon", "Panel", "Pedestal"]
 
+// Kept, not written where it is used: it would be compiled at every use.
+var hexPattern = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+
 function hexColour(value) {
     const text = String(value || "").trim()
-    return /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(text) ? text : ""
+    return hexPattern.test(text) ? text : ""
 }
 
 function number(values, key, fallback, minimum, maximum) {

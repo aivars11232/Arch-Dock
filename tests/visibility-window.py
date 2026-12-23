@@ -1760,6 +1760,26 @@ def run_interaction_matrix(free_panel):
             pump()
             return first if first[2] > 0 and first[3] > 0 and frame() == first else None
 
+        # The maximized window's frame over the hidden panel: the whole screen.
+        # In about one of ten hidings Plasma 6.8 gives up the panel's room but
+        # does not commit that to its surface, and KWin goes on keeping it; a
+        # window unmaximized and maximized again has Plasma commit it.
+        def whole_frame():
+            for attempt in range(4):
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    frame = settled_frame()
+                    if frame and frame[2:] == (screen_width, screen_height):
+                        return frame
+                    pump()
+                print(f"Plasma kept the hidden panel's room (window at {settled_frame()}); maximized anew", flush=True)
+                test.unmaximize()
+                wait_for(lambda: hiding() == "none", "with no maximized window the panel shows")
+                test.maximize()
+                activate()
+                wait_for(lambda: hiding() == "autohide", "over a maximized window the panel hides")
+            raise AssertionError(f"the maximized window never takes the whole screen: {settled_frame()}")
+
         before = panel_call("dockConfiguration", "(s)", ("bottom",))
         kept = {key: before.get(key) for key in ("visibilityMode",) if before.get(key) is not None}
         # The matrix may have left the panel on another edge.
@@ -1788,7 +1808,7 @@ def run_interaction_matrix(free_panel):
             test.maximize()
             activate()
             wait_for(lambda: hiding() == "autohide", "over a maximized window the panel hides")
-            full = wait_for(settled_frame, "the maximized window's frame settled")
+            full = whole_frame()
             # The last pass comes 5 s after the change (a coarse timer may
             # fire a little early); one announced sooner was an earlier one's.
             wait_for(lambda: any(at - configured > 4.5 for at in passes_over),
@@ -1844,7 +1864,7 @@ def run_interaction_matrix(free_panel):
             use(False)
             wait_for(lambda: hiding() == "autohide", "left alone, the panel hides again")
             assert time.monotonic() - left < 2.0, time.monotonic() - left
-            wait_for(lambda: settled_frame() == full, "the maximized window takes its whole size again")
+            assert whole_frame() == full, "the maximized window takes its whole size again"
         finally:
             bus.signal_unsubscribe(subscription)
             use(False)

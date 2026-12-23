@@ -25,6 +25,19 @@
   of a second for each panel and answer), and asks for its icons once
   instead of twice.
 
+- **Turning 3D on no longer holds Plasma up.** A panel already on screen
+  builds its 3D look between its frames and shows it once it is whole:
+  the longest wait went from 165 to 32 thousandths of a second. Other looks
+  apply faster too (65 to 105 before, 46 to 77 now), as a panel's 3D shape
+  is kept and only coloured anew.
+- **Moving looks take half the work while the pointer is elsewhere.** The
+  flow of plasma, aurora, river and magma, the stands' own motion and a
+  panel's slow float are drawn thirty times a second while the pointer is
+  away from every panel, and at the screen's full rate while it is over one.
+  They move as fast as before.
+- **3D decorations keep less in memory:** what was needed only while one was
+  being made is let go once it stands.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 - **The Profiles page shows the profile its buttons act on.** After Apply

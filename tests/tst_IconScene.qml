@@ -48,6 +48,41 @@ TestCase {
         compare(HologramClock.ticker.interval, 66)
     }
 
+    // The motions that never end (an animated look's flow, the stands' turning)
+    // share one clock: calmer while the pointer is away from every panel, each
+    // screen frame while it is over one, and at rest while nothing moves.
+    function test_endlessMotionsShareOneClock() {
+        compare(MotionClock.holders, 0)
+        const motion = createTemporaryObject(steadyPhase, testCase, { duration: 400 })
+        wait(80)
+        compare(motion.phase, 0, "still until it runs")
+        motion.running = true
+        compare(MotionClock.holders, 1)
+        verify(MotionClock.calmer.running && !MotionClock.everyFrame.running)
+        let steps = 0, last = motion.phase, turned = 0
+        const count = function() { ++steps; turned += (motion.phase - last + 1) % 1; last = motion.phase }
+        motion.phaseChanged.connect(count)
+        const started = Date.now()
+        wait(600)
+        const seconds = (Date.now() - started) / 1000
+        verify(Math.abs(turned - seconds / 0.4) < 0.25, "one turn each 0.4 s: " + turned + " in " + seconds)
+        verify(steps < seconds * 34, "at most thirty steps a second: " + steps)
+        motion.phase = 0.5
+        fuzzyCompare(motion.beat, 1, 1e-9)
+        HologramClock.pointerEntered()
+        verify(MotionClock.everyFrame.running && !MotionClock.calmer.running)
+        HologramClock.pointerLeft()
+        motion.running = false
+        compare(MotionClock.holders, 0)
+        const rested = motion.phase
+        wait(80)
+        compare(motion.phase, rested, "it keeps its place while it rests")
+        motion.running = true
+        motion.destroy()
+        tryCompare(MotionClock, "holders", 0)
+    }
+    Component { id: steadyPhase; SteadyPhase {} }
+
     // An icon in a window not shown yet, as a dock moving into its window
     // over an edge panel is, with 3D icons on a flat panel.
     Component {

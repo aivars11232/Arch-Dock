@@ -244,7 +244,24 @@ Item {
         letGoFallback.restart()
         window.update()
     }
-    onWindowHeldChanged: if (windowHeld && lettingGo) letGoNow()
+    onWindowHeldChanged: {
+        if (!windowHeld) return
+        seen = false
+        if (lettingGo) letGoNow()
+    }
+    // A panel already seen builds its scene between its frames, its flat look
+    // staying until the scene is whole, so that nothing stands still
+    // meanwhile. One just put up, or still in the built-in look it wears
+    // until Arch Dock has answered, builds it at once: it would show a flat
+    // look nobody chose for a moment.
+    property bool builtInLook: false
+    onBuiltInLookChanged: seen = false
+    property bool seen: false
+    Timer {
+        interval: 1000
+        running: !root.seen && !root.windowHeld && !root.builtInLook
+        onTriggered: root.seen = true
+    }
     Connections {
         target: root.lettingGo ? root.Window.window : null
         function onFrameSwapped() { letGoFrame.restart() }
@@ -626,6 +643,7 @@ Item {
         id: true3DRenderer
         anchors.fill: parent
         active: root.true3DLoaded
+        asynchronous: root.seen
         visible: root.true3DReady
         onLoaded: item.transformEdited.connect(root.sceneTransformEdited)
     }

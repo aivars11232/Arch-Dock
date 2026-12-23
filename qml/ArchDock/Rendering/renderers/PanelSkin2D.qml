@@ -27,7 +27,7 @@ Item {
     // so a theme with no mechanism is unaffected by this path.
     property var motionTracks: null
 
-    property real overlayPhase: 0
+    readonly property real overlayPhase: overlayMotion.phase
 
     readonly property string normalizedPresentationState:
         normalizedState(presentationState)
@@ -420,11 +420,9 @@ Item {
     opacity: Math.max(0, Math.min(1, panelOpacity))
     containmentMask: alphaMask.ready ? alphaMask.containmentObject : null
 
-    NumberAnimation on overlayPhase {
-        from: 0
-        to: 1
+    SteadyPhase {
+        id: overlayMotion
         duration: 3600
-        loops: Animation.Infinite
         running: root.overlayAnimationRunning
     }
 

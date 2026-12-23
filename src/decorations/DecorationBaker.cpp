@@ -174,6 +174,9 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
                                                                         spot.value(QStringLiteral("y")).toDouble())));
         spots.append(spot);
     }
+    std::tie(surface->levelMost, surface->levelTop) = reliefLevels(*surface);
+    for (std::vector<float> *used : { &surface->cover, &surface->rise, &surface->edgeAlong, &surface->edgeLevel })
+        std::vector<float>().swap(*used);
     deliverSolid(request, halfWidth, scene.value(QLatin1String("launcher")).toVariant(), spots, surface, solid, tubes, heights);
 }
 
@@ -631,7 +634,8 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const QVarian
     m_solid = solid;
     m_tubes = tubes;
     m_iconHeights = iconHeights;
-    std::tie(m_reliefBase, m_reliefTop) = reliefLevels(*surface);
+    m_reliefBase = surface->levelMost;
+    m_reliefTop = surface->levelTop;
     m_bounds = QRectF(surface->bounds);
     m_pictureScale = surface->scale;
     m_frameCount = 1;

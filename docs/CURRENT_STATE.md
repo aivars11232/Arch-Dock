@@ -34,6 +34,20 @@
   `notifyDockAndEntriesRevision` sends the two that belong together in one
   message, which a dock answers with one refresh.
 
+- The 3D scene's Loader (`PanelSurfaceLoader`) is asynchronous once the
+  panel has been on screen for a second in its window (`seen`); one just put
+  up, or still in the built-in look, builds it at once.
+- `PlatformGeometry.platformFor(key)` keeps the last four platforms by shape
+  and recolours them (`recoloured`); `PanelScene3D.platformMeasured` measures
+  a platform's corners again only for another shape.
+- `SteadyPhase` is a motion that never ends; all run on `MotionClock` (33 ms
+  steps while `HologramClock.pointedAt` is 0, else each frame): the 3D
+  looks' flow and breathing, both stands' motions, the float, a skin's
+  overlay and a baked platform's glow.
+- `DecorationBaker::makeSolid` works out the solid's levels on the worker
+  and empties the surface's `cover`, `rise` and edge maps once its mesh is
+  cut.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 The owner's four profile faults of 1 December. Piece 28: `ProfilePage.qml`'s

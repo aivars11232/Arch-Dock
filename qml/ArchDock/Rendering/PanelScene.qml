@@ -2651,6 +2651,7 @@ Item {
         height: root.surfaceBox.height
         visible: !root.segmentedScene || root.lookAlongPanel
         requestedRendererTier: root.resolvedRendererTier
+        builtInLook: root.panelDefinition.builtInDefaults === true
         // Set only on an edge panel's own box (not along a bar), where the
         // loader's pixels are the scene's.
         glowFade: root.edgeGlowFade
