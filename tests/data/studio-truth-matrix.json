@@ -259,7 +259,7 @@
       "source": "dock",
       "value": "Matrix panel",
       "consumers": [
-        ["qml/runtime/SettingsPopup.qml", ": String(root.panelValue(\"name\", \"\")) || panelRegistry.panelName(root.selectedPanelId)"]
+        ["qml/runtime/SettingsPopup.qml", "const drafted = String(panelValue(\"name\", \"\"));"]
       ]
     },
     "type": {
