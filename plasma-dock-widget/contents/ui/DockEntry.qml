@@ -688,9 +688,15 @@ Item {
 
     QQC2.Menu {
         id: iconsMenu
+        objectName: "folderIconsMenu"
         title: qsTr("Icons")
         popupType: QQC2.Popup.Window
         readonly property var view: root.entry.folderView || ({})
+        // A click moves a tick by itself, and a choice Arch Dock refuses
+        // leaves the view as it was: each tick reads this, so it is set from
+        // the view again whenever the menu opens.
+        property int openings: 0
+        onAboutToShow: openings += 1
         function choose(values) { root.setFolderView(String(root.entry.appId), values); }
         QQC2.Menu {
             id: sortMenu
@@ -706,7 +712,7 @@ Item {
                     checkable: true
                     // One of a set: picked again, it keeps its tick.
                     autoExclusive: true
-                    checked: String(iconsMenu.view.sort || "name") === modelData.key
+                    checked: iconsMenu.openings >= 0 && String(iconsMenu.view.sort || "name") === modelData.key
                     onTriggered: iconsMenu.choose({ sort: modelData.key })
                 }
                 onObjectAdded: (index, object) => sortMenu.insertItem(index, object)
@@ -716,13 +722,13 @@ Item {
             QQC2.MenuItem {
                 text: qsTr("Descending")
                 checkable: true
-                checked: iconsMenu.view.descending === true
+                checked: iconsMenu.openings >= 0 && iconsMenu.view.descending === true
                 onTriggered: iconsMenu.choose({ descending: iconsMenu.view.descending !== true })
             }
             QQC2.MenuItem {
                 text: qsTr("Folders First")
                 checkable: true
-                checked: iconsMenu.view.foldersFirst !== false
+                checked: iconsMenu.openings >= 0 && iconsMenu.view.foldersFirst !== false
                 onTriggered: iconsMenu.choose({ foldersFirst: iconsMenu.view.foldersFirst === false })
             }
         }
@@ -741,7 +747,8 @@ Item {
                     text: modelData.text
                     checkable: true
                     autoExclusive: true
-                    checked: String(iconsMenu.view.iconSize || "small-medium") === modelData.key
+                    checked: iconsMenu.openings >= 0
+                        && String(iconsMenu.view.iconSize || "small-medium") === modelData.key
                     onTriggered: iconsMenu.choose({ iconSize: modelData.key })
                 }
                 onObjectAdded: (index, object) => sizeMenu.insertItem(index, object)
@@ -751,7 +758,7 @@ Item {
         QQC2.MenuItem {
             text: qsTr("Show Previews")
             checkable: true
-            checked: iconsMenu.view.previews === true
+            checked: iconsMenu.openings >= 0 && iconsMenu.view.previews === true
             onTriggered: iconsMenu.choose({ previews: iconsMenu.view.previews !== true })
         }
     }

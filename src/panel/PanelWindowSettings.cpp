@@ -3162,7 +3162,9 @@ std::optional<PanelWindow::StudioDraftHost> PanelWindow::takeStudioDraftRestore(
 
 void PanelWindow::restoreStudioDraftHosts()
 {
-    while (!m_studioDraftHostBusy && !m_studioDraftRestores.isEmpty())
+    // Not while a profile places the panels, or waits to be recovered: once
+    // that has ended.
+    while (!m_studioDraftHostBusy && !profileBusy() && !m_studioDraftRestores.isEmpty())
     {
         const StudioDraftHost host = m_studioDraftRestores.takeFirst();
         const auto stored = m_panelRegistry.panelDefinition(host.panelId);
@@ -3487,6 +3489,7 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         outcome.revision = draft.candidatePanel.settingsRevision;
         // Panel Studio's draft of this panel is now its saved settings, and
         // Plasma already shows them.
+        bool movedByHand = false;
         if (studioApply)
         {
             m_studioDraftHostTimer.stop();
@@ -3511,6 +3514,8 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
                 m_studioDraftRestores.append(m_studioDraftHost);
                 QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
             }
+            movedByHand = m_studioDraftHost.panelId == panel.identity.id && m_studioDraftHost.movedByHand &&
+                !freePositionChanged && !elsewhere;
             m_studioDraftHost = {};
             // The panel's edge was not planned while the draft was shown:
             // what its docks told meanwhile is planned now.
@@ -3520,9 +3525,17 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         m_panelRegistry.notifyPanelSettingsTransactionAdopted(
             panelSettingsTopologyChanged(
                 draft.previousPanel, draft.candidatePanel));
-        if (followSwitchedPanel(draft))
+        const bool switched = followSwitchedPanel(draft);
+        // Moved by its owner while the draft was shown, the panel stays
+        // where it stands, which is saved now.
+        if (movedByHand)
         {
-            // The record names the Plasma panel, or that there is none.
+            freePanelMoved(draft.candidatePanel.identity.id);
+        }
+        if (switched || movedByHand)
+        {
+            // The record names the Plasma panel, or that there is none, or
+            // the place the panel was moved to.
             outcome.revision = m_panelRegistry.panelDefinition(draft.candidatePanel.identity.id)
                                    .value_or(draft.candidatePanel).settingsRevision;
         }

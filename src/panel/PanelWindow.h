@@ -1084,6 +1084,9 @@ private:
         QVariantMap placement;
         std::optional<QVariantMap> freeGeometry;
         std::optional<std::pair<int, int>> freePosition;
+        // Its owner moved the panel while the draft was shown: Apply saves
+        // the place it then stands at.
+        bool movedByHand = false;
     };
     StudioDraftHost m_studioDraftHost;
     QList<StudioDraftHost> m_studioDraftRestores;

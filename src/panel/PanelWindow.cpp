@@ -164,6 +164,10 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         if (!m_panelsLeftAlone.isEmpty() && !profileBusy()) m_panelLeftAloneTimer.start();
         // So are the panels Plasma's own settings changed meanwhile.
         if (!profileBusy()) resumePlasmaPanelEdits();
+        // A panel whose draft was dropped meanwhile goes back, once its
+        // widget draws the saved panel again.
+        if (!m_studioDraftRestores.isEmpty() && !profileBusy())
+            QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
         // And the edges whose panels changed meanwhile are planned again,
         // and their room is decided again.
         if (!profileBusy())

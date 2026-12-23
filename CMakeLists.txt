@@ -1844,6 +1844,7 @@ if(BUILD_TESTING)
       aRemovalOutlivesAStopOfArchDock
       draftsLeaveAFreePanelsOwnPlace
       aFreePanelMovedByHandKeepsItsPlace
+      aProfileAppliedDuringADraftKeepsItsPlace
       aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion
       aFreePanelsTrialEndsWithThePanel
       aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood)

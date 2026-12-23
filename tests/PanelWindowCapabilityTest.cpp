@@ -1136,6 +1136,7 @@ private slots:
     void aFreePanelBeingRemovedIsGoneForProfiles();
     void aRemovalOutlivesAStopOfArchDock();
     void aFreePanelMovedByHandKeepsItsPlace();
+    void aProfileAppliedDuringADraftKeepsItsPlace();
     void aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion();
     void anEdgePanelsTrialEndsWithThePanel_data();
     void anEdgePanelsTrialEndsWithThePanel();
@@ -6741,6 +6742,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aRemovalOutlivesAStopOfArchDock"),
         QStringLiteral("draftsLeaveAFreePanelsOwnPlace"),
         QStringLiteral("aFreePanelMovedByHandKeepsItsPlace"),
+        QStringLiteral("aProfileAppliedDuringADraftKeepsItsPlace"),
         QStringLiteral("aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion"),
         QStringLiteral("anEdgePanelsTrialEndsWithThePanel"),
         QStringLiteral("aFreePanelsTrialEndsWithThePanel"),
@@ -17204,6 +17206,98 @@ void PanelWindowCapabilityTest::aFreePanelMovedByHandKeepsItsPlace()
     window.freePanelMoved(panel);
     QCOMPARE(saved(), moved);
     QTRY_COMPARE(desktop.place(panel), QRect(moved, look));
+
+    // Moved while a draft of another setting shows, it stays there when that
+    // is applied, and the place is saved with it; when it is dropped, the
+    // panel goes back.
+    const QVariantMap draft{{QStringLiteral("opacity"), 0.5}};
+    const auto movedInDraft = [&](const QVariantMap &values, const QPoint &place) {
+        const bool shown = window.previewPanelSettingsEditorDraft(panel, revision(), values, {},
+                                                                  QStringLiteral("studio"))
+                               .value(QStringLiteral("previewShown")).toBool();
+        desktop.move(panel, place);
+        window.freePanelMoved(panel);
+        return shown;
+    };
+    const QPoint dragged(140, 260);
+    QVERIFY(movedInDraft(draft, dragged));
+    QCOMPARE(saved(), moved);
+    const QVariantMap taken = window.applyPanelSettingsTransaction(panel, revision(), draft, {});
+    QVERIFY2(taken.value(QStringLiteral("success")).toBool(),
+             qPrintable(taken.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(saved(), dragged);
+    QCOMPARE(taken.value(QStringLiteral("revision")).toULongLong(), revision());
+    QCOMPARE(registry->panelValue(panel, QStringLiteral("opacity")).toDouble(), 0.5);
+    QTest::qWait(900);
+    QCOMPARE(desktop.place(panel), QRect(dragged, look));
+    QVERIFY(movedInDraft({{QStringLiteral("opacity"), 0.6}}, QPoint(60, 40)));
+    window.clearPanelSettingsPreview();
+    QTRY_COMPARE(desktop.place(panel), QRect(dragged, look));
+    QCOMPARE(saved(), dragged);
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// A profile applied while Panel Studio's draft of a free panel shows, or just
+// after it was dropped, puts the panel where the profile has it: the draft no
+// longer takes it back to where it stood before.
+void PanelWindowCapabilityTest::aProfileAppliedDuringADraftKeepsItsPlace()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    QVERIFY(registry && profiles);
+    const auto dropMade = qScopeGuard(dropProfilesAndKeptPanels);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const QSize look(300, 200);
+    const QPoint inProfile(420, 300);
+    const QPoint elsewhere(60, 40);
+    const QString panel = standFreePanel(*registry, bus.shell, look, inProfile);
+    QVERIFY(!panel.isEmpty());
+    const QVariantMap made = profiles->createProfile(QStringLiteral("Its place"));
+    QVERIFY2(made.value(QStringLiteral("success")).toBool(),
+             qPrintable(made.value(QStringLiteral("errorCode")).toString()));
+    const auto apply = [&] {
+        return profiles->applyProfile(made.value(QStringLiteral("profileId")).toString(), 1)
+            .value(QStringLiteral("success")).toBool();
+    };
+    const auto preview = [&] {
+        return window.previewPanelSettingsEditorDraft(panel, registry->panelDefinition(panel)->settingsRevision,
+                                                      {{QStringLiteral("opacity"), 0.5}}, {},
+                                                      QStringLiteral("studio"))
+            .value(QStringLiteral("previewShown")).toBool();
+    };
+    // Longer than a dropped draft waits before the panel is put back, and
+    // than Plasma takes to settle.
+    const int settled = 900;
+
+    desktop.move(panel, elsewhere);
+    window.freePanelMoved(panel);
+    QVERIFY(preview());
+    QVERIFY(apply());
+    // Panel Studio shows its draft again, on the profile's settings.
+    QVERIFY(preview());
+    window.clearPanelSettingsPreview();
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(inProfile, look));
+    QCOMPARE(registry->panelValue(panel, QStringLiteral("x")).toInt(), inProfile.x());
+
+    // Dropped just before the profile, the draft waits to put the panel back.
+    desktop.move(panel, elsewhere);
+    window.freePanelMoved(panel);
+    QVERIFY(preview());
+    window.clearPanelSettingsPreview();
+    QVERIFY(apply());
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(inProfile, look));
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 
@@ -18405,6 +18499,12 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             "entries.push(place.delegateItem)"),
              QStringLiteral("&& root.activeDockRepresentation.scene.trackWindow.closed === true"),
              QStringLiteral("&& root.activeDockRepresentation.overSeat(scenePoint)"),
+             // In a bar's edit mode the seat takes an icon as the row does,
+             // but no files.
+             QStringLiteral("enabled: present && Boolean(root.configuration.acceptDrops) "
+                            "&& (!root.plasmaEditMode || root.reordersInEditMode) && root.sceneInputEnabled"),
+             QStringLiteral("} else if (!root.plasmaEditMode && drop.hasUrls && drop.urls.length > 0 "
+                            "&& root.seatDroppedUrl(drop.urls[0])) {"),
              // The panel's own drop area lies in front of that seat: a file
              // or an application from elsewhere let go there sits in it, and
              // the panel gains the others dropped with it.

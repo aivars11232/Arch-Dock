@@ -2123,13 +2123,15 @@ PlasmoidItem {
 
                     // A decoration's launcher seat takes an icon dropped on it:
                     // one of the panel's own, or an application or a file from
-                    // elsewhere, which the panel gains.
+                    // elsewhere, which the panel gains. In a bar's edit mode it
+                    // takes icons, as their places in the row do, but no files.
                     DropArea {
                         id: seatDropArea
                         readonly property var seat: panelScene.decorationSeat
                         readonly property bool present: seat !== null && seat !== undefined && Number(seat.size) > 0
                         visible: present
-                        enabled: present && Boolean(root.configuration.acceptDrops) && !root.plasmaEditMode
+                        enabled: present && Boolean(root.configuration.acceptDrops)
+                            && (!root.plasmaEditMode || root.reordersInEditMode)
                             && root.sceneInputEnabled
                         x: present ? Number(seat.x) - Number(seat.size) * 0.65 : 0
                         y: present ? Number(seat.y) - Number(seat.size) * 0.65 : 0
@@ -2145,7 +2147,8 @@ PlasmoidItem {
                             if (appId.length > 0) {
                                 root.setDecorationSeat(appId);
                                 drop.acceptProposedAction();
-                            } else if (drop.hasUrls && drop.urls.length > 0 && root.seatDroppedUrl(drop.urls[0])) {
+                            } else if (!root.plasmaEditMode && drop.hasUrls && drop.urls.length > 0
+                                       && root.seatDroppedUrl(drop.urls[0])) {
                                 drop.acceptProposedAction();
                             }
                         }

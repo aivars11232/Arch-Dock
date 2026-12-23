@@ -1738,7 +1738,7 @@ void PanelWindow::freePanelMoved(const QString &panelId)
         return;
     // Panel Studio's draft and a preset tried on the desktop place the panel
     // only while they are shown, and put it back themselves.
-    const bool drafted = m_studioDraftHostBusy || m_studioDraftHost.panelId == panelId ||
+    const bool drafted = m_studioDraftHostBusy ||
         std::any_of(m_studioDraftRestores.cbegin(), m_studioDraftRestores.cend(),
                     [&panelId](const StudioDraftHost &host) { return host.panelId == panelId; });
     const bool previewed = m_presetAudition && m_presetAudition->state() != QStringLiteral("IDLE") &&
@@ -1746,6 +1746,13 @@ void PanelWindow::freePanelMoved(const QString &panelId)
     const auto stored = m_panelRegistry.panelDefinition(panelId);
     if (drafted || previewed || !stored)
         return;
+    // The widget tells of a move once: Apply, which keeps the panel where it
+    // was moved to, saves the place, and Cancel puts the panel back.
+    if (m_studioDraftHost.panelId == panelId)
+    {
+        m_studioDraftHost.movedByHand = true;
+        return;
+    }
     QString error;
     const auto geometry = presetFreeHostGeometry(*stored, &error);
     if (!geometry)

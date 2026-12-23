@@ -316,6 +316,7 @@ QVariantMap ProfileApplyTransaction::apply(const ProfileDefinition &profile)
     op.publish();
     if (!journal(QStringLiteral("COMMITTED"), &code) || !clearJournal(&code))
     { m_running = false; m_preview.clear(); transition(QStringLiteral("BLOCKED")); return outcome(false, code); }
+    if (op.applied) op.applied();
     m_running = false; m_preview.clear(); transition(QStringLiteral("APPLIED"));
     return outcome(true);
 }
@@ -428,6 +429,7 @@ QVariantMap ProfileApplyTransaction::recover()
             { m_running = false; transition(QStringLiteral("BLOCKED")); return outcome(false, code); }
         if (!clearJournal(&code)) { m_running = false; transition(QStringLiteral("BLOCKED")); return outcome(false, code); }
         if (m_operations.publish) m_operations.publish();
+        if (m_operations.applied) m_operations.applied();
         m_running = false; m_error.clear(); m_preview.clear(); transition(QStringLiteral("APPLIED")); return outcome(true);
     }
     if (!rollback(&code))

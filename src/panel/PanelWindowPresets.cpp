@@ -704,6 +704,13 @@ var result = (function() {
         return true;
     };
     operations.publish = [this] { m_panelRegistry.notifyPanelSettingsTransactionAdopted(true); };
+    // Every panel stands where the profile puts it: where one stood before
+    // Panel Studio's draft is no place to go back to any more. A draft shown
+    // again notes the panel's place anew.
+    operations.applied = [this] {
+        m_studioDraftHost = {};
+        m_studioDraftRestores.clear();
+    };
     return operations;
 }
 

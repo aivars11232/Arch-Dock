@@ -102,6 +102,7 @@ struct Hosts
             registry = candidate; return true;
         };
         op.publish = [this] { events.append("publish"); };
+        op.applied = [this] { events.append("applied"); };
         return op;
     }
     ProfileDefinition profile() const { return ProfileDefinition::capture("Arrangement", registry); }
@@ -283,6 +284,8 @@ private slots:
         QVERIFY2(success(result), qPrintable(result.value("errorCode").toString()));
         QCOMPARE(hosts.events.count("commit"), 1);
         QCOMPARE(hosts.events.count("publish"), 1);
+        QCOMPARE(hosts.events.count("applied"), 1);
+        QCOMPARE(hosts.events.last(), QString("applied"));
         QVERIFY(hosts.events.indexOf("verify:panel-new") < hosts.events.indexOf("remove:free-old"));
         QVERIFY(hosts.events.indexOf("remove:free-old") < hosts.events.indexOf("commit"));
         QCOMPARE(hosts.registry.size(), 2);
@@ -329,6 +332,9 @@ private slots:
         const auto result = transaction.apply(profile);
         QVERIFY(!success(result));
         QCOMPARE(result.value("rollbackStatus").toString(), QString("complete"));
+        // The panels put back are told of, but the profile is not applied.
+        QCOMPARE(hosts.events.count("publish"), 1);
+        QCOMPARE(hosts.events.count("applied"), 0);
         QCOMPARE(hosts.registry.last().identity.id, QString("free-old"));
         QVERIFY(hosts.registry.last().host.freeDockAppletId != 21);
         QCOMPARE(hosts.physical.size(), 2);
