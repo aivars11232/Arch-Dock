@@ -179,6 +179,24 @@ TestCase {
         compare(EditorModel.rendererCandidate(live).segmentEntries.length, 2)
         verify(EditorModel.drawnEntriesKey(live) !== before)
 
+        // So are applications started while Segments is offered; the session
+        // they are compared with keeps the ones it had.
+        const offered = snapshot("bottom", 3)
+        offered.panelFields.push({ key: "segments", scope: "panel", control: "segments", label: "Segments",
+            availableEntries: [{ appId: "one" }], segmentEntries: [{ appId: "one", segmentId: "main" }] })
+        const open = EditorModel.load(offered)
+        const openKey = EditorModel.drawnEntriesKey(open)
+        const started = EditorModel.withLiveEntries(open, { success: true, panelFields: [{ key: "segments",
+            availableEntries: [{ appId: "one" }, { appId: "two", running: true }],
+            segmentEntries: [{ appId: "one", segmentId: "main" }, { appId: "two", segmentId: "main", running: true }] }] })
+        compare(EditorModel.drawnEntriesKey(open), openKey)
+        verify(EditorModel.drawnEntriesKey(started) !== openKey)
+        compare(EditorModel.rendererCandidate(started).segmentEntries.length, 2)
+        const field = started.panelFields.find(function(field) { return field.key === "segments" })
+        compare(field.availableEntries.length, 2)
+        compare(field.label, "Segments")
+        compare(started.panelFields.length, open.panelFields.length)
+
         // What an item reports (a count) follows the panel's content, and a
         // change being made stays.
         const waiting = EditorModel.setPanelValue(loaded, "opacity", 0.5)
@@ -950,6 +968,22 @@ TestCase {
         compare(EditorModel.panelValue(rebased, "width", 0), 720)
         compare(EditorModel.panelValue(rebased, "height", 0), 76)
         verify(!EditorModel.dirty(rebased))
+        // A size changed outside while the Edge change waits is turned too;
+        // the size it left alone stays as drafted, typed here or not.
+        const outside = function(draft, width, height) {
+            const source = snapshot("top", 5)
+            source.panelValues = Object.assign(source.panelValues,
+                                               { edge: "top", width: width, height: height, dynamic: true })
+            const kept = EditorModel.rebase(draft, source)
+            compare(EditorModel.panelValue(kept, "edge", ""), "left")
+            return [EditorModel.panelValue(kept, "width", 0), EditorModel.panelValue(kept, "height", 0)].join("x")
+        }
+        compare(outside(left, 720, 90), "90x720")
+        compare(outside(left, 900, 76), "76x900")
+        compare(outside(left, 900, 90), "90x900")
+        compare(outside(left, 720, 76), "76x720")
+        compare(outside(EditorModel.setPanelValue(left, "height", 640), 720, 90), "90x640")
+        compare(outside(EditorModel.setPanelValue(left, "width", 60), 900, 76), "60x900")
         verify(EditorModel.edgeTurnsAcross("bottom", "right"))
         verify(!EditorModel.edgeTurnsAcross("free", "left"))
         verify(!EditorModel.edgeTurnsAcross("top", "bottom"))

@@ -42,6 +42,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlExpression>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -2413,6 +2414,24 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
     QCOMPARE(backend.panelRendererConfiguration(free).value("panelGlow").toDouble(), 0.2);
     QVERIFY(!popup->property("hasPendingChanges").toBool());
 
+    // Profiles clicked with a change not applied: the question is asked and
+    // the section shown stays the one that is lit.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "panelGlow"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.6)));
+    QQuickItem *panelsName = visibleItem(studio, QStringLiteral("studio-section-name-1"));
+    QQuickItem *iconsName = visibleItem(studio, QStringLiteral("studio-section-name-2"));
+    QQuickItem *profilesName = visibleItem(studio, QStringLiteral("studio-section-name-5"));
+    QVERIFY(panelsName && iconsName && profilesName);
+    QTest::mouseClick(studio, Qt::LeftButton, {},
+        profilesName->mapToScene(QPointF(profilesName->width() / 2, profilesName->height() / 2)).toPoint());
+    QCOMPARE(popup->property("pendingSwitch").toString(), QStringLiteral("profiles"));
+    QCOMPARE(popup->property("mainTabIndex").toInt(), 1);
+    QVERIFY(panelsName->property("color") != iconsName->property("color"));
+    QCOMPARE(profilesName->property("color"), iconsName->property("color"));
+    QVERIFY(QMetaObject::invokeMethod(popup->findChild<QObject *>(QStringLiteral("unappliedChangesDialog")), "close"));
+    popup->setProperty("pendingSwitch", QString());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges"));
+
     // Back to the desktop's panels, on the Profiles page.
     QVariant left;
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "leaveProfileMode", Q_RETURN_ARG(QVariant, left)));
@@ -2720,11 +2739,21 @@ void PanelWindowCapabilityTest::studioPlainSurfaceOffers3DWhereItWorks()
         QVERIFY(switchOffered);
         QVERIFY(!explains(rows));
     }
-    QVERIFY(QMetaObject::invokeMethod(popup.get(), "performStudioAction",
-        Q_ARG(QVariant, "browse-3d-themes"), Q_ARG(QVariant, QVariantMap{})));
-    QCOMPARE(popup->property("subTabIndex").toInt(), 6);
     QCOMPARE(registry->panelDefinition(panel)->toPersistedMap(), before);
     QVERIFY(!popup->property("hasPendingChanges").toBool());
+    // A layout with no 3D platform of its own: the platform decorations are
+    // on this page, and nothing sends people to another one for them.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "layout"}, {"scope", "panel"}})), Q_ARG(QVariant, QStringLiteral("arc"))));
+    QVERIFY(!popup->property("scene3DControlsAvailable").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, rows)));
+    QVERIFY(!actionsOf(rows).contains("browse-3d-themes"));
+    bool platforms = false;
+    for (const auto &row : rows.toList())
+        platforms |= row.toMap().value("kind").toString() == QStringLiteral("themeSamples")
+            && row.toMap().value("label").toString() == QStringLiteral("Platform decorations");
+    QVERIFY(platforms);
+    QCOMPARE(registry->panelDefinition(panel)->toPersistedMap(), before);
 }
 
 void PanelWindowCapabilityTest::studioPicturesComeAndGo()
@@ -2812,6 +2841,22 @@ void PanelWindowCapabilityTest::studioPicturesComeAndGo()
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "fieldOffered", Q_RETURN_ARG(QVariant, offered),
         Q_ARG(QVariant, QStringLiteral("color"))));
     QVERIFY(offered.toBool());
+
+    // The picture chosen in the list of looks, as the page offers it: the
+    // look worn when it was chosen comes back with its removal, not an
+    // earlier one.
+    const auto look = [&](const QString &name) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "appearance"}, {"scope", "panel"}})), Q_ARG(QVariant, name));
+    };
+    QVERIFY(use("panelPicture", picture));
+    QVERIFY(look(QStringLiteral("aurora")));
+    QVERIFY(look(QStringLiteral("picture")));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("picture"));
+    QVERIFY(pictureRowShown());
+    QVERIFY(remove("panelPicture"));
+    QCOMPARE(value("appearance").toString(), QStringLiteral("aurora"));
+    QVERIFY(look(QStringLiteral("neon")));
 
     // A stand gets a shape to wear it on, and Picture as its Look.
     QVERIFY(use("pedestalPicture", picture));
@@ -5383,6 +5428,14 @@ void PanelWindowCapabilityTest::studioEditsOnePanelAtATime()
         QTRY_COMPARE(popup->property("newPanelEdge").toString(), kind);
         QCOMPARE(popup->property("mainTabIndex").toInt(), 1);
         QTRY_VERIFY(place(kind) && place(kind)->isEnabled() && place(kind)->property("checked").toBool());
+        // Clicked again, the place chosen stays chosen.
+        QVERIFY(QQuickTest::qWaitForPolish(studio));
+        QSignalSpy clicked(place(kind), SIGNAL(clicked()));
+        QTest::mouseClick(studio, Qt::LeftButton, {},
+            place(kind)->mapToScene(QPointF(place(kind)->width() / 2, place(kind)->height() / 2)).toPoint());
+        QCOMPARE(clicked.count(), 1);
+        QCOMPARE(popup->property("newPanelEdge").toString(), kind);
+        QVERIFY(place(kind)->property("checked").toBool());
         auto *add = visibleItem(studio, QStringLiteral("studio-add-new-panel"));
         QVERIFY(add);
         QVERIFY(add->isEnabled());
@@ -5420,6 +5473,57 @@ void PanelWindowCapabilityTest::studioEditsOnePanelAtATime()
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "continueSwitch", Q_ARG(QVariant, unhosted)));
     QCOMPARE(popup->property("selectedPanelId").toString(), unhosted);
     QTRY_VERIFY(place("free") && place("free")->property("checked").toBool());
+    // A colour or picture chooser left open answers for the panel it was
+    // opened on: with another panel edited, by Configure or by the panel
+    // the window is given, or the draft dropped, nothing waits for it.
+    const auto evaluate = [&](const char *text) {
+        return QQmlExpression(qmlContext(popup.get()), popup.get(), QString::fromLatin1(text)).evaluate();
+    };
+    const auto choosersWait = [&] {
+        return evaluate("colorField !== null || pictureRow !== null || pictureFallback !== null").toBool();
+    };
+    const auto openChoosers = [&] {
+        popup->setProperty("colorField", QVariantMap{{"key", "color"}, {"scope", "panel"}});
+        popup->setProperty("pictureRow", QVariantMap{{"key", "panelPicture"}});
+        popup->setProperty("pictureFallback", QVariantMap{{"key", "appearance"}, {"value", "neon"}});
+    };
+    openChoosers();
+    QVERIFY(choosersWait());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "editPanel", Q_RETURN_ARG(QVariant, moved),
+        Q_ARG(QVariant, QStringLiteral("bottom"))));
+    QCOMPARE(popup->property("selectedPanelId").toString(), QStringLiteral("bottom"));
+    QVERIFY(!choosersWait());
+    openChoosers();
+    popup->setProperty("selectedPanelId", unhosted);
+    QCOMPARE(evaluate("editorSession.panelId").toString(), unhosted);
+    QVERIFY(!choosersWait());
+    openChoosers();
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges"));
+    QVERIFY(!choosersWait());
+    // Discarded for a new panel, the window stays open on this one: a row
+    // only the draft offered is gone, as the panel saved has no stands.
+    const auto standLookOffered = [&] {
+        QVariant offered;
+        return QMetaObject::invokeMethod(popup.get(), "fieldOffered", Q_RETURN_ARG(QVariant, offered),
+            Q_ARG(QVariant, QStringLiteral("pedestalMaterial"))) && offered.toBool();
+    };
+    QVERIFY(!standLookOffered());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "pedestalShape"}, {"scope", "panel"}})), Q_ARG(QVariant, QStringLiteral("plate"))));
+    QVERIFY(standLookOffered());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
+        Q_ARG(QVariant, QStringLiteral("top"))));
+    QVERIFY(!opened.toBool());
+    QCOMPARE(popup->property("pendingSwitch").toString(), QStringLiteral("new:top"));
+    // What the dialog says when its Discard button is pressed: Discard and
+    // the destructive role, by QDialogButtonBox's numbers.
+    QQmlExpression discard(qmlContext(question), question, QStringLiteral("buttonClicked(0x00800000, 2)"));
+    discard.evaluate();
+    QVERIFY2(!discard.hasError(), qPrintable(discard.error().toString()));
+    QCOMPARE(popup->property("newPanelEdge").toString(), QStringLiteral("top"));
+    QVERIFY(!popup->property("hasPendingChanges").toBool());
+    QCOMPARE(popup->property("selectedPanelId").toString(), unhosted);
+    QVERIFY(!standLookOffered());
 }
 
 // Make sure there aren't any duplicate settings";
@@ -5817,6 +5921,47 @@ void PanelWindowCapabilityTest::rendererSwitchRetainsOnlyUnchangedInactiveFields
     QCOMPARE(window.applyPanelSettingsTransaction(panelId, revision, invalid, {})
         .value(QStringLiteral("errorCode")).toString(), QStringLiteral("protected-panel-field"));
     QCOMPARE(registry->panelDefinition(panelId)->toPersistedMap(), before);
+    // Panel Studio switches 3D on over a flat panelpaper not applied yet: the
+    // 3D panel does not offer it, so the draft goes on without it, and 3D
+    // switched off again brings it back.
+    {
+        engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml-imports"));
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", panelId}}));
+        QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+        const auto drafted = [&](const QString &key) {
+            QVariant result;
+            QMetaObject::invokeMethod(popup.get(), "panelValue", Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, key), Q_ARG(QVariant, QVariant()));
+            return result.toString();
+        };
+        const auto offered = [&](const QString &key) {
+            QVariant result;
+            return QMetaObject::invokeMethod(popup.get(), "fieldOffered", Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, key)) && result.toBool();
+        };
+        const auto set = [&](const QVariantMap &field, const QVariant &value) {
+            return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+                Q_ARG(QVariant, field), Q_ARG(QVariant, value));
+        };
+        const QVariantMap platform{{"key", "rendererTier"}, {"scope", "panel"}, {"platformToggle", true}};
+        const QString flat = drafted(QStringLiteral("appearance")) == QStringLiteral("neon")
+            ? QStringLiteral("glass") : QStringLiteral("neon");
+        QVERIFY(set({{"key", "appearance"}, {"scope", "panel"}}, flat));
+        QCOMPARE(drafted(QStringLiteral("appearance")), flat);
+        QVERIFY(set(platform, true));
+        QCOMPARE(popup->property("studioError").toString(), QString{});
+        QCOMPARE(drafted(QStringLiteral("rendererTier")), QStringLiteral("true3d"));
+        QVERIFY(!offered(QStringLiteral("appearance")));
+        QVERIFY(offered(QStringLiteral("scene3DQuality")));
+        QVERIFY(set(platform, false));
+        QCOMPARE(popup->property("studioError").toString(), QString{});
+        QCOMPARE(drafted(QStringLiteral("rendererTier")), QStringLiteral("procedural2d"));
+        QCOMPARE(drafted(QStringLiteral("appearance")), flat);
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges"));
+        QCOMPARE(registry->panelDefinition(panelId)->toPersistedMap(), before);
+    }
     QVERIFY(window.applyPanelSettingsTransaction(panelId, revision, values, {})
         .value(QStringLiteral("success")).toBool());
     QCOMPARE(window.panelRendererConfiguration(panelId)
@@ -17814,6 +17959,14 @@ void PanelWindowCapabilityTest::studioSwitchedOffControlsLookSwitchedOff()
     QCOMPARE(words(updates), themeColor("sidebarTextActive"));
     standIn.hold(false);
     QTRY_COMPARE(words(overview), themeColor("sidebarText"));
+
+    // The section shown stays lit, clicked again as well.
+    for (int click = 0; click < 2; ++click) {
+        QTest::mouseClick(window, Qt::LeftButton, {},
+            overview->mapToScene(QPointF(overview->width() / 2, overview->height() / 2)).toPoint());
+        QTRY_COMPARE(popup->property("mainTabIndex").toInt(), 0);
+        QCOMPARE(words(overview), themeColor("sidebarTextActive"));
+    }
 }
 
 // Panel Studio's Updates section follows the updater: hidden and refused in

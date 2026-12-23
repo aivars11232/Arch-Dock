@@ -662,6 +662,23 @@ function rebase(session, snapshot) {
         delete rebased.panelChanges.width;
         delete rebased.panelChanges.height;
     }
+    // One kept that turns the panel across: a size changed outside is, on
+    // the drafted edge, the other one, and what it did not change stays as
+    // drafted.
+    const before = session.panelBaseline, saved = rebased.panelBaseline;
+    if (hasOwn(rebased.panelChanges, "edge")
+            && edgeTurnsAcross(String(before.edge), String(rebased.panelChanges.edge))
+            && ["width", "height"].every(function(key) { return hasOwn(before, key) && hasOwn(saved, key); })
+            && !sizesNeverTurned(String(before.edge), Number(before.width), Number(before.height))) {
+        const widthChanged = !equivalent(before.width, saved.width);
+        const heightChanged = !equivalent(before.height, saved.height);
+        if (widthChanged || heightChanged) {
+            rebased.panelChanges = changedValue(rebased.panelChanges, saved, "width",
+                heightChanged ? saved.height : panelValue(session, "width", 0));
+            rebased.panelChanges = changedValue(rebased.panelChanges, saved, "height",
+                widthChanged ? saved.width : panelValue(session, "height", 0));
+        }
+    }
     rebased.globalChanges = keep(session.globalChanges, session.globalBaseline, rebased.globalBaseline);
     rebased.flatLookValues = copyValue(session.flatLookValues || {});
     rebased.restoredLookKeys = (session.restoredLookKeys || []).slice();
@@ -735,9 +752,11 @@ function withLiveEntries(session, snapshot) {
     result.previewEntries = copyValue(snapshot.previewEntries);
     const live = (snapshot.panelFields || []).find(function(field) { return field.key === "segments"; });
     const target = result.panelFields.find(function(field) { return field.key === "segments"; });
+    // The given session keeps its own field: the caller compares the two.
     if (live && target) {
-        target.availableEntries = copyValue(live.availableEntries || []);
-        target.segmentEntries = copyValue(live.segmentEntries || []);
+        const fresh = merge(target, { availableEntries: copyValue(live.availableEntries || []),
+                                      segmentEntries: copyValue(live.segmentEntries || []) });
+        result.panelFields = result.panelFields.map(function(field) { return field.key === "segments" ? fresh : field; });
     }
     return result;
 }

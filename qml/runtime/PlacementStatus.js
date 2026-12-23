@@ -36,10 +36,11 @@ function mapText(map) {
 }
 
 function diagnostics(result, key) {
-    if (!hasValue(result, key) || !Array.isArray(result[key]))
+    // Lists from C++ have a length and indexes, but are no script arrays.
+    const source = hasValue(result, key) ? result[key] : null
+    if (source === null || typeof source !== "object" || !Number.isInteger(source.length))
         return []
 
-    const source = result[key]
     const values = []
     for (let index = 0; index < source.length; ++index) {
         const item = source[index]

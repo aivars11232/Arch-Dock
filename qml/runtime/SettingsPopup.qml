@@ -500,17 +500,7 @@ Window {
                 // settings, and the desktop shows them so.
                 root.loadedSnapshotText = text;
                 root.editorSession = EditorModel.rebase(root.editorSession, snapshot);
-                // A change to a setting the outside change took away (an Empty
-                // panel's Notifications once its last application is gone)
-                // can no longer be applied: it is dropped, as one to a row the
-                // draft's own changes take away is, and the rest are shown.
-                for (let tries = 0; !root.refreshProjection() && tries < 16; ++tries) {
-                    const field = root.projectionRefusedField;
-                    if (field.length === 0 || root.editorSession.panelChanges[field] === undefined)
-                        break;
-                    root.editorSession = EditorModel.setPanelValue(root.editorSession, field,
-                        root.editorSession.panelBaseline[field]);
-                }
+                root.refreshProjection();
             } else {
                 root.loadedSnapshotText = text;
                 root.editorSession = EditorModel.withContentFeedback(root.editorSession, snapshot);
@@ -678,6 +668,7 @@ Window {
             askBeforeLeaving("profile:" + profile + "/" + id);
             return false;
         }
+        dropChoosers();
         clearLivePreview();
         if (!profileMode)
             profileReturnPanelId = selectedPanelId;
@@ -707,6 +698,7 @@ Window {
             askBeforeLeaving("profiles");
             return false;
         }
+        dropChoosers();
         const back = profileReturnPanelId.length > 0 && Array.from(panelRegistry.panelIds).includes(profileReturnPanelId)
             ? profileReturnPanelId : panelRegistry.activePanelId;
         profileId = "";
@@ -741,6 +733,7 @@ Window {
             studioError = qsTr("Apply or cancel the current draft before switching panels.");
             return false;
         }
+        dropChoosers();
         newPanelEdge = "";
         internalPanelSelection = true;
         selectedPanelId = normalizedPanelId;
@@ -932,8 +925,21 @@ Window {
                 panelValues, globalValues, "studio")
             : panelController.resolvePanelSettingsEditorDraft(editorSession.panelId, editorSession.revision,
                 panelValues, globalValues, "studio");
-        projectionRefusedField = String(projected && projected.errorField ? projected.errorField : "");
         if (!projected || projected.success !== true) {
+            // A change to a setting the panel does not offer any more (a flat
+            // panel's colour once 3D is on, or a setting an outside change
+            // took away) cannot be applied: it is dropped, as one to a row
+            // that disappears is, and the rest are shown. Each try drops one
+            // change, so the tries end.
+            const refused = String(projected && projected.errorCode === "unavailable-panel-field"
+                && projected.errorField || "");
+            if (editorSession.panelChanges[refused] !== undefined) {
+                const kept = EditorModel.setPanelValue(editorSession, refused, editorSession.panelBaseline[refused]);
+                if (kept.panelChanges[refused] === undefined) {
+                    editorSession = kept;
+                    return refreshProjection();
+                }
+            }
             editorSession = EditorModel.retainFailure(editorSession, projected);
             studioError = qsTr("Draft validation failed: %1 (%2)").arg(String(projected && projected.status ? projected.status : "failed")).arg(String(projected && (projected.errorMessage || projected.errorCode) ? (projected.errorMessage || projected.errorCode) : qsTr("No details were returned.")));
             return false;
@@ -947,8 +953,6 @@ Window {
             ? qsTr("Not shown on the desktop, and Apply refuses it: %1.").arg(projected.previewRefusal) : "";
         return true;
     }
-    // The setting the last refused draft named, if one.
-    property string projectionRefusedField: ""
     readonly property bool livePreviewAvailable: !profileMode
         && typeof panelController.previewPanelSettingsEditorDraft === "function"
     function editorSnapshot(panelId) {
@@ -1053,6 +1057,9 @@ Window {
             editorSession = EditorModel.setGlobalValue(editorSession, field.key, value);
         } else {
             const previous = String(panelValue(field.key, ""));
+            // The Look worn before the picture comes back with its removal.
+            if (value === "picture" && pictureFor[field.key] !== undefined && previous !== "picture")
+                lookBeforePicture[selectedPanelId + "/" + field.key] = previous;
             // Moved across (a top or bottom edge to a side edge, or back),
             // the panel keeps its thickness: the draft turns its sizes.
             editorSession = String(field.key) === "edge" ? EditorModel.setPanelEdge(editorSession, value)
@@ -1663,29 +1670,6 @@ Window {
                 description: qsTr("Drawing this panel in 3D, and every 3D setting, is on the 3D page."),
                 actions: [{ label: qsTr("Open the 3D page"), icon: "view-preview", action: "open-3d-page",
                             available: true }] });
-        else
-            rows.push.apply(rows, scene3DUnavailableRows());
-        return rows;
-    }
-
-    // Why this panel cannot be drawn in 3D, and the one way out where there
-    // is one. Without 3D there is no 3D page, so Appearance says this
-    // (a tab with nothing to change is not shown).
-    function scene3DUnavailableRows() {
-        const blocker = CapabilityModel.scene3DBlocker(
-            selectedCapabilityResolution, selectedPreviewTheme,
-            embeddedRendererPreview.panelSceneItem.true3DCapability, {
-                nativePanel: isNativePanel(),
-                layout: String(panelValue("layout", "")),
-                importedArtwork: ["themeSource", "themePackageManifest", "themeAsset"].some(function(key) {
-                    return String(panelValue(key, "")).trim().length > 0;
-                })
-            });
-        const rows = [];
-        if (blocker && (blocker.code === "layout" || blocker.code === "look"))
-            rows.push({ kind: "actions", label: qsTr("Themes with their own 3D platform"), actions: [{
-                label: qsTr("Browse themes"), icon: "preferences-desktop-theme",
-                action: "browse-3d-themes", available: true }] });
         return rows;
     }
 
@@ -1699,13 +1683,7 @@ Window {
             rows.push({kind: "switch", key: "rendererTier", scope: "panel", platformToggle: true,
                 label: qsTr("Platform presentation"),
                 description: qsTr("Off restores the exact flat look you used before this platform, including its colour, opacity and layout.")});
-        // Say what actually blocks 3D: the panel's kind, the renderer, the
-        // look, its resources or its layout.
-        if (!scene3DControlsAvailable) {
-            rows.push.apply(rows, scene3DUnavailableRows());
-            return rows;
-        }
-        if (!platform)
+        if (!scene3DControlsAvailable || !platform)
             return rows;
         if (scene3DOffTier === "baked2.5d")
             rows.push({ kind: "switch", key: "rendererTier", scope: "panel", rendererToggle: true,
@@ -2335,6 +2313,17 @@ Window {
         const before = String(lookBeforePicture[selectedPanelId + "/" + key] || "");
         setLook(key, before.length ? before : plain);
     }
+    // An open colour or picture chooser answers for the panel it was opened
+    // on: it closes when the draft is dropped or another panel is edited.
+    // What it was opened for goes first, since a chooser that closes may say
+    // it was cancelled, and that puts the look before the picture back.
+    function dropChoosers() {
+        colorField = null;
+        pictureRow = null;
+        pictureFallback = null;
+        colorDialog.close();
+        pictureDialog.close();
+    }
     function importPicture(row) {
         pictureRow = row;
         pictureDialog.open();
@@ -2439,7 +2428,7 @@ Window {
         resetRendererPreview(EditorModel.rendererCandidate(editorSession));
         artifactDraft = {};
         themeTargetPanelId = "";
-        colorField = null;
+        dropChoosers();
         studioError = "";
         studioWarning = "";
     }
@@ -2530,10 +2519,6 @@ Window {
                     editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
             }
             refreshProjection();
-            return;
-        }
-        if (action === "browse-3d-themes") {
-            setSubTab(6);
             return;
         }
         if (action === "open-3d-page") {
@@ -2881,6 +2866,7 @@ Window {
                 askBeforeLeaving(requested);
             return;
         }
+        dropChoosers();
         newPanelEdge = "";
         artifactDraft = {};
         loadEditor(selectedPanelId);
@@ -3213,7 +3199,14 @@ Window {
                         checked: root.mainTabIndex === index
                         visible: index !== 7 || root.sectionOffered(7)
                         enabled: !root.updateHold || index === 7
-                        onClicked: root.chooseMainTab(index)
+                        // A click switches a checkable button over by itself:
+                        // it is put back on the section shown, which a click
+                        // on that section, or one answered with Keep editing,
+                        // does not change.
+                        onClicked: {
+                            root.chooseMainTab(index);
+                            checked = Qt.binding(function() { return root.mainTabIndex === index; });
+                        }
 
                         contentItem: RowLayout {
                             spacing: 10
@@ -3362,7 +3355,14 @@ Window {
                         enabled: root.newPanelPicked && root.newPanelPlaceFree(modelData)
                         checked: root.newPanelPicked ? root.newPanelEdge === modelData
                             : root.selectedPanelKind === modelData
-                        onClicked: root.newPanelEdge = modelData
+                        // Put back on the place chosen, as the sections are.
+                        onClicked: {
+                            root.newPanelEdge = modelData;
+                            checked = Qt.binding(function() {
+                                return root.newPanelPicked ? root.newPanelEdge === modelData
+                                    : root.selectedPanelKind === modelData;
+                            });
+                        }
                         // Disabled items show no tooltip; this one is for the
                         // new panel page, where an edge may be taken.
                         HoverHandler { id: placeHover }
@@ -4065,6 +4065,9 @@ Window {
                     return;
             } else if (button === MessageDialog.Discard) {
                 root.discardStudioChanges();
+                // Where the window stays on this panel, its pages and preview
+                // show the saved panel again, not what the draft offered.
+                root.loadEditor(root.selectedPanelId);
             } else {
                 return;
             }

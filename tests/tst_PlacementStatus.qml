@@ -5,6 +5,25 @@ import "../qml/runtime/PlacementStatus.js" as PlacementStatus
 TestCase {
     name: "PlacementStatus"
 
+    QtObject {
+        id: fromBackend
+        property list<var> failures: [{ field: "height", requested: "76", observed: "77",
+                                        errorCode: "readback-mismatch" }]
+    }
+
+    // The lists of a real result come from C++, not from a script.
+    function test_listsThatAreNoScriptArraysAreRead() {
+        const text = "readback-mismatch | failed height: requested=76, observed=77, "
+            + "error=readback-mismatch"
+        const listLike = { length: 1, 0: fromBackend.failures[0] }
+        verify(!Array.isArray(listLike))
+        for (const failed of [fromBackend.failures, listLike])
+            compare(PlacementStatus.problemText({ success: false, status: "failed",
+                errorCode: "readback-mismatch", failed: failed }), text)
+        compare(PlacementStatus.problemText({ errorCode: "ownership-denied", failed: "text",
+            unsupported: null }), "ownership-denied")
+    }
+
     function test_unattemptedStatusIsNeutral() {
         const result = {success: false, ownershipVerified: false,
             status: "not-attempted", errorCode: ""}
