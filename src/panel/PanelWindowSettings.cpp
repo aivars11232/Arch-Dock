@@ -920,6 +920,24 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const auto iconStyleDrawsLayers = [&]() {
         return hasIconLayer([](const QVariantMap &) { return true; }, true);
     };
+    // Whether an icon with a style of its own draws that style's reflection:
+    // its tile is on, and no custom tile takes the place of the style's
+    // layers. Each style is resolved once.
+    const auto entryStyleReflects = [&]() {
+        const auto &style = candidate.iconStyle;
+        if (style.tileMode == QStringLiteral("custom"))
+            return false;
+        QSet<QString> asked;
+        return std::any_of(style.perEntryOverrides.cbegin(), style.perEntryOverrides.cend(), [&](const auto &entry) {
+            const QString &reference = entry.styleReference;
+            if (reference.isEmpty() || !entry.tileEnabled.value_or(style.tilesEnabled) || asked.contains(reference))
+                return false;
+            asked.insert(reference);
+            return !m_panelRegistry.iconStyleDefinition(reference)
+                        .value(QStringLiteral("layers")).toMap()
+                        .value(QStringLiteral("reflection")).toMap().isEmpty();
+        });
+    };
     // On a baked 2.5D look the icons stand on the track its artwork declares
     // for the current state, not on the record's layout; only a closed track
     // can turn (LayoutEngine.trackSupportsRotation).
@@ -1801,15 +1819,17 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // panel's own items never run; a free panel offers none.
             available = key != QStringLiteral("showIndicators") || (!freeHost && applicationContent);
             // Reflections: a 3D panel and 3D icons mirror their surroundings,
-            // and an icon style may bring a reflection of its own. A flat
-            // panel with plain icons has nothing that mirrors.
+            // and an icon style, the panel's or one icon's own, may bring a
+            // reflection. A flat panel with plain icons has nothing that
+            // mirrors.
             if (key == QStringLiteral("showReflections"))
             {
                 inactive = tier != ArchDock::RendererTier::True3D
                     && !candidate.surface.parameters3D.value(QStringLiteral("iconSolid"), false).toBool()
                     && !hasIconLayer([](const QVariantMap &layer) {
                         return layer.value(QStringLiteral("role")).toString() == QStringLiteral("reflection");
-                    }, true);
+                    }, true)
+                    && !entryStyleReflects();
             }
             break;
         case ArchDock::EditorCapability::Count:

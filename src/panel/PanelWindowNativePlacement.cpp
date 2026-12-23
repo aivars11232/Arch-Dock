@@ -1026,8 +1026,11 @@ ArchDock::PanelVisibilityDecision PanelWindow::nativePanelVisibilityDecision(
     input.windows.reserve(m_windowModel.windows().size());
     for (const WindowItem &window : m_windowModel.windows())
     {
+        // The number its screen has now: the reported one may be from before
+        // a screen came or went.
+        const int namedIndex = WindowWatcher::screenIndexOfOutput(window.outputName);
         input.windows.append({window.frameGeometry,
-                              window.screenIndex,
+                              namedIndex >= 0 ? namedIndex : window.screenIndex,
                               window.active,
                               window.minimized,
                               window.maximized,

@@ -59,6 +59,9 @@ public:
     // Windows kept off the task list (Arch Dock's own, Spectacle's) that may
     // still cover a bar.
     [[nodiscard]] QList<WindowItem> untrackedWindows() const { return m_untrackedWindows.values(); }
+    // The number of the screen with this output name among the screens now,
+    // -1 without one.
+    [[nodiscard]] static int screenIndexOfOutput(const QString &outputName);
     // Unloads every KWin watcher instance. The watcher reports each window
     // event to Arch Dock, and a report to a stopped backend activates it.
     static void releaseKWinScripts();

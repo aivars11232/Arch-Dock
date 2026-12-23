@@ -8,8 +8,9 @@
 // a person is changing. Not held: the Updates page's own daily-look switch;
 // which panel Studio opens on; what Arch Dock records by itself, with no
 // person, to follow Plasma and the screens (a panel Plasma removed or lost,
-// what Plasma's own settings changed of a panel, screens that changed,
-// Plasma's panels put back after Plasma restarted);
+// what Plasma's own settings changed of a panel, screens that changed, a
+// free panel's widget put back; an edge panel Plasma lost is made again only
+// once the update has ended);
 // and a bar's Plasma widgets, whose own settings and Remove act in the bars'
 // program, which this hold does not reach (a widget removed there comes
 // back after the update). The hold lives only in this process: no slot or

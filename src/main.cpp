@@ -75,6 +75,11 @@ int quitArchDock(QDBusConnection &bus)
         {
             qCritical() << "Arch Dock did not accept Quit:" << reply.errorName()
                         << reply.errorMessage();
+            // It still runs, so it was not stopped: the stop recorded above
+            // must not hold back a later start. A Quit it takes late is
+            // recorded by Arch Dock itself; gone meanwhile, it did stop.
+            if (bus.interface()->isServiceRegistered(ServiceName).value())
+                ArchDock::IntentionalStop::clear();
             return EXIT_FAILURE;
         }
         const QVariantMap result = qdbus_cast<QVariantMap>(reply.arguments().value(0));

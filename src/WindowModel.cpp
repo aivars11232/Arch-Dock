@@ -204,7 +204,7 @@ bool WindowModel::updateWindow(const WindowItem &window)
         compare(current.resourceName == window.resourceName, ResourceNameRole);
         compare(current.caption == window.caption, CaptionRole);
         compare(current.frameGeometry == window.frameGeometry, FrameGeometryRole);
-        compare(current.screenIndex == window.screenIndex, ScreenIndexRole);
+        compare(current.screenIndex == window.screenIndex && current.outputName == window.outputName, ScreenIndexRole);
         compare(current.active == window.active, ActiveRole);
         compare(current.minimized == window.minimized, MinimizedRole);
         compare(current.maximized == window.maximized, MaximizedRole);

@@ -1809,7 +1809,8 @@ if(BUILD_TESTING)
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       noPanelIsPutOnAnEdgeOfPlasmasOwnPanel
       theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel
-      theLastRecoveryPassWaitsForASlowPlasma)
+      theLastRecoveryPassWaitsForASlowPlasma
+      aLostPanelIsPutBackOnceNothingHoldsItUp)
   set_tests_properties(plasma-own-edge-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-cache")
   # An edge panel switched off or removed goes from Plasma and is made there
@@ -1861,7 +1862,8 @@ if(BUILD_TESTING)
   # checks, which then fail on any other screens instead of being left out.
   add_test(NAME two-screens-test
     COMMAND panel-window-capability-test removedPanelsComeBackToTheirOwnScreen
-      editsKeepAPanelsOwnScreen)
+      editsKeepAPanelsOwnScreen
+      windowsAreFoundOnTheScreenTheyNameNotItsOldNumber)
   set_tests_properties(two-screens-test PROPERTIES ENVIRONMENT
     "ARCHDOCK_TWO_SCREENS_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-two-screens.json;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/two-screens-cache")
 

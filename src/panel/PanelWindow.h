@@ -668,6 +668,9 @@ private:
     // (`generation`); the last one waits for one still under way.
     void attemptNativePanelRecovery(int generation, bool finalAttempt);
     void recoverNativePanels(bool allowMissingHostRecovery);
+    // Passes over the panels again where a busy profile or an update held
+    // one up (m_nativePanelRecoveryHeld), once neither does any more.
+    void resumeHeldPanelRecovery();
     void synchronizeFreePanels();
     void restoreFreePanelHost(const ArchDock::FreePanelController &controller, const QString &panelId);
     // Moves a free panel's widget to the place and size its record holds.
@@ -1283,6 +1286,9 @@ private:
     bool m_nativePanelRecoveryActive = false;
     // From recovery passes being asked for until the last of them begins.
     bool m_nativePanelRecoveryDue = false;
+    // A pass was left out while a profile was applied or waited to be
+    // recovered, or could make no missing panel while an update held changes.
+    bool m_nativePanelRecoveryHeld = false;
     bool m_settingsTransactionAdoptionActive = false;
 
     // Arch Dock's own bars: edge panels whose host is the bar host rather

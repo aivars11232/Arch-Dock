@@ -325,7 +325,10 @@ FreePanelLifecycleResult FreePanelController::synchronize(const QString &panelId
     const int screenIndex = discovery.screenIndex >= 0
         ? discovery.screenIndex
         : association->screenIndex;
-    const QString screenId = m_operations.screenIdForIndex
+    // On a desktop Plasma shows on no screen, the panel keeps its own
+    // screen's id: the number it has meanwhile is a stand-in screen's.
+    const QString screenId = m_operations.screenIdForIndex &&
+            (discovery.screenIndex >= 0 || association->screenId.isEmpty())
         ? m_operations.screenIdForIndex(screenIndex)
         : association->screenId;
     if (!m_registry.rebindRecoveredFreeHostAssociation(
@@ -469,7 +472,10 @@ FreePanelLifecycleResult FreePanelController::remove(const QString &panelId) con
     const int screenIndex = discovery.screenIndex >= 0
         ? discovery.screenIndex
         : association->screenIndex;
-    const QString screenId = m_operations.screenIdForIndex
+    // On a desktop Plasma shows on no screen, the panel keeps its own
+    // screen's id: the number it has meanwhile is a stand-in screen's.
+    const QString screenId = m_operations.screenIdForIndex &&
+            (discovery.screenIndex >= 0 || association->screenId.isEmpty())
         ? m_operations.screenIdForIndex(screenIndex)
         : association->screenId;
     if (!m_registry.rebindRecoveredFreeHostAssociation(

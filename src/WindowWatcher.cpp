@@ -114,18 +114,10 @@ namespace
             return -1;
         }
 
-        const QString outputName = state.value(QStringLiteral("outputName"))
-                                       .toString()
-                                       .trimmed();
-        if (!outputName.isEmpty())
+        const int namedIndex = WindowWatcher::screenIndexOfOutput(state.value(QStringLiteral("outputName")).toString());
+        if (namedIndex >= 0)
         {
-            for (int index = 0; index < screens.size(); ++index)
-            {
-                if (screens.at(index)->name().trimmed() == outputName)
-                {
-                    return index;
-                }
-            }
+            return namedIndex;
         }
 
         const int fallbackIndex = state.value(QStringLiteral("screen")).toInt(-1);
@@ -153,6 +145,7 @@ namespace
                                      qRound(state.value(QStringLiteral("y")).toDouble()),
                                      qMax(0, qRound(state.value(QStringLiteral("width")).toDouble())),
                                      qMax(0, qRound(state.value(QStringLiteral("height")).toDouble())));
+        window.outputName = state.value(QStringLiteral("outputName")).toString().trimmed();
         window.screenIndex = resolvedScreenIndex(state);
         window.active = active;
         window.minimized = minimized;
@@ -166,6 +159,24 @@ namespace
         window.canClose = state.value(QStringLiteral("canClose")).toBool();
         return window;
     }
+}
+
+int WindowWatcher::screenIndexOfOutput(const QString &outputName)
+{
+    const QString name = outputName.trimmed();
+    if (name.isEmpty())
+    {
+        return -1;
+    }
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (int index = 0; index < screens.size(); ++index)
+    {
+        if (screens.at(index)->name().trimmed() == name)
+        {
+            return index;
+        }
+    }
+    return -1;
 }
 
 WindowWatcher::WindowWatcher(WindowModel &windowModel,

@@ -213,7 +213,11 @@ bool forEachPicture(PanelSurfaceDefinition &surface, const Visit &visit)
 bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     const QString &destinationRoot, bool importing, QString *code, QStringList *created = nullptr)
 {
-    constexpr qint64 maximumTransferBytes = 32 * 1024 * 1024;
+    // As much as one theme package may hold: a profile's pictures, imported
+    // photos among them, travel with it.
+    constexpr qint64 maximumTransferBytes = ThemePackage::MaximumPackageAssetBytes;
+    static_assert(maximumTransferBytes < ConfigurationBackup::MaximumBytes,
+                  "a profile that was imported could not be backed up, and so never applied");
     qint64 totalBytes = 0;
     QSet<QString> counted;
     const auto fail = [code](const QString &reason) { error(code, reason); return false; };

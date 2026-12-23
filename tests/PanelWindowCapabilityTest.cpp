@@ -1097,6 +1097,7 @@ private slots:
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
     void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
     void theLastRecoveryPassWaitsForASlowPlasma();
+    void aLostPanelIsPutBackOnceNothingHoldsItUp();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
@@ -1203,10 +1204,12 @@ private slots:
     void profileServicePersistsAndHonorsPanelGuards();
     void profilesWorkAfterABarIsRemovedInEditMode();
     void studioPicksTheProfileJustMade();
+    void studioSaysWhyAProfilesPicturesAreTooMany();
     void presetAuditionGuardsAndInvalidRequestsLeaveNoWrites();
     void presetDefaultsDoNotRewriteExistingInstances();
     void removedPanelsComeBackToTheirOwnScreen();
     void editsKeepAPanelsOwnScreen();
+    void windowsAreFoundOnTheScreenTheyNameNotItsOldNumber();
     void aMissingDefaultPresetLeavesTheOther();
     void savedPanelPresetsBringTheirIconsBack();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
@@ -1256,6 +1259,7 @@ private slots:
     void updateGuardHoldsEveryChange();
     void updateControlsStayOffTheBus();
     void quitWaitsForTheUpdate();
+    void quitRefusedForAProfileLeavesNothingBehind();
     void quitDuringTheRestartSaysSo_data();
     void quitDuringTheRestartSaysSo();
     void openingStudioChecksRestartNeeded();
@@ -1588,7 +1592,8 @@ void PanelWindowCapabilityTest::decorationSettingsFollowTheDecoration()
 }
 
 // Reflections is offered on a 3D panel and with 3D icons, which mirror their
-// surroundings, not on a flat panel whose icons are pictures.
+// surroundings, and where one icon's own style draws a reflection, not on a
+// flat panel whose icons are pictures.
 void PanelWindowCapabilityTest::reflectionsShowWhereSomethingMirrors()
 {
     QQmlApplicationEngine engine;
@@ -1613,6 +1618,25 @@ void PanelWindowCapabilityTest::reflectionsShowWhereSomethingMirrors()
     QVERIFY(shown());
     QVERIFY(apply({{"iconSolid", false}, {"rendererTier", "true3d"}}));
     QVERIFY(shown());
+
+    // Flat again, with plain icons but for one, whose own style draws a
+    // reflection while its tile is on and no custom tile stands in its place.
+    QVERIFY(apply({{"rendererTier", "procedural2d"}, {"iconTilesEnabled", true}}));
+    QVERIFY(!shown());
+    const auto withEntry = [&](const QVariantMap &entry) {
+        return registry->updatePanelChecked(panel, {{"iconOverrides",
+            QVariantMap{{"desktop.org.kde.kate.desktop", entry}}}});
+    };
+    QVERIFY(withEntry({{"styleReference", "neon-green"}}));
+    QVERIFY(!shown());
+    QVERIFY(withEntry({{"styleReference", "dark-orb"}}));
+    QVERIFY(shown());
+    QVERIFY(apply({{"iconTileMode", "custom"}}));
+    QVERIFY(!shown());
+    QVERIFY(apply({{"iconTileMode", "style"}}));
+    QVERIFY(shown());
+    QVERIFY(withEntry({{"styleReference", "dark-orb"}, {"tileEnabled", false}}));
+    QVERIFY(!shown());
 }
 
 // Holograms: each part's switch on its own Hologram tab, its settings only
@@ -6369,6 +6393,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
         QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
         QStringLiteral("theLastRecoveryPassWaitsForASlowPlasma"),
+        QStringLiteral("aLostPanelIsPutBackOnceNothingHoldsItUp"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
@@ -11082,6 +11107,64 @@ void PanelWindowCapabilityTest::theLastRecoveryPassWaitsForASlowPlasma()
     bus.shell.beforeAnswering = {};
 }
 
+// A panel Plasma lost while a profile waits to be recovered, or while an
+// update holds changes, is not made again meanwhile, and is once the hold is
+// over, with nothing else changed.
+void PanelWindowCapabilityTest::aLostPanelIsPutBackOnceNothingHoldsItUp()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    const QString panel = QStringLiteral("bottom");
+    const QString journal = ArchDock::ProfileApplyTransaction::defaultJournalPath();
+    const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
+    QVERIFY(writeCutShortProfileApply(journal, ArchDock::PanelDefinition::defaults(
+        panel, QStringLiteral("Bottom"), panel, true)));
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    auto *updates = engine.rootContext()->contextProperty(QStringLiteral("archDockUpdates")).value<QObject *>();
+    QVERIFY(registry && profiles && updates);
+
+    // Lost while a profile change cut short waits: all passes go by.
+    QVERIFY(profiles->active());
+    bus.shell.panelPresent = false;
+    bus.shell.dockPresent = false;
+    QVERIFY(holdEditedPanel(window, *registry));
+    QVERIFY(bus.shell.madeOn.isEmpty());
+    QVERIFY(QFile::remove(journal));
+    QVERIFY(profiles->recoverInterruptedApply().value(QStringLiteral("success")).toBool());
+    QVERIFY(!profiles->active());
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.madeOn, QStringList{panel}, 15000);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, bus.shell.panelNumber);
+
+    // Lost while an update runs, which then ends without a restart.
+    ArchDock::Updates::UpdateHold::take();
+    const auto release = qScopeGuard([] { ArchDock::Updates::UpdateHold::release(); });
+    QVERIFY(QMetaObject::invokeMethod(updates, "changed"));
+    QVERIFY(bus.plasmaLeaves());
+    bus.shell.panelPresent = false;
+    bus.shell.dockPresent = false;
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(window.panelPassesDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.madeOn.size(), 1);
+    ArchDock::Updates::UpdateHold::release();
+    QVERIFY(QMetaObject::invokeMethod(updates, "changed"));
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.madeOn.size(), 2, 15000);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, bus.shell.panelNumber);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+}
+
 // Where a panel of Plasma's own stands, no Arch Dock panel is put: not added
 // there, moved there by Panel Studio, a script, Plasma's own edit mode or a
 // preset, switched on there, nor put there by a profile. A panel that stands
@@ -11117,16 +11200,31 @@ void PanelWindowCapabilityTest::noPanelIsPutOnAnEdgeOfPlasmasOwnPanel()
         return registry->panelValue(id, QStringLiteral("edge")).toString();
     };
     // The edges Panel Studio offers; its answer is kept until KWin tells of
-    // a Plasma panel's window that changed.
+    // a Plasma panel's window that changed, or the screens change.
+    const auto listed = [&](const QString &id)
+    {
+        return fieldByKey(window.panelSettingsEditorSnapshot(id, QStringLiteral("studio"))
+                              .value(QStringLiteral("panelFields")).toList(), QStringLiteral("edge"))
+            .value(QStringLiteral("choices")).toStringList();
+    };
     int told = 0;
     const auto offered = [&](const QString &id)
     {
         window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("plasmas-own"),
                                                                      QRectF(0, 0, 100, 40 + ++told));
-        return fieldByKey(window.panelSettingsEditorSnapshot(id, QStringLiteral("studio"))
-                              .value(QStringLiteral("panelFields")).toList(), QStringLiteral("edge"))
-            .value(QStringLiteral("choices")).toStringList();
+        return listed(id);
     };
+
+    // The screens change with no window of a Plasma panel changed: the edges
+    // kept by a screen's number are not told of the screen that has it now.
+    QVERIFY(offered(panel).contains(QStringLiteral("top")));
+    bus.shell.plasmasEdges = {QStringLiteral("top")};
+    QVERIFY(listed(panel).contains(QStringLiteral("top")));
+    QSignalSpy screensChanged(&window, &PanelWindow::screenRevisionChanged);
+    Q_EMIT QGuiApplication::primaryScreen()->logicalDotsPerInchChanged(96);
+    QTRY_COMPARE(screensChanged.count(), 1);
+    QVERIFY(!listed(panel).contains(QStringLiteral("top")));
+    QVERIFY(panelPassesOver(window));
 
     // Plasma's own panel comes to the edge the panel stands on: the panel
     // stays, keeps its edge in the list and takes other changes.
@@ -16479,6 +16577,49 @@ void PanelWindowCapabilityTest::studioPicksTheProfileJustMade()
     QCOMPARE(shown(), QStringLiteral("Mine too"));
 }
 
+// A profile whose pictures are more than an export takes is refused, and
+// Panel Studio says why in words, not with the error's code.
+void PanelWindowCapabilityTest::studioSaysWhyAProfilesPicturesAreTooMany()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow window(engine);
+    auto panel = ArchDock::PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+                                                     QStringLiteral("bottom"), true);
+    for (int number = 1; number <= 257; ++number)
+    {
+        QFile picture(directory.filePath(QStringLiteral("icon-%1.svg").arg(number)));
+        QVERIFY(picture.open(QIODevice::WriteOnly));
+        picture.write("<svg xmlns='http://www.w3.org/2000/svg' width='" + QByteArray::number(number) + "' height='2'/>");
+        picture.close();
+        panel.iconStyle.perEntryOverrides[QStringLiteral("desktop.example-%1.desktop").arg(number)].customGlyph =
+            QUrl::fromLocalFile(picture.fileName()).toString();
+    }
+    QString error;
+    const auto saved = ArchDock::ProfileStore().save(
+        ArchDock::ProfileDefinition::capture(QStringLiteral("Many pictures"), {panel.normalized()}), &error);
+    QVERIFY2(saved.has_value(), qPrintable(error));
+    const auto dropSaved = qScopeGuard([&saved] { QVERIFY(ArchDock::ProfileStore().remove(saved->id, saved->revision)); });
+
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"},
+        {"mainTabIndex", 5}, {"subTabIndex", 0}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    const QString target = directory.filePath(QStringLiteral("many.json"));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "performProfileAction",
+        Q_ARG(QVariant, QStringLiteral("export")), Q_ARG(QVariant, saved->id), Q_ARG(QVariant, saved->revision),
+        Q_ARG(QVariant, QUrl::fromLocalFile(target).toString())));
+    QVERIFY(popup->property("profileNoticeIsError").toBool());
+    const QString notice = popup->property("profileNotice").toString();
+    QVERIFY2(notice.startsWith(QStringLiteral("Not exported: this profile's pictures are too large together")),
+             qPrintable(notice));
+    QVERIFY(!QFileInfo::exists(target));
+    QVERIFY(!QFileInfo::exists(target + QStringLiteral(".assets")));
+}
+
 void PanelWindowCapabilityTest::studioPresetPagesBrowseWithoutChangingAnyPanel()
 {
     QQmlApplicationEngine engine;
@@ -16935,6 +17076,64 @@ void PanelWindowCapabilityTest::removedPanelsComeBackToTheirOwnScreen()
     QVERIFY(definition);
     QCOMPARE(definition->host.screenIndex, 1);
     QCOMPARE(definition->host.screenId, secondScreen);
+}
+
+// On two screens: a maximized window hides the panel on its own screen also
+// when it was reported while the screens stood in another order, and no panel
+// on the screen that has its old number now. KWin naming no screen that is
+// there, the number it reported counts.
+void PanelWindowCapabilityTest::windowsAreFoundOnTheScreenTheyNameNotItsOldNumber()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as two-screens-test");
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    const QScreen *second = QGuiApplication::screens().at(1);
+    QCOMPARE(second->name(), QStringLiteral("Second"));
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = backend.findChild<WindowModel *>();
+    QVERIFY(registry && windows);
+    const QString panel = QStringLiteral("bottom");
+    const auto standOn = [&](int index)
+    {
+        return registry->updatePanelChecked(panel, {
+            {QStringLiteral("visible"), true},
+            {QStringLiteral("visibilityMode"), QStringLiteral("cover")},
+            {QStringLiteral("screen"), index},
+            {QStringLiteral("screenId"), ArchDock::persistentScreenId(QGuiApplication::screens().at(index))}});
+    };
+
+    const QRect frame = second->geometry();
+    const QString state = QString::fromUtf8(QJsonDocument(QJsonObject{
+        {QStringLiteral("x"), frame.x()}, {QStringLiteral("y"), frame.y()},
+        {QStringLiteral("width"), frame.width()}, {QStringLiteral("height"), frame.height()},
+        {QStringLiteral("outputName"), second->name()}, {QStringLiteral("maximized"), true}}).toJson(QJsonDocument::Compact));
+    backend.windowWatcherForTesting().windowAdded(QStringLiteral("big"), QStringLiteral("org.kde.kate"),
+        QStringLiteral("org.kde.kate"), QStringLiteral("kate"), QStringLiteral("Text"), true, false, state);
+    QCOMPARE(windows->windows().size(), 1);
+    WindowItem big = windows->windows().first();
+    QCOMPARE(big.outputName, QStringLiteral("Second"));
+    QCOMPARE(big.screenIndex, 1);
+
+    big.screenIndex = 0;
+    QVERIFY(windows->updateWindow(big));
+    QVERIFY(standOn(1));
+    QVERIFY(backend.shouldConcealPanel(panel));
+    QVERIFY(standOn(0));
+    QVERIFY(!backend.shouldConcealPanel(panel));
+
+    // A report that changes only the name of its screen is taken too.
+    big.outputName = QStringLiteral("First");
+    QVERIFY(windows->updateWindow(big));
+    QCOMPARE(windows->windows().first().outputName, QStringLiteral("First"));
+
+    big.outputName = QStringLiteral("Gone");
+    QVERIFY(windows->updateWindow(big));
+    QVERIFY(backend.shouldConcealPanel(panel));
 }
 
 // Panel Studio sends its whole draft, the screen included. A setting changed
@@ -18362,6 +18561,40 @@ void PanelWindowCapabilityTest::quitWaitsForTheUpdate()
     // The menu's Quit has no window: a notice says why nothing happened.
     QCOMPARE(notices, QStringList{QStringLiteral("QuitRefused | Arch Dock did not quit | "
                                                  "Arch Dock is installing its update. Quit again when it has finished.")});
+}
+
+// A profile change cut short waits to be recovered: quit() refuses, and the
+// record that `arch-dock --quit` writes before it asks is removed again, so a
+// later stop that nobody asked for does not keep Arch Dock stopped.
+void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
+{
+    QTemporaryDir runtime;
+    QVERIFY(runtime.isValid());
+    QVERIFY(QFile::setPermissions(runtime.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const QByteArray loginRuntime = qgetenv("XDG_RUNTIME_DIR");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()));
+    const auto restoreRuntime = qScopeGuard([loginRuntime]
+    {
+        if (loginRuntime.isNull())
+            qunsetenv("XDG_RUNTIME_DIR");
+        else
+            qputenv("XDG_RUNTIME_DIR", loginRuntime);
+    });
+    const QString journal = ArchDock::ProfileApplyTransaction::defaultJournalPath();
+    QVERIFY(!QFile::exists(journal));
+    const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
+    QVERIFY(writeCutShortProfileApply(journal, ArchDock::PanelDefinition::defaults(
+        QStringLiteral("bottom"), QStringLiteral("Bottom"), QStringLiteral("bottom"), true)));
+
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    QVERIFY(ArchDock::IntentionalStop::record(QStringLiteral("quit")));
+    QVERIFY(ArchDock::IntentionalStop::active());
+    const QVariantMap answer = backend.quit();
+    QVERIFY(!answer.value("success").toBool());
+    QCOMPARE(answer.value("errorCode").toString(), QStringLiteral("profile-recovery-or-apply-active"));
+    QVERIFY(!QFile::exists(ArchDock::IntentionalStop::statePath()));
 }
 
 void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo_data()

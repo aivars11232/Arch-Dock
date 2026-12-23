@@ -486,6 +486,39 @@ private slots:
         QVERIFY(!destination.importProfile(escaping, {}, &error));
         QCOMPARE(error, QString("unsafe-profile-asset-reference"));
     }
+    // Three large photos, 36 MiB together, travel with the profile.
+    void largePhotosTravelWithTheProfile()
+    {
+        QTemporaryDir directory;
+        constexpr qint64 photoBytes = 12 * 1024 * 1024;
+        const auto photo = [&directory](const QByteArray &name) {
+            const QString path = directory.filePath(QString::fromLatin1(name) + ".png");
+            return writeBytes(path, name) && QFile::resize(path, photoBytes)
+                ? QUrl::fromLocalFile(path).toString() : QString{};
+        };
+        auto profile = example();
+        auto &surface = profile.panels.first().surface;
+        surface.picture = photo("panel");
+        surface.parameters3D["pedestalPicture"] = photo("stand");
+        surface.parameters3D["folderPedestalPicture"] = photo("folder");
+        ProfileStore source(directory.filePath("source"));
+        const auto saved = source.save(profile);
+        QVERIFY(saved);
+        const QString path = directory.filePath("photos.json");
+        QString error;
+        QVERIFY2(source.exportProfile(saved->id, saved->revision, path, &error), qPrintable(error));
+        ProfileStore destination(directory.filePath("destination"));
+        const auto imported = destination.importProfile(path, {}, &error);
+        QVERIFY2(imported.has_value(), qPrintable(error));
+        const auto &copied = imported->panels.first().surface;
+        for (const QString &picture : {copied.picture, copied.parameters3D.value("pedestalPicture").toString(),
+                                       copied.parameters3D.value("folderPedestalPicture").toString()})
+        {
+            const QString file = QUrl(picture).toLocalFile();
+            QVERIFY2(file.startsWith(destination.rootDirectory() + "/assets/"), qPrintable(picture));
+            QCOMPARE(QFileInfo(file).size(), photoBytes);
+        }
+    }
     void importsRejectEscapingPathsAndLinks()
     {
         QTemporaryDir directory;

@@ -773,6 +773,8 @@ void PanelWindow::handleScreensChanged()
                            << cancelled.value(QStringLiteral("errorCode")).toString();
         }
     }
+    // Kept by the screens' numbers, which may be other screens' now.
+    m_plasmasOwnPanelEdges.clear();
     if (profileBusy()) return;
     m_screenChangePending = false;
 
@@ -841,9 +843,29 @@ void PanelWindow::attemptNativePanelRecovery(int generation, bool finalAttempt)
     }
 }
 
+void PanelWindow::resumeHeldPanelRecovery()
+{
+    if (!m_nativePanelRecoveryHeld || profileBusy() || ArchDock::Updates::UpdateHold::held())
+    {
+        return;
+    }
+    m_nativePanelRecoveryHeld = false;
+    scheduleNativePanelRecovery();
+}
+
 void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
 {
-    if (profileBusy()) return;
+    // Made up for once the profile is settled, or the update that refuses to
+    // make a missing panel has ended (resumeHeldPanelRecovery).
+    if (profileBusy())
+    {
+        m_nativePanelRecoveryHeld = true;
+        return;
+    }
+    if (allowMissingHostRecovery && ArchDock::Updates::UpdateHold::held())
+    {
+        m_nativePanelRecoveryHeld = true;
+    }
 
     QDBusInterface plasmaShell(
         QStringLiteral("org.kde.plasmashell"),

@@ -2783,7 +2783,11 @@ Window {
             const parts = place.split(":");
             profileNotice = qsTr("Not applied: this profile puts %1 on the screen's %2 edge, where Plasma's own panel stands. Move or remove Plasma's panel, or give the panel another edge in the profile.")
                 .arg(parts.slice(2).join(":")).arg(parts[1] || "");
-        } else profileNotice = profileNoticeIsError
+        } else if (profileNoticeIsError && result && result.errorCode === "profile-assets-limit-exceeded")
+            profileNotice = action === "import"
+                ? qsTr("Not imported: this profile's pictures are too large together, or too many. Together they may be at most 256 MiB, in at most 256 files.")
+                : qsTr("Not exported: this profile's pictures are too large together, or too many. Together they may be at most 256 MiB, in at most 256 files.");
+        else profileNotice = profileNoticeIsError
             ? qsTr("Profile action failed (%1).%2").arg(String(result && result.errorCode || "unknown-error"))
                 .arg(result && result.rollbackStatus === "complete" ? qsTr(" The previous arrangement was restored.") : "")
             : action === "apply" ? qsTr("The profile arrangement was applied.")

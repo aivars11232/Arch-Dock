@@ -16,6 +16,10 @@ public:
     QString caption;
     QRect frameGeometry;
 
+    // The name of the screen it is on, as KWin and Qt know it, and that
+    // screen's number when the window was reported. Numbers change as screens
+    // come and go, the name does not (WindowWatcher::screenIndexOfOutput).
+    QString outputName;
     int screenIndex = -1;
     bool active = false;
     bool minimized = false;

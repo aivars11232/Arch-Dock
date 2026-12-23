@@ -13,7 +13,9 @@ class ConfigurationBackup final
 public:
     struct Location { QString path; bool directory = true; };
     using Locations = QMap<QString, Location>;
-    static constexpr qint64 MaximumBytes = 256 * 1024 * 1024;
+    // Room for one profile with as many pictures as an import takes, beside
+    // everything else: without a backup no profile is applied.
+    static constexpr qint64 MaximumBytes = 512 * 1024 * 1024;
     static constexpr int MaximumFiles = 4096;
     static QString defaultRoot();
     static Locations defaultLocations();

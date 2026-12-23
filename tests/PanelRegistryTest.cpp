@@ -2893,6 +2893,21 @@ void PanelRegistryTest::recoversFreePanelHostLifecycle()
         QCOMPARE(harness.discoverCalls, 2);
         QCOMPARE(harness.verifyCalls, 2);
         QCOMPARE(revisionSpy.count(), revisionCountAfterFirstSync);
+
+        // Its screen unplugged, the panel has a stand-in screen's number and
+        // Plasma shows its desktop on no screen: it keeps its own screen's id.
+        registry.updatePanel(panelId, {{QStringLiteral("screen"), 0}});
+        harness.discoveryResult.screenIndex = -1;
+        QVERIFY(controller.synchronize(panelId).success);
+        const auto away = registry.freeHostAssociation(panelId);
+        QVERIFY(away.has_value());
+        QCOMPARE(away->screenIndex, 0);
+        QCOMPARE(away->screenId, QStringLiteral("output:2"));
+
+        // A record without an id still gets its number's.
+        registry.updatePanel(panelId, {{QStringLiteral("screenId"), QString{}}});
+        QVERIFY(controller.synchronize(panelId).success);
+        QCOMPARE(registry.freeHostAssociation(panelId)->screenId, QStringLiteral("output:0"));
     }
 
     {
@@ -3068,6 +3083,27 @@ void PanelRegistryTest::removesFreePanelHostLifecycleSafely()
         QCOMPARE(harness.removedHost.dockAppletId, 73);
         QCOMPARE(harness.removedPanelId, panelId);
         QCOMPARE(harness.removedToken, token);
+    }
+
+    {
+        // A panel whose screen is unplugged keeps that screen's id through
+        // its removal, and past one Plasma refuses.
+        clearPanelRegistrySettings();
+        PanelRegistry registry;
+        const QString token = QStringLiteral("archdock-free-removal-away");
+        const QString panelId = createOwnedFreePanelRecord(registry, token, 900, 901, 0);
+        QVERIFY(!panelId.isEmpty());
+        registry.updatePanel(panelId, {{QStringLiteral("screenId"), QStringLiteral("output:2")}});
+
+        FreePanelHostHarness harness;
+        harness.discoveryResult = {DiscoveryOutcome::Unique, {42, 73}, -1};
+        harness.exactRemoval = RemovalOutcome::Refused;
+        ArchDock::FreePanelController controller(registry, harness.operations());
+        QVERIFY(!controller.remove(panelId).success);
+        QCOMPARE(harness.exactRemovalCalls, 1);
+        const auto kept = registry.freeHostAssociation(panelId);
+        QVERIFY(kept.has_value());
+        QCOMPARE(kept->screenId, QStringLiteral("output:2"));
     }
 
     {

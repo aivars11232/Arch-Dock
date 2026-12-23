@@ -171,6 +171,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
             m_edgePlanTimer.start();
             m_edgeRoomTimer.start();
         }
+        // So are the passes that put back what Plasma lost meanwhile.
+        resumeHeldPanelRecovery();
     });
     m_engine.rootContext()->setContextProperty(
         QStringLiteral("systemStatus"),
@@ -192,7 +194,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     updateHooks.openStudioOnUpdates = [this] { showUpdatesPage(); };
     m_updates = new ArchDock::Updates::ArchDockUpdates(updateHooks, this);
     // An update that ends without a restart lets go of what it held back:
-    // the edges whose panels changed meanwhile are planned again.
+    // the edges whose panels changed meanwhile are planned again, and a panel
+    // Plasma lost meanwhile is put back.
     connect(m_updates, &ArchDock::Updates::ArchDockUpdates::changed, this,
             [this, held = ArchDock::Updates::UpdateHold::held()]() mutable
             {
@@ -201,6 +204,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                 {
                     m_edgePlanTimer.start();
                     m_edgeRoomTimer.start();
+                    resumeHeldPanelRecovery();
                 }
             });
     m_engine.rootContext()->setContextProperty(QStringLiteral("archDockUpdates"), m_updates);
@@ -661,6 +665,7 @@ QVariantMap PanelWindow::quit()
     }
     if (profileBusy())
     {
+        ArchDock::IntentionalStop::clear();
         return {{QStringLiteral("success"), false},
                 {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")},
                 {QStringLiteral("message"),
