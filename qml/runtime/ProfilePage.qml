@@ -85,6 +85,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     ComboBox {
+        id: selectionBox
         objectName: "profile-selection"
         Layout.fillWidth: true
         model: root.profiles
@@ -97,6 +98,28 @@ ColumnLayout {
         enabled: root.canManage
         onActivated: function(index) { root.selectedId = root.profiles[index].id; }
         Accessible.name: qsTr("Saved profile")
+        // The usual row of such a list, with the name as it was typed: a
+        // button's text loses its "&".
+        delegate: ItemDelegate {
+            id: profileRow
+            required property int index
+            readonly property string name: String((root.profiles[index] || {}).name || "")
+            width: ListView.view.width
+            palette.text: selectionBox.palette.text
+            palette.highlightedText: selectionBox.palette.highlightedText
+            font.weight: selectionBox.currentIndex === index ? Font.DemiBold : Font.Normal
+            highlighted: selectionBox.highlightedIndex === index
+            hoverEnabled: selectionBox.hoverEnabled
+            Accessible.name: name
+            contentItem: Label {
+                textFormat: Text.PlainText
+                text: profileRow.name
+                font: profileRow.font
+                color: profileRow.highlighted ? profileRow.palette.highlightedText : profileRow.palette.text
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
     }
     Label {
         objectName: "profile-summary"
@@ -317,6 +340,7 @@ ColumnLayout {
         objectName: "profile-shortcut-conflict"
         visible: root.shortcutsOnly && String(root.shortcutStatus.errorCode || "").length > 0
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: qsTr("Shortcut action failed (%1). %2").arg(String(root.shortcutStatus.errorCode || ""))
             .arg((root.shortcutStatus.conflicts || []).map(function(conflict) { return conflict.name || conflict.actionId || ""; }).join(", "))
         color: root.theme.warning
@@ -326,6 +350,7 @@ ColumnLayout {
         objectName: "profile-notice"
         Layout.fillWidth: true
         visible: text.length > 0
+        textFormat: Text.PlainText
         text: root.notice
         color: root.noticeIsError ? root.theme.warning : root.theme.textSecondary
         wrapMode: Text.Wrap

@@ -329,6 +329,20 @@ TestCase {
         compare(card(browser, "icons-a").subtitle(), "Built-in Icon Preset");
     }
 
+    // Names and descriptions come from the user and from imported packages.
+    function test_cardsShowNamesAsTyped() {
+        const name = "<h1>Mine</h1>";
+        const browser = createBrowser({
+            presets: [panelCard("panel-a", { name: name, description: "<b>Wide</b>", themeName: "<i>Glass</i>" })]
+        });
+        const shown = descendants(card(browser, "panel-a")).filter(function(item) {
+            return item instanceof Text && /<(h1|b|i)>/.test(item.text);
+        });
+        verify(shown.length >= 3);
+        for (const label of shown)
+            compare(label.textFormat, Text.PlainText, label.text);
+    }
+
     function test_everyUsableCardDrawsThroughTheSharedRenderer() {
         const browser = createBrowser({
             presets: [panelCard("panel-a"), panelCard("panel-b")]

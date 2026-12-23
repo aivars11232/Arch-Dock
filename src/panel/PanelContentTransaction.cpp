@@ -98,7 +98,12 @@ QVariantList PanelContentTransaction::segmentEntries(
         const QString id = entry.value(QStringLiteral("appId")).toString();
         if (id.isEmpty() || byId.contains(id)
             || id.startsWith(QStringLiteral("status:")) != entry.value(QStringLiteral("isStatus")).toBool())
+        {
+            // Shown on a panel, one such entry must not cost it all the others.
+            if (!strict)
+                continue;
             return reject(QStringLiteral("segment entries require unique host identities"));
+        }
         byId.insert(id, entry);
         order.append(id);
     }

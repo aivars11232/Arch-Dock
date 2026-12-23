@@ -219,6 +219,7 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: String(root.preset.name || "")
                     color: root.theme.cardTitle
                     font.weight: Font.DemiBold
@@ -248,6 +249,7 @@ Rectangle {
 
             Label {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: root.subtitle()
                 color: root.theme.textSecondary
                 font.pixelSize: 11
@@ -257,6 +259,7 @@ Rectangle {
             Label {
                 visible: text.length > 0
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: String(root.preset.description || "")
                 color: root.theme.cardText
                 font.pixelSize: 11
@@ -270,6 +273,7 @@ Rectangle {
                     required property string modelData
 
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: modelData
                     color: root.theme.textSecondary
                     font.pixelSize: 10

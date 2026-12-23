@@ -12740,6 +12740,37 @@ void PanelWindowCapabilityTest::freePanelContentFollowsItsRecordAndOrdersItsOwnE
     QCOMPARE(shownIds(), QStringList({folderId, betaId}));
     QVERIFY(window.removePanelContent(panelId, folderId));
     QCOMPARE(window.panelEntryOrder(panelId), QStringList({betaId}));
+
+    // A space at the end of a file's name is part of the name, whether it
+    // comes as an address or as a path.
+    const QString spacedFolder = files.filePath(QStringLiteral("Notes "));
+    const QString spacedFile = files.filePath(QStringLiteral("list "));
+    QVERIFY(QDir().mkpath(spacedFolder));
+    QFile list(spacedFile);
+    QVERIFY(list.open(QIODevice::WriteOnly));
+    list.close();
+    QVERIFY(window.addPanelEntries(panelId, {QUrl::fromLocalFile(spacedFolder).toString(), spacedFile}));
+    const QStringList withSpaces{
+        betaId,
+        QStringLiteral("free-url:") + QString::fromUtf8(QUrl::fromLocalFile(spacedFolder).toEncoded()),
+        QStringLiteral("free-url:") + QString::fromUtf8(QUrl::fromLocalFile(spacedFile).toEncoded())};
+    QCOMPARE(shownIds(), withSpaces);
+    {
+        PanelRegistry reloaded;
+        QCOMPARE(reloaded.panelDefinition(panelId)->content.entryOrder, withSpaces);
+    }
+    // The launchers the edge panels share take it too.
+    const QString sharedId = QStringLiteral("file:") + QFileInfo(spacedFile).canonicalFilePath();
+    const auto pinned = [&window, &sharedId] {
+        const QVariantList entries = window.dockEntries(QStringLiteral("launcher"));
+        return std::any_of(entries.cbegin(), entries.cend(), [&sharedId](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("appId")).toString() == sharedId;
+        });
+    };
+    QVERIFY(window.pinDockUrl(QUrl::fromLocalFile(spacedFile).toString()));
+    QVERIFY(pinned());
+    QVERIFY(window.togglePinnedDockEntry(sharedId));
+    QVERIFY(!pinned());
 }
 
 // The rotation controls exist only where the resolver says

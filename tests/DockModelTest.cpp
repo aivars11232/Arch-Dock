@@ -1,6 +1,7 @@
 #include "DockModel.h"
 #include "WindowModel.h"
 
+#include <KSycoca>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -34,6 +35,8 @@ private slots:
     void onlyEntryRelevantWindowChangesRebuildTheDock();
     void desktopEntriesAreReadWithDesktopEntryRules();
     void capitalLettersInADesktopFileNameKeepTheApplication();
+    void windowClassFindsTheDesktopFileAnUnknownAppIdHides();
+    void windowIdsNeverLookLikeReadings();
     void openApplicationsStandInTheOrderTheyWereOpened();
 
 private:
@@ -615,6 +618,107 @@ void DockModelTest::capitalLettersInADesktopFileNameKeepTheApplication()
         QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Capital"));
         QVERIFY(entry.value(QStringLiteral("canNewInstance")).toBool());
         windowModel.setWindows({});
+    }
+}
+
+// An application may name its windows differently from its desktop file and
+// say so with StartupWMClass; one installed later is found as well.
+void DockModelTest::windowClassFindsTheDesktopFileAnUnknownAppIdHides()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid() && QDir(data.path()).mkpath(QStringLiteral("applications")));
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const auto restore = qScopeGuard([&dataHome]
+    {
+        if (dataHome.isNull())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", dataHome);
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+    const auto install = [&](const QString &fileName, const QString &name, const QByteArray &windowClass)
+    {
+        const QString made = writeDesktopEntry(fileName, name, QStringLiteral("applications-system"));
+        const QString path = data.filePath(QStringLiteral("applications/") + fileName);
+        QFile file(path);
+        if (made.isEmpty() || !QFile::rename(made, path) || !file.open(QIODevice::Append))
+            return QString{};
+        file.write("StartupWMClass=" + windowClass + "\n");
+        return path;
+    };
+    const auto windowOf = [](const QString &appId)
+    {
+        WindowItem window;
+        window.internalId = appId;
+        window.desktopFileName = appId;
+        window.resourceClass = appId;
+        window.caption = QStringLiteral("Title of ") + appId;
+        return window;
+    };
+    const QString renamed = install(QStringLiteral("archdocktest-1234.desktop"),
+                                    QStringLiteral("Renamed"), "ArchDockTestRenamed");
+    // A file with the window's own name comes before one of its class.
+    const QString own = install(QStringLiteral("archdocktestown.desktop"),
+                                QStringLiteral("Own"), "archdocktestother");
+    const QString other = install(QStringLiteral("archdocktest-other.desktop"),
+                                  QStringLiteral("Other"), "archdocktestown");
+    QVERIFY(!renamed.isEmpty() && !own.isEmpty() && !other.isEmpty());
+
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    QVERIFY(model.pinUrl(QUrl::fromLocalFile(renamed)));
+    windowModel.setWindows({windowOf(QStringLiteral("archdocktestrenamed")),
+                            windowOf(QStringLiteral("archdocktestown")),
+                            windowOf(QStringLiteral("archdocktestlater"))});
+    QCOMPARE(model.panelEntries(QStringLiteral("hybrid")).size(), 3);
+    QVariantMap entry = model.applicationEntry(QStringLiteral("archdocktest-1234.desktop"));
+    QVERIFY(entry.value(QStringLiteral("pinned")).toBool());
+    QVERIFY(entry.value(QStringLiteral("running")).toBool());
+    QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Renamed"));
+    QCOMPARE(model.applicationEntry(QStringLiteral("archdocktestown.desktop"))
+                 .value(QStringLiteral("displayName")).toString(), QStringLiteral("Own"));
+    // The same without its launcher.
+    model.removePinnedApplications({QStringLiteral("archdocktest-1234.desktop")});
+    entry = model.applicationEntry(QStringLiteral("archdocktest-1234.desktop"));
+    QVERIFY(entry.value(QStringLiteral("running")).toBool());
+    QVERIFY(entry.value(QStringLiteral("canPin")).toBool());
+    QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Renamed"));
+
+    QVERIFY(!model.applicationEntry(QStringLiteral("archdocktestlater.desktop"))
+                 .value(QStringLiteral("canPin")).toBool());
+    const QString later = install(QStringLiteral("archdocktest-5678.desktop"),
+                                  QStringLiteral("Later"), "ArchDockTestLater");
+    QVERIFY(!later.isEmpty());
+    emit KSycoca::self()->databaseChanged();
+    windowModel.setWindows({windowOf(QStringLiteral("archdocktestlater"))});
+    entry = model.applicationEntry(QStringLiteral("archdocktest-5678.desktop"));
+    QVERIFY(entry.value(QStringLiteral("running")).toBool());
+    QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Later"));
+}
+
+// Ids that begin with "status:" are Arch Dock's own readings; a window that
+// calls itself so gets another one.
+void DockModelTest::windowIdsNeverLookLikeReadings()
+{
+    WindowItem named;
+    named.internalId = QStringLiteral("named");
+    named.desktopFileName = QStringLiteral("status:named");
+    WindowItem classed;
+    classed.internalId = QStringLiteral("classed");
+    classed.resourceClass = QStringLiteral("Status:classed");
+    WindowItem resource;
+    resource.internalId = QStringLiteral("resource");
+    resource.resourceName = QStringLiteral("status:resource");
+    WindowModel windowModel;
+    windowModel.setWindows({named, classed, resource});
+    DockModel model(windowModel);
+    const QVariantList entries = model.panelEntries(QStringLiteral("tasks"));
+    QCOMPARE(entries.size(), 3);
+    for (const QVariant &entry : entries)
+    {
+        const QString appId = entry.toMap().value(QStringLiteral("appId")).toString();
+        QVERIFY2(!appId.startsWith(QStringLiteral("status:")), qPrintable(appId));
+        QVERIFY(!model.applicationEntry(appId).isEmpty());
     }
 }
 

@@ -121,6 +121,28 @@ TestCase {
         item.profiles = list(6, ["Circle", "Work"]);
         agrees("Circle", "after it was deleted");
     }
+    // The open list shows a name as it was typed, as the closed box does.
+    function test_theListShowsNamesAsTyped() {
+        const names = ["Work & Play", "Work Play", "<b>Desk</b>"];
+        const item = page({notice: "Saved “<b>Desk</b>”.", profiles: names.map(function(name, index) {
+            return {id: "profile-" + index, name: name, revision: 1, panelCount: 1};
+        })});
+        compare(findChild(item, "profile-notice").textFormat, Text.PlainText);
+        const box = findChild(item, "profile-selection");
+        box.popup.open();
+        tryCompare(box.popup, "opened", true);
+        const list = box.popup.contentItem;
+        for (let index = 0; index < names.length; ++index) {
+            tryVerify(function() { return list.itemAtIndex(index) !== null; });
+            const row = list.itemAtIndex(index);
+            compare(row.contentItem.text, names[index]);
+            compare(row.contentItem.textFormat, Text.PlainText);
+            compare(row.Accessible.name, names[index]);
+        }
+        mouseClick(list.itemAtIndex(1));
+        tryCompare(box.popup, "visible", false);
+        compare(item.selectedId, "profile-1");
+    }
     function test_explicitButtonsCarryCurrentStableIdentity() {
         const item = page({profiles: [{id: "profile-first", name: "Desk", revision: 4, panelCount: 2}]});
         const requests = spy(item);

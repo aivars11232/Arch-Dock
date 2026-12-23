@@ -385,6 +385,18 @@ void ThemePackageTest::managedCopyIsAtomicAndReusable()
     QVERIFY(second.reusedExisting);
     QCOMPARE(second.package->manifestPath(), first.package->manifestPath());
 
+    // A copy that lost a file is made again in the same place, as one that
+    // was there before.
+    const QString surface = first.package->assetPath(QStringLiteral("surface"));
+    QVERIFY(QFile::remove(surface));
+    const auto repaired = source.package->materialize(managed.path());
+    QVERIFY(repaired.isValid());
+    QVERIFY(repaired.reusedExisting);
+    QCOMPARE(repaired.package->manifestPath(), first.package->manifestPath());
+    QCOMPARE(repaired.package->contentDigest(), source.package->contentDigest());
+    QVERIFY(QFileInfo(surface).isFile());
+    QCOMPARE(QDir(managed.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 1);
+
     QFile sourceAfter(sourceManifest);
     QVERIFY(sourceAfter.open(QIODevice::ReadOnly));
     QCOMPARE(sourceAfter.readAll(), sourceBytes);

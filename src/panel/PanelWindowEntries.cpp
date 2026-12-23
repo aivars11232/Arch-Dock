@@ -826,7 +826,7 @@ bool PanelWindow::pinDockUrls(const QStringList &urls)
     QList<QUrl> pinned;
     for (const QString &urlString : urls)
     {
-        const QUrl url = QUrl::fromUserInput(urlString);
+        const QUrl url = QUrl::fromUserInput(ArchDock::PanelContent::trimmedAddress(urlString));
         if (url.isValid() && !url.isEmpty())
         {
             pinned.append(url);
@@ -952,7 +952,7 @@ bool PanelWindow::addOwnEntries(const QString &panelId, const QStringList &entri
     request.forSeat = forSeat;
     for (const QString &item : entries)
     {
-        const QString trimmed = item.trimmed();
+        const QString trimmed = ArchDock::PanelContent::trimmedAddress(item);
         if (trimmed.isEmpty())
         {
             continue;
@@ -983,7 +983,7 @@ bool PanelWindow::addOwnEntries(const QString &panelId, const QStringList &entri
         {
             continue;
         }
-        request.urls.append(url.toString());
+        request.urls.append(ArchDock::PanelContent::trimmedAddress(url.toString()));
     }
     if (request.urls.isEmpty())
     {
@@ -1016,17 +1016,18 @@ bool PanelWindow::setPanelDecorationSeat(const QString &panelId, const QString &
 bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
 {
     const auto definition = m_panelRegistry.panelDefinition(panelId);
-    const QUrl parsed = QUrl::fromUserInput(url.trimmed());
+    const QUrl parsed = QUrl::fromUserInput(ArchDock::PanelContent::trimmedAddress(url));
     if (!definition || !parsed.isValid() || parsed.isEmpty() || !presetTrialRefusal(panelId).isEmpty())
         return false;
     // On the panel first (already there, it stays as it is), then in the
     // seat, by the id the panel knows it by.
-    const bool added = definition->holdsOwnEntries() ? addOwnEntries(panelId, {parsed.toString()}, true)
-                                                     : pinPanelUrls(panelId, {parsed.toString()});
+    const QString address = ArchDock::PanelContent::trimmedAddress(parsed.toString());
+    const bool added = definition->holdsOwnEntries() ? addOwnEntries(panelId, {address}, true)
+                                                     : pinPanelUrls(panelId, {address});
     if (!added)
         return false;
     const QString entryId = definition->holdsOwnEntries()
-        ? ArchDock::PanelContent::urlEntryId(parsed.toString())
+        ? ArchDock::PanelContent::urlEntryId(address)
         : m_dockModel.applicationIdForUrl(parsed);
     return !entryId.isEmpty() && setPanelDecorationSeat(panelId, entryId);
 }

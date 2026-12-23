@@ -156,6 +156,7 @@ ScrollView {
                     spacing: 2
 
                     Label {
+                        textFormat: Text.PlainText
                         text: StudioThemes.label(root.theme, rowDelegate.modelData.label || "")
                         color: root.theme.heading
                         font.pixelSize: 16
@@ -315,6 +316,7 @@ ScrollView {
                                 Layout.fillWidth: true
                                 // A status source's switch names its live
                                 // reading while Panel Studio shows it.
+                                textFormat: Text.PlainText
                                 text: rowDelegate.modelData.statusEntryId !== undefined && root.studio
                                     && typeof root.studio.statusReadingLabel === "function"
                                     ? root.studio.statusReadingLabel(rowDelegate.modelData)
@@ -327,6 +329,7 @@ ScrollView {
                             Label {
                                 visible: text.length > 0
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: rowDelegate.modelData.description || ""
                                 color: root.theme.hint
                                 font.pixelSize: 10
@@ -338,6 +341,7 @@ ScrollView {
                             visible: rowDelegate.kind === "readonly"
                             Layout.preferredWidth: 260
                             horizontalAlignment: Text.AlignRight
+                            textFormat: Text.PlainText
                             text: root.studio.displayFieldValue(rowDelegate.modelData)
                             color: root.theme.cardText
                             wrapMode: Text.Wrap

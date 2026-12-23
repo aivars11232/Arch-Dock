@@ -62,8 +62,16 @@ private slots:
         panel.segments.last().entryIds.clear();
         QCOMPARE(PanelContentTransaction::segmentEntries(panel, entries, &error, true).size(), 3);
         const QVariantList forged{QVariantMap{{"appId", "status:cpu"}, {"pinned", true}}};
-        QVERIFY(PanelContentTransaction::segmentEntries(panel, forged, &error).isEmpty());
+        QVERIFY(PanelContentTransaction::segmentEntries(panel, forged, &error, true).isEmpty());
         QVERIFY(!error.isEmpty());
+        // A panel being shown leaves out only the entry that is wrong.
+        const QVariantList mixed{forged.first(), entries.at(0), entries.at(2)};
+        QVERIFY(PanelContentTransaction::segmentEntries(panel, mixed, &error, true).isEmpty());
+        QVERIFY(PanelContentTransaction::segmentEntries(panel, forged).isEmpty());
+        const auto shown = PanelContentTransaction::segmentEntries(panel, mixed);
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(shown.first().toMap().value("appId").toString(), kA);
+        QCOMPARE(shown.last().toMap().value("appId").toString(), "status:memory");
     }
     void canonicalOrderCoversEveryEntryExactlyOnce();
     void nativePanelsRefuseEveryOperation();
@@ -273,6 +281,27 @@ void PanelContentTransactionTest::canonicalOrderCoversEveryEntryExactlyOnce()
              QStringLiteral("file:///tmp/Folder/"));
     QVERIFY(PanelContent::urlFromEntryId(kKate).isEmpty());
     QVERIFY(PanelContent::urlEntryId(QString{}).isEmpty());
+
+    // A space that ends a file's name belongs to it; around any other
+    // address, and at a line's end, there is nothing to keep.
+    using namespace Qt::StringLiterals;
+    QCOMPARE(PanelContent::trimmedAddress(u" file:///tmp/My Notes \r\n"_s), u"file:///tmp/My Notes%20"_s);
+    QCOMPARE(PanelContent::trimmedAddress(u"/tmp/My Notes  "_s), u"file:///tmp/My Notes%20%20"_s);
+    QCOMPARE(PanelContent::trimmedAddress(u" /tmp/My Notes\n"_s), u"/tmp/My Notes"_s);
+    QCOMPARE(PanelContent::trimmedAddress(u"file:///tmp/My Notes%20"_s), u"file:///tmp/My Notes%20"_s);
+    QCOMPARE(PanelContent::trimmedAddress(u" https://example.org/a "_s), u"https://example.org/a"_s);
+    QCOMPARE(PanelContent::trimmedAddress(u"org.kde.kate "_s), u"org.kde.kate"_s);
+    QVERIFY(PanelContent::trimmedAddress(u"  "_s).isEmpty());
+    const QString spacedId = PanelContent::urlEntryId(u"file:///tmp/My Notes "_s);
+    QCOMPARE(spacedId, u"free-url:file:///tmp/My%20Notes%20"_s);
+    QCOMPARE(PanelContent::urlFromEntryId(spacedId), u"file:///tmp/My Notes%20"_s);
+    PanelDefinition spaced = freePanel();
+    spaced.content.urls = {PanelContent::urlFromEntryId(spacedId), u"file:///tmp/My Notes"_s};
+    spaced.content.entryOrder = spaced.content.canonicalEntryOrder();
+    const auto reread = PanelDefinition::fromLegacyMap(spaced.toLegacyMap());
+    QVERIFY(reread.has_value());
+    QCOMPARE(reread->content.urls, spaced.content.urls);
+    QVERIFY(reread->content.entryOrder.contains(spacedId));
 
     // The legacy map carries the canonical order and a round trip is stable.
     PanelDefinition definition = freePanel();

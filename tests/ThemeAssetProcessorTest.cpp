@@ -100,7 +100,8 @@ private slots:
     void distinguishesAlphaChannelFromTransparency();
     void producesBoundedCropLayerAndScaleDerivatives();
     void isDeterministicAndReusesValidatedOutput();
-    void rejectsTamperedPublishedOutput();
+    void replacesDamagedPublishedOutput();
+    void coverShowsTheMiddleWithoutScalingTheWholePicture();
     void preservesManualCleanupRequirements();
     void rejectsUnsafeAndOutOfBoundsRequests();
     void rejectsUnsupportedFormatsWithoutExternalExecution();
@@ -258,7 +259,9 @@ void ThemeAssetProcessorTest::isDeterministicAndReusesValidatedOutput()
     QCOMPARE(fileBytes(sourcePath), before);
 }
 
-void ThemeAssetProcessorTest::rejectsTamperedPublishedOutput()
+// A kept copy that is damaged is never used: importing the same picture again
+// puts a good one in its place.
+void ThemeAssetProcessorTest::replacesDamagedPublishedOutput()
 {
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());
@@ -270,14 +273,104 @@ void ThemeAssetProcessorTest::rejectsTamperedPublishedOutput()
     const auto first = ThemeAssetProcessor::process(request);
     QVERIFY2(first.isValid(), qPrintable(first.primaryCode()));
     QVERIFY(!first.derivatives.isEmpty());
-    QVERIFY(writeBytes(first.derivatives.constFirst().absolutePath,
-                       QByteArrayLiteral("tampered")));
+    const QString derivativePath = first.derivatives.constFirst().absolutePath;
+    const QByteArray good = fileBytes(derivativePath);
+    QVERIFY(!good.isEmpty());
 
+    QVERIFY(writeBytes(derivativePath, QByteArrayLiteral("tampered")));
     const auto second = ThemeAssetProcessor::process(request);
-    QVERIFY(!second.isValid());
-    QCOMPARE(second.primaryCode(), QStringLiteral("invalid-value"));
-    QCOMPARE(fileBytes(first.derivatives.constFirst().absolutePath),
-             QByteArrayLiteral("tampered"));
+    QVERIFY2(second.isValid(), qPrintable(second.primaryCode()));
+    QVERIFY(!second.reusedExisting);
+    QCOMPARE(second.outputDirectory, first.outputDirectory);
+    QCOMPARE(fileBytes(derivativePath), good);
+
+    QVERIFY(QFile::remove(first.metadataPath));
+    const auto third = ThemeAssetProcessor::process(request);
+    QVERIFY2(third.isValid(), qPrintable(third.primaryCode()));
+    QCOMPARE(fileBytes(derivativePath), good);
+    // Neither the damaged folders nor anything half made stays behind.
+    const QStringList kept = QDir(request.managedOutputRoot).entryList(
+        QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+    QCOMPARE(kept, QStringList{QFileInfo(first.outputDirectory).fileName()});
+
+    // A link in the folder's place leads elsewhere: neither it nor what it
+    // points to is touched.
+    const QString elsewhere = QDir(temporary.path()).filePath(QStringLiteral("elsewhere"));
+    QVERIFY(QDir().rename(first.outputDirectory, elsewhere));
+    const QString linkedFile = QDir(elsewhere).filePath(QFileInfo(derivativePath).fileName());
+    QVERIFY(writeBytes(linkedFile, QByteArrayLiteral("tampered")));
+    QVERIFY(QFile::link(elsewhere, first.outputDirectory));
+    const auto linked = ThemeAssetProcessor::process(request);
+    QVERIFY(!linked.isValid());
+    QCOMPARE(linked.primaryCode(), QStringLiteral("invalid-value"));
+    QVERIFY(QFileInfo(first.outputDirectory).isSymLink());
+    QCOMPARE(fileBytes(linkedFile), QByteArrayLiteral("tampered"));
+}
+
+// Only the part that is seen is scaled. The result is the whole picture's,
+// scaled until it covers the panel and cut to its middle.
+void ThemeAssetProcessorTest::coverShowsTheMiddleWithoutScalingTheWholePicture()
+{
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const auto covered = [&temporary](const QImage &source, const QString &id, const QSize &target)
+    {
+        const QString path = QDir(temporary.path()).filePath(id + QStringLiteral(".png"));
+        if (!source.save(path, "PNG"))
+            return QImage{};
+        auto request = baseRequest(
+            path, QDir(temporary.path()).filePath(QStringLiteral("output")), id);
+        request.targetSize = target;
+        request.fit = QStringLiteral("cover");
+        const auto result = ThemeAssetProcessor::process(request);
+        const auto *variant = derivativeById(result, QStringLiteral("scale-1000"));
+        return variant ? QImage(variant->absolutePath).convertToFormat(QImage::Format_ARGB32) : QImage{};
+    };
+
+    struct Case { QSize source; QSize target; };
+    int number = 0;
+    for (const Case &sizes : {Case{{320, 200}, {96, 20}}, Case{{200, 320}, {20, 96}},
+                              Case{{40, 60}, {160, 19}}, Case{{61, 40}, {19, 160}},
+                              Case{{160, 90}, {320, 180}}})
+    {
+        QImage source(sizes.source, QImage::Format_ARGB32);
+        for (int y = 0; y < source.height(); ++y)
+            for (int x = 0; x < source.width(); ++x)
+                source.setPixel(x, y, qRgb(255 * x / source.width(), 255 * y / source.height(), 90));
+        const QImage result = covered(source, QStringLiteral("cover-%1").arg(++number), sizes.target);
+        QCOMPARE(result.size(), sizes.target);
+        const QImage whole = source.scaled(
+            sizes.target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const QImage expected = whole.copy(QRect(
+            QPoint((whole.width() - sizes.target.width()) / 2,
+                   (whole.height() - sizes.target.height()) / 2), sizes.target));
+        // One pixel of the result is at most this much of the shades above.
+        const int step = 2 + 255 / qMin(whole.width(), whole.height());
+        for (int y = 0; y < result.height(); ++y)
+            for (int x = 0; x < result.width(); ++x)
+            {
+                const QRgb is = result.pixel(x, y);
+                const QRgb should = expected.pixel(x, y);
+                QCOMPARE(qAlpha(is), 255);
+                if (qAbs(qRed(is) - qRed(should)) > step || qAbs(qGreen(is) - qGreen(should)) > step)
+                    QFAIL(qPrintable(QStringLiteral("picture %1 differs at %2, %3").arg(number).arg(x).arg(y)));
+            }
+    }
+
+    // As a whole this strip would be 4096 pixels wide and 16 million high.
+    QImage strip(QSize(2, 8192), QImage::Format_ARGB32);
+    strip.fill(qRgb(128, 128, 128));
+    for (int y = 4000; y < 4192; ++y)
+        for (int x = 0; x < 2; ++x)
+            strip.setPixel(x, y, qRgb(0, 160, 0));
+    const QImage result = covered(strip, QStringLiteral("strip"), QSize(4096, 32));
+    QCOMPARE(result.size(), QSize(4096, 32));
+    for (const QPoint &point : {QPoint(0, 0), QPoint(2048, 16), QPoint(4095, 31)})
+    {
+        const QRgb shown = result.pixel(point);
+        QCOMPARE(qAlpha(shown), 255);
+        QVERIFY(qRed(shown) <= 2 && qAbs(qGreen(shown) - 160) <= 2 && qBlue(shown) <= 2);
+    }
 }
 
 void ThemeAssetProcessorTest::preservesManualCleanupRequirements()

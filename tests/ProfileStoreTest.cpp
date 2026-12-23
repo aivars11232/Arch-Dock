@@ -486,6 +486,64 @@ private slots:
         QVERIFY(!destination.importProfile(escaping, {}, &error));
         QCOMPARE(error, QString("unsafe-profile-asset-reference"));
     }
+    // An icon's own picture never stops an export: a link is followed, and one
+    // that is gone or may not travel leaves the icon as its application has it.
+    void iconPicturesThatCannotTravelAreLeftOut()
+    {
+        QTemporaryDir directory;
+        const QString real = directory.filePath("real.svg");
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'/>";
+        QVERIFY(writeBytes(real, svg));
+        QVERIFY(QFile::link(real, directory.filePath("link.svg")));
+        QVERIFY(writeBytes(directory.filePath("packed.svgz"), "compressed"));
+        QVERIFY(writeBytes(directory.filePath("unsafe.svg"),
+            "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'><script>alert(1)</script></svg>"));
+        const auto address = [&directory](const char *name) {
+            return QUrl::fromLocalFile(directory.filePath(QString::fromLatin1(name))).toString();
+        };
+        auto profile = example();
+        auto &overrides = profile.panels.first().iconStyle.perEntryOverrides;
+        overrides["desktop.link.desktop"].customGlyph = address("link.svg");
+        overrides["desktop.path.desktop"].customGlyph = real;
+        overrides["desktop.named.desktop"].customGlyph = "utilities-terminal";
+        overrides["desktop.gone.desktop"].customGlyph = address("gone.png");
+        overrides["desktop.packed.desktop"].customGlyph = address("packed.svgz");
+        // Twice: a picture that was refused once is refused again.
+        overrides["desktop.unsafe-a.desktop"].customGlyph = address("unsafe.svg");
+        overrides["desktop.unsafe-b.desktop"].customGlyph = address("unsafe.svg");
+        overrides["desktop.remote.desktop"].customGlyph = "https://example.invalid/icon.png";
+        overrides["desktop.labelled.desktop"].customGlyph = address("gone.png");
+        overrides["desktop.labelled.desktop"].customLabel = "Mine";
+        ProfileStore source(directory.filePath("source"));
+        const auto saved = source.save(profile);
+        QVERIFY(saved);
+        QCOMPARE(saved->panels.first().iconStyle.perEntryOverrides.size(), qsizetype(9));
+
+        const QString path = directory.filePath("icons.json");
+        QString error;
+        QVERIFY2(source.exportProfile(saved->id, saved->revision, path, &error), qPrintable(error));
+        QCOMPARE(source.load(saved->id), saved);
+        QFile exported(path);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        QVERIFY(!exported.readAll().contains(directory.path().toUtf8()));
+
+        ProfileStore destination(directory.filePath("destination"));
+        const auto imported = destination.importProfile(path, {}, &error);
+        QVERIFY2(imported.has_value(), qPrintable(error));
+        const auto &icons = imported->panels.first().iconStyle.perEntryOverrides;
+        QCOMPARE(icons.keys(), QStringList({"desktop.labelled.desktop", "desktop.link.desktop",
+                                            "desktop.named.desktop", "desktop.path.desktop"}));
+        QVERIFY(icons["desktop.labelled.desktop"].customGlyph.isEmpty());
+        QCOMPARE(icons["desktop.labelled.desktop"].customLabel, QString("Mine"));
+        QCOMPARE(icons["desktop.named.desktop"].customGlyph, QString("utilities-terminal"));
+        for (const char *key : {"desktop.link.desktop", "desktop.path.desktop"})
+        {
+            QFile copy(QUrl(icons[QString::fromLatin1(key)].customGlyph).toLocalFile());
+            QVERIFY2(copy.fileName().startsWith(destination.rootDirectory() + "/assets/"), key);
+            QVERIFY(copy.open(QIODevice::ReadOnly));
+            QCOMPARE(copy.readAll(), svg);
+        }
+    }
     // Three large photos, 36 MiB together, travel with the profile.
     void largePhotosTravelWithTheProfile()
     {

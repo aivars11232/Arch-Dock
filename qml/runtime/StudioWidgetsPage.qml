@@ -100,6 +100,7 @@ ColumnLayout {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: widgetRow.name
                     color: root.theme.text
                     font.pixelSize: 12
@@ -220,6 +221,7 @@ ColumnLayout {
 
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: choice.name
                         color: choice.enabled ? root.theme.text : root.theme.textMuted
                         font.pixelSize: 11
@@ -245,6 +247,7 @@ ColumnLayout {
         objectName: "studio-bar-widget-none-found"
         visible: root.choosing && root.found.length === 0
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: search.text.trim().length > 0
             ? qsTr("No widget matches “%1”.").arg(search.text.trim())
             : qsTr("No Plasma widgets were found.")
@@ -256,6 +259,7 @@ ColumnLayout {
         objectName: "studio-bar-widget-notice"
         visible: text.length > 0
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: root.notice
         color: root.theme.warning
         wrapMode: Text.Wrap

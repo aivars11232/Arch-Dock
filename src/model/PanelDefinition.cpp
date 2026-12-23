@@ -1662,9 +1662,31 @@ QVariantMap PanelDefinition::toPersistedMap() const
     return record;
 }
 
+QString PanelContent::trimmedAddress(const QString &address)
+{
+    const QString trimmed = address.trimmed();
+    QString whole = address.mid(address.indexOf(trimmed));
+    // An address read from a list may still have its line end.
+    while (whole.endsWith(QLatin1Char('\n')) || whole.endsWith(QLatin1Char('\r')))
+    {
+        whole.chop(1);
+    }
+    if (whole.size() <= trimmed.size())
+    {
+        return trimmed;
+    }
+    if (trimmed.startsWith(QLatin1Char('/')))
+    {
+        return trimmedAddress(QUrl::fromLocalFile(whole).toString());
+    }
+    return trimmed.startsWith(QStringLiteral("file:"), Qt::CaseInsensitive)
+        ? trimmed + QString::fromLatin1(QUrl::toPercentEncoding(whole.mid(trimmed.size())))
+        : trimmed;
+}
+
 QString PanelContent::urlEntryId(const QString &url)
 {
-    const QUrl parsed(url.trimmed());
+    const QUrl parsed(trimmedAddress(url));
     if (!parsed.isValid() || parsed.isEmpty())
     {
         return {};
@@ -1684,7 +1706,8 @@ QString PanelContent::urlFromEntryId(const QString &entryId)
         return {};
     }
     const QUrl parsed = QUrl::fromEncoded(entryId.mid(9).toUtf8());
-    return parsed.isValid() && !parsed.isEmpty() ? parsed.toString() : QString{};
+    return parsed.isValid() && !parsed.isEmpty()
+        ? trimmedAddress(parsed.toString()) : QString{};
 }
 
 QStringList PanelContent::knownEntryIds() const

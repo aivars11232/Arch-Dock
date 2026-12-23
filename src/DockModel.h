@@ -150,13 +150,16 @@ private:
         bool pinned = false;
     };
 
-    static QString applicationIdForWindow(const WindowItem &window);
+    QString applicationIdForWindow(const WindowItem &window);
     static QString normalizedDesktopId(const QString &identifier);
     // The desktop file whose StartupWMClass names this window class.
-    static QString desktopFileForResourceClass(const QString &resourceClass);
+    QString desktopFileForResourceClass(const QString &resourceClass);
+    // The desktop file a window names; where neither a file nor a pinned
+    // application has that name, the one its window class leads to.
+    QString desktopFileNamedByWindow(const WindowItem &window);
     // The desktop file of a window's application, `pinnedFileName` where the
     // application is pinned.
-    static QString desktopFileNameForWindow(const WindowItem &window, const QString &pinnedFileName);
+    QString desktopFileNameForWindow(const WindowItem &window, const QString &pinnedFileName);
     static void hydrateDesktopEntry(DockApplication &application);
     static QString folderPath(const DockApplication &application);
 
@@ -175,4 +178,7 @@ private:
     QStringList m_order;
     QHash<QString, QString> m_legacyCustomIcons;
     QHash<QString, int> m_nextWindowByApplication;
+    // Answers of desktopFileForResourceClass(), empty ones too, kept until
+    // the installed applications change.
+    QHash<QString, QString> m_desktopFileByResourceClass;
 };

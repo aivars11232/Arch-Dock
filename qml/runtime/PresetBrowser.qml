@@ -239,6 +239,7 @@ Item {
 
                 Label {
                     Layout.fillWidth: !renameField.visible
+                    textFormat: Text.PlainText
                     text: !root.pendingAction ? ""
                         : root.pendingAction.type === "rename"
                             ? qsTr("Rename “%1” to").arg(root.pendingAction.name)
@@ -390,6 +391,7 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: root.artworkRow ? String(root.artworkRow.description || "") : ""
                     color: root.theme.description
                     font.pixelSize: 11

@@ -144,6 +144,9 @@ struct PanelContent
     bool showProgress = true;
     bool showTemporaryStatus = true;
 
+    // An address without the space around it. A space that ends a file's own
+    // name is part of it and is written %20.
+    [[nodiscard]] static QString trimmedAddress(const QString &address);
     [[nodiscard]] static QString urlEntryId(const QString &url);
     [[nodiscard]] static bool isUrlEntryId(const QString &entryId);
     [[nodiscard]] static QString urlFromEntryId(const QString &entryId);

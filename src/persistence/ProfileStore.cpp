@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 
 namespace ArchDock
@@ -220,7 +221,12 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
                   "a profile that was imported could not be backed up, and so never applied");
     qint64 totalBytes = 0;
     QSet<QString> counted;
-    const auto fail = [code](const QString &reason) { error(code, reason); return false; };
+    QString refusal;
+    const auto fail = [code, &refusal](const QString &reason) {
+        refusal = reason;
+        error(code, reason);
+        return false;
+    };
     if (!safeRoot(destinationRoot) || (importing && !safeRoot(sourceRoot)))
         return fail(QStringLiteral("unsafe-profile-asset-root"));
     const auto transfer = [&](QString &reference, bool manifest) -> bool {
@@ -274,13 +280,13 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
                 return fail(QStringLiteral("profile-asset-outside-package"));
             if (!counted.contains(canonical))
             {
+                if (asset.kind == QStringLiteral("vector") &&
+                    (assetInfo.suffix().toLower() != QStringLiteral("svg") || !safeSvg(path)))
+                    return fail(QStringLiteral("unsafe-profile-svg"));
                 totalBytes += assetInfo.size();
                 counted.insert(canonical);
                 if (totalBytes > maximumTransferBytes || counted.size() > 256)
                     return fail(QStringLiteral("profile-assets-limit-exceeded"));
-                if (asset.kind == QStringLiteral("vector") &&
-                    (assetInfo.suffix().toLower() != QStringLiteral("svg") || !safeSvg(path)))
-                    return fail(QStringLiteral("unsafe-profile-svg"));
             }
         }
         const auto copied = loaded.package->materialize(destinationRoot);
@@ -293,6 +299,22 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
             return fail(QStringLiteral("unsafe-profile-asset-reference"));
         reference = importing ? QUrl::fromLocalFile(path).toString()
             : QStringLiteral("profile-asset:") + relative;
+        return true;
+    };
+    // An icon's own picture is an extra too. The file a link leads to is
+    // exported; an icon whose picture is gone, is not on this computer or may
+    // not travel has the picture of its application again.
+    const auto exportGlyph = [&](QString &glyph) {
+        const QString path = QDir::isAbsolutePath(glyph) ? glyph : QUrl(glyph).toLocalFile();
+        const QFileInfo file(QFileInfo(path).canonicalFilePath());
+        if (file.isFile() && file.isReadable() && safeAssetRelativePath(file.fileName()))
+        {
+            glyph = QUrl::fromLocalFile(file.filePath()).toString(QUrl::FullyEncoded);
+            if (transfer(glyph, false)) return true;
+            if (refusal == QStringLiteral("profile-assets-limit-exceeded") ||
+                refusal == QStringLiteral("profile-asset-copy-failed")) return false;
+        }
+        glyph.clear();
         return true;
     };
     for (auto &panel : profile.panels)
@@ -308,15 +330,20 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
             return transfer(picture, false);
         };
         if (!forEachPicture(surface, transferPicture)) return false;
-        for (auto it = panel.iconStyle.perEntryOverrides.begin(); it != panel.iconStyle.perEntryOverrides.end(); ++it)
+        auto &overrides = panel.iconStyle.perEntryOverrides;
+        for (auto it = overrides.begin(); it != overrides.end();)
         {
             QString &glyph = it.value().customGlyph;
-            if (glyph.startsWith(QStringLiteral("profile-asset:")) || QUrl(glyph).isLocalFile())
+            const bool themeIcon = (!QUrl(glyph).isValid() || QUrl(glyph).scheme().isEmpty()) &&
+                !glyph.contains(QLatin1Char('/')) && !glyph.contains(QLatin1Char('\\'));
+            if (!importing)
+            { if (!themeIcon && !exportGlyph(glyph)) return false; }
+            else if (glyph.startsWith(QStringLiteral("profile-asset:")) || QUrl(glyph).isLocalFile())
             { if (!transfer(glyph, false)) return false; }
-            else if (QUrl(glyph).isValid() && !QUrl(glyph).scheme().isEmpty())
+            else if (!themeIcon)
                 return fail(QStringLiteral("unsafe-profile-glyph"));
-            else if (glyph.contains(QLatin1Char('/')) || glyph.contains(QLatin1Char('\\')))
-                return fail(QStringLiteral("unsafe-profile-glyph"));
+            // A record without a value is not a valid one.
+            it = it.value().isEmpty() ? overrides.erase(it) : std::next(it);
         }
     }
     return true;

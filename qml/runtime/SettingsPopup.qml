@@ -3138,6 +3138,7 @@ Window {
                 + Math.max(titleLead.x + titleLead.width,
                            parent.width - closeButton.x))))
             // The name as edited: the panel is shown with its draft.
+            textFormat: Text.PlainText
             text: root.newPanelPicked ? root.newPanelName(root.newPanelEdge)
                 : root.profileMode ? qsTr("%1 · profile “%2”").arg(root.editedPanelName)
                     .arg(root.editedProfile ? root.editedProfile.name : "")
@@ -3347,6 +3348,7 @@ Window {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: qsTr("Editing “%1” in the profile “%2”. Apply saves the profile; the panels on your desktop change only when you apply the profile.")
                         .arg(root.editedPanelName).arg(root.editedProfile ? root.editedProfile.name : "")
                     color: root.studioTheme.text
@@ -3459,6 +3461,7 @@ Window {
                             readonly property string kindText: modelData.kind === "free" ? qsTr("free panel")
                                 : modelData.kind === "bar" ? qsTr("bar on the %1 edge").arg(String(modelData.edge || ""))
                                 : qsTr("panel on the %1 edge").arg(String(modelData.edge || ""))
+                            textFormat: Text.PlainText
                             text: qsTr("%1 (%2), removed %3")
                                 .arg(String(modelData.name || qsTr("Panel")))
                                 .arg(kindText)
@@ -3508,6 +3511,7 @@ Window {
                         id: previewCardTitle
                         objectName: "panel-studio-preview-title"
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.auditionActive ? qsTr("Desktop preview active — saved settings unchanged") : root.presetPreviewActive
                             ? qsTr("Preset preview — %1").arg(String(root.selectedPresetCard.name || ""))
                             : qsTr("Live renderer preview")
@@ -3971,6 +3975,7 @@ Window {
             visible: text.length > 0
             Layout.fillWidth: true
             Layout.maximumHeight: footer.height
+            textFormat: Text.PlainText
             text: [root.studioError, root.studioWarning].filter(function(message) {
                 return message.length > 0;
             }).join("  ·  ")

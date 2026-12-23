@@ -1,6 +1,8 @@
 // The bounded image pipeline behind imported theme artwork.
 #include "ThemeAssetProcessor.h"
 
+#include "ManagedDirectory.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -67,6 +69,25 @@ QVariantMap rectMap(const QRect &rect)
     };
 }
 
+// The middle of a picture that is seen when it covers `target`, with a pixel
+// more on either side for the scaling. Cut out before scaling: a long strip
+// that covers a wide panel would be enormous as a whole.
+QRect coveringPart(const QSize &source, const QSize &target)
+{
+    const qreal scale = qMax(qreal(target.width()) / source.width(),
+                             qreal(target.height()) / source.height());
+    const auto length = [scale](int whole, int shown)
+    {
+        const int needed = int(std::ceil(shown / scale)) + 2;
+        // As much is cut off on one side as on the other.
+        return needed >= whole ? whole : needed + (whole - needed) % 2;
+    };
+    const QSize part(length(source.width(), target.width()),
+                     length(source.height(), target.height()));
+    return QRect(QPoint((source.width() - part.width()) / 2,
+                        (source.height() - part.height()) / 2), part);
+}
+
 QImage fittedImage(const QImage &source,
                    const QSize &targetSize,
                    const QString &fit)
@@ -88,12 +109,12 @@ QImage fittedImage(const QImage &source,
         return result;
     }
 
+    const bool cover = fit == QStringLiteral("cover");
     const Qt::AspectRatioMode aspectMode = fit == QStringLiteral("stretch")
         ? Qt::IgnoreAspectRatio
-        : (fit == QStringLiteral("cover")
-               ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
-    const QImage scaled = source.scaled(
-        targetSize, aspectMode, Qt::SmoothTransformation);
+        : (cover ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+    const QImage scaled = (cover ? source.copy(coveringPart(source.size(), targetSize)) : source)
+        .scaled(targetSize, aspectMode, Qt::SmoothTransformation);
     painter.drawImage(
         QPoint((targetSize.width() - scaled.width()) / 2,
                (targetSize.height() - scaled.height()) / 2),
@@ -693,7 +714,9 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
     result.contentKey = QString::fromLatin1(settingsDigest(settings).toHex());
     const QString finalDirectory = QDir(managedRoot).filePath(
         request.assetId + QLatin1Char('-') + result.contentKey.left(16));
-    if (QFileInfo::exists(finalDirectory))
+    // A kept copy that is damaged gives way to the one made here.
+    const bool damaged = QFileInfo::exists(finalDirectory);
+    if (damaged)
     {
         const auto existing = loadPublished(
             finalDirectory, result.contentKey, result.inspection);
@@ -701,10 +724,13 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
         {
             return *existing;
         }
-        result.diagnostics.append(processorDiagnostic(
-            QStringLiteral("invalid-value"), QStringLiteral("/managedOutputRoot"),
-            QStringLiteral("existing derivative directory failed revalidation")));
-        return result;
+        if (!isReplaceableDirectory(finalDirectory))
+        {
+            result.diagnostics.append(processorDiagnostic(
+                QStringLiteral("invalid-value"), QStringLiteral("/managedOutputRoot"),
+                QStringLiteral("existing derivative directory failed revalidation")));
+            return result;
+        }
     }
 
     QTemporaryDir staging(QDir(managedRoot).filePath(
@@ -783,7 +809,7 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
             QStringLiteral("source changed while derivatives were generated")));
         return result;
     }
-    if (!QDir().rename(staging.path(), finalDirectory))
+    if (!publishDirectory(staging.path(), finalDirectory, damaged))
     {
         const auto concurrent = loadPublished(
             finalDirectory, result.contentKey, result.inspection);

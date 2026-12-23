@@ -210,6 +210,27 @@ TestCase {
         compare(editor.draftErrorMessage, "The panel changed elsewhere.")
     }
 
+    // The labels under `item` that show `text`.
+    function labelsShowing(item, text) {
+        let found = item.textFormat !== undefined && item.text === text ? [item] : []
+        for (let index = 0; index < item.children.length; ++index)
+            found = found.concat(labelsShowing(item.children[index], text))
+        return found
+    }
+
+    // The name comes from the application's desktop file.
+    function test_aNameWithMarkupIsShownAsTyped() {
+        const name = "<h1>Tool</h1>"
+        const shown = snapshot()
+        shown.baseLabel = name
+        const editor = createTemporaryObject(editorComponent, testCase, { editorSnapshot: shown })
+        verify(editor !== null)
+        const labels = labelsShowing(editor, name)
+        verify(labels.length > 0)
+        for (const label of labels)
+            compare(label.textFormat, Text.PlainText)
+    }
+
     function test_unknownStylesAndEmptyNoopCannotBeSubmitted() {
         const editor = createEditor({})
         verify(!editor.setStyleReference("not-shipped"))

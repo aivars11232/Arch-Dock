@@ -1,6 +1,8 @@
 // The theme package reader, validator and materializer.
 #include "ThemePackage.h"
 
+#include "ManagedDirectory.h"
+
 #include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDir>
@@ -2852,7 +2854,9 @@ ThemePackageMaterializeResult ThemePackage::materialize(
     const QString token = QString::fromLatin1(m_contentDigest.toHex().left(16));
     const QString finalPath = QDir(canonicalManagedRoot).filePath(
         m_definition.id + QLatin1Char('-') + token);
-    if (QFileInfo::exists(finalPath))
+    // A kept copy that is damaged gives way to the one made here.
+    const bool damaged = QFileInfo::exists(finalPath);
+    if (damaged)
     {
         ThemePackageLoadResult existing = ThemePackage::load(
             QDir(finalPath).filePath(manifestFileName));
@@ -2863,9 +2867,12 @@ ThemePackageMaterializeResult ThemePackage::materialize(
             result.reusedExisting = true;
             return result;
         }
-        result.diagnostics = materializationError(
-            QStringLiteral("managed theme destination conflicts with different content"));
-        return result;
+        if (!isReplaceableDirectory(finalPath))
+        {
+            result.diagnostics = materializationError(
+                QStringLiteral("managed theme destination conflicts with different content"));
+            return result;
+        }
     }
 
     QTemporaryDir staging(QDir(canonicalManagedRoot).filePath(
@@ -2927,7 +2934,7 @@ ThemePackageMaterializeResult ThemePackage::materialize(
         }
         return result;
     }
-    if (!QDir().rename(staging.path(), finalPath))
+    if (!publishDirectory(staging.path(), finalPath, damaged))
     {
         ThemePackageLoadResult concurrent = ThemePackage::load(
             QDir(finalPath).filePath(manifestFileName));
@@ -2957,6 +2964,7 @@ ThemePackageMaterializeResult ThemePackage::materialize(
         return result;
     }
     result.package = std::move(published.package);
+    result.reusedExisting = damaged;
     return result;
 }
 

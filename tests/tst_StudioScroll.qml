@@ -64,6 +64,31 @@ TestCase {
         compare(item.contentItem.contentY, end)
     }
 
+    // A row's description can name an imported package, and a heading a
+    // segment: both are shown as they were typed.
+    function test_namesInRowsAreShownAsTyped() {
+        const heading = "1. <b>left</b>"
+        const description = "Theme package \"<h1>Mine</h1>\" imported"
+        const item = createTemporaryObject(formComponent, testCase, {studio: studio, rows: [
+            {key: "heading", kind: "section", label: heading},
+            {key: "package", kind: "actions", label: "Package", description: description, actions: []}]})
+        verify(item !== null)
+        verify(waitForRendering(item))
+        const shown = []
+        const look = function(node) {
+            if (node instanceof Text && (node.text === heading || node.text === description))
+                shown.push(node)
+            for (let index = 0; index < node.children.length; ++index)
+                look(node.children[index])
+        }
+        look(item)
+        for (const words of [heading, description])
+            verify(shown.some(function(label) { return label.visible && label.text === words }), words)
+        for (const label of shown)
+            if (label.visible)
+                compare(label.textFormat, Text.PlainText, label.text)
+    }
+
     function rowsWith(extra) {
         const rows = []
         for (let i = 0; i < 20; ++i)

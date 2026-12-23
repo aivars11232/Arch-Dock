@@ -16,6 +16,7 @@
 #include <KIO/DesktopExecParser>
 #include <KService>
 #include <KServiceAction>
+#include <KSycoca>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -82,6 +83,13 @@ namespace
             ? name : name + QStringLiteral(".desktop");
     }
 
+    // Ids that begin with "status:" belong to Arch Dock's own readings
+    // (SystemStatus), and an application may call itself anything.
+    QString withoutStatusPrefix(const QString &id)
+    {
+        return id.startsWith(QStringLiteral("status:")) ? QStringLiteral("window:") + id : id;
+    }
+
     // The fields the dock shows from a desktop file, read with KDE's reader
     // (the Desktop Entry rules: escapes, translated names; a generic INI
     // reader splits values at commas). The dock is rebuilt whenever a running
@@ -145,6 +153,8 @@ DockModel::DockModel(WindowModel &windowModel, QObject *parent)
                 if (shown)
                     rebuild();
             });
+    connect(KSycoca::self(), &KSycoca::databaseChanged, this,
+            [this] { m_desktopFileByResourceClass.clear(); });
 
     rebuild();
 }
@@ -1005,27 +1015,34 @@ void DockModel::move(int from, int to)
     rebuild();
 }
 
+QString DockModel::desktopFileNamedByWindow(const WindowItem &window)
+{
+    const QString ownName = withDesktopEnding(window.desktopFileName);
+    if (!ownName.isEmpty())
+    {
+        const QString ownId = normalizedDesktopId(ownName);
+        if (!desktopFilePath(ownName).isEmpty() || !desktopFilePath(ownId).isEmpty() ||
+            std::any_of(m_pinnedApplications.cbegin(), m_pinnedApplications.cend(),
+                        [&ownId](const PinnedApplication &pinned) { return pinned.appId == ownId; }))
+        {
+            return ownName;
+        }
+    }
+    const QString classFile = desktopFileForResourceClass(window.resourceClass);
+    return classFile.isEmpty() ? ownName : classFile;
+}
+
 QString DockModel::applicationIdForWindow(const WindowItem &window)
 {
-    const QString desktopId = normalizedDesktopId(window.desktopFileName);
+    const QString desktopId = normalizedDesktopId(desktopFileNamedByWindow(window));
     if (!desktopId.isEmpty())
     {
         return desktopId;
     }
 
     const QString resourceClass = window.resourceClass.trimmed().toLower();
-    const QString mappedDesktopId = normalizedDesktopId(desktopFileForResourceClass(resourceClass));
-    if (!mappedDesktopId.isEmpty())
-    {
-        return mappedDesktopId;
-    }
-
-    if (!resourceClass.isEmpty())
-    {
-        return resourceClass;
-    }
-
-    return window.resourceName.trimmed().toLower();
+    return withoutStatusPrefix(
+        resourceClass.isEmpty() ? window.resourceName.trimmed().toLower() : resourceClass);
 }
 
 QString DockModel::desktopFileNameForWindow(const WindowItem &window, const QString &pinnedFileName)
@@ -1033,9 +1050,7 @@ QString DockModel::desktopFileNameForWindow(const WindowItem &window, const QStr
     // The file system tells capital letters from small ones, so the file is
     // looked for by its real name; the small-letter id finds one whose
     // window names it in another case.
-    const QString ownName = withDesktopEnding(window.desktopFileName);
-    for (const QString &name : {pinnedFileName, ownName,
-             ownName.isEmpty() ? desktopFileForResourceClass(window.resourceClass) : QString{}})
+    for (const QString &name : {pinnedFileName, desktopFileNamedByWindow(window)})
     {
         if (!desktopFilePath(name).isEmpty())
         {
@@ -1074,7 +1089,7 @@ QString DockModel::normalizedDesktopId(const QString &identifier)
         desktopId += QStringLiteral(".desktop");
     }
 
-    return desktopId.toLower();
+    return withoutStatusPrefix(desktopId.toLower());
 }
 
 QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
@@ -1085,9 +1100,8 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
         return {};
     }
 
-    static QHash<QString, QString> resourceClassDesktopFiles;
-    const auto cached = resourceClassDesktopFiles.constFind(normalizedResourceClass);
-    if (cached != resourceClassDesktopFiles.cend())
+    const auto cached = m_desktopFileByResourceClass.constFind(normalizedResourceClass);
+    if (cached != m_desktopFileByResourceClass.cend())
     {
         return cached.value();
     }
@@ -1117,12 +1131,12 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
                 continue;
             }
 
-            resourceClassDesktopFiles.insert(normalizedResourceClass, desktopFilePath);
+            m_desktopFileByResourceClass.insert(normalizedResourceClass, desktopFilePath);
             return desktopFilePath;
         }
     }
 
-    resourceClassDesktopFiles.insert(normalizedResourceClass, {});
+    m_desktopFileByResourceClass.insert(normalizedResourceClass, {});
     return {};
 }
 

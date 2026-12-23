@@ -249,6 +249,7 @@ Item {
 
         Label {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: root.previewLabel
             color: root.theme.textSecondary
             elide: Text.ElideRight
@@ -395,6 +396,7 @@ Item {
         Label {
             Layout.fillWidth: true
             visible: root.draftErrorMessage.length > 0
+            textFormat: Text.PlainText
             text: root.draftErrorMessage
             color: root.theme.error
             wrapMode: Text.WordWrap

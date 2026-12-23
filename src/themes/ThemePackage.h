@@ -96,6 +96,8 @@ struct ThemePackageMaterializeResult
 {
     std::optional<ThemePackage> package;
     QVector<ThemeValidationDiagnostic> diagnostics;
+    // The folder stood there before, whole or repaired just now: other panels
+    // may use it, so an import that fails later must not delete it.
     bool reusedExisting = false;
 
     [[nodiscard]] bool isValid() const;

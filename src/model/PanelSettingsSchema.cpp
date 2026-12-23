@@ -2,6 +2,7 @@
 #include "PanelSettingsSchema.h"
 
 #include "../PanelPlacement.h"
+#include "PanelDefinition.h"
 
 #include <QHash>
 #include <QMetaType>
@@ -214,7 +215,8 @@ QStringList normalizedStringList(const QVariant &value, bool urls)
     QStringList result;
     for (const QString &candidate : candidates)
     {
-        QString normalized = candidate.trimmed();
+        QString normalized = urls ? ArchDock::PanelContent::trimmedAddress(candidate)
+                                  : candidate.trimmed();
         if (urls)
         {
             const QUrl url(normalized);
@@ -222,7 +224,7 @@ QStringList normalizedStringList(const QVariant &value, bool urls)
             {
                 continue;
             }
-            normalized = url.toString();
+            normalized = ArchDock::PanelContent::trimmedAddress(url.toString());
         }
         if (!normalized.isEmpty() && !result.contains(normalized))
         {
