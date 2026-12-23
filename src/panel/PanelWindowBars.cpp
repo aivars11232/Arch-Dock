@@ -140,6 +140,10 @@ QString PanelWindow::addBar(const QString &edge, const QString &type, const QVar
 
 QString PanelWindow::barHostRecordsJson() const
 {
+    // Panels that cannot be read are no empty list: a bar host still running
+    // keeps its bars as they are.
+    if (m_panelRegistry.persistenceBlocked())
+        return {};
     QStringList panelIds = m_panelRegistry.panelIds();
     // A new bar a preset is tried on is shown before it is kept.
     if (m_presetAudition && m_presetAudition->active())
@@ -171,10 +175,15 @@ QString PanelWindow::barHostRecordsJson() const
         const bool reserves = placement.reservedSpace == ArchDock::NativePanelReservedSpace::Reserve
             || (placement.reservedSpace == ArchDock::NativePanelReservedSpace::Automatic
                 && placement.visibilityMode == ArchDock::NativePanelVisibilityMode::Always);
+        // A widget its user removed while a preset is tried on the bar is
+        // still in the settings the trial began with.
+        const QStringList removed = m_widgetsRemovedInTrials.value(panelId);
         QJsonArray widgets;
         const auto held = ArchDock::Bars::barWidgetsFromEntries(definition->content.barWidgets);
         for (const ArchDock::Bars::BarWidget &widget : held)
         {
+            if (removed.contains(widget.key))
+                continue;
             if (widget.dock())
             {
                 widgets.append(QJsonObject{{QStringLiteral("key"), widget.key}});
@@ -305,9 +314,12 @@ QVariantList PanelWindow::barWidgetList(const QString &panelId) const
     if (!barHosted(panelId))
         return {};
     const QVariantMap &installed = installedBarWidgets();
+    const QStringList removed = m_widgetsRemovedInTrials.value(panelId);
     QVariantList list;
     for (const ArchDock::Bars::BarWidget &widget : barWidgetsOf(panelId))
     {
+        if (removed.contains(widget.key))
+            continue;
         if (widget.dock())
         {
             list.append(QVariantMap{{QStringLiteral("key"), widget.key},
@@ -390,7 +402,34 @@ bool PanelWindow::barWidgetRemoved(const QString &panelId, const QString &key)
     QList<ArchDock::Bars::BarWidget> widgets = barWidgetsOf(panelId);
     const qsizetype removed = widgets.removeIf([&key](const ArchDock::Bars::BarWidget &widget)
                                                { return widget.key == key; });
-    return removed > 0 && setBarWidgets(panelId, widgets);
+    if (removed == 0)
+        return false;
+    if (!presetTrialRefusal(panelId).isEmpty())
+    {
+        // The trial is kept only on the settings it began with: the bar host
+        // is told now, and the record follows once the trial is over.
+        QStringList &waiting = m_widgetsRemovedInTrials[panelId];
+        if (!waiting.contains(key))
+            waiting.append(key);
+        scheduleBarRecordsUpdate();
+        return true;
+    }
+    return setBarWidgets(panelId, widgets);
+}
+
+void PanelWindow::takeOutWidgetsRemovedInTrials()
+{
+    if (ArchDock::Updates::UpdateHold::held() || profileBusy())
+        return;
+    const QStringList bars = m_widgetsRemovedInTrials.keys();
+    for (const QString &panelId : bars)
+    {
+        if (!presetTrialRefusal(panelId).isEmpty())
+            continue;
+        const QStringList removed = m_widgetsRemovedInTrials.take(panelId);
+        for (const QString &key : removed)
+            barWidgetRemoved(panelId, key);
+    }
 }
 
 bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId)
@@ -558,6 +597,14 @@ void PanelWindow::scheduleBarRecordsUpdate()
 
 void PanelWindow::publishBarRecords()
 {
+    // Nor do they say that there are no bars: Arch Dock goes on starting at
+    // login for them.
+    if (m_panelRegistry.persistenceBlocked())
+        return;
+    // Here, a moment after a trial's end, and not in it: a preset tried in
+    // another's place ends that trial on its way, already prepared on the
+    // record as it stands.
+    takeOutWidgetsRemovedInTrials();
     const QString records = barHostRecordsJson();
     m_barHost.setWanted(records != QLatin1String("[]"));
     if (records == m_barRecordsJson)

@@ -1390,6 +1390,8 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
         return refused(QStringLiteral("preset-audition-active"),
                        tr("The preview running on this panel could not be ended, so the panel stays. "
                           "Press Cancel in Panel Studio, then remove the panel again, or remove it in Plasma's edit mode."));
+    // Brought back later, a bar has no widget removed during the trial.
+    takeOutWidgetsRemovedInTrials();
 
     if (!m_panelRegistry.panelIds().contains(panelId))
     {

@@ -195,12 +195,21 @@ void BarHost::start()
         m_widgetWindow = area;
         scheduleLayout();
     });
-    connect(m_corona, &BarCorona::widgetMoved, this, [](const QString &barId, const QString &key, int index)
+    connect(m_corona, &BarCorona::widgetMoved, this, [this](const QString &barId, const QString &key, int index)
     {
         QDBusMessage move = QDBusMessage::createMethodCall(BackendService, BackendPath, BackendInterface,
                                                            QStringLiteral("moveBarWidget"));
         move << barId << key << index;
-        QDBusConnection::sessionBus().asyncCall(move);
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(move), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, barId, key, index](QDBusPendingCallWatcher *call)
+        {
+            call->deleteLater();
+            const QDBusPendingReply<bool> reply = *call;
+            // While a preset is tried on the bar, say, Arch Dock keeps the
+            // record's order, and the bar goes by it again.
+            if (reply.isError() || !reply.value())
+                m_corona->takeBackMove(barId, key, index);
+        });
     });
 }
 

@@ -226,13 +226,23 @@ BarArrangement arrangementWithReturned(const BarArrangement &kept, const QString
     const QStringList held = kept.order + kept.places;
     for (const QString &name : held)
     {
-        const bool leftOver = fresh.contains(name);
+        // An id given to a widget just made says nothing of who held the place.
+        const bool leftOver = fresh.contains(name)
+            || std::find(returned.cbegin(), returned.cend(), name) != returned.cend();
         const QString other = ids.contains(name) && !leftOver ? name
                                                               : returned.value(name, leftOver ? QString() : name);
         if (!other.isEmpty())
             names.insert(name, other);
     }
     return renamedArrangement(kept, names);
+}
+
+BarArrangement arrangementWithoutMove(const BarArrangement &now, const BarArrangement &before,
+                                      const BarArrangement &dragged)
+{
+    if (now.places != dragged.places || now.gaps != dragged.gaps)
+        return now;
+    return {now.order, before.places, before.gaps, now.groups};
 }
 
 QString newWidgetKey(const QList<BarWidget> &widgets)

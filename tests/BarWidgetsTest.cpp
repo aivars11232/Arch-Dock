@@ -235,6 +235,39 @@ private slots:
         // Unless the one that had it comes back beside it.
         now = arrangementWithReturned(kept, list("1 2 3 7"), {{id(3), id(7)}}, {id(3)});
         QCOMPARE(now.places, list("7 group:a 1 2"));
+        // Two brought back, each with the id the other had: each in its own
+        // place, with its own room.
+        const BarArrangement away{list("4 2 3"), list("4 group:a 3"), list("4:30 3:10"), {}};
+        now = arrangementWithReturned(away, list("3 2 4"), {{id(4), id(3)}, {id(3), id(4)}}, {});
+        QCOMPARE(now.order, list("3 2 4"));
+        QCOMPARE(now.places, list("3 group:a 4"));
+        QCOMPARE(now.gaps, list("3:30 4:10"));
+        // One of them brought back with the id of the one still away.
+        now = arrangementWithReturned(away, list("3 2"), {{id(4), id(3)}}, {});
+        QCOMPARE(now.order, list("3 2"));
+        QCOMPARE(now.places, list("3 group:a"));
+        QCOMPARE(now.gaps, list("3:30"));
+    }
+
+    // A drag Arch Dock refused is undone on the bar, but not over anything
+    // arranged there since.
+    void aRefusedMoveGivesTheBarItsPlacesBack()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement before{list("1 2 3"), list("3 group:a 1"), list("3:30"), list("a")};
+        const BarArrangement dragged{list("1 2 3"), list("group:a 1 3"), list("1:12"), list("a")};
+        QCOMPARE(arrangementWithoutMove(dragged, before, dragged), before);
+        // A bar never arranged before follows its record again.
+        const BarArrangement plain{list("1 2 3"), {}, {}, list("a")};
+        QCOMPARE(arrangementWithoutMove(dragged, plain, dragged), plain);
+        // What the record changed meanwhile stays.
+        const BarArrangement grown{list("1 2 3 4"), dragged.places, dragged.gaps, list("a b")};
+        QCOMPARE(arrangementWithoutMove(grown, before, dragged),
+                 (BarArrangement{grown.order, before.places, before.gaps, grown.groups}));
+        const BarArrangement moved{list("1 2 3"), list("1 group:a 3"), list("1:12"), list("a")};
+        QCOMPARE(arrangementWithoutMove(moved, before, dragged), moved);
+        const BarArrangement shifted{list("1 2 3"), dragged.places, list("1:40"), list("a")};
+        QCOMPARE(arrangementWithoutMove(shifted, before, dragged), shifted);
     }
 };
 

@@ -182,7 +182,8 @@ public slots:
     // The bars the bar host shows, as the JSON list it reads (one object per
     // bar: its id, what it holds, its screen, edge, alignment, order,
     // thickness, length, margin, visibility and whether windows keep clear
-    // of it). barHostRecordsChanged says when it changes.
+    // of it). barHostRecordsChanged says when it changes. Nothing, not an
+    // empty list, while the saved panels cannot be read.
     QString barHostRecordsJson() const;
     // Brings a hidden edge panel back: as a bar of Arch Dock's own where it
     // has never been a Plasma panel, else as the Plasma panel it was. Whether
@@ -211,7 +212,8 @@ public slots:
     // Moves a widget, or the dock, to another place along its bar.
     bool moveBarWidget(const QString &panelId, const QString &key, int index);
     // From the bar host: a widget was removed through its own menu, which a
-    // preset's trial on the bar cannot refuse any more.
+    // preset's trial on the bar cannot refuse any more. The bar is shown
+    // without it, and its record lets go of it once the trial is over.
     bool barWidgetRemoved(const QString &panelId, const QString &key);
     // Moves an edge panel Plasma holds for Arch Dock into a bar of Arch
     // Dock's own: the Plasma widgets beside its dock, in their order and with
@@ -1328,6 +1330,10 @@ private:
     // list saved; the bar host follows the record.
     [[nodiscard]] QList<ArchDock::Bars::BarWidget> barWidgetsOf(const QString &panelId) const;
     bool setBarWidgets(const QString &panelId, const QList<ArchDock::Bars::BarWidget> &widgets);
+    // The keys of the widgets removed from each bar while a preset was tried
+    // on it, and what takes them out of its record once no trial runs there.
+    QHash<QString, QStringList> m_widgetsRemovedInTrials;
+    void takeOutWidgetsRemovedInTrials();
     // The installed Plasma widgets a bar can hold, by plugin id (each a map
     // of its name, icon, description and category), read once and again
     // whenever the list for Panel Studio is asked for, or a widget to add is

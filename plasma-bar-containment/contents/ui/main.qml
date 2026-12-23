@@ -1086,14 +1086,11 @@ ContainmentItem {
         root.movingSlot = null
         root.movePlan = null
     }
+    // Arch Dock may refuse to take a widget out, so it keeps its place in the
+    // arrangement; the name of a widget that is gone draws nothing there.
     function removeSlot(slot) {
         if (!slot || !slot.plasmaApplet || !Plasmoid.corona || typeof Plasmoid.corona.removeWidget !== "function")
             return
-        const token = slot.token
-        Plasmoid.configuration.AppletGaps = String(Plasmoid.configuration.AppletGaps || "").split(";")
-            .filter(entry => entry.length > 0 && entry.split(":")[0] !== token).join(";")
-        Plasmoid.configuration.Arrangement = root.arrangement.filter(other => other !== token).join(";")
-        Plasmoid.configuration.writeConfig()
         Plasmoid.corona.removeWidget(Plasmoid, slot.plasmaApplet)
     }
     function planMove(moving, shift, pointer) {
@@ -1146,7 +1143,8 @@ ContainmentItem {
     // Keeps where a moved widget or group landed: the arrangement along the
     // bar, everything's free room, and a widget's place in the bar's record,
     // before the record's place of the widget drawn next (the record holds
-    // the dock once, and the application menu drawn on the start cap).
+    // the dock once, and the application menu drawn on the start cap). How
+    // the bar stood before goes with the move: Arch Dock may refuse it.
     function applyPlan(moving, plan) {
         if (!plan)
             return
@@ -1165,6 +1163,8 @@ ContainmentItem {
         for (const token of tokens)
             if (Number(plan.gaps[token] || 0) > 0)
                 entries.push(token + ":" + Math.round(plan.gaps[token]))
+        const placesBefore = String(Plasmoid.configuration.Arrangement || "")
+        const gapsBefore = String(Plasmoid.configuration.AppletGaps || "")
         Plasmoid.configuration.Arrangement = tokens.join(";")
         Plasmoid.configuration.AppletGaps = entries.join(";")
         Plasmoid.configuration.writeConfig()
@@ -1180,7 +1180,7 @@ ContainmentItem {
         const nextIndex = next ? order.indexOf(String(next.plasmaApplet.id)) : -1
         const index = nextIndex >= 0 ? nextIndex : order.length
         if (root.appletOrder.indexOf(id) !== index && Plasmoid.corona && typeof Plasmoid.corona.moveWidget === "function")
-            Plasmoid.corona.moveWidget(Plasmoid, moving.plasmaApplet, index)
+            Plasmoid.corona.moveWidget(Plasmoid, moving.plasmaApplet, index, placesBefore, gapsBefore)
     }
     // A widget dropped from Plasma's widget window stands where it was let
     // go, once Arch Dock has added it to the bar.

@@ -57,6 +57,7 @@ Q_SIGNALS:
     void canHideChanged();
 
 private:
+    // Asks a host that has come up; one no longer wanted by then quits.
     void askCanHide(bool mayAskAgain = true);
     void startHost();
     // A bar host left running from before an update, asked to quit so the

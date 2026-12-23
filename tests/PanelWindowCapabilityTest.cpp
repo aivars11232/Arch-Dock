@@ -9,6 +9,7 @@
 #include "model/PanelDefinition.h"
 #include "model/PanelSettingsSchema.h"
 #include "PanelRegistry.h"
+#include "panel/BarAutostart.h"
 #include "panel/PanelWindow.h"
 #include "panel/ProfileManager.h"
 #include "IntentionalStop.h"
@@ -928,6 +929,28 @@ public Q_SLOTS:
     void run() {}
 };
 
+// The bar host (arch-dock-bars) as Arch Dock's backend talks to it, at /Bars.
+class StandInBarHost final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.archdock.ArchDock.Bars")
+
+public:
+    int asked = 0;
+    int quits = 0;
+
+public Q_SLOTS:
+    bool canHide()
+    {
+        ++asked;
+        return true;
+    }
+    void quit()
+    {
+        ++quits;
+    }
+};
+
 // The stand-ins on the private bus under Plasma's and KWin's names, with Arch
 // Dock's own name taken too, so that the bus never starts the Arch Dock that
 // is installed. Made before the Arch Dock under test and gone after it.
@@ -1100,6 +1123,8 @@ private slots:
     void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
     void theLastRecoveryPassWaitsForASlowPlasma();
     void aLostPanelIsPutBackOnceNothingHoldsItUp();
+    void aBarHostThatComesUpAfterTheLastBarIsAskedToQuit();
+    void theBarsStayWhileTheSavedPanelsCannotBeRead();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
@@ -1254,6 +1279,7 @@ private slots:
     void presetTrialsOnANewPanelAreBars();
     void presetTrialsLeaveAPanelOnItsEdge();
     void aPanelsIconsStayAsTheyAreDuringATrial();
+    void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
     void studioWidgetsPageEditsTheBar();
@@ -5419,6 +5445,97 @@ void PanelWindowCapabilityTest::aPanelsIconsStayAsTheyAreDuringATrial()
     QVERIFY(applet.contains(QStringLiteral("showRefusal(String(room.changeRefusal))")));
 }
 
+// A widget removed with its own menu while a preset is tried on its bar is off
+// the bar at once and out of the bar's record once the trial is over: until
+// then the record stays as the trial began with it, so the trial can be kept,
+// taken back, or followed by another one.
+void PanelWindowCapabilityTest::aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const QString clock = QStringLiteral(":org.kde.plasma.digitalclock");
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets",
+        QStringList{"dock", "w1" + clock, "w2" + clock, "w3" + clock, "w4" + clock}}}));
+    const auto kept = [&] {
+        QStringList keys;
+        for (const QString &entry : registry->panelValue(bar, "barWidgets").toStringList())
+            keys.append(entry.section(':', 0, 0));
+        return keys.join(' ');
+    };
+    // What the bar host is told, and what Panel Studio's page lists.
+    const auto shown = [&] {
+        QStringList keys;
+        for (const QJsonValue &record : QJsonDocument::fromJson(backend.barHostRecordsJson().toUtf8()).array())
+            if (record.toObject().value("id").toString() == bar)
+                for (const QJsonValue &widget : record.toObject().value("widgets").toArray())
+                    keys.append(widget.toObject().value("key").toString());
+        return keys.join(' ');
+    };
+    const auto listed = [&] {
+        QStringList keys;
+        for (const QVariant &widget : backend.barWidgetList(bar))
+            keys.append(widget.toMap().value("key").toString());
+        return keys.join(' ');
+    };
+    const QVariantMap request{{"kind", "panel"}, {"presetId", "obsidian-glass-dock"}, {"panelId", bar}};
+    const auto succeeds = [](const QVariantMap &result) {
+        if (!result.value("success").toBool())
+            qWarning() << result.value("errorCode").toString();
+        return result.value("success").toBool();
+    };
+
+    // The trial kept.
+    QVERIFY(succeeds(session->beginPreview(request)));
+    const auto before = *registry->panelDefinition(bar);
+    QVERIFY(backend.barWidgetRemoved(bar, "w1"));
+    QVERIFY(!backend.barWidgetRemoved(bar, "none"));
+    QVERIFY(*registry->panelDefinition(bar) == before);
+    QCOMPARE(shown(), QStringLiteral("dock w2 w3 w4"));
+    QCOMPARE(listed(), QStringLiteral("dock w2 w3 w4"));
+    // A change in the trial does not bring the widget back.
+    QVERIFY(succeeds(session->updateDraft({{"iconSize", 40}})));
+    QCoreApplication::processEvents();
+    QCOMPARE(shown(), QStringLiteral("dock w2 w3 w4"));
+    QVERIFY(*registry->panelDefinition(bar) == before);
+    QVERIFY(succeeds(session->applyAsActive()));
+    QCOMPARE(registry->panelValue(bar, "iconSize").toInt(), 40);
+    QCOMPARE(shown(), QStringLiteral("dock w2 w3 w4"));
+    QTRY_COMPARE(kept(), QStringLiteral("dock w2 w3 w4"));
+
+    // Another preset tried in the first one's place, and taken back.
+    QVERIFY(succeeds(session->beginPreview(request)));
+    QVERIFY(backend.barWidgetRemoved(bar, "w2"));
+    QVERIFY(succeeds(session->beginPreview(request)));
+    QCOMPARE(shown(), QStringLiteral("dock w3 w4"));
+    QCoreApplication::processEvents();
+    QCOMPARE(kept(), QStringLiteral("dock w2 w3 w4"));
+    QVERIFY(succeeds(session->cancel()));
+    QTRY_COMPARE(kept(), QStringLiteral("dock w3 w4"));
+    QCOMPARE(shown(), QStringLiteral("dock w3 w4"));
+
+    // The bar removed in its trial is kept, to be brought back, without it.
+    QVERIFY(succeeds(session->beginPreview(request)));
+    QVERIFY(backend.barWidgetRemoved(bar, "w3"));
+    QVERIFY(succeeds(backend.removePanel(bar)));
+    ArchDock::RemovedPanelStore store;
+    const auto removed = store.entries();
+    QVERIFY(!removed.isEmpty());
+    // The kept panels are left as they were for the tests that count them.
+    QVERIFY(store.forget(removed.first().key));
+    QCOMPARE(removed.first().record.value("id").toString(), bar);
+    QCOMPARE(removed.first().record.value("barWidgets").toStringList(), (QStringList{"dock", "w4" + clock}));
+}
+
 // A preset tried on a new panel is tried on one of Arch Dock's bars, before
 // any is on the desktop: its Behavior page offers what such a bar hides with,
 // or, while this Qt cannot hide bars, the orange line in their place, and the
@@ -6612,6 +6729,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
         QStringLiteral("theLastRecoveryPassWaitsForASlowPlasma"),
         QStringLiteral("aLostPanelIsPutBackOnceNothingHoldsItUp"),
+        QStringLiteral("aBarHostThatComesUpAfterTheLastBarIsAskedToQuit"),
+        QStringLiteral("theBarsStayWhileTheSavedPanelsCannotBeRead"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
@@ -11441,6 +11560,102 @@ void PanelWindowCapabilityTest::aLostPanelIsPutBackOnceNothingHoldsItUp()
     QVERIFY(panelPassesOver(window));
     QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, bus.shell.panelNumber);
     QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+}
+
+// The bar host takes a moment to come up. One that does with a bar to show
+// runs on; one that does after the last bar has gone is asked to quit then,
+// as it could not be before.
+void PanelWindowCapabilityTest::aBarHostThatComesUpAfterTheLastBarIsAskedToQuit()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    // Started in the bar host's place, it is gone at once.
+    qputenv("ARCHDOCK_BARS_EXECUTABLE", "/bin/true");
+    const auto ownBarHost = qScopeGuard([] { qunsetenv("ARCHDOCK_BARS_EXECUTABLE"); });
+    QDBusConnection session = QDBusConnection::sessionBus();
+    const QString service = QStringLiteral("org.archdock.ArchDock.Bars");
+    StandInBarHost host;
+    QVERIFY(session.registerObject(QStringLiteral("/Bars"), &host, QDBusConnection::ExportAllSlots));
+    const auto leaveBus = qScopeGuard([&]
+    {
+        session.unregisterService(service);
+        session.unregisterObject(QStringLiteral("/Bars"));
+    });
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(holdEditedPanel(window, *registry));
+    const QString bar = window.createBar(QStringLiteral("right"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    // Arch Dock starts at login while there are bars: it knows of this one.
+    const QString loginEntry = ArchDock::BarAutostart::entryPath();
+    QTRY_VERIFY(QFileInfo::exists(loginEntry));
+    QVERIFY(session.registerService(service));
+    QTRY_COMPARE(host.asked, 1);
+    QTest::qWait(200);
+    QCOMPARE(host.quits, 0);
+
+    QVERIFY(session.unregisterService(service));
+    QVERIFY(window.removePanel(bar).value(QStringLiteral("success")).toBool());
+    QTRY_VERIFY(!QFileInfo::exists(loginEntry));
+    QCOMPARE(host.quits, 0);
+    QVERIFY(session.registerService(service));
+    QTRY_COMPARE(host.quits, 1);
+    dropProfilesAndKeptPanels();
+}
+
+// Saved panels that cannot be read are not taken for no bars: Arch Dock's
+// start at login stays for them, a bar host still running is given no empty
+// list, and it is not asked to quit. Once they can be read and hold no bar,
+// the start at login goes.
+void PanelWindowCapabilityTest::theBarsStayWhileTheSavedPanelsCannotBeRead()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    QDBusConnection session = QDBusConnection::sessionBus();
+    const QString service = QStringLiteral("org.archdock.ArchDock.Bars");
+    StandInBarHost host;
+    QVERIFY(session.registerObject(QStringLiteral("/Bars"), &host, QDBusConnection::ExportAllSlots));
+    QVERIFY(session.registerService(service));
+    const QString loginEntry = ArchDock::BarAutostart::entryPath();
+    const auto leave = qScopeGuard([&]
+    {
+        session.unregisterService(service);
+        session.unregisterObject(QStringLiteral("/Bars"));
+        QFile::remove(loginEntry);
+    });
+    QVERIFY(ArchDock::BarAutostart::sync(true, loginEntry, QStringLiteral("/usr/bin/arch-dock")));
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/panels"), QByteArrayLiteral("{not-json"));
+    settings.sync();
+    {
+        QQmlApplicationEngine engine;
+        PanelWindow window(engine);
+        const auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+            ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+        QVERIFY(registry && registry->persistenceBlocked());
+        QVERIFY(window.barHostRecordsJson().isEmpty());
+        QTRY_COMPARE(host.asked, 1);
+        QTest::qWait(200);
+        QVERIFY(QFileInfo::exists(loginEntry));
+        QCOMPARE(host.quits, 0);
+    }
+    settings.clear();
+    settings.sync();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    QCOMPARE(window.barHostRecordsJson(), QStringLiteral("[]"));
+    QTRY_VERIFY(!QFileInfo::exists(loginEntry));
 }
 
 // Where a panel of Plasma's own stands, no Arch Dock panel is put: not added
@@ -18309,6 +18524,44 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
         QCOMPARE(gaps.property(QStringLiteral("12")).toInt(), 30);
         QCOMPARE(gaps.property(QStringLiteral("group:main")).toInt(), 140);
         QVERIFY(!gaps.hasProperty(QStringLiteral("14")));
+    }
+    // Arch Dock may refuse to take a widget out of a bar or to move it: the
+    // bar asks to have it out and changes nothing itself, and a widget
+    // dragged takes along how the bar stood before.
+    {
+        QJSEngine script;
+        const QJSValue bar = script.evaluate(QStringLiteral(
+            "({ launcherSlot: null, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
+            "   appletOrder: ['10', '5', '9'] })"));
+        const QJSValue plasmoid = script.evaluate(QStringLiteral(
+            "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
+            "   corona: { asked: [], removeWidget(bar, applet) { this.asked.push(['remove', applet.id]) },"
+            "             moveWidget(bar, applet, ...rest) { this.asked.push(['move', applet.id, ...rest]) } } })"));
+        const auto barFunction = [&](const QString &name)
+        {
+            const QRegularExpressionMatch source = QRegularExpression(
+                QStringLiteral("\\n    (function %1\\(.*?\\n    \\})\\n").arg(name),
+                QRegularExpression::DotMatchesEverythingOption).match(barSource);
+            return script.evaluate(QStringLiteral("(function(root, Plasmoid) { return (%1) })").arg(source.captured(1)))
+                .call({bar, plasmoid});
+        };
+        const auto barState = [&] {
+            return script.evaluate(QStringLiteral(
+                "(function(plasmoid) { const kept = plasmoid.configuration;"
+                " return JSON.stringify([kept.Arrangement, kept.AppletGaps, plasmoid.corona.asked]) })"))
+                .call({plasmoid}).toString();
+        };
+        const QJSValue slot = script.evaluate(QStringLiteral("({ token: '9', plasmaApplet: { id: 9 } })"));
+        const QJSValue removed = barFunction(QStringLiteral("removeSlot")).call({slot});
+        QVERIFY2(!removed.isError(), qPrintable(removed.toString()));
+        QCOMPARE(barState(), QStringLiteral(R"(["10;group:a;9","9:30",[["remove",9]]])"));
+        const QJSValue plan = script.evaluate(QStringLiteral(
+            "(function(moving) { return { sequence: [moving, { token: '10', plasmaApplet: { id: 10 } },"
+            " { token: 'group:a' }], gaps: { '10': 12 } } })")).call({slot});
+        const QJSValue moved = barFunction(QStringLiteral("applyPlan")).call({slot, plan});
+        QVERIFY2(!moved.isError(), qPrintable(moved.toString()));
+        QCOMPARE(barState(), QStringLiteral(
+            R"(["9;10;group:a","10:12",[["remove",9],["move",9,0,"10;group:a;9","9:30"]]])"));
     }
 
     // The dock reads Visible as saved: a Panel Studio draft that switches the

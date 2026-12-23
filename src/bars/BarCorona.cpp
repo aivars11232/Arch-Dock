@@ -75,11 +75,17 @@ bool changeSetting(KConfigLoader *settings, const QString &name, const QString &
     return true;
 }
 
+// A list as a bar's settings keep it, its entries joined by ";".
+QStringList listFrom(const QString &setting)
+{
+    return setting.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+}
+
 QStringList listSetting(const Plasma::Containment *containment, const QString &name)
 {
     KConfigLoader *settings = containment->configScheme();
     const KConfigSkeletonItem *item = settings ? settings->findItemByName(name) : nullptr;
-    return item ? item->property().toString().split(QLatin1Char(';'), Qt::SkipEmptyParts) : QStringList{};
+    return item ? listFrom(item->property().toString()) : QStringList{};
 }
 
 BarArrangement arrangementOf(const Plasma::Containment *containment)
@@ -548,8 +554,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     bool ownMove = false;
     if (const auto asked = m_ownMoves.constFind(record.id); asked != m_ownMoves.cend())
     {
-        const QString moved = ids.value(asked->first);
-        const int index = std::min(asked->second, int(order.size()) - 1);
+        const QString moved = ids.value(asked->key);
+        const int index = std::min(asked->index, int(order.size()) - 1);
         ownMove = order == movedInOrder(kept.order, moved, index);
         if (order.indexOf(moved) == index || (order != kept.order && kept.order.contains(moved)))
             m_ownMoves.erase(asked);
@@ -567,9 +573,11 @@ void BarCorona::dropWidget(QObject *containment, const QString &plugin, int inde
         Q_EMIT widgetDropped(bar, plugin.trimmed(), std::max(0, index));
 }
 
-void BarCorona::moveWidget(QObject *containment, QObject *applet, int index)
+void BarCorona::moveWidget(QObject *containment, QObject *applet, int index, const QString &placesBefore,
+                           const QString &gapsBefore)
 {
-    const QString bar = barId(qobject_cast<Plasma::Containment *>(containment));
+    const auto *holder = qobject_cast<Plasma::Containment *>(containment);
+    const QString bar = barId(holder);
     auto *widget = qobject_cast<Plasma::Applet *>(applet);
     if (bar.isEmpty() || !widget)
         return;
@@ -577,13 +585,27 @@ void BarCorona::moveWidget(QObject *containment, QObject *applet, int index)
                                                                           : m_widgetKeys.value(widget);
     if (key.isEmpty())
         return;
-    expectMove(bar, key, index);
+    const BarArrangement dragged = arrangementOf(holder);
+    m_ownMoves.insert(bar, {key, std::max(0, index),
+                            {dragged.order, listFrom(placesBefore), listFrom(gapsBefore), dragged.groups}, dragged});
     Q_EMIT widgetMoved(bar, key, std::max(0, index));
 }
 
 void BarCorona::expectMove(const QString &barId, const QString &key, int index)
 {
     m_ownMoves.insert(barId, {key, std::max(0, index)});
+}
+
+void BarCorona::takeBackMove(const QString &bar, const QString &key, int index)
+{
+    const auto asked = m_ownMoves.constFind(bar);
+    if (asked == m_ownMoves.cend() || asked->key != key || asked->index != index)
+        return;
+    const OwnMove move = m_ownMoves.take(bar);
+    const QList<Plasma::Containment *> bars = barContainments();
+    for (Plasma::Containment *containment : bars)
+        if (barId(containment) == bar)
+            setArrangement(containment, arrangementWithoutMove(arrangementOf(containment), move.before, move.dragged));
 }
 
 void BarCorona::removeWidget(QObject *containment, QObject *applet)

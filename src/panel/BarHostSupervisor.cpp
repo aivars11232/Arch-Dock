@@ -78,6 +78,15 @@ void BarHostSupervisor::askCanHide(bool mayAskAgain)
             QTimer::singleShot(2000, this, [this] { if (running()) askCanHide(false); });
             return;
         }
+        // The last bar may go, or Arch Dock stop, while a host just started
+        // is not on the bus yet and cannot be asked to quit: it is asked now
+        // that it answers. Until the bars are known nothing says that there
+        // are none.
+        if (m_stopped || (!m_wanted && m_autostartKnown))
+        {
+            askToQuit();
+            return;
+        }
         const bool canHide = reply.isError() || reply.value();
         if (canHide == m_canHide)
             return;

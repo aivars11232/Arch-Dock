@@ -101,6 +101,10 @@ private slots:
         QVERIFY(parseBarRecords("[{", &error).isEmpty());
         QVERIFY(!error.isEmpty());
         error.clear();
+        // What the backend answers while its saved panels cannot be read.
+        QVERIFY(parseBarRecords("", &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+        error.clear();
         QVERIFY(parseBarRecords("[]", &error).isEmpty());
         QVERIFY(error.isEmpty());
     }

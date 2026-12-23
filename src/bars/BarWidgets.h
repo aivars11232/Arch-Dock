@@ -86,10 +86,18 @@ BarArrangement renamedArrangement(const BarArrangement &arrangement, const QHash
 // A bar's arrangement once widgets were made on it: `ids` are the ones the
 // bar's widgets have now, `returned` gives those of the ones brought back by
 // the ids they had when they left, and `fresh` are those of new ones. A
-// widget brought back takes its old place, unless another has that id by now;
-// a new one's id that is named already is left of a widget long gone.
+// widget brought back takes its old place, unless one that stayed has that id
+// by now; the id of one just made that is named already is left of the widget
+// that had it before.
 BarArrangement arrangementWithReturned(const BarArrangement &kept, const QStringList &ids,
                                        const QHash<QString, QString> &returned, const QStringList &fresh);
+
+// A bar's arrangement once Arch Dock refused a move made by dragging on it:
+// the places and the free room from `before` the drag, while the bar still
+// stands as the drag left it (`dragged`). One arranged anew since then stays
+// as it stands `now`.
+BarArrangement arrangementWithoutMove(const BarArrangement &now, const BarArrangement &before,
+                                      const BarArrangement &dragged);
 
 // A key no widget in the list has yet.
 QString newWidgetKey(const QList<BarWidget> &widgets);

@@ -709,6 +709,8 @@ QVariantMap PanelWindow::stopIntentionally(const QString &reason)
     {
         m_presetAudition->cancel();
     }
+    // The record lets go of what was removed during the trial while it can.
+    takeOutWidgetsRemovedInTrials();
     // Panel Studio's draft is dropped and Plasma put back before the quit.
     clearPanelSettingsPreview();
     restoreStudioDraftHosts();

@@ -21,8 +21,9 @@
         <!-- The widgets and the dock's groups of icons in their order along
              the bar, as arranged by dragging: applet ids and "group:<id>"
              joined by ";". Written by the bar, and by the bar host when the
-             record's order is changed elsewhere (Panel Studio); what it does
-             not name follows the record's order. -->
+             record's order is changed elsewhere (Panel Studio) or a move on
+             the bar is refused; what it does not name follows the record's
+             order. -->
         <entry name="Arrangement" type="String">
             <default></default>
         </entry>

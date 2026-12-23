@@ -12,8 +12,6 @@
 #include <QTimer>
 #include <QUrl>
 
-#include <utility>
-
 namespace Plasma
 {
 class Applet;
@@ -62,11 +60,17 @@ public:
     // A Plasma widget dropped on a bar (from Plasma's widget explorer) at a
     // place along it, counted in the bar's widgets before the drop.
     Q_INVOKABLE void dropWidget(QObject *containment, const QString &plugin, int index);
-    // A bar's widget dragged to another place along it in edit mode.
-    Q_INVOKABLE void moveWidget(QObject *containment, QObject *applet, int index);
+    // A bar's widget dragged to another place along it, already drawn there;
+    // the bar's Arrangement and AppletGaps settings from before the drag are
+    // kept until Arch Dock has answered.
+    Q_INVOKABLE void moveWidget(QObject *containment, QObject *applet, int index, const QString &placesBefore,
+                                const QString &gapsBefore);
     // A move in a bar's record asked for from the bar itself, which already
     // shows it: the bar's arrangement stays as it is once the record follows.
     void expectMove(const QString &barId, const QString &key, int index);
+    // Arch Dock refused a move made by dragging on the bar: the bar stands
+    // as before the drag again, unless it was arranged anew since.
+    void takeBackMove(const QString &bar, const QString &key, int index);
     // The key a widget brought back by Plasma's Undo now has in its bar's
     // record, empty when it could not be added there. Whether it stays.
     bool keepRestoredWidget(const QString &barId, Plasma::Applet *applet, const QString &key);
@@ -121,8 +125,16 @@ private:
     // it when it is removed.
     QHash<Plasma::Applet *, QString> m_widgetKeys;
     // The last move asked for from each bar itself, until its record has
-    // followed: the widget's key and its place.
-    QHash<QString, std::pair<QString, int>> m_ownMoves;
+    // followed: the widget's key and its place, and for one dragged there
+    // how the bar stood before the drag and after it.
+    struct OwnMove
+    {
+        QString key;
+        int index = 0;
+        BarArrangement before = {};
+        BarArrangement dragged = {};
+    };
+    QHash<QString, OwnMove> m_ownMoves;
     // A widget this corona is adding to a bar from its record.
     bool m_creating = false;
     // Where a bar's widget window shows, empty while none does, and the
