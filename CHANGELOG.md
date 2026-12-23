@@ -19,6 +19,12 @@
   3D icons 262 to 56 thousandths of a second, to 3D 221 to 125, stands 176
   to 32. Nothing looks different.
 
+- **A change of one panel no longer makes every other panel work itself out
+  again.** Arch Dock tells all panels of each change; a panel now takes an
+  answer over only when it differs from what it shows (about 10 thousandths
+  of a second for each panel and answer), and asks for its icons once
+  instead of twice.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 - **The Profiles page shows the profile its buttons act on.** After Apply

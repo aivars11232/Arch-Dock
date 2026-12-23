@@ -124,15 +124,7 @@ void PanelWindow::recordNativePanelPlacementResult(
     ++m_nativePlacementRevision;
     emit nativePlacementRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("nativePlacementRevision"),
-                                      m_nativePlacementRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("nativePlacementRevision"), m_nativePlacementRevision}});
 }
 
 QVariantMap PanelWindow::nativePanelPlacementStatus(const QString &panelId) const
@@ -173,15 +165,7 @@ void PanelWindow::notifyNativeVisibilityRevision()
     ++m_nativeVisibilityRevision;
     emit nativeVisibilityRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("nativeVisibilityRevision"),
-                                      m_nativeVisibilityRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("nativeVisibilityRevision"), m_nativeVisibilityRevision}});
 }
 
 QVariantMap PanelWindow::nativePanelVisibilityStatus(const QString &panelId) const

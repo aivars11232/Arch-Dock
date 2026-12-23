@@ -942,8 +942,12 @@ private:
     // records it (its id) with the panel.
     bool attachVerifiedNativeDockApplet(const QString &panelId, int containmentId,
                                         const QString &type);
+    // Tells the docks and bars, over D-Bus, that something they show changed.
+    static void announceRevisions(const QVariantMap &revisions);
     void notifyDockRevision();
     void notifyDockEntriesRevision();
+    // Both at once, in one message: a dock then asks for its icons once.
+    void notifyDockAndEntriesRevision();
     void updateContentDemand();
     void notifyContentRevision();
     bool panelContentVisible(const QString &panelId) const;

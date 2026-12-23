@@ -141,8 +141,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_presetAudition->setObjectName(QStringLiteral("presetAudition"));
     m_engine.rootContext()->setContextProperty(QStringLiteral("presetAudition"), m_presetAudition);
     connect(m_presetAudition, &ArchDock::PresetPreviewSession::changed, this, [this] {
-        notifyDockRevision();
-        notifyDockEntriesRevision();
+        notifyDockAndEntriesRevision();
         // An audition shown on the desktop may show the status.
         updateContentDemand();
         // A trial over leaves its panel to what Plasma's own settings
@@ -157,8 +156,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
             m_panelRegistry.applyDeferredLightDefaults();
             m_profileManager->lightenSavedProfilesOnce();
         }
-        notifyDockRevision();
-        notifyDockEntriesRevision();
+        notifyDockAndEntriesRevision();
         // So may a profile being tried on the desktop.
         updateContentDemand();
         if (m_screenChangePending && !profileBusy()) m_screenChangeTimer.start();
@@ -464,19 +462,32 @@ qulonglong PanelWindow::nativeVisibilityRevision() const
     return m_nativeVisibilityRevision;
 }
 
+void PanelWindow::announceRevisions(const QVariantMap &revisions)
+{
+    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
+        QStringLiteral("/Control"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("PropertiesChanged"));
+    propertiesChanged << QStringLiteral("local.PanelWindow") << revisions << QStringList{};
+    QDBusConnection::sessionBus().send(propertiesChanged);
+}
+
+void PanelWindow::notifyDockAndEntriesRevision()
+{
+    ++m_dockRevision;
+    ++m_dockEntriesRevision;
+    emit dockRevisionChanged();
+    emit dockEntriesRevisionChanged();
+    announceRevisions({{QStringLiteral("dockRevision"), m_dockRevision},
+                       {QStringLiteral("dockEntriesRevision"), m_dockEntriesRevision}});
+}
+
 void PanelWindow::notifyDockRevision()
 {
     ++m_dockRevision;
     emit dockRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("dockRevision"), m_dockRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("dockRevision"), m_dockRevision}});
 }
 
 void PanelWindow::notifyDockEntriesRevision()
@@ -484,14 +495,7 @@ void PanelWindow::notifyDockEntriesRevision()
     ++m_dockEntriesRevision;
     emit dockEntriesRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("dockEntriesRevision"), m_dockEntriesRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("dockEntriesRevision"), m_dockEntriesRevision}});
 }
 
 bool PanelWindow::panelContentVisible(const QString &panelId) const
@@ -555,11 +559,7 @@ void PanelWindow::notifyContentRevision()
     if (!m_contentPublishing) return;
     ++m_contentRevision;
     emit contentRevisionChanged();
-    auto signal = QDBusMessage::createSignal(QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"));
-    signal << QStringLiteral("local.PanelWindow")
-           << QVariantMap{{QStringLiteral("contentRevision"), m_contentRevision}} << QStringList{};
-    QDBusConnection::sessionBus().send(signal);
+    announceRevisions({{QStringLiteral("contentRevision"), m_contentRevision}});
 }
 
 QVariantMap PanelWindow::contentRuntimeSnapshot(const QString &panelId) const

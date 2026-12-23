@@ -694,6 +694,13 @@ PlasmoidItem {
         return reply;
     }
 
+    // Arch Dock tells every panel of every change, so most answers say what
+    // the panel already shows. Only a different one is taken over: a new
+    // object has everything drawn from it worked out again.
+    function sameAnswer(held, answer) {
+        return JSON.stringify(held) === JSON.stringify(answer);
+    }
+
     function buildScenePanelDefinition() {
         return SceneDefinition.build(configuration, {
             freeSurface: freeSurface,
@@ -720,7 +727,8 @@ PlasmoidItem {
             // A panel the backend no longer knows (just removed, its bar or
             // Plasma panel about to go) keeps the look it has until then.
             if (value && typeof value === "object" && Object.keys(value).length > 0) {
-                configuration = value;
+                if (!sameAnswer(configuration, value))
+                    configuration = value;
                 if (typeof onUpdated === "function") onUpdated();
             }
         });
@@ -825,8 +833,10 @@ PlasmoidItem {
             return;
         }
         callDock("dockEntriesForPanel", [panelId, panelType], function(reply) {
-            const value = normalizeReply(reply);
-            entries = Array.isArray(value) ? value : [];
+            const reported = normalizeReply(reply);
+            const value = Array.isArray(reported) ? reported : [];
+            if (!sameAnswer(entries, value))
+                entries = value;
             entriesAnswered = true;
             requestFailed = false;
         }, function() {

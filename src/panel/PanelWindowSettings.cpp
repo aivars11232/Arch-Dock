@@ -2949,8 +2949,7 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
         else
         {
             m_studioDraft = std::move(shown);
-            notifyDockRevision();
-            notifyDockEntriesRevision();
+            notifyDockAndEntriesRevision();
             // A drafted status segment is sampled as a saved one is.
             updateContentDemand();
             // Plasma follows a moment later, outside this call: its scripts
@@ -2980,8 +2979,7 @@ void PanelWindow::clearPanelSettingsPreview()
     }
     if (shown)
     {
-        notifyDockRevision();
-        notifyDockEntriesRevision();
+        notifyDockAndEntriesRevision();
         updateContentDemand();
     }
 }

@@ -521,14 +521,7 @@ void PanelWindow::checkCover()
     ++m_coverRevision;
     emit coverRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("coverRevision"), m_coverRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("coverRevision"), m_coverRevision}});
 }
 
 QVariantMap PanelWindow::panelInteractionGuards(const QString &panelId) const
@@ -625,15 +618,7 @@ bool PanelWindow::requestPanelPresentation(const QString &panelId,
     ++m_presentationRequestRevision;
     emit presentationRequestRevisionChanged();
 
-    QDBusMessage propertiesChanged = QDBusMessage::createSignal(
-        QStringLiteral("/Control"),
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged"));
-    propertiesChanged << QStringLiteral("local.PanelWindow")
-                      << QVariantMap{{QStringLiteral("presentationRequestRevision"),
-                                      m_presentationRequestRevision}}
-                      << QStringList{};
-    QDBusConnection::sessionBus().send(propertiesChanged);
+    announceRevisions({{QStringLiteral("presentationRequestRevision"), m_presentationRequestRevision}});
     return true;
 }
 

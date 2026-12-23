@@ -1921,10 +1921,14 @@ void PanelWindowCapabilityTest::studioDraftsShowOnTheDesktopAtOnce()
     const QVariant savedGlow = drawn("panelGlow");
 
     const qulonglong before = backend.dockRevision();
+    const qulonglong entriesBefore = backend.dockEntriesRevision();
     QVariantMap shown = preview({{"panelGlow", 0.8}, {"layout", "mobius"}});
     QVERIFY(shown.value("success").toBool());
     QVERIFY(shown.value("previewShown").toBool());
-    QVERIFY(backend.dockRevision() > before);
+    // Told once: every panel answers each telling by asking for its settings
+    // and its icons.
+    QCOMPARE(backend.dockRevision(), before + 1);
+    QCOMPARE(backend.dockEntriesRevision(), entriesBefore + 1);
     QCOMPARE(drawn("panelGlow").toDouble(), 0.8);
     QCOMPARE(drawn("layout").toString(), QStringLiteral("mobius"));
     // Nothing is saved, and other panels are drawn as saved.

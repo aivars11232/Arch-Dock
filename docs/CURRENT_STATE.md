@@ -28,6 +28,12 @@
   they were. Pictures before and after are the same to the pixel, apart
   from the looks that move with time.
 
+- Docks: `main.qml` takes an answer to `panelRendererConfiguration` and
+  `dockEntriesForPanel` over only when it differs (`sameAnswer`).
+  `PanelWindow::announceRevisions` sends every revision;
+  `notifyDockAndEntriesRevision` sends the two that belong together in one
+  message, which a dock answers with one refresh.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 The owner's four profile faults of 1 December. Piece 28: `ProfilePage.qml`'s
