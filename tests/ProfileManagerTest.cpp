@@ -20,6 +20,7 @@ struct Registry
     int backups = 0;
     bool failBackup = false;
     QString guard;
+    QStringList screens;
     Registry()
     {
         auto panel = PanelDefinition::defaults("bottom", "Bottom", "bottom", true);
@@ -48,6 +49,10 @@ struct Registry
             ++commits; panels = after; return true;
         };
         op.publish = [] {};
+        op.screen = [this](const PanelDefinition &panel) {
+            const auto at = screens.indexOf(panel.host.screenId);
+            return at >= 0 ? int(at) : panel.host.screenIndex;
+        };
         return op;
     }
 };
@@ -333,6 +338,31 @@ private slots:
         QVERIFY(registry.panels.first().visibility.visible);
         QCOMPARE(registry.panels.size(), 3);
         QCOMPARE(registry.commits, 0);
+    }
+    // A screen that only got another index holds the same panels, another
+    // screen does not. For a screen that is not there any more the one at its
+    // index counts, as when the profile is applied.
+    void panelsAreCountedOnTheScreenTheyGoTo()
+    {
+        QTemporaryDir directory; Registry registry;
+        const auto onScreen = [](PanelDefinition panel, const QString &id, int index) {
+            panel.host.screenId = id; panel.host.screenIndex = index;
+            return panel.normalized();
+        };
+        const auto free = freePanel("free-1", "hosted-owned");
+        registry.screens = {"screen-a"};
+        registry.panels.append(onScreen(free, "screen-a", 0));
+        ProfileManager manager(registry.operations(), directory.filePath("profiles"), directory.filePath("journal.json"));
+        const auto created = manager.createProfile("Desk");
+        QVERIFY(success(created));
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 0);
+        registry.screens = {"screen-b", "screen-a"};
+        registry.panels[1] = onScreen(free, "screen-a", 1);
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 0);
+        registry.panels[1] = onScreen(free, "screen-b", 0);
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 1);
+        registry.screens = {"screen-b"};
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 0);
     }
     void applyRefusesToCreateMoreFreePanelsThanTheLimit()
     {

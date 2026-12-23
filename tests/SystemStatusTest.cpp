@@ -49,6 +49,25 @@ private slots:
         QCOMPARE(recovered.metrics.value("gpu").toMap().value("value").toInt(), 42);
         QVERIFY(recovered.metrics.value("gpu").toMap().value("available").toBool());
     }
+    // The battery of a wireless mouse is not the computer's, also when its
+    // name sorts before the computer's own.
+    void deviceBatteriesAreNotTheComputers()
+    {
+        QTemporaryDir root;
+        const auto proc = root.path() + "/proc";
+        const auto sys = root.path() + "/sys";
+        const auto battery = [&] { return SystemStatus::readSample(proc, sys, {}, false).metrics.value("battery").toMap(); };
+        QVERIFY(write(sys + "/class/power_supply/A_mouse/type", "Battery\n"));
+        QVERIFY(write(sys + "/class/power_supply/A_mouse/scope", "Device\n"));
+        QVERIFY(write(sys + "/class/power_supply/A_mouse/capacity", "30\n"));
+        QVERIFY(!battery().value("available").toBool());
+        QVERIFY(write(sys + "/class/power_supply/BAT0/type", "Battery\n"));
+        QVERIFY(write(sys + "/class/power_supply/BAT0/capacity", "80\n"));
+        QVERIFY(battery().value("available").toBool());
+        QCOMPARE(battery().value("value").toInt(), 80);
+        QVERIFY(write(sys + "/class/power_supply/BAT0/scope", "System\n"));
+        QCOMPARE(battery().value("value").toInt(), 80);
+    }
     void discoveryIsBoundedAndSamplingFollowsDemand()
     {
         SystemStatus status;

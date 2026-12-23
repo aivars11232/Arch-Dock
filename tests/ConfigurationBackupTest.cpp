@@ -127,7 +127,29 @@ private slots:
         QVERIFY(write(path, "changed")); QVERIFY2(service.restore(latest, &error), qPrintable(error));
         QCOMPARE(read(path), QByteArray("newest"));
     }
-    void symlinkExecutableAndOversizeDataAreRefused() {
+    // Data marked executable, as files from some drives are, is saved and
+    // comes back without that mark; the settings file as well.
+    void executableDataIsKeptWithoutItsMark() {
+        QTemporaryDir dir; const auto config = dir.filePath("config/arch.conf");
+        const auto picture = dir.filePath("presets/picture.png");
+        const auto marks = QFile::ExeOwner | QFile::ExeUser | QFile::ExeGroup | QFile::ExeOther;
+        QVERIFY(write(config, "original")); QVERIFY(write(picture, "picture"));
+        for (const auto &path : {config, picture})
+            QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | marks));
+        auto service = fixture(dir); QString error;
+        const auto id = service.capture("marked", &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QCOMPARE(service.backups(), QStringList{id});
+        QVERIFY(!(QFileInfo(dir.filePath("backups/" + id + "/files/presets/picture.png")).permissions() & marks));
+        QVERIFY(QFile::remove(picture));
+        QVERIFY2(service.restore(id, &error), qPrintable(error));
+        QCOMPARE(read(picture), QByteArray("picture"));
+        QVERIFY(QFileInfo(picture).permissions() & QFile::WriteOwner);
+        QVERIFY(!(QFileInfo(picture).permissions() & marks));
+        QCOMPARE(read(config), QByteArray("original"));
+        QVERIFY(!(QFileInfo(config).permissions() & marks));
+    }
+    void symlinkAndOversizeDataAreRefused() {
         QTemporaryDir dir; const auto path = dir.filePath("config/arch.conf");
         QVERIFY(write(path, "original")); auto service = fixture(dir); QString error;
         QVERIFY(write(dir.filePath("outside.json"), "private"));
@@ -135,10 +157,6 @@ private slots:
         QVERIFY(QFile::link(dir.filePath("outside.json"), dir.filePath("presets/link.json")));
         QVERIFY(service.capture("unsafe", &error).isEmpty()); QCOMPARE(error, QString("backup-symlink"));
         QVERIFY(QFile::remove(dir.filePath("presets/link.json")));
-        QVERIFY(write(dir.filePath("presets/run.json"), "executable"));
-        QVERIFY(QFile::setPermissions(dir.filePath("presets/run.json"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        QVERIFY(service.capture("unsafe", &error).isEmpty()); QCOMPARE(error, QString("backup-executable-data"));
-        QVERIFY(QFile::remove(dir.filePath("presets/run.json")));
         QFile large(dir.filePath("presets/large.png")); QVERIFY(large.open(QIODevice::WriteOnly));
         QVERIFY(large.resize(ConfigurationBackup::MaximumBytes + 1)); large.close();
         QVERIFY(service.capture("oversize", &error).isEmpty()); QCOMPARE(error, QString("backup-size-limit"));

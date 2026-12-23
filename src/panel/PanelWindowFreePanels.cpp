@@ -781,8 +781,16 @@ bool PanelWindow::applyPresetDefaultsToNewPanel(const QString &panelId, QString 
 {
     using namespace ArchDock;
     const PresetDefaultStore store;
-    const auto defaults = store.load(errorCode);
+    auto defaults = store.load(errorCode);
     if (!defaults) return false;
+    // A default whose preset is gone counts as none: the other still applies.
+    const auto dropMissing = [this](const QString &kind, QString &presetId) {
+        if (presetId.isEmpty() || !presetResource(kind, presetId).isEmpty()) return;
+        qWarning() << "The default" << kind << "preset is not there and is left out:" << presetId;
+        presetId.clear();
+    };
+    dropMissing(QStringLiteral("panel"), defaults->panelPresetId);
+    dropMissing(QStringLiteral("icon"), defaults->iconPresetId);
     if (defaults->panelPresetId.isEmpty() && defaults->iconPresetId.isEmpty()) return true;
     const bool panel = !defaults->panelPresetId.isEmpty();
     const auto request = QVariantMap{{QStringLiteral("kind"), panel ? QStringLiteral("panel") : QStringLiteral("icon")},

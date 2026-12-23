@@ -47,6 +47,10 @@ public:
         // Not needed either. Puts a free panel at its place again once a
         // panel that may have stood there is gone.
         std::function<void(const PanelDefinition &)> place;
+        // Not needed either. The index of the screen an apply puts the panel
+        // on: the one with its screen's id, or the one at its saved index
+        // when that screen is not connected.
+        std::function<int(const PanelDefinition &)> screen;
     };
     explicit ProfileApplyTransaction(Operations operations, QString journalPath,
         QObject *parent = nullptr);

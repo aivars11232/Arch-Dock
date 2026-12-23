@@ -42,8 +42,8 @@ public:
     // Free panels of the profile that an apply would create as new desktop
     // widgets: visible, and without a hosted record of the same id, kind,
     // content type and screen (the transaction's own rule).
-    [[nodiscard]] static int freePanelsToCreate(const ProfileDefinition &profile,
-        const QList<PanelDefinition> &desktop);
+    [[nodiscard]] int freePanelsToCreate(const ProfileDefinition &profile,
+        const QList<PanelDefinition> &desktop) const;
     // A saved profile's own copy of one of its panels, which Panel Studio
     // edits there; editing a profile changes only the saved profile, the
     // desktop changes when it is applied.

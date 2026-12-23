@@ -746,8 +746,9 @@ void ArchDockUpdates::checkDownload()
         || QString::fromUtf8(printed.output).trimmed() != QStringLiteral("arch-dock %1 x86_64").arg(m_found.manifest.version))
         return endUpdate(QStringLiteral("problem"), QStringLiteral("L8"), QString::fromUtf8(printed.output + printed.errors));
     // 7. One backup per new version.
-    if (!backup())
-        return endUpdate(QStringLiteral("problem"), QStringLiteral("L13"));
+    QString backupError;
+    if (!backup(&backupError))
+        return endUpdate(QStringLiteral("problem"), QStringLiteral("L13"), backupError);
     // 8. The marker, before the password window.
     const QJsonObject marker{{QStringLiteral("format"), 1}, {QStringLiteral("from"), m_env.release},
                              {QStringLiteral("to"), m_found.manifest.version}, {QStringLiteral("phase"), QStringLiteral("installing")},
@@ -763,15 +764,14 @@ void ArchDockUpdates::checkDownload()
     startPkexec();
 }
 
-bool ArchDockUpdates::backup()
+bool ArchDockUpdates::backup(QString *error)
 {
     QSettings settings;
     const QStringList kept = settings.value(QStringLiteral("updates/backupFor")).toString().split(u' ');
     ConfigurationBackup backups;
     if (kept.size() == 2 && kept.at(0) == m_found.manifest.version && backups.backups().contains(kept.at(1)))
         return true;
-    QString error;
-    const QString id = backups.capture(QStringLiteral("before-update-%1").arg(m_found.manifest.version), &error);
+    const QString id = backups.capture(QStringLiteral("before-update-%1").arg(m_found.manifest.version), error);
     if (id.isEmpty())
         return false;
     // No prune here: the update never pushes out other copies.

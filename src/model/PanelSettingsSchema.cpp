@@ -321,10 +321,12 @@ bool normalizeValue(const Descriptor &descriptor,
     case Normalization::PictureUrl:
     {
         // Anything other than a local file, a web address among others, is
-        // no picture.
+        // no picture. An exported profile names the pictures it carries as
+        // "profile-asset:", and its import turns them into local files.
         const QString candidate = value.toString().trimmed();
         const QUrl url(candidate);
-        normalized = url.isLocalFile() && url.toLocalFile().startsWith(QLatin1Char('/'))
+        normalized = candidate.startsWith(QLatin1String("profile-asset:")) ||
+                (url.isLocalFile() && url.toLocalFile().startsWith(QLatin1Char('/')))
             ? candidate : QString{};
         break;
     }

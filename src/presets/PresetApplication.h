@@ -43,6 +43,10 @@ public:
         const IconPresetDefinition &source,
         const PanelDefinition &draft,
         const QString &name);
+    // Whether the draft's icons are those this icon preset gives, so that
+    // applying it would change nothing.
+    [[nodiscard]] static bool hasIconsOf(
+        const PanelDefinition &draft, const IconPresetDefinition &preset);
     static void markCustomized(
         const PanelDefinition &previous, PanelDefinition *candidate);
 };

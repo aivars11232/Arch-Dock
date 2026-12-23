@@ -176,6 +176,7 @@ private slots:
     void suppliedHashMustMatch();
     void manifestLimitIsEnforcedBeforeParsing();
     void managedCopyIsAtomicAndReusable();
+    void managedArtworkIsNotExecutable();
     void dynamicGlowCapabilityIsVersionedAndStrict();
     void scene3DResourcesAreValidatedAndMaterialized();
     void scene3DRejectsUnsafeData_data();
@@ -390,6 +391,26 @@ void ThemePackageTest::managedCopyIsAtomicAndReusable()
     const QStringList staging = QDir(managed.path()).entryList(
         QStringList{QStringLiteral(".archdock-theme-*")}, QDir::Dirs | QDir::Hidden);
     QVERIFY(staging.isEmpty());
+}
+
+// The mode of a drive that marks every file executable stays behind.
+void ThemePackageTest::managedArtworkIsNotExecutable()
+{
+    QTemporaryDir source;
+    QTemporaryDir managed;
+    QVERIFY(source.isValid());
+    QVERIFY(managed.isValid());
+    const auto marks = QFileDevice::ExeOwner | QFileDevice::ExeUser | QFileDevice::ExeGroup | QFileDevice::ExeOther;
+    QVERIFY(writeSceneFixture(source));
+    const QString texture = source.filePath(QStringLiteral("texture.svg"));
+    QVERIFY(QFile::setPermissions(texture, QFileDevice::ReadOwner | QFileDevice::WriteOwner | marks));
+    const auto loaded = ThemePackage::loadBytes(QJsonDocument(sceneManifestFixture()).toJson(), source.path());
+    QVERIFY2(loaded.isValid(), qPrintable(diagnosticsText(loaded)));
+    const auto copy = loaded.package->materialize(managed.path());
+    QVERIFY(copy.isValid());
+    const QFileInfo copied(QFileInfo(copy.package->manifestPath()).dir().filePath(QStringLiteral("texture.svg")));
+    QVERIFY(copied.isFile());
+    QVERIFY(!(copied.permissions() & marks));
 }
 
 void ThemePackageTest::dynamicGlowCapabilityIsVersionedAndStrict()

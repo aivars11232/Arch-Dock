@@ -1026,6 +1026,8 @@ if(BUILD_TESTING)
     src/presets/PresetCatalog.cpp
     src/presets/PresetCapabilityResolver.h
     src/presets/PresetCapabilityResolver.cpp
+    src/presets/PresetDefaultStore.h
+    src/presets/PresetDefaultStore.cpp
     src/presets/UserPresetStore.h
     src/presets/UserPresetStore.cpp
     src/model/PresetIdentity.h

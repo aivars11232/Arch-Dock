@@ -1,4 +1,5 @@
 #include "PanelRegistry.h"
+#include "presets/PresetDefaultStore.h"
 #include "presets/PresetLibrary.h"
 
 #include "PresetTestSupport.h"
@@ -755,10 +756,18 @@ void PresetLibraryTest::userPresetActionsNeverTouchABuiltIn()
                  .value(QStringLiteral("name")).toString(),
              QStringLiteral("Desk Ring"));
 
-    // Deleting removes only the user's own file.
-    QVERIFY(succeeded(library.removePreset(QStringLiteral("panel"), panelId)));
+    // Deleting removes only the user's own file, and with it the default
+    // that names it; another preset's default stays.
+    const ArchDock::PresetDefaultStore defaults(userRoot + QStringLiteral("/defaults.json"));
+    QVERIFY(defaults.setDefault(QStringLiteral("panel"), panelId));
+    QVERIFY(defaults.setDefault(QStringLiteral("icon"), iconId));
     QVERIFY(succeeded(library.removePreset(QStringLiteral("panel"), secondId)));
+    QCOMPARE(defaults.load()->panelPresetId, panelId);
+    QVERIFY(succeeded(library.removePreset(QStringLiteral("panel"), panelId)));
+    QCOMPARE(defaults.load()->panelPresetId, QString{});
+    QCOMPARE(defaults.load()->iconPresetId, iconId);
     QVERIFY(succeeded(library.removePreset(QStringLiteral("icon"), iconId)));
+    QCOMPARE(defaults.load()->iconPresetId, QString{});
     QVERIFY(failedWith(library.removePreset(QStringLiteral("icon"), iconId),
                        "not-found"));
     QCOMPARE(library.revision(), 8);

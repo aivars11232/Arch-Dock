@@ -21,6 +21,7 @@ private slots:
     void iconPreparationRejectsEveryPanelMutation();
     void iconParameterPreparationAndSnapshotsStayInScope();
     void customizedSnapshotsAreIndependentUserResources();
+    void aCopyOfAPanelsIconsGivesThemBack();
     void styleCustomizationLeavesNoStaleOverrides();
     void lineageChangesOnlyForGovernedSettings();
     void defaultsAreSeparateAndVersioned();
@@ -118,7 +119,7 @@ void PresetPreviewSessionTest::iconParameterPreparationAndSnapshotsStayInScope()
         {"iconLogoSize", 88}, {"iconPedestalEnabled", true}, {"iconPedestalHeight", 32},
         {"iconTileMode", "custom"}, {"iconTileTexture", "organic"}, {"iconTileThickness", 8.0},
         {"iconTileIconOffsetX", -7.0}, {"iconTileIconOffsetY", 4.0}, {"iconTileIconScale", 85},
-        {"iconTileBevel", 3.0}, {"iconTileMaterial", "metallic"}, {"iconTileElevation", 12.0}};
+        {"iconTileBevel", 3.0}, {"iconTileMaterial", "metallic"}, {"iconTileElevation", 12.0}, {"iconTileForm", "bubble"}};
     icon->icon.parameters = parameters;
     const auto source = icon->toVariantMap();
     auto before = PanelDefinition::defaults("free-icons", "Free icons", "free", false);
@@ -151,6 +152,11 @@ void PresetPreviewSessionTest::iconParameterPreparationAndSnapshotsStayInScope()
     for (const QString &key : IconPresetDefinition::panelValueKeys())
         QCOMPARE(reappliedValues.value(key), values.value(key));
     QCOMPARE(icon->toVariantMap(), source);
+    // A preset that names no tile form also takes a panel with bubble tiles.
+    icon->icon.parameters.clear();
+    const auto plain = PresetApplication::prepareIcon(draft->candidatePanel, {}, *icon, {}, &error);
+    QVERIFY2(plain, qPrintable(error));
+    QCOMPARE(plain->candidatePanel.iconStyle.tileForm, QStringLiteral("flat"));
 }
 
 void PresetPreviewSessionTest::customizedSnapshotsAreIndependentUserResources()
@@ -189,6 +195,58 @@ void PresetPreviewSessionTest::customizedSnapshotsAreIndependentUserResources()
     QCOMPARE(store.panelPresets().size(), 2);
     QCOMPARE(panel->toVariantMap(), originalPanel);
     QCOMPARE(icon->toVariantMap(), originalIcon);
+}
+
+void PresetPreviewSessionTest::aCopyOfAPanelsIconsGivesThemBack()
+{
+    const auto panel = PanelPresetDefinition::fromVariantMap(PresetTestSupport::panelPresetMap());
+    const auto icon = IconPresetDefinition::fromVariantMap(PresetTestSupport::iconPresetMap());
+    QVERIFY(panel && icon);
+    const auto before = PanelDefinition::defaults(QStringLiteral("bottom"), QStringLiteral("Bottom"),
+        QStringLiteral("bottom"), true).normalized();
+    const auto paired = PresetApplication::preparePanel(before, {}, *panel, {}, icon);
+    QVERIFY(paired);
+    QVERIFY(PresetApplication::hasIconsOf(paired->candidatePanel, *icon));
+    const auto wider = PresetApplication::preparePanel(before, {}, *panel, {{QStringLiteral("width"), 980}}, icon);
+    QVERIFY(wider);
+    QVERIFY(PresetApplication::hasIconsOf(wider->candidatePanel, *icon));
+
+    // Motion, shape, tiles and style of a changed draft come back on another
+    // panel through the copy of its icons.
+    const QList<QVariantMap> edits{
+        {{QStringLiteral("animationSpeed"), 1.7}},
+        {{QStringLiteral("iconShape"), QStringLiteral("circle")}},
+        {{QStringLiteral("iconTileColor"), QStringLiteral("#ff8800")}},
+        {{QStringLiteral("iconStyle"), QStringLiteral("neon-orange")}}};
+    QTemporaryDir temporary;
+    UserPresetStore store(temporary.path());
+    for (const auto &edit : edits)
+    {
+        const auto changed = PresetApplication::preparePanel(before, {}, *panel, edit, icon);
+        QVERIFY(changed);
+        QVERIFY(!PresetApplication::hasIconsOf(changed->candidatePanel, *icon));
+        QString error;
+        const auto copy = store.save(PresetApplication::iconSnapshot(
+            *icon, changed->candidatePanel, QStringLiteral("Icons")), &error);
+        QVERIFY2(copy, qPrintable(error));
+        const auto again = PresetApplication::preparePanel(before, {}, *panel, {}, copy);
+        QVERIFY(again);
+        const auto wanted = changed->candidatePanel.toLegacyMap();
+        const auto values = again->candidatePanel.toLegacyMap();
+        for (const QString &key : IconPresetDefinition::panelValueKeys())
+            QVERIFY2(values.value(key) == wanted.value(key), qPrintable(key));
+        QVERIFY(PresetApplication::hasIconsOf(again->candidatePanel, *copy));
+    }
+
+    // The same style without the preset's adjustments is copied without them.
+    const auto plain = PresetApplication::preparePanel(before, {}, *panel,
+        {{QStringLiteral("iconStyle"), icon->icon.iconStyleId}}, {});
+    QVERIFY(plain);
+    QVERIFY(!PresetApplication::hasIconsOf(plain->candidatePanel, *icon));
+    const auto plainCopy = PresetApplication::iconSnapshot(*icon, plain->candidatePanel, QStringLiteral("Plain"));
+    QCOMPARE(plainCopy.icon.iconStyleId, icon->icon.iconStyleId);
+    QVERIFY(plainCopy.icon.visualOverrides.isEmpty());
+    QVERIFY(plainCopy.icon.stateOverrides.isEmpty());
 }
 
 void PresetPreviewSessionTest::styleCustomizationLeavesNoStaleOverrides()

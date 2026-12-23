@@ -14,6 +14,7 @@
 #include "persistence/PendingRemovalStore.h"
 #include "persistence/RemovedPanelStore.h"
 #include "presets/PresetPreviewSession.h"
+#include "presets/UserPresetStore.h"
 #include "themes/ThemePackage.h"
 #include "ScreenIdentity.h"
 #include "WindowModel.h"
@@ -1189,6 +1190,8 @@ private slots:
     void presetDefaultsDoNotRewriteExistingInstances();
     void removedPanelsComeBackToTheirOwnScreen();
     void editsKeepAPanelsOwnScreen();
+    void aMissingDefaultPresetLeavesTheOther();
+    void savedPanelPresetsBringTheirIconsBack();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
     void closedStudioIsReleased();
     void studioArtworkPersistenceFailure_data();
@@ -16601,6 +16604,120 @@ void PanelWindowCapabilityTest::editsKeepAPanelsOwnScreen()
         QCOMPARE(storedProfilePanel(id, bar)->host.screenId, firstScreen);
         QCOMPARE(storedProfilePanel(id, bar)->host.screenIndex, 0);
     }
+}
+
+// A default whose preset is not there is left out; the other default still
+// makes the new panel.
+void PanelWindowCapabilityTest::aMissingDefaultPresetLeavesTheOther()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    const QByteArray previousDataHome = qgetenv("XDG_DATA_HOME");
+    const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+    const auto restoreDataHome = qScopeGuard([&] {
+        if (hadDataHome) qputenv("XDG_DATA_HOME", previousDataHome);
+        else qunsetenv("XDG_DATA_HOME");
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto origin = [registry](const QString &panelId) {
+        return registry->panelDefinition(panelId)->presetOrigin.value_or(ArchDock::PanelPresetOrigin{});
+    };
+    const ArchDock::PresetDefaultStore defaults;
+    QVERIFY(defaults.filePath().startsWith(data.path()));
+    const QString missing = QStringLiteral("user-0123456789ab");
+
+    QVERIFY(defaults.setDefault(QStringLiteral("panel"), missing));
+    QVERIFY(defaults.setDefault(QStringLiteral("icon"), QStringLiteral("glass-tile")));
+    const QString withIcons = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!withIcons.isEmpty());
+    QCOMPARE(origin(withIcons).iconPresetId, QStringLiteral("glass-tile"));
+    QCOMPARE(origin(withIcons).panelPresetId, QString{});
+
+    QVERIFY(defaults.setDefault(QStringLiteral("panel"), QStringLiteral("obsidian-glass-dock")));
+    QVERIFY(defaults.setDefault(QStringLiteral("icon"), missing));
+    const QString withPanel = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!withPanel.isEmpty());
+    QCOMPARE(origin(withPanel).panelPresetId, QStringLiteral("obsidian-glass-dock"));
+}
+
+// A preset saved from a trial brings back the icons the trial had, changed or
+// not, on a new panel with its recommended icons.
+void PanelWindowCapabilityTest::savedPanelPresetsBringTheirIconsBack()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    const QByteArray previousDataHome = qgetenv("XDG_DATA_HOME");
+    const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+    const auto restoreDataHome = qScopeGuard([&] {
+        if (hadDataHome) qputenv("XDG_DATA_HOME", previousDataHome);
+        else qunsetenv("XDG_DATA_HOME");
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+    const ArchDock::UserPresetStore store(QDir(QStandardPaths::writableLocation(
+        QStandardPaths::AppDataLocation)).filePath(QStringLiteral("presets")));
+    QVERIFY(store.rootDirectory().startsWith(data.path()));
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const auto begin = [session](const QString &presetId) {
+        return session->beginPreview({{"kind", "panel"}, {"presetId", presetId}, {"panelId", "bottom"},
+            {"newPanel", true}, {"useRecommendedIcons", true}});
+    };
+    const auto trial = [session] {
+        const auto definition = session->previewDefinition(session->status().value("panelId").toString());
+        return definition ? definition->toLegacyMap() : QVariantMap{};
+    };
+    const auto iconPresetOfTrial = [session] {
+        const auto definition = session->previewDefinition(session->status().value("panelId").toString());
+        return definition && definition->presetOrigin ? definition->presetOrigin->iconPresetId : QString{};
+    };
+
+    // Icons left as recommended need no copy.
+    auto result = begin(QStringLiteral("obsidian-glass-dock"));
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    result = session->saveAsCustomPreset(QStringLiteral("As it is"));
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QVERIFY(store.iconPresets().isEmpty());
+    QCOMPARE(store.panelPresets().first().panel.recommendedIconPresetId, QStringLiteral("glass-tile"));
+
+    result = session->updateDraft({{"animationSpeed", 1.5}, {"iconShape", "circle"}, {"iconStyle", "neon-orange"},
+        {"iconTileMode", "custom"}, {"iconTileColor", "#ff8800"}});
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    const QVariantMap wanted = trial();
+    QCOMPARE(wanted.value("iconStyle").toString(), QStringLiteral("neon-orange"));
+    result = session->saveAsCustomPreset(QStringLiteral("Mine"));
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    const QString mine = result.value("presetId").toString();
+    QCOMPARE(store.iconPresets().size(), 1);
+    const QString icons = store.iconPresets().first().identity.id;
+    QVERIFY(session->cancel().value("success").toBool());
+
+    result = begin(mine);
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    const QVariantMap again = trial();
+    for (const QString &key : ArchDock::IconPresetDefinition::panelValueKeys())
+        QVERIFY2(again.value(key) == wanted.value(key), qPrintable(key));
+    QCOMPARE(iconPresetOfTrial(), icons);
+    QVERIFY(session->cancel().value("success").toBool());
+
+    // With that icon preset deleted, the preset still opens with its
+    // fallback icons.
+    QVERIFY(store.removeIconPreset(icons));
+    result = begin(mine);
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QCOMPARE(iconPresetOfTrial(), QStringLiteral("original-clean"));
+    QVERIFY(session->cancel().value("success").toBool());
 }
 
 // The free circular panel from the video audit ("Free panel 13": a launcher circle

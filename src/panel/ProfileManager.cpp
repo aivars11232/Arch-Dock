@@ -132,7 +132,7 @@ QList<PanelDefinition> ProfileManager::withoutLeaving(const QList<PanelDefinitio
     }
     return result;
 }
-int ProfileManager::freePanelsToCreate(const ProfileDefinition &profile, const QList<PanelDefinition> &desktop)
+int ProfileManager::freePanelsToCreate(const ProfileDefinition &profile, const QList<PanelDefinition> &desktop) const
 {
     int count = 0;
     for (const auto &panel : profile.panels)
@@ -140,9 +140,11 @@ int ProfileManager::freePanelsToCreate(const ProfileDefinition &profile, const Q
         if (panel.host.kind != PanelHostKind::FreeDesktop || !panel.visibility.visible) continue;
         const auto found = std::find_if(desktop.cbegin(), desktop.cend(),
             [&](const auto &candidate) { return candidate.identity.id == panel.identity.id; });
+        // The profile keeps the index its screen had when it was saved.
+        const int screen = m_operations.screen ? m_operations.screen(panel) : panel.host.screenIndex;
         const bool kept = found != desktop.cend() && ProfileApplyTransaction::hosted(*found) &&
             found->host.kind == PanelHostKind::FreeDesktop && found->content.type == panel.content.type &&
-            found->host.screenIndex == panel.host.screenIndex;
+            found->host.screenIndex == screen;
         if (!kept) ++count;
     }
     return count;

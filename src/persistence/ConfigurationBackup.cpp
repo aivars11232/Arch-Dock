@@ -24,6 +24,8 @@ namespace
 {
 constexpr auto privateFile = QFile::ReadOwner | QFile::WriteOwner;
 constexpr auto privateDirectory = privateFile | QFile::ExeOwner;
+// ExeUser as well: setting it makes the owner's bit too.
+constexpr auto executable = QFile::ExeOwner | QFile::ExeUser | QFile::ExeGroup | QFile::ExeOther;
 bool fail(QString *error, const QString &code)
 { if (error) *error = code; return false; }
 bool safePath(QString path)
@@ -120,8 +122,6 @@ bool collect(const QString &root, bool directory, QStringList &files, const QStr
             if (entry.isSymLink()) return fail(error, "backup-symlink");
             if (entry.isDir()) pending.append(entry.absoluteFilePath());
             else if (entry.isFile() && dataName(name)) {
-                if (entry.permissions() & (QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther))
-                    return fail(error, "backup-executable-data");
                 files.append(entry.absoluteFilePath());
                 if (files.size() > ConfigurationBackup::MaximumFiles) return fail(error, "backup-file-limit");
             }
@@ -217,13 +217,14 @@ QString ConfigurationBackup::capture(const QString &reason, QString *error)
             const QFileInfo info(source);
             total += info.size();
             if (total > MaximumBytes || files.size() >= MaximumFiles) return abort("backup-size-limit");
-            if (info.permissions() & (QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther)) return abort("backup-executable-data");
             const QString relative = it->directory ? QDir(it->path).relativeFilePath(source) : QStringLiteral("settings.conf");
             const QString destination = QDir(directory).filePath("files/" + it.key() + QLatin1Char('/') + relative);
             if ((m_checkpoint && !m_checkpoint("capture-file")) || !copy(source, destination, privateFile))
                 return abort("backup-copy-failed");
+            // Data copied from an exFAT or NTFS drive may be marked
+            // executable: it is kept, without that mark.
             files.append(QJsonObject{{"location", it.key()}, {"path", relative}, {"size", info.size()},
-                {"permissions", int(info.permissions())}, {"sha256", QString::fromLatin1(digest(destination))}});
+                {"permissions", int(info.permissions() & ~executable)}, {"sha256", QString::fromLatin1(digest(destination))}});
         }
     }
     QJsonArray locations;

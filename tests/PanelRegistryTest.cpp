@@ -569,6 +569,7 @@ private slots:
     void artworkClearPersistenceFailure();
     void usesManagedVersionTwoCapabilitiesAndRendererFallback();
     void analyzesAdaptive2DThemeArtwork();
+    void importsPicturesThroughALinkedFolder();
     void retainsSceneSourcesWithoutExternalConversion();
     void rendersResponsivePanelSkins();
     void generatedRenderHistoryIsBoundedAndProtectsReferences();
@@ -1408,6 +1409,7 @@ void PanelRegistryTest::migratesLegacyThemeSource()
     QImage image(12, 12, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::magenta);
     QVERIFY(image.save(legacySource));
+    QVERIFY(QFile::setPermissions(legacySource, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
     QFile legacyFile(legacySource);
     QVERIFY(legacyFile.open(QIODevice::ReadOnly));
     const QByteArray legacyBytes = legacyFile.readAll();
@@ -1428,6 +1430,7 @@ void PanelRegistryTest::migratesLegacyThemeSource()
     QVERIFY(managedSource.isLocalFile());
     QVERIFY(managedSource.toLocalFile() != legacySource);
     QCOMPARE(QImage(managedSource.toLocalFile()), QImage(legacySource));
+    QVERIFY(!(QFileInfo(managedSource.toLocalFile()).permissions() & QFile::ExeOwner));
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themePackageFormat")).toString(),
              QStringLiteral("org.archdock.theme"));
     QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themePackageVersion")).toInt(), 1);
@@ -5518,6 +5521,29 @@ void PanelRegistryTest::analyzesAdaptive2DThemeArtwork()
     QVERIFY(!previewImage.isNull());
     QCOMPARE(previewImage.size(), QSize(80, 40));
 
+    QTRY_COMPARE_WITH_TIMEOUT(
+        registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeRenderOutcome")).toString(),
+        QStringLiteral("ready"),
+        10000);
+}
+
+void PanelRegistryTest::importsPicturesThroughALinkedFolder()
+{
+    QTemporaryDir sourceDirectory;
+    QVERIFY(sourceDirectory.isValid());
+    QVERIFY(QDir(sourceDirectory.path()).mkpath(QStringLiteral("real/art")));
+    QImage source(80, 40, QImage::Format_ARGB32_Premultiplied);
+    source.fill(Qt::cyan);
+    QVERIFY(source.save(sourceDirectory.filePath(QStringLiteral("real/art/linked.png"))));
+    QVERIFY(QFile::link(sourceDirectory.filePath(QStringLiteral("real")),
+                        sourceDirectory.filePath(QStringLiteral("link"))));
+
+    PanelRegistry registry;
+    QVERIFY2(registry.importTheme(QStringLiteral("bottom"),
+                 QUrl::fromLocalFile(sourceDirectory.filePath(QStringLiteral("link/art/linked.png")))),
+             qPrintable(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeStatus")).toString()));
+    const QUrl managed(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeSource")).toString());
+    QCOMPARE(QImage(managed.toLocalFile()).size(), QSize(80, 40));
     QTRY_COMPARE_WITH_TIMEOUT(
         registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeRenderOutcome")).toString(),
         QStringLiteral("ready"),

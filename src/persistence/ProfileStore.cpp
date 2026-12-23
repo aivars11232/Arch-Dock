@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 namespace ArchDock
@@ -182,6 +183,33 @@ bool safeSvg(const QString &path)
     return rootSeen && !reader.hasError();
 }
 
+// Calls visit(QString &) for the imported picture of the panel, of its stands
+// and of its folder stands, and for those its remembered flat look names. Stops
+// and answers false when visit does; a value that is not set stays unset.
+template <typename Visit>
+bool forEachPicture(PanelSurfaceDefinition &surface, const Visit &visit)
+{
+    const auto visitIn = [&visit](QVariantMap &values, std::initializer_list<const char *> keys) {
+        for (const char *key : keys)
+        {
+            const auto it = values.find(QLatin1String(key));
+            if (it == values.end()) continue;
+            QString picture = it.value().toString();
+            if (!visit(picture)) return false;
+            it.value() = picture;
+        }
+        return true;
+    };
+    if (!visit(surface.picture) ||
+        !visitIn(surface.parameters3D, {"pedestalPicture", "folderPedestalPicture"})) return false;
+    const auto remembered = surface.parameters2D.find(QStringLiteral("previousFlatLook"));
+    if (remembered == surface.parameters2D.end()) return true;
+    QVariantMap look = remembered.value().toMap();
+    if (!visitIn(look, {"panelPicture", "pedestalPicture", "folderPedestalPicture"})) return false;
+    remembered.value() = look;
+    return true;
+}
+
 bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     const QString &destinationRoot, bool importing, QString *code, QStringList *created = nullptr)
 {
@@ -268,6 +296,14 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
         auto &surface = panel.surface;
         if (!transfer(surface.themePackageManifest, true) || !transfer(surface.themeAsset, false) ||
             !transfer(surface.themeSource, false) || !transfer(surface.themePreview, false)) return false;
+        // A picture is an extra: one whose file is gone, or an address of
+        // another computer, leaves the panel its normal look.
+        const auto transferPicture = [&](QString &picture) {
+            if (importing ? !picture.startsWith(QStringLiteral("profile-asset:"))
+                          : !QFileInfo(QUrl(picture).toLocalFile()).isFile()) picture.clear();
+            return transfer(picture, false);
+        };
+        if (!forEachPicture(surface, transferPicture)) return false;
         for (auto it = panel.iconStyle.perEntryOverrides.begin(); it != panel.iconStyle.perEntryOverrides.end(); ++it)
         {
             QString &glyph = it.value().customGlyph;
@@ -645,9 +681,10 @@ std::optional<ProfileDefinition> ProfileStore::importProfile(const QString &path
             for (const auto &owner : owners)
                 for (const auto &panel : owner.panels)
                 {
-                    const auto &surface = panel.surface;
+                    auto surface = panel.surface;
                     adopted = adopted || references(surface.themePackageManifest) || references(surface.themeAsset) ||
-                        references(surface.themeSource) || references(surface.themePreview);
+                        references(surface.themeSource) || references(surface.themePreview) ||
+                        !forEachPicture(surface, [&references](QString &picture) { return !references(picture); });
                     for (const auto &entry : panel.iconStyle.perEntryOverrides)
                         adopted = adopted || references(entry.customGlyph);
                 }

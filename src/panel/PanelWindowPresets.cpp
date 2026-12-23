@@ -209,6 +209,11 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
         {
             prepared.recommendedIcons = IconPresetDefinition::fromVariantMap(
                 presetResource(QStringLiteral("icon"), preset.panel.recommendedIconPresetId));
+            // An icon preset of the user's own may be deleted by now: the
+            // preset's fallback icons stand in, as on its card.
+            if (!prepared.recommendedIcons)
+                prepared.recommendedIcons = IconPresetDefinition::fromVariantMap(
+                    presetResource(QStringLiteral("icon"), preset.fallback.iconPresetId));
             if (!prepared.recommendedIcons) return fail(QStringLiteral("recommended-icons-unavailable"));
         }
         auto draft = PresetApplication::preparePanel(*snapshot, m_settings.transactionSnapshot(),
@@ -586,6 +591,12 @@ var result = (function() {
         return true;
     };
     operations.leaving = [this](const PanelDefinition &panel) { return removalUnderWay(panel); };
+    operations.screen = [](const PanelDefinition &panel) {
+        QStringList screenIds;
+        for (const auto *screen : QGuiApplication::screens()) screenIds.append(persistentScreenId(screen));
+        return screenIds.isEmpty() ? panel.host.screenIndex
+                                   : resolvedScreenIndex(screenIds, panel.host.screenId, panel.host.screenIndex);
+    };
     operations.place = [this](const PanelDefinition &panel) {
         QString error;
         auto geometry = presetFreeHostGeometry(panel, &error);
@@ -820,9 +831,36 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             const auto tier = m_panelRegistry.resolvePanelCapabilities(prepared.draft.candidatePanel).renderer.effectiveTier;
             if (prepared.draft.candidatePanel.surface.rendererTier.isEmpty() && tier)
                 source.preview.rendererTier = rendererTierName(*tier);
-            const auto saved = store.save(PresetApplication::panelSnapshot(source,
-                prepared.draft.candidatePanel, name), &error);
+            // A panel preset has no icon style or tile values of its own.
+            // Icons its recommended icon preset does not give are saved as
+            // another icon preset, which the copy then recommends.
+            const auto &draft = prepared.draft.candidatePanel;
+            const auto iconPreset = [this](const QString &presetId) {
+                return IconPresetDefinition::fromVariantMap(presetResource(QStringLiteral("icon"), presetId));
+            };
+            QString &recommendedId = source.panel.recommendedIconPresetId;
+            const auto recommended = prepared.recommendedIcons ? prepared.recommendedIcons : iconPreset(recommendedId);
+            QString iconCopyId;
+            if (recommended && PresetApplication::hasIconsOf(draft, *recommended))
+                recommendedId = recommended->identity.id;
+            else
+            {
+                auto icons = prepared.recommendedIcons;
+                if (!icons && draft.presetOrigin) icons = iconPreset(draft.presetOrigin->iconPresetId);
+                if (!icons) icons = iconPreset(source.fallback.iconPresetId);
+                if (icons)
+                {
+                    const auto copy = store.save(PresetApplication::iconSnapshot(*icons, draft, name), &error);
+                    if (!copy)
+                        return QVariantMap{{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), error},
+                            {QStringLiteral("presetId"), id}};
+                    iconCopyId = copy->identity.id;
+                }
+                recommendedId = iconCopyId;
+            }
+            const auto saved = store.save(PresetApplication::panelSnapshot(source, draft, name), &error);
             if (saved) id = saved->identity.id;
+            else if (!iconCopyId.isEmpty()) (void)store.removeIconPreset(iconCopyId);
         }
         else if (prepared.iconPreset)
         {

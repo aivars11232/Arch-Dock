@@ -20,9 +20,9 @@ namespace ArchDock
 // catalogs, the user's own presets, and for every preset whether it can be
 // used here together with the data its shared-renderer preview is drawn from.
 //
-// It reads panel resources and writes only the user preset store. Listing,
-// selecting and previewing a preset never changes a panel, a default or the
-// desktop.
+// It reads panel resources and writes only the user preset store; deleting a
+// preset also clears the default that named it. Listing, selecting and
+// previewing a preset never changes a panel, a default or the desktop.
 class PresetLibrary final : public QObject
 {
     Q_OBJECT

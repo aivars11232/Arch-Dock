@@ -202,7 +202,7 @@ private:
     void checkDownload();
     bool lockSeen(QString *line) const;
     bool roomFor(qint64 size) const;
-    bool backup();
+    bool backup(QString *error);
     void startPkexec();
     void pkexecOutput();
     void passwordAccepted();

@@ -408,6 +408,84 @@ private slots:
         QVERIFY(copied.open(QIODevice::ReadOnly));
         QCOMPARE(copied.readAll(), original.readAll());
     }
+    void picturesOfAPanelAndItsStandsTravelWithTheProfile()
+    {
+        QTemporaryDir directory;
+        const auto picture = [&directory](int width) {
+            const QString path = directory.filePath("picture-" + QString::number(width) + ".svg");
+            return writeBytes(path, "<svg xmlns='http://www.w3.org/2000/svg' width='" +
+                QByteArray::number(width) + "' height='2'/>") ? QUrl::fromLocalFile(path).toString() : QString{};
+        };
+        const auto pictures = [](const ProfileDefinition &profile) {
+            const auto &surface = profile.panels.first().surface;
+            const auto look = surface.parameters2D.value("previousFlatLook").toMap();
+            return QStringList{surface.picture, surface.parameters3D.value("pedestalPicture").toString(),
+                surface.parameters3D.value("folderPedestalPicture").toString(), look.value("panelPicture").toString(),
+                look.value("pedestalPicture").toString(), look.value("folderPedestalPicture").toString()};
+        };
+        auto profile = example();
+        auto &surface = profile.panels.first().surface;
+        surface.picture = picture(1);
+        surface.parameters3D["pedestalPicture"] = picture(2);
+        surface.parameters3D["folderPedestalPicture"] = picture(3);
+        surface.parameters2D["previousFlatLook"] = QVariantMap{{"panelPicture", picture(4)},
+            {"pedestalPicture", picture(5)}, {"folderPedestalPicture", picture(6)}, {"opacity", 0.5}};
+        const auto originals = pictures(profile);
+        QVERIFY(!originals.contains(QString{}));
+        ProfileStore source(directory.filePath("source"));
+        const auto saved = source.save(profile);
+        QVERIFY(saved);
+        QCOMPARE(pictures(*saved), originals);
+
+        const QString path = directory.filePath("pictures.json");
+        QString error;
+        QVERIFY2(source.exportProfile(saved->id, saved->revision, path, &error), qPrintable(error));
+        QFile exported(path);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        QVERIFY(!exported.readAll().contains(directory.path().toUtf8()));
+        ProfileStore destination(directory.filePath("destination"));
+        const auto imported = destination.importProfile(path, {}, &error);
+        QVERIFY2(imported.has_value(), qPrintable(error));
+        const auto copies = pictures(*imported);
+        for (qsizetype index = 0; index < copies.size(); ++index)
+        {
+            const QString copy = QUrl(copies.at(index)).toLocalFile();
+            QVERIFY2(copy.startsWith(destination.rootDirectory() + "/assets/"), qPrintable(copies.at(index)));
+            QFile original(QUrl(originals.at(index)).toLocalFile()), copied(copy);
+            QVERIFY(original.open(QIODevice::ReadOnly));
+            QVERIFY(copied.open(QIODevice::ReadOnly));
+            QCOMPARE(copied.readAll(), original.readAll());
+        }
+        QCOMPARE(imported->panels.first().surface.parameters2D.value("previousFlatLook").toMap().value("opacity").toDouble(), 0.5);
+
+        // A picture whose file is gone is exported as none.
+        QVERIFY(QFile::remove(QUrl(originals.first()).toLocalFile()));
+        QVERIFY(QFile::remove(QUrl(originals.last()).toLocalFile()));
+        const QString partial = directory.filePath("partial.json");
+        QVERIFY2(source.exportProfile(saved->id, saved->revision, partial, &error), qPrintable(error));
+        const auto partialImport = destination.importProfile(partial, {}, &error);
+        QVERIFY2(partialImport.has_value(), qPrintable(error));
+        auto expected = copies;
+        expected.first().clear();
+        expected.last().clear();
+        QCOMPARE(pictures(*partialImport), expected);
+
+        // A file that names pictures by their place on a computer is imported
+        // without them.
+        const QString absolute = directory.filePath("absolute.json");
+        QVERIFY(writeBytes(absolute, QJsonDocument::fromVariant(profile.toVariantMap()).toJson()));
+        const auto withoutPictures = destination.importProfile(absolute, {}, &error);
+        QVERIFY2(withoutPictures.has_value(), qPrintable(error));
+        QCOMPARE(pictures(*withoutPictures), QStringList(6, QString{}));
+
+        // A picture outside the package is refused.
+        profile.panels.first().surface.picture = "profile-asset:../picture-2.svg";
+        const QString escaping = directory.filePath("escaping.json");
+        QVERIFY(QDir().mkpath(escaping + ".assets"));
+        QVERIFY(writeBytes(escaping, QJsonDocument::fromVariant(profile.toVariantMap()).toJson()));
+        QVERIFY(!destination.importProfile(escaping, {}, &error));
+        QCOMPARE(error, QString("unsafe-profile-asset-reference"));
+    }
     void importsRejectEscapingPathsAndLinks()
     {
         QTemporaryDir directory;
@@ -512,6 +590,7 @@ private slots:
         QTest::addColumn<QString>("boundary");
         QTest::newRow("cleanup-permission-failure") << QString("remove");
         QTest::newRow("another-durable-owner") << QString("adopt");
+        QTest::newRow("another-durable-owner-of-a-picture") << QString("adopt-picture");
         QTest::newRow("uncertain-durable-owner") << QString("uncertain");
     }
     void importCleanupFailureAndAdoptedResourcesAreExplicit()
@@ -536,10 +615,12 @@ private slots:
             const auto entries = QDir(assets).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
             if (entries.size() != 1) return;
             published = assets + '/' + entries.first();
-            if (boundary == "adopt")
+            if (boundary.startsWith("adopt"))
             {
                 auto owner = example(); ownerId = owner.id;
-                owner.panels.first().surface.themeAsset = QUrl::fromLocalFile(published + "/asset.svg").toString();
+                auto &surface = owner.panels.first().surface;
+                (boundary == "adopt" ? surface.themeAsset : surface.picture) =
+                    QUrl::fromLocalFile(published + "/asset.svg").toString();
                 if (!store.save(owner)) return;
             }
             if (boundary == "uncertain" && !writeBytes(store.rootDirectory() + "/broken.json", "{")) return;
@@ -550,10 +631,11 @@ private slots:
         QVERIFY(!store.importProfile(path, {}, &code)); QVERIFY(controlled);
         QVERIFY2(code.startsWith("profile-import-cleanup-failed:profile-store-unwritable:"), qPrintable(code));
         QVERIFY(code.contains(published)); QVERIFY(QFileInfo::exists(published));
-        if (boundary == "adopt")
+        if (boundary.startsWith("adopt"))
         {
             const auto owner = store.load(ownerId); QVERIFY(owner);
-            QVERIFY(QFileInfo(QUrl(owner->panels.first().surface.themeAsset).toLocalFile()).isFile());
+            const auto &surface = owner->panels.first().surface;
+            QVERIFY(QFileInfo(QUrl(boundary == "adopt" ? surface.themeAsset : surface.picture).toLocalFile()).isFile());
             QVERIFY(ThemePackage::load(published + "/archdock-theme.json").isValid());
             QCOMPARE(store.profiles().size(), 1);
         }

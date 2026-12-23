@@ -164,6 +164,7 @@ bool PresetApplication::iconOnlyChange(
     compared.iconStyle.pedestalColor = snapshot.iconStyle.pedestalColor;
     compared.iconStyle.tilesEnabled = snapshot.iconStyle.tilesEnabled;
     compared.iconStyle.tileMode = snapshot.iconStyle.tileMode;
+    compared.iconStyle.tileForm = snapshot.iconStyle.tileForm;
     compared.iconStyle.tileColor = snapshot.iconStyle.tileColor;
     compared.iconStyle.tileOpacity = snapshot.iconStyle.tileOpacity;
     compared.iconStyle.tileBorderColor = snapshot.iconStyle.tileBorderColor;
@@ -214,11 +215,10 @@ IconPresetDefinition PresetApplication::iconSnapshot(
 {
     auto result = UserPresetStore::derivedFrom(source, name);
     if (draft.iconStyle.styleReference != source.icon.iconStyleId)
-    {
-        result.icon = IconPresetIcon{};
         result.compatibility.requiredStyleCapabilities.clear();
-    }
-    // Keep the resolved visual/state/glyph snapshot even if its source goes away.
+    // Keep the resolved visual/state/glyph snapshot even if its source goes
+    // away; a draft without one draws its style unadjusted.
+    result.icon = IconPresetIcon{};
     const auto block = draft.iconStyle.globalDefaults.value(
         QStringLiteral("presetOverrides")).toMap();
     if (!block.isEmpty())
@@ -240,6 +240,16 @@ IconPresetDefinition PresetApplication::iconSnapshot(
     result.icon.motion.magnificationRadius = draft.motion.magnifyRadius;
     result.icon.motion.magnificationFalloff = draft.motion.magnifyFalloff;
     return result;
+}
+
+bool PresetApplication::hasIconsOf(
+    const PanelDefinition &draft, const IconPresetDefinition &preset)
+{
+    const auto current = draft.normalized();
+    const auto applied = prepareIcon(current, {}, preset, {});
+    if (!applied) return false;
+    const auto with = applied->candidatePanel.normalized();
+    return with.iconStyle == current.iconStyle && with.motion == current.motion;
 }
 
 void PresetApplication::markCustomized(

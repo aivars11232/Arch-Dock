@@ -757,6 +757,7 @@ void UpdateInstallerTest::oneBackupPerVersion()
     updates->update();
     QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
     QCOMPARE(updates->lineCode(), QStringLiteral("L13"));
+    QCOMPARE(updates->details(), QStringLiteral("backup-recovery-or-operation-active"));
     QVERIFY(!pkexecRan());
     QVERIFY(!QFile::exists(markerPath()));
     QVERIFY(!UpdateHold::held());

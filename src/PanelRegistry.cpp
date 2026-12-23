@@ -265,7 +265,6 @@ QVariantList validatedThemeDefinitions(const QVariantList &themes)
 
 constexpr int legacyThemePackageVersion = 1;
 const QString themePackageFormat = QStringLiteral("org.archdock.theme");
-const QString themePackageManifestName = QStringLiteral("archdock-theme.json");
 
 struct LegacyThemePackage
 {
@@ -582,7 +581,8 @@ bool migrateLegacyThemePackage(QVariantMap *panel, QStringList *createdDirectori
         { if (migrationError) *migrationError = QStringLiteral("theme-migration-directory-failed"); return false; }
         createdDirectories->append(managed);
         package.sourcePath = QDir(managed).filePath(source.fileName());
-        if (!QFile::copy(source.absoluteFilePath(), package.sourcePath))
+        if (!QFile::copy(source.absoluteFilePath(), package.sourcePath)
+            || !QFile::setPermissions(package.sourcePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner))
         { if (migrationError) *migrationError = QStringLiteral("theme-migration-copy-failed"); return false; }
         package.manifestPath = QDir(managed).filePath(package.id + QStringLiteral(".archdock-theme.json"));
 
@@ -3013,10 +3013,7 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
         const QByteArray manifestBytes = QJsonDocument(
             legacyThemePackageManifest(legacy, source.fileName()))
                                              .toJson(QJsonDocument::Compact);
-        loaded = ArchDock::ThemePackage::loadBytes(
-            manifestBytes,
-            source.absolutePath(),
-            QDir(source.absolutePath()).filePath(themePackageManifestName));
+        loaded = ArchDock::ThemePackage::loadBytes(manifestBytes, source.absolutePath());
     }
     if (!loaded.isValid())
     {

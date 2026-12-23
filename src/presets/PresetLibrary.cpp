@@ -2,10 +2,12 @@
 #include "PresetLibrary.h"
 
 #include "PresetCapabilityResolver.h"
+#include "PresetDefaultStore.h"
 #include "../PanelRegistry.h"
 #include "../model/PanelNaming.h"
 #include "../model/PanelSettingsSchema.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -282,6 +284,21 @@ QVariantMap PresetLibrary::removePreset(const QString &kind,
     else if (kind == iconKind)
     {
         removed = m_userStore.removeIconPreset(presetId, &errorCode);
+    }
+    if (removed)
+    {
+        // A preset that is gone is no default for new panels either.
+        const PresetDefaultStore store(QDir(userRoot()).filePath(QStringLiteral("defaults.json")));
+        QString defaultError;
+        const auto defaults = store.load(&defaultError);
+        if (defaults && (kind == panelKind ? defaults->panelPresetId : defaults->iconPresetId) == presetId)
+        {
+            (void)store.setDefault(kind, {}, &defaultError);
+        }
+        if (!defaultError.isEmpty())
+        {
+            qWarning() << "The default presets could not be checked for the deleted" << presetId << defaultError;
+        }
     }
     return finished(errorCode, removed ? presetId : QString{});
 }

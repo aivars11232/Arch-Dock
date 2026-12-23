@@ -200,6 +200,8 @@ SystemStatus::Sample SystemStatus::readSample(const QString &procRoot, const QSt
     {
         const auto path = power.filePath(name);
         if (read(path + QStringLiteral("/type")) != "Battery") continue;
+        // A wireless mouse or keyboard lists its own battery here too.
+        if (read(path + QStringLiteral("/scope")) == "Device") continue;
         auto battery = percentage(read(path + QStringLiteral("/capacity")));
         battery[QStringLiteral("charging")] = read(path + QStringLiteral("/status")) == "Charging";
         result.metrics[QStringLiteral("battery")] = battery;

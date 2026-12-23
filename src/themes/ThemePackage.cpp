@@ -2892,7 +2892,9 @@ ThemePackageMaterializeResult ThemePackage::materialize(
         }
         const QString destinationPath = QDir(staging.path()).filePath(asset.path);
         if (!QDir().mkpath(QFileInfo(destinationPath).absolutePath()) ||
-            !QFile::copy(sourcePath, destinationPath))
+            !QFile::copy(sourcePath, destinationPath) ||
+            // The copy carries the source's mode, which on some drives says executable.
+            !QFile::setPermissions(destinationPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner))
         {
             result.diagnostics = materializationError(
                 QStringLiteral("declared asset could not be copied"));
