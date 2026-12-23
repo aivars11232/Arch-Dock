@@ -1670,10 +1670,11 @@ Window {
             const reset = look.pop();
             rows.unshift.apply(rows, [heading].concat(look));
             rows.push(reset);
-        } else if (!DecorationCatalogue.decoration(String(panelValue("panelDecoration", "")))) {
+        } else if (!DecorationCatalogue.decoration(String(panelValue("panelDecoration", "")))
+                   || fieldOffered("appearance")) {
             // A flat panel's panelpaper rows come from the schema; they get
             // their heading here (none while a decoration is worn in their
-            // place).
+            // place, which a free panel split into segments does not wear).
             rows.splice(1, 0, section(qsTr("Panelpaper"),
                 qsTr("The surface the panel wears: a built-in panelpaper, or a picture of your own in relief.")));
         }

@@ -1250,6 +1250,43 @@ TestCase {
         host.mainItem.dismissRequested()
         tryCompare(host, "visible", false)
     }
+    // A shape opened after Along the dock on a 3D panel is laid out as if it
+    // were the first: the dock's middle and height were Along the dock's.
+    function test_aShapeForgetsWhereAlongTheDockHadTheDock() {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = screen.width / 2 - icon.width / 2
+        icon.y = screen.height / 2 - icon.height / 2
+        const dock = Qt.point(icon.x + icon.width / 2 - 150, icon.y + icon.height / 2)
+        const samples = [], hull = []
+        for (let k = 0; k < 91; ++k) {
+            const a = -Math.PI / 3 + 2 * Math.PI / 3 * k / 90
+            samples.push({ x: dock.x + 214 * Math.cos(a), y: dock.y + 214 * Math.sin(a), scale: 1 })
+        }
+        for (let k = 0; k < 36; ++k)
+            hull.push({ x: dock.x + 100 * Math.cos(k * Math.PI / 18), y: dock.y + 100 * Math.sin(k * Math.PI / 18) })
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 48, reducedMotion: true,
+            trackSamples: function() { return samples },
+            keepOut: function() { return { hull: hull, rects: [] } },
+            dockCentre: function() { return dock },
+            snapshot: { status: "ready", entries: rows(3) }
+        })
+        const content = host.mainItem
+        verify(host.openFolder())
+        verify(isFinite(content.dockMiddleY), "Along the dock knows the dock's middle")
+        fuzzyCompare(content.dockHalfHeight, 100, 1)
+        host.folderLayout = "fan"
+        verify(host.openFolder())
+        verify(isNaN(content.dockMiddleY))
+        compare(content.dockHalfHeight, 0)
+        verify(!content.nameAboveAt(-1000), "no name goes above its icon")
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
     // Another folder opened while the last one is shown, or closes still,
     // starts at its first children, at once; the same folder opened again
     // meanwhile stays where it was scrolled to.

@@ -152,7 +152,7 @@ TestCase {
             if (!entry.onTrack) {
                 ++hidden
                 compare(rect.width, 0, "a hidden entry has no rectangle")
-                compare(item.enabled, false, "a hidden entry takes no input")
+                compare(item.sceneInputEnabled, false, "a hidden entry takes no input")
                 compare(item.visible, false, "a hidden entry is not drawn")
                 continue
             }
@@ -160,7 +160,7 @@ TestCase {
             verify(scene.containsInputPoint(centre), "entry " + index + " takes input where it is")
             verify(centre.x >= rect.x && centre.x <= rect.x + rect.width
                    && centre.y >= rect.y && centre.y <= rect.y + rect.height)
-            compare(item.enabled, true)
+            compare(item.sceneInputEnabled, true)
             // An entry's custom visibility mask must keep Qt's
             // original local bounds, including after its travel transform.
             compare(item.contains(Qt.point(item.width / 2, item.height / 2)), true)

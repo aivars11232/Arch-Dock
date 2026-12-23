@@ -653,6 +653,24 @@ TestCase {
         }
     }
 
+    // The picture's icons take no input and still show their colours: KDE
+    // draws an icon grey and faint when it, or an item it is in, is disabled.
+    function test_iconsKeepTheirColoursWithoutInput() {
+        const preview = createPreview()
+        for (let index = 0; index < previewEntries.length; ++index) {
+            const slot = preview.panelSceneItem.iconDelegates.itemAt(index)
+            compare(slot.sceneInputEnabled, false)
+            compare(iconAt(preview, index).glyphItem.enabled, true)
+            mouseClick(slot, slot.width / 2, slot.height / 2)
+            verify(!slot.activeFocus && !iconAt(preview, index).activeFocus)
+        }
+        // An application's own disabled state still dims its icon.
+        preview.stateEntry = 1
+        preview.iconState = "disabled"
+        tryVerify(function() { return iconAt(preview, 1).glyphItem.opacity < 1 })
+        compare(iconAt(preview, 0).glyphItem.opacity, 1)
+    }
+
     // A free panel's icons on a decoration stand bare in its picture, as on
     // the desktop; a picked tile shows.
     function test_decoratedFreePanelPictureHasBareIcons() {

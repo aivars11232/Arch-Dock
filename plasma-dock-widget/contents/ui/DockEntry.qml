@@ -590,9 +590,19 @@ Item {
         }
     }
 
+    // Holds the pointer area alone, so that switching input off ends a press
+    // and a hover without the icon being drawn as a disabled one.
+    Item {
+        id: pointerLayer
+
+        anchors.fill: parent
+        enabled: root.inputEnabled
+    }
+
     MouseArea {
         id: hoverArea
 
+        parent: pointerLayer
         objectName: "dockEntryPointerTarget"
         x: root.pointerReach.x
         y: root.pointerReach.y

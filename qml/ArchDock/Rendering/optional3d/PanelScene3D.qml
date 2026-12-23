@@ -236,7 +236,11 @@ Item {
     property real edgeMadeAlong: 0
     Connections {
         target: platformDecoration.baker
-        function onBaked() { root.edgeMadeAlong = root.edgeAlong }
+        function onBaked() {
+            root.edgeMadeAlong = root.edgeAlong
+            // A free panel's view is measured again round what was made.
+            root.hitTestsChanged()
+        }
     }
     readonly property var edgeDecorationReach: {
         const seen = edgeDecorationSeen, half = edgeMadeAlong / 2
@@ -471,6 +475,7 @@ Item {
     readonly property bool decorationWanted: decoration.length > 0 && generatedPlatform !== null
         && generatedShape !== null && generatedShape.kind !== "mobius"
     readonly property bool decorationShown: decorationWanted && platformDecoration.ready
+    onDecorationShownChanged: hitTestsChanged()
     // The decoration, for what follows its lights' levels (level(group)) from
     // another window: an opened folder's stands.
     readonly property var decorationLevels: platformDecoration
@@ -2407,6 +2412,31 @@ Item {
             }
         }
     }
+    // The decoration's outline as the camera sees it, in this item's pixels:
+    // the points it gives of itself (PanelDecoration3D.outlineVertices)
+    // carried through its frame, as the platform's vertices are below. One
+    // behind the camera is seen nowhere (NaN).
+    function decorationPointsSeen() {
+        const frame = platformDecoration.solidFrame()
+        const seen = function(point) {
+            const local = camera.mapPositionFromScene(point)
+            return { x: local.x, y: local.y, z: local.z }
+        }
+        const o = seen(frame.origin), ex = seen(frame.x), ey = seen(frame.y), ez = seen(frame.z)
+        const flat = platformDecoration.outlineVertices, points = []
+        for (let index = 0; index + 2 < flat.length; index += 3) {
+            const x = Number(flat[index]), y = Number(flat[index + 1]), z = Number(flat[index + 2])
+            const ahead = -(o.z + (ex.z - o.z) * x + (ey.z - o.z) * y + (ez.z - o.z) * z)
+            if (!(ahead > camera.clipNear + 1e-6)) {
+                points.push({ x: NaN, y: NaN })
+                continue
+            }
+            const factor = cameraDistance / ahead
+            points.push({ x: width / 2 + (o.x + (ex.x - o.x) * x + (ey.x - o.x) * y + (ez.x - o.x) * z) * factor,
+                          y: height / 2 - (o.y + (ex.y - o.y) * x + (ey.y - o.y) * y + (ez.y - o.y) * z) * factor })
+        }
+        return points
+    }
     // What an opened folder's children keep clear of, in this item's
     // pixels: the platform as drawn (`hull`, the convex outline round its
     // mesh as the camera sees it) and every icon with the stand under it
@@ -2433,25 +2463,10 @@ Item {
             }
         }
         // Under a decoration the platform is not drawn: the decoration's
-        // solid is the panel's outline then, its vertices carried through
-        // its frame as the platform's are.
-        if (decorationShown) {
-            const frame = platformDecoration.solidFrame()
-            const seen = function(point) {
-                const local = camera.mapPositionFromScene(point)
-                return { x: local.x, y: local.y, z: local.z }
-            }
-            const o = seen(frame.origin), ex = seen(frame.x), ey = seen(frame.y), ez = seen(frame.z)
-            const flat = platformDecoration.outlineVertices
-            for (let index = 0; index + 2 < flat.length; index += 3) {
-                const x = Number(flat[index]), y = Number(flat[index + 1]), z = Number(flat[index + 2])
-                const ahead = -(o.z + (ex.z - o.z) * x + (ey.z - o.z) * y + (ez.z - o.z) * z)
-                if (!(ahead > camera.clipNear + 1e-6)) continue
-                const factor = cameraDistance / ahead
-                points.push({ x: width / 2 + (o.x + (ex.x - o.x) * x + (ey.x - o.x) * y + (ez.x - o.x) * z) * factor,
-                              y: height / 2 - (o.y + (ex.y - o.y) * x + (ey.y - o.y) * y + (ez.y - o.y) * z) * factor })
-            }
-        }
+        // solid is the panel's outline then.
+        if (decorationShown)
+            for (const point of decorationPointsSeen())
+                if (Number.isFinite(point.x)) points.push(point)
         // An icon's square with its tile round it, and its stand down to the
         // platform, as drawn.
         const rects = (projectedEntryGeometry || []).map(function(rect) {
@@ -2598,9 +2613,10 @@ Item {
     onOverflowXChanged: hitTestsChanged()
     onOverflowYChanged: hitTestsChanged()
     // How far the drawn scene reaches out of the panel's box, measured on the
-    // corners of the platform and its parts, of every icon's picture with its
-    // magnification and motion, of every stand, and of the handles while
-    // editing, as the camera sees them now.
+    // corners of the platform and its parts, or on the decoration in its
+    // place, of every icon's picture with its magnification and motion, of
+    // every stand, and of the handles while editing, as the camera sees them
+    // now.
     function updateOverflow() {
         if (!rendererReady || width <= 0 || height <= 0) return
         const revision = hitRevision * 2 + (editMode ? 1 : 0)
@@ -2628,6 +2644,16 @@ Item {
         if (edgeDecorationSeen) {
             take({ x: width / 2 + edgeDecorationSeen.left, y: height / 2 + edgeDecorationSeen.top })
             take({ x: width / 2 + edgeDecorationSeen.right, y: height / 2 + edgeDecorationSeen.bottom })
+        }
+        // A free panel's decoration, by the points it gives of its outline;
+        // between them it may reach a few pixels further, the more the
+        // larger it is drawn.
+        if (decorationShown && !edgePanel) {
+            const between = 4 * Math.max(1, shownScale * Math.max(shownScaleX, shownScaleY))
+            for (const point of decorationPointsSeen()) {
+                take({ x: point.x - between, y: point.y - between })
+                take({ x: point.x + between, y: point.y + between })
+            }
         }
         for (let index = 0; index < panelPartNodes.count; ++index) {
             const part = panelPartNodes.objectAt(index)

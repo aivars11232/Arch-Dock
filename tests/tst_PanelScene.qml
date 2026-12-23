@@ -2323,6 +2323,8 @@ TestCase {
         compare(slot.delegateItem.bridgedEntry.id, "org.example.two")
         compare(slot.delegateItem.bridgedIndex, 1)
         compare(slot.delegateItem.bridgedInputEnabled, false)
+        // KDE draws an icon grey and faint inside a disabled item.
+        compare(slot.delegateItem.enabled, true, "an entry that takes no input is not drawn as a disabled one")
         compare(slot.width, scene.layoutGeometry.iconSize)
         compare(slot.height, scene.layoutGeometry.iconSize)
         // Studio offers the path

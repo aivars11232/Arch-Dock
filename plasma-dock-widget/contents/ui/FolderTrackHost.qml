@@ -541,7 +541,10 @@ PlasmaCore.Dialog {
             for (const placed of layout.entries.concat(layout.ends || []))
                 for (const box of boxes(placed, true)) rectangles.push(box)
         } else {
+            // What Along the dock opened with before is not this shape's.
             trackPitch = 0
+            screenDockMiddle = null
+            screenDockHalf = 0
             const others = typeof obstacles === "function" ? obstacles().map(function(point) {
                 return toScreen(point.x, point.y)
             }) : []

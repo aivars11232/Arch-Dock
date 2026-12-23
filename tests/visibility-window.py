@@ -793,7 +793,7 @@ PlasmoidItem {
                             c: [Math.round(mapped.x * 10) / 10, Math.round(mapped.y * 10) / 10],
                             s: [Math.round((item.x + item.width / 2) * 10) / 10,
                                 Math.round((item.y + item.height / 2) * 10) / 10],
-                            v: item.visible, e: item.enabled, o: Math.round(item.opacity * 100) / 100,
+                            v: item.visible, e: item.sceneInputEnabled, o: Math.round(item.opacity * 100) / 100,
                             p: Math.round(Number(output.pathProgress || 0) * 10000) / 10000,
                             t: output.onTrack !== false});
                     }

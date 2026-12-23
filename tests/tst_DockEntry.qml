@@ -877,6 +877,32 @@ TestCase {
         compare(panelHovered, -1)
     }
 
+    // An icon that takes no input does nothing when pressed and takes no
+    // focus, and is drawn in its colours: KDE draws an icon grey and faint
+    // when it, or an item it is in, is disabled.
+    function test_iconWithoutInputDoesNothingAndKeepsItsColours() {
+        let launches = 0
+        const item = createHostedEntry({ inputEnabled: false, invoke: function() { ++launches } })
+        compare(item.meshVisualItem.glyphItem.enabled, true)
+        mouseClick(item, 30, 30)
+        mouseClick(item, 30, 30, Qt.RightButton)
+        compare(launches, 0)
+        verify(!item.contextMenuVisible)
+        verify(!item.activeFocus && !item.activeFocusOnTab)
+        compare(item.activateEntry(), false, "nor from the keyboard or a screen reader")
+
+        // Switched off under a held button, the press is over.
+        item.inputEnabled = true
+        mousePress(item, 30, 30)
+        verify(findChild(item, "dockEntryPointerTarget").pressed)
+        item.inputEnabled = false
+        verify(!findChild(item, "dockEntryPointerTarget").pressed)
+        mouseRelease(item, 30, 30)
+        compare(launches, 0)
+        verify(!item.activeFocus)
+        compare(item.meshVisualItem.glyphItem.enabled, true)
+    }
+
     // The hovered icon goes away: nothing is hovered, unless another icon is.
     function test_hoverEndsWithItsIcon() {
         const items = hoverPair()

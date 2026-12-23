@@ -4507,6 +4507,51 @@ void RendererCapabilityTest::decorationsStandAsSolids()
     const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
     if (!evidence.isEmpty()) frame.save(QDir(evidence).filePath(QStringLiteral("decoration-3d-%1.png").arg(decoration)));
     QVERIFY2(bare.isEmpty(), qPrintable(decoration + QStringLiteral(" is not drawn ") + bare.join(QStringLiteral(", "))));
+    if (decoration == QLatin1String("starship-red-core"))
+    {
+        // Scaled up with no icon to measure, the view reaches as far as the
+        // decoration does, and no further than its glow and spare steps need.
+        QVariantMap larger = plainValue(scene->property("panelDefinition")).toMap();
+        larger.insert(QStringLiteral("scene3DScale"), 2.0);
+        scene->setProperty("orderedEntries", QVariantList{});
+        scene->setProperty("panelDefinition", larger);
+        QTRY_COMPARE(renderer->property("shownScale").toDouble(), 2.0);
+        const auto decorationSeen = [&]() {
+            QRectF box;
+            QVariant frameValue;
+            if (!QMetaObject::invokeMethod(node, "solidFrame", Q_RETURN_ARG(QVariant, frameValue))) return box;
+            const QVariantMap axes = plainValue(frameValue).toMap();
+            const QVector3D origin = axes.value("origin").value<QVector3D>();
+            const QVariantList flat = plainValue(node->property("outlineVertices")).toList();
+            for (qsizetype at = 0; at + 2 < flat.size(); at += 3)
+            {
+                const QVector3D place = origin
+                    + (axes.value("x").value<QVector3D>() - origin) * flat.at(at).toFloat()
+                    + (axes.value("y").value<QVector3D>() - origin) * flat.at(at + 1).toFloat()
+                    + (axes.value("z").value<QVector3D>() - origin) * flat.at(at + 2).toFloat();
+                QVector3D point;
+                if (!projectScenePoint(objectValue(renderer->property("viewport")), place, point)) return QRectF();
+                const QRectF spot(point.x() - 0.5, point.y() - 0.5, 1, 1);
+                box = box.isNull() ? spot : box.united(spot);
+            }
+            return box;
+        };
+        const auto drawnBounds = [&]() { return renderer->property("drawnBounds").toRectF(); };
+        QTRY_VERIFY_WITH_TIMEOUT(decorationSeen().width() > scene->width() && drawnBounds().contains(decorationSeen()), 60000);
+        QTest::qWait(500);
+        const QRectF seen = decorationSeen(), drawn = drawnBounds();
+        QVERIFY2(drawn.contains(seen), "the view cuts the decoration");
+        const double spare = renderer->property("overflowPadding").toDouble() + 3 * renderer->property("overflowStep").toDouble() + 5;
+        const double reach = std::max(-seen.left(), seen.right() - scene->width());
+        QVERIFY2(-drawn.left() <= reach + spare, qPrintable(QStringLiteral("%1 px of margin for a reach of %2")
+            .arg(-drawn.left()).arg(reach)));
+        // Settled, it neither grows nor shrinks again.
+        QSignalSpy resized(renderer, SIGNAL(overflowXChanged()));
+        QVERIFY(resized.isValid());
+        QTest::qWait(500);
+        QCOMPARE(resized.count(), 0);
+        return;
+    }
     if (decoration == QLatin1String("twin-plasma-blade"))
     {
         // Its hilt, where the ring's band starts, is dark metal: the red gas

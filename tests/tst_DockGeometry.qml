@@ -36,6 +36,32 @@ TestCase {
         }
     }
 
+    // An entry that stands elsewhere has no place in its segment: the row is
+    // laid out as it is without that entry, and the others keep their numbers.
+    function test_segmentGeometryLeavesOutAnEntryStandingElsewhere() {
+        const definitions = [{ id: "first", order: 0, padding: 4 }, { id: "second", order: 1, padding: 20 }]
+        const entries = ["first", "first", "second"].map(function(id) { return { segmentId: id } })
+        const lay = function(list, hilt, skip) {
+            return LayoutEngine.segmentGeometry(definitions, list, "horizontal", 40, 8, 1, 12, false, 0,
+                                                "upright", "canonical", "bottom", undefined, undefined, hilt, skip)
+        }
+        for (const hilt of [null, { room: 120, segment: "" }, { room: 120, segment: "second" }]) {
+            for (let skip = 0; skip < 3; ++skip) {
+                const whole = lay(entries, hilt, skip)
+                const without = lay(entries.filter(function(entry, index) { return index !== skip }), hilt)
+                compare(whole.geometry.width, without.geometry.width)
+                compare(whole.hiltAt, without.hiltAt)
+                verify(whole.entries[skip] === undefined)
+                for (let index = 0; index < 3; ++index) {
+                    if (index === skip) continue
+                    compare(whole.entries[index].x, without.entries[index > skip ? index - 1 : index].x)
+                }
+                compare(whole.segments[1].indices.length, skip === 2 ? 0 : 1)
+            }
+            compare(JSON.stringify(lay(entries, hilt, -1)), JSON.stringify(lay(entries, hilt)))
+        }
+    }
+
     // A hilt in the middle of the row keeps its room free of icons: as many
     // places on either side, all inside the panel, and no change without one.
     function test_aHiltPartsTheRow() {

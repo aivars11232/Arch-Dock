@@ -383,8 +383,12 @@ Item {
         "surface", "color", "color", ""))
     // The panel decoration remaking a flat panel's outline (Appearance >
     // Panel decorations): its id, the viewer's colours for it, whether it
-    // animates and how fast.
-    readonly property string panelDecoration: String((panelDefinition || ({})).panelDecoration || "")
+    // animates and how fast. None on a free panel split into segments, whose
+    // own strips are drawn instead (not lookAlongPanel; asked by what that
+    // rests on, as how far a bar's surface reaches follows from the row,
+    // which follows from this).
+    readonly property string panelDecoration: segmentedScene && !inBar && !edgePanelBand
+        ? "" : String((panelDefinition || ({})).panelDecoration || "")
     readonly property var decorationChoices: {
         const definition = panelDefinition || ({})
         const choices = ({})
@@ -481,10 +485,12 @@ Item {
     // The entries the row lays out.
     readonly property int rowEntryCount: Math.max(0, entryCount - (seatedIndex >= 0 ? 1 : 0))
     // Where the seat is, in the scene's pixels ({ x, y, size }), once the
-    // decoration is lit.
+    // decoration is lit. The decoration knows it in the surface's own pixels,
+    // and along a bar the surface starts before this scene does.
     readonly property var decorationSeat: {
         const seat = decorationSeatAvailable ? surfaceLoader.decorationLauncher : null
-        return seat && Number(seat.size) > 0 ? seat : null
+        return seat && Number(seat.size) > 0
+            ? { x: Number(seat.x) + surfaceBox.x, y: Number(seat.y) + surfaceBox.y, size: Number(seat.size) } : null
     }
     function seatedEntryGeometry() {
         const seat = decorationSeat
@@ -1056,7 +1062,7 @@ Item {
         const row = segmentedScene ? LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
             padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
-            placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale)).geometry
+            placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale), seatedIndex).geometry
             : LayoutEngine.metrics(layoutPath, rowEntryCount, iconSize, iconSpacing, scale,
                 layoutRadius, layoutRows, padding, verticalLayout, layoutAngle, polygonSides, edgeSmallestPlace(fit),
                 hiltRoomAt(scale))
@@ -1110,7 +1116,7 @@ Item {
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * skinIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces,
-        edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * skinIconFit * edgeLengthFit)) : null
+        edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * skinIconFit * edgeLengthFit), seatedIndex) : null
     // A bar lays this scene's segments out among its widgets: where along
     // the bar each segment's first icon stands, by segment id.
     property var segmentPlaces: ({})
@@ -1457,7 +1463,14 @@ Item {
         bakedInputActive && geometryHitRegionActive ? "platform-mask"
         : surfaceLoader.inputMaskItem ? "alpha-mask"
         : geometryHitRegionActive ? "geometry-band" : "rectangle"
-    readonly property var entryRects: buildEntryRects()
+    // The entries' rectangles, the row's alone (rowRects) and with the entry
+    // in a decoration's seat. The row's are worked out without the seat: a
+    // bar places this scene by them, and the seat's place in the scene
+    // follows from where the scene stands.
+    readonly property var rowRects: buildRowRects()
+    readonly property var entryRects: seatedIndex < 0 ? rowRects : rowRects.map(function(rect, index) {
+        return index === seatedIndex ? entryGeometryAt(index).entryBounds : rect
+    })
     // Where each entry shows itself at rest, in the scene's coordinates: its
     // cell and, over a stand or in a hologram's light, its icon away from
     // the screen edge, with room round it for its glow - where an edge
@@ -1522,14 +1535,15 @@ Item {
         return true
     }
 
-    function buildEntryRects() {
+    function buildRowRects() {
         const rects = []
         for (let index = 0; index < entryCount; ++index) {
-            const output = entryGeometryAt(index)
+            const output = index === seatedIndex ? null : entryGeometryAt(index)
             // An entry off its path (or leaving or coming back onto an open
-            // one) has no rectangle to press. The list keeps one record per
-            // entry; this one can contain no point.
-            if (output.onTrack === false) {
+            // one) has no rectangle to press, nor has the row one for the
+            // entry in the seat. The list keeps one record per entry; this
+            // one can contain no point.
+            if (!output || output.onTrack === false) {
                 rects.push({ x: -100000, y: -100000, width: 0, height: 0 })
                 continue
             }
@@ -1944,16 +1958,17 @@ Item {
     readonly property var barGroups: {
         if (!inBar) return []
         // Holding nothing, the dock keeps one icon's room among the bar's
-        // widgets, where its sign inviting drops stands.
-        if (orderedEntries.length === 0)
+        // widgets, where its sign inviting drops stands; the same with its
+        // only icon in the decoration's seat, which is not in the row.
+        if (rowEntryCount === 0)
             return [{ id: "main", length: iconSize }]
         if (!segmentedScene)
-            return [barGroup("main", entryRects, null)]
+            return [barGroup("main", rowRects, null)]
         const packed = LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
             layoutScale * skinIconFit, layoutPadding, verticalLayout, layoutAngle,
             pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, undefined,
-            segmentHiltAt(layoutScale * skinIconFit))
+            segmentHiltAt(layoutScale * skinIconFit), seatedIndex)
         return packed.segments.map(function(run) {
             return barGroup(run.id, packed.entries.map(function(output) {
                 return output ? output.entryBounds : null }), run.indices)
@@ -1998,7 +2013,7 @@ Item {
     // scene is drawn now.
     readonly property real barGroupsStart: {
         let start = Infinity
-        for (const rect of entryRects) {
+        for (const rect of rowRects) {
             if (!rect || rect.x < -1000) continue
             start = Math.min(start, Number(barVertical ? rect.y : rect.x))
         }
@@ -2011,7 +2026,7 @@ Item {
     readonly property real barEmptyEnd: {
         if (!inBar || !barHiltParts || barGroups.some(function(group) { return group.hiltAlone === true })) return 0
         let end = -Infinity
-        for (const rect of entryRects) {
+        for (const rect of rowRects) {
             if (!rect || rect.x < -1000) continue
             end = Math.max(end, Number(barVertical ? rect.y + rect.height : rect.x + rect.width))
         }
@@ -2299,7 +2314,7 @@ Item {
         // without the surface's own metrics, which the decoration sets).
         const offset = edgeLengthExtra / 2
         segmentLayout.entries.forEach(function(output, index) {
-            if (!output || !output.entryBounds || index === seatedIndex) return
+            if (!output || !output.entryBounds) return
             const centre = output.entryBounds[along] + output.entryBounds[length] / 2 + offset
             first = Math.min(first, centre)
             last = Math.max(last, centre)
@@ -3080,7 +3095,12 @@ Item {
             layout: root.verticalLayout ? "vertical" : "horizontal"
             layoutAngle: root.layoutAngle
             runtimeState: root.runtimeState
-            entryHovered: run.indices.includes(Number(root.runtimeState.hoveredEntry ?? -1))
+            // The segment's icon in a decoration's seat holds it open too,
+            // though it has no place in it.
+            entryHovered: {
+                const entry = root.orderedEntries[Number(root.runtimeState.hoveredEntry ?? -1)]
+                return entry !== undefined && String(entry.segmentId || "main") === String(run.id)
+            }
             motionCatalog: root.motionCatalog
             appearance: root.appearance
             customColor: root.customColor
@@ -3181,6 +3201,9 @@ Item {
                 : root.noBladeRide
             readonly property real trackVisibility: geometryOutput.trackVisibility === undefined
                 ? 1 : Math.max(0, Math.min(1, Number(geometryOutput.trackVisibility)))
+            // The delegate switches its own input by this. The item stays
+            // enabled: KDE draws an icon grey and faint inside a disabled
+            // one, and an entry that takes no input keeps its colours.
             readonly property bool sceneInputEnabled:
                 root.entryInteractionEnabled && segmentOpen && onTrack
             readonly property bool sceneVisible:
@@ -3209,7 +3232,6 @@ Item {
 
             objectName: "panel-entry-" + index
             visible: segmentOpen && trackVisibility > 0
-            enabled: sceneInputEnabled
             containmentMask: QtObject {
                 function contains(point: point): bool {
                     // Visibility narrows the local rectangle. Qt uses

@@ -2037,6 +2037,43 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
     QVERIFY(offered(bar));
     QVERIFY(divided(bar));
     QVERIFY(offered(bar));
+
+    // Its strips wear no decoration and no picture either: the look they are
+    // drawn in is offered under its heading, the decoration's settings and
+    // the picture are not. Along an edge the decoration is worn.
+    const auto panelpaperHeading = [&]() {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", free}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
+        if (!popup) return false;
+        QVariant appearance;
+        QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, appearance));
+        const QVariantList rows = toList(appearance);
+        return std::any_of(rows.cbegin(), rows.cend(), [](const QVariant &row) {
+            return row.toMap().value("label").toString() == QStringLiteral("Panelpaper");
+        });
+    };
+    QVERIFY(apply(free, {{"panelDecoration", "raptor-hull"}}));
+    QVERIFY(offered(free, "panelDecoration"));
+    QVERIFY(offered(free, "appearance"));
+    QVERIFY(panelpaperHeading());
+    QVERIFY(!offered(free, "panelDecorationAnimation"));
+    QVERIFY(!offered(free, "panelPicture"));
+    QVERIFY(offered(bar, "panelPicture"));
+    // Nor does a picture given before have a relief to set there.
+    const QString picture = QUrl::fromLocalFile(QFINDTESTDATA("fixtures/pictures/red-blue.png")).toString();
+    for (const QString &panel : {free, bar})
+        QVERIFY(apply(panel, {{"panelPicture", picture}, {"appearance", "picture"}}));
+    QVERIFY(!offered(free, "panelPictureDepth"));
+    QVERIFY(offered(bar, "panelPictureDepth"));
+    QVERIFY(apply(bar, {{"panelDecoration", "raptor-hull"}}));
+    QVERIFY(!offered(bar, "appearance"));
+    QVERIFY(offered(bar, "panelDecorationAnimation"));
+    // Whole again, the panel wears it.
+    QVERIFY(apply(free, {{"segments", QVariantList{
+        registry->panelDefinition(free)->segments.first().toVariantMap()}}}));
+    QVERIFY(!offered(free, "appearance"));
+    QVERIFY(!panelpaperHeading());
+    QVERIFY(offered(free, "panelDecorationAnimation"));
 }
 
 // A decoration's launcher seat takes an icon: dropped on it, an item the

@@ -153,12 +153,40 @@ bool decorationFits(const std::optional<ArchDock::RendererTier> &tier, bool gene
         || (tier == ArchDock::RendererTier::True3D && generatedPlatform);
 }
 
+// Whether the panel is drawn as segments of their own, each a strip on its
+// background (PanelScene.segmentedScene).
+bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
+                     const std::optional<ArchDock::RendererTier> &tier)
+{
+    static const QStringList straight{QStringLiteral("horizontal"), QStringLiteral("vertical"),
+                                      QStringLiteral("adaptive")};
+    if (tier != ArchDock::RendererTier::Procedural2D || !straight.contains(candidate.layout.pathType))
+        return false;
+    const QString inherited = QStringLiteral("inherited");
+    return candidate.segments.size() > 1
+        || std::any_of(candidate.segments.cbegin(), candidate.segments.cend(),
+                       [&inherited](const ArchDock::PanelSegmentDefinition &segment) {
+            return segment.background != inherited || segment.corners != inherited
+                || segment.padding >= 0 || segment.spacing >= 0
+                || segment.presentation == QStringLiteral("closed") || !segment.motionProfile.isEmpty();
+        });
+}
+
+// The same on a free panel: its strips are drawn in its look alone, without
+// the panel's decoration, picture or glow. An edge panel or bar draws its look
+// whole behind them.
+bool drawnAsStrips(const ArchDock::PanelDefinition &candidate,
+                   const std::optional<ArchDock::RendererTier> &tier)
+{
+    return candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop && drawnInSegments(candidate, tier);
+}
+
 // Whether it wears one: drawn in place of the look, the look's own settings
 // draw nothing on it.
 bool panelWearsDecoration(const ArchDock::PanelDefinition &candidate,
                           const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform)
 {
-    return decorationFits(tier, generatedPlatform)
+    return decorationFits(tier, generatedPlatform) && !drawnAsStrips(candidate, tier)
         && !candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString().trimmed().isEmpty();
 }
 
@@ -216,25 +244,6 @@ bool panelGlowFits(const ArchDock::PanelDefinition &candidate,
     return looksGlow(panelLooks(candidate, tier));
 }
 
-// Whether the panel is drawn as segments of their own, each a strip on its
-// background (PanelScene.segmentedScene).
-bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
-                     const std::optional<ArchDock::RendererTier> &tier)
-{
-    static const QStringList straight{QStringLiteral("horizontal"), QStringLiteral("vertical"),
-                                      QStringLiteral("adaptive")};
-    if (tier != ArchDock::RendererTier::Procedural2D || !straight.contains(candidate.layout.pathType))
-        return false;
-    const QString inherited = QStringLiteral("inherited");
-    return candidate.segments.size() > 1
-        || std::any_of(candidate.segments.cbegin(), candidate.segments.cend(),
-                       [&inherited](const ArchDock::PanelSegmentDefinition &segment) {
-            return segment.background != inherited || segment.corners != inherited
-                || segment.padding >= 0 || segment.spacing >= 0
-                || segment.presentation == QStringLiteral("closed") || !segment.motionProfile.isEmpty();
-        });
-}
-
 // Whether Panels > Glow draws light round the panel, as the renderer decides
 // it (PanelScene.panelGlows): the look it is drawn in takes a glow, in 3D the
 // one its platform is textured with; a decoration's lights and a holographic
@@ -246,8 +255,7 @@ bool panelGlowDrawn(const ArchDock::PanelDefinition &candidate,
                     const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform)
 {
     const QVariantMap &values = candidate.surface.parameters3D;
-    if (values.value(QStringLiteral("hologramPanel")).toBool()
-        || (candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop && drawnInSegments(candidate, tier)))
+    if (values.value(QStringLiteral("hologramPanel")).toBool() || drawnAsStrips(candidate, tier))
         return false;
     if (panelWearsDecoration(candidate, tier, generatedPlatform))
         return tier == ArchDock::RendererTier::True3D;
@@ -1526,14 +1534,14 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             break;
         case ArchDock::EditorCapability::PanelPicture:
             available = tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::True3D;
-            inactive = panelWearsDecoration(candidate, tier, generatedPlatform);
+            inactive = panelWearsDecoration(candidate, tier, generatedPlatform) || drawnAsStrips(candidate, tier);
             break;
         case ArchDock::EditorCapability::PictureRelief:
             // A panel wearing a picture stands out in relief, flat (its
             // picture embossed by its brightness) or in 3D (its mesh moving);
             // the direction, in or out of the band, is a 3D panel's.
             available = true;
-            inactive = !panelWearsPicture(candidate, tier)
+            inactive = !panelWearsPicture(candidate, tier) || drawnAsStrips(candidate, tier)
                 || (key == QStringLiteral("panelPictureDirection") && tier != ArchDock::RendererTier::True3D);
             break;
         case ArchDock::EditorCapability::Pedestals:

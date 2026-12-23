@@ -496,7 +496,7 @@ TestCase {
             const item = scene.entryItemAt(index)
             fuzzyCompare(item.x, entry.position.x, 0.001)
             fuzzyCompare(item.y, entry.position.y, 0.001)
-            verify(item.visible && item.enabled, "entry " + index + " stays usable")
+            verify(item.visible && item.sceneInputEnabled, "entry " + index + " stays usable")
             verify(scene.containsInputPoint(middle),
                    "entry " + index + " takes input where it is drawn")
             const anchor = scene.popupAnchors.entries[index]
@@ -598,7 +598,7 @@ TestCase {
             const item = scene.entryItemAt(index)
             fuzzyCompare(item.x + size / 2, after[index].x, 0.01)
             fuzzyCompare(item.y + size / 2, after[index].y, 0.01)
-            verify(item.visible && item.enabled, "entry " + index + " stays usable")
+            verify(item.visible && item.sceneInputEnabled, "entry " + index + " stays usable")
             verify(scene.containsInputPoint(after[index]),
                    "entry " + index + " takes input where it went")
             const entry = scene.entryGeometryAt(index)
@@ -657,14 +657,14 @@ TestCase {
                 const item = scene.entryItemAt(index)
                 const point = entryCentres(scene)[index]
                 if (slot < capacity) {
-                    verify(item.visible && item.enabled,
+                    verify(item.visible && item.sceneInputEnabled,
                            data.tag + ": entry " + index + " in slot " + slot + " is shown")
                     fuzzyCompare(point.x, slots[slot].x, 0.01)
                     fuzzyCompare(point.y, slots[slot].y, 0.01)
                     verify(scene.containsInputPoint(point))
                 } else {
                     verify(!item.visible, data.tag + ": entry " + index + " off the path is invisible")
-                    verify(!item.enabled, data.tag + ": entry " + index + " off the path takes no input")
+                    verify(!item.sceneInputEnabled, data.tag + ": entry " + index + " off the path takes no input")
                     compare(scene.entryRects[index].width, 0)
                 }
             }
@@ -696,7 +696,7 @@ TestCase {
             const item = scene.entryItemAt(index)
             if (item.visible && item.opacity < 0.99) {
                 ++fading
-                verify(!item.enabled, "a fading entry takes no input")
+                verify(!item.sceneInputEnabled, "a fading entry takes no input")
             }
         }
         verify(fading >= 1, data.tag + ": an entry fades out or in at an end")
@@ -877,7 +877,7 @@ TestCase {
         tryVerify(function() { return atRest(scene) }, 1000)
         // Entry 5 waits off the path; the others moved one slot on.
         const hidden = scene.entryItemAt(5)
-        compare(hidden.enabled, false)
+        compare(hidden.sceneInputEnabled, false)
         const reached = []
         scene.entryItemAt(0).forceActiveFocus()
         for (let press = 0; press < 8; ++press) {

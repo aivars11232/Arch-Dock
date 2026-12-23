@@ -806,6 +806,119 @@ TestCase {
         compare(scene.rowEntryCount, 6)
     }
 
+    function test_theSeatOnABar_data() {
+        return [{ tag: "dock at the bar's start", before: 20, after: 600 },
+                { tag: "dock at the bar's end", before: 600, after: 20 },
+                { tag: "side bar", before: 40, after: 300, side: true }]
+    }
+
+    // Along a bar the decoration starts before the dock's scene: the seat is
+    // where the hull has it, wherever the dock stands, and the dock's row is
+    // as long as the icons left in it, starting at the first of them.
+    function test_theSeatOnABar(data) {
+        failOnWarning(/Binding loop detected/)
+        const side = data.side === true, along = side ? "y" : "x"
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" }, barVertical: side,
+            surfaceSpanBefore: data.before, surfaceSpanAfter: data.after, surfaceSpanThickness: 76,
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", panelDecorationSeat: "org.example.0",
+                                               layout: side ? "vertical" : "horizontal", edge: side ? "left" : "bottom",
+                                               screenEdge: side ? "left" : "bottom" }) })
+        verify(scene && scene.inBar && scene.surfaceSpanned)
+        // The dock stands where its first icon does, as a bar places it.
+        const place = data.before
+        scene[along] = Qt.binding(function() { return place - scene.barGroupsStart })
+        scene.surfaceSpanBefore = Qt.binding(function() { return Math.max(0, scene[along]) })
+        tryVerify(function() { return scene.decorationSeat !== null }, 30000)
+        compare(scene.seatedIndex, 0)
+        const middle = function() {
+            const seated = scene.entryGeometryAt(0).entryBounds
+            return { x: seated.x + seated.width / 2, y: seated.y + seated.height / 2 }
+        }
+        tryVerify(function() {
+            const seat = scene.visualPanel.launcherSeat
+            return seat && Math.abs(middle().x - seat.x - scene.surfaceBox.x) < 0.5
+                && Math.abs(middle().y - seat.y - scene.surfaceBox.y) < 0.5
+        }, 5000, "the seated icon stands in the hull's seat")
+        verify(scene.surfaceBox[along] < 0, "the bar starts before the scene")
+        // Five icons of 36 px, 6 apart, though the seat stands off them.
+        compare(scene.barGroups.length, 1)
+        fuzzyCompare(scene.barGroups[0].length, 5 * 36 + 4 * 6, 0.01)
+        fuzzyCompare(scene.barGroupsStart, scene.entryGeometryAt(1).entryBounds[along], 0.01)
+        // Its rectangle is still the seat's, for the pointer.
+        fuzzyCompare(scene.entryRects[0].x, scene.entryGeometryAt(0).entryBounds.x, 0.01)
+        // Its only icon in the seat, the dock keeps one icon's room.
+        scene.orderedEntries = sceneEntries().slice(0, 1)
+        tryCompare(scene, "rowEntryCount", 0)
+        compare(scene.barGroups[0].length, scene.iconSize)
+    }
+
+    // A panel split into segments closes up round the icon in the seat as one
+    // without segments does, and the decoration runs to its row's new end.
+    function test_aSegmentedPanelKeepsNoPlaceForTheSeatedIcon() {
+        const segment = { source: "inherited", entryIds: [], background: "inherited", corners: "inherited",
+                          padding: 4, spacing: -1, presentation: "open", motionProfile: "" }
+        const items = sceneEntries()
+        items[5].segmentId = "files"
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 20, panelThickness: 44, orderedEntries: items,
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", panelDecorationSeat: "org.example.4",
+                segments: [Object.assign({ id: "main", order: 0 }, segment),
+                           Object.assign({}, segment, { id: "files", source: "custom", order: 1,
+                                                        entryIds: ["org.example.5"] })] }) })
+        verify(scene && scene.segmentedScene)
+        tryCompare(scene, "seatedIndex", 4)
+        // Main: padding 4, four 36 px icons 6 apart; a gap of 6; files: one icon.
+        const runs = scene.segmentLayout.segments
+        compare(runs[0].width, 4 + 4 * 36 + 3 * 6 + 4)
+        compare(scene.segmentLayout.geometry.width, runs[0].width + 6 + 4 + 36 + 4)
+        // The segment's only icon seated, the segment is as an empty one.
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { panelDecorationSeat: "org.example.5" })
+        tryCompare(scene, "seatedIndex", 5)
+        compare(scene.segmentLayout.segments[1].indices.length, 0)
+        const last = scene.segmentLayout.segments[1]
+        fuzzyCompare(scene.segmentedDecorationLine.to.x, last.x + last.width / 2, 0.5)
+        // Its seated icon under the pointer still holds a segment open.
+        scene.runtimeState = { hoveredEntry: 5 }
+        tryVerify(function() { return scene.segmentSurfaces.itemAt(1).entryHovered }, 1000)
+        verify(!scene.segmentSurfaces.itemAt(0).entryHovered)
+    }
+
+    // A free row split into segments draws its segments' own strips and no
+    // decoration: nobody sits in its seat, no gap is kept for its hilt and
+    // the icons have their tiles. A bar in segments wears it.
+    function test_aFreeRowInSegmentsWearsNoDecoration() {
+        const segments = [{ id: "main", order: 0, background: "inherited", corners: "inherited", padding: -1,
+                            spacing: -1, presentation: "open", motionProfile: "" }]
+        const split = segments.concat([Object.assign({}, segments[0], { id: "files", order: 1 })])
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 160, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "free" },
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", panelDecorationSeat: "org.example.2",
+                                               segments: segments }) })
+        verify(scene && !scene.segmentedScene)
+        tryCompare(scene, "seatedIndex", 2)
+        verify(scene.wearsDecoration)
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { segments: split })
+        verify(scene.segmentedScene)
+        tryCompare(scene, "seatedIndex", -1)
+        verify(!scene.decorationSeatAvailable)
+        compare(scene.decorationSeat, null)
+        verify(!scene.wearsDecoration, "its icons have their tiles")
+        const pitch = scene.entryGeometryAt(3).entryBounds.x - scene.entryGeometryAt(2).entryBounds.x
+        fuzzyCompare(pitch, 42, 0.01)
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { panelDecoration: "twin-plasma-blade" })
+        verify(!scene.middleHilt)
+        fuzzyCompare(scene.entryGeometryAt(3).entryBounds.x - scene.entryGeometryAt(2).entryBounds.x, pitch, 0.01)
+        const bar = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 260, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" },
+            surfaceSpanBefore: 40, surfaceSpanAfter: 40, surfaceSpanThickness: 60,
+            panelDefinition: sceneDefinition({ panelDecoration: "twin-plasma-blade", segments: split }) })
+        verify(bar.segmentedScene && bar.middleHilt && bar.wearsDecoration)
+    }
+
     // An entry in the seat is not in the row that travels: the row's loop is
     // one slot shorter, and what a slot is on screen is measured between two
     // entries of the row, whichever sits in the seat.

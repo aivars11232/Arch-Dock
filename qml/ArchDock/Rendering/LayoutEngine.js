@@ -953,9 +953,11 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
 
 // Compose independently padded runs using the same metrics and entry outputs
 // as an ordinary panel. Entries already carry backend-validated segment IDs.
+// `skip`: the index of an entry that stands elsewhere (in a decoration's
+// seat); no place is laid out for it and it has no output.
 function segmentGeometry(segments, entries, layout, size, spacing, scale,
                          padding, vertical, angle, orientation, profile, edge,
-                         places, smallest, hilt) {
+                         places, smallest, hilt, skip) {
     // `hilt` ({ room, segment }): a decoration's hilt stands in the middle of
     // one segment's icons and keeps `room` free there (rowAlong): of the
     // segment named, or of the one the row's middle lies in. `hiltAt` says
@@ -963,7 +965,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
     const hiltRoom = hilt ? Math.max(0, finite(hilt.room, 0)) : 0;
     if (hiltRoom > 0 && !hilt.segment) {
         const plain = segmentGeometry(segments, entries, layout, size, spacing, scale,
-            padding, vertical, angle, orientation, profile, edge, places, smallest);
+            padding, vertical, angle, orientation, profile, edge, places, smallest, null, skip);
         const middle = Number(vertical ? plain.geometry.height : plain.geometry.width) / 2;
         let nearest = "", distance = Infinity;
         for (const run of plain.segments) {
@@ -973,7 +975,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         }
         return nearest.length ? segmentGeometry(segments, entries, layout, size, spacing, scale,
             padding, vertical, angle, orientation, profile, edge, places, smallest,
-            { room: hiltRoom, segment: nearest }) : plain;
+            { room: hiltRoom, segment: nearest }, skip) : plain;
     }
     let hiltAt = -1;
     // `places`: where along the panel each segment's first icon stands, by
@@ -1000,7 +1002,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
     for (const segment of records) {
         const indices = [];
         for (let i = 0; i < entries.length; ++i)
-            if (String(entries[i].segmentId || "main") === String(segment.id))
+            if (i !== skip && String(entries[i].segmentId || "main") === String(segment.id))
                 indices.push(i);
         const local = metrics(layout, indices.length, size,
             Number(segment.spacing) >= 0 ? segment.spacing : spacing, scale,
