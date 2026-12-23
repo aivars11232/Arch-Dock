@@ -255,8 +255,12 @@ std::optional<PanelDefinition> PanelContentTransaction::prepare(
             return std::nullopt;
         }
         // No more icons than the panel's shape holds side by side.
-        const std::optional<int> capacity = panelIconCapacity(candidate, request.seenTrackFactor);
-        if (capacity && order.size() > *capacity && order.size() > currentOrder.size())
+        PanelDefinition shown = candidate;
+        if (request.forSeat)
+            shown.surface.parameters3D.insert(QStringLiteral("panelDecorationSeat"), order.constLast());
+        const int icons = panelIconCount(shown);
+        const std::optional<int> capacity = panelIconCapacity(shown, request.seenTrackFactor);
+        if (capacity && icons > *capacity && icons > panelIconCount(current))
         {
             fail(outcome, currentOrder,
                  QStringLiteral("panel-full"),

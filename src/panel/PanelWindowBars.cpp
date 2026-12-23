@@ -354,12 +354,22 @@ QVariantList PanelWindow::availableBarWidgets() const
     return list;
 }
 
-QString PanelWindow::addBarWidget(const QString &panelId, const QString &plugin)
+QString PanelWindow::addBarWidget(const QString &panelId, const QString &plugin, const QString &returningKey)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return {};
-    if (profileBusy() || !barHosted(panelId) || !presetTrialRefusal(panelId).isEmpty())
+    if (profileBusy() || !barHosted(panelId))
         return {};
+    if (!presetTrialRefusal(panelId).isEmpty())
+    {
+        // Brought back in the trial it was removed in, a widget is still in
+        // the bar's record, at its place: only its removal is let go of.
+        const auto removed = m_widgetsRemovedInTrials.find(panelId);
+        if (removed == m_widgetsRemovedInTrials.end() || !removed->removeOne(returningKey))
+            return {};
+        scheduleBarRecordsUpdate();
+        return returningKey;
+    }
     // The widget may have been installed since the list was read.
     if (!installedBarWidgets().contains(plugin) && !installedBarWidgets(true).contains(plugin))
         return {};
@@ -432,13 +442,21 @@ void PanelWindow::takeOutWidgetsRemovedInTrials()
     }
 }
 
-bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId)
+bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId, int appletId)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return false;
     if (profileBusy() || !m_panelRegistry.panelIds().contains(panelId) || barHosted(panelId)
         || !isNativeDockPanelEdge(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString()))
         return false;
+    // The menu of a copy Plasma's Clone Panel made: the panel it was made
+    // from stays as it is.
+    if (isWidgetOfPanelCopy(panelId, appletId))
+    {
+        qInfo().noquote() << QStringLiteral("Widget %1, in a copy of panel %2, asked to make it a bar; "
+                                            "the panel stays as it is.").arg(appletId).arg(panelId);
+        return false;
+    }
     const int containmentId = nativePanelId(panelId);
     if (containmentId < 0 || !nativePanelIsOwned(panelId, containmentId))
         return false;
@@ -506,7 +524,7 @@ if (!panel) {
             ids.append(id);
 
     // Arch Dock's dock stays the dock; its other parts in the panel (an old
-    // control widget) do not come along.
+    // control widget, a dock added by hand) do not come along.
     const QString dockApplet = QString::number(nativeDockAppletId(panelId));
     QList<ArchDock::Bars::BarWidget> widgets;
     QVariantMap settings;
@@ -514,11 +532,9 @@ if (!panel) {
     {
         const QJsonObject widget = byId.value(id);
         const QString plugin = widget.value(QStringLiteral("plugin")).toString();
-        if (id == dockApplet || plugin == QLatin1String("org.archdock.dock"))
+        if (id == dockApplet)
         {
-            if (std::none_of(widgets.cbegin(), widgets.cend(),
-                             [](const ArchDock::Bars::BarWidget &held) { return held.dock(); }))
-                widgets.append({ArchDock::Bars::BarWidget::dockKey(), {}});
+            widgets.append({ArchDock::Bars::BarWidget::dockKey(), {}});
             continue;
         }
         if (plugin.startsWith(QLatin1String("org.archdock.")) || !ArchDock::Bars::validWidgetPlugin(plugin))
@@ -552,7 +568,11 @@ if (!panel) {
 QString PanelWindow::barHostWindowsJson() const
 {
     QJsonArray windows;
-    for (const WindowItem &window : m_windowModel.windows() + m_windowWatcher.untrackedWindows())
+    // While the desktop is shown every window is out of sight, though KWin
+    // lists it as it was.
+    const QList<WindowItem> inSight =
+        m_showingDesktop ? QList<WindowItem>{} : m_windowModel.windows() + m_windowWatcher.untrackedWindows();
+    for (const WindowItem &window : inSight)
     {
         if (window.minimized || !window.onCurrentDesktop || !window.frameGeometry.isValid())
             continue;

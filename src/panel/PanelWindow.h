@@ -192,7 +192,8 @@ public slots:
     // The windows that may cover a bar, for bars that hide from them: those
     // shown on the virtual desktop in use, Panel Studio's too, as a JSON list (each one's
     // x, y, width, height, and whether it is active, maximized or full
-    // screen). barHostWindowsChanged says when it changes, while there are
+    // screen), and Plasma's own panels; only those while the desktop is
+    // shown. barHostWindowsChanged says when it changes, while there are
     // bars.
     QString barHostWindowsJson() const;
     // What a bar holds, in order along it: one map per thing with its key
@@ -205,8 +206,10 @@ public slots:
     // While a preset is tried on a bar its widgets stay as they are: the next
     // three are refused.
     // Adds a Plasma widget at the end of a bar; the new widget's key, or
-    // nothing when the panel is no bar or no such widget is installed.
-    QString addBarWidget(const QString &panelId, const QString &plugin);
+    // nothing when the panel is no bar or no such widget is installed. The
+    // bar host names the key a widget had that Plasma's Undo brought back:
+    // one removed in the trial still running stays, under that key.
+    QString addBarWidget(const QString &panelId, const QString &plugin, const QString &returningKey = {});
     // Takes a widget out of a bar (the dock stays).
     bool removeBarWidget(const QString &panelId, const QString &key);
     // Moves a widget, or the dock, to another place along its bar.
@@ -218,7 +221,9 @@ public slots:
     // Moves an edge panel Plasma holds for Arch Dock into a bar of Arch
     // Dock's own: the Plasma widgets beside its dock, in their order and with
     // their settings, go with it; the Plasma panel goes.
-    bool moveEdgePanelIntoBar(const QString &panelId);
+    // A widget that asks names its number (appletId): one in a copy of the
+    // panel is refused.
+    bool moveEdgePanelIntoBar(const QString &panelId, int appletId = -1);
     QVariantMap createFreePanel();
     QVariantMap createFreePanelFromTemplate(int containmentId, const QString &ownershipToken);
     QVariantMap adoptFreePanelApplet(int desktopContainmentId, int dockAppletId);
@@ -341,7 +346,8 @@ public slots:
     // The icon that sits in the panel's decoration's launcher seat (a
     // raptor's head) instead of in the row: an entry by its id (empty: the
     // seat is free), or an item dropped on the seat, added to the panel if
-    // it is not on it yet.
+    // it is not on it yet. A free panel too full for an icon leaving the seat
+    // grows to hold it.
     bool setPanelDecorationSeat(const QString &panelId, const QString &entryId);
     bool seatPanelUrl(const QString &panelId, const QString &url);
     // How many icons a panel holds: side by side on its shape, or at most on
@@ -382,8 +388,10 @@ public slots:
     // The panel's settings are kept to bring back.
     QVariantMap removePanel(const QString &panelId);
     // Remove Panel from a panel's own widget, which names its owner token:
-    // a leftover widget carrying the number of a newer panel is refused.
-    QVariantMap removePanelOfWidget(const QString &panelId, const QString &ownerToken);
+    // a leftover widget carrying the number of a newer panel is refused. An
+    // edge panel's widget names its own number (appletId): one in a copy of
+    // the panel, made with Plasma's Clone Panel, is refused.
+    QVariantMap removePanelOfWidget(const QString &panelId, const QString &ownerToken, int appletId = -1);
     // Panels removed earlier whose settings are kept, newest first, for
     // Panel Studio: { key, name, kind ("free", "bar" or "edge"), edge,
     // removedAt, cause }.
@@ -660,6 +668,8 @@ private:
     bool commitPanelContentTransaction(
         const QString &panelId,
         const ArchDock::PanelContentRequest &request);
+    // addPanelEntries, for the row or (`forSeat`) for the decoration's seat.
+    bool addOwnEntries(const QString &panelId, const QStringList &entries, bool forSeat);
     [[nodiscard]] QVariantList freePanelEntries(
         const ArchDock::PanelDefinition &definition) const;
     // Whether a panel holding its own entries holds an application among them.
@@ -854,6 +864,10 @@ private:
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
+    // Whether this widget (its number in Plasma) names an edge panel that is
+    // no bar without being its widget: Plasma's Clone Panel copies the widget
+    // with its settings, and a copy stays when the panel is switched off.
+    [[nodiscard]] bool isWidgetOfPanelCopy(const QString &panelId, int appletId) const;
     [[nodiscard]] QString nativeOwnershipToken(const QString &panelId) const;
     int nativePanelOffset(const QString &panelId) const;
     [[nodiscard]] std::optional<bool> nativePanelExistence(int panelId) const;

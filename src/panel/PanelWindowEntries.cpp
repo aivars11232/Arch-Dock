@@ -940,10 +940,16 @@ QVariantMap PanelWindow::panelIconRoom(const QString &panelId) const
 
 bool PanelWindow::addPanelEntries(const QString &panelId, const QStringList &entries)
 {
+    return addOwnEntries(panelId, entries, false);
+}
+
+bool PanelWindow::addOwnEntries(const QString &panelId, const QStringList &entries, bool forSeat)
+{
     if (ArchDock::Updates::UpdateHold::held())
         return false;
     ArchDock::PanelContentRequest request;
     request.operation = ArchDock::PanelContentOperation::Add;
+    request.forSeat = forSeat;
     for (const QString &item : entries)
     {
         const QString trimmed = item.trimmed();
@@ -993,8 +999,17 @@ bool PanelWindow::setPanelDecorationSeat(const QString &panelId, const QString &
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition || !presetTrialRefusal(panelId).isEmpty())
         return false;
-    const QVariantMap result = applyPanelSettingsTransaction(panelId, definition->settingsRevision,
-        {{QStringLiteral("panelDecorationSeat"), entryId.trimmed()}}, {});
+    QVariantMap values{{QStringLiteral("panelDecorationSeat"), entryId.trimmed()}};
+    // An icon leaving the seat goes back to the row: a full panel grows to
+    // hold it there.
+    ArchDock::PanelDefinition freed = *definition;
+    freed.surface.parameters3D.insert(values);
+    const double seen = seenRoomFactor(*definition);
+    ArchDock::growPanelToFitIcons(*definition, freed, seen, seen);
+    if (freed.layout.radius != definition->layout.radius)
+        values.insert(QStringLiteral("layoutRadius"), freed.layout.radius);
+    const QVariantMap result =
+        applyPanelSettingsTransaction(panelId, definition->settingsRevision, values, {});
     return result.value(QStringLiteral("success")).toBool();
 }
 
@@ -1006,7 +1021,9 @@ bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
         return false;
     // On the panel first (already there, it stays as it is), then in the
     // seat, by the id the panel knows it by.
-    if (!pinPanelUrls(panelId, {parsed.toString()}))
+    const bool added = definition->holdsOwnEntries() ? addOwnEntries(panelId, {parsed.toString()}, true)
+                                                     : pinPanelUrls(panelId, {parsed.toString()});
+    if (!added)
         return false;
     const QString entryId = definition->holdsOwnEntries()
         ? ArchDock::PanelContent::urlEntryId(parsed.toString())

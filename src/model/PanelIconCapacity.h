@@ -47,18 +47,25 @@ inline constexpr int edgePanelIconLimit = 20;
 // its stretch.
 [[nodiscard]] std::optional<int> panelMinimumRadius(const PanelDefinition &definition, double seen = 1);
 [[nodiscard]] std::optional<int> panelMaximumIconSize(const PanelDefinition &definition, double seen = 1);
-// How many icons a panel shows: its own entries.
+// Whether a panel decoration has a launcher seat, which one icon can sit in
+// instead of in the row (`launcher` in DecorationCatalogue.js).
+[[nodiscard]] bool decorationHasSeat(const QString &decoration);
+// How many icons a panel's shape has to hold: its own entries, less the one
+// in the decoration's seat of a free panel. An edge panel's limit counts
+// every icon.
 [[nodiscard]] int panelIconCount(const PanelDefinition &definition);
 // Why a change from `before` to `after` leaves the panel's icons less room
 // than they need, or nullopt when it does not. A change may not make a panel
-// smaller or its icons bigger than its own icons fit; a panel that already
-// held more keeps them, and may only be given more room. Each is measured
+// smaller or its icons bigger than its own icons fit, nor send the icon in
+// its decoration's seat back to a full row; a panel that already held more
+// keeps them, and may only be given more room. Each is measured
 // with its own `seen`.
 [[nodiscard]] std::optional<QString> panelIconRoomRefusal(const PanelDefinition &before,
                                                           const PanelDefinition &after,
                                                           double seenBefore = 1, double seenAfter = 1);
 // Grows `after`'s radius to the least its icons fit at, where a change from
-// `before` would leave them too little room (a look with bigger icons).
+// `before` would leave them too little room (a look with bigger icons, or an
+// icon leaving the decoration's seat).
 void growPanelToFitIcons(const PanelDefinition &before, PanelDefinition &after,
                          double seenBefore = 1, double seenAfter = 1);
 }

@@ -170,7 +170,7 @@ void BarHost::start()
     {
         const auto place = m_removedPlaces.constFind({barId, key});
         const int index = place != m_removedPlaces.cend() ? *place : int(applet->containment()->applets().size());
-        addWidget(barId, applet->pluginName(), index, applet);
+        addWidget(barId, applet->pluginName(), index, applet, key);
     });
     connect(m_corona, &BarCorona::widgetRemoveRequested, this, [](const QString &barId, const QString &key)
     {
@@ -213,13 +213,18 @@ void BarHost::start()
     });
 }
 
-void BarHost::addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored)
+void BarHost::addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored,
+                        const QString &formerKey)
 {
     // Arch Dock adds the widget to the bar's record, at its end, and moves
-    // it to its place; the bar then draws it from the record.
+    // it to its place; the bar then draws it from the record. One brought
+    // back in the trial of a preset it was removed in stands there already,
+    // and the move is refused, as every move in a trial is.
     QDBusMessage add = QDBusMessage::createMethodCall(BackendService, BackendPath, BackendInterface,
                                                       QStringLiteral("addBarWidget"));
     add << barId << plugin;
+    if (!formerKey.isEmpty())
+        add << formerKey;
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(add), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, barId, plugin, index, returning = restored != nullptr,

@@ -41,6 +41,9 @@ struct PanelContentRequest
     // Add: how much of its track the panel's icons get as drawn
     // (PanelIconCapacity's `seen`).
     double seenTrackFactor = 1;
+    // Add: the icon is on its way to the decoration's seat, so it needs no
+    // place in the row there.
+    bool forSeat = false;
 };
 
 struct PanelContentOutcome

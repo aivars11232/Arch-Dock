@@ -176,6 +176,50 @@ void PanelContentTransactionTest::addStopsWhenTheShapeIsFull()
     row.layout.pathType = QStringLiteral("horizontal");
     QVERIFY(PanelContentTransaction::prepare(row, request, &outcome).has_value());
 
+    // The icon in the seat of a free flat panel's decoration takes no place in
+    // the row: a full ring takes a sixth icon, or one on its way to the seat.
+    PanelDefinition seated = *filled;
+    seated.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QStringLiteral("raptor-hull"));
+    PanelDefinition freeSeat = seated;
+    seated.surface.parameters3D.insert(QStringLiteral("panelDecorationSeat"), kKate);
+    QCOMPARE(ArchDock::panelIconCount(seated), 4);
+    const auto six = PanelContentTransaction::prepare(seated, request, &outcome);
+    QVERIFY2(six.has_value(), qPrintable(outcome.errorMessage));
+    QCOMPARE(six->content.canonicalEntryOrder().size(), 6);
+    QCOMPARE(ArchDock::panelIconCount(*six), 5);
+    PanelContentRequest next = request;
+    next.urls = {QStringLiteral("file:///tmp/e.desktop")};
+    QVERIFY(!PanelContentTransaction::prepare(*six, next, &outcome).has_value());
+    QCOMPARE(outcome.errorCode, QStringLiteral("panel-full"));
+    QVERIFY(!PanelContentTransaction::prepare(freeSeat, request, &outcome).has_value());
+    PanelContentRequest toSeat = request;
+    toSeat.forSeat = true;
+    QVERIFY(PanelContentTransaction::prepare(freeSeat, toSeat, &outcome).has_value());
+    // In a seat that is taken, the icon there would go back to a full row.
+    toSeat.urls = next.urls;
+    QVERIFY(!PanelContentTransaction::prepare(*six, toSeat, &outcome).has_value());
+    QCOMPARE(outcome.errorCode, QStringLiteral("panel-full"));
+    // Out of the seat, or the seat gone with the decoration or in 3D, the six
+    // need a larger ring.
+    PanelDefinition freed = *six;
+    freed.surface.parameters3D.insert(QStringLiteral("panelDecorationSeat"), QString());
+    QVERIFY(ArchDock::panelIconRoomRefusal(*six, freed).has_value());
+    ArchDock::growPanelToFitIcons(*six, freed);
+    QCOMPARE(freed.layout.radius, ArchDock::panelMinimumRadius(QStringLiteral("circular"), 6, 52, 6).value());
+    PanelDefinition seatless = *six;
+    seatless.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QStringLiteral("oak-branch"));
+    QCOMPARE(ArchDock::panelIconCount(seatless), 6);
+    QVERIFY(ArchDock::panelIconRoomRefusal(*six, seatless).has_value());
+    PanelDefinition solid = *six;
+    solid.surface.rendererTier = QStringLiteral("true3d");
+    QCOMPARE(ArchDock::panelIconCount(solid), 6);
+    // An edge panel's limit counts every icon.
+    PanelDefinition edge = PanelDefinition::defaults(
+        QStringLiteral("panel-top"), QStringLiteral("Top"), QStringLiteral("top"), false);
+    edge.content = six->content;
+    edge.surface.parameters3D = six->surface.parameters3D;
+    QCOMPARE(ArchDock::panelIconCount(edge), 6);
+
     // Squeezing a full 3D ring sideways leaves its five icons too little
     // room; widening it, or squeezing a panel that has room, does not.
     PanelDefinition flat = *filled;

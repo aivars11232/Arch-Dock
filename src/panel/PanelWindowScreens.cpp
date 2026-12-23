@@ -536,6 +536,7 @@ void PanelWindow::setShowingDesktop(bool showing)
     }
     m_showingDesktop = showing;
     scheduleCoverCheck();
+    scheduleBarWindowsUpdate();
 }
 
 void PanelWindow::scheduleCoverCheck()

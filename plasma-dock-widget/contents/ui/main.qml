@@ -557,7 +557,9 @@ PlasmoidItem {
     // The dock draws its panel's look itself, so while it stands in a Plasma
     // panel that background is turned off, and given back when the dock
     // leaves. Nothing is saved: Plasma's panel settings stay as they are.
-    readonly property var plasmaPanel: !freeSurface && Plasmoid.containment
+    // A widget with no panel of Arch Dock's (added by hand from Plasma's
+    // widget list) leaves the Plasma panel it stands in as it is.
+    readonly property var plasmaPanel: !freeSurface && panelId.length > 0 && Plasmoid.containment
         && Plasmoid.containment.pluginName === "org.kde.panel" ? Plasmoid.containment : null
     // A Plasma panel set to a length (Fit content off) is the dock all along:
     // the dock fills it, its look runs the panel's length and its row is
@@ -1310,7 +1312,7 @@ PlasmoidItem {
         text: qsTr("Make it an Arch Dock bar")
         icon.name: "transform-move"
         visible: !root.freeSurface && !root.drawsBarSurface && root.panelId.length > 0
-        onTriggered: root.callDock("moveEdgePanelIntoBar", [root.panelId])
+        onTriggered: root.callDock("moveEdgePanelIntoBar", [root.panelId, Number(Plasmoid.id)])
     }
 
     Component {
@@ -2784,7 +2786,8 @@ PlasmoidItem {
         // When the panel stays (Plasma refused or did not answer, or Arch
         // Dock itself did not), the panel says why for a few seconds.
         onTriggered: root.callDock("removePanelOfWidget",
-                                   [root.panelId, String(Plasmoid.configuration.ownerToken || "")], function(reply) {
+                                   [root.panelId, String(Plasmoid.configuration.ownerToken || ""),
+                                    Number(Plasmoid.id)], function(reply) {
             const result = root.normalizeReply(reply)
             if (result && result.success === false && String(result.message || "").length > 0)
                 root.showRefusal(String(result.message))

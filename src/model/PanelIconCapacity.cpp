@@ -140,6 +140,20 @@ std::optional<double> spaceOf(const ArchDock::PanelDefinition &definition, doubl
         return std::nullopt;
     return track->perRadius * drawnRadius(definition.layout.radius, size) / (size + ArchDock::panelIconGap);
 }
+
+// Whether one of a panel's own icons sits in its decoration's launcher seat
+// instead of in the row, as PanelScene.seatedIndex decides it: only a flat
+// panel shows the seat. (A row in segments has none either, nor a limit.)
+bool iconInSeat(const ArchDock::PanelDefinition &definition)
+{
+    if (definition.surface.rendererTier == QStringLiteral("true3d")
+        || definition.surface.rendererTier == QStringLiteral("baked2.5d"))
+        return false;
+    const QVariantMap &values = definition.surface.parameters3D;
+    return ArchDock::decorationHasSeat(values.value(QStringLiteral("panelDecoration")).toString())
+        && definition.content.canonicalEntryOrder().contains(
+            values.value(QStringLiteral("panelDecorationSeat")).toString().trimmed());
+}
 }
 
 namespace ArchDock
@@ -207,9 +221,15 @@ std::optional<int> panelMaximumIconSize(const PanelDefinition &definition, doubl
                                 definition.layout.polygonSides, stretch.x(), stretch.y(), seen);
 }
 
+bool decorationHasSeat(const QString &decoration)
+{
+    return decoration.trimmed() == QStringLiteral("raptor-hull");
+}
+
 int panelIconCount(const PanelDefinition &definition)
 {
-    return int(definition.content.canonicalEntryOrder().size());
+    const int icons = int(definition.content.canonicalEntryOrder().size());
+    return definition.host.kind != PanelHostKind::NativeEdge && iconInSeat(definition) ? icons - 1 : icons;
 }
 
 std::optional<QString> panelIconRoomRefusal(const PanelDefinition &before, const PanelDefinition &after,
@@ -222,7 +242,9 @@ std::optional<QString> panelIconRoomRefusal(const PanelDefinition &before, const
     const std::optional<int> room = panelIconCapacity(after, seenAfter);
     const std::optional<double> space = spaceOf(after, seenAfter);
     const std::optional<double> had = spaceOf(before, seenBefore);
-    if (!room || !space || icons <= *room || (had && *space >= *had - 1e-9))
+    // An icon that leaves the decoration's seat needs a place in the row.
+    const bool leftSeat = iconInSeat(before) && !iconInSeat(after);
+    if (!room || !space || icons <= *room || (!leftSeat && had && *space >= *had - 1e-9))
         return std::nullopt;
     const auto radius = panelMinimumRadius(after, seenAfter);
     const auto size = panelMaximumIconSize(after, seenAfter);

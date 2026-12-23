@@ -723,8 +723,8 @@ void BarCorona::rememberWidget(Plasma::Applet *applet, const QString &key)
         });
         // Removed with Plasma's own menu, a widget still has its settings
         // here, and no more once it is out of the bar. What is kept stays when
-        // Undo brings the widget back: it then has a new key in the bar's
-        // record, and a profile may list the one it had. Until Undo is no
+        // Undo brings the widget back: it may have a new key in the bar's
+        // record then, and a profile may list the one it had. Until Undo is no
         // longer offered the widget is still there: its shortcut goes at once,
         // for one made from what is kept, and Undo gives it back. Once: a
         // widget brought back is remembered anew.

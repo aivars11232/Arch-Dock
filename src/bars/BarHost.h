@@ -68,8 +68,10 @@ private:
     void layoutBars();
     void evaluateBars();
     // Adds a widget to a bar's record at a place in it: one dropped on the
-    // bar, or `restored`, one the user removed from it and brought back.
-    void addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored = nullptr);
+    // bar, or `restored`, one the user removed from it and brought back, with
+    // the key it had.
+    void addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored = nullptr,
+                   const QString &formerKey = {});
     [[nodiscard]] bool popupOpen(const BarWindow *bar) const;
     [[nodiscard]] QScreen *screenFor(const BarRecord &record) const;
 

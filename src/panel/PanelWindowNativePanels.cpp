@@ -35,6 +35,22 @@ using PanelWindowHelpers::isNativeDockPanelType;
 using PanelWindowHelpers::isNativeDockPanelEdge;
 using PanelWindowHelpers::panelTypeNeedsDockApplet;
 
+namespace
+{
+// For a Plasma script with a `panel`: the Arch Dock widgets in it that name
+// this panel, as `docks`. One its user added by hand names none, and does not
+// count.
+QString docksNamingPanelScript(const QString &panelId)
+{
+    return QStringLiteral(
+               "var docks = panel.widgets('org.archdock.dock').filter(function(dock) {"
+               "dock.currentConfigGroup = ['General'];"
+               "return String(dock.readConfig('panelId', '')) === %1;"
+               "});")
+        .arg(plasmaScriptStringLiteral(panelId));
+}
+}
+
 QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
 {
     return addNativePanel(edge, type, {});
@@ -173,6 +189,23 @@ int PanelWindow::nativeDockAppletId(const QString &panelId) const
         panelId,
         QStringLiteral("nativeDockAppletId"));
     return value.isValid() ? value.toInt() : -1;
+}
+
+bool PanelWindow::isWidgetOfPanelCopy(const QString &panelId, int appletId) const
+{
+    if (appletId < 0 || !m_panelRegistry.panelIds().contains(panelId) || barHosted(panelId) ||
+        !isNativeDockPanelEdge(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString()))
+    {
+        return false;
+    }
+    // A panel switched off has no Plasma panel, so none of the widgets that
+    // name it is its own.
+    if (switchedOffWithoutHost(panelId))
+    {
+        return true;
+    }
+    const int ownApplet = nativeDockAppletId(panelId);
+    return ownApplet >= 0 && appletId != ownApplet;
 }
 
 QString PanelWindow::nativeOwnershipToken(const QString &panelId) const
@@ -360,19 +393,18 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
               "try {"
               "var panel = panelById(%1);"
               "if (!panel) { return -3; }"
-              "var docks = panel.widgets('org.archdock.dock');"
+              "%2"
               "if (docks.length === 0) { return -1; }"
               "if (docks.length !== 1) { return -2; }"
               "var dock = docks[0];"
               "dock.currentConfigGroup = ['General'];"
-              "return String(dock.readConfig('panelId', '')) === %2 && "
-              "String(dock.readConfig('panelType', '')) === %3 ? dock.id : -2;"
+              "return String(dock.readConfig('panelType', '')) === %3 ? dock.id : -2;"
               "} catch (error) { return -3; }"
               "})();"
               "print('ARCHDOCK_RESULT:' + String(result));")
-              .arg(hostMatch.containmentId)
-              .arg(plasmaScriptStringLiteral(panelId))
-              .arg(plasmaScriptStringLiteral(panelType))
+              .arg(QString::number(hostMatch.containmentId),
+                   docksNamingPanelScript(panelId),
+                   plasmaScriptStringLiteral(panelType))
         : QStringLiteral(
               "var result = (function() {"
               "try {"
@@ -829,8 +861,8 @@ bool PanelWindow::attachNativeDockApplet(const QString &panelId, int containment
             "var panel = panelById(%1);"
             "if (!panel) { print(-1); }"
             "else {"
-            "var existing = panel.widgets('org.archdock.dock');"
-            "if (existing.length !== 0) { print(-2); }"
+            "%4"
+            "if (docks.length !== 0) { print(-2); }"
             "else {"
             "var dock = panel.addWidget('org.archdock.dock');"
             "if (!dock) { print(-1); }"
@@ -843,9 +875,10 @@ bool PanelWindow::attachNativeDockApplet(const QString &panelId, int containment
             "}"
             "}"
             "}")
-            .arg(containmentId)
-            .arg(plasmaScriptStringLiteral(panelId))
-            .arg(plasmaScriptStringLiteral(type)));
+            .arg(QString::number(containmentId),
+                 plasmaScriptStringLiteral(panelId),
+                 plasmaScriptStringLiteral(type),
+                 docksNamingPanelScript(panelId)));
     if (dockId < 0)
     {
         qWarning() << (dockId == -2
@@ -1251,7 +1284,7 @@ bool PanelWindow::removeNativePanelHost(const QString &panelId, const QVariantMa
 
     const QString rendererVerification = panelTypeNeedsDockApplet(panelType)
         ? QStringLiteral(
-              "var docks = panel.widgets('org.archdock.dock');"
+              "%4"
               "if (docks.length !== 1) { return 0; }"
               "var dock = panel.widgetById(%1);"
               "if (!dock || dock.id !== %1 || dock.type !== 'org.archdock.dock') "
@@ -1259,9 +1292,10 @@ bool PanelWindow::removeNativePanelHost(const QString &panelId, const QVariantMa
               "dock.currentConfigGroup = ['General'];"
               "if (String(dock.readConfig('panelId', '')) !== %2 || "
               "String(dock.readConfig('panelType', '')) !== %3) { return 0; }")
-              .arg(storedDockAppletId)
-              .arg(plasmaScriptStringLiteral(panelId))
-              .arg(plasmaScriptStringLiteral(panelType))
+              .arg(QString::number(storedDockAppletId),
+                   plasmaScriptStringLiteral(panelId),
+                   plasmaScriptStringLiteral(panelType),
+                   docksNamingPanelScript(panelId))
         : QStringLiteral(
               "if (panel.widgets('org.archdock.dock').length !== 0) { return 0; }");
     const int removed = evaluatePlasmaScriptResult(
@@ -1475,7 +1509,7 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
     return removed;
 }
 
-QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QString &ownerToken)
+QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QString &ownerToken, int appletId)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
@@ -1508,6 +1542,17 @@ QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QStri
                     {QStringLiteral("message"),
                      tr("This widget is left over from a panel that was removed; remove it in Plasma's edit mode.")}};
         }
+    }
+    // The copy Plasma's Clone Panel makes of an edge panel has a widget with
+    // the panel's id too: the panel itself is not to go in its place.
+    if (isWidgetOfPanelCopy(panelId, appletId))
+    {
+        qInfo().noquote() << QStringLiteral("Widget %1, in a copy of panel %2, asked to remove it; the panel stays.")
+                                 .arg(appletId).arg(panelId);
+        return {{QStringLiteral("success"), false},
+                {QStringLiteral("errorCode"), QStringLiteral("not-this-panels-widget")},
+                {QStringLiteral("message"),
+                 tr("This panel is a copy of another one; remove it with Delete Panel in Plasma's edit mode.")}};
     }
     return removePanel(panelId);
 }

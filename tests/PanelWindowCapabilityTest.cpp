@@ -456,6 +456,11 @@ public:
     int dockId = 42;
     int dockAttaches = 0;
     bool refusesDock = false;
+    // Whether its user added another Arch Dock widget (number 90) to the
+    // panel held, which names no panel: the scripts that look through the
+    // panel's Arch Dock widgets then run as they are, on it and the panel's
+    // own dock.
+    bool dockAddedByHand = false;
     // Whether Plasma removes the panel held when Arch Dock asks it to, and
     // makes the one it asks for next (51, then 61 and so on, its dock's
     // number one more); off, it refuses both, as while its layout is locked.
@@ -765,6 +770,41 @@ private:
         return panelAnswer(script, panelNumber, ownersMark, heldPanel, host, dockPresent, dockId);
     }
 
+    // What a script prints that is run on the panel held, its own dock and
+    // the one added by hand.
+    std::optional<int> ranOnItsDocks(const QString &script) const
+    {
+        QJSEngine engine;
+        const QJSValue printed = engine.evaluate(QStringLiteral(R"JS((function() {
+const thing = function(id, values) {
+    return {
+        id: id, type: 'org.archdock.dock', currentConfigGroup: [],
+        readConfig: function(key, fallback) { return key in values ? values[key] : fallback; },
+        writeConfig: function(key, value) { values[key] = value; },
+        reloadConfig: function() {}
+    };
+};
+const held = [thing(90, {})];
+if (%1) held.push(thing(%2, { panelId: '%3', panelType: '%4' }));
+const host = thing(%5, { ownerToken: '%6', panelId: '%3' });
+host.widgets = function(type) { return held.filter(function(dock) { return dock.type === type; }); };
+host.widgetById = function(id) { return held.find(function(dock) { return dock.id === id; }) || null; };
+host.addWidget = function() { held.push(thing(%2 + 1, {})); return held[held.length - 1]; };
+host.remove = function() {};
+const panelById = function(id) { return id === %5 ? host : null; };
+let printed = '';
+const print = function(text) { printed = String(text); };
+(function() {
+%7
+})();
+return printed;
+})())JS").arg(dockPresent ? QStringLiteral("true") : QStringLiteral("false"), QString::number(dockId), heldPanel,
+              panelType, QString::number(panelNumber), ownersMark, script));
+        bool read = false;
+        const int answer = printed.toString().remove(QStringLiteral("ARCHDOCK_RESULT:")).toInt(&read);
+        return read && !printed.isError() ? std::optional<int>(answer) : std::nullopt;
+    }
+
     // The panel held removed, where the script names it and its owner's mark.
     std::optional<int> panelRemoved(const QString &script)
     {
@@ -773,8 +813,13 @@ private:
         {
             return -1;
         }
+        if (dockAddedByHand && ranOnItsDocks(script) != 1)
+        {
+            return 0;
+        }
         panelPresent = false;
         dockPresent = false;
+        dockAddedByHand = false;
         ++removals;
         return 1;
     }
@@ -831,7 +876,20 @@ private:
         {
             return present && script.contains(QStringLiteral("widgetById(%1)").arg(dock)) ? 1 : 0;
         }
-        if (script.contains(QStringLiteral("var docks = panel.widgets('org.archdock.dock');")))
+        const bool addsDock = script.contains(QStringLiteral("panel.addWidget('org.archdock.dock')"));
+        if (dockAddedByHand && id == panelNumber &&
+            script.contains(QStringLiteral("panel.widgets('org.archdock.dock')")))
+        {
+            const std::optional<int> answer = ranOnItsDocks(script);
+            if (addsDock && answer == dock + 1)
+            {
+                present = true;
+                ++dockAttaches;
+                ++dock;
+            }
+            return answer.value_or(-1003);
+        }
+        if (!addsDock && script.contains(QStringLiteral("var docks = panel.widgets('org.archdock.dock')")))
         {
             if (!script.contains(QStringLiteral("\"%1\"").arg(panel)))
             {
@@ -845,7 +903,7 @@ private:
         {
             return 0;
         }
-        if (script.contains(QStringLiteral("var existing = panel.widgets('org.archdock.dock');")))
+        if (addsDock)
         {
             if (present)
             {
@@ -2106,6 +2164,49 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
     QVERIFY(backend.setPanelDecorationSeat(panel, QString()));
     QCOMPARE(registry->panelDefinition(panel)->toLegacyMap().value("panelDecorationSeat").toString(), QString());
     QVERIFY(backend.panelEntryOrder(panel).contains(id));
+
+    // The icon in the seat takes no place in the row: a full ring takes one
+    // more dropped on its free seat, and grows when the seat is freed.
+    const auto set = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    QVERIFY(set({{"layout", "circular"}, {"layoutRadius", 60}, {"iconSize", 52}, {"panelRotationMode", "none"}}));
+    QStringList folders;
+    for (int index = 0; index < 6; ++index)
+    {
+        const QString folder = files.filePath("Folder " + QString::number(index));
+        QVERIFY(QDir().mkpath(folder));
+        folders.append(QUrl::fromLocalFile(folder).toString());
+    }
+    QVERIFY(backend.addPanelEntries(panel, folders.mid(0, 4)));
+    QCOMPARE(backend.panelIconRoom(panel).value("capacity").toInt(), 5);
+    QCOMPARE(backend.panelIconRoom(panel).value("count").toInt(), 5);
+    QVERIFY2(!backend.addPanelEntries(panel, {folders.at(4)}), "a sixth icon on a full ring");
+    QVERIFY(backend.seatPanelUrl(panel, folders.at(4)));
+    QCOMPARE(backend.panelIconRoom(panel).value("count").toInt(), 5);
+    QCOMPARE(backend.panelEntryOrder(panel).size(), 6);
+    QVERIFY2(!backend.seatPanelUrl(panel, folders.at(5)), "a seventh icon, in the place of the seated one");
+    QCOMPARE(backend.panelEntryOrder(panel).size(), 6);
+    QVERIFY(!set({{"panelDecoration", "oak-branch"}}));
+    QCOMPARE(registry->panelDefinition(panel)->layout.radius, 60);
+    QVERIFY(backend.setPanelDecorationSeat(panel, QString()));
+    QCOMPARE(backend.panelIconRoom(panel).value("count").toInt(), 6);
+    QCOMPARE(registry->panelDefinition(panel)->layout.radius,
+             ArchDock::panelMinimumRadius(QStringLiteral("circular"), 6, 52, 6).value());
+
+    // The decorations with a seat are the ones the catalogue gives one.
+    const QJSValue seats = engine.evaluate(QStringLiteral("(function() {\n")
+        + sourceText(QStringLiteral("qml/ArchDock/Rendering/DecorationCatalogue.js"))
+              .replace(QStringLiteral(".pragma library"), QString())
+        + QStringLiteral("\nreturn decorations.map(function(one) {"
+                         " return one.id + (one.contour && one.contour.launcher ? ' seat' : '') }).join(';')\n})()"));
+    QVERIFY2(!seats.isError(), qPrintable(seats.toString()));
+    const QStringList decorations = seats.toString().split(QLatin1Char(';'));
+    QVERIFY(decorations.contains(QStringLiteral("raptor-hull seat")));
+    for (const QString &decoration : decorations)
+        QCOMPARE(ArchDock::decorationHasSeat(decoration.section(QLatin1Char(' '), 0, 0)),
+                 decoration.endsWith(QStringLiteral(" seat")));
 
     // An Empty edge panel or bar holds the item as its own too, and seats it
     // by that id.
@@ -5570,6 +5671,30 @@ void PanelWindowCapabilityTest::aBarWidgetRemovedDuringATrialLeavesTheRecordAfte
     QCOMPARE(shown(), QStringLiteral("dock w2 w3 w4"));
     QTRY_COMPARE(kept(), QStringLiteral("dock w2 w3 w4"));
 
+    // Brought back by Plasma's Undo in the same trial, a widget stands at its
+    // place again under its own key, and stays when the trial is over. Any
+    // other widget is still refused.
+    const QString plugin = clock.mid(1);
+    QVERIFY(succeeds(session->beginPreview(request)));
+    QVERIFY(backend.barWidgetRemoved(bar, "w2"));
+    QVERIFY(backend.barWidgetRemoved(bar, "w3"));
+    QCoreApplication::processEvents();
+    QCOMPARE(shown(), QStringLiteral("dock w4"));
+    QSignalSpy told(&backend, &PanelWindow::barHostRecordsChanged);
+    QVERIFY(backend.addBarWidget(bar, plugin).isEmpty());
+    QVERIFY(backend.addBarWidget(bar, plugin, "w4").isEmpty());
+    QCOMPARE(backend.addBarWidget(bar, plugin, "w2"), QStringLiteral("w2"));
+    QVERIFY(backend.addBarWidget(bar, plugin, "w2").isEmpty());
+    QCOMPARE(shown(), QStringLiteral("dock w2 w4"));
+    QCOMPARE(listed(), QStringLiteral("dock w2 w4"));
+    QTRY_VERIFY(told.count() >= 1);
+    QCOMPARE(backend.addBarWidget(bar, plugin, "w3"), QStringLiteral("w3"));
+    QVERIFY(succeeds(session->updateDraft({{"iconSize", 44}})));
+    QVERIFY(succeeds(session->applyAsActive()));
+    QCoreApplication::processEvents();
+    QCOMPARE(kept(), QStringLiteral("dock w2 w3 w4"));
+    QCOMPARE(shown(), QStringLiteral("dock w2 w3 w4"));
+
     // Another preset tried in the first one's place, and taken back.
     QVERIFY(succeeds(session->beginPreview(request)));
     QVERIFY(backend.barWidgetRemoved(bar, "w2"));
@@ -7903,6 +8028,31 @@ void PanelWindowCapabilityTest::showDesktopUncoversPanels()
     QVERIFY(QMetaObject::invokeMethod(&window, "kwinShowingDesktopChanged", Q_ARG(bool, false)));
     QVERIFY(window.panelAreaCovered(area, true));
     QTRY_VERIFY(window.coverRevision() > shown);
+
+    // A bar that hides from windows hears of none while they are out of
+    // sight, only of Plasma's own panels, and is told of both changes.
+    QSignalSpy barsListed(&window, &PanelWindow::barHostRecordsChanged);
+    QVERIFY(!window.createBar(QStringLiteral("left"), QStringLiteral("empty")).isEmpty());
+    QTRY_VERIFY(barsListed.count() >= 1);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("plasmas-own"),
+                                                                 QRectF(0, 1040, 1920, 40));
+    // Its own notice of that panel first.
+    QTest::qWait(100);
+    const auto heardOf = [&window] {
+        QStringList windows;
+        for (const QJsonValue &value : QJsonDocument::fromJson(window.barHostWindowsJson().toUtf8()).array())
+            windows.append(value.toObject().value("plasmaSide").toBool() ? QStringLiteral("side")
+                                                                         : QStringLiteral("window"));
+        return windows;
+    };
+    QCOMPARE(heardOf(), (QStringList{"window", "side"}));
+    QSignalSpy told(&window, &PanelWindow::barHostWindowsChanged);
+    QVERIFY(QMetaObject::invokeMethod(&window, "kwinShowingDesktopChanged", Q_ARG(bool, true)));
+    QCOMPARE(heardOf(), QStringList{"side"});
+    QTRY_COMPARE(told.count(), 1);
+    QVERIFY(QMetaObject::invokeMethod(&window, "kwinShowingDesktopChanged", Q_ARG(bool, false)));
+    QCOMPARE(heardOf(), (QStringList{"window", "side"}));
+    QTRY_COMPARE(told.count(), 2);
 }
 
 void PanelWindowCapabilityTest::contentProvidersUseTransactionsAndVisibility()
@@ -11912,18 +12062,23 @@ void PanelWindowCapabilityTest::noPanelIsPutOnAnEdgeOfPlasmasOwnPanel()
 // from Plasma at once, its record and settings kept; switched on again it is
 // made in Plasma again at once, on its own edge from the start, with its
 // settings. Picked again as a freed edge on Panel Studio's new-panel page, a
-// removed panel comes back as the Plasma panel it was, not as a bar.
+// removed panel comes back as the Plasma panel it was, not as a bar. A widget
+// its user added to the panel by hand, which names no panel, is not in the
+// way, nor of the panel's own widget being put back.
 void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack_data()
 {
     QTest::addColumn<QString>("way");
-    QTest::newRow("Panel Studio's Visible") << "Visible";
-    QTest::newRow("Remove Panel, its edge picked again") << "Remove Panel";
-    QTest::newRow("a call on the session bus") << "call";
+    QTest::addColumn<bool>("addedByHand");
+    QTest::newRow("Panel Studio's Visible") << "Visible" << false;
+    QTest::newRow("Remove Panel, its edge picked again") << "Remove Panel" << false;
+    QTest::newRow("a call on the session bus") << "call" << false;
+    QTest::newRow("with an Arch Dock widget added to it by hand") << "Visible" << true;
 }
 
 void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack()
 {
     QFETCH(QString, way);
+    QFETCH(bool, addedByHand);
     CoverHidingBus bus;
     if (const QString why = bus.setUp(); !why.isEmpty())
     {
@@ -11940,6 +12095,17 @@ void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack()
     QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("alignment"), QStringLiteral("end")},
                                                 {QStringLiteral("width"), 640}}));
     QCOMPARE(bus.shell.removals, 0);
+    if (addedByHand)
+    {
+        // The panel's own widget is lost, and put back beside the other.
+        bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+        bus.shell.dockAddedByHand = true;
+        bus.shell.dockPresent = false;
+        QVERIFY(window.setPanelVisible(panel, true));
+        QCOMPARE(bus.shell.dockAttaches, 1);
+        QCOMPARE(bottomValue(*registry, QStringLiteral("nativeDockAppletId")).toInt(), 43);
+        QVERIFY(panelPassesOver(window));
+    }
     const auto switched = [&](bool on)
     {
         if (way == QLatin1String("call"))
@@ -11984,6 +12150,10 @@ void PanelWindowCapabilityTest::switchedOffPanelsGiveTheirEdgeBack()
     QVERIFY(panelPassesOver(window));
     QCOMPARE(bus.shell.removals, 1);
     QVERIFY(bus.shell.madeOn.isEmpty());
+    // A copy of it made with Plasma's Clone Panel still stands: Remove Panel
+    // in the copy's menu does not take the panel switched off for it.
+    QCOMPARE(window.removePanelOfWidget(panel, {}, 99).value(QStringLiteral("errorCode")).toString(),
+             QStringLiteral("not-this-panels-widget"));
 
     QVERIFY(switched(true));
     QCOMPARE(bus.shell.madeOn, QStringList{panel});
@@ -17038,6 +17208,16 @@ void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWithThePanel()
     QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("height"), 60}}));
     QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
     bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+    if (way == QLatin1String("menu"))
+    {
+        // Make it an Arch Dock bar in the menu of a copy of the panel leaves
+        // the panel with Plasma.
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
+            QStringLiteral("Widget 99, in a copy of panel bottom, asked to make it a bar")));
+        QVERIFY(!window.moveEdgePanelIntoBar(bottom, 99));
+        QCOMPARE(bus.shell.removals, 0);
+        QCOMPARE(registry->panelDefinition(bottom)->host.edgeHost, QStringLiteral("plasma"));
+    }
     const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
                                                     {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
                                                     {QStringLiteral("panelId"), bottom}});
@@ -17047,8 +17227,17 @@ void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWithThePanel()
 
     if (way == QLatin1String("menu"))
     {
+        // The menu of a copy (Plasma's Clone Panel copies the widget with
+        // its settings) touches neither the panel nor its trial.
+        const QVariantMap copy = window.removePanelOfWidget(bottom, {}, 99);
+        QVERIFY(!copy.value(QStringLiteral("success")).toBool());
+        QCOMPARE(copy.value(QStringLiteral("errorCode")).toString(), QStringLiteral("not-this-panels-widget"));
+        QVERIFY(!copy.value(QStringLiteral("message")).toString().isEmpty());
+        QCOMPARE(bus.shell.removals, 0);
+        QCOMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+        QVERIFY(trials->state() != QStringLiteral("IDLE"));
         // The panel is put back as it was, then goes.
-        const QVariantMap removed = window.removePanelOfWidget(bottom, {});
+        const QVariantMap removed = window.removePanelOfWidget(bottom, {}, 42);
         QVERIFY2(removed.value(QStringLiteral("success")).toBool(),
                  qPrintable(removed.value(QStringLiteral("message")).toString()));
         QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
@@ -18439,6 +18628,14 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("if (root.hostConcealed) presentationController.applyHostVisibility(false);"),
              QStringLiteral("holdsPlasmaPanelDrops: DockWindowPolicy.holdsPanelDropsOff(plasmaPanel !== null, "
                             "plasmaEditing)"),
+             // A widget with no panel leaves the Plasma panel it stands in
+             // its background and its drops; one given its panel later takes
+             // hold then, and one whose panel is taken away lets go.
+             QStringLiteral("readonly property var plasmaPanel: !freeSurface && panelId.length > 0 "
+                            "&& Plasmoid.containment && Plasmoid.containment.pluginName === \"org.kde.panel\" "
+                            "? Plasmoid.containment : null"),
+             QStringLiteral("onPlasmaPanelChanged: holdPlasmaPanelBackground()"),
+             QStringLiteral("onHoldsPlasmaPanelDropsChanged: holdPlasmaPanelDrops()"),
              // An edge panel's or bar's names stand beside it on the desktop.
              QStringLiteral("nameBesidePanel: !root.freeSurface"),
              // Icons on a decoration stand bare, on free panels too.
@@ -18547,6 +18744,11 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // asked: that place is saved too.
              QStringLiteral("movingItself = placeToSave = true container.x += move.x container.y += move.y"),
              QStringLiteral("root.callDock(\"freePanelMoved\", [root.panelId])"),
+             // A panel copied with Plasma's Clone Panel has a widget with the
+             // same panel id: the menu names the widget it was opened on.
+             QStringLiteral("root.callDock(\"moveEdgePanelIntoBar\", [root.panelId, Number(Plasmoid.id)]"),
+             QStringLiteral("root.callDock(\"removePanelOfWidget\", [root.panelId, "
+                            "String(Plasmoid.configuration.ownerToken || \"\"), Number(Plasmoid.id)]"),
              // A bar's look ends at the bar's end, also inside the empty
              // place an odd group parted for a hilt leaves at the dock's end.
              QStringLiteral("? Math.max(-barEmptyEnd, root.barSurfaceAfter + "),
