@@ -39,6 +39,19 @@ from here, and its change handler loads the draft (`loadEditor` sets
 `editorSession`); read after the draft, it changed what the name had just
 been read from. Test: `closedStudioIsReleased` fails on a binding loop.
 
+## Panel Studio after 0.1.1-56 — 2026-12-23
+
+Piece 32, side-edge alignment names: `panelSettingsEditorFields` names the
+alignment options of a panel on a left or right edge by `edgeEnd`, Top or
+Bottom, for the drafted edge, and lists them from the top down; the values
+stay `start`, `center` and `end`. A panel Plasma holds starts at the bottom
+there, a bar at the top. Test: `sideEdgeAlignmentsNameTheirPlace`.
+Piece 33, drafts undone: `previewPanelSettingsEditorDraft` drops Studio's
+draft when `draftKeepsPanel` says it leaves the panel as saved. Studio sends
+every setting it shows, also those the record does not hold, at their
+defaults; the old comparison took those for changes. They are now written
+into a copy of the record first. Test: `draftsUndoneLeaveTheDesktop`.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 The owner's list of 30 November: all 45 faults of

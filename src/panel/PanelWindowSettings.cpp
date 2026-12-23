@@ -2122,10 +2122,28 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (key.endsWith(QStringLiteral("LookColour")))
                 text = choice == QStringLiteral("original") && !lookOriginalLabel.isEmpty()
                     ? lookOriginalLabel : choice.left(1).toUpper() + choice.mid(1);
+            // On a side edge an alignment is named by the end it puts the
+            // panel at, as in Plasma's own settings: a panel Plasma holds
+            // starts at the bottom there, a bar at the top.
+            if (key == QStringLiteral("alignment") && ArchDock::isSideEdge(candidate.placement.edge))
+            {
+                const ArchDock::EdgeEnd end = ArchDock::edgeEnd(
+                    candidate.placement.edge, choice, candidate.host.edgeHost == QLatin1String("bar"));
+                if (end == ArchDock::EdgeEnd::First)
+                    text = tr("Top");
+                else if (end == ArchDock::EdgeEnd::Last)
+                    text = tr("Bottom");
+            }
             options.append(QVariantMap{
                 {QStringLiteral("label"), text},
                 {QStringLiteral("value"), choice},
             });
+        }
+        // Listed from the top down there, whichever end the panel starts at.
+        if (key == QStringLiteral("alignment") && ArchDock::isSideEdge(candidate.placement.edge)
+            && candidate.host.edgeHost != QLatin1String("bar"))
+        {
+            std::reverse(options.begin(), options.end());
         }
         if (key == QStringLiteral("screen"))
         {
@@ -2830,6 +2848,24 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
     return projection;
 }
 
+bool PanelWindow::draftKeepsPanel(const ArchDock::PanelSettingsTransactionDraft &draft,
+                                  const QVariantList &panelFields) const
+{
+    QVariantMap saved = draft.previousPanel.toLegacyMap();
+    const QVariantMap drafted = draft.candidatePanel.toLegacyMap();
+    const QVariantMap shown = panelSettingsEditorValues(draft.previousPanel, panelFields);
+    for (auto setting = shown.cbegin(); setting != shown.cend(); ++setting)
+    {
+        const auto value = drafted.constFind(setting.key());
+        if (!saved.contains(setting.key()) && value != drafted.cend() && *value == setting.value())
+            saved.insert(setting.key(), *value);
+    }
+    // As a draft is made of the panel's record (PanelSettingsTransaction).
+    saved.insert(QStringLiteral("settingsRevision"), QString::number(draft.candidatePanel.settingsRevision));
+    const std::optional<ArchDock::PanelDefinition> kept = ArchDock::PanelDefinition::fromLegacyMap(saved);
+    return kept && *kept == draft.candidatePanel;
+}
+
 QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
     const QString &panelId,
     qulonglong expectedRevision,
@@ -2889,9 +2925,8 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
                 m_studioDraftHost.freeGeometry = presetFreeHostGeometry(draft->previousPanel, &geometryError);
             }
         }
-        auto unchanged = draft->candidatePanel;
-        unchanged.settingsRevision = draft->previousPanel.settingsRevision;
-        if (unchanged == draft->previousPanel && shown.globals.isEmpty())
+        if (shown.globals.isEmpty() &&
+            draftKeepsPanel(*draft, projection.value(QStringLiteral("panelFields")).toList()))
         {
             clearPanelSettingsPreview();
         }

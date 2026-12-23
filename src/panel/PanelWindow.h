@@ -555,6 +555,12 @@ private:
     // measured against the panel as it is drawn now.
     [[nodiscard]] std::optional<QString> draftIconRoomRefusal(
         const ArchDock::PanelSettingsTransactionDraft &draft) const;
+    // Whether a draft leaves the panel as it is saved. Panel Studio's draft
+    // holds every setting it shows (`panelFields`), also those the panel does
+    // not hold, which it shows at their defaults: written down so, they
+    // change nothing.
+    [[nodiscard]] bool draftKeepsPanel(const ArchDock::PanelSettingsTransactionDraft &draft,
+                                       const QVariantList &panelFields) const;
     // The global values panels are drawn with: the saved ones, with Panel
     // Studio's draft of them.
     [[nodiscard]] QVariantMap drawnGlobalSettings() const;

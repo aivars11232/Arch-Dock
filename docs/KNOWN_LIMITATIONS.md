@@ -254,9 +254,7 @@ Plasma further along than that, which only a screen longer along the edge than
 the usual place, 4,096 pixels and the panel's length together leaves room for
 (about 4,700 pixels for a panel 600 pixels long), is taken as 4,096 pixels
 past the usual place, and the panel moves back there when the editing ends
-(very wide screens are a later piece). On a side edge Panel Studio's Alignment
-says Start where Plasma says Bottom and End where Plasma says Top, until their
-names are made to match.
+(very wide screens are a later piece).
 
 Arch Dock's own bars, which can stand side by side on one edge, are shown by
 Arch Dock's bar host (`arch-dock-bars`) and are being built in steps

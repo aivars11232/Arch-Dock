@@ -33,6 +33,18 @@
 - **Panel Studio opens without a warning in the log.** Each opening wrote
   that the panel's name was worked out in a circle ("Binding loop detected").
 
+## Panel Studio after 0.1.1-56 — 2026-12-23
+
+- **Alignment says Top and Bottom on a left or right edge.** It said Start
+  and End there, and on Bottom, Top and Side Plasma's Start is the bottom of
+  a side edge: End put the panel at the top. The names are now those of
+  Plasma's own panel settings, listed from the top down. Nothing moves.
+
+- **A change undone in Panel Studio leaves the desktop.** A panel that had
+  never been given some of the newer look settings went on being drawn from
+  Studio's draft after its changes were undone, until Studio was closed. It
+  looked the same; now the desktop draws the saved panel again.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 - **Edge panels react to the pointer along their whole length.** After

@@ -1164,6 +1164,10 @@ private slots:
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot();
     void studioOffersPlasmaPanelsTheirOwnOffset_data();
     void studioOffersPlasmaPanelsTheirOwnOffset();
+    void draftsUndoneLeaveTheDesktop_data();
+    void draftsUndoneLeaveTheDesktop();
+    void sideEdgeAlignmentsNameTheirPlace_data();
+    void sideEdgeAlignmentsNameTheirPlace();
     void studioOffersPlasmasThreeLengths_data();
     void studioOffersPlasmasThreeLengths();
     void studioOffersFitContentOnlyWhereNoPanelStandsBefore_data();
@@ -17502,9 +17506,8 @@ void PanelWindowCapabilityTest::studioOffersPlasmaPanelsTheirOwnOffset()
     else if (action == QLatin1String("draft undone"))
     {
         // The panel first holds every setting Studio shows, all but its
-        // place along the edge: a setting the panel does not hold is shown
-        // at its default, and a draft sent back holds that default, so the
-        // two would differ whatever the place along the edge did.
+        // place along the edge, so that the place is all that can differ
+        // (a panel without them: draftsUndoneLeaveTheDesktop).
         QVariantMap whole = studio;
         whole.remove(QStringLiteral("offset"));
         QVERIFY(registry->updatePanelChecked(panel, whole));
@@ -17539,6 +17542,112 @@ void PanelWindowCapabilityTest::studioOffersPlasmaPanelsTheirOwnOffset()
                 seen = QStringLiteral("placement");
     }
     QCOMPARE(seen, expected);
+}
+
+// A change made in Panel Studio and undone again leaves the desktop: the panel
+// is drawn as it is saved, not from a draft that changes nothing. Studio's
+// draft holds every setting it shows, also those a panel that has never been
+// given them does not hold; a change to one of those counts as any other.
+void PanelWindowCapabilityTest::draftsUndoneLeaveTheDesktop_data()
+{
+    QTest::addColumn<bool>("free");
+    QTest::addColumn<QVariantMap>("change");
+
+    QTest::newRow("an edge panel's opacity") << false << QVariantMap{{"opacity", 0.5}};
+    QTest::newRow("an edge panel's glow, which it does not hold") << false << QVariantMap{{"panelGlow", 0.5}};
+    QTest::newRow("a free panel's opacity") << true << QVariantMap{{"opacity", 0.5}};
+    QTest::newRow("a free panel's glow, which it does not hold") << true << QVariantMap{{"panelGlow", 0.5}};
+}
+
+void PanelWindowCapabilityTest::draftsUndoneLeaveTheDesktop()
+{
+    QFETCH(bool, free);
+    QFETCH(QVariantMap, change);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = free ? registry->addFreePanel() : QStringLiteral("bottom");
+    QVERIFY(!panel.isEmpty());
+    QVERIFY(panelPassesOver(backend));
+    QVERIFY(!registry->panelDefinition(panel)->toLegacyMap().contains(QStringLiteral("panelGlow")));
+    const qulonglong revision = registry->panelDefinition(panel)->settingsRevision;
+    const QVariantMap shown = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap();
+    QVERIFY(shown.contains(QStringLiteral("panelGlow")));
+    const auto cleared = qScopeGuard([&backend] { backend.clearPanelSettingsPreview(); });
+    // Whether the desktop draws the panel from Studio's draft.
+    const auto drafted = [&](const QVariantMap &values)
+    {
+        const QVariantMap preview = backend.previewPanelSettingsEditorDraft(panel, revision, values, {}, "studio");
+        return !preview.value("success").toBool() ? preview.value("errorCode").toString()
+            : preview.value("previewShown").toBool() ? QStringLiteral("drafted") : QStringLiteral("saved");
+    };
+    QVariantMap changed = shown;
+    changed.insert(change);
+    QCOMPARE(drafted(shown), QStringLiteral("saved"));
+    QCOMPARE(drafted(changed), QStringLiteral("drafted"));
+    QCOMPARE(drafted(shown), QStringLiteral("saved"));
+}
+
+// On a side edge Panel Studio names an alignment by the end it puts the panel
+// at, listed from the top down as in Plasma's own panel settings. Plasma
+// stands a panel's start at the bottom there, Arch Dock's own bars start at
+// the top. A drafted edge counts as soon as it is chosen, and on the top and
+// bottom edges nothing changes.
+void PanelWindowCapabilityTest::sideEdgeAlignmentsNameTheirPlace_data()
+{
+    QTest::addColumn<QString>("edge");
+    QTest::addColumn<bool>("bar");
+    QTest::addColumn<QString>("draftedEdge");
+    QTest::addColumn<QString>("expected");
+
+    const QString plasmaSide = QStringLiteral("Top=end Center=center Bottom=start");
+    const QString barSide = QStringLiteral("Top=start Center=center Bottom=end");
+    const QString along = QStringLiteral("Start=start Center=center End=end");
+    QTest::newRow("bottom") << "bottom" << false << QString() << along;
+    QTest::newRow("left") << "left" << false << QString() << plasmaSide;
+    QTest::newRow("right") << "right" << false << QString() << plasmaSide;
+    QTest::newRow("left, being moved to the bottom") << "left" << false << "bottom" << along;
+    QTest::newRow("bottom, being moved to the right") << "bottom" << false << "right" << plasmaSide;
+    QTest::newRow("a bar at the top") << "top" << true << QString() << along;
+    QTest::newRow("a bar on the left") << "left" << true << QString() << barSide;
+    QTest::newRow("a bar on the right") << "right" << true << QString() << barSide;
+}
+
+void PanelWindowCapabilityTest::sideEdgeAlignmentsNameTheirPlace()
+{
+    QFETCH(QString, edge);
+    QFETCH(bool, bar);
+    QFETCH(QString, draftedEdge);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(switchEdgePanelsOff(backend, *registry));
+    const QString panel = bar ? backend.createBar(edge, QStringLiteral("launcher"))
+        : edge == QLatin1String("bottom") ? QStringLiteral("bottom") : QStringLiteral("side");
+    QVERIFY(!panel.isEmpty());
+    if (!bar)
+        QVERIFY(registry->updatePanelChecked(panel, {{"edge", edge}, {"visible", true}}));
+    QVERIFY(panelPassesOver(backend));
+    const QVariantMap projection = draftedEdge.isEmpty() ? backend.panelSettingsEditorSnapshot(panel, "studio")
+        : backend.resolvePanelSettingsEditorDraft(panel, registry->panelDefinition(panel)->settingsRevision,
+                                                  {{"edge", draftedEdge}}, {}, "studio");
+    QVERIFY2(projection.value("success").toBool(), qPrintable(projection.value("errorCode").toString()));
+    QStringList named;
+    const QVariantList options = fieldByKey(projection.value("panelFields").toList(), "alignment")
+        .value("options").toList();
+    for (const QVariant &option : options)
+    {
+        const QVariantMap map = option.toMap();
+        named.append(map.value("label").toString() + QLatin1Char('=') + map.value("value").toString());
+    }
+    QCOMPARE(named.join(QLatin1Char(' ')), expected);
 }
 
 // Panel Studio's Size page offers Plasma's three length choices under
