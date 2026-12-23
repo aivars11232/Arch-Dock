@@ -2658,9 +2658,15 @@ def run_interaction_matrix(free_panel):
                                  "both panels at the start of the bottom edge, each set to a length", seconds=30)
             except AssertionError:
                 # KWin's panel windows as they are, to tell a panel standing
-                # elsewhere from one whose window was not matched to its dock.
+                # elsewhere from one whose window was not matched to its dock,
+                # and where Plasma and Arch Dock's own settings have the two,
+                # to tell which of the three did not follow.
                 print("KWin's panel windows: " + json.dumps(
                     [w for w in kwin_geometry()["windows"] if w.get("dock")]), flush=True)
+                print("Plasma's and Arch Dock's: " + json.dumps(
+                    {panel: [held(panel), {key: panel_call("dockConfiguration", "(s)", (panel,)).get(key)
+                                           for key in ("edge", "alignment", "width", "height", "offset")}]
+                     for panel in ("bottom", second)}), flush=True)
                 raise
             time.sleep(1)
             evidence_shot("side-by-side-1-two-panels")
@@ -3077,10 +3083,12 @@ def run_interaction_matrix(free_panel):
         def centre_dock():
             # The free panel's dock in the middle of the screen, measured on
             # the dock as drawn after its last change: its host window is the
-            # size of the screen, placed at the panel's x and y.
+            # size of the screen, placed at the panel's x and y. It glides
+            # there, so it counts as drawn once it stood still for a while: a
+            # slow machine draws the way in few steps, each reported for long.
             for _ in range(5):
                 since = changed_at.get(free_panel, 0) + 300
-                seen = {"centre": None}
+                seen = {"centre": None, "from": 0.0}
 
                 def settled():
                     state = host()
@@ -3088,11 +3096,11 @@ def run_interaction_matrix(free_panel):
                         return None
                     centre = tuple(round(value, 1) for value in state["center"])
                     if centre != seen["centre"]:
-                        seen["centre"] = centre
+                        seen["centre"], seen["from"] = centre, time.monotonic()
                         return None
-                    return state
+                    return state if time.monotonic() - seen["from"] > 0.7 else None
 
-                state = wait_for(settled, "dock drawn as configured")
+                state = wait_for(settled, "dock drawn as configured", seconds=20)
                 origin = desktop_origin()
                 dx = screen_width / 2 - (origin[0] + state["center"][0])
                 dy = screen_height / 2 - (origin[1] + state["center"][1])
@@ -5335,7 +5343,7 @@ def run_interaction_matrix(free_panel):
         def outline(layout, rested, slots):
             # The real outline in window coordinates: polygon vertices from
             # the first slot (a vertex at the top), the star's inner corners
-            # at 0.46 of its radius (LayoutEngine.starPoint).
+            # at 1 / sqrt(3) of its radius (LayoutEngine.starNotchRadius).
             centre = rested["centre"]
             offset = [rested["entries"][0]["c"][axis] - rested["entries"][0]["s"][axis] for axis in (0, 1)]
             top = [slots[0][0] + offset[0], slots[0][1] + offset[1]]
@@ -5344,7 +5352,7 @@ def run_interaction_matrix(free_panel):
             corners = []
             for corner in range(sides * (2 if layout == "star" else 1)):
                 step = 360 / (sides * (2 if layout == "star" else 1))
-                reach = radius * (0.46 if layout == "star" and corner % 2 else 1)
+                reach = radius * (1 / math.sqrt(3) if layout == "star" and corner % 2 else 1)
                 angle = math.radians(-90 + corner * step)
                 corners.append([centre[0] + reach * math.cos(angle), centre[1] + reach * math.sin(angle)])
             return corners
