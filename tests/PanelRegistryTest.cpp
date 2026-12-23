@@ -500,6 +500,7 @@ private slots:
     void persistsAndRollsBackSettingsTransactionsAtomically();
     void persistsCompleteProfilePanelSet();
     void profileSetRefusesUnwritableDestinationWithoutPendingChanges();
+    void refusedSettingsTransactionLeavesNothingToWriteLater();
     void rejectsProfileSetRevisionAndDiskConflicts();
     void rejectsInvalidProfileSetsWithoutPublication();
     void segmentPersistenceIsAtomicAndReversible();
@@ -652,6 +653,59 @@ void PanelRegistryTest::profileSetRefusesUnwritableDestinationWithoutPendingChan
     QVERIFY(QFile::setPermissions(path, permissions));
     QVERIFY(registry.panelSetMatches(before, &error));
     QCOMPARE(PanelRegistry().panelDefinitions(), before);
+}
+
+// A transaction the settings file did not take is not written by the next
+// one that reaches the file: neither the panel nor the shared settings.
+void PanelRegistryTest::refusedSettingsTransactionLeavesNothingToWriteLater()
+{
+    PanelRegistry registry;
+    DockSettings dockSettings;
+    const auto before = registry.panelDefinition(QStringLiteral("bottom"));
+    QVERIFY(before.has_value());
+    const QVariantMap globals = dockSettings.transactionSnapshot();
+    const QVariantMap changed{{QStringLiteral("magnification"), 2.1}};
+    QVariantMap candidateGlobals;
+    QString error;
+    QVERIFY(dockSettings.stageTransaction(changed, &candidateGlobals, &error));
+    ArchDock::PanelSettingsTransactionOutcome outcome;
+    const auto draft = ArchDock::PanelSettingsTransaction::prepare(*before, globals, candidateGlobals,
+        {before->identity.id, before->settingsRevision, {{QStringLiteral("opacity"), 0.51}}, changed}, &outcome);
+    QVERIFY(draft.has_value());
+    // One shared setting saved already, the others not.
+    QSettings().setValue(QStringLiteral("dock/magnification"), 1.3);
+    const auto saved = [&candidateGlobals]
+    {
+        const QSettings settings;
+        QVariantMap values;
+        for (const QString &key : candidateGlobals.keys())
+        {
+            if (settings.contains(QStringLiteral("dock/") + key))
+            {
+                values.insert(key, settings.value(QStringLiteral("dock/") + key).toString());
+            }
+        }
+        return values;
+    };
+    const QVariantMap savedBefore = saved();
+    QCOMPARE(savedBefore.value(QStringLiteral("magnification")).toReal(), 1.3);
+
+    const QString path = QSettings().fileName();
+    const QFileDevice::Permissions permissions = QFile::permissions(path);
+    const auto restore = qScopeGuard([&] { QFile::setPermissions(path, permissions); });
+    QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner));
+    QVERIFY(!QFileInfo(path).isWritable());
+    QVERIFY(!registry.persistPanelSettingsTransaction(*draft, &error));
+    QCOMPARE(error, QStringLiteral("QSettings could not persist the settings transaction"));
+    QCOMPARE(*registry.panelDefinition(QStringLiteral("bottom")), *before);
+
+    QVERIFY(QFile::setPermissions(path, permissions));
+    QSettings later;
+    later.setValue(QStringLiteral("studio/theme"), QStringLiteral("breeze"));
+    later.sync();
+    QCOMPARE(later.status(), QSettings::NoError);
+    QCOMPARE(saved(), savedBefore);
+    QCOMPARE(*PanelRegistry().panelDefinition(QStringLiteral("bottom")), *before);
 }
 
 void PanelRegistryTest::persistsCompleteProfilePanelSet()
@@ -1796,6 +1850,18 @@ void PanelRegistryTest::persistsNativePanelRecoveryOutcomes()
              QStringLiteral("recoverable-error"));
     QCOMPARE(persistedSuccess.panelValue(QStringLiteral("bottom"), QStringLiteral("nativeRecoveryError")).toString(),
              QStringLiteral("renderer-verification-failed"));
+
+    // A Plasma panel that may be left over is found again by its token; the
+    // next failure without one lets go of it.
+    QVERIFY(persistedSuccess.recordNativePanelRecoveryFailure(
+        QStringLiteral("bottom"), QStringLiteral("candidate-rollback-failed"), QStringLiteral("token-left")));
+    QCOMPARE(persistedSuccess.panelValue(QStringLiteral("bottom"), QStringLiteral("nativePanelId")).toInt(), -1);
+    QCOMPARE(persistedSuccess.panelValue(QStringLiteral("bottom"), QStringLiteral("nativeOwnershipToken")).toString(),
+             QStringLiteral("token-left"));
+    QVERIFY(persistedSuccess.recordNativePanelRecoveryFailure(
+        QStringLiteral("bottom"), QStringLiteral("renderer-verification-failed")));
+    QCOMPARE(persistedSuccess.panelValue(QStringLiteral("bottom"), QStringLiteral("nativeOwnershipToken")).toString(),
+             QString{});
 
     PanelRegistry persistedFailure;
     QCOMPARE(persistedFailure.panelValue(QStringLiteral("bottom"), QStringLiteral("nativePanelId")).toInt(), -1);

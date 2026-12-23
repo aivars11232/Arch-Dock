@@ -210,9 +210,14 @@ public:
         const QString &panelId,
         const QString &ownershipToken,
         const QString &errorCode);
+    // The panel is held by no Plasma panel. `leftoverToken`: the owner token
+    // of a Plasma panel just made for it that could not be proven gone again;
+    // kept, so that the next look for the panel's host finds it, or finds
+    // that there is none.
     [[nodiscard]] bool recordNativePanelRecoveryFailure(
         const QString &panelId,
-        const QString &errorCode);
+        const QString &errorCode,
+        const QString &leftoverToken = {});
     Q_INVOKABLE QVariantList themeDefinitions() const;
     Q_INVOKABLE QVariantList iconStyleDefinitions() const;
     Q_INVOKABLE QVariantMap iconStyleDefinition(const QString &styleId) const;

@@ -762,13 +762,13 @@ QVariantMap PanelWindow::adoptFreePanelApplet(
 }
 
 ArchDock::FreePanelCreationResult PanelWindow::createFreePanelTransaction(
-    const ArchDock::FreePanelCreationRequest &request)
+    const ArchDock::FreePanelCreationRequest &request, bool withPresetDefaults)
 {
     notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Free);
     ArchDock::FreePanelController controller(
         m_panelRegistry, freePanelHostOperations());
     const auto result = controller.create(request);
-    if (result.success && result.status != QStringLiteral("existing"))
+    if (withPresetDefaults && result.success && result.status != QStringLiteral("existing"))
     {
         QString defaultError;
         if (!applyPresetDefaultsToNewPanel(result.panelId, &defaultError))

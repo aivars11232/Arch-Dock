@@ -297,6 +297,12 @@ std::optional<PanelDefinition> ProfileManager::profilePanel(const QString &id, c
     return std::nullopt;
 }
 
+QList<PanelDefinition> ProfileManager::profilePanelDefinitions(const QString &id) const
+{
+    const auto profile = m_store.load(id);
+    return profile ? profile->panels : QList<PanelDefinition>{};
+}
+
 QStringList ProfileManager::profilePanelNames(const QString &id, const QString &exceptPanelId) const
 {
     QStringList names;

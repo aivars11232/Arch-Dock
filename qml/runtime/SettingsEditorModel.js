@@ -81,11 +81,23 @@ function withoutKey(map, key) {
     return result;
 }
 
+// Whether a draft changes the panel's size, which its icons may follow.
+function resized(changes) {
+    return hasOwn(changes, "width") || hasOwn(changes, "height");
+}
+
+// A value like the saved one is no change. Only the icon size can be one:
+// an edge panel made thicker or thinner takes its icons with it unless the
+// icon size is set too, so the saved size chosen beside a new width or
+// height is kept until the panel has its saved size again.
 function changedValue(changes, baseline, key, value) {
-    if (equivalent(value, baseline[key]))
-        return withoutKey(changes, key);
-    const result = copyMap(changes);
-    result[key] = value;
+    let result = copyMap(changes);
+    if (equivalent(value, baseline[key]) && !(key === "iconSize" && resized(changes)))
+        result = withoutKey(changes, key);
+    else
+        result[key] = value;
+    if (hasOwn(result, "iconSize") && !resized(result) && equivalent(result.iconSize, baseline.iconSize))
+        result = withoutKey(result, "iconSize");
     return result;
 }
 
@@ -139,6 +151,7 @@ function emptySession(errorCode, errorMessage) {
         revision: 0,
         consumer: "",
         panelBaseline: {},
+        followingValues: {},
         initialPanelKeys: [],
         globalBaseline: {},
         panelChanges: {},
@@ -173,6 +186,9 @@ function load(snapshot) {
         revision: Number(snapshot.revision),
         consumer: String(snapshot.consumer || ""),
         panelBaseline: copyMap(snapshot.panelValues),
+        // Values the backend gives the draft because of the changes made to
+        // others: shown until the user sets them, and never sent.
+        followingValues: {},
         flatLookValues: copyValue(snapshot.flatLookValues || {}),
         initialFlatLookValues: copyValue(snapshot.flatLookValues || {}),
         restoredLookKeys: [],
@@ -353,6 +369,8 @@ function panelValue(session, key, fallback) {
         return fallback;
     if (hasOwn(session.panelChanges, key))
         return session.panelChanges[key];
+    if (hasOwn(session.followingValues, key))
+        return session.followingValues[key];
     return hasOwn(session.panelBaseline, key) ? session.panelBaseline[key] : fallback;
 }
 
@@ -373,7 +391,8 @@ function dirty(session) {
 }
 
 function panelCandidate(session) {
-    return session && session.loaded ? merge(session.panelBaseline, session.panelChanges) : {};
+    return session && session.loaded
+        ? merge(merge(session.panelBaseline, session.followingValues), session.panelChanges) : {};
 }
 
 function transactionPanelCandidate(session) {
@@ -385,6 +404,10 @@ function transactionPanelCandidate(session) {
                 && !hasOwn(session.panelChanges, key))
             delete candidate[key];
     }
+    // An icon size sent is one the user set: left out, the icons of an edge
+    // panel follow its thickness (preparePanelSettingsDraftOn).
+    if (!hasOwn(session.panelChanges, "iconSize"))
+        delete candidate.iconSize;
     return candidate;
 }
 
@@ -524,6 +547,7 @@ function cancel(session) {
     result.flatLookValues = copyValue(session.initialFlatLookValues || {});
     result.restoredLookKeys = [];
     result.panelChanges = {};
+    result.followingValues = {};
     result.globalChanges = {};
     result.status = "cancelled";
     result.errorCode = "";
@@ -548,6 +572,9 @@ function withProjection(session, projection) {
     result.panelChanges = projectedChanges(session.panelChanges, session.panelPresentedKeys, result.panelFields);
     for (const key of session.restoredLookKeys || [])
         if (hasOwn(session.panelChanges, key)) result.panelChanges[key] = session.panelChanges[key];
+    const projectedValues = projection.panelValues || {};
+    result.followingValues = hasOwn(result.panelBaseline, "iconSize") && hasOwn(projectedValues, "iconSize")
+        && !hasOwn(result.panelChanges, "iconSize") ? { iconSize: projectedValues.iconSize } : {};
     result.flatLookValues = copyValue(projection.flatLookValues || session.flatLookValues || {});
     result.globalChanges = projectedChanges(session.globalChanges, session.globalPresentedKeys, result.globalFields);
     result.panelPresentedKeys = fieldKeys(result.panelFields);

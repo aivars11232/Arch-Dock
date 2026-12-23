@@ -96,6 +96,11 @@ bool PanelWindow::barHosted(const QString &panelId) const
 
 QString PanelWindow::createBar(const QString &edge, const QString &type)
 {
+    return addBar(edge, type, {});
+}
+
+QString PanelWindow::addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen)
+{
     // While an update runs nothing is changed (UpdateHold), so the restart
     // that ends it cuts off nothing.
     if (ArchDock::Updates::UpdateHold::held())
@@ -109,7 +114,8 @@ QString PanelWindow::createBar(const QString &edge, const QString &type)
         return {};
     }
     // A new panel starts on the first screen.
-    if (const auto refusal = plasmasPanelRefusal({}, normalizedEdge, 0, true))
+    if (const auto refusal = plasmasPanelRefusal(
+            {}, normalizedEdge, keptScreen.value(QStringLiteral("screen"), 0).toInt(), true))
     {
         qWarning().noquote() << "No bar is added:" << *refusal;
         return {};
@@ -120,8 +126,13 @@ QString PanelWindow::createBar(const QString &edge, const QString &type)
     {
         return {};
     }
+    if (!keptScreen.isEmpty() && !m_panelRegistry.updatePanelChecked(panelId, keptScreen))
+    {
+        m_panelRegistry.removePanel(panelId);
+        return {};
+    }
     QString defaultError;
-    if (!applyPresetDefaultsToNewPanel(panelId, &defaultError))
+    if (keptScreen.isEmpty() && !applyPresetDefaultsToNewPanel(panelId, &defaultError))
         qWarning() << "Could not apply preset defaults to the new bar" << panelId << defaultError;
     scheduleBarRecordsUpdate();
     return panelId;

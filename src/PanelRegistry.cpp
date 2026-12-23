@@ -2391,7 +2391,8 @@ bool PanelRegistry::recordNativePanelRecoveryConflict(
 
 bool PanelRegistry::recordNativePanelRecoveryFailure(
     const QString &panelId,
-    const QString &errorCode)
+    const QString &errorCode,
+    const QString &leftoverToken)
 {
     const QVariantMap *panel = record(panelId);
     const QString normalizedError = errorCode.trimmed();
@@ -2406,7 +2407,7 @@ bool PanelRegistry::recordNativePanelRecoveryFailure(
         {{QStringLiteral("nativePanelId"), -1},
          {QStringLiteral("nativeControlAppletId"), -1},
          {QStringLiteral("nativeDockAppletId"), -1},
-         {QStringLiteral("nativeOwnershipToken"), QString{}},
+         {QStringLiteral("nativeOwnershipToken"), leftoverToken.trimmed()},
          {QStringLiteral("nativeRecoveryState"), QStringLiteral("recoverable-error")},
          {QStringLiteral("nativeRecoveryError"), normalizedError}});
 }
@@ -4390,6 +4391,35 @@ bool PanelRegistry::persistPanelState(
         }
         return false;
     }
+    // QSettings retains failed writes for a later sync/destructor. A refused
+    // transaction puts the values it replaced back, as saveChecked does.
+    QStringList written{QString::fromLatin1(kPanelRecordsKey)};
+    for (auto it = globalSettings.cbegin(); it != globalSettings.cend(); ++it)
+    {
+        written.append(QStringLiteral("dock/") + it.key());
+    }
+    QVariantMap replaced;
+    for (const QString &key : std::as_const(written))
+    {
+        if (settings.contains(key))
+        {
+            replaced.insert(key, settings.value(key));
+        }
+    }
+    auto putBack = qScopeGuard([&settings, &written, &replaced]
+    {
+        for (const QString &key : std::as_const(written))
+        {
+            if (replaced.contains(key))
+            {
+                settings.setValue(key, replaced.value(key));
+            }
+            else
+            {
+                settings.remove(key);
+            }
+        }
+    });
     settings.setValue(QString::fromLatin1(kPanelRecordsKey), serialized);
     DockSettings::writeTransaction(settings, globalSettings);
     settings.sync();
@@ -4424,6 +4454,7 @@ bool PanelRegistry::persistPanelState(
             return false;
         }
     }
+    putBack.dismiss();
 
     m_legacySource.clear();
     m_legacyRewritePending = false;

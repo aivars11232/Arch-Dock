@@ -363,6 +363,8 @@ public slots:
                                     const QString &childId);
     bool openDockUrl(const QString &url);
     QStringList availableKdeWidgets() const;
+    // Makes a panel's Plasma panel where it has none, or puts what it has in
+    // order. A panel switched off gets none.
     bool createNativeKdePanel(const QString &panelId);
     bool addKdeWidget(const QString &panelId, const QString &appletId);
     bool removeNativeKdePanel(const QString &panelId);
@@ -490,15 +492,27 @@ private:
     capabilityCandidateDefinition(
         const QString &panelId,
         const QVariantMap &candidateValues) const;
+    // A panel of a saved profile as Panel Studio edits it there: its settings
+    // as the profile has them, and the profile's edge panels, this one
+    // included, as they are listed once the profile is applied.
+    struct ProfilePanelContext
+    {
+        QVariantMap saved;
+        QList<ArchDock::EdgePanel> edgePanels;
+    };
+    [[nodiscard]] ProfilePanelContext profilePanelContext(const QString &profileId,
+                                                          const ArchDock::PanelDefinition &saved) const;
     // The fields Panel Studio offers for a candidate: panel fields, or the
     // global ones that act on this panel. savedVisibilityMode: when the
     // candidate is a draft, the Visibility of the panel it was made from.
+    // inProfile: for a profile's panel; null for one on the desktop.
     [[nodiscard]] QVariantList panelSettingsEditorFields(
         const ArchDock::PanelDefinition &candidate,
         const ArchDock::CapabilityResolution &resolution,
         const QString &consumer,
         ArchDock::PanelSettingsFieldScope scope = ArchDock::PanelSettingsFieldScope::Panel,
-        const QString &savedVisibilityMode = {}) const;
+        const QString &savedVisibilityMode = {},
+        const ProfilePanelContext *inProfile = nullptr) const;
     [[nodiscard]] QVariantMap panelSettingsEditorValues(
         const ArchDock::PanelDefinition &candidate,
         const QVariantList &fields) const;
@@ -532,7 +546,8 @@ private:
     // while an update runs too, as what Arch Dock takes of Plasma's own
     // settings is; sizesForNewEdge: on a move across, the width and height
     // given are already for the edge the panel goes to, as Plasma's own
-    // settings give them, so none is turned: keepThicknessAcrossEdges).
+    // settings give them, so none is turned: keepThicknessAcrossEdges;
+    // inProfile: as panelSettingsEditorFields).
     [[nodiscard]] std::optional<ArchDock::PanelSettingsTransactionDraft>
     preparePanelSettingsDraftOn(
         const ArchDock::PanelDefinition &current,
@@ -542,9 +557,11 @@ private:
         ArchDock::PanelSettingsTransactionOutcome *outcome,
         const QStringList *takenNames = nullptr,
         bool pastUpdateHold = false,
-        bool sizesForNewEdge = false) const;
+        bool sizesForNewEdge = false,
+        const ProfilePanelContext *inProfile = nullptr) const;
     [[nodiscard]] QVariantMap panelSettingsEditorSnapshotOf(
-        const ArchDock::PanelDefinition &panel, const QString &consumer) const;
+        const ArchDock::PanelDefinition &panel, const QString &consumer,
+        const ProfilePanelContext *inProfile = nullptr) const;
     [[nodiscard]] std::optional<ArchDock::PanelDefinition> capabilityCandidateDefinitionOn(
         const ArchDock::PanelDefinition &current, const QVariantMap &candidateValues) const;
     [[nodiscard]] QVariantList resolvedThemeDefinitionsOn(
@@ -553,7 +570,8 @@ private:
         const ArchDock::PanelSettingsTransactionDraft &draft,
         qulonglong expectedRevision,
         const QVariantMap &panelValues,
-        const QString &consumer) const;
+        const QString &consumer,
+        const ProfilePanelContext *inProfile = nullptr) const;
     // Whether a change leaves the panel's icons less room than they need,
     // measured against the panel as it is drawn now.
     [[nodiscard]] std::optional<QString> draftIconRoomRefusal(
@@ -652,7 +670,7 @@ private:
     // Moves a free panel's widget to the place and size its record holds.
     void moveFreePanelToSavedPlace(const QString &panelId);
     [[nodiscard]] ArchDock::FreePanelCreationResult createFreePanelTransaction(
-        const ArchDock::FreePanelCreationRequest &request);
+        const ArchDock::FreePanelCreationRequest &request, bool withPresetDefaults = true);
     [[nodiscard]] ArchDock::FreePanelController::HostOperations freePanelHostOperations() const;
     [[nodiscard]] std::optional<int> verifiedFreeTemplateBridgeScreen(
         int containmentId,
@@ -666,6 +684,16 @@ private:
     // widget, read only, so a widget left behind by a removed panel never
     // shows the new one. Without an answer the panel is made all the same.
     void notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind kind);
+    // createNativePanel and createBar. `keptScreen` is empty for a new panel:
+    // it starts on the first screen and gets the preset chosen for new
+    // panels. For a removed panel brought back it holds the `screen` and
+    // `screenId` the panel goes to, and no preset is put on it: its own
+    // settings follow, and they do not name what the preset would have set
+    // and the panel had not.
+    QString addNativePanel(const QString &edge, const QString &type, const QVariantMap &keptScreen);
+    QString addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen);
+    // occupiedScreenEdges for screen `screenIndex` (-1: no screen).
+    [[nodiscard]] QStringList occupiedEdgesOfScreen(int screenIndex) const;
     [[nodiscard]] ArchDock::FreePanelHostDiscoveryResult discoverOwnedFreePanelHost(
         const QString &panelId,
         const QString &ownershipToken) const;
@@ -721,17 +749,23 @@ private:
     // length and 8 px more of each switched-on panel listed before it at
     // that corner of the edge and screen, as the edge's plan counts them
     // (ArchDock::EdgePlanEntry::usual), or by their saved lengths without a
-    // screen (ArchDock::edgeOffset); 8 px when centred.
+    // screen (usualOffsetAmong); 8 px when centred.
     [[nodiscard]] int usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
                                              const QString &alignment, bool bar) const;
+    // The same among the edge panels `panels` (a profile's, say), by their
+    // saved lengths (ArchDock::edgeOffset).
+    [[nodiscard]] static int usualOffsetAmong(QList<ArchDock::EdgePanel> panels, const QString &panelId,
+                                              const QString &edge, int screenIndex,
+                                              const QString &alignment, bool bar);
     // How long a screen is along an edge, the screen found as Arch Dock finds
     // a panel's; not known without screens.
     [[nodiscard]] std::optional<int> screenLengthAlongEdge(const QString &screenId, int screenIndex,
                                                            const QString &edge) const;
-    // Whether a switched-on edge panel or bar other than `panelId` stands on
-    // `edge` of screen `screenIndex`; with `filling`, only one that fills it.
-    [[nodiscard]] bool anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
-                                          bool filling) const;
+    // Whether a switched-on edge panel or bar of `panels` other than
+    // `panelId` stands on `edge` of screen `screenIndex`; with `filling`,
+    // only one that fills it.
+    [[nodiscard]] static bool anotherPanelOnEdge(const QList<ArchDock::EdgePanel> &panels, const QString &panelId,
+                                                 const QString &edge, int screenIndex, bool filling);
     // The edges of screen `screenIndex` where a panel of Plasma's own
     // stands; none where Plasma cannot say it. Kept until a Plasma panel's
     // window changes, unless a `fresh` answer is asked for.
@@ -746,12 +780,12 @@ private:
     // The same for where a change of settings puts a panel.
     [[nodiscard]] std::optional<QString> draftPlasmasPanelRefusal(
         const ArchDock::PanelSettingsTransactionDraft &draft) const;
-    // Whether a switched-on edge panel or bar listed before `panelId` stands
-    // at the corner `end` of `edge` on screen `screenIndex`. Plasma stands a
+    // Whether a switched-on edge panel or bar listed before `panelId` in
+    // `panels` stands at the corner `end` of `edge` on screen `screenIndex`. Plasma stands a
     // panel fitting its content at its corner whatever its offset: there,
     // over that panel.
-    [[nodiscard]] bool panelBeforeAtCorner(const QString &panelId, const QString &edge, int screenIndex,
-                                           ArchDock::EdgeEnd end) const;
+    [[nodiscard]] static bool panelBeforeAtCorner(const QList<ArchDock::EdgePanel> &panels, const QString &panelId,
+                                                  const QString &edge, int screenIndex, ArchDock::EdgeEnd end);
     // The screen found as Arch Dock finds a panel's, in screen coordinates,
     // and its number in `found`; not known without screens.
     [[nodiscard]] std::optional<QRect> screenAreaFor(const QString &screenId, int screenIndex,
@@ -822,6 +856,12 @@ private:
     [[nodiscard]] std::optional<bool> nativePanelTemporarilyHidden(
         const QString &panelId,
         int containmentId) const;
+    // Whether the panel is switched off and has no Plasma panel, as it is
+    // then: one made for it would be taken away by the next recovery pass.
+    [[nodiscard]] bool switchedOffWithoutHost(const QString &panelId) const;
+    // createNativeKdePanel, for a panel being switched on too, whose record
+    // says so only once Plasma shows it.
+    bool ensureNativePanel(const QString &panelId);
     // Removes the panel's own Plasma panel, whatever widgets it holds, once
     // it is proven to be Arch Dock's, and then lets the record go of it with
     // `values` in the same write. Whether nothing of it is left in Plasma.
@@ -1010,7 +1050,7 @@ private:
     std::optional<StudioDraft> m_studioDraft;
     // What a draft changed in Plasma, to put back when it is dropped: the
     // edge placement shown last, and where a free panel stood before the
-    // draft first moved it.
+    // draft first moved it (its place alone keeps the size it has).
     struct StudioDraftHost
     {
         QString panelId;
@@ -1020,6 +1060,8 @@ private:
     };
     StudioDraftHost m_studioDraftHost;
     QList<StudioDraftHost> m_studioDraftRestores;
+    // Takes a panel's entry out of the queue, or nothing when none waits.
+    std::optional<StudioDraftHost> takeStudioDraftRestore(const QString &panelId);
     QTimer m_studioDraftHostTimer;
     bool m_studioDraftHostBusy = false;
     SystemStatus m_systemStatus;

@@ -24,6 +24,7 @@
 #include <QScreen>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <utility>
 #include "updates/UpdateHold.h"
@@ -33,6 +34,26 @@ using PanelWindowHelpers::panelTypeNeedsDockApplet;
 
 namespace
 {
+// An edge panel as the others on its edge count it, from `value`, its
+// settings.
+ArchDock::EdgePanel edgePanelFrom(const QString &panelId, int screenIndex,
+                                  const std::function<QVariant(const QString &)> &value)
+{
+    const QString edge = value(QStringLiteral("edge")).toString();
+    const bool vertical = ArchDock::isSideEdge(edge);
+    return {panelId,
+            edge,
+            screenIndex,
+            value(vertical ? QStringLiteral("width") : QStringLiteral("height")).toInt(),
+            value(QStringLiteral("visible")).toBool(),
+            value(vertical ? QStringLiteral("height") : QStringLiteral("width")).toInt(),
+            ArchDock::edgeEnd(edge, value(QStringLiteral("alignment")).toString(),
+                              value(QStringLiteral("edgeHost")).toString() == QLatin1String("bar")),
+            ArchDock::panelLengthChoice(value(QStringLiteral("dynamic")).toBool(),
+                                        value(QStringLiteral("lengthMode")).toString())
+                == QLatin1String("fill")};
+}
+
 QRect panelGeometryForVisibility(const QRect &screenGeometry,
                                  const ArchDock::NativePanelPlacement &placement)
 {
@@ -327,22 +348,35 @@ QList<ArchDock::EdgePanel> PanelWindow::edgePanels() const
         {
             continue;
         }
-        const bool vertical = edge == QStringLiteral("left") || edge == QStringLiteral("right");
-        panels.append({panelId,
-                       edge,
-                       screenIndexForPanel(panelId),
-                       m_panelRegistry.panelValue(
-                           panelId,
-                           vertical ? QStringLiteral("width") : QStringLiteral("height")).toInt(),
-                       m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool(),
-                       m_panelRegistry.panelValue(
-                           panelId,
-                           vertical ? QStringLiteral("height") : QStringLiteral("width")).toInt(),
-                       ArchDock::edgeEnd(edge,
-                                         m_panelRegistry.panelValue(panelId, QStringLiteral("alignment")).toString(),
-                                         barHosted(panelId))});
+        panels.append(edgePanelFrom(panelId, screenIndexForPanel(panelId),
+                                    [this, &panelId](const QString &key)
+                                    { return m_panelRegistry.panelValue(panelId, key); }));
     }
     return panels;
+}
+
+PanelWindow::ProfilePanelContext PanelWindow::profilePanelContext(const QString &profileId,
+                                                                  const ArchDock::PanelDefinition &saved) const
+{
+    ProfilePanelContext context{saved.toLegacyMap(), {}};
+    if (!m_profileManager)
+    {
+        return context;
+    }
+    const QList<ArchDock::PanelDefinition> panels = m_profileManager->profilePanelDefinitions(profileId);
+    for (const ArchDock::PanelDefinition &panel : panels)
+    {
+        if (!isNativeDockPanelEdge(panel.placement.edge))
+        {
+            continue;
+        }
+        const QVariantMap record = panel.toLegacyMap();
+        int screenIndex = -1;
+        (void)screenAreaFor(panel.host.screenId, panel.host.screenIndex, &screenIndex);
+        context.edgePanels.append(edgePanelFrom(panel.identity.id, screenIndex,
+                                                [&record](const QString &key) { return record.value(key); }));
+    }
+    return context;
 }
 
 int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
@@ -381,7 +415,12 @@ int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &e
             }
         }
     }
-    QList<ArchDock::EdgePanel> panels = edgePanels();
+    return usualOffsetAmong(edgePanels(), panelId, edge, screenIndex, alignment, bar);
+}
+
+int PanelWindow::usualOffsetAmong(QList<ArchDock::EdgePanel> panels, const QString &panelId,
+                                  const QString &edge, int screenIndex, const QString &alignment, bool bar)
+{
     for (ArchDock::EdgePanel &panel : panels)
     {
         if (panel.id == panelId)
@@ -811,18 +850,14 @@ void PanelWindow::decideEdgeRoomAgain()
     }
 }
 
-bool PanelWindow::anotherPanelOnEdge(const QString &panelId, const QString &edge, int screenIndex,
-                                     bool filling) const
+bool PanelWindow::anotherPanelOnEdge(const QList<ArchDock::EdgePanel> &panels, const QString &panelId,
+                                     const QString &edge, int screenIndex, bool filling)
 {
-    for (const ArchDock::EdgePanel &panel : edgePanels())
+    for (const ArchDock::EdgePanel &panel : panels)
     {
         if (panel.id == panelId || !panel.visible || panel.edge != edge || panel.screenIndex != screenIndex)
             continue;
-        if (!filling
-            || ArchDock::panelLengthChoice(
-                   m_panelRegistry.panelValue(panel.id, QStringLiteral("dynamic")).toBool(),
-                   m_panelRegistry.panelValue(panel.id, QStringLiteral("lengthMode")).toString())
-                == QLatin1String("fill"))
+        if (!filling || panel.fills)
             return true;
     }
     return false;
@@ -896,14 +931,14 @@ std::optional<QString> PanelWindow::draftPlasmasPanelRefusal(
     return plasmasPanelRefusal(panel.identity.id, panel.placement.edge, screenIndex, panel.visibility.visible);
 }
 
-bool PanelWindow::panelBeforeAtCorner(const QString &panelId, const QString &edge, int screenIndex,
-                                      ArchDock::EdgeEnd end) const
+bool PanelWindow::panelBeforeAtCorner(const QList<ArchDock::EdgePanel> &panels, const QString &panelId,
+                                      const QString &edge, int screenIndex, ArchDock::EdgeEnd end)
 {
     if (end == ArchDock::EdgeEnd::Middle)
     {
         return false;
     }
-    for (const ArchDock::EdgePanel &panel : edgePanels())
+    for (const ArchDock::EdgePanel &panel : panels)
     {
         if (panel.id == panelId)
         {
@@ -2092,7 +2127,7 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
         break;
     }
     case ArchDock::NativeContainmentLifecycleIntent::RecreateMissingHost:
-        if (!createNativeKdePanel(panelId))
+        if (!ensureNativePanel(panelId))
         {
             return false;
         }

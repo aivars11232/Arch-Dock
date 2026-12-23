@@ -183,7 +183,8 @@ enum class EdgeEnd
 [[nodiscard]] EdgeEnd edgeEnd(const QString &edge, const QString &alignment, bool bar);
 
 // An edge panel as the usual place counts it: its thickness, its saved
-// length along the edge, and the corner it stands at.
+// length along the edge, and the corner it stands at; and whether it fills
+// its edge.
 struct EdgePanel
 {
     QString id;
@@ -193,6 +194,7 @@ struct EdgePanel
     bool visible = false;
     int length = 0;
     EdgeEnd end = EdgeEnd::Middle;
+    bool fills = false;
 };
 
 // The room switched-on panels take across an edge of a screen: 8 px, plus

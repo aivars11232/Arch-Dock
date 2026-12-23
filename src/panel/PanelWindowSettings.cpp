@@ -744,7 +744,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const ArchDock::CapabilityResolution &resolution,
     const QString &consumer,
     ArchDock::PanelSettingsFieldScope scope,
-    const QString &savedVisibilityMode) const
+    const QString &savedVisibilityMode,
+    const ProfilePanelContext *inProfile) const
 {
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
             QStringLiteral("studio")
@@ -810,6 +811,22 @@ QVariantList PanelWindow::panelSettingsEditorFields(
         for (const QScreen *screen : QGuiApplication::screens())
             screenIds.append(ArchDock::persistentScreenId(screen));
         return ArchDock::resolvedScreenIndex(screenIds, candidate.host.screenId, candidate.host.screenIndex);
+    };
+
+    // The edge panels the candidate stands among, looked up once, and a
+    // setting of the panel as it is saved: the desktop's, or its profile's.
+    std::optional<QList<ArchDock::EdgePanel>> desktopEdgePanels;
+    const auto edgePanelsAround = [&]() -> const QList<ArchDock::EdgePanel> &
+    {
+        if (inProfile)
+            return inProfile->edgePanels;
+        if (!desktopEdgePanels)
+            desktopEdgePanels = edgePanels();
+        return *desktopEdgePanels;
+    };
+    const auto savedValue = [&](const QString &key)
+    {
+        return inProfile ? inProfile->saved.value(key) : m_panelRegistry.panelValue(candidate.identity.id, key);
     };
 
     // The candidate's theme projection, built once for every field that asks
@@ -1944,7 +1961,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // that panel. Its own edge stays.
             if (!freeHost)
             {
-                const QString saved = m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("edge")).toString();
+                const QString saved = savedValue(QStringLiteral("edge")).toString();
                 const bool fitting = candidate.host.edgeHost != QLatin1String("bar")
                     && ArchDock::panelLengthChoice(candidate.placement.dynamic,
                                                    candidate.placement.lengthMode.value_or(QString()))
@@ -1953,9 +1970,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 choices.removeIf([&](const QString &edge) {
                     return edge != candidate.placement.edge && edge != saved
                         && (plasmas.contains(edge)
-                            || anotherPanelOnEdge(candidate.identity.id, edge, candidateScreenIndex(), true)
+                            || anotherPanelOnEdge(edgePanelsAround(), candidate.identity.id, edge,
+                                                  candidateScreenIndex(), true)
                             || (fitting
-                                && panelBeforeAtCorner(candidate.identity.id, edge, candidateScreenIndex(),
+                                && panelBeforeAtCorner(edgePanelsAround(), candidate.identity.id, edge,
+                                                       candidateScreenIndex(),
                                                        ArchDock::edgeEnd(edge, candidate.placement.alignment,
                                                                          false))));
                 });
@@ -1971,11 +1990,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // A Plasma panel fitting its content is not offered a corner
             // where a panel listed before it stands: Plasma would stand it
             // over that panel. Its own corner stays.
-            const QString saved =
-                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("alignment")).toString();
+            const QString saved = savedValue(QStringLiteral("alignment")).toString();
             choices.removeIf([&](const QString &alignment) {
                 return alignment != candidate.placement.alignment && alignment != saved
-                    && panelBeforeAtCorner(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(),
+                    && panelBeforeAtCorner(edgePanelsAround(), candidate.identity.id, candidate.placement.edge,
+                                           candidateScreenIndex(),
                                            ArchDock::edgeEnd(candidate.placement.edge, alignment, false));
             });
             field.insert(QStringLiteral("choices"), choices);
@@ -1985,12 +2004,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // Fill runs the whole edge: offered while no other switched-on
             // panel stands on it, and kept while the panel fills it already.
             const QString saved = ArchDock::panelLengthChoice(
-                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("dynamic")).toBool(),
-                m_panelRegistry.panelValue(candidate.identity.id, QStringLiteral("lengthMode")).toString());
+                savedValue(QStringLiteral("dynamic")).toBool(), savedValue(QStringLiteral("lengthMode")).toString());
             const QString chosen = ArchDock::panelLengthChoice(candidate.placement.dynamic,
                                                                candidate.placement.lengthMode.value_or(QString()));
             if (saved != QLatin1String("fill") && chosen != QLatin1String("fill")
-                && anotherPanelOnEdge(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(), false))
+                && anotherPanelOnEdge(edgePanelsAround(), candidate.identity.id, candidate.placement.edge,
+                                      candidateScreenIndex(), false))
                 choices.removeAll(QStringLiteral("fill"));
             // Fit content is offered a Plasma panel where no panel listed
             // before it stands at its corner: Plasma stands a panel fitting
@@ -1998,7 +2017,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // one. Kept while the panel fits its content already.
             if (!freeHost && candidate.host.edgeHost != QLatin1String("bar")
                 && saved != QLatin1String("fit") && chosen != QLatin1String("fit")
-                && panelBeforeAtCorner(candidate.identity.id, candidate.placement.edge, candidateScreenIndex(),
+                && panelBeforeAtCorner(edgePanelsAround(), candidate.identity.id, candidate.placement.edge,
+                                       candidateScreenIndex(),
                                        ArchDock::edgeEnd(candidate.placement.edge, candidate.placement.alignment,
                                                          false)))
                 choices.removeAll(QStringLiteral("fit"));
@@ -2228,8 +2248,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (const std::optional<int> side =
                     screenLengthAlongEdge(candidate.host.screenId, candidate.host.screenIndex, edge))
             {
-                const int usual = usualNativePanelOffset(candidate.identity.id, edge, candidate.host.screenIndex,
-                                                         candidate.placement.alignment, false);
+                const int usual = inProfile
+                    ? usualOffsetAmong(inProfile->edgePanels, candidate.identity.id, edge, candidateScreenIndex(),
+                                       candidate.placement.alignment, false)
+                    : usualNativePanelOffset(candidate.identity.id, edge, candidateScreenIndex(),
+                                             candidate.placement.alignment, false);
                 const int length = ArchDock::isSideEdge(edge) ? candidate.placement.height
                                                               : candidate.placement.width;
                 const int own = candidate.placement.offset.value_or(0);
@@ -2310,6 +2333,12 @@ QVariantMap PanelWindow::panelSettingsEditorValues(
     // has the one its Fit content switch gives it.
     if (result.contains(QStringLiteral("lengthMode")))
         result.insert(QStringLiteral("lengthMode"), ArchDock::panelLengthChoice(record));
+    // The screen the panel is found on by its own id: a saved profile keeps
+    // the number the screen had when it was saved.
+    int screenIndex = -1;
+    if (result.contains(QStringLiteral("screen"))
+        && screenAreaFor(candidate.host.screenId, candidate.host.screenIndex, &screenIndex))
+        result.insert(QStringLiteral("screen"), screenIndex);
     return result;
 }
 
@@ -2352,7 +2381,8 @@ PanelWindow::preparePanelSettingsDraftOn(
     ArchDock::PanelSettingsTransactionOutcome *outcome,
     const QStringList *takenNames,
     bool pastUpdateHold,
-    bool sizesForNewEdge) const
+    bool sizesForNewEdge,
+    const ProfilePanelContext *inProfile) const
 {
     const QString panelId = currentPanel.identity.id;
     if (outcome)
@@ -2519,6 +2549,13 @@ PanelWindow::preparePanelSettingsDraftOn(
     {
         const int requestedScreen = panelValues.value(QStringLiteral("screen")).toInt();
         const QList<QScreen *> screens = QGuiApplication::screens();
+        int presentScreen = -1;
+        (void)screenAreaFor(currentPanel.host.screenId, currentPanel.host.screenIndex, &presentScreen);
+        // Panel Studio's whole draft names the screen the panel stands on
+        // now. That is no new choice: the panel keeps its own screen's id,
+        // also while that screen is away and another one holds the panel.
+        const bool staysOnItsScreen = presentScreen >= 0 && requestedScreen == presentScreen
+            && !currentPanel.host.screenId.isEmpty();
         if (requestedScreen < 0 || requestedScreen >= screens.size())
         {
             if (outcome)
@@ -2532,8 +2569,9 @@ PanelWindow::preparePanelSettingsDraftOn(
             return std::nullopt;
         }
         draft->candidatePanel.host.screenIndex = requestedScreen;
-        draft->candidatePanel.host.screenId = ArchDock::persistentScreenId(
-            screens.at(requestedScreen));
+        if (!staysOnItsScreen)
+            draft->candidatePanel.host.screenId = ArchDock::persistentScreenId(
+                screens.at(requestedScreen));
     }
 
     // A panel nobody named goes by what it is, given another shape or edge.
@@ -2578,7 +2616,8 @@ PanelWindow::preparePanelSettingsDraftOn(
         outcome->capabilityResolution = resolution;
     }
     const QVariantList broadFields = panelSettingsEditorFields(
-        draft->candidatePanel, resolution, QStringLiteral("studio"));
+        draft->candidatePanel, resolution, QStringLiteral("studio"),
+        ArchDock::PanelSettingsFieldScope::Panel, {}, inProfile);
     QSet<QString> availableFields;
     QVariantMap tiltEditor;
     for (const QVariant &value : broadFields)
@@ -2686,7 +2725,8 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshot(
 
 QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
     const ArchDock::PanelDefinition &panel,
-    const QString &consumer) const
+    const QString &consumer,
+    const ProfilePanelContext *inProfile) const
 {
     const QString panelId = panel.identity.id;
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
@@ -2696,7 +2736,8 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
     const ArchDock::CapabilityResolution resolution =
         m_panelRegistry.resolvePanelCapabilities(panel);
     const QVariantList panelFields = panelSettingsEditorFields(
-        panel, resolution, normalizedConsumer);
+        panel, resolution, normalizedConsumer,
+        ArchDock::PanelSettingsFieldScope::Panel, {}, inProfile);
     const QVariantList globalFields = panelSettingsEditorFields(
         panel, resolution, normalizedConsumer, ArchDock::PanelSettingsFieldScope::Global);
     QSet<QString> globalKeys;
@@ -2786,7 +2827,8 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
     const ArchDock::PanelSettingsTransactionDraft &draft,
     qulonglong expectedRevision,
     const QVariantMap &panelValues,
-    const QString &consumer) const
+    const QString &consumer,
+    const ProfilePanelContext *inProfile) const
 {
     const QString panelId = draft.candidatePanel.identity.id;
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
@@ -2798,7 +2840,7 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
     const QVariantList panelFields = panelSettingsEditorFields(
         draft.candidatePanel, resolution, normalizedConsumer,
         ArchDock::PanelSettingsFieldScope::Panel,
-        draft.previousPanel.visibility.hostMode);
+        draft.previousPanel.visibility.hostMode, inProfile);
     const QVariantList globalFields = panelSettingsEditorFields(
         draft.candidatePanel, resolution, normalizedConsumer,
         ArchDock::PanelSettingsFieldScope::Global);
@@ -2931,11 +2973,15 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
         }
         // Where a free panel stands and how big its widget is before the
         // first draft is drawn: a draft can grow the widget (a Möbius strip
-        // reaches further than a ring), and Cancel puts both back.
+        // reaches further than a ring), and Cancel puts both back. A panel
+        // still waiting to be put back from its last draft stands where that
+        // draft put it, so what is known of it then is kept.
         if (m_studioDraftHost.panelId != panelId)
         {
-            m_studioDraftHost = {panelId, nativePlacementValues(draft->previousPanel), std::nullopt, std::nullopt};
-            if (draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop)
+            const std::optional<StudioDraftHost> waiting = takeStudioDraftRestore(panelId);
+            m_studioDraftHost = waiting.value_or(StudioDraftHost{
+                panelId, nativePlacementValues(draft->previousPanel), std::nullopt, std::nullopt});
+            if (!waiting && draft->previousPanel.host.kind == ArchDock::PanelHostKind::FreeDesktop)
             {
                 QString geometryError;
                 m_studioDraftHost.freeGeometry = presetFreeHostGeometry(draft->previousPanel, &geometryError);
@@ -3002,7 +3048,8 @@ void PanelWindow::showStudioDraftHost()
     }
     if (m_studioDraftHost.panelId != panelId)
     {
-        m_studioDraftHost = {panelId, nativePlacementValues(*stored), std::nullopt, std::nullopt};
+        m_studioDraftHost = takeStudioDraftRestore(panelId).value_or(StudioDraftHost{
+            panelId, nativePlacementValues(*stored), std::nullopt, std::nullopt});
     }
     m_studioDraftHostBusy = true;
     if (panel.host.kind == ArchDock::PanelHostKind::NativeEdge)
@@ -3054,6 +3101,18 @@ void PanelWindow::showStudioDraftHost()
     }
 }
 
+std::optional<PanelWindow::StudioDraftHost> PanelWindow::takeStudioDraftRestore(const QString &panelId)
+{
+    for (qsizetype index = 0; index < m_studioDraftRestores.size(); ++index)
+    {
+        if (m_studioDraftRestores.at(index).panelId == panelId)
+        {
+            return m_studioDraftRestores.takeAt(index);
+        }
+    }
+    return std::nullopt;
+}
+
 void PanelWindow::restoreStudioDraftHosts()
 {
     while (!m_studioDraftHostBusy && !m_studioDraftRestores.isEmpty())
@@ -3079,8 +3138,10 @@ void PanelWindow::restoreStudioDraftHosts()
         {
             QString error;
             const auto standing = presetFreeHostGeometry(*stored, &error);
-            if (standing && *standing != *host.freeGeometry &&
-                !setPresetFreeHostGeometry(*stored, *host.freeGeometry, &error, false,
+            QVariantMap wanted = standing.value_or(QVariantMap{});
+            wanted.insert(*host.freeGeometry);
+            if (standing && *standing != wanted &&
+                !setPresetFreeHostGeometry(*stored, wanted, &error, false,
                                            ArchDock::FreePanelSize::Kept))
             {
                 qWarning() << "Could not put free panel" << host.panelId << "back after Panel Studio's draft:" << error;
@@ -3129,7 +3190,9 @@ std::optional<ArchDock::PanelSettingsTransactionDraft> PanelWindow::profilePanel
     // A new automatic name is unique among the profile's panels: they are
     // the arrangement the profile puts on the desktop.
     const QStringList taken = m_profileManager->profilePanelNames(profileId, panelId);
-    auto draft = preparePanelSettingsDraftOn(*panel, panel->settingsRevision, panelValues, {}, outcome, &taken);
+    const ProfilePanelContext inProfile = profilePanelContext(profileId, *panel);
+    auto draft = preparePanelSettingsDraftOn(*panel, panel->settingsRevision, panelValues, {}, outcome, &taken,
+                                             false, false, &inProfile);
     if (outcome)
     {
         outcome->expectedRevision = outcome->previousRevision = outcome->revision = expectedRevision;
@@ -3151,7 +3214,8 @@ QVariantMap PanelWindow::profilePanelEditorSnapshot(const QString &profileId, co
                 {QStringLiteral("errorCode"), error.isEmpty() ? QStringLiteral("profile-panel-not-found") : error},
                 {QStringLiteral("panelId"), panelId}};
     }
-    QVariantMap snapshot = panelSettingsEditorSnapshotOf(*panel, consumer);
+    const ProfilePanelContext inProfile = profilePanelContext(profileId, *panel);
+    QVariantMap snapshot = panelSettingsEditorSnapshotOf(*panel, consumer, &inProfile);
     snapshot.insert(QStringLiteral("revision"), QVariant::fromValue<qulonglong>(revision));
     snapshot.insert(QStringLiteral("globalFields"), QVariantList{});
     snapshot.insert(QStringLiteral("globalValues"), QVariantMap{});
@@ -3166,7 +3230,9 @@ QVariantMap PanelWindow::resolveProfilePanelEditorDraft(const QString &profileId
     ArchDock::PanelSettingsTransactionOutcome outcome;
     const auto draft = profilePanelDraft(profileId, panelId, expectedRevision, panelValues, &outcome);
     if (!draft) return outcome.toVariantMap();
-    QVariantMap projection = panelSettingsEditorProjection(*draft, expectedRevision, panelValues, consumer);
+    const ProfilePanelContext inProfile = profilePanelContext(profileId, draft->previousPanel);
+    QVariantMap projection = panelSettingsEditorProjection(*draft, expectedRevision, panelValues, consumer,
+                                                           &inProfile);
     projection.insert(QStringLiteral("globalFields"), QVariantList{});
     projection.insert(QStringLiteral("globalValues"), QVariantMap{});
     projection.insert(QStringLiteral("profileId"), profileId);
@@ -3350,6 +3416,11 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         return outcome.toVariantMap();
     }
 
+    // A free panel given a new place here no longer goes back to where it
+    // stood before a dropped draft. Moving it waits on Plasma, and the queue
+    // could be worked off meanwhile.
+    const std::optional<StudioDraftHost> draftRestore = freePositionChanged
+        ? takeStudioDraftRestore(draft.candidatePanel.identity.id) : std::nullopt;
     outcome.hostResults = applyPanelSettingsHosts(draft);
     if (ArchDock::PanelSettingsTransaction::requiredHostsSucceeded(
             outcome.hostResults))
@@ -3373,6 +3444,26 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
         {
             m_studioDraftHostTimer.stop();
             m_studioDraft.reset();
+            // Unless this change leaves the place as it was saved and an
+            // earlier step of the draft still shows another: then the panel
+            // is put back, as when a draft is dropped, a free one with the
+            // size it now has.
+            const auto &panel = draft.candidatePanel;
+            const QVariantMap place = nativePlacementValues(panel);
+            const bool elsewhere = freeHost.kind == ArchDock::PanelHostKind::FreeDesktop
+                ? !freePositionChanged && m_studioDraftHost.freePosition
+                    && *m_studioDraftHost.freePosition != std::pair<int, int>{panel.placement.x, panel.placement.y}
+                : nativePlacementValues(draft.previousPanel) == place && m_studioDraftHost.placement != place;
+            if (elsewhere && m_studioDraftHost.panelId == panel.identity.id)
+            {
+                if (m_studioDraftHost.freeGeometry)
+                {
+                    m_studioDraftHost.freeGeometry->remove(QStringLiteral("width"));
+                    m_studioDraftHost.freeGeometry->remove(QStringLiteral("height"));
+                }
+                m_studioDraftRestores.append(m_studioDraftHost);
+                QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
+            }
             m_studioDraftHost = {};
             // The panel's edge was not planned while the draft was shown:
             // what its docks told meanwhile is planned now.
@@ -3394,6 +3485,11 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
     const QList<ArchDock::PanelSettingsHostResult> hostRollbackResults =
         rollbackPanelSettingsHosts(draft);
     outcome.hostResults.append(hostRollbackResults);
+    if (draftRestore)
+    {
+        m_studioDraftRestores.append(*draftRestore);
+        QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
+    }
     quint64 rollbackRevision = 0;
     QString rollbackError;
     if (m_panelRegistry.rollbackPanelSettingsTransaction(

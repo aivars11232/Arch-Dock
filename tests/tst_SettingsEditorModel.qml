@@ -954,4 +954,41 @@ TestCase {
         verify(!EditorModel.edgeTurnsAcross("free", "left"))
         verify(!EditorModel.edgeTurnsAcross("top", "bottom"))
     }
+
+    // An edge panel's icons follow its thickness: the draft sends no icon
+    // size the user did not set, and shows the one the backend answers with.
+    function test_iconsFollowTheThicknessUntilTheirSizeIsSet() {
+        const source = snapshot("bottom", 3)
+        source.panelValues = Object.assign(source.panelValues, { edge: "bottom", width: 720, height: 76, iconSize: 52 })
+        source.panelFields.push({ key: "height", scope: "panel", control: "spin" },
+                                { key: "iconSize", scope: "panel", control: "slider" })
+        const answered = (session, iconSize) => EditorModel.withProjection(session, {
+            success: true, status: "resolved", panelFields: session.panelFields, globalFields: session.globalFields,
+            panelValues: Object.assign(EditorModel.panelCandidate(session), { iconSize: iconSize }),
+            globalValues: session.globalBaseline
+        })
+        const sent = session => EditorModel.transactionPanelCandidate(session).iconSize
+        const saved = EditorModel.load(source)
+        compare(sent(saved), undefined)
+        const thick = answered(EditorModel.setPanelValue(saved, "height", 120), 96)
+        compare(EditorModel.panelValue(thick, "iconSize", 0), 96)
+        compare(EditorModel.rendererCandidate(thick).iconSize, 96)
+        compare(sent(thick), undefined)
+        compare(EditorModel.transactionPanelCandidate(thick).height, 120)
+
+        // Dropped, or the thickness set back: the saved size again.
+        compare(EditorModel.panelValue(EditorModel.cancel(thick), "iconSize", 0), 52)
+        const back = answered(EditorModel.setPanelValue(thick, "height", 76), 52)
+        compare(EditorModel.panelValue(back, "iconSize", 0), 52)
+        verify(!EditorModel.dirty(back))
+
+        // A size the user sets is sent and stays, the saved one too.
+        const own = answered(EditorModel.setPanelValue(thick, "iconSize", 60), 60)
+        compare(sent(own), 60)
+        compare(EditorModel.panelValue(own, "iconSize", 0), 60)
+        const kept = answered(EditorModel.setPanelValue(thick, "iconSize", 52), 52)
+        compare(sent(kept), 52)
+        compare(EditorModel.panelValue(kept, "iconSize", 0), 52)
+        verify(!EditorModel.dirty(EditorModel.setPanelValue(kept, "height", 76)))
+    }
 }

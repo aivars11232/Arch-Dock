@@ -492,9 +492,13 @@ ArchDock::ProfileApplyTransaction::Operations PanelWindow::profileOperations()
             }
             // Refuse a foreign physical host using this logical ID. Only the
             // exact previous ownership token may be present before mutation.
+            // The token of an edge panel without a Plasma panel names one
+            // left half made, which the profile does not take away.
             QString previousToken;
             for (const auto &old : before)
-                if (old.identity.id == panel.identity.id) previousToken = ProfileApplyTransaction::hostToken(old);
+                if (old.identity.id == panel.identity.id &&
+                    (old.host.kind == PanelHostKind::FreeDesktop || ProfileApplyTransaction::hosted(old)))
+                    previousToken = ProfileApplyTransaction::hostToken(old);
             const auto foreign = evaluatePlasmaScriptResultOptional(QStringLiteral(R"JS(
 var count = 0;
 var all = panels();

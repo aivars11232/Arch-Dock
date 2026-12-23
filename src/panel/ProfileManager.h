@@ -49,6 +49,8 @@ public:
     // desktop changes when it is applied.
     [[nodiscard]] std::optional<PanelDefinition> profilePanel(const QString &id, const QString &panelId,
         int *revision = nullptr, QString *errorCode = nullptr) const;
+    // All its panels, in the order they are listed once it is applied.
+    [[nodiscard]] QList<PanelDefinition> profilePanelDefinitions(const QString &id) const;
     // The names of the profile's other panels.
     [[nodiscard]] QStringList profilePanelNames(const QString &id, const QString &exceptPanelId) const;
     QVariantMap replaceProfilePanel(const QString &id, int expectedRevision, const PanelDefinition &panel);

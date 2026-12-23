@@ -459,6 +459,13 @@ public:
     // script that made it.
     int removals = 0;
     QStringList madeOn;
+    // Whether Plasma goes away right after it made a panel, and whether it
+    // is away: it then answers nothing Arch Dock can use.
+    bool goesOnceMade = false;
+    bool away = false;
+    // How many desktops Plasma says it has, where a test tells (0: it is
+    // still loading them).
+    std::optional<int> desktopCount;
     // Called while a widget is put in: the new widget's first report can
     // come then (inside a recovery pass, Arch Dock answers other calls
     // while Plasma puts the widget in).
@@ -520,6 +527,20 @@ public Q_SLOTS:
         if (const auto slowly = beforeAnswering)
         {
             slowly(script);
+        }
+        if (away)
+        {
+            return QStringLiteral("ARCHDOCK_RESULT:-1003");
+        }
+        if (desktopCount && script.contains(QStringLiteral("String(desktops().length)")))
+        {
+            return QStringLiteral("ARCHDOCK_RESULT:%1").arg(*desktopCount);
+        }
+        // How many panels name the Arch Dock panel asked about.
+        if (script.contains(QStringLiteral("var naming = 0;")))
+        {
+            return QStringLiteral("ARCHDOCK_RESULT:%1")
+                .arg(panelPresent && script.contains(QStringLiteral("\"%1\"").arg(heldPanel)) ? 1 : 0);
         }
         if (script.contains(QStringLiteral("var names = ['top','bottom','left','right'];")))
         {
@@ -763,6 +784,7 @@ private:
         heldPanel = given(QStringLiteral("panel\\.writeConfig\\('panelId', \"([^\"]+)\"\\)"));
         panelPresent = true;
         dockPresent = true;
+        away = goesOnceMade;
         // Plasma shows a new panel on its first free edge until told.
         host.values.insert(QStringLiteral("edge"), std::max(0, int(edges().indexOf(edge))));
         host.values.insert(QStringLiteral("hiding"), 0);
@@ -1065,7 +1087,10 @@ private slots:
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
     void switchedOffPanelsHoldNothingUp();
+    void aPanelLeftHalfMadeIsShownAgain();
+    void noCallMakesASwitchedOffPanel();
     void aProfilePutsItsFreePanelBackAsItStood();
+    void draftsLeaveAFreePanelsOwnPlace();
     void aFreePanelBeingRemovedIsGoneForProfiles();
     void aRemovalOutlivesAStopOfArchDock();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
@@ -1086,6 +1111,7 @@ private slots:
     void studioDraftsShowOnTheDesktopAtOnce();
     void studioChangesShowOnTheDesktopAtOnce();
     void profilePanelsAreEditedInTheProfileOnly();
+    void profilePanelsAreOfferedTheRoomOfTheirProfile();
     void studioEditsAProfilesPanel();
     void profilePanelsOfferTheirOwnVisibilityModes();
     void studioPageWheelInput();
@@ -1093,6 +1119,7 @@ private slots:
     void tiltEditorsFollowTheSelectedRenderer();
     void edgePanelIn3DOffersItsOwnSettings();
     void edgePanelIn3DWearsItsOwnPanelpaper();
+    void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
     void edgeBandsOfferNoNeonOrAuroraGlow();
     void edgeAutoStandsIn3DOfferPedestalHeight();
@@ -1160,6 +1187,8 @@ private slots:
     void studioPicksTheProfileJustMade();
     void presetAuditionGuardsAndInvalidRequestsLeaveNoWrites();
     void presetDefaultsDoNotRewriteExistingInstances();
+    void removedPanelsComeBackToTheirOwnScreen();
+    void editsKeepAPanelsOwnScreen();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
     void closedStudioIsReleased();
     void studioArtworkPersistenceFailure_data();
@@ -2160,6 +2189,90 @@ void PanelWindowCapabilityTest::profilePanelsAreEditedInTheProfileOnly()
     QVERIFY(!storedProfilePanel(id, free));
     QCOMPARE(*registry->panelDefinition(free), desktop);
     QVERIFY(registry->panelDefinition(QStringLiteral("bottom"))->visibility.visible);
+}
+
+// Which lengths, edges and corners a profile's panel is offered hangs on the
+// profile's own panels and on what the profile has saved, not on the panels
+// the desktop shows meanwhile.
+void PanelWindowCapabilityTest::profilePanelsAreOfferedTheRoomOfTheirProfile()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto standing = [&](const QString &id, const QString &edge, const QString &length, bool visible) {
+        ArchDock::PanelDefinition panel = *registry->panelDefinition(id);
+        panel.placement.edge = edge;
+        panel.placement.alignment = QStringLiteral("start");
+        panel.placement.dynamic = length == QLatin1String("fit");
+        panel.placement.lengthMode = length;
+        panel.visibility.visible = visible;
+        return panel;
+    };
+    const auto offered = [](const QVariantMap &answer, const QString &key) {
+        return fieldByKey(answer.value("panelFields").toList(), key).value("choices").toStringList();
+    };
+    QStringList made;
+    const auto removeProfiles = qScopeGuard([&] {
+        for (const QString &id : std::as_const(made))
+            if (const auto left = ArchDock::ProfileStore().load(id))
+                QVERIFY(ArchDock::ProfileStore().remove(id, left->revision));
+    });
+    const auto profile = [&](const QList<ArchDock::PanelDefinition> &panels) {
+        QString error;
+        const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Room"), panels, &error);
+        if (!stored)
+        {
+            qWarning().noquote() << error;
+            return QString{};
+        }
+        made.append(stored->id);
+        return stored->id;
+    };
+    const auto draft = [&](const QString &id, const QVariantMap &values) {
+        return window.resolveProfilePanelEditorDraft(id, QStringLiteral("bottom"),
+            ArchDock::ProfileStore().load(id)->revision, values, QStringLiteral("studio"));
+    };
+    const QString fill = QStringLiteral("fill");
+    const QString bottom = QStringLiteral("bottom");
+
+    // Two panels on the desktop's bottom edge; alone there in the profile.
+    QVERIFY(registry->updatePanelChecked(bottom, {{"edge", "bottom"}, {"alignment", "start"}, {"dynamic", false},
+                                                  {"lengthMode", "fixed"}, {"visible", true}}));
+    QVERIFY(registry->updatePanelChecked("top", {{"edge", "bottom"}, {"alignment", "end"}, {"visible", true}}));
+    QVERIFY(!offered(window.panelSettingsEditorSnapshot(bottom, "studio"), "lengthMode").contains(fill));
+    const QString alone = profile({standing(bottom, "bottom", "fixed", true), standing("top", "bottom", "fixed", false),
+                                   standing("side", "right", "fixed", false)});
+    QVERIFY(!alone.isEmpty());
+    QVERIFY(offered(window.profilePanelEditorSnapshot(alone, bottom, "studio"), "lengthMode").contains(fill));
+    QVERIFY(offered(draft(alone, {{"opacity", 0.5}}), "lengthMode").contains(fill));
+
+    // Alone on the desktop; in the profile beside a panel listed before it,
+    // with another one filling the right edge.
+    QVERIFY(registry->updatePanelChecked("top", {{"visible", false}}));
+    QVERIFY(registry->updatePanelChecked("side", {{"visible", false}}));
+    const QVariantMap desktop = window.panelSettingsEditorSnapshot(bottom, "studio");
+    QVERIFY(offered(desktop, "lengthMode").contains(fill));
+    QVERIFY(offered(desktop, "lengthMode").contains(QStringLiteral("fit")));
+    QVERIFY(offered(desktop, "edge").contains(QStringLiteral("right")));
+    const QString beside = profile({standing("top", "bottom", "fixed", true), standing(bottom, "bottom", "fixed", true),
+                                    standing("side", "right", "fill", true)});
+    QVERIFY(!beside.isEmpty());
+    for (const QVariantMap &answer : {window.profilePanelEditorSnapshot(beside, bottom, "studio"),
+                                      draft(beside, {{"opacity", 0.5}})})
+    {
+        QCOMPARE(offered(answer, "lengthMode"), QStringList{QStringLiteral("fixed")});
+        QVERIFY(!offered(answer, "edge").contains(QStringLiteral("right")));
+        QVERIFY(offered(answer, "edge").contains(QStringLiteral("left")));
+    }
+
+    // Fill, as the profile has saved it, stays offered while the draft shows
+    // another length.
+    const QString filling = profile({standing(bottom, "bottom", "fill", true), standing("top", "bottom", "fixed", true),
+                                     standing("side", "right", "fixed", false)});
+    QVERIFY(!filling.isEmpty());
+    QVERIFY(offered(draft(filling, {{"lengthMode", "fixed"}}), "lengthMode").contains(fill));
 }
 
 // Panel Studio edits a profile's panel with its own pages, opened from the
@@ -3279,6 +3392,41 @@ void PanelWindowCapabilityTest::edgePanelIn3DWearsItsOwnPanelpaper()
     const QVariantMap freeColour = fieldByKey(freeFields, "panelLookColour");
     QCOMPARE(freeColour.value("section").toString(), QStringLiteral("panels-3d"));
     QCOMPARE(freeColour.value("label").toString(), QStringLiteral("Lightning colour"));
+}
+
+// Every colour offered for a look, of the panel and of its stands, is the one
+// saved when it is chosen: the settings' own list of values holds them all.
+void PanelWindowCapabilityTest::everyLookColourOfferedIsKept()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    QVERIFY(apply({{"pedestalShape", "column"}}));
+    for (const QString &look : {QStringLiteral("lightning"), QStringLiteral("aurora"), QStringLiteral("plasma"),
+                                QStringLiteral("neon"), QStringLiteral("futuristic"), QStringLiteral("metallic"),
+                                QStringLiteral("river"), QStringLiteral("magma")})
+    {
+        QVERIFY2(apply({{"appearance", look}, {"pedestalMaterial", look}}), qPrintable(look));
+        const QVariantList fields = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList();
+        for (const QString &key : {QStringLiteral("panelLookColour"), QStringLiteral("pedestalLookColour")})
+        {
+            const QStringList choices = fieldByKey(fields, key).value("choices").toStringList();
+            QVERIFY2(choices.size() > 1, qPrintable(look + QStringLiteral(": ") + key));
+            for (const QString &choice : choices)
+            {
+                QVERIFY2(apply({{key, choice}}), qPrintable(choice));
+                QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value(key, "original").toString(),
+                         choice);
+            }
+        }
+    }
 }
 
 // Panel Studio's Appearance page of a 3D edge panel or bar shows its
@@ -4564,6 +4712,8 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
             QVERIFY(ArchDock::ProfileStore().remove(profileId, stored->revision));
     });
     const QString leftName = registry->panelName(left);
+    // The screen it belongs to is gone; it stands on the one there is.
+    QVERIFY(registry->updatePanelChecked(left, {{"screen", 0}, {"screenId", "output:gone"}}));
     QVERIFY(backend.removePanel(left).value("success").toBool());
     QVERIFY(!registry->panelIds().contains(left));
     QTRY_COMPARE(bars().size(), 1);
@@ -4602,6 +4752,9 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
                         [&left](const ArchDock::PanelDefinition &panel) { return panel.identity.id == left; }));
     QCOMPARE(registry->panelName(again), leftName);
     QCOMPARE(registry->panelDefinition(again)->host.edgeHost, QStringLiteral("bar"));
+    // It still belongs to that screen, and stands on the one there is.
+    QCOMPARE(registry->panelDefinition(again)->host.screenIndex, 0);
+    QCOMPARE(registry->panelDefinition(again)->host.screenId, QStringLiteral("output:gone"));
     QTRY_COMPARE(bars().size(), 2);
     QCOMPARE(bars().value(again).value("alignment").toString(), QStringLiteral("start"));
     QCOMPARE(bars().value(again).value("fixedLength").toInt(), 640);
@@ -5970,9 +6123,12 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
+        QStringLiteral("aPanelLeftHalfMadeIsShownAgain"),
+        QStringLiteral("noCallMakesASwitchedOffPanel"),
         QStringLiteral("aProfilePutsItsFreePanelBackAsItStood"),
         QStringLiteral("aFreePanelBeingRemovedIsGoneForProfiles"),
         QStringLiteral("aRemovalOutlivesAStopOfArchDock"),
+        QStringLiteral("draftsLeaveAFreePanelsOwnPlace"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -11024,6 +11180,95 @@ void PanelWindowCapabilityTest::switchedOffPanelsHoldNothingUp()
     QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
 }
 
+// Plasma goes away between making a panel and Arch Dock's check of it: once
+// it answers again, the panel it made is found and used. A record that does
+// not know the mark of such a panel is made again as soon as Plasma, its
+// desktops loaded, says that none of its panels names it.
+void PanelWindowCapabilityTest::aPanelLeftHalfMadeIsShownAgain()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    const QString unresolved = QStringLiteral("candidate-rollback-failed");
+    QVERIFY(holdEditedPanel(window, *registry));
+    QVERIFY(window.setPanelVisible(panel, false));
+    QVERIFY(panelPassesOver(window));
+
+    bus.shell.goesOnceMade = true;
+    QVERIFY(!window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn, QStringList{panel});
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryError")).toString(), unresolved);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
+    bus.shell.goesOnceMade = false;
+    bus.shell.away = false;
+    QVERIFY(window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn.size(), 1);
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, 51);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+
+    // The mark not known, the panel made is still there, then is not while
+    // Plasma is loading, then once it has loaded.
+    QVERIFY(window.setPanelVisible(panel, false));
+    QVERIFY(!bus.shell.panelPresent);
+    QVERIFY(registry->recordNativePanelRecoveryFailure(panel, unresolved));
+    bus.shell.panelPresent = true;
+    bus.shell.desktopCount = 1;
+    QVERIFY(!window.setPanelVisible(panel, true));
+    bus.shell.panelPresent = false;
+    bus.shell.desktopCount = 0;
+    QVERIFY(!window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn.size(), 1);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryError")).toString(), unresolved);
+    bus.shell.desktopCount = 1;
+    QVERIFY(window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn.size(), 2);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+}
+
+// A call on the session bus that needs a panel's Plasma panel does not make
+// one for a panel switched off: a widget is refused, and a type is kept for
+// when the panel is switched on.
+void PanelWindowCapabilityTest::noCallMakesASwitchedOffPanel()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry));
+    QVERIFY(window.setPanelVisible(panel, false));
+
+    QVERIFY(!window.createNativeKdePanel(panel));
+    QVERIFY(!window.addKdeWidget(panel, QStringLiteral("org.kde.plasma.digitalclock")));
+    QVERIFY(window.setNativePanelType(panel, QStringLiteral("launcher")));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("type")).toString(), QStringLiteral("launcher"));
+    QVERIFY(bottomValue(*registry, QStringLiteral("kdeWidgets")).toStringList().isEmpty());
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, -1);
+    QVERIFY(bus.shell.madeOn.isEmpty());
+
+    QVERIFY(window.setPanelVisible(panel, true));
+    QCOMPARE(bus.shell.madeOn, QStringList{panel});
+}
+
 // A decoration that rises past its band makes the Plasma panel as thick as
 // its dock says it needs, at most half the screen; the thickness set stays
 // the panel's own. While that is not known (Arch Dock or the dock just
@@ -15507,6 +15752,73 @@ void PanelWindowCapabilityTest::aProfilePutsItsFreePanelBackAsItStood()
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 
+// A free panel moved by Panel Studio's draft goes back to where it stood
+// before the first step, also when a step in between passed through the saved
+// place; and the place an Apply gives it is the one it keeps.
+void PanelWindowCapabilityTest::draftsLeaveAFreePanelsOwnPlace()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const QSize look(200, 200);
+    const QPoint place(300, 200);
+    const QString panel = standFreePanel(*registry, bus.shell, look, place);
+    QVERIFY(!panel.isEmpty());
+    const auto revision = [&] { return registry->panelDefinition(panel)->settingsRevision; };
+    const auto preview = [&](const QVariantMap &values) {
+        return window.previewPanelSettingsEditorDraft(panel, revision(), values, {}, QStringLiteral("studio"))
+            .value(QStringLiteral("previewShown")).toBool();
+    };
+    const auto apply = [&](const QVariantMap &values) {
+        return window.applyPanelSettingsTransaction(panel, revision(), values, {})
+            .value(QStringLiteral("success")).toBool();
+    };
+    // Longer than a dropped draft waits before the panel is put back, and
+    // than Plasma takes to settle.
+    const int settled = 900;
+
+    QVERIFY(preview({{QStringLiteral("x"), 400}}));
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(QPoint(400, 200), look));
+    // Through the saved place and on, before the panel is put back.
+    QVERIFY(!preview({{QStringLiteral("x"), 300}}));
+    QVERIFY(preview({{QStringLiteral("x"), 410}}));
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(QPoint(410, 200), look));
+    window.clearPanelSettingsPreview();
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(place, look));
+
+    // A place applied while the panel waits to be put back.
+    QVERIFY(preview({{QStringLiteral("x"), 400}}));
+    QTest::qWait(settled);
+    QVERIFY(!preview({{QStringLiteral("x"), 300}}));
+    QVERIFY(apply({{QStringLiteral("x"), 420}}));
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(QPoint(420, 200), look));
+
+    // The draft back at the saved place with another change, applied before
+    // the desktop followed the last step.
+    QVERIFY(preview({{QStringLiteral("x"), 500}}));
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(QPoint(500, 200), look));
+    const QVariantMap last{{QStringLiteral("x"), 420}, {QStringLiteral("opacity"), 0.5}};
+    QVERIFY(preview(last));
+    QVERIFY(apply(last));
+    QTest::qWait(settled);
+    QCOMPARE(desktop.place(panel), QRect(QPoint(420, 200), look));
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
 // A free panel its owner has just removed in Plasma is gone for profiles,
 // though Plasma keeps its widget until the removal can no longer be undone:
 // a new profile leaves it out, one that has it makes it a new widget, and
@@ -16151,6 +16463,144 @@ void PanelWindowCapabilityTest::presetDefaultsDoNotRewriteExistingInstances()
     QCOMPARE(session->defaultSelection().value(QStringLiteral("panelPresetId")).toString(), QString{});
     QCOMPARE(session->defaultSelection().value(QStringLiteral("iconPresetId")).toString(), QStringLiteral("glass-tile"));
     QCOMPARE(settingsSnapshot(), before);
+
+    // A removed panel brought back has its own settings alone, whatever
+    // preset new panels start from by then.
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(session->setAsDefault(QStringLiteral("icon"), QStringLiteral("glass-tile"), true)
+        .value(QStringLiteral("success")).toBool());
+    const auto settingsOf = [registry](const QString &panel)
+    {
+        QVariantMap settings = registry->panelSnapshot(panel);
+        for (const char *key : {"id", "settingsRevision", "screen", "screenId"})
+            settings.remove(QLatin1String(key));
+        return settings;
+    };
+    const QString plain = window.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!plain.isEmpty());
+    const QVariantMap plainSettings = settingsOf(plain);
+    QVERIFY(!plainSettings.contains(QStringLiteral("completeThemeId")));
+    QVERIFY(session->setAsDefault(QStringLiteral("panel"), QStringLiteral("obsidian-glass-dock"), false)
+        .value(QStringLiteral("success")).toBool());
+    const QString fromPreset = window.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    QCOMPARE(registry->panelValue(fromPreset, QStringLiteral("completeThemeId")).toString(),
+             QStringLiteral("obsidian-glass"));
+    QVERIFY(window.removePanel(plain).value(QStringLiteral("success")).toBool());
+    const QVariantMap back = window.bringBackRemovedPanel(
+        window.removedPanels().first().toMap().value(QStringLiteral("key")).toString());
+    QVERIFY2(back.value(QStringLiteral("success")).toBool(), qPrintable(back.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(settingsOf(back.value(QStringLiteral("panelId")).toString()), plainSettings);
+}
+
+// On two screens: a bar removed from the second one comes back there, by the
+// screen's own id and not by the number it had, and a panel of Plasma's on
+// the same edge of the first screen does not keep it out.
+void PanelWindowCapabilityTest::removedPanelsComeBackToTheirOwnScreen()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as two-screens-test");
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    const QString secondScreen = ArchDock::persistentScreenId(QGuiApplication::screens().at(1));
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    // Its number was read while the screens stood in another order.
+    QVERIFY(registry->updatePanelChecked(bar, {{QStringLiteral("screen"), 0},
+                                               {QStringLiteral("screenId"), secondScreen}}));
+    QVERIFY(backend.removePanel(bar).value(QStringLiteral("success")).toBool());
+    // The built-in bottom panel is Plasma's, on the first screen.
+    QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    QVERIFY(backend.occupiedScreenEdges().contains(QStringLiteral("bottom")));
+    const QVariantMap back = backend.bringBackRemovedPanel(
+        backend.removedPanels().first().toMap().value(QStringLiteral("key")).toString());
+    QVERIFY2(back.value(QStringLiteral("success")).toBool(),
+             qPrintable(back.value(QStringLiteral("errorCode")).toString()));
+    const auto definition = registry->panelDefinition(back.value(QStringLiteral("panelId")).toString());
+    QVERIFY(definition);
+    QCOMPARE(definition->host.screenIndex, 1);
+    QCOMPARE(definition->host.screenId, secondScreen);
+}
+
+// Panel Studio sends its whole draft, the screen included. A setting changed
+// leaves a panel its own screen, also while that screen is away, and a saved
+// profile's panel the screen it is found on, whatever number it had when the
+// profile was saved. Another screen picked is the panel's from then on.
+void PanelWindowCapabilityTest::editsKeepAPanelsOwnScreen()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as two-screens-test");
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    const QString firstScreen = ArchDock::persistentScreenId(QGuiApplication::screens().at(0));
+    const QString secondScreen = ArchDock::persistentScreenId(QGuiApplication::screens().at(1));
+    const QString goneScreen = QStringLiteral("output:gone");
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto wholeDraft = [](const QVariantMap &snapshot, int iconSize)
+    {
+        QVariantMap values = snapshot.value(QStringLiteral("panelValues")).toMap();
+        values.insert(QStringLiteral("iconSize"), iconSize);
+        return values;
+    };
+    const QString bar = backend.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(registry->updatePanelChecked(bar, {{QStringLiteral("screen"), 1},
+                                               {QStringLiteral("screenId"), goneScreen}}));
+    const QVariantMap shown = backend.panelSettingsEditorSnapshot(bar, QStringLiteral("studio"));
+    QVariantMap values = wholeDraft(shown, 40);
+    QCOMPARE(values.value(QStringLiteral("screen")).toInt(), 1);
+    const QVariantMap applied = backend.applyPanelSettingsTransaction(bar,
+        shown.value(QStringLiteral("revision")).toULongLong(), values, {});
+    QVERIFY2(applied.value(QStringLiteral("success")).toBool(),
+             qPrintable(applied.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(registry->panelValue(bar, QStringLiteral("iconSize")).toInt(), 40);
+    QCOMPARE(registry->panelDefinition(bar)->host.screenId, goneScreen);
+    QCOMPARE(registry->panelDefinition(bar)->host.screenIndex, 1);
+
+    // A profile saved while the screens stood in another order, and one whose
+    // number is past the screens there are now.
+    for (const int savedIndex : {0, 5})
+    {
+        ArchDock::PanelDefinition panel = *registry->panelDefinition(bar);
+        panel.host.screenIndex = savedIndex;
+        panel.host.screenId = secondScreen;
+        QString error;
+        const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Two screens"),
+            {panel, *registry->panelDefinition(QStringLiteral("bottom"))}, &error);
+        QVERIFY2(stored, qPrintable(error));
+        const QString id = stored->id;
+        const auto removeProfile = qScopeGuard([&] {
+            if (const auto left = ArchDock::ProfileStore().load(id))
+                QVERIFY(ArchDock::ProfileStore().remove(id, left->revision));
+        });
+        const QVariantMap snapshot = backend.profilePanelEditorSnapshot(id, bar, QStringLiteral("studio"));
+        values = wholeDraft(snapshot, 36);
+        QCOMPARE(values.value(QStringLiteral("screen")).toInt(), 1);
+        QVariantMap saved = backend.applyProfilePanelSettings(id, bar, stored->revision, values);
+        QVERIFY2(saved.value(QStringLiteral("success")).toBool(),
+                 qPrintable(saved.value(QStringLiteral("errorCode")).toString()));
+        QCOMPARE(storedProfilePanel(id, bar)->host.screenId, secondScreen);
+        QCOMPARE(storedProfilePanel(id, bar)->host.screenIndex, 1);
+        values.insert(QStringLiteral("screen"), 0);
+        saved = backend.applyProfilePanelSettings(id, bar,
+            saved.value(QStringLiteral("revision")).toULongLong(), values);
+        QVERIFY2(saved.value(QStringLiteral("success")).toBool(),
+                 qPrintable(saved.value(QStringLiteral("errorCode")).toString()));
+        QCOMPARE(storedProfilePanel(id, bar)->host.screenId, firstScreen);
+        QCOMPARE(storedProfilePanel(id, bar)->host.screenIndex, 0);
+    }
 }
 
 // The free circular panel from the video audit ("Free panel 13": a launcher circle

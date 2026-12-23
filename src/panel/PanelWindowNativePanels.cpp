@@ -37,6 +37,11 @@ using PanelWindowHelpers::panelTypeNeedsDockApplet;
 
 QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
 {
+    return addNativePanel(edge, type, {});
+}
+
+QString PanelWindow::addNativePanel(const QString &edge, const QString &type, const QVariantMap &keptScreen)
+{
     // While an update runs nothing is changed (UpdateHold), so the restart
     // that ends it cuts off nothing.
     if (ArchDock::Updates::UpdateHold::held())
@@ -50,7 +55,8 @@ QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
         return {};
     }
     // A new panel starts on the first screen.
-    if (const auto refusal = plasmasPanelRefusal({}, normalizedEdge, 0, true))
+    if (const auto refusal = plasmasPanelRefusal(
+            {}, normalizedEdge, keptScreen.value(QStringLiteral("screen"), 0).toInt(), true))
     {
         qWarning().noquote() << "No panel is added:" << *refusal;
         return {};
@@ -63,10 +69,12 @@ QString PanelWindow::createNativePanel(const QString &edge, const QString &type)
         return {};
     }
 
-    if (createNativeKdePanel(panelId))
+    // Plasma makes the panel on the screen its record names.
+    if ((keptScreen.isEmpty() || m_panelRegistry.updatePanelChecked(panelId, keptScreen)) &&
+        ensureNativePanel(panelId))
     {
         QString defaultError;
-        if (!applyPresetDefaultsToNewPanel(panelId, &defaultError))
+        if (keptScreen.isEmpty() && !applyPresetDefaultsToNewPanel(panelId, &defaultError))
             qWarning() << "Could not apply preset defaults to the new native panel" << panelId << defaultError;
         return panelId;
     }
@@ -90,12 +98,13 @@ bool PanelWindow::setNativePanelType(const QString &panelId, const QString &type
     }
 
     m_panelRegistry.setPanelValue(panelId, QStringLiteral("type"), normalizedType);
-    // A bar's dock follows its record in the bar host.
-    if (barHosted(panelId))
+    // A bar's dock follows its record in the bar host, and a panel switched
+    // off is made with its type once it is switched on.
+    if (barHosted(panelId) || switchedOffWithoutHost(panelId))
     {
         return true;
     }
-    return createNativeKdePanel(panelId);
+    return ensureNativePanel(panelId);
 }
 
 QStringList PanelWindow::availableKdeWidgets() const
@@ -872,7 +881,23 @@ bool PanelWindow::attachVerifiedNativeDockApplet(const QString &panelId, int con
     return true;
 }
 
+bool PanelWindow::switchedOffWithoutHost(const QString &panelId) const
+{
+    return !m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool() &&
+        nativePanelId(panelId) < 0;
+}
+
 bool PanelWindow::createNativeKdePanel(const QString &panelId)
+{
+    if (switchedOffWithoutHost(panelId))
+    {
+        qWarning() << "Panel" << panelId << "is switched off; it gets no Plasma panel.";
+        return false;
+    }
+    return ensureNativePanel(panelId);
+}
+
+bool PanelWindow::ensureNativePanel(const QString &panelId)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return false;
@@ -977,14 +1002,37 @@ bool PanelWindow::createNativeKdePanel(const QString &panelId)
             panelId, QStringLiteral("nativeRecoveryError")).toString() ==
         QStringLiteral("candidate-rollback-failed"))
     {
-        qWarning() << "Refusing another native panel candidate while rollback is unresolved for"
-                   << panelId;
-        return false;
+        // A record without the leftover panel's token cannot be looked up as
+        // the others are: whether Plasma still holds a panel that names it is
+        // asked instead, once Plasma's desktops, and so its panels, are there.
+        const std::optional<int> leftovers = plasmaDesktopsLoaded()
+            ? evaluatePlasmaScriptResultOptional(
+                  QStringLiteral(
+                      "var result = (function() {"
+                      "try {"
+                      "var held = panels();"
+                      "var naming = 0;"
+                      "for (var index = 0; index < held.length; ++index) {"
+                      "held[index].currentConfigGroup = ['ArchDock'];"
+                      "if (String(held[index].readConfig('panelId', '')) === %1) { ++naming; }"
+                      "}"
+                      "return naming;"
+                      "} catch (error) { return -1; }"
+                      "})();"
+                      "print('ARCHDOCK_RESULT:' + String(result));")
+                      .arg(plasmaScriptStringLiteral(panelId)))
+            : std::nullopt;
+        if (leftovers != 0)
+        {
+            qWarning() << "Refusing another native panel candidate while rollback is unresolved for"
+                       << panelId;
+            return false;
+        }
     }
 
-    const auto recordFailure = [this, &panelId](const QString &errorCode)
+    const auto recordFailure = [this, &panelId](const QString &errorCode, const QString &leftoverToken = {})
     {
-        if (!m_panelRegistry.recordNativePanelRecoveryFailure(panelId, errorCode))
+        if (!m_panelRegistry.recordNativePanelRecoveryFailure(panelId, errorCode, leftoverToken))
         {
             qWarning() << "Could not persist native panel recovery failure" << errorCode
                        << "for" << panelId;
@@ -1000,7 +1048,7 @@ bool PanelWindow::createNativeKdePanel(const QString &panelId)
         {
             qWarning() << "Could not roll back the verified native panel candidate for"
                        << panelId;
-            return recordFailure(QStringLiteral("candidate-rollback-failed"));
+            return recordFailure(QStringLiteral("candidate-rollback-failed"), ownershipToken);
         }
         return recordFailure(errorCode);
     };
@@ -1255,10 +1303,15 @@ bool PanelWindow::removeNativePanelHost(const QString &panelId, const QVariantMa
 
 QStringList PanelWindow::occupiedScreenEdges() const
 {
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    return occupiedEdgesOfScreen(screens.isEmpty()
+        ? -1 : qBound(0, m_settings.monitorIndex(), screens.size() - 1));
+}
+
+QStringList PanelWindow::occupiedEdgesOfScreen(int screenIndex) const
+{
     QSet<QString> occupied;
     const QList<QScreen *> screens = QGuiApplication::screens();
-    const int screenIndex = screens.isEmpty()
-        ? -1 : qBound(0, m_settings.monitorIndex(), screens.size() - 1);
     // Arch Dock's own edge panels shown there that are Plasma panels; its
     // own bars stand side by side, so another may join them.
     for (const ArchDock::EdgePanel &panel : edgePanels())
@@ -1266,7 +1319,7 @@ QStringList PanelWindow::occupiedScreenEdges() const
         if (panel.visible && panel.screenIndex == screenIndex && !barHosted(panel.id))
             occupied.insert(panel.edge);
     }
-    if (screenIndex >= 0)
+    if (screenIndex >= 0 && screenIndex < screens.size())
     {
         // Every dock window KWin reports on that screen, by the edge it lies
         // along: a long window across the top or bottom half, or a tall one
@@ -1500,31 +1553,39 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
     const QString kind = removedPanelKind(record);
     const QString edge = record.value(QStringLiteral("edge")).toString();
 
+    // The screen it stood on, found as a live panel's is: by the screen's own
+    // id, for its number changes with the order of the screens.
+    const QString keptScreenId = record.value(QStringLiteral("screenId")).toString();
+    int screenIndex = -1;
+    (void)screenAreaFor(keptScreenId, record.value(QStringLiteral("screen")).toInt(), &screenIndex);
+
     // A new panel of the same kind, made the usual way, then given the kept
     // settings: Plasma (or the bar host) gets a widget of its own for it.
     QString panelId;
     if (kind == QStringLiteral("free"))
     {
-        const QList<QScreen *> screens = QGuiApplication::screens();
-        const int savedScreen = record.value(QStringLiteral("screen")).toInt();
         ArchDock::FreePanelCreationRequest request;
         request.origin = ArchDock::FreePanelCreationOrigin::Studio;
-        request.screenIndex = screens.isEmpty()
-            ? -1
-            : qBound(0, savedScreen >= 0 && savedScreen < screens.size() ? savedScreen : m_settings.monitorIndex(),
-                     screens.size() - 1);
-        const ArchDock::FreePanelCreationResult created = createFreePanelTransaction(request);
+        request.screenIndex = screenIndex;
+        const ArchDock::FreePanelCreationResult created = createFreePanelTransaction(request, false);
         if (!created.success)
             return failed(created.errorCode, tr("Plasma did not add the panel to the desktop. Try again."));
         panelId = created.panelId;
     }
     else
     {
-        if (occupiedScreenEdges().contains(edge))
+        if (occupiedEdgesOfScreen(screenIndex).contains(edge))
             return failed(QStringLiteral("edge-taken"),
                           tr("Another panel already stands on the screen's %1 edge. Remove it first.").arg(edge));
         const QString type = record.value(QStringLiteral("type")).toString();
-        panelId = kind == QStringLiteral("bar") ? createBar(edge, type) : createNativePanel(edge, type);
+        // While its screen is gone the panel stands on another and keeps the
+        // screen's id, as a live panel does: it goes back when the screen
+        // returns.
+        const QVariantMap keptScreen{
+            {QStringLiteral("screen"), qMax(0, screenIndex)},
+            {QStringLiteral("screenId"), keptScreenId.isEmpty() ? screenIdForIndex(screenIndex) : keptScreenId}};
+        panelId = kind == QStringLiteral("bar") ? addBar(edge, type, keptScreen)
+                                                : addNativePanel(edge, type, keptScreen);
         if (panelId.isEmpty())
             return failed(QStringLiteral("panel-creation-failed"), tr("The panel could not be added. Try again."));
     }
