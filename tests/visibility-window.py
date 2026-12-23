@@ -2232,7 +2232,7 @@ def run_interaction_matrix(free_panel):
         # The same once two readings agree (Plasma lays the panel out again a
         # moment after a change).
         def settled(description):
-            return wait_for(lambda: (lambda first: first if first == place_and_length() else None)(
+            return wait_for(lambda: (lambda first: first if first["window"] and first == place_and_length() else None)(
                 place_and_length()), description)
 
         # The panel's own alignment for Plasma's on an edge: on a side edge
@@ -4240,7 +4240,11 @@ def run_interaction_matrix(free_panel):
             assert [item["id"] for item in state["segments"]] == ["main", "files"]
             assert [item["color"] for item in state["segments"]] == ["#226688", "#883322"]
             assert len({item["app"] for item in state["entries"]}) == len(state["entries"])
-            assert next(item for item in state["entries"] if item["app"] == folder_app_ids[panel])["segment"] == "files"
+            # The entries move to their segments a moment after the segments
+            # are there.
+            wait_for(lambda: next((item["segment"] for item in segmented().get("entries", [])
+                                   if item["app"] == folder_app_ids[panel]), None) == "files",
+                     "the folder in its segment")
             click([1200, 500])
             wait_for(lambda: not segmented()["segments"][1]["expanded"], "closed segment rests independently")
             assert not next(item for item in segmented()["entries"] if item["app"] == folder_app_ids[panel])["input"]

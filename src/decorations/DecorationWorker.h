@@ -10,8 +10,8 @@
 namespace ArchDock
 {
 
-// The decoration scripts (ArchDock.Rendering's DecorationJob.js and what it
-// imports) loaded into a JavaScript engine of their own. A script written
+// The decoration scripts (ArchDock.Rendering's DecorationJob.js, IconJob.js
+// and what they import) loaded into a JavaScript engine of their own. A script written
 // for QML (".pragma library", ".import ... as Name") is loaded the way QML
 // loads it: each imported file once, under its name, and every top-level
 // function, var and const of a file is what the file gives.
@@ -21,6 +21,8 @@ public:
     // The module in `file`, with its imports; undefined, with `error` set,
     // when it cannot be loaded.
     QJSValue module(const QString &file, QString *error);
+    // Bytes as a script takes them (an ArrayBuffer).
+    QJSValue bytes(const QByteArray &bytes) { return m_engine.toScriptValue(bytes); }
 
 private:
     QJSEngine m_engine;
@@ -33,8 +35,12 @@ private:
 // scripts at hand.
 namespace DecorationWorker
 {
-// Runs `job` on the worker's thread after the jobs posted before it.
-void post(std::function<void(DecorationScripts &)> job);
+// An icon's solid takes a moment and shows at once: it goes before the
+// decorations still waiting.
+enum Turn { InTurn, Soon };
+// Runs `job` on the worker's thread after the jobs of its kind posted
+// before it.
+void post(std::function<void(DecorationScripts &)> job, Turn turn = InTurn);
 // True once the application has started to quit: a job then stops.
 bool stopping();
 } // namespace DecorationWorker

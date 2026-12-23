@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick3D
-import QtQuick3D.Helpers
 import "../IconSolid.js" as IconSolid
 import ArchDock.Decorations3D 1.0
 
@@ -28,15 +27,9 @@ View3D {
         return (part && part.colour) ? part.colour : "#ffffff"
     }
 
-    function toVectors(values, dimension) {
-        return (values || []).map(function(value) {
-            return dimension === 3 ? Qt.vector3d(value[0], value[1], value[2])
-                                   : Qt.vector2d(value[0], value[1])
-        })
-    }
     // An icon made into an object is drawn from its model (IconModel), in a
     // material of its own (IconSurface).
-    readonly property bool twoSided: mesh !== null && mesh.native === true
+    readonly property bool twoSided: mesh !== null && mesh.kind === "modelled"
 
     camera: camera
     environment: SceneEnvironment {
@@ -91,18 +84,7 @@ View3D {
                                 Math.cos(root.tilt / 2) * Math.sin(root.turnAngle / 2),
                                 Math.sin(root.tilt / 2) * Math.sin(root.turnAngle / 2))
         scale: Qt.vector3d(1, 1, stretch)
-        geometry: root.twoSided ? modelledGeometry : pointsGeometry
-        property Geometry modelledGeometry: IconModelGeometry {
-            model: root.twoSided ? root.mesh : null
-        }
-        property Geometry pointsGeometry: ProceduralMesh {
-            readonly property var points: root.mesh && !root.twoSided ? root.mesh : null
-            positions: points ? root.toVectors(points.positions, 3) : []
-            normals: points ? root.toVectors(points.normals, 3) : []
-            uv0s: points ? root.toVectors(points.uv0s, 2) : []
-            indexes: points ? points.indexes : []
-            primitiveMode: ProceduralMesh.Triangles
-        }
+        geometry: IconModelGeometry { model: root.mesh }
         // An object's surface: each point in the object's own colour there,
         // the light modelling it as far as Icon lighting says.
         property Material surfaceMaterial: IconSurface {

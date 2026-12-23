@@ -7,11 +7,11 @@ IconModelGeometry::IconModelGeometry(QQuick3DObject *parent)
 
 void IconModelGeometry::setModel(QObject *model)
 {
-    auto *next = qobject_cast<IconModel *>(model);
+    auto *next = qobject_cast<IconSolidSource *>(model);
     if (m_model == next) return;
     disconnect(m_modelled);
     m_model = next;
-    if (next) m_modelled = connect(next, &IconModel::modelled, this, &IconModelGeometry::refresh);
+    if (next) m_modelled = connect(next, &IconSolidSource::modelled, this, &IconModelGeometry::refresh);
     emit modelChanged();
     refresh();
 }
@@ -33,7 +33,8 @@ void IconModelGeometry::refresh()
         addAttribute(QQuick3DGeometry::Attribute::PositionSemantic, 0, QQuick3DGeometry::Attribute::F32Type);
         addAttribute(QQuick3DGeometry::Attribute::NormalSemantic, 3 * sizeof(float), QQuick3DGeometry::Attribute::F32Type);
         addAttribute(QQuick3DGeometry::Attribute::TexCoord0Semantic, 6 * sizeof(float), QQuick3DGeometry::Attribute::F32Type);
-        addAttribute(QQuick3DGeometry::Attribute::ColorSemantic, 8 * sizeof(float), QQuick3DGeometry::Attribute::F32Type);
+        if (m_model->coloured())
+            addAttribute(QQuick3DGeometry::Attribute::ColorSemantic, 8 * sizeof(float), QQuick3DGeometry::Attribute::F32Type);
         addAttribute(QQuick3DGeometry::Attribute::IndexSemantic, 0, QQuick3DGeometry::Attribute::U32Type);
         setBounds(mesh->minimum, mesh->maximum);
     }

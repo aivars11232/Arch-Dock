@@ -10,6 +10,15 @@
   graphics card of a small PC drew 28 times a second, is drawn 60 times a
   second.
 
+- **A change of look holds Plasma up for much less time.** Plasma stood
+  still for a moment while Arch Dock cut each icon's picture into a solid
+  and handed the same stand, bubble and light over again for every icon.
+  Icons are now cut on a thread of their own and kept, so the same icon is
+  there at once the next time; alike stands and bubbles are one shape for
+  all icons, handed over once. Measured on a ring of three icons: flat with
+  3D icons 262 to 56 thousandths of a second, to 3D 221 to 125, stands 176
+  to 32. Nothing looks different.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 - **The Profiles page shows the profile its buttons act on.** After Apply

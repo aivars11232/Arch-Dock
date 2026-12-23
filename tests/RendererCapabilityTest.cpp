@@ -5064,6 +5064,17 @@ void RendererCapabilityTest::standsWearTheirLook()
     auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
     QVERIFY(renderer);
     QTRY_VERIFY(renderer->property("pedestalDrawn").toBool());
+    // One shape for the stand under every icon, and one for its light: the
+    // same points are not worked out and kept again for each.
+    for (const QString &name : {QStringLiteral("mesh-pedestal-%1"), QStringLiteral("mesh-pedestal-glow-%1")}) {
+        const auto shapeOf = [&](int index) {
+            QObject *node = renderer->findChild<QObject *>(name.arg(index));
+            return node ? objectValue(node->property("geometry")) : nullptr;
+        };
+        QObject *shape = shapeOf(0);
+        QVERIFY2(shape && shape->property("ready").toBool(), qPrintable(name));
+        for (int index = 1; index < 6; ++index) QCOMPARE(shapeOf(index), shape);
+    }
     const auto material = [&]() { return plainValue(renderer->property("pedestalMaterialData")).toMap(); };
     const auto near = [](const QColor &a, const QColor &b) {
         return std::abs(a.red() - b.red()) <= 3 && std::abs(a.green() - b.green()) <= 3
@@ -7163,6 +7174,9 @@ void RendererCapabilityTest::edgeIconsAreSeenStraightOn()
             return true;
         }(), 5000);
         QList<QRectF> rings;
+        // Alike bubbles are one shape.
+        QCOMPARE(objectValue(named(QStringLiteral("mesh-tile-bubble-1"))->property("geometry")),
+                 objectValue(named(QStringLiteral("mesh-tile-bubble-0"))->property("geometry")));
         for (int index = 0; index < count; ++index)
         {
             QObject *entryNode = named(QStringLiteral("mesh-entry-%1").arg(index));

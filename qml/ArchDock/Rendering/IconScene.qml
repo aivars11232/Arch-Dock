@@ -593,14 +593,18 @@ Item {
     readonly property bool solidModelled: solidRelief === "modelled" && solidModel.ready
     function refreshSolid() {
         if (!solidWanted) {
+            solidCutter.cancel()
             solidMesh = null
             return
         }
-        if (solidModelled)
+        if (solidModelled) {
+            solidCutter.cancel()
             solidMesh = solidModel
-        else
-            grabGlyph(function(result) { solidCanvas.take(result.url) },
-                                   Qt.size(solidCanvas.width, solidCanvas.height))
+        } else if (solidRelief !== "modelled" || !solidModel.looking) {
+            // (Its object may be about to come: nothing is cut meanwhile.)
+            grabGlyph(function(result) { solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile) },
+                      Qt.size(64, 64))
+        }
         refreshSolidPicture()
     }
     // Where the icon's own picture lies in the glyph layer the 3D scenes
@@ -632,35 +636,13 @@ Item {
         function onWidthChanged() { if (root.solidWanted && root.solidMesh === null) root.refreshSolid() }
         function onHeightChanged() { if (root.solidWanted && root.solidMesh === null) root.refreshSolid() }
     }
-    Canvas {
-        id: solidCanvas
-        visible: false
-        width: 64
-        height: 64
-        renderTarget: Canvas.Image
-        renderStrategy: Canvas.Immediate
-        property string pending: ""
-        function take(url) {
-            pending = url
-            if (!isImageLoaded(url)) loadImage(url)
-            // A grabbed picture is already in the engine's cache, so it
-            // loads at once and no loaded signal follows.
-            if (isImageLoaded(url)) requestPaint()
-        }
-        onImageLoaded: if (pending.length && isImageLoaded(pending)) requestPaint()
-        onPaint: {
-            if (!pending.length || !isImageLoaded(pending)) return
-            const context = getContext("2d")
-            context.reset()
-            context.clearRect(0, 0, width, height)
-            context.drawImage(pending, 0, 0, width, height)
-            const data = context.getImageData(0, 0, width, height)
-            const mesh = IconSolid.iconMesh(data.data, width, height, root.solidRelief, { globe: !root.bubbleTile })
-            // An object made meanwhile comes first.
-            root.solidMesh = root.solidModelled ? solidModel : mesh.indexes.length ? mesh : null
-            unloadImage(pending)
-            pending = ""
-        }
+    // The icon's picture, taken small, cut into a solid (IconSolid.js) on the
+    // decorations' thread.
+    IconCutter {
+        id: solidCutter
+        directory: Qt.resolvedUrl(".")
+        // An object made meanwhile comes first.
+        onCut: solid => { if (root.solidWanted) root.solidMesh = root.solidModelled ? solidModel : solid }
     }
 
     ShaderEffectSource {

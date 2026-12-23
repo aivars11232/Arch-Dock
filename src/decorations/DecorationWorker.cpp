@@ -3,11 +3,13 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QObject>
 #include <QRegularExpression>
 #include <QThread>
 
 #include <atomic>
+#include <deque>
 #include <memory>
 
 namespace ArchDock
@@ -86,6 +88,24 @@ class WorkerContext : public QObject
 {
 public:
     std::unique_ptr<DecorationScripts> scripts;
+    // The jobs waiting, by their turn (DecorationWorker::Turn).
+    QMutex mutex;
+    std::deque<std::function<void(DecorationScripts &)>> waiting[2];
+
+    void runNext()
+    {
+        std::function<void(DecorationScripts &)> job;
+        {
+            QMutexLocker lock(&mutex);
+            auto &queue = waiting[waiting[DecorationWorker::Soon].empty() ? DecorationWorker::InTurn : DecorationWorker::Soon];
+            if (queue.empty()) return;
+            job = std::move(queue.front());
+            queue.pop_front();
+        }
+        if (quitting) return;
+        if (!scripts) scripts = std::make_unique<DecorationScripts>();
+        job(*scripts);
+    }
 };
 
 struct Worker
@@ -128,18 +148,15 @@ Worker *worker()
 
 } // namespace
 
-void DecorationWorker::post(std::function<void(DecorationScripts &)> job)
+void DecorationWorker::post(std::function<void(DecorationScripts &)> job, Turn turn)
 {
     if (quitting) return;
     WorkerContext *context = worker()->context;
-    QMetaObject::invokeMethod(
-        context,
-        [context, job = std::move(job)]() {
-            if (quitting) return;
-            if (!context->scripts) context->scripts = std::make_unique<DecorationScripts>();
-            job(*context->scripts);
-        },
-        Qt::QueuedConnection);
+    {
+        QMutexLocker lock(&context->mutex);
+        context->waiting[turn].push_back(std::move(job));
+    }
+    QMetaObject::invokeMethod(context, [context]() { context->runNext(); }, Qt::QueuedConnection);
 }
 
 bool DecorationWorker::stopping()

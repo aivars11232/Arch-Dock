@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick3D
-import QtQuick3D.Helpers
 import "../GizmoMath.js" as GizmoMath
 import "../LayoutEngine.js" as LayoutEngine
 import "../PlatformGeometry.js" as PlatformGeometry
@@ -1414,6 +1413,13 @@ Item {
         if (!bubbleWanted(visual)) return null
         const fit = bubbleFit(visual)
         return cachedBubble(String(visual.resolvedIconStyle.iconShape), fit.height, fit.diameter)
+    }
+    readonly property var sharedBubble: {
+        for (const entry of entryVisuals) {
+            const mesh = bubbleMeshFor(entry ? entry.meshVisualItem : null)
+            if (mesh !== null) return mesh
+        }
+        return null
     }
     // Bubbles already built, by what shapes them: icons with alike bubbles
     // share one, and whatever leaves an icon's bubble as it was (a hover, a
@@ -3046,6 +3052,24 @@ Item {
                 intensity: 1.6
             }
         }
+        // The stand's mesh, one shape for the stand under every icon, and as a
+        // whole for the shells of light round it.
+        MeshShape {
+            id: standShape
+            meshData: root.pedestalDrawn ? root.pedestalShownMesh : null
+            tangentsWanted: root.pedestalNormalTexture !== null || risesWanted
+            risesWanted: root.pedestalPictureRelief || root.standDecorationShown
+        }
+        MeshShape {
+            id: standShellShape
+            meshData: root.pedestalDrawn && (root.pedestalGlowAmount > 0 || root.standHologramGlows)
+                ? root.pedestalMesh : null
+        }
+        // The bubble most icons stand in (alike bubbles are one mesh).
+        MeshShape {
+            id: bubbleShape
+            meshData: root.sharedBubble
+        }
         PrincipledMaterial {
             id: standGlowMaterial
             baseColor: "#000000"
@@ -3925,6 +3949,7 @@ Item {
                         eulerRotation: entryNode.edgeSlant ? entryNode.edgeStandAngles : Qt.vector3d(0, 0, 0)
                         underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
                         meshData: root.pedestalShownMesh
+                        shape: standShape
                         materialData: root.pedestalMaterialData
                         shellMaterial: root.standShellMaterial
                         reliefMaterial: root.pedestalPictureRelief ? standRelief
@@ -3953,6 +3978,7 @@ Item {
                             objectName: "mesh-pedestal-glow-" + entryNode.index
                             visible: root.pedestalGlowAmount > 0 && !root.standHologramShown
                             meshData: root.pedestalMesh
+                            shape: standShellShape
                             materialData: ({})
                             shellMaterial: standGlowMaterial
                             opacity: entryNode.pedestalShine
@@ -3963,6 +3989,7 @@ Item {
                             objectName: "mesh-pedestal-hologram-body-" + entryNode.index
                             visible: root.standHologramGlows
                             meshData: root.pedestalMesh
+                            shape: standShellShape
                             materialData: ({})
                             shellMaterial: standHologramBody
                             // Just before its glow shell.
@@ -3972,6 +3999,7 @@ Item {
                             objectName: "mesh-pedestal-hologram-glow-" + entryNode.index
                             visible: root.standHologramGlows
                             meshData: root.pedestalMesh
+                            shape: standShellShape
                             materialData: ({})
                             shellMaterial: standHologramGlow
                             position: root.standHologramShift
@@ -4005,6 +4033,7 @@ Item {
                                 objectName: "mesh-pedestal-facing-" + entryNode.index
                                 underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
                                 meshData: root.pedestalShownMesh
+                                shape: standShape
                                 materialData: root.pedestalMaterialData
                                 shellMaterial: root.standShellMaterial
                                 reliefMaterial: root.pedestalPictureRelief ? standRelief
@@ -4034,6 +4063,7 @@ Item {
                                     objectName: "mesh-pedestal-facing-glow-" + entryNode.index
                                     visible: root.pedestalGlowAmount > 0 && !root.standHologramShown
                                     meshData: root.pedestalMesh
+                                    shape: standShellShape
                                     materialData: ({})
                                     shellMaterial: standGlowMaterial
                                     opacity: entryNode.pedestalShine
@@ -4045,6 +4075,7 @@ Item {
                                     objectName: "mesh-pedestal-facing-hologram-body-" + entryNode.index
                                     visible: root.standHologramGlows
                                     meshData: root.pedestalMesh
+                                    shape: standShellShape
                                     materialData: ({})
                                     shellMaterial: standHologramBody
                                     // Just before its glow shell.
@@ -4054,6 +4085,7 @@ Item {
                                     objectName: "mesh-pedestal-facing-hologram-glow-" + entryNode.index
                                     visible: root.standHologramGlows
                                     meshData: root.pedestalMesh
+                                    shape: standShellShape
                                     materialData: ({})
                                     shellMaterial: standHologramGlow
                                     position: root.standHologramShift
@@ -4318,6 +4350,8 @@ Item {
                             readonly property real holdScale: Math.max(root.number(entryNode.tileMotion, "scale", 1),
                                 root.number(entryNode.glyphMotion, "scale", 1))
                             meshData: entryNode.bubbleMesh
+                            shape: entryNode.bubbleMesh !== null && entryNode.bubbleMesh === root.sharedBubble
+                                ? bubbleShape : ownShape
                             materialData: entryNode.bubbleMaterial
                             // On an edge panel its glass is lit as it is seen
                             // straight on (EdgeIconSurface): the same glass the
@@ -4439,15 +4473,9 @@ Item {
                             // thin card: an icon is one or the other, never a 3D
                             // icon with a flat copy of its picture.
                             readonly property bool threeD: root.iconSolid && shown
-                            function toVectors(values, dimension) {
-                                return (values || []).map(function(value) {
-                                    return dimension === 3 ? Qt.vector3d(value[0], value[1], value[2])
-                                                           : Qt.vector2d(value[0], value[1])
-                                })
-                            }
                             // An object is drawn from its model, in a material of
                             // its own (IconSurface).
-                            readonly property bool twoSided: mesh !== null && mesh.native === true
+                            readonly property bool twoSided: mesh !== null && mesh.kind === "modelled"
                             pickable: false
                             visible: shown
                             // Its back where the flat picture lay.
@@ -4459,18 +4487,7 @@ Item {
                             scale: Qt.vector3d(glyphModel.scale.x, glyphModel.scale.y,
                                                glyphModel.scale.x * IconSolid.depthStretch(mesh, root.iconDepth))
                             opacity: glyphModel.pictureOpacity
-                            geometry: twoSided ? modelledGeometry : pointsGeometry
-                            property Geometry modelledGeometry: IconModelGeometry {
-                                model: solidModel.twoSided ? solidModel.mesh : null
-                            }
-                            property Geometry pointsGeometry: ProceduralMesh {
-                                readonly property var points: solidModel.mesh && !solidModel.twoSided ? solidModel.mesh : null
-                                positions: points ? solidModel.toVectors(points.positions, 3) : []
-                                normals: points ? solidModel.toVectors(points.normals, 3) : []
-                                uv0s: points ? solidModel.toVectors(points.uv0s, 2) : []
-                                indexes: points ? points.indexes : []
-                                primitiveMode: ProceduralMesh.Triangles
-                            }
+                            geometry: IconModelGeometry { model: solidModel.mesh }
                             // An object's surface: each point in the object's
                             // own colour there, the light modelling it as far as
                             // Icon lighting says.

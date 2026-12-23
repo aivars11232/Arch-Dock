@@ -12,6 +12,22 @@
   67 -> 24. Against the old glow at one moment of the clock, pictures differ
   by a mean of at most 0.015 of 255 steps.
 
+- Icons' solids: `IconCutter` (ArchDock.Decorations) runs `IconSolid.js`
+  through `IconJob.js` on the decorations' thread, ahead of the decorations
+  waiting there (`DecorationWorker::Soon`), and keeps the last 48 by
+  picture, relief and globe. `IconCutSolid` and `IconModel` are both an
+  `IconSolidSource`; `IconModelGeometry` draws either. With Icon relief
+  Modelled nothing is cut while the made object is still being looked for.
+- Meshes worked out in QML reach the graphics card as packed numbers:
+  `MeshShape.qml` over `MeshGeometry` (ArchDock.Decorations3D) in place of
+  Qt's `ProceduralMesh`, which took a JavaScript object for every vector.
+  `PanelScene3D` gives one shape to all stands (`standShape`), one to their
+  light shells (`standShellShape`) and one to alike bubbles
+  (`bubbleShape`). Qt 6.12's `ProceduralMesh` hands tangent and binormal
+  over the other way round; `MeshShape` keeps that, so reliefs are lit as
+  they were. Pictures before and after are the same to the pixel, apart
+  from the looks that move with time.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 The owner's four profile faults of 1 December. Piece 28: `ProfilePage.qml`'s

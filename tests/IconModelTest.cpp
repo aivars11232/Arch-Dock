@@ -2,11 +2,17 @@
 // the icon helper that hands every picture the same object: asked for once,
 // kept in the cache and read from there next time, laid where the picture
 // lies in the scene's square; a picture the helper fails is left without.
+// And the solids cut from the icons' own pictures (IconCutter).
+#include "DecorationWorker.h"
+#include "IconCutter.h"
 #include "IconModel.h"
 
 #include <QFile>
 #include <QGuiApplication>
+#include <QMutex>
 #include <QPainter>
+#include <QPointer>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -143,6 +149,83 @@ private slots:
         QTest::qWait(500);
         QVERIFY(!again.ready());
         QCOMPARE(helperRuns(), runs);
+    }
+
+    // A picture cut into a solid (IconCutter) comes from the decorations'
+    // thread, wears the picture, and is at hand when asked for again.
+    void aPictureIsCutOffThePanelsThread()
+    {
+        QImage disc(64, 64, QImage::Format_ARGB32_Premultiplied);
+        disc.fill(Qt::transparent);
+        {
+            QPainter painter(&disc);
+            painter.setBrush(Qt::green);
+            painter.setPen(Qt::NoPen);
+            painter.drawEllipse(QRectF(8, 8, 48, 48));
+        }
+        const QUrl folder = QUrl::fromLocalFile(QFINDTESTDATA("../qml/ArchDock/Rendering/IconJob.js")).adjusted(QUrl::RemoveFilename);
+        IconCutter cutter;
+        cutter.setDirectory(folder);
+        QSignalSpy given(&cutter, &IconCutter::cut);
+        const auto last = [&given]() { return qobject_cast<IconCutSolid *>(given.last().first().value<QObject *>()); };
+        cutter.ask(disc, QStringLiteral("auto"), true);
+        QCOMPARE(given.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(given.count(), 1, 10000);
+        QPointer<IconCutSolid> ball = last();
+        QVERIFY(ball);
+        QCOMPARE(ball->kind(), QStringLiteral("rounded"));
+        QVERIFY(!ball->coloured());
+        QVERIFY(ball->triangles() > 1000);
+        // As wide as the disc on the picture's square, its rim drawn smooth.
+        QVERIFY(std::abs(ball->mesh()->maximum.x() - 37.5f) < 1.0f);
+        QVERIFY(ball->depth() > 10 && ball->reach() >= ball->depth());
+        QVERIFY(ball->colour().at(1).toDouble() > 0.9 && ball->colour().at(0).toDouble() < 0.1);
+
+        // Another relief is another solid; the last one goes once it is given.
+        cutter.ask(disc, QStringLiteral("block"), true);
+        QTRY_COMPARE_WITH_TIMEOUT(given.count(), 2, 10000);
+        QCOMPARE(last()->kind(), QStringLiteral("block"));
+        QVERIFY(last()->triangles() < 1000);
+        QTRY_VERIFY(!ball);
+
+        // Cut before, here or for another icon: given at once.
+        IconCutter another;
+        another.setDirectory(folder);
+        QSignalSpy atOnce(&another, &IconCutter::cut);
+        another.ask(disc, QStringLiteral("auto"), true);
+        QCOMPARE(atOnce.count(), 1);
+
+        // No longer wanted, none comes; an empty picture gives none.
+        disc.fill(Qt::transparent);
+        another.ask(disc, QStringLiteral("rounded"), true);
+        another.cancel();
+        QTest::qWait(300);
+        QCOMPARE(atOnce.count(), 1);
+        another.ask(disc, QStringLiteral("rounded"), true);
+        QTRY_COMPARE_WITH_TIMEOUT(atOnce.count(), 2, 10000);
+        QVERIFY(!atOnce.last().first().value<QObject *>());
+    }
+
+    // An icon's solid does not wait for the decorations asked for before it.
+    void iconsGoBeforeWaitingDecorations()
+    {
+        QMutex mutex;
+        QStringList order;
+        const auto note = [&](const QString &name) {
+            return [&, name](DecorationScripts &) { QMutexLocker lock(&mutex); order << name; };
+        };
+        QSemaphore started, go;
+        DecorationWorker::post([&](DecorationScripts &) { started.release(); go.acquire(); });
+        started.acquire();
+        DecorationWorker::post(note(QStringLiteral("decoration 1")));
+        DecorationWorker::post(note(QStringLiteral("decoration 2")));
+        DecorationWorker::post(note(QStringLiteral("icon 1")), DecorationWorker::Soon);
+        DecorationWorker::post(note(QStringLiteral("icon 2")), DecorationWorker::Soon);
+        go.release();
+        const auto done = [&]() { QMutexLocker lock(&mutex); return order.size() == 4; };
+        QTRY_VERIFY(done());
+        QCOMPARE(order, QStringList({QStringLiteral("icon 1"), QStringLiteral("icon 2"), QStringLiteral("decoration 1"),
+                                     QStringLiteral("decoration 2")}));
     }
 
     // Nothing to show, nothing asked.

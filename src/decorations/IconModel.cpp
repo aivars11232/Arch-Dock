@@ -1,6 +1,7 @@
 #include "IconModel.h"
 
 #include "DecorationWorker.h"
+#include "RecentlyUsed.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -11,15 +12,12 @@
 #include <QHash>
 #include <QIcon>
 #include <QImageReader>
-#include <QMutex>
 #include <QPainter>
 #include <QPointer>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
-
-#include <list>
 
 namespace
 {
@@ -119,44 +117,10 @@ QImage readPicture(const QString &path)
 }
 
 // The objects read last, by name, each as it is shown (forDisplay: a few
-// thousand triangles), shared by every icon showing it: the same icon shown
-// again (on another panel, after a panel is made anew) is not read again.
-class Read
+// thousand triangles).
+ArchDock::RecentlyUsed<ArchDock::IconObjectMesh> &readObjects()
 {
-public:
-    std::shared_ptr<const ArchDock::IconObjectMesh> find(const QString &name)
-    {
-        QMutexLocker lock(&m_mutex);
-        const auto found = m_index.constFind(name);
-        if (found == m_index.constEnd()) return nullptr;
-        m_order.splice(m_order.begin(), m_order, *found);
-        return m_order.front().second;
-    }
-
-    void keep(const QString &name, std::shared_ptr<const ArchDock::IconObjectMesh> mesh)
-    {
-        QMutexLocker lock(&m_mutex);
-        const auto found = m_index.constFind(name);
-        if (found != m_index.constEnd()) m_order.erase(*found);
-        m_order.emplace_front(name, std::move(mesh));
-        m_index.insert(name, m_order.begin());
-        while (m_order.size() > 48)
-        {
-            m_index.remove(m_order.back().first);
-            m_order.pop_back();
-        }
-    }
-
-private:
-    using Entry = std::pair<QString, std::shared_ptr<const ArchDock::IconObjectMesh>>;
-    QMutex m_mutex;
-    std::list<Entry> m_order;
-    QHash<QString, std::list<Entry>::iterator> m_index;
-};
-
-Read &readObjects()
-{
-    static Read objects;
+    static ArchDock::RecentlyUsed<ArchDock::IconObjectMesh> objects(48);
     return objects;
 }
 
@@ -307,7 +271,7 @@ std::shared_ptr<const ArchDock::IconObjectMesh> framed(const ArchDock::IconObjec
 } // namespace
 
 IconModel::IconModel(QObject *parent)
-    : QObject(parent)
+    : IconSolidSource(parent)
 {
 }
 
@@ -349,6 +313,7 @@ void IconModel::restart()
 {
     const int generation = m_wanted->fetch_add(1) + 1;
     m_name.clear();
+    m_looking = false;
     setMaking(false);
     if (m_source.isEmpty() || !available())
     {
@@ -374,6 +339,7 @@ void IconModel::restart()
     }
     const auto wanted = m_wanted;
     QPointer<IconModel> self(this);
+    m_looking = true;
     ArchDock::DecorationWorker::post([=](ArchDock::DecorationScripts &) {
         if (ArchDock::DecorationWorker::stopping() || wanted->load() != generation) return;
         const QImage picture = themed.isNull() ? readPicture(file) : themed;
@@ -412,6 +378,7 @@ void IconModel::restart()
                 if (!self || wanted->load() != generation) return;
                 self->m_name = name;
                 self->m_object = object;
+                self->m_looking = false;
                 self->show(object);
                 if (!object && waiting)
                 {
@@ -420,7 +387,7 @@ void IconModel::restart()
                 }
             },
             Qt::QueuedConnection);
-    });
+    }, ArchDock::DecorationWorker::Soon);
 }
 
 void IconModel::objectMade(const QString &name)
@@ -456,7 +423,7 @@ void IconModel::load(const QString &name, int generation)
                 self->show(object);
             },
             Qt::QueuedConnection);
-    });
+    }, ArchDock::DecorationWorker::Soon);
 }
 
 void IconModel::show(std::shared_ptr<const ArchDock::IconObjectMesh> object)

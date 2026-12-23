@@ -1,6 +1,6 @@
 #pragma once
 
-#include "IconObject.h"
+#include "IconSolidSource.h"
 
 #include <QObject>
 #include <QRectF>
@@ -20,7 +20,7 @@
 // no models installed), there is none, and the scene shows the picture's
 // own relief. What it tells of the object has the names the solids made in
 // QML (IconSolid.js) use, so what reads one reads the other.
-class IconModel : public QObject
+class IconModel : public IconSolidSource
 {
     Q_OBJECT
     QML_ELEMENT
@@ -32,11 +32,11 @@ class IconModel : public QObject
     Q_PROPERTY(QRectF frame READ frame WRITE setFrame NOTIFY frameChanged)
     // Whether objects can be made here at all.
     Q_PROPERTY(bool available READ available CONSTANT)
-    // Whether there is an object, and whether one is being made.
+    // Whether there is an object, whether it is being looked for (an answer
+    // follows, `modelled`, before long), and whether one is being made.
     Q_PROPERTY(bool ready READ ready NOTIFY modelled)
+    Q_PROPERTY(bool looking READ looking NOTIFY modelled)
     Q_PROPERTY(bool making READ making NOTIFY makingChanged)
-    // Drawn by IconModelGeometry, not from lists of points.
-    Q_PROPERTY(bool native READ native CONSTANT)
     Q_PROPERTY(QString kind READ kind CONSTANT)
     // How far its front reaches out of its middle, in the scene's units (its
     // square 100 across): its back reaches as far behind, so its reach is
@@ -60,8 +60,8 @@ public:
 
     static bool available();
     bool ready() const { return m_mesh != nullptr; }
+    bool looking() const { return m_looking; }
     bool making() const { return m_making; }
-    bool native() const { return true; }
     QString kind() const { return QStringLiteral("modelled"); }
     qreal depth() const { return m_mesh ? m_mesh->depth : 0; }
     qreal builtDepth() const { return 0.3; }
@@ -69,7 +69,8 @@ public:
     int triangles() const { return m_mesh ? int(m_mesh->indices.size() / 3) : 0; }
 
     // The object as the scene draws it: laid in the frame.
-    std::shared_ptr<const ArchDock::IconObjectMesh> mesh() const { return m_mesh; }
+    std::shared_ptr<const ArchDock::IconObjectMesh> mesh() const override { return m_mesh; }
+    bool coloured() const override { return true; }
 
     // From the helper's queue: the object for `name` was made, or could not
     // be.
@@ -80,7 +81,6 @@ signals:
     void iconSourceChanged();
     void frameChanged();
     void makingChanged();
-    void modelled();
 
 private:
     void restart();
@@ -95,6 +95,7 @@ private:
     std::shared_ptr<const ArchDock::IconObjectMesh> m_object;
     std::shared_ptr<const ArchDock::IconObjectMesh> m_mesh;
     QString m_name;
+    bool m_looking = false;
     bool m_making = false;
     std::shared_ptr<std::atomic<int>> m_wanted = std::make_shared<std::atomic<int>>(0);
 };

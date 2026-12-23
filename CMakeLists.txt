@@ -178,6 +178,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     GizmoMath.js
     PlatformGeometry.js
     IconSolid.js
+    IconJob.js
     ContourFrames.js
     DecorationCatalogue.js
     DecorationScene.js
@@ -312,6 +313,7 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/hologram-light.frag
     optional3d/HologramOpening.qml
     optional3d/hologram-opening.frag
+    optional3d/MeshShape.qml
     optional3d/PanelGlow.qml
     optional3d/glow-across.frag
     optional3d/glow-down.frag
@@ -425,7 +427,9 @@ qt_add_qml_module(archdock-decorations SHARED
           src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp
           src/decorations/DecorationBaker.h src/decorations/DecorationBaker.cpp
           src/decorations/DecorationLayer.h src/decorations/DecorationLayer.cpp
-          src/decorations/IconModel.h src/decorations/IconModel.cpp)
+          src/decorations/RecentlyUsed.h src/decorations/IconSolidSource.h
+          src/decorations/IconModel.h src/decorations/IconModel.cpp
+          src/decorations/IconCutter.h src/decorations/IconCutter.cpp)
 target_link_libraries(archdock-decorations PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick archdock-iconobject)
 # Where the icon helper is installed, for the icons to find it.
 target_compile_definitions(archdock-decorations PRIVATE
@@ -454,7 +458,8 @@ if(ARCHDOCK_QUICK3D_BUILT)
     OUTPUT_DIRECTORY "${ARCHDOCK_RENDERING_IMPORT_ROOT}/ArchDock/Decorations3D"
     DEPENDENCIES QtQuick3D
     SOURCES src/decorations/DecorationSolid3D.h src/decorations/DecorationSolid3D.cpp
-            src/decorations/IconSolid3D.h src/decorations/IconSolid3D.cpp)
+            src/decorations/IconSolid3D.h src/decorations/IconSolid3D.cpp
+            src/decorations/MeshGeometry.h src/decorations/MeshGeometry.cpp)
   target_link_libraries(archdock-decorations3d PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Quick3D
     archdock-decorations)
   target_include_directories(archdock-decorations3d PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/decorations")
@@ -805,7 +810,8 @@ if(BUILD_TESTING)
   # An icon's object as the 3D scenes take it (IconModel): asked of a
   # stand-in helper, kept in the cache, laid in the picture's frame.
   qt_add_executable(icon-model-test tests/IconModelTest.cpp
-    src/decorations/IconModel.h src/decorations/IconModel.cpp
+    src/decorations/IconSolidSource.h src/decorations/IconModel.h src/decorations/IconModel.cpp
+    src/decorations/IconCutter.h src/decorations/IconCutter.cpp
     src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp)
   target_include_directories(icon-model-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)
   target_link_libraries(icon-model-test PRIVATE archdock-iconobject Qt6::Gui Qt6::Qml Qt6::Test)
