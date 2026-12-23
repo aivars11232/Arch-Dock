@@ -635,11 +635,11 @@ QVariantMap PanelWindow::quit()
     // `arch-dock --quit` records the stop before it asks, so a refused Quit
     // removes it again and leaves nothing behind. The menu's Quit has no
     // window, so a notice says why nothing happened.
-    const auto refuseQuit = [this]
+    const auto refuseQuit = [this](const QString &message)
     {
         ArchDock::IntentionalStop::clear();
         if (m_updates)
-            m_updates->tellQuitRefused();
+            m_updates->tellQuitRefused(message);
     };
     const auto refused = [this]
     {
@@ -649,7 +649,7 @@ QVariantMap PanelWindow::quit()
     };
     if (m_updates && m_updates->quitRefused())
     {
-        refuseQuit();
+        refuseQuit(m_updates->quitRefusal());
         return refused();
     }
     if (m_updates && m_updates->holdsSettings())
@@ -661,7 +661,7 @@ QVariantMap PanelWindow::quit()
         {
             *answered = true;
             if (refusedNow)
-                refuseQuit();
+                refuseQuit(m_updates->quitRefusal());
             else
                 stopIntentionally(QStringLiteral("quit"));
         });
@@ -672,11 +672,12 @@ QVariantMap PanelWindow::quit()
     }
     if (profileBusy())
     {
-        ArchDock::IntentionalStop::clear();
+        const QString message =
+            profileBusyMessage(tr("A profile is being applied. Quit Arch Dock again when it has finished."));
+        refuseQuit(message);
         return {{QStringLiteral("success"), false},
                 {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")},
-                {QStringLiteral("message"),
-                 profileBusyMessage(tr("A profile is being applied. Quit Arch Dock again when it has finished."))}};
+                {QStringLiteral("message"), message}};
     }
     return stopIntentionally(QStringLiteral("quit"));
 }

@@ -98,6 +98,7 @@ ColumnLayout {
         }
         Switch {
             objectName: "updates-check-automatically"
+            Accessible.name: qsTr("Look for updates by itself")
             checked: root.updates ? root.updates.checkAutomatically : false
             onToggled: if (root.updates) root.updates.checkAutomatically = checked
         }
@@ -146,7 +147,11 @@ ColumnLayout {
                     font.weight: Font.DemiBold
                     text: {
                         switch (root.state) {
-                        case "not-looked": return qsTr("Not looked for updates yet.");
+                        // The daily look is off, and nothing is known since
+                        // the last start.
+                        case "not-looked": return root.updates && root.updates.lastLooked.length > 0
+                            ? qsTr("Last looked: %1").arg(root.updates.lastLooked)
+                            : qsTr("Not looked for updates yet.");
                         case "looking": return qsTr("Looking on GitHub…");
                         case "up-to-date": return qsTr("Arch Dock is up to date.");
                         case "found": return qsTr("Arch Dock %1 is ready").arg(root.updates.foundVersion);

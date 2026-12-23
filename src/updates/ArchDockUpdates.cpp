@@ -393,7 +393,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L11"), QStringLiteral("The downloaded file is not the one the signed update describes, so nothing was installed. Try again later.")},
         {QStringLiteral("L12"), QStringLiteral("There is not enough free disk space for the update.")},
         {QStringLiteral("L13"), QStringLiteral("Arch Dock could not save a copy of your settings first, so nothing was installed. Check that your home folder has free space, then try again.")},
-        {QStringLiteral("L14"), QStringLiteral("Another program is installing software right now. Press Update Now again when it has finished.")},
+        {QStringLiteral("L14"), QStringLiteral("Another program is installing software right now. When it has finished, press Try Again, then Update Now.")},
         {QStringLiteral("L15"), QStringLiteral("An earlier software install was cut off and left its lock behind, so nothing was installed. It also blocks your own system updates. Copy Details has the steps that clear it.")},
         {QStringLiteral("L16"), QStringLiteral("Nothing was installed: the password was not accepted. After three wrong tries your password is locked for 10 minutes (also for sudo and the lock screen). This also happens if you switch to another account during the update.")},
         {QStringLiteral("L17"), QStringLiteral("The password window could not open, so nothing was installed. Log out and in, then try again.")},
@@ -477,8 +477,8 @@ void ArchDockUpdates::quitAfterStop()
         std::exchange(m_afterStop, {})(false);
 }
 
-// The last answer counts for a day. One dated in the future (the clock was
-// set back since) counts as old.
+// For the daily look by itself the last answer counts for a day. One dated in
+// the future (the clock was set back since) counts as old.
 bool ArchDockUpdates::answerFresh() const
 {
     if (!m_lastAnswer.isValid())
@@ -490,7 +490,9 @@ bool ArchDockUpdates::answerFresh() const
 void ArchDockUpdates::pageOpened()
 {
     checkRestartNeeded();
-    if (m_checkAutomatically && m_state == QLatin1String("not-looked") && !answerFresh())
+    // What an earlier look found is not kept over a new start, so while
+    // nothing is known the page looks, however new the last answer is.
+    if (m_checkAutomatically && m_state == QLatin1String("not-looked"))
         check();
 }
 
@@ -589,6 +591,7 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
                 QStringList titles = noteTitles();
                 const QString text = titles.isEmpty() ? QString()
                     : titles.size() == 1 ? titles.first()
+                    : titles.size() == 2 ? QStringLiteral("%1 and 1 more fix.").arg(titles.first())
                                          : QStringLiteral("%1 and %2 more fixes.").arg(titles.first()).arg(titles.size() - 1);
                 notify(QStringLiteral("UpdateFound"), QStringLiteral("Arch Dock %1 is ready").arg(result.manifest.version), text,
                        QStringLiteral("Update…"));
@@ -685,7 +688,7 @@ QString ArchDockUpdates::lockSteps() const
         "Until it is removed, no software can be installed, not even with sudo pacman -Syu.\n"
         "1. First make sure nothing is installing software: close Discover and any Konsole window that is installing.\n"
         "2. Paste this line into Konsole and type your password: sudo rm /var/lib/pacman/db.lck\n"
-        "3. Run your usual system update (sudo pacman -Syu) before pressing Update Now again.");
+        "3. Run your usual system update (sudo pacman -Syu), then press Try Again, then Update Now.");
 }
 
 bool ArchDockUpdates::lockSeen(QString *line) const
@@ -939,9 +942,9 @@ QString ArchDockUpdates::quitRefusal() const
     return lineText(m_state == QLatin1String("finish") ? QStringLiteral("L36") : QStringLiteral("L35"));
 }
 
-void ArchDockUpdates::tellQuitRefused()
+void ArchDockUpdates::tellQuitRefused(const QString &message)
 {
-    notify(QStringLiteral("QuitRefused"), QStringLiteral("Arch Dock did not quit"), quitRefusal(), {}, true);
+    notify(QStringLiteral("QuitRefused"), QStringLiteral("Arch Dock did not quit"), message, {}, true);
 }
 
 void ArchDockUpdates::pkexecEnded(int exitCode, QProcess::ExitStatus status)
@@ -1057,10 +1060,7 @@ void ArchDockUpdates::restartArchDock()
     QString line;
     if (!guardsAllow(&line))
     {
-        setState(m_finishBeforeRestart ? QStringLiteral("finish") : QStringLiteral("restart-needed"), QStringLiteral("L30"));
-        if (m_hooks.studioOpen && !m_hooks.studioOpen())
-            notify(QStringLiteral("UpdateProblem"), QStringLiteral("Arch Dock was not updated"), m_line, QStringLiteral("Open Updates"));
-        return;
+        return restartHeldBack(line);
     }
     // From the press on the restart is under way: Studio holds its settings,
     // a second press, a look and Quit wait for it.
@@ -1074,6 +1074,16 @@ void ArchDockUpdates::restartArchDock()
     QFile::remove(resultPath());
     setState(QStringLiteral("restarting"), QStringLiteral("Restarting Arch Dock and Plasma's panels…"));
     startFinisher(*now);
+}
+
+void ArchDockUpdates::restartHeldBack(const QString &guardLine)
+{
+    // An interrupted profile change ends with its own button, which L37 names;
+    // for everything else L30 says what to finish first.
+    endUpdate(m_finishBeforeRestart ? QStringLiteral("finish") : QStringLiteral("restart-needed"),
+              guardLine == QLatin1String("L37") ? guardLine : QStringLiteral("L30"));
+    if (m_hooks.studioOpen && !m_hooks.studioOpen())
+        notify(QStringLiteral("UpdateProblem"), QStringLiteral("Arch Dock was not restarted"), m_line, QStringLiteral("Open Updates"));
 }
 
 void ArchDockUpdates::startFinisher(const QString &version)
@@ -1099,8 +1109,7 @@ void ArchDockUpdates::startFinisher(const QString &version)
         if (busy)
         {
             m_restarting = false;
-            return endUpdate(m_finishBeforeRestart ? QStringLiteral("finish") : QStringLiteral("restart-needed"),
-                             QStringLiteral("L30"));
+            return restartHeldBack(line);
         }
         // systemd-run --user reaches this login's service manager through
         // XDG_RUNTIME_DIR (or the session bus); the fixed environment alone

@@ -26,6 +26,7 @@
 #include <limits>
 #include <KPluginMetaData>
 
+#include <QAccessible>
 #include <QDateTime>
 #include <QDir>
 #include <QDBusConnection>
@@ -1269,6 +1270,9 @@ private slots:
     void studioTileParametersAreTransactional();
     void studioFolderShapeRows();
     void edgeFolderPopupsTakeTheirSettings();
+    void anEmptyPanelInvitesOnlyTheDropsItTakes();
+    void aDropThatFitsInPartSaysHowManyFit();
+    void aPanelThatCannotBecomeABarSaysSo();
     void emptyFreePanelShowsItsBehaviorPage();
     void emptyPanelsOfferNotificationsWhileHoldingApplications();
     void launcherEdgePanelsAndBarsOfferIndicators();
@@ -14262,6 +14266,102 @@ void PanelWindowCapabilityTest::edgeFolderPopupsTakeTheirSettings()
     }
 }
 
+// A panel with no icons asks for a drop only where it takes one, and says what
+// it waits for elsewhere; a widget without a panel names the buttons that
+// Panel Studio's page for a new panel really has.
+void PanelWindowCapabilityTest::anEmptyPanelInvitesOnlyTheDropsItTakes()
+{
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml"));
+    const auto part = [&applet](const char *pattern)
+    {
+        return QRegularExpression(QString::fromLatin1(pattern), QRegularExpression::DotMatchesEverythingOption)
+            .match(applet).captured(1);
+    };
+    const QString takesDrops = part("readonly property bool takesDrops: ([^\\n]*)\\n");
+    const QString message = part("readonly property string message: (.*?)\\n\\s*function retry");
+    const QString sign = part("source: (dockService\\.registered.*?\"network-disconnect\")");
+    QVERIFY(!takesDrops.isEmpty() && !message.isEmpty() && !sign.isEmpty());
+    QQmlEngine engine;
+    const QJSValue hint = engine.evaluate(QStringLiteral(
+        "(function(type, accepts, unbound) {"
+        "const dockService = { registered: true }, compact = false;"
+        "const root = { requestFailed: false, panelType: type, configuration: { acceptDrops: accepts },"
+        "    takesDroppedItems: [\"empty\", \"launcher\", \"hybrid\"].includes(type) };"
+        "const takesDrops = ") + takesDrops + QStringLiteral(";"
+        "const emptyHint = { unbound: unbound, takesDrops: takesDrops };"
+        "return [") + message + QStringLiteral(", ") + sign + QStringLiteral("]; })"));
+    QVERIFY2(hint.isCallable(), qPrintable(hint.toString()));
+    const auto shown = [&hint](const QString &type, bool accepts, bool unbound = false)
+    { return hint.call({type, accepts, unbound}).toVariant().toStringList(); };
+    const QString invitation = QStringLiteral("Drop applications or folders here");
+    for (const QString &type : {QStringLiteral("empty"), QStringLiteral("launcher"), QStringLiteral("hybrid")})
+    {
+        const QStringList takes = shown(type, true);
+        QCOMPARE(takes.size(), 2);
+        QVERIFY2(takes.first().startsWith(invitation), qPrintable(takes.first()));
+        QCOMPARE(takes.last(), QStringLiteral("list-add"));
+        const QStringList refuses = shown(type, false);
+        QVERIFY2(refuses.first().contains(QStringLiteral("takes no drops")), qPrintable(refuses.first()));
+        QCOMPARE(refuses.last(), QStringLiteral("dialog-information"));
+    }
+    for (const bool accepts : {true, false})
+        QCOMPARE(shown(QStringLiteral("tasks"), accepts),
+                 QStringList({QStringLiteral("No open applications"), QStringLiteral("dialog-information")}));
+
+    const QStringList alone = shown(QStringLiteral("hybrid"), true, true);
+    QCOMPARE(alone.last(), QStringLiteral("dialog-information"));
+    const QString studio = sourceText(QStringLiteral("qml/runtime/SettingsPopup.qml"));
+    for (const QString &button : {QStringLiteral("Free panel"), QStringLiteral("Add to desktop")})
+    {
+        QVERIFY2(alone.first().contains(button), qPrintable(alone.first()));
+        QVERIFY2(studio.contains(QStringLiteral("qsTr(\"%1\")").arg(button)), qPrintable(button));
+    }
+}
+
+// Things dropped together are added all or none: with room for some of them
+// the panel says how many fit, not that it is full.
+void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
+{
+    const QRegularExpressionMatch explain = QRegularExpression(
+        QStringLiteral("\\n    (function explainRefusedDrop\\(.*?\\n    \\})\\n"),
+        QRegularExpression::DotMatchesEverythingOption)
+        .match(sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")));
+    QVERIFY(explain.hasMatch());
+    QQmlEngine engine;
+    const QJSValue notice = engine.evaluate(QStringLiteral(
+        "(function(free, count, capacity, added) {"
+        "const root = { freeSurface: free }, panelId = \"panel\", ownsEntries = true;"
+        "const fullNoticeTimer = { restart: function() {} };"
+        "let fullNotice = \"\";"
+        "function normalizeReply(reply) { return reply; }"
+        "function showRefusal(message) { fullNotice = message; }"
+        "function callDock(name, parameters, answered) {"
+        "    answered({ success: true, changeRefusal: \"\", count: count, capacity: capacity }); }\n")
+        + explain.captured(1) + QStringLiteral("\nexplainRefusedDrop(added); return fullNotice; })"));
+    QVERIFY2(notice.isCallable(), qPrintable(notice.toString()));
+    const auto said = [&notice](bool free, int count, int capacity, int added)
+    { return notice.call({free, count, capacity, added}).toString(); };
+    QCOMPARE(said(true, 9, 12, 5), QStringLiteral("Only 3 more icons fit on this panel, so none of the 5 dropped was added."));
+    QCOMPARE(said(false, 19, 20, 2), QStringLiteral("Only 1 more icon fits on this panel, so none of the 2 dropped was added."));
+    // Full, or fuller than it may be: as before the drop.
+    QVERIFY(said(true, 12, 12, 1).startsWith(QStringLiteral("This panel is full: 12 icons fit")));
+    QVERIFY(said(true, 13, 12, 1).startsWith(QStringLiteral("This panel is full: it holds 13 icons")));
+    QVERIFY(said(false, 20, 20, 3).startsWith(QStringLiteral("An edge panel holds at most 20 icons; this one has 20.")));
+    // With room for all of them the refusal had another reason.
+    QCOMPARE(said(true, 9, 12, 3), QString());
+}
+
+// "Make it an Arch Dock bar" in a panel's menu: refused, or not answered, the
+// panel says so.
+void PanelWindowCapabilityTest::aPanelThatCannotBecomeABarSaysSo()
+{
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
+    QVERIFY(applet.contains(QRegularExpression(QStringLiteral(
+        "root\\.callDock\\(\"moveEdgePanelIntoBar\", \\[[^\\]]*\\], function\\(reply\\) \\{ "
+        "if \\(root\\.normalizeReply\\(reply\\) === false\\) root\\.showRefusal\\(qsTr\\([^)]*\\)\\) \\}, "
+        "function\\(\\) \\{ root\\.showRefusal\\("))));
+}
+
 // An Empty free panel holds the folders, files and applications dropped on
 // it, so its Behavior page offers the drop and folder settings, flat and in
 // 3D. A panel whose Behavior page would hold nothing has no Behavior tab.
@@ -19685,6 +19785,21 @@ void PanelWindowCapabilityTest::studioUpdatesFollowTheUpdater()
     QVERIFY(rows(popup.get()).isEmpty());
     QTRY_VERIFY(visibleItem(window, "panel-studio-updates-page"));
 
+    // The dot beside Updates tells a screen reader what it stands for.
+    const auto dotName = [window] {
+        QQuickItem *dot = visibleItem(window, "studio-updates-dot");
+        QAccessibleInterface *read = dot ? QAccessible::queryAccessibleInterface(dot) : nullptr;
+        return read ? read->text(QAccessible::Name) : QString();
+    };
+    QTRY_COMPARE(dotName(), QStringLiteral("An update is ready"));
+    for (const QString &state : {QStringLiteral("restart-needed"), QStringLiteral("finish")}) {
+        standIn.state = state;
+        Q_EMIT standIn.changed();
+        QTRY_COMPARE(dotName(), QStringLiteral("Arch Dock needs a restart"));
+    }
+    standIn.state = QStringLiteral("found");
+    Q_EMIT standIn.changed();
+
     // Update Now with changes not applied: the dialog first, no look on GitHub.
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
         Q_ARG(QVariant, (QVariantMap{{"key", "panelGlow"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.8)));
@@ -19977,7 +20092,8 @@ void PanelWindowCapabilityTest::quitWaitsForTheUpdate()
 
 // A profile change cut short waits to be recovered: quit() refuses, and the
 // record that `arch-dock --quit` writes before it asks is removed again, so a
-// later stop that nobody asked for does not keep Arch Dock stopped.
+// later stop that nobody asked for does not keep Arch Dock stopped. A notice
+// says why.
 void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
 {
     QTemporaryDir runtime;
@@ -19997,6 +20113,14 @@ void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
     const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
     QVERIFY(writeCutShortProfileApply(journal, ArchDock::PanelDefinition::defaults(
         QStringLiteral("bottom"), QStringLiteral("Bottom"), QStringLiteral("bottom"), true)));
+    using ArchDock::Updates::ArchDockUpdates;
+    QStringList notices;
+    ArchDockUpdates::Environment environment;
+    environment.runtimeFolder = runtime.path();
+    environment.notice = [&notices](const QString &event, const QString &title, const QString &text, const QString &)
+    { notices.append(event + QStringLiteral(" | ") + title + QStringLiteral(" | ") + text); };
+    ArchDockUpdates::setSystemForTesting(environment);
+    const auto restoreUpdater = qScopeGuard([] { ArchDockUpdates::setSystemForTesting(std::nullopt); });
 
     QQmlApplicationEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
@@ -20007,6 +20131,8 @@ void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
     QVERIFY(!answer.value("success").toBool());
     QCOMPARE(answer.value("errorCode").toString(), QStringLiteral("profile-recovery-or-apply-active"));
     QVERIFY(!QFile::exists(ArchDock::IntentionalStop::statePath()));
+    // The menu's Quit has no window: a notice says why nothing happened.
+    QCOMPARE(notices, QStringList{QStringLiteral("QuitRefused | Arch Dock did not quit | ") + answer.value("message").toString()});
     // No profile is being applied, so none of the refusals says to wait: they
     // name the button that ends the interrupted change.
     for (const QVariantMap &refused : {answer, backend.removePanel(QStringLiteral("bottom")),

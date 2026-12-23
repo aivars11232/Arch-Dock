@@ -3318,7 +3318,7 @@ Window {
                                 radius: 4
                                 color: root.studioTheme.accent
                                 Accessible.role: Accessible.Indicator
-                                Accessible.name: qsTr("An update is ready")
+                                Accessible.name: root.updatesService && root.updatesService.state === "found" ? qsTr("An update is ready") : qsTr("Arch Dock needs a restart")
                             }
                         }
 
@@ -3903,8 +3903,8 @@ Window {
                 onThemeChosen: function(themeId) { root.chooseStudioTheme(themeId); }
             }
 
-            // Loaded only while shown: it asks GitHub when opened a day after
-            // the last answer.
+            // Loaded only while shown: opened with nothing known yet, it asks
+            // GitHub.
             Loader {
                 objectName: "panel-studio-updates-page"
                 active: root.currentUpdatesPage && (root.updateHold || !root.newPanelPicked)

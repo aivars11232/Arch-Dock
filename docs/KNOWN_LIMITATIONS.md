@@ -408,8 +408,8 @@ underside colour, with the icons that stand on top behind it. Moving and
 scaling are set by hand (Edit on desktop); Panel Studio keeps the exact turn.
 
 Plasma keeps a free panel's widget out of a Plasma panel's own area and on
-the screen, so a free panel put on the desktop from a profile, a preset or
-"Put back on the desktop" may settle a little away from its saved position;
+the screen, so a free panel put on the desktop from a profile or a preset,
+or put back by Arch Dock, may settle a little away from its saved position;
 the backend accepts that placement, and the size the panel's look gives it.
 True 3D draws at Medium quality unless High or Low is chosen on Panels > 3D
 > Render quality, on free and edge panels alike: High supersamples the scene
@@ -564,9 +564,9 @@ that every page stays reachable. It is a fallback for limited space, not a
 designed responsive mode.
 
 A free panel removed from the desktop with its right-click menu keeps its
-settings: it stays in Panel Studio's panel list, not on the desktop, and the
-button with its name beside the list adds it back. Panel Studio has no
-button that deletes a panel's settings. An edge panel is taken off the
+settings: Panel Studio's page for a new panel lists it under Removed panels,
+and **Bring back** adds it again. Panel Studio has no button that deletes a
+panel's settings. An edge panel is taken off the
 desktop with Panels > Behavior > Visible; one removed through Plasma's own
 menu while meant to be shown is rebuilt.
 
@@ -842,9 +842,9 @@ compatibility and preset preview cards resolve through the theme catalogue,
 which does not carry the generic 3D platform, so such a preset could only show
 its fallback. Apply a preset, then enable 3D on the Panels > 3D page.
 
-Panel Themes / Skins lists Flat looks and Platform looks separately. Turning
-Platform presentation off restores the complete previous flat look. Native
-platforms have their own colour, material and texture controls and a Reset
+Panels > Appearance lists Flat decorations and Platform decorations separately.
+Turning Platform presentation off restores the complete previous flat look.
+Native platforms have their own Panelpaper and colour there, and a Reset
 material action. Bend folds supported numerical platforms with their icons
 anchored to the surface; fixed perspective artwork cannot fold and explains
 that on the page. Procedural materials preserve texture under tint and opacity.

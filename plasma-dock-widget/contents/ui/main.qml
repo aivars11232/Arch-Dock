@@ -1086,6 +1086,16 @@ PlasmoidItem {
                 return;
             }
             if (added < 1 || !(room.capacity >= 0) || room.count + added <= room.capacity) return;
+            // Dropped things are added all together or not at all.
+            const left = room.capacity - room.count;
+            if (left > 0) {
+                fullNotice = (left === 1
+                    ? qsTr("Only 1 more icon fits on this panel, so none of the %1 dropped was added.")
+                    : qsTr("Only %1 more icons fit on this panel, so none of the %2 dropped was added.").arg(left))
+                    .arg(added);
+                fullNoticeTimer.restart();
+                return;
+            }
             if (!root.freeSurface) {
                 fullNotice = qsTr("An edge panel holds at most %1 icons; this one has %2. Remove one to add another.")
                     .arg(room.capacity).arg(room.count);
@@ -1313,7 +1323,15 @@ PlasmoidItem {
         text: qsTr("Make it an Arch Dock bar")
         icon.name: "transform-move"
         visible: !root.freeSurface && !root.drawsBarSurface && root.panelId.length > 0
-        onTriggered: root.callDock("moveEdgePanelIntoBar", [root.panelId, Number(Plasmoid.id)])
+        // A panel that stays as it is says so for a few seconds.
+        onTriggered: root.callDock("moveEdgePanelIntoBar", [root.panelId, Number(Plasmoid.id)], function(reply) {
+            if (root.normalizeReply(reply) === false)
+                root.showRefusal(qsTr("This panel could not be made an Arch Dock bar. If it is a copy of another panel, use that one; otherwise try again in a moment."))
+        }, function() {
+            root.showRefusal(dockService.registered
+                ? qsTr("Arch Dock did not answer. Try again in a moment.")
+                : qsTr("Arch Dock is stopped. Start it, then try again."))
+        })
     }
 
     Component {
@@ -2312,6 +2330,9 @@ PlasmoidItem {
                     // is off); it must not invite drops.
                     readonly property bool unbound: root.panelId.length === 0
                         && !Plasmoid.configuration.bootstrapFreeDock
+                    // Whether something dropped here is taken, as the drop
+                    // area below decides it; else the panel does not ask for it.
+                    readonly property bool takesDrops: root.takesDroppedItems && Boolean(root.configuration.acceptDrops)
                     // Arch Dock not running: quit, or not started yet. Start
                     // ends a Quit and starts it (see retry()).
                     readonly property string message: !dockService.registered
@@ -2319,8 +2340,12 @@ PlasmoidItem {
                         : root.requestFailed
                             ? qsTr("Could not load dock entries")
                             : unbound
-                                ? qsTr("This widget has no panel. Create one in Panel Studio: Panels, then New free panel at the end of the panel list, or with Add Panel > Arch Dock Circular Free Dock; then remove this widget.")
-                                : qsTr("Drop applications or folders here, from the application menu or a file manager")
+                                ? qsTr("This widget has no panel. Open Arch Dock from the application menu, pick Free panel and press Add to desktop, or use the desktop's Add Panel > Arch Dock Circular Free Dock. Then remove this widget.")
+                                : takesDrops
+                                    ? qsTr("Drop applications or folders here, from the application menu or a file manager")
+                                    : root.panelType === "tasks"
+                                        ? qsTr("No open applications")
+                                        : qsTr("This panel is empty and takes no drops. To add icons, turn on Accept drops in Panel Studio under Panels > Behavior.")
                     function retry() {
                         if (dockService.registered)
                             root.refresh()
@@ -2344,7 +2369,8 @@ PlasmoidItem {
                             : Kirigami.Units.iconSizes.medium
                         height: width
                         source: dockService.registered
-                            ? (root.requestFailed ? "data-error" : emptyHint.unbound ? "dialog-information" : "list-add")
+                            ? (root.requestFailed ? "data-error" : emptyHint.unbound || !emptyHint.takesDrops
+                                ? "dialog-information" : "list-add")
                             : "network-disconnect"
                         // White on the dark notice over icons, as its words
                         // are; elsewhere the panel's own colours.

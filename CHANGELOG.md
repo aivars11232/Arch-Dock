@@ -211,8 +211,10 @@ what that brought up is corrected too.
   colour is changed but not applied; switching 3D off brings that setting
   back.
 - Removing an imported picture gives the panel or stand back the look it had
-  before it. A colour or picture chooser left open closes when Panel Studio
-  goes to another panel.
+  before it while Panel Studio is still open. Later it gets the plain look:
+  Glass, Default on a free panel drawn in 3D, Same as the panel for a stand. A
+  colour or picture chooser left open closes when Panel Studio goes to another
+  panel.
 - A panel's thickness or length changed elsewhere while a new edge waits is
   kept on the new edge. "Placement detail" names the setting Plasma refused.
 - An icon size changed together with the panel's thickness is no longer lost.
@@ -237,7 +239,8 @@ what that brought up is corrected too.
 - After an interrupted profile change, Arch Dock says to press Recover
   Interrupted Apply on the Profiles page instead of asking you to wait.
 - Removing the picture of a panel in a saved profile gives that panel its own
-  earlier look back, not the one of the panel on the desktop.
+  earlier look back while Panel Studio is still open (later the plain look),
+  not the one of the panel on the desktop.
 - An exported profile carries the imported pictures of its panels, stands and
   folder stands.
 - A profile is no longer refused for creating too many free panels after the
@@ -457,7 +460,7 @@ what that brought up is corrected too.
   and as seen straight on, no longer stretched. Hover animations keep the
   pointer as they turn or move an icon, hops have their full length, and
   the Glow animation lights the icon. A hologram's light leaves its stand's
-  lens. The same for Arch Dock's own bars in 3D.
+  lens.
 
 - **A panel moved to another kind of edge keeps its thickness.** Moving a
   panel between a top or bottom edge and a side edge (Panels > General >
@@ -547,7 +550,7 @@ what that brought up is corrected too.
   Icons > Indicators shows on Launcher edge panels and bars, whose running
   applications are marked; not on Empty panels, whose items never run.
 
-- **3D edge panels and bars keep their Panelpaper list.** Drawn in 3D, an
+- **3D edge panels keep their Panelpaper list.** Drawn in 3D, an
   edge panel's Appearance page showed the Panelpaper heading with no list
   under it, and a Reset material button that did nothing. The list is back,
   with the look's own settings beside it, as when the panel is flat, and the
@@ -564,13 +567,13 @@ what that brought up is corrected too.
   animation the pointer starts. It did so for free panels only; edge panels
   and bars now too.
 
-- **Pedestal height for Auto stands on 3D edge panels.** On a 3D edge panel
-  or bar, Pedestals > 3D offers Pedestal height while Shape is Auto, up to
+- **Pedestal height for Auto stands on 3D edge panels.** On a 3D edge
+  panel, Pedestals > 3D offers Pedestal height while Shape is Auto, up to
   1.2 icon sizes (a free panel's goes to 2). A stand reaching toward the
   viewer, such as a tall Auto column or a column at a great Thickness,
   covered its icon; each icon now clears its stand as it is seen.
 
-- **Render quality on 3D edge panels.** A 3D edge panel's or bar's 3D page
+- **Render quality on 3D edge panels.** A 3D edge panel's 3D page
   offers Render quality under Tilt, as a free panel's does: Low, Medium (the
   default since 26 November) or High.
 
@@ -721,10 +724,10 @@ what that brought up is corrected too.
   over. Profiles now wait only for panels that are still there, and what a
   panel's dock last said (edit mode, an open menu, a drag) goes with the
   panel, so a profile that brings the same panel back finds it free.
-  Bottom, Top and Side stay in the panel list, hidden, when Plasma deletes
-  their Plasma panel; deleted while Plasma's edit mode is on, they no
-  longer hold Profiles up either, from the moment Arch Dock sees that the
-  Plasma panel is gone (about half a minute after Plasma deletes it).
+  Bottom, Top and Side are kept, hidden, when Plasma deletes their Plasma
+  panel; deleted while Plasma's edit mode is on, they no longer hold
+  Profiles up either, from the moment Arch Dock sees that the Plasma panel
+  is gone (about half a minute after Plasma deletes it).
 
 - **Hide for maximized windows after use and after a KWin restart.** On
   Bottom, Top and Side, which Plasma holds, using the panel over a maximized
@@ -786,10 +789,9 @@ what that brought up is corrected too.
   itself (stands or holograms on an always-shown panel) draws its grown icons
   and glow there too; any other moved panel keeps them inside itself until
   Arch Dock takes the move, as before. These are put back from the panel's own
-  settings when the editing ends: Plasma's Fill, which Panel Studio does not
-  offer yet, Windows go below, a move to another screen (the whole move, its
-  edge, alignment, spot and length with it), a move to an edge the panel's
-  look is not drawn along and what was set together with it (a hiding set with
+  settings when the editing ends: Windows go below, a move to another screen
+  (the whole move, its edge, alignment, spot and length with it), a move to
+  an edge the panel's look is not drawn along and what was set together with it (a hiding set with
   it is still taken), a thickness under 48 pixels (made 48, the least Arch
   Dock takes) and a hiding set on a switched-off panel. Plasma's Floating and
   Opacity, which Arch Dock does not set, stay as Plasma's settings leave them.

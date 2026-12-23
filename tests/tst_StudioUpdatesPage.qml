@@ -155,6 +155,19 @@ TestCase {
         compare(JSON.stringify(visibleControls(item).sort()), JSON.stringify(data.wanted.slice().sort()))
     }
 
+    // Nothing known since the last start: the page says when Arch Dock last
+    // looked, and "not looked yet" only where it never did.
+    function test_notLookedSaysWhenItLastLooked() {
+        const before = page("not-looked")
+        compare(findChild(before, "updates-status-title").text, "Last looked: 27 Nov at 14:05")
+        const never = page("not-looked", "", "", "", { lastLooked: "" })
+        compare(findChild(never, "updates-status-title").text, "Not looked for updates yet.")
+    }
+
+    function test_theSwitchSaysWhatItSwitches() {
+        compare(findChild(page("up-to-date"), "updates-check-automatically").Accessible.name, "Look for updates by itself")
+    }
+
     function test_stopIsNeverCancel() {
         for (const step of ["download", "check", "password"]) {
             const item = page("updating", step)

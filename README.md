@@ -54,10 +54,10 @@ uninstalling are in [the installation guide](docs/INSTALL.md).
 
 ## What it does
 
-**Looks.** Nineteen looks for a panel (glass, crystal, neon, aurora,
+**Looks.** Eighteen looks for a panel (glass, crystal, neon, aurora,
 metallic, organic, river, magma, picture…), with 243 real texture pictures
 for the material looks (CC0 photographs of real materials, not drawn noise), glow with its own reach
-and intensity, your own picture as "panelpaper", and relief. **261 panel
+and intensity, your own picture as "panelpaper", and relief. **160 panel
 decorations** in families such as gems, stone, precious metals, nature,
 magic, alien, sci-fi, starships and energy, every one recolourable (main
 and light colours, palettes, picture hue and strength, metal). Sixteen
@@ -72,10 +72,10 @@ stands and pedestals; holograms, their projector light rising from the
 middle of the panel and turned away from the screen's edge; icons mirrored
 in water on the river look. Icons always face you.
 
-**Icons.** Six icon styles, six shapes, tiles with thirteen textures,
+**Icons.** Six icon styles, six shapes, tiles with seventeen textures,
 per-icon properties (your own picture, chosen in KDE's file window, and
 label), running and attention markers, badges and progress, window
-previews, and folder icons whose contents open as a fan, arc, ring, grid or
+previews, and folder icons whose contents open as a fan, ring, grid or
 Möbius strip, or along the dock, sorted and sized as you choose (Icons in
 the folder's menu), with previews.
 

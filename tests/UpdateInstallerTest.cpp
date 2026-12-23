@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
@@ -538,6 +539,7 @@ private Q_SLOTS:
     void aLookKeepsARestartToDo();
     void doneShowsWhatItFixed();
     void anAnswerFromTheFutureCountsAsOld();
+    void theFirstOpeningOfThePageLooks();
     void theRestartStepShowsWhileItWaits();
     void openingStudioChecksRestartNeeded();
     void aReleaseTheSystemCannotTakeIsAProblem();
@@ -547,6 +549,7 @@ private Q_SLOTS:
     void finishOutlastsL30AndAReleaseItCannotTake();
     void finishOutlastsARestartThatWaitedTooLong();
     void readyNoticeOnlyForAReleaseItCanTake();
+    void theReadyNoticeCountsTheFixes();
     void anAnsweredLookIsTheDaysLook();
     void plasmasLineShowsWhileTheFinisherEnds();
     void anOldResultNeverAnswersForTheNextFinisher();
@@ -704,6 +707,10 @@ void UpdateInstallerTest::theLockStopsBeforeThePasswordWindow()
             return QStringLiteral("line %1").arg(updates->lineCode());
         if ((line == QLatin1String("L15")) != updates->details().contains(QLatin1String("sudo rm /var/lib/pacman/db.lck")))
             return QStringLiteral("details %1").arg(updates->details());
+        // A problem's page has Try Again; Update Now comes back after it.
+        const QString said = line == QLatin1String("L15") ? updates->details() : updates->line();
+        if (!said.contains(QLatin1String("press Try Again, then Update Now")))
+            return QStringLiteral("no button named in %1").arg(said);
         return QString();
     };
     QCOMPARE(attempt({QStringLiteral("pacman")}, QStringLiteral("L14")), QString());
@@ -1222,7 +1229,8 @@ void UpdateInstallerTest::afterTheInstall()
 
 // Restart Arch Dock: no password, the same guards, and the marker
 // "installed" before the finisher. A Restart the guards refuse while Studio
-// is closed answers with one "Arch Dock was not updated" notice carrying L30.
+// is closed answers with one "Arch Dock was not restarted" notice carrying L30,
+// or L37 for an interrupted profile change; so does one that waited in vain.
 void UpdateInstallerTest::restartArchDockNeedsNoPassword()
 {
     m_runner.installedVersion = Newer;
@@ -1246,11 +1254,36 @@ void UpdateInstallerTest::restartArchDockNeedsNoPassword()
     QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
     QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
     QCOMPARE(m_notices.size(), 2);
-    QCOMPARE(m_notices.last(), QStringLiteral("UpdateProblem | Arch Dock was not updated | %1 | Open Updates").arg(updates->line()));
+    const QString notRestarted = QStringLiteral("UpdateProblem | Arch Dock was not restarted | %1 | Open Updates");
+    QCOMPARE(m_notices.last(), notRestarted.arg(updates->line()));
     QCOMPARE(m_runner.systemdRuns(), 0);
     QVERIFY(!UpdateHold::held());
-
     m_previewActive = false;
+
+    m_profileBusy = true;
+    m_profileRecovery = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L37"));
+    QCOMPARE(m_notices.size(), 3);
+    QCOMPARE(m_notices.last(), notRestarted.arg(updates->line()));
+    m_profileBusy = false;
+    m_profileRecovery = false;
+
+    // Plasma's own settings stay at work on a panel until the wait is over.
+    m_plasmaEditing = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->state(), QStringLiteral("restarting"));
+    QVERIFY(waitFor([&] { return updates->state() != QLatin1String("restarting"); }));
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+    QCOMPARE(m_notices.size(), 4);
+    QCOMPARE(m_notices.last(), notRestarted.arg(updates->line()));
+    QCOMPARE(m_runner.systemdRuns(), 0);
+    QVERIFY(!UpdateHold::held());
+    m_plasmaEditing = false;
+
+    writeResult(QStringLiteral("done"), Newer);
     updates->restartArchDock();
     QCOMPARE(updates->state(), QStringLiteral("restarting"));
     QVERIFY(UpdateHold::held());
@@ -1680,22 +1713,53 @@ void UpdateInstallerTest::doneShowsWhatItFixed()
     QVERIFY(!QFile::exists(path(QStringLiteral("state/installing.sig"))));
 }
 
-// The last answer counts for a day; one dated in the future (a clock set
-// back since) counts as old, so the page looks again.
+// For the daily look by itself the last answer counts for a day; one dated in
+// the future (a clock set back since) counts as old.
 void UpdateInstallerTest::anAnswerFromTheFutureCountsAsOld()
 {
     publish(release(Newer));
     QSettings().setValue(QStringLiteral("updates/lastAnswer"), QDateTime::currentDateTimeUtc().addSecs(-3600));
     {
         auto updates = updater();
-        updates->pageOpened();
+        QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
         QTest::qWait(300);
         QCOMPARE(updates->state(), QStringLiteral("not-looked"));
+        QVERIFY(m_server.requests.isEmpty());
     }
     QSettings().setValue(QStringLiteral("updates/lastAnswer"), QDateTime::currentDateTimeUtc().addDays(2));
     auto updates = updater();
-    updates->pageOpened();
+    QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
     QVERIFY(waitFor([&] { return found(*updates); }));
+}
+
+// After a new start nothing is known of an earlier look's answer: the first
+// opening of the page looks, however new that answer is, and the next one
+// shows what it found. With the daily look off the page does not look.
+void UpdateInstallerTest::theFirstOpeningOfThePageLooks()
+{
+    publish(release(Newer));
+    const auto lookedAnHourAgo = []
+    { QSettings().setValue(QStringLiteral("updates/lastAnswer"), QDateTime::currentDateTimeUtc().addSecs(-3600)); };
+    lookedAnHourAgo();
+    {
+        auto updates = updater();
+        updates->pageOpened();
+        QVERIFY(waitFor([&] { return found(*updates); }));
+        const qsizetype asked = m_server.requests.size();
+        updates->pageOpened();
+        QTest::qWait(200);
+        QCOMPARE(m_server.requests.size(), asked);
+        QCOMPARE(updates->state(), QStringLiteral("found"));
+    }
+    lookedAnHourAgo();
+    QSettings().setValue(QStringLiteral("updates/checkAutomatically"), false);
+    const qsizetype asked = m_server.requests.size();
+    auto updates = updater();
+    updates->pageOpened();
+    QTest::qWait(300);
+    QCOMPARE(updates->state(), QStringLiteral("not-looked"));
+    QCOMPARE(m_server.requests.size(), asked);
+    QVERIFY(!updates->lastLooked().isEmpty());
 }
 
 // Installed, the restart waits for Studio's draft: the page shows the
@@ -1916,6 +1980,30 @@ void UpdateInstallerTest::readyNoticeOnlyForAReleaseItCanTake()
     QVERIFY(waitFor([&] { return found(*updates); }));
     QCOMPARE(m_notices.size(), 1);
     QVERIFY2(m_notices.first().startsWith(QStringLiteral("UpdateFound | Arch Dock %1 is ready").arg(Newer)), qPrintable(m_notices.first()));
+}
+
+// The "ready" notice names the first thing a release fixes and how many more
+// there are.
+void UpdateInstallerTest::theReadyNoticeCountsTheFixes()
+{
+    m_studioOpen = false;
+    const QJsonObject valid = m_valid;
+    const auto restore = qScopeGuard([&] { m_valid = valid; });
+    QString notes;
+    for (const auto &[line, text] : {std::pair{"- **First.** Text.\n", "First."},
+                                     std::pair{"- **Second.** Text.\n", "First. and 1 more fix."},
+                                     std::pair{"- **Third.** Text.\n", "First. and 2 more fixes."}})
+    {
+        notes += QString::fromLatin1(line);
+        m_valid.insert(QStringLiteral("release_notes"), notes);
+        publish(release(Newer));
+        QSettings().remove(QStringLiteral("updates"));
+        m_notices.clear();
+        auto updates = updater();
+        QVERIFY(findUpdate(*updates));
+        QCOMPARE(m_notices, QStringList{QStringLiteral("UpdateFound | Arch Dock %1 is ready | %2 | Update…")
+                                            .arg(Newer, QString::fromLatin1(text))});
+    }
 }
 
 // A look GitHub answered is the day's look, whatever it found (here a

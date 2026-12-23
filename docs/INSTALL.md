@@ -76,7 +76,8 @@ journal says how to start Arch Dock again.
 An edge bar of Arch Dock's own (one that can stand beside others on the same
 screen edge) is shown by a second program, `arch-dock-bars`, not by Plasma.
 Panel Studio adds every new edge panel as a bar, including a panel a preset
-is tried on, and brings a hidden Bottom, Top or Side panel back as one.
+is tried on. A Bottom, Top or Side panel that was never a Plasma panel is
+shown as a bar too; one that was switched off or removed comes back as it was.
 The backend starts it while there are such bars, starts it again if it stops
 unexpectedly or does not come up (at most five times within two minutes, and
 again once the bars change), and stops it when the last bar goes or Arch Dock
@@ -111,16 +112,16 @@ Turning **Platform presentation** on (Panels > 3D) keeps the design made
 flat: the generated platform follows the Dock layout, with the look's
 colours, opacity and tiles, and with **Platform width** at 0 (Auto) its
 band is as wide as the flat look's line and as deep in proportion. Set a
-width to make the band wider; choose a Material or Texture to replace the
-look's own surface.
+width to make the band wider; choose another **Panelpaper** (Panels >
+Appearance) to replace the look's own surface.
 
 ## Pedestals
 
 The stands under the icons have their own page, **Pedestals**, in Panel
 Studio. A new panel has none. Under **Icon stands**, choose a **Shape**:
 None, Auto (a column in the panel's own material; on a 3D panel as tall as
-Pedestals > 3D > Pedestal height, up to 2 icon sizes, on an edge panel or a
-bar up to 1.2), or one of Column, Plate, Disc, Ring, Saucer,
+Pedestals > 3D > Pedestal height, up to 2 icon sizes, on an edge panel up to
+1.2), or one of Column, Plate, Disc, Ring, Saucer,
 Cube, Hexagon, Octagon, Star, Cone, Pyramid, Dome, Orb, Bowl, Pillar,
 Tiered, Goblet, Hourglass, Crystal and Halo. Then its **Size** and
 **Thickness**, its **Float height** (the gap the icon floats above it), a
@@ -150,9 +151,10 @@ colour, opacity, glow and motion; with it off they follow the icon stands.
 
 Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
 
-- **Edge panels** (bottom, top, side) are Plasma panels of their own. Pick
-  one in Panel Studio's panel list (Panels) and press the button beside the
-  list, which carries its name, to show it. A panel
+- **Edge panels** (top, bottom, left, right) stand on an edge of the screen.
+  To add one, open Arch Dock from the application menu: Panel Studio starts on
+  its page for a new panel. Pick **Top edge**, **Bottom edge**, **Left edge**
+  or **Right edge** and press **Add to desktop**. A panel
   whose **Visibility** is Auto-hide stays in view while Panel Studio edits
   it; after that it stays out of sight until the pointer touches its screen
   edge; Studio says so under its actions. Choose Always on
@@ -164,61 +166,79 @@ Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
   an edge panel on its edge: stacked above a panel that is Always visible,
   but drawn over a panel that hides itself (Auto-hide or Dodge windows), so
   give your own panel Always visible to stack them or use a free edge. An
-  edge panel draws the flat looks and the horizontal skins; 3D, baked
-  looks, ring and arc layouts and rotation belong to free panels.
-- **Free panels** are desktop widgets. Create one in Panel Studio: Panels,
-  then **New free panel** at the end of the panel list and the button beside
-  it (it appears on the desktop), or with the
+  edge panel held by Plasma draws the flat looks and, on a top or bottom
+  edge, the horizontal skins; without a skin it can also be drawn in 3D as a
+  tilted plate. A bar is always flat. Baked looks, ring and arc layouts and
+  rotation belong to free panels.
+- **Free panels** are desktop widgets. Open Arch Dock from the application
+  menu, pick **Free panel** and press **Add to desktop**, or use the
   desktop's **Add Panel > Arch Dock Circular Free Dock**. The "Arch Dock" entry
   in Plasma's widget list is the same widget without a panel behind it; a
   widget added from there explains where panels are created.
 
-A free panel keeps its settings when its widget disappears from Plasma (the
-widget was removed, or lost with a desktop layout change). Studio then shows
-**Desktop widget: Missing** on the panel's General page and offers **Put back
-on the desktop**, which creates a new widget with the saved settings at the
-saved position. Arch Dock logs a warning when it notices a widget is gone.
-**Remove panel** discards the record.
+If Plasma loses a free panel's widget, for example with a desktop layout
+change, Arch Dock puts it back by itself, with its settings at its saved
+position. **Desktop widget** on the panel's **Panels > General** page says
+whether it is on the desktop.
 
-In Panel Studio, select the panel and open **Icons > Appearance**. The single
-**Style** selector sits beside **Shape**, **Diameter** and **Logo size**.
-**Style default** keeps each style's signature shape; the six explicit choices
-are Rounded, Square, Squircle, Circle, Hexagon and Diamond. Outline thickness
-and body, outline and glow colours appear where the style draws them. Empty
-colours use its own palette. Dark Orb starts without a pedestal; enabling
-**Pedestal** reveals its height and colour. Blue Pedestal and Red Pedestal
-presets enable it.
+**Remove Panel** in a panel's right-click menu takes it off the desktop. Its
+settings are kept: Panel Studio's page for a new panel lists the ten panels
+removed last under **Removed panels**, and **Bring back** adds one again as it
+was. Bottom, Top and Side are only hidden; pick their edge there to show them
+again.
 
-**Icon Tiles > From icon style** uses that style's frame. Plain Original remains
-unframed at rest until an explicit shape or tile treatment is chosen.
-**Custom tile** retains shape, fill colour, opacity, border colour and border
-width independently of the panel surface. **Show tiles by default** controls
-the panel default; an explicit Icon Properties visibility override takes
-precedence for that entry. Texture offers None and the thirteen panel
-materials. Thickness draws a bevel in 2D and a solid tile depth in 3D. Horizontal
-and vertical offsets and scale place the real glyph on its tile. On a native
-3D panel, bevel, material and elevation also apply. Tiles travel with their
-icons, whose glyphs stay upright during orbit. **Reset tile options** preserves
-custom shape, fill, border and opacity while resetting the additional options.
+To change a panel, right-click it and choose **Configure Arch Dock…**. Panel
+Studio then edits that panel.
+
+**Icons > Appearance** has the **Icon style**. **Diameter**, **Logo size**,
+**Outline thickness** and the body and outline colours appear where the style
+draws them; an empty colour uses the style's own.
+
+Dark Orb starts without a pedestal. Turn on **Pedestal** under **Icon style
+pedestal** on the **Pedestals** page to get one and to set its height and
+colour. The Blue Pedestal and Red Pedestal presets turn it on.
+
+**Icon Tiles** holds the tiles behind the icons:
+
+- **Show tiles by default** is the panel's own choice; the choice made for a
+  single icon in its Icon Properties comes first.
+- **Tile appearance** is **From icon style** (that style's frame) or **Custom
+  tile**, with a fill colour, opacity and border of your own. Plain Original
+  has no frame until you choose a shape or a custom tile.
+- **Shape** is Style default (each style's own shape), Rounded, Square,
+  Squircle, Circle, Hexagon or Diamond.
+- On a flat panel, **Look** gives the tile one of seventeen materials, or
+  None, and **Tile thickness** gives it depth. On a 3D panel each tile is a
+  glass bubble; **3D tile elevation** lifts it.
+- The horizontal and vertical offsets and **Icon scale on tile** place the
+  icon on its tile.
+- **Reset tile options** puts the look, thickness, offsets, scale and
+  elevation back; the shape, fill, border and opacity stay.
 
 The live preview shows the draft in both 2D and 3D. Apply saves it; Cancel
 restores the last saved values. The application's real glyph and interaction
 area are retained.
 
-**Panel Themes / Skins** separates **Flat looks** from **Platform looks**.
-Loading a platform turns its presentation on and remembers the complete flat
-look. Turn **Platform presentation** off on **Panels > 3D** to restore that
-look exactly. A platform with perspective artwork also offers **Use true 3D**:
-turning that off returns to its artwork while keeping platform presentation.
+**Panels > Appearance** has the panel's look:
 
-On a procedural surface, **Appearance > Theme** chooses one of thirteen
-textured materials. Colour tints the texture and opacity scales the surface;
-sparkle starts at zero and is offered only for Crystal and Plasma. A look
-with its own artwork or native material explains where its controls are.
-With true 3D active, **Platform colour**, **Material** and **Texture** on
-**Panels > 3D** edit the drawn platform; **Reset material** restores the look's
-own defaults. **Bend** folds supported numerical platforms with icons anchored
-to the surface. Fixed perspective artwork explains that it cannot fold.
+- **Panelpaper** is the surface the panel wears: one of seventeen built-in
+  ones, or **Imported picture**, a picture of your own. **Color** tints it and
+  **Opacity** makes it see-through. **Sparkle intensity** starts at zero and
+  is there for Crystal and Plasma only.
+- On a free panel drawn in 3D the Panelpaper list also has **Default**, the
+  surface the panel's own design gives it. **Platform colour** tints the
+  platform, and **Reset material** puts the surface back.
+- **Panel decorations** remake the panel's outline. **Decoration** has the
+  large list; **Flat decorations** and **Platform decorations** are ready-made
+  themes; **Decoration package > Import…** brings in one of your own. Loading
+  a platform decoration turns **Platform presentation** on and remembers the
+  whole flat look.
+
+Turn **Platform presentation** off on **Panels > 3D** to get that flat look
+back exactly. A platform that also has perspective artwork offers **Use true
+3D** there: turned off, the panel shows the artwork and stays a platform.
+**Bend**, on the same page, folds a platform drawn in 3D, its icons with it;
+perspective artwork cannot fold.
 
 In **Panels**, use the arrows beside the tab strip when all tabs do not fit.
 Horizontal wheel input or Shift-wheel also pans the tabs. Ordinary vertical
@@ -668,8 +688,8 @@ Updating:
   try again.
 - "Arch Dock could not save a copy of your settings first, so nothing was
   installed. Check that your home folder has free space, then try again."
-- "Another program is installing software right now. Press Update Now again
-  when it has finished."
+- "Another program is installing software right now. When it has finished,
+  press Try Again, then Update Now."
 - "An earlier software install was cut off and left its lock behind, so
   nothing was installed. It also blocks your own system updates. Copy Details
   has the steps that clear it." See [Leftover install lock](#leftover-install-lock).
@@ -749,8 +769,8 @@ not even with `sudo pacman -Syu`.
    Konsole window that is installing.
 2. Paste this line into Konsole and type your password:
    `sudo rm /var/lib/pacman/db.lck`
-3. Run your usual system update (`sudo pacman -Syu`) before pressing
-   **Update Now** again.
+3. Run your usual system update (`sudo pacman -Syu`), then press
+   **Try Again** in Panel Studio > Updates, and **Update Now**.
 
 ### If Arch Dock does not come back
 
@@ -898,11 +918,14 @@ faces out of it:
   the folder and the children on its arc. **Fan opening** (40 to 160 degrees,
   90 by default) sets how wide it opens.
 - **Grid**: rows of children in a popup beside the folder.
-- **Arc**: the children on an arc centred on the folder, all at one distance
-  from it.
 - **Ring**: a second circle beside the folder with the children on it. **Ring
   size** is **Small** (just big enough for the children) or **Same as panel**
   (the dock's own radius, offered on panels that have one).
+- **Möbius Strip** (free panels): the children on a band shaped like an ∞
+  beside the folder.
+
+A free panel saved with **Arc**, which is no longer in the list, opens its
+folders as an arc as before.
 
 Fan opening and Ring size appear only while their layout is chosen, and
 Along the dock reach while Along the dock is. On an edge panel or a bar Fan

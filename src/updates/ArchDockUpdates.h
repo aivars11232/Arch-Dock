@@ -151,7 +151,8 @@ public:
     void setCheckAutomatically(bool on);
     [[nodiscard]] bool attention() const;
 
-    // The page was opened: a look when the last answer is a day old.
+    // The page was opened: a look when nothing is known yet and the daily
+    // look is on.
     Q_INVOKABLE void pageOpened();
     Q_INVOKABLE void check();
     // Update Now, once unapplied Studio changes were applied or discarded.
@@ -174,8 +175,10 @@ public:
     // Arch Dock restarts for it, L36 while the finisher's last step still
     // runs after Plasma's line shows.
     [[nodiscard]] QString quitRefusal() const;
-    // A refused Quit as a notice: the menu's Quit has no window of its own.
-    void tellQuitRefused();
+    // A refused Quit as a notice that says why (`message`), also when a
+    // profile and not the update refuses it: the menu's Quit has no window of
+    // its own.
+    void tellQuitRefused(const QString &message);
 
 Q_SIGNALS:
     void changed();
@@ -183,6 +186,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void checkRestartNeeded();
+    void dailyTick();
     void sessionPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
 
 private:
@@ -196,7 +200,6 @@ private:
     void quitAfterStop();
     bool answerFresh() const;
     void lookedAt(const LookResult &result);
-    void dailyTick();
     void readAfterRestart();
     void waitForFinisher();
     bool guardsAllow(QString *line) const;
@@ -216,6 +219,10 @@ private:
     void waitForPacman(std::function<void()> then);
     void installed();
     void startFinisher(const QString &version);
+    // The installed update's restart cannot go on now (`guardLine`: the line
+    // guardsAllow() gave, if any): the page says what to do first, and so does
+    // a notice while Studio is closed.
+    void restartHeldBack(const QString &guardLine);
     void watchResult(const QString &version);
     void problemAfterPassword(const QString &line, const QString &details = {});
     // The verified release being installed, kept for the next start's Done.
