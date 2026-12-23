@@ -22,6 +22,13 @@ namespace
 constexpr const char *BarIdKey = "archDockBar";
 // Where a widget keeps the key its bar's record knows it by.
 constexpr const char *WidgetKeyEntry = "archDockWidget";
+// Where the layout keeps what the bars taken away held, a group for each bar
+// by its id, and there the bars' ids, the last taken away last.
+constexpr const char *KeptBarsGroup = "KeptBars";
+constexpr const char *KeptBarsList = "Bars";
+// How many of them are kept: more than the profiles and the removed panels
+// of one user hold.
+constexpr int KeptBarsLimit = 100;
 
 Plasma::Types::Location location(const QString &edge)
 {
@@ -60,6 +67,32 @@ bool changeSetting(KConfigLoader *settings, const QString &name, const QString &
     return true;
 }
 
+QStringList listSetting(const Plasma::Containment *containment, const QString &name)
+{
+    KConfigLoader *settings = containment->configScheme();
+    const KConfigSkeletonItem *item = settings ? settings->findItemByName(name) : nullptr;
+    return item ? item->property().toString().split(QLatin1Char(';'), Qt::SkipEmptyParts) : QStringList{};
+}
+
+BarArrangement arrangementOf(const Plasma::Containment *containment)
+{
+    return {listSetting(containment, QStringLiteral("AppletOrder")),
+            listSetting(containment, QStringLiteral("Arrangement")),
+            listSetting(containment, QStringLiteral("AppletGaps"))};
+}
+
+void setArrangement(Plasma::Containment *containment, const BarArrangement &arrangement)
+{
+    KConfigLoader *settings = containment->configScheme();
+    const auto change = [settings](const QString &name, const QStringList &list)
+    { return changeSetting(settings, name, list.join(QLatin1Char(';'))); };
+    const bool order = change(QStringLiteral("AppletOrder"), arrangement.order);
+    const bool places = change(QStringLiteral("Arrangement"), arrangement.places);
+    const bool gaps = change(QStringLiteral("AppletGaps"), arrangement.gaps);
+    if (order || places || gaps)
+        settings->save();
+}
+
 // A widget moved to a bar from a Plasma panel keeps its settings: each one
 // written as Plasma kept it, then read again by the widget's own settings.
 void giveSettings(Plasma::Applet *applet, const QVariantMap &groups)
@@ -82,6 +115,79 @@ void giveSettings(Plasma::Applet *applet, const QVariantMap &groups)
     }
     if (KConfigLoader *settings = applet->configScheme())
         settings->load();
+}
+
+KConfigGroup keptBars(const Plasma::Corona *corona)
+{
+    return KConfigGroup(corona->config(), QString::fromLatin1(KeptBarsGroup));
+}
+
+// The settings a bar's widget had when its bar was taken away.
+KConfigGroup keptWidget(const Plasma::Corona *corona, const QString &bar, const QString &key)
+{
+    return keptBars(corona).group(bar).group(QStringLiteral("Widgets")).group(key);
+}
+
+void forgetKeptBar(const Plasma::Corona *corona, const QString &bar)
+{
+    KConfigGroup all = keptBars(corona);
+    QStringList bars = all.readEntry(KeptBarsList, QStringList());
+    if (!bars.removeOne(bar))
+        return;
+    all.group(bar).deleteGroup();
+    all.writeEntry(KeptBarsList, bars);
+}
+
+void keepBar(const Plasma::Corona *corona, const Plasma::Containment *containment)
+{
+    const QString bar = BarCorona::barId(containment);
+    forgetKeptBar(corona, bar);
+    bool widgets = false;
+    QHash<QString, QString> keys;
+    const QList<Plasma::Applet *> applets = containment->applets();
+    for (const Plasma::Applet *applet : applets)
+    {
+        if (applet->destroyed())
+            continue;
+        const bool dock = applet->pluginName() == QLatin1String(BarCorona::DockPlugin);
+        const QString key = dock ? BarWidget::dockKey() : applet->config().readEntry(WidgetKeyEntry, QString());
+        if (key.isEmpty())
+            continue;
+        keys.insert(QString::number(applet->id()), key);
+        // A widget holding a containment of its own (the system tray) keeps
+        // its choices there and names it by its id, which goes with the bar;
+        // the bar's next one starts anew.
+        if (dock || !applet->pluginMetaData().value(QStringLiteral("X-Plasma-ContainmentType")).isEmpty())
+            continue;
+        KConfigGroup kept = keptWidget(corona, bar, key);
+        applet->config().copyTo(&kept);
+        widgets = true;
+    }
+    const BarArrangement arrangement = renamedArrangement(arrangementOf(containment), keys);
+    if (!widgets && arrangement.places.isEmpty())
+        return;
+    KConfigGroup all = keptBars(corona);
+    KConfigGroup kept = all.group(bar);
+    kept.writeEntry("Order", arrangement.order);
+    kept.writeEntry("Places", arrangement.places);
+    kept.writeEntry("Gaps", arrangement.gaps);
+    QStringList bars = all.readEntry(KeptBarsList, QStringList());
+    bars.append(bar);
+    while (bars.size() > KeptBarsLimit)
+        all.group(bars.takeFirst()).deleteGroup();
+    all.writeEntry(KeptBarsList, bars);
+}
+
+// How a bar now made again was arranged when it was taken away, by the applet
+// ids its widgets (given by key) have now. Nothing when the bar was not kept
+// or its record lists other widgets than it held: it then follows the record.
+BarArrangement keptArrangement(const Plasma::Corona *corona, const QString &bar, const QHash<QString, QString> &ids)
+{
+    const KConfigGroup kept = keptBars(corona).group(bar);
+    const BarArrangement away{kept.readEntry("Order", QStringList()), kept.readEntry("Places", QStringList()),
+                              kept.readEntry("Gaps", QStringList())};
+    const BarArrangement back = renamedArrangement(away, ids);
+    return back.order.size() == away.order.size() && back.order.size() == ids.size() ? back : BarArrangement{};
 }
 
 // The dock widget learns which panel it draws from its own settings, the
@@ -172,7 +278,10 @@ Plasma::Containment *BarCorona::barContainment(const BarRecord &record)
     // A new bar is written down at once; later changes are saved by Plasma
     // as they come.
     if (made)
+    {
+        forgetKeptBar(this, record.id);
         requireConfigSync();
+    }
     return found;
 }
 
@@ -207,7 +316,7 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     const QList<Plasma::Applet *> applets = containment->applets();
     for (Plasma::Applet *applet : applets)
     {
-        if (applet->destroyed() || applet->pluginName() == QLatin1String(DockPlugin))
+        if (applet->destroyed() || applet->pluginName() == QLatin1String(DockPlugin) || m_returning.contains(applet))
             continue;
         const QString key = applet->config().readEntry(WidgetKeyEntry, QString());
         const bool listed = std::any_of(record.widgets.cbegin(), record.widgets.cend(),
@@ -226,6 +335,7 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     // In the record's order: Plasma's panels keep theirs the same way, as
     // the applet ids in the containment's AppletOrder setting.
     QStringList order;
+    QHash<QString, QString> ids;
     for (const BarWidget &widget : record.widgets)
     {
         Plasma::Applet *applet = widget.dock() ? dock : byKey.value(widget.key);
@@ -238,7 +348,14 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
             {
                 KConfigGroup settings = applet->config();
                 settings.writeEntry(WidgetKeyEntry, widget.key);
-                giveSettings(applet, widget.settings);
+                if (const KConfigGroup kept = keptWidget(this, record.id, widget.key); kept.exists())
+                {
+                    kept.copyTo(&settings);
+                    if (KConfigLoader *scheme = applet->configScheme())
+                        scheme->load();
+                }
+                else
+                    giveSettings(applet, widget.settings);
                 rememberWidget(applet, widget.key);
                 requireConfigSync();
             }
@@ -248,12 +365,27 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
         if (applet)
         {
             order.append(QString::number(applet->id()));
+            ids.insert(widget.key, order.constLast());
             trimMenus(applet);
         }
     }
-    KConfigLoader *settings = containment->configScheme();
-    if (changeSetting(settings, QStringLiteral("AppletOrder"), order.join(QLatin1Char(';'))))
-        settings->save();
+
+    // What was arranged by dragging on the bar agrees with the moves asked
+    // for from there; an order changed anywhere else rearranges the bar.
+    BarArrangement kept = arrangementOf(containment);
+    if (kept.order.isEmpty())
+        kept = keptArrangement(this, record.id, ids);
+    bool ownMove = false;
+    if (const auto asked = m_ownMoves.constFind(record.id); asked != m_ownMoves.cend())
+    {
+        const QString moved = ids.value(asked->first);
+        const int index = std::min(asked->second, int(order.size()) - 1);
+        ownMove = order == movedInOrder(kept.order, moved, index);
+        if (order.indexOf(moved) == index || (order != kept.order && kept.order.contains(moved)))
+            m_ownMoves.erase(asked);
+    }
+    setArrangement(containment, ownMove ? BarArrangement{order, kept.places, kept.gaps}
+                                        : reorderedArrangement(kept, order, dock ? QString::number(dock->id()) : QString()));
 }
 
 void BarCorona::dropWidget(QObject *containment, const QString &plugin, int index)
@@ -271,8 +403,15 @@ void BarCorona::moveWidget(QObject *containment, QObject *applet, int index)
         return;
     const QString key = widget->pluginName() == QLatin1String(DockPlugin) ? QStringLiteral("dock")
                                                                           : m_widgetKeys.value(widget);
-    if (!key.isEmpty())
-        Q_EMIT widgetMoved(bar, key, std::max(0, index));
+    if (key.isEmpty())
+        return;
+    expectMove(bar, key, index);
+    Q_EMIT widgetMoved(bar, key, std::max(0, index));
+}
+
+void BarCorona::expectMove(const QString &barId, const QString &key, int index)
+{
+    m_ownMoves.insert(barId, {key, std::max(0, index)});
 }
 
 void BarCorona::removeWidget(QObject *containment, QObject *applet)
@@ -284,6 +423,24 @@ void BarCorona::removeWidget(QObject *containment, QObject *applet)
     const QString key = m_widgetKeys.value(widget);
     if (!key.isEmpty())
         Q_EMIT widgetRemoveRequested(bar, key);
+}
+
+bool BarCorona::keepRestoredWidget(const QString &barId, Plasma::Applet *applet, const QString &key)
+{
+    m_returning.remove(applet);
+    if (key.isEmpty())
+        return false;
+    if (!applet || applet->destroyed())
+    {
+        // Removed again before the answer came.
+        Q_EMIT widgetRemovedByUser(barId, key);
+        return false;
+    }
+    KConfigGroup settings = applet->config();
+    settings.writeEntry(WidgetKeyEntry, key);
+    rememberWidget(applet, key);
+    requireConfigSync();
+    return true;
 }
 
 QUrl BarCorona::widgetExplorerUrl() const
@@ -354,6 +511,7 @@ void BarCorona::rememberWidget(Plasma::Applet *applet, const QString &key)
         {
             m_widgetKeys.remove(applet);
             m_removing.remove(applet);
+            m_returning.remove(applet);
         });
     }
     m_widgetKeys.insert(applet, key);
@@ -364,13 +522,22 @@ void BarCorona::watchWidgets(Plasma::Containment *containment)
     if (m_watched.contains(containment))
         return;
     m_watched.insert(containment);
-    // A bar's widget window adds a widget straight into the bar (a double
-    // click, or Enter): Arch Dock takes it out and adds it to the bar's
-    // record instead, at the bar's end, from where the bar then holds it.
+    // A widget the user removed and brought back (Plasma's Undo) still has
+    // its key, and goes back into the bar's record. A bar's widget window adds
+    // a widget straight into the bar (a double click, or Enter): Arch Dock
+    // takes it out and adds it to the bar's record instead, at the bar's end,
+    // from where the bar then holds it.
     connect(containment, &Plasma::Containment::appletAdded, &m_widgetWatch, [this, containment](Plasma::Applet *applet)
     {
-        if (m_widgetWindow.isEmpty() || m_creating || m_widgetKeys.contains(applet)
-            || applet->pluginName() == QLatin1String(DockPlugin))
+        if (m_creating || m_widgetKeys.contains(applet) || applet->pluginName() == QLatin1String(DockPlugin))
+            return;
+        if (const QString key = applet->config().readEntry(WidgetKeyEntry, QString()); !key.isEmpty())
+        {
+            m_returning.insert(applet);
+            Q_EMIT widgetRestoredByUser(barId(containment), key, applet);
+            return;
+        }
+        if (m_widgetWindow.isEmpty())
             return;
         const QString plugin = applet->pluginName();
         m_removing.insert(applet);
@@ -391,6 +558,8 @@ void BarCorona::removeBar(Plasma::Containment *containment)
 {
     if (!containment)
         return;
+    keepBar(this, containment);
+    m_ownMoves.remove(barId(containment));
     // Its widgets go with it, by no one's own removal.
     const QList<Plasma::Applet *> applets = containment->applets();
     for (Plasma::Applet *applet : applets)

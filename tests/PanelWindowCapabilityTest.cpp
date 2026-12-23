@@ -5233,6 +5233,18 @@ void PanelWindowCapabilityTest::barWidgetsFollowTheirOperations()
     QVERIFY(backend.barWidgetRemoved(bar, second));
     QVERIFY(!backend.removeBarWidget(bar, second));
     QCOMPARE(held(), QStringList{QStringLiteral("dock")});
+
+    // A widget installed after the list was read can be added at once: the
+    // list is read here while Qt finds no plugins, the clock's among them.
+    const QStringList pluginFolders = QCoreApplication::libraryPaths();
+    const auto pluginsBack = qScopeGuard([&pluginFolders] { QCoreApplication::setLibraryPaths(pluginFolders); });
+    QCoreApplication::setLibraryPaths({});
+    const QVariantList before = backend.availableBarWidgets();
+    QVERIFY(std::none_of(before.cbegin(), before.cend(), [&clock](const QVariant &widget)
+                         { return widget.toMap().value("plugin").toString() == clock; }));
+    QCoreApplication::setLibraryPaths(pluginFolders);
+    QVERIFY(!backend.addBarWidget(bar, clock).isEmpty());
+    QCOMPARE(held(), (QStringList{QStringLiteral("dock"), clock}));
 }
 
 // Panel Studio's Widgets page is a bar's: it lists the bar's widgets in their
@@ -17349,6 +17361,22 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     QVERIFY(!compact.contains(QStringLiteral("dialog.topMargin")));
     // A closed popup takes no input, as in Plasma's own popup container.
     QVERIFY(compact.contains(QStringLiteral("enabled: dialog.visible")));
+    // A widget with no panel face of its own shows Plasma's default one, with
+    // its badge, and opens while something is dragged over it.
+    const QString face = sourceText(QStringLiteral("plasma-bar-shell/contents/applet/DefaultCompactRepresentation.qml"))
+                             .simplified();
+    for (const QString &code : {
+             QStringLiteral("active: defaultCompactRepresentation.plasmoidItem.expandedOnDragHover"),
+             QStringLiteral("text: defaultCompactRepresentation.plasmoidItem.badgeText")})
+        QVERIFY2(face.contains(code),
+                 qPrintable(QStringLiteral("DefaultCompactRepresentation.qml no longer has: ") + code));
+    // The system tray's button on a bar's end is sized anew when the end
+    // piece or the tray's icons change size.
+    const QString barItem = sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified();
+    for (const QString &code : {
+             QStringLiteral("onWidthChanged: root.resizeTrayExpander()"),
+             QStringLiteral("function onIconSizeChanged() { root.resizeTrayExpander() }")})
+        QVERIFY2(barItem.contains(code), qPrintable(QStringLiteral("The bar's main.qml no longer has: ") + code));
 
     // The dock reads Visible as saved: a Panel Studio draft that switches the
     // panel off leaves the dock where it is drawn until Apply saves it.

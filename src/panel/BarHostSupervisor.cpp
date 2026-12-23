@@ -25,9 +25,13 @@ namespace
 // A host that stops this often within this while is not started again
 // until the bars change.
 constexpr int StartsAllowed = 5;
-constexpr qint64 StartWindowMs = 60 * 1000;
+constexpr qint64 StartWindowMs = 2 * 60 * 1000;
 constexpr int RestartDelayMs = 1000;
 constexpr int StartCheckMs = 15000;
+// A host that never comes up is started once in every check and restart
+// delay: the while must hold more of those than the starts allowed, or it
+// would be started without end.
+static_assert(StartWindowMs > qint64(StartsAllowed) * (StartCheckMs + RestartDelayMs));
 }
 
 BarHostSupervisor::BarHostSupervisor(QObject *parent)
@@ -214,7 +218,7 @@ void BarHostSupervisor::startHost()
     if (m_starts.size() >= StartsAllowed)
     {
         qWarning() << "Arch Dock's bar host stopped" << m_starts.size()
-                   << "times within a minute; it is not started again until the bars change.";
+                   << "times within two minutes; it is not started again until the bars change.";
         return;
     }
     m_starts.append(now);

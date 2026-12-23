@@ -233,6 +233,41 @@ write_records '[
 ]'
 expect 'the widget taken off the list leaves the bar' 'org.archdock.dock:-' bar_b_holds
 
+# A bar taken off the list and listed again (another profile, and back) has
+# its widgets as they were, though the list says nothing of their settings;
+# what the layout kept of it meanwhile is let go.
+bar_d_clock() {
+    python3 - "$layout" <<'PY'
+import re, sys
+groups, current = {}, None
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if line.startswith("["):
+        current = tuple(re.findall(r"\[([^\]]*)\]", line)); groups.setdefault(current, {})
+    elif "=" in line and current is not None:
+        key, value = line.split("=", 1); groups[current][key] = value
+clock = ""
+for group, values in groups.items():
+    if values.get("archDockWidget") == "wdclock":
+        clock += ("kept " if group[0] == "KeptBars" else "bar ") + groups.get(group + ("Appearance",), {}).get("showDate", "-")
+print(clock or "none")
+PY
+}
+two_bars='
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "center", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500},
+  {"id": "bar-b", "type": "launcher", "edge": "bottom", "alignment": "end", "thickness": 76,
+   "lengthMode": "fixed", "fixedLength": 400, "offset": 40}'
+bar_d() {
+    printf '{"id": "bar-d", "type": "empty", "edge": "left", "alignment": "start", "thickness": 50, "lengthMode": "fixed", "fixedLength": 300, "widgets": [{"key": "dock"}, {"key": "wdclock", "plugin": "org.kde.plasma.digitalclock"%s}]}' "$1"
+}
+write_records "[$two_bars, $(bar_d ', "settings": {"Appearance": {"showDate": "false"}}')]"
+expect 'a clock set not to show the date' 'bar false' bar_d_clock
+write_records "[$two_bars]"
+expect 'its bar gone, the clock'"'"'s settings are kept' 'kept false' bar_d_clock
+write_records "[$two_bars, $(bar_d '')]"
+expect 'its bar back, the clock is as it was' 'bar false' bar_d_clock
+
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.
 write_records '[

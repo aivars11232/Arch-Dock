@@ -473,6 +473,17 @@ ContainmentItem {
         x: root.vertical ? (root.width - width) / 2 : root.width - (root.endCaps.end + width) / 2
         y: root.vertical ? root.height - (root.endCaps.end + height) / 2 : (root.height - height) / 2
         opacity: root.lightReach(root.vertical ? y : x, width)
+        // The button on it follows its size, and the tray's icons'.
+        onWidthChanged: root.resizeTrayExpander()
+    }
+    Connections {
+        target: root.trayExpander
+        ignoreUnknownSignals: true
+        function onIconSizeChanged() { root.resizeTrayExpander() }
+    }
+    function resizeTrayExpander() {
+        if (root.trayApplet !== null && endCap.width > 0)
+            root.seatTrayExpander()
     }
     function seat(slot) {
         const item = slot.applet

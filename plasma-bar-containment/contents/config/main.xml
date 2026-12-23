@@ -13,14 +13,16 @@
         </entry>
         <!-- The free room each widget or group of icons keeps before it, so
              it stands where it was dropped: "token:pixels" joined by ";",
-             the token an applet id or "group:<id>". Written by the bar. -->
+             the token an applet id or "group:<id>". Written with the
+             Arrangement. -->
         <entry name="AppletGaps" type="String">
             <default></default>
         </entry>
         <!-- The widgets and the dock's groups of icons in their order along
              the bar, as arranged by dragging: applet ids and "group:<id>"
-             joined by ";". Written by the bar; what it does not name follows
-             the record's order. -->
+             joined by ";". Written by the bar, and by the bar host when the
+             record's order is changed elsewhere (Panel Studio); what it does
+             not name follows the record's order. -->
         <entry name="Arrangement" type="String">
             <default></default>
         </entry>

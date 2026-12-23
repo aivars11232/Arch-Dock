@@ -1305,7 +1305,8 @@ private:
     bool setBarWidgets(const QString &panelId, const QList<ArchDock::Bars::BarWidget> &widgets);
     // The installed Plasma widgets a bar can hold, by plugin id (each a map
     // of its name, icon, description and category), read once and again
-    // whenever the list for Panel Studio is asked for.
+    // whenever the list for Panel Studio is asked for, or a widget to add is
+    // not in it.
     const QVariantMap &installedBarWidgets(bool reread = false) const;
     BarHostSupervisor m_barHost;
     // The Update button (Panel Studio > Updates).

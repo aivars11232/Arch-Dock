@@ -12,6 +12,8 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <utility>
+
 namespace Plasma
 {
 class Applet;
@@ -46,13 +48,21 @@ public:
     // Every bar this corona holds, and which bar a containment is.
     QList<Plasma::Containment *> barContainments() const;
     static QString barId(const Plasma::Containment *containment);
-    // Removes a bar for good, with what it holds.
+    // Takes a bar off the screen, with what it holds. Its widgets' settings
+    // and their places along it are kept, for a bar that comes back (with a
+    // profile, or a removed panel brought back).
     void removeBar(Plasma::Containment *containment);
     // A Plasma widget dropped on a bar (from Plasma's widget explorer) at a
     // place along it, counted in the bar's widgets before the drop.
     Q_INVOKABLE void dropWidget(QObject *containment, const QString &plugin, int index);
     // A bar's widget dragged to another place along it in edit mode.
     Q_INVOKABLE void moveWidget(QObject *containment, QObject *applet, int index);
+    // A move in a bar's record asked for from the bar itself, which already
+    // shows it: the bar's arrangement stays as it is once the record follows.
+    void expectMove(const QString &barId, const QString &key, int index);
+    // The key a widget brought back by Plasma's Undo now has in its bar's
+    // record, empty when it could not be added there. Whether it stays.
+    bool keepRestoredWidget(const QString &barId, Plasma::Applet *applet, const QString &key);
     // A bar's widget taken out with its remove button in edit mode.
     Q_INVOKABLE void removeWidget(QObject *containment, QObject *applet);
     // Plasma's own widget explorer page, which a bar's widget window holds.
@@ -64,6 +74,10 @@ Q_SIGNALS:
     // A widget was removed from a bar through its own menu, not because the
     // bar's record no longer lists it.
     void widgetRemovedByUser(const QString &barId, const QString &key);
+    // A widget the user removed is back (Plasma's Undo), for Arch Dock to add
+    // to the bar's record again; keepRestoredWidget answers. The key is the
+    // one it had.
+    void widgetRestoredByUser(const QString &barId, const QString &key, Plasma::Applet *applet);
     // A widget dropped on a bar, for Arch Dock to add to the bar's record.
     void widgetDropped(const QString &barId, const QString &plugin, int index);
     // A bar's widget moved along it, for Arch Dock to move in the record.
@@ -84,11 +98,17 @@ private:
 
     // Widgets this corona is removing itself, which are no user's removal.
     QSet<Plasma::Applet *> m_removing;
+    // Widgets brought back by Plasma's Undo that the bar's record does not
+    // list yet: they stay until Arch Dock has answered.
+    QSet<Plasma::Applet *> m_returning;
     QSet<Plasma::Containment *> m_watched;
     QSet<Plasma::Applet *> m_trimmed;
     // The key each bar widget was made with: a widget's own settings go with
     // it when it is removed.
     QHash<Plasma::Applet *, QString> m_widgetKeys;
+    // The last move asked for from each bar itself, until its record has
+    // followed: the widget's key and its place.
+    QHash<QString, std::pair<QString, int>> m_ownMoves;
     // A widget this corona is adding to a bar from its record.
     bool m_creating = false;
     // Where a bar's widget window shows, empty while none does.

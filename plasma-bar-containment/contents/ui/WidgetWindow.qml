@@ -34,10 +34,6 @@ Item {
             for (const applet of applets)
                 root.widgetExplorer.uninstall(applet)
             applets = []
-            if (!sidePanel.visible && root.widgetExplorer) {
-                root.widgetExplorer.destroy()
-                root.widgetExplorer = null
-            }
         }
         interval: 60000
         onTriggered: uninstall()
@@ -60,8 +56,13 @@ Item {
         LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityOnDemand
         LayerShell.Window.activateOnShow: true
         onVisibleChanged: {
-            if (!visible)
-                root.closed()
+            if (visible)
+                return
+            // The bar unloads this window once it closed, the timer with it:
+            // the widgets marked to be uninstalled go now.
+            pendingUninstallTimer.stop()
+            pendingUninstallTimer.uninstall()
+            root.closed()
         }
         mainItem: Loader {
             id: sidePanelStack

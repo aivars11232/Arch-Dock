@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -42,6 +43,37 @@ QList<BarWidget> normalizedBarWidgets(const QList<BarWidget> &widgets);
 // id>", and written back the same way.
 QList<BarWidget> barWidgetsFromEntries(const QStringList &entries);
 QStringList barWidgetEntries(const QList<BarWidget> &widgets);
+
+// How a bar stands arranged, as its containment keeps it in its settings
+// AppletOrder, Arrangement and AppletGaps: what it holds in its record's
+// order, the places along it, once anything on it was dragged, of its widgets
+// and of its dock's groups of icons ("group:<id>"), and the free room kept
+// before them ("<place>:<pixels>"). The widgets and the dock go by one name
+// each in all three: their applet ids there, their keys while the bar is
+// away.
+struct BarArrangement
+{
+    QStringList order;
+    QStringList places;
+    QStringList gaps;
+
+    bool operator==(const BarArrangement &) const = default;
+};
+
+// An order with one of its names moved to another place in it, as the
+// backend moves a widget in a bar's record.
+QStringList movedInOrder(const QStringList &order, const QString &name, int index);
+
+// A bar's arrangement once its record's order was changed elsewhere than by
+// dragging on the bar (in Panel Studio, by a profile): what was arranged
+// follows the new order, the dock's groups of icons together in the dock's
+// place, and what moved lets go of the free room it kept. A widget added or
+// removed alone rearranges nothing.
+BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringList &order, const QString &dock);
+
+// An arrangement with its widgets and its dock called by other names, given
+// by the ones they have; what has no other name is left out.
+BarArrangement renamedArrangement(const BarArrangement &arrangement, const QHash<QString, QString> &names);
 
 // A key no widget in the list has yet.
 QString newWidgetKey(const QList<BarWidget> &widgets);

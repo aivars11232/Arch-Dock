@@ -18,7 +18,8 @@ Item {
     property int editRoomBefore: 0
     property int editRoomAfter: 0
     // How far the window reaches past the bar's start and end for its glow,
-    // set by the bar host. The pointer passes through there.
+    // set by the bar host. The pointer passes through there, but for a strip
+    // at the screen's edge along a bar that hides (below).
     property int glowRoomBefore: 0
     property int glowRoomAfter: 0
     readonly property int roomBefore: Math.max(editRoomBefore, glowRoomBefore)
@@ -66,7 +67,11 @@ Item {
     // something (given in the containment's coordinates); everywhere else
     // there it passes through to what lies under it. The bar's own part
     // reaches the window's outer side, the edge gap with it where that takes
-    // the pointer, and past its ends the room edit mode's + stands in. The
+    // the pointer, and past its ends the room edit mode's + stands in. A
+    // bar that hides also takes it along the screen's edge past its ends, in
+    // the rooms of its glow: KWin shows the bar where the pointer hits the
+    // edge anywhere along its window, and the bar learns that it is shown,
+    // and later that it may hide again, only from the pointer on it. The
     // outline is set even with nothing past the bar (then
     // the whole window): Plasma places the popups and tooltips of the bar's
     // widgets against its bounds, and without one it put them at the window's
@@ -83,11 +88,20 @@ Item {
                 : root.edge === "left" ? Qt.rect(gap, start, across, along)
                 : root.edge === "right" ? Qt.rect(root.reachPast, start, across, along)
                 : Qt.rect(start, root.reachPast, along, across)
-            if (!root.containment)
-                return [bar]
-            const place = Qt.point(root.containment.x, root.containment.y)
-            return [bar].concat((root.containment.shownPastRects || []).map(rect =>
-                Qt.rect(place.x + rect.x, place.y + rect.y, rect.width, rect.height)))
+            // KWin puts the pointer that hit the edge one pixel back from it,
+            // so the strips are two deep.
+            const deep = 2
+            const end = (root.vertical ? root.height : root.width) - start - along
+            const strips = (root.edgeGapTakesPointer ? [[0, start], [start + along, end]] : [])
+                .filter(([from, length]) => length > 0)
+                .map(([from, length]) => root.edge === "top" ? Qt.rect(from, 0, length, deep)
+                    : root.edge === "left" ? Qt.rect(0, from, deep, length)
+                    : root.edge === "right" ? Qt.rect(root.width - deep, from, deep, length)
+                    : Qt.rect(from, root.height - deep, length, deep))
+            const place = root.containment ? Qt.point(root.containment.x, root.containment.y) : Qt.point(0, 0)
+            const shown = root.containment ? root.containment.shownPastRects || [] : []
+            return [bar].concat(shown.map(rect =>
+                Qt.rect(place.x + rect.x, place.y + rect.y, rect.width, rect.height)), strips)
         }
     }
 }

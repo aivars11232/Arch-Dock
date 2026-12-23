@@ -5,7 +5,7 @@ import QtTest
 // fills the window, but for the room the window reaches past the bar's inner
 // side for its dock's stands and holograms, where only what the dock shows
 // takes the pointer, and the gap at the screen's edge a hiding bar's window
-// covers, which takes the pointer with the bar.
+// covers, which takes the pointer with the bar. And the bar's widget window.
 TestCase {
     id: testCase
     name: "BarView"
@@ -182,6 +182,7 @@ TestCase {
     function test_theGlowPastTheEndsLetsThePointerThrough(data) {
         const vertical = data.edge === "left" || data.edge === "right"
         const view = makeView(data.edge, 40, [Qt.rect(20, -10, 20, 5)])
+        view.edgeGapTakesPointer = false
         compare(view.wantedEndReach, 0, "a bar that asks for no room past its ends")
         view.containment.wantedEndReach = 49.2
         compare(view.wantedEndReach, 50, "how far the glow shines past the ends is read from the bar")
@@ -192,6 +193,7 @@ TestCase {
         compareRect(view.containment, vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 300, vertical ? 300 : 60,
                     "the bar keeps its place and its length")
         const shape = inputShape(view)
+        compare(shape.rects.length, 2)
         compareRect(shape.rects[0], vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 300, vertical ? 300 : 60,
                     "the bar alone takes the pointer")
         compareRect(shape.rects[1], view.containment.x + 20, view.containment.y - 10, 20, 5,
@@ -202,5 +204,71 @@ TestCase {
                     "with edit mode's room the bar still keeps its place")
         compareRect(shape.rects[0], vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 330, vertical ? 330 : 60,
                     "and the room of edit mode's + takes the pointer")
+    }
+
+    // A bar that hides is shown by the pointer hitting the screen's edge
+    // anywhere along its window, the rooms of its glow included: a strip at
+    // the edge takes the pointer there, so the bar knows it is on it and when
+    // it has gone. The rest of the glow lets it through.
+    function test_aHidingBarTakesThePointerAlongItsGlowAtTheEdge_data() {
+        return [
+            { tag: "top", edge: "top", before: [0, 0, 50, 2], after: [350, 0, 20, 2] },
+            { tag: "bottom", edge: "bottom", before: [0, 106, 50, 2], after: [350, 106, 20, 2] },
+            { tag: "left", edge: "left", before: [0, 0, 2, 50], after: [0, 350, 2, 20] },
+            { tag: "right", edge: "right", before: [106, 0, 2, 50], after: [106, 350, 2, 20] }
+        ]
+    }
+
+    function test_aHidingBarTakesThePointerAlongItsGlowAtTheEdge(data) {
+        const vertical = data.edge === "left" || data.edge === "right"
+        const view = makeView(data.edge, 40, [], 8)
+        compare(inputShape(view).rects.length, 1, "with no glow past its ends, the bar alone")
+        view.glowRoomBefore = 50
+        view.glowRoomAfter = 20
+        if (vertical) view.height = 370; else view.width = 370
+        const shape = inputShape(view)
+        compare(shape.rects.length, 3)
+        const b = data.before, a = data.after
+        compareRect(shape.rects[1], b[0], b[1], b[2], b[3], "the edge before the bar")
+        compareRect(shape.rects[2], a[0], a[1], a[2], a[3], "the edge after the bar")
+        view.editRoomAfter = 30
+        if (vertical) view.height = 380; else view.width = 380
+        compare(shape.rects.length, 2, "edit mode's room takes the pointer whole, past the glow")
+        view.edgeGapTakesPointer = false
+        compare(shape.rects.length, 1, "a bar that stays shown leaves the edge past its ends free")
+    }
+
+    // Widgets marked to be uninstalled in a bar's widget window wait a minute
+    // there; the window is unloaded as it closes, so they go then.
+    Component {
+        id: explorerComponent
+        QtObject {
+            property var uninstalled: []
+            function uninstall(plugin) { uninstalled = uninstalled.concat([plugin]) }
+        }
+    }
+
+    function test_theWidgetWindowUninstallsAsItCloses() {
+        const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/WidgetWindow.qml"))
+        verify(component.status === Component.Ready, component.errorString())
+        const explorer = createTemporaryObject(explorerComponent, testCase)
+        const window = createTemporaryObject(component, testCase, { screenHeight: 200, widgetExplorer: explorer })
+        verify(window)
+        tryCompare(window, "shown", true)
+        let pending = null
+        for (let index = 0; index < window.data.length; ++index)
+            if (window.data[index] && window.data[index].applets !== undefined)
+                pending = window.data[index]
+        verify(pending, "the widgets marked to be uninstalled are kept in the window")
+        let uninstalledAtClose = -1
+        window.closed.connect(() => uninstalledAtClose = explorer.uninstalled.length)
+        pending.applets = ["org.example.one", "org.example.two"]
+        pending.restart()
+        compare(explorer.uninstalled.length, 0, "they wait while the window shows")
+        window.close()
+        tryCompare(window, "shown", false)
+        compare(explorer.uninstalled, ["org.example.one", "org.example.two"])
+        compare(uninstalledAtClose, 2, "before the bar is told the window closed")
+        verify(!pending.running)
     }
 }

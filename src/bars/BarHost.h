@@ -12,9 +12,15 @@
 #include <QUrl>
 
 #include <memory>
+#include <utility>
 
 class QDBusServiceWatcher;
 class QScreen;
+
+namespace Plasma
+{
+class Applet;
+}
 
 namespace ArchDock::Bars
 {
@@ -61,7 +67,9 @@ private:
     void scheduleLayout();
     void layoutBars();
     void evaluateBars();
-    void addDroppedWidget(const QString &barId, const QString &plugin, int index);
+    // Adds a widget to a bar's record at a place in it: one dropped on the
+    // bar, or `restored`, one the user removed from it and brought back.
+    void addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored = nullptr);
     [[nodiscard]] bool popupOpen(const BarWindow *bar) const;
     [[nodiscard]] QScreen *screenFor(const BarRecord &record) const;
 
@@ -85,6 +93,9 @@ private:
     QList<QRect> m_plasmaSides;
     // A bar's own widget window, kept clear of the same way.
     QRect m_widgetWindow;
+    // The place in its bar's record of each widget the user removed through
+    // its own menu, by bar and key: Plasma's Undo brings it back there.
+    QHash<std::pair<QString, QString>, int> m_removedPlaces;
     bool m_fetching = false;
     bool m_fetchAgain = false;
     bool m_fetchingWindows = false;

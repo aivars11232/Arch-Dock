@@ -75,6 +75,82 @@ private slots:
             widgets.append({key, QStringLiteral("org.kde.plasma.digitalclock")});
         }
     }
+
+    void aMovedWidgetStandsWhereItWasPut()
+    {
+        const QStringList order{QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3")};
+        QCOMPARE(movedInOrder(order, QStringLiteral("1"), 1),
+                 (QStringList{QStringLiteral("2"), QStringLiteral("1"), QStringLiteral("3")}));
+        QCOMPARE(movedInOrder(order, QStringLiteral("3"), 0),
+                 (QStringList{QStringLiteral("3"), QStringLiteral("1"), QStringLiteral("2")}));
+        QCOMPARE(movedInOrder(order, QStringLiteral("1"), 99),
+                 (QStringList{QStringLiteral("2"), QStringLiteral("3"), QStringLiteral("1")}));
+        QCOMPARE(movedInOrder(order, QStringLiteral("4"), 0), order);
+    }
+
+    // A bar arranged by dragging: the dock (applet 2) in two groups with
+    // widget 3 between them, widget 1 before and widget 4 after.
+    void anArrangedBarFollowsANewOrder_data()
+    {
+        QTest::addColumn<QStringList>("order");
+        QTest::addColumn<QStringList>("places");
+        QTest::addColumn<QStringList>("gaps");
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        // As arranged: the same order changes nothing.
+        QTest::newRow("same") << list("1 2 3 4") << list("1 group:a 3 group:b 4")
+                              << list("1:10 group:b:20 3:30 4:40");
+        // Two widgets changed places, and let go of their room.
+        QTest::newRow("widgets") << list("1 2 4 3") << list("1 group:a group:b 4 3") << list("1:10 group:b:20");
+        // A widget past the dock: the dock's groups keep their room.
+        QTest::newRow("past the dock") << list("2 1 3 4") << list("group:a group:b 1 3 4")
+                                       << list("group:b:20 3:30 4:40");
+        // The dock itself, further than one place.
+        QTest::newRow("the dock") << list("1 3 4 2") << list("1 3 4 group:a group:b") << list("1:10 3:30 4:40");
+        // Another order altogether.
+        QTest::newRow("all") << list("4 3 2 1") << list("4 3 group:a group:b 1") << QStringList{};
+        // A widget added or removed moves nothing.
+        QTest::newRow("added") << list("5 1 2 3 4") << list("1 group:a 3 group:b 4")
+                               << list("1:10 group:b:20 3:30 4:40");
+        QTest::newRow("removed") << list("1 2 4") << list("1 group:a 3 group:b 4")
+                                 << list("1:10 group:b:20 3:30 4:40");
+        // Another profile's bar, with other widgets in another order.
+        QTest::newRow("changed and moved") << list("2 5 1 4") << list("group:a group:b 5 1 4")
+                                           << list("group:b:20 3:30 4:40");
+    }
+
+    void anArrangedBarFollowsANewOrder()
+    {
+        QFETCH(QStringList, order);
+        QFETCH(QStringList, places);
+        QFETCH(QStringList, gaps);
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3 4"), list("1 group:a 3 group:b 4"), list("1:10 group:b:20 3:30 4:40")};
+        const BarArrangement now = reorderedArrangement(kept, order, QStringLiteral("2"));
+        QCOMPARE(now.order, order);
+        QCOMPARE(now.places, places);
+        QCOMPARE(now.gaps, gaps);
+        // A bar nothing was dragged on follows its record's order by itself.
+        const BarArrangement plain{kept.order, {}, {}};
+        QCOMPARE(reorderedArrangement(plain, order, QStringLiteral("2")).places, QStringList{});
+    }
+
+    // A bar taken away and brought back: its widgets have new applet ids.
+    void anArrangementOutlivesItsWidgetsIds()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3"), list("3 group:a 1 group:b"), list("3:30 group:b:20 1:10")};
+        const BarArrangement away = renamedArrangement(kept, {{QStringLiteral("1"), QStringLiteral("w1")},
+                                                             {QStringLiteral("2"), BarWidget::dockKey()},
+                                                             {QStringLiteral("3"), QStringLiteral("w3")}});
+        QCOMPARE(away.order, list("w1 dock w3"));
+        QCOMPARE(away.places, list("w3 group:a w1 group:b"));
+        QCOMPARE(away.gaps, list("w3:30 group:b:20 w1:10"));
+        const BarArrangement back = renamedArrangement(away, {{QStringLiteral("w1"), QStringLiteral("11")},
+                                                              {BarWidget::dockKey(), QStringLiteral("12")}});
+        QCOMPARE(back.order, list("11 12"));
+        QCOMPARE(back.places, list("group:a 11 group:b"));
+        QCOMPARE(back.gaps, list("group:b:20 11:10"));
+    }
 };
 
 QTEST_GUILESS_MAIN(BarWidgetsTest)

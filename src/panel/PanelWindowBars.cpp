@@ -337,7 +337,10 @@ QString PanelWindow::addBarWidget(const QString &panelId, const QString &plugin)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return {};
-    if (profileBusy() || !barHosted(panelId) || !installedBarWidgets().contains(plugin))
+    if (profileBusy() || !barHosted(panelId))
+        return {};
+    // The widget may have been installed since the list was read.
+    if (!installedBarWidgets().contains(plugin) && !installedBarWidgets(true).contains(plugin))
         return {};
     QList<ArchDock::Bars::BarWidget> widgets = barWidgetsOf(panelId);
     const QString key = ArchDock::Bars::newWidgetKey(widgets);

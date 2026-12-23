@@ -7,6 +7,7 @@
 #include "ScreenEdge.h"
 #include "ScreenIdentity.h"
 
+#include <Plasma/Applet>
 #include <Plasma/Containment>
 
 #include <QAction>
@@ -22,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QScreen>
 #include <QSet>
 #include <QWindow>
@@ -59,8 +61,12 @@ BarHost::BarHost(BarCorona *corona, const QUrl &barView, QObject *parent)
     connect(&m_evaluateTimer, &QTimer::timeout, this, &BarHost::evaluateBars);
     // A widget removed through its own menu leaves the bar's record too, or
     // the next list would put it straight back.
-    connect(m_corona, &BarCorona::widgetRemovedByUser, this, [](const QString &barId, const QString &key)
+    connect(m_corona, &BarCorona::widgetRemovedByUser, this, [this](const QString &barId, const QString &key)
     {
+        for (const BarRecord &record : std::as_const(m_records))
+            for (int index = 0; record.id == barId && index < record.widgets.size(); ++index)
+                if (record.widgets.at(index).key == key)
+                    m_removedPlaces.insert({barId, key}, index);
         QDBusMessage call = QDBusMessage::createMethodCall(
             BackendService, BackendPath, BackendInterface, QStringLiteral("barWidgetRemoved"));
         call << barId << key;
@@ -138,7 +144,15 @@ void BarHost::start()
         show << barId;
         QDBusConnection::sessionBus().asyncCall(show);
     });
-    connect(m_corona, &BarCorona::widgetDropped, this, &BarHost::addDroppedWidget);
+    connect(m_corona, &BarCorona::widgetDropped, this,
+            [this](const QString &barId, const QString &plugin, int index) { addWidget(barId, plugin, index); });
+    connect(m_corona, &BarCorona::widgetRestoredByUser, this,
+            [this](const QString &barId, const QString &key, Plasma::Applet *applet)
+    {
+        const auto place = m_removedPlaces.constFind({barId, key});
+        const int index = place != m_removedPlaces.cend() ? *place : int(applet->containment()->applets().size());
+        addWidget(barId, applet->pluginName(), index, applet);
+    });
     connect(m_corona, &BarCorona::widgetRemoveRequested, this, [](const QString &barId, const QString &key)
     {
         QDBusMessage remove = QDBusMessage::createMethodCall(BackendService, BackendPath, BackendInterface,
@@ -171,26 +185,32 @@ void BarHost::start()
     });
 }
 
-void BarHost::addDroppedWidget(const QString &barId, const QString &plugin, int index)
+void BarHost::addWidget(const QString &barId, const QString &plugin, int index, Plasma::Applet *restored)
 {
     // Arch Dock adds the widget to the bar's record, at its end, and moves
-    // it to where it was dropped; the bar then draws it from the record.
+    // it to its place; the bar then draws it from the record.
     QDBusMessage add = QDBusMessage::createMethodCall(BackendService, BackendPath, BackendInterface,
                                                       QStringLiteral("addBarWidget"));
     add << barId << plugin;
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(add), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [barId, plugin, index](QDBusPendingCallWatcher *call)
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, barId, plugin, index, returning = restored != nullptr,
+             applet = QPointer<Plasma::Applet>(restored)](QDBusPendingCallWatcher *call)
     {
         call->deleteLater();
         const QDBusPendingReply<QString> reply = *call;
-        if (reply.isError() || reply.value().isEmpty())
+        const QString key = reply.isError() ? QString() : reply.value();
+        if (returning && !m_corona->keepRestoredWidget(barId, applet, key) && !key.isEmpty())
+            return;
+        if (key.isEmpty())
         {
             qWarning().noquote() << "Arch Dock could not add the widget" << plugin << "to the bar" << barId;
             return;
         }
         QDBusMessage move = QDBusMessage::createMethodCall(BackendService, BackendPath, BackendInterface,
                                                            QStringLiteral("moveBarWidget"));
-        move << barId << reply.value() << index;
+        move << barId << key << index;
+        m_corona->expectMove(barId, key, index);
         QDBusConnection::sessionBus().asyncCall(move);
     });
 }
@@ -372,8 +392,8 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
         }
     }
 
-    // A bar no longer listed is gone from Arch Dock: its window and what it
-    // held go with it.
+    // A bar no longer listed is gone from Arch Dock: its window goes, and the
+    // corona keeps what its widgets need should it come back.
     for (auto it = m_bars.begin(); it != m_bars.end();)
     {
         if (listed.contains(it.key()))
