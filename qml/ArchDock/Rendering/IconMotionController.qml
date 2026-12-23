@@ -136,7 +136,9 @@ Item {
     }
 
     // How long a one-shot event stays live: long enough for the profiles that
-    // answer it to finish, and never zero.
+    // answer it to finish, and never zero. A track staggered along the panel
+    // starts later for each place, which no profile's duration counts; an
+    // endless profile plays for 600 ms once its last track has started.
     function pulseLifetime(event) {
         let longest = 0
         const list = root.profiles || []
@@ -145,8 +147,15 @@ Item {
             if (!profile || Runtime.normalizeTrigger(profile.trigger) !== event)
                 continue
             const total = Number(profile.totalDuration)
-            longest = Math.max(longest, isFinite(total) && total > 0
-                ? total : 600)
+            const bounded = isFinite(total) && total > 0
+            const tracks = profile.tracks || []
+            let started = 0
+            for (let place = 0; place < tracks.length; ++place) {
+                const stagger = Number(tracks[place].phase || 0) * Math.max(0, root.entryIndex)
+                started = Math.max(started, stagger
+                    + (bounded ? 0 : Number(tracks[place].delay || 0)))
+            }
+            longest = Math.max(longest, (bounded ? total : 600) + started)
         }
         const scaled = longest / Math.max(0.05, Math.min(10, Number(root.speed) || 1))
         return Math.max(120, Math.round(scaled || 0))

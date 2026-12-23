@@ -17174,6 +17174,9 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode, "
                             "plasmaPanel !== null && plasmaPanel.userConfiguring === true)"),
              QStringLiteral("editMode: root.plasmaEditing revealZoneActive: root.revealZoneActive"),
+             // A hidden panel given another resting state stays hidden
+             // (tst_PanelSurfaceIntegration.qml, wired the same way).
+             QStringLiteral("if (root.hostConcealed) presentationController.applyHostVisibility(false);"),
              QStringLiteral("holdsPlasmaPanelDrops: DockWindowPolicy.holdsPanelDropsOff(plasmaPanel !== null, "
                             "plasmaEditing)"),
              // An edge panel's or bar's names stand beside it on the desktop.

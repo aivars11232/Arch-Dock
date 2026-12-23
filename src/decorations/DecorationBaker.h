@@ -239,6 +239,10 @@ signals:
 private:
     void schedule();
     void start();
+    // Settings changed but not started on yet are started on now: a bake
+    // arriving meanwhile is told apart from theirs. The same settings set
+    // again keep it.
+    void takeNewSettings();
     void setBusy(bool busy);
     void clearPictures(const QString &error);
 

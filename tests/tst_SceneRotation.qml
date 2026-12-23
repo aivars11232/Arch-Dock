@@ -101,6 +101,25 @@ TestCase {
                "offset stays in [0, 360)")
     }
 
+    // The set speed holds where frames come slowly: here one at most every
+    // tenth of a second.
+    function test_slowFramesKeepTheSetSpeed() {
+        const controller = makeController({ mode: "clockwise", available: true, speedDegreesPerSecond: 90,
+                                            movesItems: true, travelAvailable: true, travelSpeed: 2 })
+        const started = Date.now()
+        for (let frame = 0; frame < 6; ++frame) {
+            const drawn = Date.now()
+            while (Date.now() - drawn < 100) {}
+            wait(20)
+        }
+        const seconds = (Date.now() - started) / 1000
+        const turned = controller.angleOffset, travelled = controller.travelOffset
+        verify(turned > 90 * seconds * 0.7 && turned < 90 * seconds * 1.1,
+               "turned " + turned + " degrees in " + seconds + " s")
+        verify(travelled > 2 * seconds * 0.7 && travelled < 2 * seconds * 1.1,
+               "travelled " + travelled + " slots in " + seconds + " s")
+    }
+
     function test_controllerStopsForEveryPauseCondition_data() {
         return [
             { tag: "drag", property: "dragActive" },
@@ -242,6 +261,28 @@ TestCase {
         verify(Math.min(scene.wheelRotationAngle, 360 - scene.wheelRotationAngle) < 1)
         mouseRelease(scene, start.x, start.y)
         compare(scene.rotationDragActive, false)
+    }
+
+    // A click let go on the bare panel while a wheel step turns it past its
+    // start leaves the step as it is: it ends where the wheel took it,
+    // without a swing round.
+    function test_aClickDuringAWheelTurnLeavesTheTurn() {
+        const scene = stillScene()
+        const angles = []
+        scene.wheelRotationAngleChanged.connect(function() { angles.push(scene.wheelRotationAngle) })
+        scene.takeWheel(-120, 0)
+        verify(scene.turnStepping)
+        const angle = scene.wheelRotationAngle
+        verify(angle < 0 && angle > -15, "on its way, at " + angle)
+        scene.rotationDragActive = true
+        scene.endDragMotion()
+        compare(scene.rotationDragActive, false)
+        compare(scene.wheelRotationAngle, angle)
+        tryVerify(function() { return !scene.turnStepping }, 1000)
+        compare(scene.wheelRotationAngle, 345)
+        compare(scene.wheelRotationTarget, 345)
+        verify(angles.every(function(at) { return at >= -15 && at <= 0 || at === 345 }),
+               "no swing round: " + angles.join(", "))
     }
 
     function test_nativeHostsUnsupportedLayoutsAndMissingCapabilityNeverRotate_data() {

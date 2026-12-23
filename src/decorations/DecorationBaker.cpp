@@ -490,6 +490,13 @@ void DecorationBaker::schedule()
     m_delay.start();
 }
 
+void DecorationBaker::takeNewSettings()
+{
+    if (!m_delay.isActive()) return;
+    m_delay.stop();
+    start();
+}
+
 void DecorationBaker::setBusy(bool busy)
 {
     if (m_busy == busy) return;
@@ -573,6 +580,7 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
                                   const ArchDock::DecorationBake &bake)
 {
     // Only the newest settings' pictures are kept.
+    takeNewSettings();
     if (generation != m_generation) return;
     if (!bake.error.isEmpty())
     {
@@ -634,6 +642,7 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const Places 
                                   const std::shared_ptr<const ArchDock::ReliefMesh> &solid,
                                   const std::shared_ptr<const ArchDock::DecorationTubes> &tubes, const QVariantList &iconHeights)
 {
+    takeNewSettings();
     if (generation != m_generation) return;
     m_frames.clear();
     m_surface = surface;

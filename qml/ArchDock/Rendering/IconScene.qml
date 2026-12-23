@@ -595,13 +595,20 @@ Item {
             solidMesh = null
             return
         }
-        if (solidModelled) {
+        // Asked of the model itself: this runs as its answer arrives, when
+        // solidModelled may still hold the answer before.
+        if (solidRelief === "modelled" && solidModel.ready) {
             solidCutter.cancel()
             solidMesh = solidModel
-        } else if (solidRelief !== "modelled" || !solidModel.looking) {
+        } else {
+            // Without an object the model draws nothing: the flat picture
+            // stands in until the picture's own relief is cut.
+            if (solidMesh === solidModel && !solidModel.ready)
+                solidMesh = null
             // (Its object may be about to come: nothing is cut meanwhile.)
-            grabGlyph(function(result) { solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile) },
-                      Qt.size(64, 64))
+            if (solidRelief !== "modelled" || !solidModel.looking)
+                grabGlyph(function(result) { solidCutter.ask(result.image, root.solidRelief, !root.bubbleTile) },
+                          Qt.size(64, 64))
         }
         refreshSolidPicture()
     }

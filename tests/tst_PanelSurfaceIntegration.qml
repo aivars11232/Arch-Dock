@@ -101,6 +101,15 @@ TestCase {
             onHostConcealedChanged:
                 presentationController.applyHostVisibility(!hostConcealed)
 
+            Connections {
+                target: presentationController
+                function onRestingStateChanged() {
+                    presentationController.reset()
+                    if (panel.hostConcealed)
+                        presentationController.applyHostVisibility(false)
+                }
+            }
+
             width: 400
             height: 80
 
@@ -349,6 +358,33 @@ TestCase {
         compare(panel.controller.hostVisible, true)
         compare(panel.controller.surfaceState, surfaceBefore,
                 "the surface came back as it was")
+    }
+
+    // A hidden panel given another resting state stays hidden, and shows
+    // itself in the new state.
+    function test_aHiddenPanelStaysHiddenAsItsRestingStateChanges_data() {
+        return [
+            { tag: "to-open", from: "collapsed", to: "open" },
+            { tag: "to-collapsed", from: "open", to: "collapsed" }
+        ]
+    }
+
+    function test_aHiddenPanelStaysHiddenAsItsRestingStateChanges(data) {
+        const panel = makePanel({ presentationMode: data.from })
+        settle(panel)
+        panel.hostConcealed = true
+        settle(panel)
+        compare(panel.controller.hostVisible, false)
+
+        panel.presentationMode = data.to
+        settle(panel)
+        compare(panel.controller.hostVisible, false, "still off screen")
+        compare(panel.controller.hostPhase, "concealed")
+
+        panel.hostConcealed = false
+        settle(panel)
+        compare(panel.controller.hostVisible, true)
+        compare(panel.controller.surfaceState, data.to)
     }
 
     // A host conceal is an observed fact, so it wins over the guards. A panel

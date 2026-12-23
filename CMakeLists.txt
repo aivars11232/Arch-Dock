@@ -815,9 +815,14 @@ if(BUILD_TESTING)
     src/decorations/IconCutter.h src/decorations/IconCutter.cpp
     src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp)
   target_include_directories(icon-model-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)
-  target_link_libraries(icon-model-test PRIVATE archdock-iconobject Qt6::Gui Qt6::Qml Qt6::Test)
+  target_link_libraries(icon-model-test PRIVATE archdock-iconobject Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+  # One test shows an icon of the rendering module.
+  target_compile_definitions(icon-model-test PRIVATE
+    ARCHDOCK_RENDERING_IMPORT_ROOT="${ARCHDOCK_RENDERING_IMPORT_ROOT}")
+  add_dependencies(icon-model-test archdock-rendering-module)
   add_test(NAME icon-model-test COMMAND icon-model-test)
-  set_tests_properties(icon-model-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set_tests_properties(icon-model-test PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
   # Arch Dock's own bars shown by the bar host in a private KWin: side by side
   # on an edge, each where its list puts it, windows kept clear of them.

@@ -679,6 +679,115 @@ TestCase {
         tryVerify(function() { return one.surfaceLightness > 0.42 }, 5000)
     }
 
+    function row(count) {
+        const result = []
+        for (let index = 0; index < count; ++index)
+            result.push({ id: "org.example.row" + index, displayName: "Row " + index, active: false })
+        return result
+    }
+
+    // A bar draws a middle hilt the same way whatever stood in it before: its
+    // icons parted for one icon too many close up again once that one goes.
+    // Where the icons leave no place wide enough, though there is free room
+    // on both sides of them, they stay parted, and nothing goes back and
+    // forth.
+    function test_aBarsIconsCloseUpOnceTheHiltHasRoom() {
+        const pitch = 42, eight = 8 * pitch - 6
+        const bar = createScene({
+            panelDefinition: definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }),
+            orderedEntries: row(8), surfaceSpanThickness: 76 })
+        const half = bar.hiltHalfLength(bar.iconSize), need = 2 * (half + 4)
+        let length = eight + need + 10
+        // As a bar of a set length lays it out, its icons first.
+        bar.barSetLength = length
+        bar.surfaceSpanAfter = Qt.binding(function() { return Math.max(0, bar.barSetLength - bar.width) })
+        bar.segmentPlaces = { main: 0 }
+        tryVerify(function() { return bar.barHiltAt >= eight + half }, 1000)
+        verify(!bar.barHiltParts)
+        fuzzyCompare(bar.barLength, length, 0.01)
+        fuzzyCompare(bar.barGroups[0].length, eight, 0.01)
+        for (let round = 0; round < 2; ++round) {
+            bar.orderedEntries = row(9)
+            tryVerify(function() { return bar.barHiltParts }, 1000, "nine icons leave the hilt no room")
+            wait(50)
+            verify(bar.barHiltParts)
+            bar.orderedEntries = row(8)
+            tryVerify(function() { return !bar.barHiltParts && bar.barHiltAt >= eight + half }, 1000,
+                      "eight do, in round " + round)
+        }
+        // So does a longer bar.
+        bar.orderedEntries = row(9)
+        tryVerify(function() { return bar.barHiltParts }, 1000)
+        bar.barSetLength = length + pitch
+        tryVerify(function() { return !bar.barHiltParts && bar.barHiltAt >= eight + pitch + half }, 1000)
+
+        // Its icons in the middle, between two spacers.
+        length = eight + pitch + 1.5 * need
+        bar.barSetLength = length
+        bar.segmentPlaces = Qt.binding(function() { return { main: (length - bar.barGroups[0].length) / 2 } })
+        tryVerify(function() { return bar.barHiltParts }, 1000)
+        wait(100)
+        let turns = 0
+        bar.barHiltPartsChanged.connect(function() { ++turns })
+        bar.orderedEntries = row(8)
+        wait(300)
+        verify(bar.barHiltParts, "no place on either side is wide enough")
+        verify(turns <= 2, "closed up and parted " + turns + " times")
+    }
+
+    Component {
+        id: rowLayoutComponent
+        Timer { interval: 30 }
+    }
+
+    // The bar lays its row out anew a frame after its icons close up. Until
+    // then they stand where they did: at the bar's end they leave the room
+    // before them only once they have moved back there.
+    function test_aBarsIconsAtItsEndCloseUpToo() {
+        const nine = 9 * 42 - 6
+        const bar = createScene({
+            panelDefinition: definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }),
+            orderedEntries: row(9), surfaceSpanThickness: 76 })
+        const half = bar.hiltHalfLength(bar.iconSize), need = 2 * (half + 4)
+        bar.surfaceSpanAfter = Qt.binding(function() { return bar.barSetLength - bar.width })
+        const layout = createTemporaryObject(rowLayoutComponent, testCase)
+        layout.triggered.connect(function() {
+            bar.segmentPlaces = { main: bar.barSetLength - bar.barGroups[0].length }
+        })
+        bar.barGroupsChanged.connect(function() { layout.restart() })
+        bar.barLengthChanged.connect(function() { layout.restart() })
+        for (let round = 0; round < 2; ++round) {
+            bar.barSetLength = nine + need - 2
+            tryVerify(function() { return bar.barHiltParts }, 1000, "no room for the hilt")
+            wait(200)
+            verify(bar.barHiltParts)
+            bar.barSetLength = nine + need + 3
+            tryVerify(function() { return !bar.barHiltParts && bar.barHiltAt >= half
+                && bar.barHiltAt <= need + 3 - half }, 1000, "room before the icons, in round " + round)
+            wait(200)
+            verify(!bar.barHiltParts, "and they stay whole")
+        }
+    }
+
+    // A bar that fits its icons is longer by the hilt's gap: that is no room
+    // the icons leave, and an icon less does not close them up.
+    function test_aFittingBarKeepsItsIconsParted() {
+        const bar = createScene({
+            panelDefinition: definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }),
+            orderedEntries: row(9), surfaceSpanBefore: 10, surfaceSpanAfter: 10, surfaceSpanThickness: 76,
+            segmentPlaces: { main: 22 } })
+        tryVerify(function() { return bar.barHiltParts }, 1000)
+        wait(150)
+        let turns = 0
+        bar.barHiltPartsChanged.connect(function() { ++turns })
+        bar.orderedEntries = row(8)
+        wait(250)
+        bar.orderedEntries = row(9)
+        wait(250)
+        verify(bar.barHiltParts)
+        compare(turns, 0)
+    }
+
     // The panel drawn along an Arch Dock bar keeps the bar's widgets inside
     // it: clear of the flat band's round ends and inside its sides. How
     // light it is drawn is measured from the drawing, for the widgets' text.
@@ -712,6 +821,66 @@ TestCase {
         compare(free.barEndCaps.start, 0)
         wait(800)
         compare(free.surfaceLightness, -1)
+    }
+
+    // A decoration given other colours, or a look another picture or
+    // palette, is measured again: the widgets' text follows it.
+    function test_barLightnessFollowsTheLooksOwnColours() {
+        const bar = { surfaceSpanBefore: 120, surfaceSpanAfter: 200, surfaceSpanThickness: 76 }
+        const decorated = function(main) {
+            return definition({ panelDecoration: "starship-hull", panelDecorationAnimation: false,
+                                panelDecorationMain: main })
+        }
+        const scene = createScene(Object.assign({ panelDefinition: decorated("#101010") }, bar))
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker
+            && scene.visualPanel.rendererReady }, 30000)
+        wait(100)
+        scene.surfaceLightness = -1
+        scene.measureSurfaceTone()
+        tryVerify(function() { return scene.surfaceLightness >= 0 }, 5000)
+        const dark = scene.surfaceLightness
+        verify(dark < 0.42, "a dark hull measured " + dark)
+        scene.panelDefinition = decorated("#f4f4f4")
+        tryVerify(function() { return scene.surfaceLightness > dark + 0.15 }, 30000,
+                  "a light hull is measured again")
+
+        const plain = createScene(Object.assign({ panelDefinition: definition() }, bar))
+        for (const [setting, value] of [["panelPicture", "/nonexistent/other.png"], ["panelPictureDepth", 0.2],
+                                        ["panelPictureLevel", 0.9], ["panelPictureContrast", 0.9],
+                                        ["panelPictureSmoothing", 0.6], ["panelPictureRise", "dark"],
+                                        ["panelLookColour", "green"], ["panelLookBackground", 1]]) {
+            plain.panelDefinition = definition()
+            const key = plain.surfaceToneKey
+            verify(key.length > 0)
+            const changed = {}
+            changed[setting] = value
+            plain.panelDefinition = definition(changed)
+            verify(plain.surfaceToneKey !== key, setting + " is measured again")
+        }
+    }
+
+    function test_barWidgetsStandInsideALeaningDecoration_data() {
+        return [{ tag: "bottom", edge: "bottom", outFirst: true }, { tag: "top", edge: "top", outFirst: false },
+                { tag: "left", edge: "left", side: true, outFirst: false },
+                { tag: "right", edge: "right", side: true, outFirst: true }]
+    }
+
+    // The raptor's hull rises far into the screen from its line and hardly
+    // toward the screen's edge: a bar's widgets keep the narrow margin on
+    // the one side and the wide one on the other, on every edge.
+    function test_barWidgetsStandInsideALeaningDecoration(data) {
+        const scene = createScene({
+            panelDefinition: definition({ panelDecoration: "raptor-hull", panelDecorationAnimation: false,
+                                          edge: data.side ? "left" : "bottom", screenEdge: data.edge,
+                                          layout: data.side ? "vertical" : "horizontal" }),
+            surfaceSpanBefore: 120, surfaceSpanAfter: 200, surfaceSpanThickness: 76 })
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker
+            && scene.visualPanel.baker.reachOut > 0 }, 30000)
+        const baker = scene.visualPanel.baker
+        verify(baker.reachOut > baker.reachIn + 3, baker.reachOut + " into the screen, " + baker.reachIn + " out of it")
+        const room = scene.barWidgetRoom
+        fuzzyCompare(data.outFirst ? room.sideStart : room.sideEnd, 38 - baker.reachOut, 0.01)
+        fuzzyCompare(data.outFirst ? room.sideEnd : room.sideStart, 38 - baker.reachIn, 0.01)
     }
 
     // A Plasma-held edge panel draws its look as the panel itself, as a bar

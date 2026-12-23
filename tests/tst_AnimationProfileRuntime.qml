@@ -335,6 +335,35 @@ TestCase {
         compare(scaleTrack.tracks[0].to, 1.4)
     }
 
+    // A staggered profile started by a click plays at every place along the
+    // panel, the far ones too, whose turn comes after the first ones'.
+    function test_aStaggeredPulseLastsUntilItsPlaceHasPlayed() {
+        const wave = profile({
+            id: "wave", trigger: "click", totalDuration: -1, continuous: true,
+            tracks: [track({ id: "drift", duration: 170, direction: "alternate", repeat: -1, phase: 45 })]
+        })
+        const near = createController({ profiles: [wave], entryIndex: 0 })
+        compare(near.pulseLifetime("click"), 600)
+        const far = createController({ profiles: [wave], entryIndex: 20 })
+        compare(far.pulseLifetime("click"), 1500)
+        far.speed = 2
+        compare(far.pulseLifetime("click"), 750)
+        // An endless profile's own delay counts; a bounded one's total holds it.
+        far.speed = 1
+        far.profiles = [profile({ id: "late", trigger: "click", totalDuration: -1, continuous: true,
+                                  tracks: [track({ repeat: -1, delay: 300 })] })]
+        compare(far.pulseLifetime("click"), 900)
+        far.profiles = [profile({ id: "once", trigger: "click", totalDuration: 500,
+                                  tracks: [track({ delay: 300, phase: 10 })] })]
+        compare(far.pulseLifetime("click"), 700)
+
+        const last = createController({ profiles: [wave], entryIndex: 20 })
+        verify(last.dispatch("click"))
+        tryVerify(function() { return last.channelValue("icon", "translate-y") < -1 }, 3000,
+                  "the icon at the twenty-first place moves")
+        tryVerify(function() { return !last.isPulseLive("click") }, 3000, "and rests again")
+    }
+
     function test_controllerRunsTracksAndPublishesComposedChannels() {
         const controller = createController({
             hovered: true,

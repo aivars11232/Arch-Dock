@@ -122,9 +122,19 @@ Item {
     Timer {
         id: ticker
 
+        // It fires at most once a screen frame, so a step takes the time
+        // that has passed, not the interval. A computer that slept, or a
+        // clock set back, moves nothing at once.
+        property double lastStep: 0
         interval: 16
         repeat: true
         running: root.running || root.travelRunning
-        onTriggered: root.advance(interval)
+        onRunningChanged: lastStep = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            const elapsed = Math.max(0, Math.min(250, now - lastStep))
+            lastStep = now
+            root.advance(elapsed)
+        }
     }
 }

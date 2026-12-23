@@ -1235,6 +1235,10 @@ PlasmoidItem {
         // target that no longer exists.
         function onRestingStateChanged() {
             presentationController.reset();
+            // The new state is one it rests in on screen: a panel its host
+            // holds hidden is told so again.
+            if (root.hostConcealed)
+                presentationController.applyHostVisibility(false);
         }
     }
 
@@ -2118,7 +2122,7 @@ PlasmoidItem {
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
                     barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).map(function(place) {
                         const from = root.vertical ? place.rect.y : place.rect.x
-                        return [from, from + (root.vertical ? place.rect.height : place.rect.width)]
+                        return [from, from + (root.vertical ? place.rect.height : place.rect.width), Number(place.asks || 0)]
                     }) : []
                     // Along a bar holding other widgets, from where the bar
                     // starts to where it ends: the dock's surface spans the
@@ -2130,6 +2134,14 @@ PlasmoidItem {
                         ? Math.max(0, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
                                                                             : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
+                    // A bar filling its edge is as long as the edge leaves it.
+                    barSetLength: {
+                        if (!root.drawsBarSurface) return 0;
+                        const choice = DockWindowPolicy.plasmaLengthChoice(true, root.configuration.dynamic, root.configuration.lengthMode);
+                        if (choice === "fit") return 0;
+                        if (choice === "fill") return Math.round(root.vertical ? dockContent.height : dockContent.width);
+                        return Number(root.vertical ? root.configuration.height : root.configuration.width) || 0;
+                    }
                     panelThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.panelCrossSize
                     setThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.setCrossSize
                     // The length of a Plasma panel set to one, or too short

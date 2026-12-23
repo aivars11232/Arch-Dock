@@ -104,7 +104,8 @@ Item {
     // the bar's middle as there is some long enough; else under its widgets;
     // and only in a bar full of icons between them, their group parted
     // (barHiltParts, barHiltGroup). -1: in the middle, or no such hilt.
-    // Set by the bar: where its widgets stand along it ([from, to] each).
+    // Set by the bar: where its widgets stand along it, and how much room
+    // each asks for ([from, to, asks] each).
     property var barWidgetSpans: []
     property real barHiltAt: -1
     property bool barHiltParts: false
@@ -113,6 +114,29 @@ Item {
     readonly property string barHiltKey: inBar && middleHilt && surfaceSpanned
         ? JSON.stringify([barLength, barGroups, segmentPlaces, barWidgetSpans, hiltHalfLength(iconSize * layoutScale)]) : ""
     onBarHiltKeyChanged: Qt.callLater(placeBarHilt)
+    // Set by the dock: the length the bar is set to, 0 for one that fits
+    // what it holds.
+    property real barSetLength: 0
+    // What decides whether the icons leave room for the hilt: the bar's set
+    // length, how many icons stand in each group and how large, and what
+    // the widgets ask for. Parting a group changes none of it, though it
+    // changes where everything stands and may make the bar longer.
+    readonly property string barHiltContent: inBar && middleHilt ? JSON.stringify([
+        barSetLength, (orderedEntries || []).map(function(entry) { return String(entry.segmentId || "") }),
+        iconSize * layoutScale, iconSpacing, hiltHalfLength(iconSize * layoutScale),
+        (barWidgetSpans || []).map(function(span) { return Math.round(Number(span[2]) || 0) })]) : ""
+    onBarHiltContentChanged: Qt.callLater(placeBarHilt)
+    // What a group was last parted for, and the longest bar tried for it.
+    property string barHiltPartedFor: ""
+    property real barHiltTriedLength: 0
+    // Where the groups stood as one closed up: the bar moves what stands
+    // after it only a frame later, and until then nothing is parted again.
+    property string barHiltClosedPlaces: ""
+    Timer {
+        id: barHiltSettle
+        interval: 100
+        onTriggered: root.placeBarHilt()
+    }
     function placeBarHilt() {
         if (barHiltKey.length === 0) {
             barHiltParts = false
@@ -135,6 +159,27 @@ Item {
             barHiltAt = at
             return
         }
+        // A parted group stands as long as the hilt's gap makes it, and
+        // everything after it farther on. Where the icons may leave room
+        // for the hilt without that gap, the group closes up once for each
+        // change and the bar is looked at again as it then stands.
+        if (barHiltParts) {
+            const extra = Math.max(0, hiltRoomAt(layoutScale) - (iconSize + iconSpacing) * layoutScale)
+            const whole = groups.reduce(function(sum, group) { return sum + group.to - group.from }, 0) - extra
+            // A bar the gap made longer shrinks by it again.
+            const length = Math.min(barLength, Math.max(barSetLength, barLength - extra))
+            if ((barHiltContent !== barHiltPartedFor || barLength > barHiltTriedLength + 1)
+                    && length - whole >= 2 * (half + gap)) {
+                barHiltPartedFor = barHiltContent
+                barHiltTriedLength = barLength
+                barHiltClosedPlaces = JSON.stringify(segmentPlaces)
+                barHiltSettle.restart()
+                barHiltParts = false
+                return
+            }
+        } else if (barHiltSettle.running && JSON.stringify(segmentPlaces) === barHiltClosedPlaces) {
+            return
+        }
         // The group nearest the bar's middle is parted; the hilt follows it.
         let nearest = null, distance = Infinity
         for (const group of groups) {
@@ -144,6 +189,12 @@ Item {
         if (!nearest) return
         barHiltGroup = nearest.id
         barHiltAt = (nearest.from + nearest.to) / 2
+        // A bar grown by the gap was tried at that length too, and is not
+        // tried again for it.
+        if (!barHiltParts) {
+            barHiltTriedLength = barHiltPartedFor === barHiltContent ? Math.max(barHiltTriedLength, barLength) : barLength
+            barHiltPartedFor = barHiltContent
+        }
         barHiltParts = true
     }
     // Where a hilt lies along the bar ([from, to]), null for none: read by the
@@ -917,7 +968,11 @@ Item {
             wheelTravelTarget = Math.round(wheelTravel)
             easeTravel()
         }
-        restTurn()
+        // A wheel step still easing brings its own numbers back at its end:
+        // taken a turn off here, it would go on from where it began and
+        // swing all the way round.
+        if (!turnStepping)
+            restTurn()
     }
 
     // Continuous travel that stops leaves its share with the wheel's, and
@@ -2014,7 +2069,7 @@ Item {
             const sideIn = Math.max(0, surfaceSpanThickness / 2 - reachIn)
             const sideOut = Math.max(0, surfaceSpanThickness / 2 - reachOut)
             // Into the screen is up from a bottom bar and left from a right one.
-            const outFirst = placementEdge === "bottom" || placementEdge === "right"
+            const outFirst = screenEdge === "bottom" || screenEdge === "right"
             return ({ start: half, end: half, sideStart: outFirst ? sideOut : sideIn,
                       sideEnd: outFirst ? sideIn : sideOut })
         }
@@ -2061,9 +2116,17 @@ Item {
     // panel and dark text on a light one.
     property real surfaceLightness: -1
     readonly property string surfaceToneKey: inBar && surfaceSpanned ? JSON.stringify([
-        resolvedRendererTier, themeId, panelDecoration, rendererStyle, surfaceBox.width, surfaceBox.height,
-        barWidgetRoom, surfaceLoader.skinnedReady, surfaceLoader.decorationReady]) : ""
+        resolvedRendererTier, themeId, panelDecoration, decorationChoices, rendererStyle, picture, pictureDepth,
+        pictureLevel, pictureContrast, pictureSmoothing, pictureRaisesDark, surfaceLoader.lookPalette,
+        surfaceLoader.lightningBackground, surfaceBox.width, surfaceBox.height, barWidgetRoom,
+        surfaceLoader.skinnedReady, surfaceLoader.decorationReady]) : ""
     onSurfaceToneKeyChanged: if (surfaceToneKey.length > 0) surfaceToneTimer.restart()
+    // A decoration in new colours is drawn once it is lit, which may take
+    // longer than the timer waits.
+    Connections {
+        target: surfaceLoader.decorationItem ? surfaceLoader.decorationItem.baker : null
+        function onBaked() { if (root.surfaceToneKey.length > 0) surfaceToneTimer.restart() }
+    }
     // A scene made inside a bar is measured too, not only one that moves in
     // (see Component.onCompleted at the top).
     Timer {

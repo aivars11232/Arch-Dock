@@ -12,10 +12,16 @@
 #include <QMutex>
 #include <QPainter>
 #include <QPointer>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <memory>
 
 using namespace ArchDock;
 
@@ -149,6 +155,62 @@ private slots:
         QTest::qWait(500);
         QVERIFY(!again.ready());
         QCOMPARE(helperRuns(), runs);
+    }
+
+    // An icon showing its object is given another picture, which has none:
+    // the relief cut from that picture stands in, never an object with
+    // nothing in it.
+    void aPictureWithoutAnObjectKeepsItsRelief()
+    {
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(ARCHDOCK_RENDERING_IMPORT_ROOT));
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            Item {
+                width: 96; height: 96
+                property alias iconSource: icon.iconSource
+                readonly property var solid: icon.solidMesh
+                readonly property string kind: solid ? String(solid.kind) : ""
+                readonly property int triangles: solid ? solid.triangles : 0
+                readonly property bool empty: solid ? solid.triangles === 0 : false
+                property bool wasEmpty: false
+                onEmptyChanged: if (empty) wasEmpty = true
+                IconScene {
+                    id: icon
+                    logicalSize: 64
+                    meshVisualActive: true
+                    solidDepth: 0.5
+                    solidRelief: "modelled"
+                    reducedMotion: true
+                }
+            }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(96, 96);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("iconSource"),
+             QUrl::fromLocalFile(picture(QStringLiteral("cyan.png"), Qt::cyan)).toString()}}));
+        auto *item = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        QTRY_COMPARE_WITH_TIMEOUT(object->property("kind").toString(), QStringLiteral("modelled"), 10000);
+        QCOMPARE(object->property("triangles").toInt(), 1);
+
+        QFile fail(m_root.filePath(QStringLiteral("fail")));
+        QVERIFY(fail.open(QIODevice::WriteOnly));
+        fail.close();
+        QVERIFY(object->setProperty("iconSource",
+            QUrl::fromLocalFile(picture(QStringLiteral("yellow.png"), Qt::yellow)).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(object->property("kind").toString() != QStringLiteral("modelled"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(object->property("triangles").toInt() > 0, 10000);
+        QVERIFY(object->property("kind").toString() != QStringLiteral("modelled"));
+        QVERIFY(!object->property("wasEmpty").toBool());
+        QVERIFY(fail.remove());
     }
 
     // A picture cut into a solid (IconCutter) comes from the decorations'

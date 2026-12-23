@@ -222,6 +222,43 @@ TestCase {
         compare(renderer.thicknessWanted, 0)
     }
 
+    // Another decoration chosen as the last one's pictures are on their way:
+    // those are never taken for the new one's, so the panel is not asked to
+    // be as thick as the old decoration needs.
+    function test_theLastDecorationsPicturesAreNotTheNewOnes() {
+        const geometry = Object.assign({}, rowGeometry(5), { height: 128 })
+        const renderer = made({ decoration: "raptor-hull", geometry: geometry, edge: "bottom", setThickness: 68,
+                                panelThickness: 68, iconCentres: centresOn(geometry, 5), animated: false })
+        const asked = []
+        renderer.thicknessWantedChanged.connect(function() { asked.push(renderer.thicknessWanted) })
+        tryVerify(function() { return renderer.baker.busy || renderer.baker.frames > 0 }, 5000)
+        // This thread held while the worker makes the pictures: they wait to
+        // be taken when the decoration changes.
+        const held = Date.now()
+        while (Date.now() - held < 3000) {}
+        asked.length = 0
+        renderer.decoration = "starship-hull"
+        tryVerify(function() { return renderer.madeDecoration === "starship-hull" && !renderer.baker.busy }, 30000)
+        compare(renderer.thicknessWanted, 0)
+        verify(asked.every(function(thickness) { return thickness <= 0 }), "asked for " + asked.join(", "))
+        // A 3D panel's solid the same.
+        const points = []
+        for (let k = 0; k < 72; ++k)
+            points.push({ x: (k / 71 - 0.5) * 300, y: 0 })
+        const solid = createTemporaryObject(solidComponent, testCase, {
+            decoration: "raptor-hull", halfWidth: 35, directory: renderer.baker.directory,
+            iconPlaces: [20, 85, 150, 215, 280], path: { points: points, closed: false, outward: { x: 0, y: -1 } } })
+        const heights = []
+        solid.baked.connect(function() { heights.push(solid.solidBox[4]) })
+        tryVerify(function() { return solid.busy || solid.triangleCount > 0 }, 5000)
+        const heldAgain = Date.now()
+        while (Date.now() - heldAgain < 5000) {}
+        heights.length = 0
+        solid.decoration = "starship-hull"
+        tryVerify(function() { return heights.length > 0 && !solid.busy }, 60000)
+        compare(heights.length, 1, "only the new decoration's solid: " + heights.join(", "))
+    }
+
     // A 3D panel's solid tells the box it fills: about its line's middle, y
     // up, past both ends of the line, and its dome on the side into the
     // screen, whichever edge the panel stands on.

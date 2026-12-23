@@ -110,6 +110,7 @@ ContainmentItem {
             const plugin = String(child.plasmaApplet.pluginName)
             places.push({ id: String(child.plasmaApplet.id), plugin: plugin,
                           rect: Qt.rect(corner.x, corner.y, item.width, item.height),
+                          asks: child.preferredAlong,
                           icon: root.iconWidgetPlugins.includes(plugin) ? String(child.plasmaApplet.icon || "") : "",
                           title: String(child.plasmaApplet.title || ""), cap: cap,
                           expanded: item.expanded === true,
