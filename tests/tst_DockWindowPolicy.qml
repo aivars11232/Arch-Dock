@@ -297,6 +297,66 @@ TestCase {
         compare(DockWindowPolicy.thicknessAsked(true, undefined, 8), -1)
     }
 
+
+    // Plasma's own desktop, asked for more room than it has: it leaves the
+    // widget as it stands and no longer follows what it asks, also when it
+    // then asks for less. A free panel takes its place there again.
+    function test_takeDesktopRoom() {
+        let desktop = null
+        try {
+            desktop = Qt.createQmlObject(`
+                import QtQuick
+                import QtQuick.Layouts
+                import org.kde.plasma.private.containmentlayoutmanager as Desktop
+                Desktop.AppletsLayout {
+                    property alias panel: held
+                    width: 1280; height: 534
+                    cellWidth: 16; cellHeight: 16
+                    minimumItemWidth: 32; minimumItemHeight: 32
+                    defaultItemWidth: 100; defaultItemHeight: 100
+                    Desktop.ItemContainer {
+                        id: held
+                        property real asksWidth: 865
+                        property real asksHeight: 560
+                        x: 162; y: 126; width: 434; height: 434
+                        Layout.minimumWidth: asksWidth
+                        Layout.minimumHeight: asksHeight
+                    }
+                }`, testCase)
+        } catch (error) {
+            skip("Plasma's desktop module is not installed")
+        }
+        const panel = desktop.panel
+        desktop.positionItem(panel)
+        verify(!desktop.itemIsManaged(panel), "no room for all of it")
+        panel.asksWidth = 844
+        panel.asksHeight = 461
+        wait(50)
+        compare(panel.width, 434, "Plasma does not follow it")
+
+        verify(DockWindowPolicy.takeDesktopRoom(panel, desktop, 844, 461))
+        verify(desktop.itemIsManaged(panel))
+        verify(panel.width >= 844 && panel.height >= 461, "as large as it asks")
+        verify(panel.y + panel.height <= desktop.height, "on the desktop")
+
+        // From then on Plasma follows it, and it is left alone.
+        const x = panel.x
+        verify(!DockWindowPolicy.takeDesktopRoom(panel, desktop, 1200, 500))
+        compare(panel.x, x)
+        panel.asksWidth = 900
+        tryVerify(function() { return panel.width >= 900 })
+
+        // One that is large enough stays where it was put, as does one its
+        // owner is moving, and a panel outside Plasma's desktop.
+        desktop.releaseSpace(panel)
+        verify(!DockWindowPolicy.takeDesktopRoom(panel, desktop, 844, 461))
+        verify(!desktop.itemIsManaged(panel))
+        verify(!DockWindowPolicy.takeDesktopRoom({ editMode: true, width: 10, height: 10 }, desktop, 844, 461))
+        verify(!DockWindowPolicy.takeDesktopRoom(null, null, 844, 461))
+        verify(!DockWindowPolicy.takeDesktopRoom({ width: 10, height: 10 }, {}, 844, 461))
+        desktop.destroy()
+    }
+
     // A row longer than its panel for the moment the panel grows stays where
     // it stands: held at the corner the panel stands at, which on a side
     // edge is the lower one for a panel at its start.

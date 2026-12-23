@@ -1297,6 +1297,26 @@ PlasmoidItem {
                     keepApartArmed = true
                 areaReport.restart()
             }
+            // A free panel Plasma had no room for at the size it first asked
+            // takes its place on the desktop once it asks for another one.
+            function takeRoom() {
+                const container = root.freeSurface && root.panelId.length > 0 ? placedItem() : null
+                if (!container) return
+                // Told first: the container reports its move as it is made.
+                const moving = movingItself
+                movingItself = true
+                movingItself = DockWindowPolicy.takeDesktopRoom(container, container.layout,
+                    implicitWidth + container.leftPadding + container.rightPadding,
+                    implicitHeight + container.topPadding + container.bottomPadding) || moving
+            }
+            onImplicitWidthChanged: if (root.freeSurface) roomAgain.restart()
+            onImplicitHeightChanged: if (root.freeSurface) roomAgain.restart()
+            // After Plasma's own step, which follows the change at once.
+            Timer {
+                id: roomAgain
+                interval: 50
+                onTriggered: representation.takeRoom()
+            }
             function reportArea() {
                 if (!root.freeSurface || root.panelId.length === 0 || !dockService.registered) return
                 if (!placedContainer) placedContainer = placedItem()

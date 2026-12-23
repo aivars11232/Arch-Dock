@@ -1537,6 +1537,14 @@ given out again"): a new free-N or panel-N is never given out again
   choice). `src/panel/FreeGeometrySettle.h`: when a command moves the
   panel, the read-back waits for the place asked for (±1 px) or 400 ms
   (`kFreeMoveSettleMs`), not just three equal samples.
+- Plasma's desktop (6.8.4, `GridLayoutManager`) follows what a widget asks
+  only while it holds a place for it: a free panel it had no room for at the
+  size asked at one moment (when just made, or in a preview) stood at that
+  size for good, also when it then asked for less. The widget now asks to be
+  placed again 50 ms after its size changes (`DockWindowPolicy.takeDesktopRoom`
+  with Plasma's own `itemIsManaged` and `positionItem`), only while Plasma
+  does not hold it, it is smaller than it needs and is not in Plasma's edit
+  mode. Test: `dock-window-policy-test` (Plasma's own module).
 - Tests: `dock-window-policy-test`, `overflow-host-test` and
   `free-geometry-settle-test` (new); `bar-view-test` (the edge gap),
   `bar-host-smoke` (a floating auto-hide bar's window covers its gap and the

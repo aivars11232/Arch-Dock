@@ -97,6 +97,25 @@ function freeTarget(requested, origin, space) {
              y: Math.max(0, y - (Number(origin && origin.y) || 0)) };
 }
 
+// Plasma's desktop makes a widget larger as it asks for more, but only one it
+// holds a place for: one it had no room for, for all it asked at one moment,
+// stays as it stands, and Plasma follows it no more, also when it then asks
+// for less. Such a free panel is made as large as it needs and placed again,
+// as Plasma does for the widgets it holds; Plasma follows it from then on.
+// container is the desktop's own item holding the widget, layout its desktop.
+// Returns whether the panel was placed again.
+function takeDesktopRoom(container, layout, width, height) {
+    if (!container || !layout || container.editMode
+            || typeof layout.itemIsManaged !== "function" || typeof layout.positionItem !== "function"
+            || (container.width >= width && container.height >= height)
+            || layout.itemIsManaged(container))
+        return false;
+    container.width = Math.max(container.width, width);
+    container.height = Math.max(container.height, height);
+    layout.positionItem(container);
+    return true;
+}
+
 // Whether the dock holds its Plasma panel shown: while Panel Studio edits it
 // (the backend says so), the panel switched on and Arch Dock running.
 function holdsPanelShown(inPlasmaPanel, studioEditing, visible, backendUp) {
