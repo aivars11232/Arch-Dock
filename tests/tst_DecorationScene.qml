@@ -113,6 +113,44 @@ TestCase {
         }
     }
 
+    // An animation of lights shows only where it reaches a light; motion
+    // shows on a flat panel, and a 3D one does not draw it.
+    function test_anAnimationShowsWhereItHasSomethingToMove() {
+        const shows = function(id, solid, material) {
+            return DecorationScene.animationShows(DecorationCatalogue.decoration(id), { material: material || "" }, solid)
+        }
+        for (const solid of [false, true]) {
+            for (const id of ["castle-battlement", "red-jasper-totem", "river-pebbles", "gold-leaf-byzantine", "copper-torc",
+                              "marble-column"])
+                verify(!shows(id, solid), id + " has no light")
+            for (const id of ["starship-red-core", "carina-nebula", "candy-pop", "plasma-blade-blue"])
+                verify(shows(id, solid), id + " has its lights")
+        }
+        // A body whose own light shines from the still picture on a flat
+        // panel is a light of its own on a 3D one.
+        verify(!shows("red-gold-cabochon", false))
+        verify(shows("red-gold-cabochon", true))
+        verify(shows("oak-branch", false))
+        verify(!shows("oak-branch", true))
+        // The blinking pieces of its body are gone in a nebula's picture.
+        verify(!shows("candy-pop", false, "carina-nebula"))
+    }
+
+    // A frame's brackets run across the stands that wear a piece of it on a
+    // ring, which has none of its own.
+    function test_standsMayHaveALightTheRingHasNot() {
+        for (const id of ["grey-gold-frame", "platinum-edge"]) {
+            const decoration = DecorationCatalogue.decoration(id)
+            const worn = DecorationScene.scene(decoration, ring(), 26, [60, 240, 420, 600], { step: 4 })
+            verify(!DecorationScene.lightsReached(DecorationScene.lightAnimations(decoration),
+                                                  DecorationScene.lightGroups(worn, false)), id)
+            verify(DecorationScene.standsLit(decoration, {}, false), id)
+            verify(DecorationScene.standsLit(decoration, {}, true), id)
+        }
+        verify(!DecorationScene.standsLit(DecorationCatalogue.decoration("castle-battlement"), {}, true))
+        verify(!DecorationScene.standsLit(DecorationCatalogue.decoration("starship-battle"), {}, false))
+    }
+
     function test_eachDecorationOffersTheColoursItHas() {
         const controls = function(id) { return DecorationScene.colourControls(DecorationCatalogue.decoration(id)) }
         // Which decorations are plasma, for the glow they take in 3D.

@@ -1564,6 +1564,19 @@ Window {
         return decorationControlsCache[id];
     }
 
+    // Whether its animation shows on the panel as it is drawn, with the
+    // body's material the viewer chose (DecorationScene.animationShows),
+    // worked out once for each.
+    property var decorationMotionCache: ({})
+    function decorationAnimationShows(decoration) {
+        const material = String(panelValue("panelDecorationMaterial", ""));
+        const key = JSON.stringify([decoration.id, material, scene3DQualityVisible]);
+        if (decorationMotionCache[key] === undefined)
+            decorationMotionCache[key] = DecorationScene.animationShows(decoration, { material: material },
+                                                                        scene3DQualityVisible);
+        return decorationMotionCache[key];
+    }
+
     // Whether Panels > Glow draws anything on the panel as it is: on one
     // wearing a decoration (its colour settings are offered then) only where
     // that is a blade of plasma, which the glow makes brighter.
@@ -1575,8 +1588,8 @@ Window {
     // The panel's decoration: chosen from its tree, then only the settings
     // the chosen one has, since a setting that cannot apply is not shown:
     // its lights' and body's colours and finishes, its palette, its trims'
-    // metal, its picture's colours, its body's material, and its motion
-    // when it moves.
+    // metal, its picture's colours, its body's material, and its animation
+    // where that shows.
     function decorationRows(fields) {
         const byKey = ({});
         for (const field of fields)
@@ -1635,7 +1648,7 @@ Window {
             add("panelDecorationStrength", { description: qsTr("How strong the picture's colours are.") });
             add("panelDecorationBrightness");
         }
-        if ((decoration.animation || []).length > 0) {
+        if (decorationAnimationShows(decoration)) {
             add("panelDecorationAnimation", { description: qsTr("Its lights and motion, as it was made to move.") });
             add("panelDecorationSpeed");
         }

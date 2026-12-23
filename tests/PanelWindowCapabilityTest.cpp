@@ -1994,6 +1994,26 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
     QVERIFY(apply(free, {{"hologramPanel", false}}));
     QVERIFY(apply(free, {{"rendererTier", "procedural2d"}}));
     QVERIFY(!offered(free));
+    // A decoration's animation settings are shown where it has a light to
+    // pulse or something that moves, not where its pulse shows nothing.
+    const auto animationRows = [&](const QString &decoration) {
+        if (!apply(free, {{"panelDecoration", decoration}})) return -1;
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", free}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
+        if (!popup) return -1;
+        QVariant appearance;
+        QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, appearance));
+        int found = 0;
+        for (const QVariant &row : toList(appearance))
+        {
+            const QString key = row.toMap().value("key").toString();
+            found += key == QStringLiteral("panelDecorationAnimation") || key == QStringLiteral("panelDecorationSpeed");
+        }
+        return found;
+    };
+    QCOMPARE(animationRows(QStringLiteral("starship-red-core")), 2);
+    QCOMPARE(animationRows(QStringLiteral("oak-branch")), 2);
+    QCOMPARE(animationRows(QStringLiteral("castle-battlement")), 0);
     QVERIFY(apply(free, {{"panelDecoration", ""}}));
 
     // A free panel divided into segments is drawn as strips with no glow;

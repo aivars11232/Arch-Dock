@@ -309,14 +309,24 @@ Item {
         || (shownOnce && materialImage.status !== Image.Error)
     // A picture holds still: it does not flow or breathe like a look's own
     // texture.
-    readonly property bool materialAnimationActive: effectiveMaterialLook !== "theme"
+    readonly property bool lookAnimated: effectiveMaterialLook !== "theme"
         && textureMaterial !== "picture"
         && LayoutEngine.themeStyle(effectiveMaterialLook, "", 48).animated
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
+    // Whether the panel's own look is seen: with a decoration in the
+    // platform's place, only on a theme's own parts for each entry and on
+    // stands of another look that take the panel's texture. Unseen it rests,
+    // or the scene would be drawn again and again for nothing.
+    readonly property bool panelLookSeen: !decorationShown || entryParts.length > 0
+        || (pedestalOwnMaterial && pedestalTextureLook === "panel")
+    readonly property bool materialAnimationActive: lookAnimated && panelLookSeen
     readonly property real materialPulse: breath.beat
     SteadyPhase {
         id: breath
-        running: root.materialAnimationActive
+        // Stands in a glowing look of their own breathe with it as well
+        // (energyStrength), under a decoration too.
+        running: root.materialAnimationActive || (root.lookAnimated && root.pedestalOwnMaterial
+            && ["neon", "plasma", "aurora", "futuristic", "magma"].includes(root.pedestalMaterialLook))
         duration: 4800 / root.motionPace
     }
     // An energy look's light: the energy looks breathe; lightning flickers
@@ -328,8 +338,9 @@ Item {
     // that dies away in a fifth of a second, its bolts jumping to another
     // place along the band - or flickers faintly between strikes. Off under
     // reduced motion and while the panel is hidden.
-    readonly property bool lightningInScene: [effectiveMaterialLook, textureMaterial,
-        pedestalDrawn ? pedestalMaterialLook : "", pedestalDrawn ? pedestalTextureLook : ""].includes("lightning")
+    readonly property bool lightningInScene: [panelLookSeen ? effectiveMaterialLook : "",
+        panelLookSeen ? textureMaterial : "", pedestalDrawn ? pedestalMaterialLook : "",
+        pedestalDrawn ? pedestalTextureLook : ""].includes("lightning")
     readonly property bool lightningActive: lightningInScene && motionAllowed && visible
         && !sceneConcealed && !reducedMotion
     property real lightningFlash: 0
@@ -420,7 +431,7 @@ Item {
     // the icons' every move through their bindings.
     property bool reflectionsAllowed: true
     readonly property bool waterReflections: flowingSurface && !moltenFlow && reflections && reflectionsAllowed
-        && rendererReady && !sceneConcealed
+        && rendererReady && !sceneConcealed && !decorationShown
     readonly property vector3d mirrorNormal: sceneContent.mapDirectionToScene(Qt.vector3d(0, 0, 1)).normalized()
     readonly property vector3d mirrorPoint: sceneContent.mapPositionToScene(Qt.vector3d(0, 0, platformTop))
     function reflectedPoint(p) {

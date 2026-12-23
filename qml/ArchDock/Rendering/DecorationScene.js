@@ -255,6 +255,62 @@ function lightAnimations(decoration) {
     return list.filter(function(a) { return LIGHT_KINDS.indexOf(a.kind) >= 0 })
 }
 
+// The groups of lights each of them brightens and dims.
+var LIT_GROUPS = { pulse: ["lights", "blinkA", "blinkB"], flicker: ["lights"], twinkle: ["stars", "starsB"],
+                   blink: ["blinkA", "blinkB"], crackle: ["arcs"] }
+function reaches(animation, group) { return (LIT_GROUPS[animation.kind] || []).indexOf(group) >= 0 }
+
+// Whether light animations reach any of these groups.
+function lightsReached(animations, groups) {
+    for (const animation of animations || [])
+        for (let k = 0; k < groups.length; ++k)
+            if (reaches(animation, groups[k])) return true
+    return false
+}
+
+// The groups a worked-out scene's lights are drawn in, as the lighting makes
+// their pictures: lights in no group go with "lights", but on a flat panel
+// (not a `solid`) one that gives no halo either is part of the still picture.
+function lightGroups(worked, solid) {
+    const groups = worked.plasma ? ["lights"] : []
+    for (const e of worked.elements) {
+        const group = e.group || (e.glow || (solid && e.emissive > 0) ? "lights" : "")
+        if (group && groups.indexOf(group) < 0) groups.push(group)
+    }
+    return groups
+}
+
+// Whether a decoration's animation shows on a panel, with the viewer's
+// choices: its motion, which a 3D panel (`solid`) does not draw, or a light
+// that brightens and dims.
+function animationShows(decoration, choices, solid) {
+    if (!solid && movingKinds(decoration).length > 0) return true
+    const animations = lightAnimations(decoration)
+    return animations.length > 0
+        && lightsReached(animations, lightGroups(sampleScene(decoration, { choices: choices, solids: solid }), solid))
+}
+
+// Whether stands wearing a piece of a decoration (StandPiece2D,
+// StandDecoration3D), whose lights follow the panel's, have a light its
+// animation reaches: a frame's brackets run in from the piece's ends, where a
+// closed panel has none. What lies past the widest stand is not seen.
+function standsLit(decoration, choices, solid) {
+    const half = 24
+    const piece = scene((solid && withoutRoundParts(decoration)) || decoration,
+                        { points: [{ x: -2.5 * half, y: 0 }, { x: 2.5 * half, y: 0 }], closed: false,
+                          outward: { x: 0, y: 1 } }, half, [], { step: 4, choices: choices, solids: solid })
+    const across = function(e) {
+        if (e.type === "dot") return [e.centre[0] - e.radius, e.centre[0] + e.radius]
+        return (e.type === "fill" ? e.rings.reduce(function(all, ring) { return all.concat(ring) }, []) : e.points)
+            .map(function(p) { return p[0] })
+    }
+    piece.elements = piece.elements.filter(function(e) {
+        const xs = across(e)
+        return Math.min.apply(null, xs) < half && Math.max.apply(null, xs) > -half
+    })
+    return lightsReached(lightAnimations(decoration), lightGroups(piece, solid))
+}
+
 // Smooth noise in [0, 1] at `t`, the same every time.
 function noise(t, seed) {
     const hash = function(n) {
@@ -272,19 +328,20 @@ function noise(t, seed) {
 function lightLevel(animations, group, time) {
     let level = 1
     for (const a of animations || []) {
+        if (!reaches(a, group)) continue
         const period = Math.max(0.03, Number(a.period) || 1)
         const amount = Math.max(0, Math.min(1, Number(a.amount === undefined ? 0.3 : a.amount)))
         const turn = 2 * Math.PI * time / period
-        if (a.kind === "pulse" && ["lights", "blinkA", "blinkB"].indexOf(group) >= 0)
+        if (a.kind === "pulse")
             level *= 1 - amount * (0.5 - 0.5 * Math.cos(turn))
-        else if (a.kind === "flicker" && group === "lights")
+        else if (a.kind === "flicker")
             level *= 1 - amount * noise(time / period, 3)
-        else if (a.kind === "twinkle" && (group === "stars" || group === "starsB"))
+        else if (a.kind === "twinkle")
             level *= 1 - amount * (0.5 + 0.5 * Math.sin(turn + (group === "starsB" ? Math.PI : 0)))
-        else if (a.kind === "blink" && (group === "blinkA" || group === "blinkB")) {
+        else if (a.kind === "blink") {
             const on = Math.max(-1, Math.min(1, 3 * Math.sin(turn + (group === "blinkB" ? Math.PI : 0))))
             level *= 0.12 + 0.88 * (0.5 + 0.5 * on)
-        } else if (a.kind === "crackle" && group === "arcs")
+        } else if (a.kind === "crackle")
             level *= noise(time / period, 7) > 0.42 ? 1 : 0.18
     }
     return level
@@ -1043,15 +1100,20 @@ function hasPlasma(decoration) {
     })
 }
 
+// A decoration worked out on a straight row of icons, to tell what it has.
+function sampleScene(decoration, options) {
+    const sample = []
+    for (let k = 0; k <= 40; ++k) sample.push({ x: 40 + k * 20, y: 100 })
+    return scene(decoration, { points: sample, closed: false, outward: { x: 0, y: -1 } }, 24,
+                 [80, 200, 320, 440, 560, 680, 800], Object.assign({ step: 4 }, options || ({})))
+}
+
 // The colour settings that fit a decoration: light
 // colour, main colour, palette, picture colours, metal; each with what the
 // decoration is as designed.
 function colourControls(decoration) {
     if (!decoration) return ({})
-    const sample = []
-    for (let k = 0; k <= 40; ++k) sample.push({ x: 40 + k * 20, y: 100 })
-    const s = scene(decoration, { points: sample, closed: false, outward: { x: 0, y: -1 } }, 24,
-                    [80, 200, 320, 440, 560, 680, 800], { step: 4 })
+    const s = sampleScene(decoration)
     const result = ({})
     const lightColours = ({})
     let pictures = false, mains = false, metals = false

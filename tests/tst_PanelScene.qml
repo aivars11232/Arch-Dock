@@ -871,8 +871,8 @@ TestCase {
         compare(free.surfaceLightness, -1)
     }
 
-    // A decoration given other colours, or a look another picture or
-    // palette, is measured again: the widgets' text follows it.
+    // A decoration given other colours, or a look another picture, palette or
+    // a hologram's light, is measured again: the widgets' text follows it.
     function test_barLightnessFollowsTheLooksOwnColours() {
         const bar = { surfaceSpanBefore: 120, surfaceSpanAfter: 200, surfaceSpanThickness: 76 }
         const decorated = function(main) {
@@ -896,7 +896,8 @@ TestCase {
         for (const [setting, value] of [["panelPicture", "/nonexistent/other.png"], ["panelPictureDepth", 0.2],
                                         ["panelPictureLevel", 0.9], ["panelPictureContrast", 0.9],
                                         ["panelPictureSmoothing", 0.6], ["panelPictureRise", "dark"],
-                                        ["panelLookColour", "green"], ["panelLookBackground", 1]]) {
+                                        ["panelLookColour", "green"], ["panelLookBackground", 1],
+                                        ["hologramPanel", true], ["hologramPanelColours", "ice"]]) {
             plain.panelDefinition = definition()
             const key = plain.surfaceToneKey
             verify(key.length > 0)

@@ -179,7 +179,13 @@ Node {
 
     // ---- The lights' animation, as on a flat panel ----------------------
     readonly property var lightAnimations: DecorationScene.lightAnimations(entry)
-    readonly property bool playing: animated && running && ready && lightAnimations.length > 0
+    // Whether they reach a light: its plasma, one on its maps, or on the
+    // stands that wear a piece of it and follow its levels. With none its
+    // clock rests, or the scene would be drawn again and again for nothing.
+    readonly property bool lightsAnimated: ready && lightAnimations.length > 0
+        && (plasmaShown || DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
+            || DecorationScene.standsLit(entry, choices, true))
+    readonly property bool playing: animated && running && lightsAnimated
     property bool holdingClock: false
     function holdClock(wanted) {
         if (wanted === holdingClock)

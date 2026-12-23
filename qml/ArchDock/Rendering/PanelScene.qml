@@ -2162,7 +2162,8 @@ Item {
     readonly property string surfaceToneKey: inBar && surfaceSpanned ? JSON.stringify([
         resolvedRendererTier, themeId, panelDecoration, decorationChoices, rendererStyle, picture, pictureDepth,
         pictureLevel, pictureContrast, pictureSmoothing, pictureRaisesDark, surfaceLoader.lookPalette,
-        surfaceLoader.lightningBackground, surfaceBox.width, surfaceBox.height, barWidgetRoom,
+        surfaceLoader.lightningBackground, surfaceLoader.panelHologramDrawn, surfaceLoader.panelHologramColours,
+        surfaceBox.width, surfaceBox.height, barWidgetRoom,
         surfaceLoader.skinnedReady, surfaceLoader.decorationReady]) : ""
     onSurfaceToneKeyChanged: if (surfaceToneKey.length > 0) surfaceToneTimer.restart()
     // A decoration in new colours is drawn once it is lit, which may take

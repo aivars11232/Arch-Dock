@@ -122,6 +122,19 @@ TestCase {
         verify(renderer.lightLevel("stars", 0.3) !== renderer.lightLevel("starsB", 0.3))
     }
 
+    // A pulse with no light to dim keeps no clock running; one with a light
+    // plays.
+    function test_aDecorationWithNoLightRests() {
+        const geometry = rowGeometry(5)
+        for (const [id, plays] of [["castle-battlement", false], ["starship-red-core", true]]) {
+            const renderer = made({ decoration: id, geometry: geometry, iconCentres: centresOn(geometry, 5) })
+            verify(renderer.lightAnimations.length > 0)
+            tryVerify(function() { return renderer.rendererReady }, 30000)
+            compare(renderer.playing, plays, id)
+            compare(renderer.holdingClock, plays, id)
+        }
+    }
+
     function test_edgePanelFitsItsThickness() {
         // A row as thin as a panel 64 pixels thick: the raptor's tall hull
         // is drawn smaller to fit, facing into the screen.

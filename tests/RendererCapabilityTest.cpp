@@ -5326,13 +5326,15 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
             property string standLook: "panel"
             property string standTexture: "material"
             property bool standHologram: false
+            property string panelpaper: "theme"
+            property string worn: "collective-hull"
             panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150,
                                iconSize: 40, layoutPadding: 10, appearance: "glass", scene3DQuality: "high",
                                scene3DCameraPitch: 55, scene3DTransitions: false, panelRotationMode: "none",
                                iconTilesEnabled: false, pedestalShape: "disc", pedestalMaterial: standLook,
                                pedestalTexture: standTexture, hologramPedestals: standHologram,
                                hologramPedestalFlicker: 0,
-                               panelDecoration: "collective-hull",
+                               scene3DMaterial: panelpaper, panelDecoration: worn,
                                panelDecorationMaterial: "black-and-gold-marble"})
             entryDelegateContext: ({hostKind: "free"})
             hostCapabilities: ({rotation: {available: true}})
@@ -5462,6 +5464,50 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
     QTRY_COMPARE(renderer->property("pedestalTextureSource").toUrl().toString(), QString());
     // (The picture, kept as evidence: the hull's pattern made light.)
     greenPixels(QStringLiteral("stands-same-as-the-panel-hologram"));
+
+    // The panelpaper under the decoration is not seen, so it rests.
+    object->setProperty("standHologram", false);
+    const auto wearPanelpaper = [&](const QString &look) {
+        object->setProperty("panelpaper", look);
+        QTRY_COMPARE(renderer->property("textureMaterial").toString(), look);
+        QTRY_VERIFY(renderer->property("materialTextureReady").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 20000);
+        QTRY_VERIFY(renderer->property("motionAllowed").toBool());
+    };
+    wearPanelpaper(QStringLiteral("plasma"));
+    QVERIFY(renderer->property("lookAnimated").toBool());
+    QVERIFY(!renderer->property("materialAnimationActive").toBool());
+    const double flow = renderer->property("flowOffset").toDouble();
+    const double pulse = renderer->property("materialPulse").toDouble();
+    QTest::qWait(500);
+    QCOMPARE(renderer->property("flowOffset").toDouble(), flow);
+    QCOMPARE(renderer->property("materialPulse").toDouble(), pulse);
+    // Stands in a glowing look of their own go on breathing over it.
+    object->setProperty("standLook", QStringLiteral("neon"));
+    QTRY_VERIFY(renderer->property("materialPulse").toDouble() != pulse);
+    QCOMPARE(renderer->property("flowOffset").toDouble(), flow);
+    // Lightning strikes on stands wearing it, not in a hidden panelpaper.
+    wearPanelpaper(QStringLiteral("lightning"));
+    QTRY_VERIFY(!renderer->property("lightningActive").toBool());
+    object->setProperty("standLook", QStringLiteral("lightning"));
+    QTRY_VERIFY(renderer->property("lightningActive").toBool());
+    // Hidden water mirrors no icons.
+    object->setProperty("standLook", QStringLiteral("panel"));
+    wearPanelpaper(QStringLiteral("river"));
+    QVERIFY(!renderer->property("waterReflections").toBool());
+    // A decoration that has no light to pulse rests as well.
+    QTRY_VERIFY(panelPiece->property("playing").toBool());
+    object->setProperty("worn", QStringLiteral("castle-battlement"));
+    QTRY_COMPARE_WITH_TIMEOUT(panelPiece->property("madeDecoration").toString(),
+                              QStringLiteral("castle-battlement"), 20000);
+    QVERIFY(panelPiece->property("ready").toBool());
+    QTRY_VERIFY(!panelPiece->property("playing").toBool());
+    // Taken off, the panelpaper moves again.
+    object->setProperty("worn", QString());
+    QTRY_VERIFY(!renderer->property("decorationShown").toBool());
+    QTRY_VERIFY(renderer->property("materialAnimationActive").toBool());
+    QTRY_VERIFY(renderer->property("flowOffset").toDouble() != flow);
+    QTRY_VERIFY(renderer->property("waterReflections").toBool());
 }
 
 void RendererCapabilityTest::hologramLightGlowFollowsItsSetting()

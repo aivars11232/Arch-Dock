@@ -147,6 +147,7 @@ Item {
     readonly property bool reliefWanted: surfaceStyle.picture && pictureDepth > 0.001
         && String(materialSource).length > 0
     onReliefWantedChanged: embossTile.refresh()
+    onMaterialSourceChanged: embossTile.refresh()
     onPictureDepthChanged: embossTile.refresh()
     onPictureRaisesDarkChanged: embossTile.refresh()
     onPictureLevelChanged: embossTile.refresh()
@@ -469,7 +470,10 @@ Item {
     Timer {
         interval: Math.round(125 / root.motionPace)
         repeat: true
+        // Not while the energy canvas has nothing to draw: Aurora's light is
+        // all in its curtains, and a look whose own glow is 0 has no wave.
         running: root.materialAnimationActive && !root.surfaceStyle.flicker
+            && !root.surfaceStyle.clearGround && root.lookGlow > 0
         onTriggered: {
             root.energyPhase = (root.energyPhase + 0.025) % 1
             energy.requestPaint()
@@ -485,7 +489,7 @@ Item {
     Timer {
         interval: 120
         repeat: true
-        running: root.materialAnimationActive && root.surfaceStyle.flicker === true
+        running: root.materialAnimationActive && root.surfaceStyle.flicker === true && root.lookGlow > 0
         onTriggered: {
             interval = Math.round((60 + Math.random() * 520) / root.motionPace)
             if (Math.random() < 0.28) {
@@ -768,6 +772,9 @@ Item {
             target: root
             function onSurfacePathChanged() { if (root.surfaceStyle.animated) energy.requestPaint() }
             function onAppearanceChanged() { if (root.surfaceStyle.animated) energy.requestPaint() }
+            // A glow turned down to nothing stops the timer: the last wave
+            // is cleared here.
+            function onLookGlowChanged() { if (root.surfaceStyle.animated) energy.requestPaint() }
         }
     }
     }
@@ -786,9 +793,12 @@ Item {
                 root.shadedData = null
                 return
             }
+            // A picture already in the engine's cache loads at once and no
+            // loaded signal follows.
             if (!isImageLoaded(root.materialSource)) {
                 loadImage(root.materialSource)
-                return
+                if (!isImageLoaded(root.materialSource))
+                    return
             }
             requestPaint()
         }

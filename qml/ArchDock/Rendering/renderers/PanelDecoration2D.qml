@@ -266,8 +266,13 @@ Item {
     readonly property var lightAnimations: DecorationScene.lightAnimations(entry)
     readonly property bool looping: decorationBaker.frameCount > 1 && decorationBaker.frames === decorationBaker.frameCount
         && decorationBaker.loop > 0
+    // Whether they reach a light: one in its pictures, or on the stands that
+    // wear a piece of it and follow its levels. With none its clock rests.
+    readonly property bool lightsAnimated: rendererReady && lightAnimations.length > 0
+        && (DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
+            || DecorationScene.standsLit(entry, choices, false))
     readonly property bool playing: animated && !reducedMotion && !sceneConcealed && visible
-        && panelOpacity > 0 && rendererReady && (looping || lightAnimations.length > 0)
+        && panelOpacity > 0 && rendererReady && (looping || lightsAnimated)
     property bool holdingClock: false
     function holdClock(wanted) {
         if (wanted === holdingClock)

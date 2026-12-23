@@ -146,6 +146,37 @@ TestCase {
         }, 4000, "Raised parts changes the flat picture")
     }
 
+    // Another picture of the same proportions is worn in its own relief at
+    // once, and so is the first when it comes back, still in the engine's
+    // cache.
+    function test_anotherPictureOfTheSameShapeIsWornInRelief() {
+        const pictures = ["red-blue", "green-yellow"].map(name =>
+            String(Qt.resolvedUrl("fixtures/pictures/" + name + ".png")))
+        const definition = { layout: "circular", layoutRadius: 300, iconSize: 52,
+            appearance: "picture", panelPicture: pictures[0], opacity: 1, rendererTier: "procedural2d",
+            panelPictureDepth: 0.8 }
+        const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, { panelDefinition: definition })
+        verify(scene)
+        verify(waitForRendering(scene))
+        const surface = scene.visualPanel
+        // The left half of the shaded repeat is red in one picture, green in
+        // the other.
+        const shadedColour = function() {
+            const shaded = surface.shadedData
+            if (!shaded || !(shaded.width > 8)) return ""
+            const at = 4 * (Math.floor(shaded.height / 2) * shaded.width + Math.floor(shaded.width / 4))
+            return shaded.data[at + 1] > shaded.data[at] ? "green" : "red"
+        }
+        tryVerify(function() { return shadedColour() === "red" }, 5000)
+        const width = surface.tileWidth
+        for (const [picture, colour] of [[pictures[1], "green"], [pictures[0], "red"], [pictures[1], "green"]]) {
+            scene.panelDefinition = Object.assign({}, definition, { panelPicture: picture })
+            tryCompare(surface, "picture", picture)
+            tryVerify(function() { return shadedColour() === colour }, 5000, colour + " in relief")
+            compare(surface.tileWidth, width)
+        }
+    }
+
     function differs(a, b) {
         for (let y = 0; y < a.height; y += 3)
             for (let x = 0; x < a.width; x += 3)
@@ -344,6 +375,54 @@ TestCase {
         const reduced = material.energyPhase
         wait(400)
         compare(material.energyPhase, reduced)
+    }
+
+    // The moving light rests while it has nothing to draw: a look whose own
+    // glow is 0, its last wave cleared, and Aurora, whose light is all in its
+    // curtains. Water and lava have no glow of their own and run on.
+    function test_movingLightRestsWhileItDrawsNothing() {
+        const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, {
+            panelDefinition: { layout: "circular", layoutRadius: 300, iconSize: 52,
+                appearance: "plasma", opacity: 1, rendererTier: "procedural2d" },
+            animationProfiles: { reducedMotion: false }
+        })
+        verify(scene)
+        verify(waitForRendering(scene))
+        const surface = scene.visualPanel
+        tryCompare(surface, "materialAnimationActive", true)
+        const light = findChild(scene, "procedural-material-energy")
+        verify(light)
+        const lookOf = function(look, glow) {
+            scene.panelDefinition = Object.assign({}, scene.panelDefinition, { appearance: look, glowIntensity: glow })
+            tryCompare(surface, "appearance", look)
+            tryCompare(surface, "glowIntensity", glow)
+            verify(surface.materialAnimationActive)
+        }
+        const moves = function() {
+            const phase = surface.energyPhase
+            wait(500)
+            return surface.energyPhase !== phase
+        }
+        verify(moves())
+        paintSpy.target = light
+        paintSpy.clear()
+        lookOf("plasma", 0)
+        tryVerify(function() { return paintSpy.count > 0 }, 5000, "the last wave is cleared")
+        verify(!moves(), "plasma without its glow rests")
+        lookOf("plasma", 1)
+        verify(moves())
+        lookOf("aurora", 1)
+        verify(!moves(), "Aurora has no moving light")
+        lookOf("lightning", 0)
+        surface.lightningFlash = 0
+        const seed = surface.lightningSeed
+        wait(700)
+        compare(surface.lightningFlash, 0)
+        compare(surface.lightningSeed, seed)
+        for (const look of ["river", "magma"]) {
+            lookOf(look, 0)
+            verify(moves(), look + " runs on")
+        }
     }
 
     function test_onlyDeclaredSparkleChangesPixels_data() {
