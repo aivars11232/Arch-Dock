@@ -40,6 +40,12 @@
   stands 17 -> 13.5 million cycles, a holographic ring at full reach
   67 -> 24. Against the old glow at one moment of the clock, pictures differ
   by a mean of at most 0.015 of 255 steps.
+  All its passes are one shader (`glow.frag`, `part`): Qt 6.12's
+  `QSSGRhiContextPrivate` files finished pipelines by the address of their
+  shader and never drops one whose shader is gone, and an effect's shaders go
+  each time a view has no effect left. With a shader for each pass, a glow
+  switched on again was drawn with another pass's in up to half of the views
+  (`RendererCapabilityTest::aGlowSwitchedOnAgainIsItself`).
 
 - Icons' solids: `IconCutter` (ArchDock.Decorations) runs `IconSolid.js`
   through `IconJob.js` on the decorations' thread, ahead of the decorations

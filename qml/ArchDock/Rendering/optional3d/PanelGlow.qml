@@ -17,8 +17,10 @@ Effect {
     property bool fine: true
     property real strength: 0.9
     property real intensity: 1.6
-    // Where the first pass takes only what is brighter than white.
-    property bool firstPass: false
+    // Which pass is drawn (glow.frag): the first blur across, which takes only
+    // what is brighter than white, the others, the blurs down, the two sums,
+    // the end.
+    property int part: 5
 
     component Picture: Buffer {
         format: Buffer.RGBA16F
@@ -41,13 +43,13 @@ Effect {
             sizeMultiplier: Math.pow(0.5, halving.level)
         }
         readonly property Pass across: Pass {
-            shaders: [acrossShader]
-            commands: halving.source ? [notFirst, halving.reading] : [first]
+            shaders: [glowShader]
+            commands: halving.source ? [acrossPart, halving.reading] : [brightPart]
             output: halving.half
         }
         readonly property Pass down: Pass {
-            shaders: [downShader]
-            commands: [halving.halfRead]
+            shaders: [glowShader]
+            commands: [downPart, halving.halfRead]
             output: halving.light
         }
         readonly property BufferInput reading: Read { buffer: halving.source }
@@ -55,11 +57,15 @@ Effect {
         // Its light, for the passes that add the levels up.
         readonly property BufferInput input: Read { buffer: halving.light; sampler: "light" + halving.level }
     }
-    readonly property SetUniformValue first: SetUniformValue { target: "firstPass"; value: true }
-    readonly property SetUniformValue notFirst: SetUniformValue { target: "firstPass"; value: false }
+    component Part: SetUniformValue { target: "part" }
+    readonly property Part brightPart: Part { value: 0 }
+    readonly property Part acrossPart: Part { value: 1 }
+    readonly property Part downPart: Part { value: 2 }
+    readonly property Part farPart: Part { value: 3 }
+    readonly property Part nearPart: Part { value: 4 }
 
-    readonly property Shader acrossShader: Shader { stage: Shader.Fragment; shader: "glow-across.frag" }
-    readonly property Shader downShader: Shader { stage: Shader.Fragment; shader: "glow-down.frag" }
+    // One shader for every pass (glow.frag says why).
+    readonly property Shader glowShader: Shader { stage: Shader.Fragment; shader: "glow.frag" }
 
     readonly property Halving halving1: Halving { level: 1 }
     readonly property Halving halving2: Halving { level: 2; source: glow.halving1.light }
@@ -70,7 +76,7 @@ Effect {
     readonly property Halving halving7: Halving { level: 7; source: glow.halving6.light }
     readonly property var halvings: [halving1, halving2, halving3, halving4, halving5, halving6, halving7]
 
-    // The shaders' names for them (a texture each until its pass gives it).
+    // The shader's names for them (a texture each until its pass gives it).
     property TextureInput light1: TextureInput { texture: Texture {} }
     property TextureInput light2: TextureInput { texture: Texture {} }
     property TextureInput light3: TextureInput { texture: Texture {} }
@@ -86,19 +92,19 @@ Effect {
     readonly property Buffer farPicture: Picture { name: "glow-far"; sizeMultiplier: 0.25 }
     readonly property Buffer nearPicture: Picture { name: "glow-near"; sizeMultiplier: 0.5 }
     readonly property Pass farPass: Pass {
-        shaders: [Shader { stage: Shader.Fragment; shader: "glow-far.frag" }]
-        commands: glow.halvings.slice(3, glow.levels).map(function(halving) { return halving.input })
+        shaders: [glowShader]
+        commands: [farPart].concat(glow.halvings.slice(3, glow.levels).map(function(halving) { return halving.input }))
         output: glow.farPicture
     }
     readonly property Pass nearPass: Pass {
-        shaders: [Shader { stage: Shader.Fragment; shader: "glow-near.frag" }]
-        commands: [glow.halving2.input, glow.halving3.input].concat(glow.levels > 3 ? [glow.farRead] : [])
+        shaders: [glowShader]
+        commands: [nearPart, glow.halving2.input, glow.halving3.input].concat(glow.levels > 3 ? [glow.farRead] : [])
         output: glow.nearPicture
     }
     readonly property BufferInput farRead: Read { buffer: glow.farPicture; sampler: "farLight" }
     readonly property BufferInput nearRead: Read { buffer: glow.nearPicture; sampler: "nearLight" }
     readonly property Pass finishPass: Pass {
-        shaders: [Shader { stage: Shader.Fragment; shader: "glow-finish.frag" }]
+        shaders: [glowShader]
         commands: [glow.halving1.input, glow.nearRead]
     }
 

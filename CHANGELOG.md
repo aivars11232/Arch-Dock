@@ -1,5 +1,14 @@
 # Changelog
 
+## A 3D panel no longer turns white by itself — 2026-12-23
+
+- **A glow switched on again glows as it should.** After a change of look
+  that took the glow off a 3D panel for a moment (a hologram changed for a
+  decoration, say), the whole panel could come back glowing white, icons and
+  stands with it, until Plasma was started again. Qt Quick 3D can mix up the
+  steps such a glow is drawn in once it has been off; Arch Dock's glow is now
+  drawn so that a mix-up changes nothing.
+
 ## Plasma blades open like lightsabers — 2026-12-23
 
 - **A hidden panel with a plasma blade opens hilt first.** As the panel

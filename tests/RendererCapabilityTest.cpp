@@ -2015,6 +2015,10 @@ private slots:
     void edgeGlowFadesWhereNoWindowReaches_data();
     void edgeGlowFadesWhereNoWindowReaches();
     void edgePanelGlowAgreesWithTheView();
+    // A glow switched off and on again draws each of its passes with the
+    // right shader: Qt keeps pipelines by the address of a shader that is
+    // gone, and a panel with nothing bright on it glowed white.
+    void aGlowSwitchedOnAgainIsItself();
     void edgeIconsAreSeenStraightOn_data();
     void edgeIconsAreSeenStraightOn();
     void edgeIconMaterialsMatchTheBuiltInLook();
@@ -7068,6 +7072,83 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
         QVERIFY2(along(away, icon.center()) - plateAway.second < 3 * icon.width(),
                  qPrintable(QStringLiteral("an Orb at Thickness 4 puts its icon %1 px past the plate")
                      .arg(along(away, icon.center()) - plateAway.second)));
+    }
+}
+
+void RendererCapabilityTest::aGlowSwitchedOnAgainIsItself()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // Only the real RHI scene draws a glow.
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    // Beside PanelGlow.qml, as a glow's shader is found from the file that
+    // makes the glow.
+    component.setData(R"(
+        import QtQuick
+        import QtQuick3D
+        Item {
+            id: root
+            property bool glows: true
+            property int round: 0
+            width: 660; height: 200
+            Repeater {
+                model: 3
+                View3D {
+                    id: view
+                    required property int index
+                    x: index * 220; width: 200; height: 200
+                    camera: eye
+                    environment: root.glows || (root.round + index) % 3 === 0 ? lit : plain
+                    SceneEnvironment { id: plain; backgroundMode: SceneEnvironment.Transparent }
+                    SceneEnvironment {
+                        id: lit
+                        backgroundMode: SceneEnvironment.Transparent
+                        tonemapMode: SceneEnvironment.TonemapModeNone
+                        effects: PanelGlow { levels: 3 + (root.round * 2 + view.index) % 5 }
+                    }
+                    PerspectiveCamera { id: eye; z: 300 }
+                    Model {
+                        source: "#Rectangle"
+                        scale: Qt.vector3d(0.9, 0.9, 1)
+                        materials: PrincipledMaterial {
+                            lighting: PrincipledMaterial.NoLighting
+                            baseColor: "#a0a0a0"
+                        }
+                    }
+                }
+            }
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/ArchDock/Rendering/optional3d/GlowAgainConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(Qt::black);
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    window.resize(660, 200);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(500);
+    for (int round = 0; round < 40; ++round)
+    {
+        scene->setProperty("glows", false);
+        QTest::qWait(40);
+        scene->setProperty("round", round);
+        scene->setProperty("glows", true);
+        QTest::qWait(60);
+        const QImage frame = window.grabWindow();
+        const qreal ratio = frame.devicePixelRatio();
+        for (int view = 0; view < 3; ++view)
+        {
+            const auto red = [&](int x) { return qRed(frame.pixel(qRound((view * 220 + x) * ratio), qRound(100 * ratio))); };
+            QVERIFY2(red(20) <= 8, qPrintable(QStringLiteral("round %1, view %2: light %3 beside a plain square")
+                .arg(round).arg(view).arg(red(20))));
+            QVERIFY2(qAbs(red(100) - 160) <= 6, qPrintable(QStringLiteral("round %1, view %2: a square of 160 is drawn %3")
+                .arg(round).arg(view).arg(red(100))));
+        }
     }
 }
 
