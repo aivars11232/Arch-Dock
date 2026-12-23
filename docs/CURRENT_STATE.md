@@ -2583,7 +2583,10 @@ Report `docs/repairs/OWNER-LIST-PIECE-6.md`.
   magma glows.
 - 3D (`PanelScene3D`): `flowingSurface` (river or magma; `moltenFlow` for
   magma) swaps the band's material for `optional3d/FlowingSurface.qml`
-  (`flowing-surface.vert` passes the band's uv and tangent frame;
+  (`flowing-surface.vert` passes the band's uv and tangent frame, zero on a
+  theme's own mesh, which carries none: `flowDirection()` keeps it zero, as
+  normalizing it is undefined and turned the whole river into plain sky on
+  Mesa's software drawing;
   `flowing-surface.frag`: two layers of the relief map flowing with
   `flowOffset` at different speeds bend the light; water: the bed sampled
   at its still uv, wobbled by the ripples (refraction), a sky colour

@@ -17,6 +17,13 @@ vec3 toLinear(vec3 c)
     return c * (c * (c * 0.305306011 + vec3(0.682171111)) + vec3(0.012522878));
 }
 
+// Zero stays zero, on a mesh without a frame (flowing-surface.vert).
+vec3 flowDirection(vec3 v)
+{
+    float squared = dot(v, v);
+    return squared > 0.0 ? v / sqrt(squared) : vec3(0.0);
+}
+
 void MAIN()
 {
     vec2 flow1 = vec2(flowUv.x + flowOffset, flowUv.y);
@@ -25,8 +32,8 @@ void MAIN()
     vec3 r2 = texture(reliefMap, flow2).xyz * 2.0 - 1.0;
     vec2 bend = (r1.xy + r2.xy) * 0.5;
     vec3 n = normalize(NORMAL);
-    vec3 t = normalize(flowTangent);
-    vec3 b = normalize(flowBinormal);
+    vec3 t = flowDirection(flowTangent);
+    vec3 b = flowDirection(flowBinormal);
     NORMAL = normalize(n + (t * bend.x + b * bend.y) * 0.6);
     vec3 view = normalize(CAMERA_POSITION - VAR_WORLD_POSITION);
     if (molten) {
