@@ -1162,6 +1162,8 @@ private slots:
     void plasmaPanelsStandPastEarlierOnesAtTheirEnd();
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot_data();
     void plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot();
+    void aWideScreensPanelsReachItsWholeSide_data();
+    void aWideScreensPanelsReachItsWholeSide();
     void studioOffersPlasmaPanelsTheirOwnOffset_data();
     void studioOffersPlasmaPanelsTheirOwnOffset();
     void draftsUndoneLeaveTheDesktop_data();
@@ -17337,19 +17339,19 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd()
     QCOMPARE(seen, expected);
 }
 
-// The same along a screen wider than Panel Studio's Offset reaches: the
-// wide-screen-placement-test runs this program on one offscreen screen
-// 6000 px wide (tests/data/offscreen-wide-screen.json); in the program's
-// other runs this check is left out. An own offset past the Offset's range
-// stands the panel as far as the Offset goes, 4096 px past the usual place
-// (8 px in from the corner here), and no further though the screen has room
-// for it; and the place saved for the panel is the one Plasma is asked for.
+// The same along a screen wider than 4096 px: the wide-screen-placement-test
+// runs this program on one offscreen screen 6000 px wide
+// (tests/data/offscreen-wide-screen.json); in the program's other runs this
+// check is left out. The panel stands its own offset past the usual place
+// (8 px in from the corner here) as far along as it still ends 8 px short of
+// the screen's far end, and an offset past that moves it no further; and the
+// place saved for the panel is the one Plasma is asked for.
 void PanelWindowCapabilityTest::plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot_data()
 {
-    // Only a screen this wide tells the Offset's own range apart from the
-    // room the screen leaves the panel. The wide-screen-placement-test asks
-    // for it (ARCHDOCK_WIDE_SCREEN_TEST): there a narrower screen, its
-    // settings lost on the way, fails the check rather than leaving it out.
+    // Only a screen this wide has a spot 4096 px along. The
+    // wide-screen-placement-test asks for it (ARCHDOCK_WIDE_SCREEN_TEST):
+    // there a narrower screen, its settings lost on the way, fails the check
+    // rather than leaving it out.
     if (!qEnvironmentVariableIsSet("ARCHDOCK_WIDE_SCREEN_TEST"))
     {
         QSKIP("needs the wide offscreen screen: run as wide-screen-placement-test");
@@ -17357,9 +17359,10 @@ void PanelWindowCapabilityTest::plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot
     QTest::addColumn<int>("own");
     QTest::addColumn<int>("offset");
 
-    QTest::newRow("within the Offset's range") << 4000 << 4008;
-    QTest::newRow("past the Offset's range") << 5000 << 4104;
-    QTest::newRow("an offset no screen holds") << 2147483647 << 4104;
+    QTest::newRow("4000 px along") << 4000 << 4008;
+    QTest::newRow("5000 px along") << 5000 << 5008;
+    QTest::newRow("past the room for the panel") << 5700 << 5392;
+    QTest::newRow("an offset no screen holds") << 2147483647 << 5392;
 }
 
 void PanelWindowCapabilityTest::plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot()
@@ -17386,13 +17389,92 @@ void PanelWindowCapabilityTest::plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot
     QVERIFY2(!status.value("requested").toMap().isEmpty(), qPrintable(status.value("errorCode").toString()));
     QCOMPARE(status.value("requested").toMap().value("offset").toInt(), offset);
     // ...and the place saved once the panel's settings hold that offset as
-    // far as their own range keeps it (4096 px either way), as a placement
+    // far as their own range keeps it (16384 px either way), as a placement
     // Plasma took would leave them.
     QVERIFY(registry->updatePanelChecked("bottom", {{"offset", own}}));
-    QCOMPARE(registry->panelValue("bottom", "offset").toInt(), qBound(-4096, own, 4096));
+    QCOMPARE(registry->panelValue("bottom", "offset").toInt(), qBound(-16384, own, 16384));
     QVERIFY(panelPassesOver(backend));
     status = backend.applyNativePanelPlacementDraft("bottom", {});
     QCOMPARE(status.value("savedIntent").toMap().value("offset").toInt(), offset);
+}
+
+// How long a panel gets on the same 6000 px wide screen: a length set for it
+// past 4096 px, the room it may grow into with its icons, filling the edge
+// and fitting its content, each read as Plasma is asked for it ("mode
+// lower..upper at offset"); and how far Panel Studio's own settings go there
+// for a panel Plasma holds and for a bar of Arch Dock's own.
+void PanelWindowCapabilityTest::aWideScreensPanelsReachItsWholeSide_data()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_WIDE_SCREEN_TEST"))
+    {
+        QSKIP("needs the wide offscreen screen: run as wide-screen-placement-test");
+    }
+    QTest::addColumn<QVariantMap>("values");
+    QTest::addColumn<QString>("read");
+    QTest::addColumn<QString>("expected");
+
+    const QVariantMap none;
+    const QVariantMap longer{{"width", 5000}};
+    const QVariantMap bar{{"edgeHost", "bar"}};
+    QTest::newRow("a length past 4096 px") << longer << "asked" << "fixed 5000..5984 at 8";
+    QTest::newRow("longer than the screen") << QVariantMap{{"width", 9000}} << "asked" << "fixed 6000..6000 at 0";
+    QTest::newRow("a short panel's room to grow") << none << "asked" << "fixed 600..5984 at 8";
+    QTest::newRow("filling, its own length past 4096 px")
+        << QVariantMap{{"lengthMode", "fill"}, {"width", 5000}} << "asked" << "fill 5000..5000 at 8";
+    QTest::newRow("fitting its content") << QVariantMap{{"dynamic", true}} << "asked" << "fit 48..6000 at 8";
+    QTest::newRow("Studio's Width") << none << "width" << "48..6000";
+    QTest::newRow("Studio's Offset") << none << "offset" << "-8..5384";
+    QTest::newRow("Studio's Width for a bar") << bar << "width" << "48..6000";
+    QTest::newRow("Studio's Offset for a bar") << bar << "offset" << "-6000..6000";
+    // What the old code does as well: the screen is 800 px high.
+    QTest::newRow("Studio's Height") << none << "height" << "48..4096";
+}
+
+void PanelWindowCapabilityTest::aWideScreensPanelsReachItsWholeSide()
+{
+    QFETCH(QVariantMap, values);
+    QFETCH(QString, read);
+    QFETCH(QString, expected);
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QCOMPARE(QGuiApplication::primaryScreen()->geometry().size(), QSize(6000, 800));
+    QVariantMap record{{"edge", "bottom"}, {"alignment", "start"}, {"width", 600}, {"height", 76},
+                       {"dynamic", false}, {"visible", true}};
+    record.insert(values);
+    QString panel = QStringLiteral("bottom");
+    if (record.take("edgeHost").toString() == QLatin1String("bar"))
+    {
+        panel = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+        QVERIFY(!panel.isEmpty());
+    }
+    else
+    {
+        QVERIFY(registry->commitVerifiedNativePanelAssociation(panel, 41, 42, "placement-test"));
+    }
+    QVERIFY(registry->updatePanelChecked(panel, record));
+    QVERIFY(panelPassesOver(backend));
+    QString seen;
+    if (read == QLatin1String("asked"))
+    {
+        const QVariantMap status = backend.applyNativePanelPlacementDraft(panel, {});
+        const QVariantMap requested = status.value("requested").toMap();
+        QVERIFY2(!requested.isEmpty(), qPrintable(status.value("errorCode").toString()));
+        seen = QStringLiteral("%1 %2..%3 at %4")
+                   .arg(requested.value("lengthMode").toString(), requested.value("minimumLength").toString(),
+                        requested.value("maximumLength").toString(), requested.value("offset").toString());
+    }
+    else
+    {
+        const QVariantMap field =
+            fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList(), read);
+        QVERIFY(!field.isEmpty());
+        seen = QStringLiteral("%1..%2").arg(field.value("minimumValue").toInt()).arg(field.value("maximumValue").toInt());
+    }
+    QCOMPARE(seen, expected);
 }
 
 // Panel Studio's Offset for a panel Plasma holds (on this test's screen,

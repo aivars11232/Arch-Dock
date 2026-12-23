@@ -147,7 +147,7 @@ void PanelPlacementTest::defaultsAreCanonical()
     QCOMPARE(defaults.thickness, 76);
     QCOMPARE(defaults.lengthMode, NativePanelLengthMode::Fixed);
     QCOMPARE(defaults.minimumLength, kNativePanelMinimumDimension);
-    QCOMPARE(defaults.maximumLength, kNativePanelMaximumDimension);
+    QCOMPARE(defaults.maximumLength, kNativePanelFitLimit);
     QCOMPARE(defaults.fixedLength, 720);
     QCOMPARE(defaults.floatingMargin, 0);
     QCOMPARE(defaults.visibilityMode, NativePanelVisibilityMode::Always);

@@ -251,7 +251,8 @@ inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
         if (moved && !centred && after.offset)
         {
             // As far as Panel Studio's Offset goes either way.
-            const int offset = std::clamp(*after.offset - usualOffsetOn(edge, after.alignment), -4096, 4096);
+            const int offset = std::clamp(*after.offset - usualOffsetOn(edge, after.alignment),
+                                          -kNativePanelMaximumDimension, kNativePanelMaximumDimension);
             if (offset != record.value(QStringLiteral("offset")).toInt())
             {
                 values.insert(QStringLiteral("offset"), offset);

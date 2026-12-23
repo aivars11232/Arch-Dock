@@ -1809,11 +1809,12 @@ if(BUILD_TESTING)
     PROPERTIES ENVIRONMENT
                "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-window-cache")
   # Where a panel Plasma holds is asked to stand along a screen wider than
-  # Panel Studio's Offset reaches: the same backend build, on one offscreen
-  # screen 6000 px wide. ARCHDOCK_WIDE_SCREEN_TEST runs the check, which
-  # then fails on any other screen instead of being left out.
+  # 4096 px, and how long it gets there: the same backend build, on one
+  # offscreen screen 6000 px wide. ARCHDOCK_WIDE_SCREEN_TEST runs the checks,
+  # which then fail on any other screen instead of being left out.
   add_test(NAME wide-screen-placement-test
-    COMMAND panel-window-capability-test plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot)
+    COMMAND panel-window-capability-test plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot
+      aWideScreensPanelsReachItsWholeSide)
   set_tests_properties(wide-screen-placement-test PROPERTIES ENVIRONMENT
     "ARCHDOCK_WIDE_SCREEN_TEST=1;QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-wide-screen.json;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/wide-screen-cache")
 

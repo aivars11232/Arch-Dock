@@ -1544,6 +1544,9 @@ void PlasmaPanelAdapterTest::takesThePlaceAndLengthPlasmaShows_data()
                               << "bottom|76|none|0|start|8|fixed|600"
                               << "bottom|76|none|0|start|100|fixed|600" << 8
                               << QVariantMap{{QStringLiteral("offset"), 92}};
+    QTest::newRow("position, far along a very wide screen")
+        << QVariantMap{{QStringLiteral("alignment"), start}} << "bottom|76|none|0|start|8|fixed|600"
+        << "bottom|76|none|0|start|5008|fixed|600" << 8 << QVariantMap{{QStringLiteral("offset"), 5000}};
     QTest::newRow("position, past an earlier panel at that corner")
         << QVariantMap{{QStringLiteral("alignment"), start}} << "bottom|76|none|0|start|92|fixed|600"
         << "bottom|76|none|0|start|150|fixed|600" << 92 << QVariantMap{{QStringLiteral("offset"), 58}};

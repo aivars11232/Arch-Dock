@@ -73,7 +73,7 @@ QList<BarRecord> parseBarRecords(const QByteArray &json, QString *error)
                                   record.alignment);
         record.order = number(object, "order", index, -100000, 100000);
         record.offset = number(object, "offset", 0, -16384, 16384);
-        record.thickness = number(object, "thickness", record.thickness, 8, 4096);
+        record.thickness = number(object, "thickness", record.thickness, 8, 16384);
         record.lengthMode = choice(object, "lengthMode",
                                    {QStringLiteral("fit"), QStringLiteral("fixed"), QStringLiteral("fill")},
                                    record.lengthMode);

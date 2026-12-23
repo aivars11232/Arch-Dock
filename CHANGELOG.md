@@ -45,6 +45,12 @@
   Studio's draft after its changes were undone, until Studio was closed. It
   looked the same; now the desktop draws the saved panel again.
 
+- **Very wide screens are used whole.** On a screen wider or higher than
+  4,096 pixels an edge panel could not be set longer than 4,096 pixels, nor
+  grow past that with its icons, nor stand further than that along its edge.
+  Its length and Offset now reach as far as the screen does, up to 16,384
+  pixels. Nothing changes on smaller screens.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 - **Edge panels react to the pointer along their whole length.** After
@@ -366,10 +372,10 @@
   thickness as they do on the Size page. So do the alignment, the spot along
   the edge and the length set there: Panel Studio's Alignment shows the Start,
   Center or End chosen in Plasma, a panel moved to the start or end of its
-  edge stays at the exact spot it was moved to, up to 4,096 pixels past Arch
-  Dock's usual place (Panel Studio's Offset, below, shows it), a length set in
+  edge stays at the exact spot it was moved to (Panel Studio's Offset, below,
+  shows it as pixels past Arch Dock's usual place), a length set in
   Plasma (Custom) becomes the panel's Width or Height (the length Plasma shows
-  it at, up to 4,096 pixels), with Fit content off, also where the panel had
+  it at), with Fit content off, also where the panel had
   that length already, and Plasma's Fit content turns Fit content on. Moving
   the panel along its edge, which in Plasma can move the length limits too,
   sets no length; moving it to another edge keeps Fit content on, and a panel
@@ -433,8 +439,7 @@
   Plasma holds too: how far, in pixels, the panel stands along its edge past
   Arch Dock's usual place. 0 is the usual place (8 pixels in from the corner
   for a panel alone on its edge), a negative Offset is nearer the corner, and
-  the Offset reaches as far as the panel still fits on its screen, at most
-  4,096 pixels. An Offset applied in Panel Studio moves Plasma's panel at
+  the Offset reaches as far as the panel still fits on its screen. An Offset applied in Panel Studio moves Plasma's panel at
   once, and a spot set in Plasma's edit mode is shown there. The Offset is
   hidden while the panel is centred or fits its content, where Plasma does not
   use it, and while the panel is as long as its edge, with no room to move

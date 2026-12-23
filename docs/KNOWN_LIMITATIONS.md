@@ -246,15 +246,8 @@ smaller. Limits of this:
   at the start of its edge.
 - Until KWin has reported the panels' windows, the whole edge counts as free,
   Plasma's own panels on it too.
-- No panel grows past 4,096 pixels.
-
-The Offset stops 4,096 pixels from the usual place either way,
-as Arch Dock's panel lengths and thickness stop at 4,096 pixels: a spot set in
-Plasma further along than that, which only a screen longer along the edge than
-the usual place, 4,096 pixels and the panel's length together leaves room for
-(about 4,700 pixels for a panel 600 pixels long), is taken as 4,096 pixels
-past the usual place, and the panel moves back there when the editing ends
-(very wide screens are a later piece).
+- No panel is longer, thicker or further along its edge than 16,384 pixels,
+  about as wide as graphics cards draw a window in one piece.
 
 Arch Dock's own bars, which can stand side by side on one edge, are shown by
 Arch Dock's bar host (`arch-dock-bars`) and are being built in steps
@@ -635,8 +628,7 @@ changes no behaviour.
   it when chosen there.
 - A panel's own length is held to its screen's side when Plasma is asked for
   it (the saved length stays, for a larger screen), and Panel Studio's length
-  goes up to the side, so a screen side longer than 4,096 pixels, the most a
-  length can be, is run whole only by Fill.
+  goes up to the side.
 - A centred panel set to a length stands in the very middle of its edge, but
   Plasma itself reckons it 8 pixels to one side (Arch Dock's usual offset)
   when it places the panel's popups and decides which windows a panel that

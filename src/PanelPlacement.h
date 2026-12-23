@@ -14,7 +14,13 @@
 namespace ArchDock
 {
 inline constexpr int kNativePanelMinimumDimension = 48;
-inline constexpr int kNativePanelMaximumDimension = 4096;
+// The longest, the thickest and the furthest along its edge a panel can be
+// set: past the widest screens there are, and no wider than graphics cards
+// draw a window in one piece.
+inline constexpr int kNativePanelMaximumDimension = 16384;
+// Plasma's longer limit for a panel that fits its content: no limit in
+// practice, unless its screen's side is longer still.
+inline constexpr int kNativePanelFitLimit = 4096;
 
 enum class NativePanelEdge
 {
@@ -101,7 +107,7 @@ struct NativePanelPlacement
     int thickness = 76;
     NativePanelLengthMode lengthMode = NativePanelLengthMode::Fixed;
     int minimumLength = kNativePanelMinimumDimension;
-    int maximumLength = kNativePanelMaximumDimension;
+    int maximumLength = kNativePanelFitLimit;
     int fixedLength = 720;
     int floatingMargin = 0;
     NativePanelVisibilityMode visibilityMode = NativePanelVisibilityMode::Always;
@@ -127,7 +133,7 @@ struct NativePanelPlacementRequest
     QString lengthMode;
     std::optional<bool> dynamicLength;
     int minimumLength = kNativePanelMinimumDimension;
-    int maximumLength = kNativePanelMaximumDimension;
+    int maximumLength = kNativePanelFitLimit;
     int fixedLength = 720;
     int floatingMargin = 0;
     QString visibilityMode;

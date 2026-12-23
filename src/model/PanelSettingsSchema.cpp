@@ -1,6 +1,8 @@
 // The settings schema: every panel and global field's descriptor.
 #include "PanelSettingsSchema.h"
 
+#include "../PanelPlacement.h"
+
 #include <QHash>
 #include <QMetaType>
 #include <QRegularExpression>
@@ -18,6 +20,9 @@ using Editor = ArchDock::PanelSettingsEditorMetadata;
 using Normalization = ArchDock::PanelSettingsNormalization;
 using Scope = ArchDock::PanelSettingsFieldScope;
 using Type = ArchDock::PanelSettingsValueType;
+
+// How long, thick and far along its edge a panel can be set.
+constexpr int LongestSide = ArchDock::kNativePanelMaximumDimension;
 
 Editor editor(const char *section,
               const char *label,
@@ -521,11 +526,11 @@ const QVector<Descriptor> &schemaFields()
         exposedTo(panel("dynamic", Access::Editor, Type::Boolean, Normalization::Boolean, false,
               "placement.dynamic", {}, {}, {}, false, true), {"native-placement"}),
         exposedTo(panel("width", Access::Editor, Type::Integer, Normalization::IntegerRange, 720,
-              "placement.width", 48, 4096, {}, false, true,
+              "placement.width", 48, LongestSide, {}, false, true,
               editor("panels-size", "Width", "spin", {"studio"}, "length-mutation",
                      {}, {{QStringLiteral("step"), 2}})), {"native-placement"}),
         exposedTo(panel("height", Access::Editor, Type::Integer, Normalization::IntegerRange, 76,
-              "placement.height", 48, 4096, {}, false, true,
+              "placement.height", 48, LongestSide, {}, false, true,
               editor("panels-size", "Height", "spin", {"studio"},
                      "thickness-mutation", {}, {{QStringLiteral("step"), 2}})),
                   {"native-placement"}),
@@ -546,7 +551,7 @@ const QVector<Descriptor> &schemaFields()
         // Dock's usual place at the start or end of its edge (0 is that
         // place, below zero nearer the corner); in the middle it has none.
         exposedTo(panel("offset", Access::Editor, Type::Integer,
-              Normalization::IntegerRange, 0, "placement.offset", -4096, 4096, {}, true,
+              Normalization::IntegerRange, 0, "placement.offset", -LongestSide, LongestSide, {}, true,
               true, editor("panels-general", "Offset", "spin", {"studio"}, "alignment",
                            {}, {{QStringLiteral("suffix"), QStringLiteral(" px")}})),
                   {"native-placement"}),
@@ -554,13 +559,13 @@ const QVector<Descriptor> &schemaFields()
               Normalization::NonNegativeInteger, 0, "placement.floatingMargin", {}, {}, {},
               true, true), {"native-placement"}),
         panel("thickness", Access::LegacyMutable, Type::Integer,
-              Normalization::IntegerRange, 76, "placement.thickness", 48, 4096, {}, true,
+              Normalization::IntegerRange, 76, "placement.thickness", 48, LongestSide, {}, true,
               true),
         panel("minimumLength", Access::LegacyMutable, Type::Integer,
-              Normalization::IntegerRange, 48, "placement.minimumLength", 48, 4096, {},
+              Normalization::IntegerRange, 48, "placement.minimumLength", 48, LongestSide, {},
               true, true),
         panel("maximumLength", Access::LegacyMutable, Type::Integer,
-              Normalization::IntegerRange, 4096, "placement.maximumLength", 48, 4096, {},
+              Normalization::IntegerRange, 4096, "placement.maximumLength", 48, LongestSide, {},
               true, true),
 
         exposedTo(panel("visible", Access::Editor, Type::Boolean, Normalization::Boolean, false,

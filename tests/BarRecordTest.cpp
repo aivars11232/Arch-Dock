@@ -86,7 +86,7 @@ private slots:
         QCOMPARE(record.type, QStringLiteral("hybrid"));
         QCOMPARE(record.alignment, QStringLiteral("center"));
         QCOMPARE(record.lengthMode, QStringLiteral("fixed"));
-        QCOMPARE(record.thickness, 4096);
+        QCOMPARE(record.thickness, 16384);
         QCOMPARE(record.maximumLength, 500);
         QCOMPARE(record.floatingMargin, 0);
         QCOMPARE(record.screenIndex, 0);

@@ -51,6 +51,18 @@ draft when `draftKeepsPanel` says it leaves the panel as saved. Studio sends
 every setting it shows, also those the record does not hold, at their
 defaults; the old comparison took those for changes. They are now written
 into a copy of the record first. Test: `draftsUndoneLeaveTheDesktop`.
+Piece 34, very wide screens: `kNativePanelMaximumDimension`
+(`PanelPlacement.h`), now 16384, is the one bound for a panel's width,
+height, thickness, length limits and offset, in the schema
+(`LongestSide`), the placement, an edge's plan and what is taken from
+Plasma. The longer limit of a panel that fits its content stays 4096
+(`kNativePanelFitLimit`), so Plasma's panels are not written again, and is
+the screen's side where that is longer. Panel Studio's settings: a length
+goes up to the screen's side as before; a thickness, a free panel's sizes
+and a bar's offset go to 4096, or to the screen's side where that is longer.
+Tests (ctest `wide-screen-placement-test`, one screen 6000 px wide):
+`plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot`,
+`aWideScreensPanelsReachItsWholeSide`.
 
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
@@ -720,7 +732,7 @@ nothing, as Plasma does not use it): the alignment Plasma ends with where the
 record differs, and at the start or end, where the offset is known, Plasma's
 offset less Arch Dock's usual place on the edge the panel ends on, at the
 corner Plasma's alignment names there (`usualNativePanelOffset`: `edgeOffset`
-with the panel on that edge and screen at that corner), held to -4096..4096;
+with the panel on that edge and screen at that corner), held to -16384..16384;
 the length choice when Plasma's length mode changed (Fill as `lengthMode`
 fill, Fit content as the switch on, Custom as the switch off or `lengthMode`
 fixed after Fill), and Custom when a length was set (below) on a panel
@@ -809,7 +821,7 @@ in Panel Studio places Plasma's panel at once. Panel Studio offers `offset`
 for every edge panel; for one Plasma holds it is inactive while centred or
 fitting its content, or as long as its edge (no room to move along it), and
 its range runs from the corner (minus the usual place) to where the panel
-still fits (side - length - usual place), within the schema's -4096..4096,
+still fits (side - length - usual place), within the schema's -16384..16384,
 never shutting out the value the panel holds. Tests: PlasmaPanelAdapterTest
 `readsWherePlasmaHoldsThePanelAlongItsEdge` (also the length limits, one
 below zero, and the rest read without one Plasma cannot say),
@@ -848,9 +860,9 @@ mode opened again, which makes Plasma's settings and their ruler anew),
 `plasmaPanelsAreAskedForTheirOwnSpot` (also a Start spelled otherwise and an
 offset no screen holds), `plasmaPanelsOnAWideScreenAreAskedForTheirOwnSpot`
 (in `wide-screen-placement-test`, on one offscreen screen 6000 px wide from
-`tests/data/offscreen-wide-screen.json`: an own offset past the schema's
-range stands the panel 4096 px past the usual place, and the place saved is
-the one asked for, the settings holding the offset as far as the schema's
+`tests/data/offscreen-wide-screen.json`: an own offset past the
+room stands the panel 8 px short of the screen's far end, and the place saved
+is the one asked for, the settings holding the offset as far as the schema's
 range keeps it; the check runs only where `ARCHDOCK_WIDE_SCREEN_TEST` is set,
 as that entry sets it, and there fails on any other screen) and
 `studioOffersPlasmaPanelsTheirOwnOffset` (also as long as the edge and nearly
@@ -2069,7 +2081,8 @@ Plasma widgets in bars.
   once more when the bars change after it gave up; asks it to quit when the
   last bar goes or Arch Dock is stopped. `WindowWatcher` passes the bar host's windows by
   (`arch-dock-bars`, `org.archdock.ArchDock.Bars`).
-- **Panel Studio**: `offset` is an editor field on General, -4096 to 4096 px:
+- **Panel Studio**: `offset` is an editor field on General, -4096 to 4096 px or, where that is
+  longer, the length of its edge either way:
   for a bar from the corner for Start and End, from the middle for Center;
   for a panel Plasma holds past Arch Dock's usual place (fault 30, above).
 - **Installed**: `arch-dock-bars`, `share/plasma/plasmoids/org.archdock.bar`,

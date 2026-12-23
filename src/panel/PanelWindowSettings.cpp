@@ -2195,27 +2195,33 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                              qBound(lowest, qMax(thickness - 8, candidate.iconStyle.size), highest));
             }
         }
+        // How far a size or an offset goes where nothing else bounds it, on
+        // a screen whose own side is not longer still.
+        constexpr int usualReach = 4096;
         // An edge panel's or a bar's own length reaches its screen's side
-        // along the edge - never below the length it has, which a panel
-        // saved longer may be past.
-        if (!freeHost && (key == QStringLiteral("width") || key == QStringLiteral("height"))
-            && (key == QStringLiteral("height")) == ArchDock::isSideEdge(candidate.placement.edge))
+        // along the edge, its thickness and a free panel's sizes the usual
+        // reach. Never below the size it has, which a panel saved larger
+        // may be past.
+        if (key == QStringLiteral("width") || key == QStringLiteral("height"))
         {
-            if (const std::optional<int> side = screenLengthAlongEdge(
-                    candidate.host.screenId, candidate.host.screenIndex, candidate.placement.edge))
+            const bool upright = key == QStringLiteral("height");
+            const bool isLength = !freeHost && upright == ArchDock::isSideEdge(candidate.placement.edge);
+            const std::optional<int> side = screenLengthAlongEdge(
+                candidate.host.screenId, candidate.host.screenIndex,
+                upright ? QStringLiteral("left") : QStringLiteral("top"));
+            if (side || !isLength)
             {
-                const int own = key == QStringLiteral("height") ? candidate.placement.height
-                                                                : candidate.placement.width;
+                const int own = upright ? candidate.placement.height : candidate.placement.width;
+                const int reach = isLength ? *side : qMax(usualReach, side.value_or(0));
                 const int lowest = field.value(QStringLiteral("minimumValue")).toInt();
                 const int highest = field.value(QStringLiteral("maximumValue")).toInt();
-                field.insert(QStringLiteral("maximumValue"), qBound(lowest, qMax(*side, own), highest));
+                field.insert(QStringLiteral("maximumValue"), qBound(lowest, qMax(reach, own), highest));
             }
         }
         // A Plasma panel's own offset reaches from the corner to as far along
         // as the panel still ends 8 px short of the screen's far end, within
-        // the Offset's own range (4096 px either way) - never on the wrong
-        // side of the value it has, which a panel already holding more may
-        // be past.
+        // the Offset's own range - never on the wrong side of the value it
+        // has, which a panel already holding more may be past.
         if (!freeHost && key == QStringLiteral("offset") && candidate.host.edgeHost != QLatin1String("bar"))
         {
             const QString &edge = candidate.placement.edge;
@@ -2240,6 +2246,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     inactive = true;
                 }
             }
+        }
+        // A bar's goes the usual reach either way.
+        else if (!freeHost && key == QStringLiteral("offset"))
+        {
+            const int reach = qMax(usualReach, screenLengthAlongEdge(candidate.host.screenId, candidate.host.screenIndex,
+                                                                     candidate.placement.edge)
+                                                   .value_or(0));
+            const int own = candidate.placement.offset.value_or(0);
+            field.insert(QStringLiteral("minimumValue"), qMin(-reach, own));
+            field.insert(QStringLiteral("maximumValue"), qMax(reach, own));
         }
         if (!options.isEmpty())
         {
