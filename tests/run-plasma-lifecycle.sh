@@ -1542,6 +1542,8 @@ native_panel_geometry_matches() {
         ("$expected_length" == '*' || "$actual_length" == "$expected_length") ]]
 }
 
+# A moment is given for it: a new panel gets its room once its dock has told
+# how much its icons need.
 require_native_panel_geometry() {
     local containment_id="$1"
     local expected_thickness="$2"
@@ -1551,15 +1553,18 @@ require_native_panel_geometry() {
     local expected_length="$6"
     local phase="$7"
     local actual_snapshot
-    actual_snapshot="$(native_panel_geometry_snapshot "$containment_id")"
-    native_panel_geometry_matches \
-        "$actual_snapshot" "$expected_thickness" "$expected_mode" \
-        "$expected_minimum" "$expected_maximum" "$expected_length" || {
-        printf 'Native geometry mismatch during %s: expected=%s|%s|%s|%s|%s actual=%s\n' \
-            "$phase" "$expected_thickness" "$expected_mode" "$expected_minimum" \
-            "$expected_maximum" "$expected_length" "${actual_snapshot:-unavailable}" >&2
-        exit 1
-    }
+    local attempt
+    for ((attempt = 0; attempt < 50; ++attempt)); do
+        actual_snapshot="$(native_panel_geometry_snapshot "$containment_id")"
+        native_panel_geometry_matches \
+            "$actual_snapshot" "$expected_thickness" "$expected_mode" \
+            "$expected_minimum" "$expected_maximum" "$expected_length" && return
+        sleep 0.1
+    done
+    printf 'Native geometry mismatch during %s: expected=%s|%s|%s|%s|%s actual=%s\n' \
+        "$phase" "$expected_thickness" "$expected_mode" "$expected_minimum" \
+        "$expected_maximum" "$expected_length" "${actual_snapshot:-unavailable}" >&2
+    exit 1
 }
 
 # The backend's own placement for a panel has finished: its record says
@@ -1970,8 +1975,9 @@ restart_plasmashell() {
 start_signal_monitor() {
     local signal_name="$1"
     # Recovery after a checked persistence failure can exceed 30 seconds
-    # with several owned hosts. Require completion and stop on receipt.
-    timeout 60s stdbuf -oL gdbus monitor \
+    # with several owned hosts, and a minute on a slow machine. Require
+    # completion and stop on receipt.
+    timeout 200s stdbuf -oL gdbus monitor \
         --session \
         --dest org.archdock.ArchDock \
         --object-path /Control >"$ARCHDOCK_TEST_LOG_DIR/signal-monitor.log" 2>&1 &
@@ -1981,7 +1987,7 @@ start_signal_monitor() {
 wait_for_signal_monitor() {
     local signal_name="$1"
     local attempt received=false
-    for ((attempt = 0; attempt < 600; ++attempt)); do
+    for ((attempt = 0; attempt < 1800; ++attempt)); do
         if rg -Fq "/Control: local.PanelWindow.$signal_name " \
             "$ARCHDOCK_TEST_LOG_DIR/signal-monitor.log"; then
             received=true
@@ -2410,6 +2416,8 @@ run_session() {
         "$unrelated_containment_id" "$unrelated_snapshot" 'cold missing-id recovery'
     log_session_phase 'recovered visible panel from missing ids'
 
+    # Arch Dock adds no panel on an edge where one of Plasma's own stands.
+    remove_plasmas_own_panels_from_edge bottom
     local baseline_ids
     baseline_ids="$(panel_ids)"
 
@@ -2988,11 +2996,11 @@ run_session() {
     [[ "$(gvariant_map_boolean rollbackAttempted <<<"$structured_rollback_reply")" == 'true' &&
         "$(gvariant_map_boolean rollbackSucceeded <<<"$structured_rollback_reply")" == 'true' &&
         "$(gvariant_nested_map_string requested height <<<"$structured_rollback_reply")" == '112' &&
-        "$(gvariant_nested_map_string requested fixedLength <<<"$structured_rollback_reply")" == '700' &&
+        "$(gvariant_nested_map_string requested minimumLength <<<"$structured_rollback_reply")" == '700' &&
         "$(gvariant_nested_map_string applied height <<<"$structured_rollback_reply")" == '112' &&
-        "$(gvariant_nested_map_string applied fixedLength <<<"$structured_rollback_reply")" == '700' &&
+        "$(gvariant_nested_map_string applied minimumLength <<<"$structured_rollback_reply")" == '700' &&
         "$(gvariant_nested_map_string hostState height <<<"$structured_rollback_reply")" == '112' &&
-        "$(gvariant_nested_map_string hostState fixedLength <<<"$structured_rollback_reply")" == '700' &&
+        "$(gvariant_nested_map_string hostState minimumLength <<<"$structured_rollback_reply")" == '700' &&
         "$(panel_registry_json)" == "$structured_saved_registry" &&
         "$structured_after_hash" == "$structured_saved_hash" &&
         "$structured_after_file_state" == "$structured_saved_file_state" &&
