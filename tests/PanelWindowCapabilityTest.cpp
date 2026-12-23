@@ -8674,24 +8674,31 @@ void PanelWindowCapabilityTest::plasmaEditsWaitForStudioTrialsAndRemovals()
     QTest::qWait(600);
     QCOMPARE(bus.shell.held(), QStringLiteral("left|96|none"));
 
-    // Tried again (along the bottom again) and made 100 thick in Plasma
-    // meanwhile, then kept: keeping the trial comes after Plasma's change,
-    // so the panel keeps the preset's 76.
+    // Tried again (on the left now: a preset leaves a panel on its edge) and
+    // made 100 thick in Plasma meanwhile, then kept: keeping the trial comes
+    // after Plasma's change, so the panel keeps the preset's 76.
     QVERIFY(panelPassesOver(window));
     trial = trials->beginPreview(preset);
     QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
              qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
-    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("left|76|none"));
     QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("height"), 100}}));
     QTest::qWait(600);
-    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|100|none"));
+    QCOMPARE(bus.shell.held(), QStringLiteral("left|100|none"));
     trial = trials->applyAsActive();
     QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
              qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
-    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("left|76|none"));
     QTest::qWait(600);
-    QCOMPARE(bottomValue(*registry, QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
-    QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 76);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("edge")).toString(), QStringLiteral("left"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("width")).toInt(), 76);
+    QCOMPARE(bus.shell.held(), QStringLiteral("left|76|none"));
+
+    // Back along the bottom, for the checks that follow.
+    QVERIFY(panelPassesOver(window));
+    QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("edge"), 1}}));
+    QTRY_COMPARE(bottomValue(*registry, QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+    QTest::qWait(600);
     QCOMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
 
     // Moved to the top in Plasma's edit mode and removed there, the edit
