@@ -144,6 +144,13 @@ function standing(panelId) {
 })();)JS").arg(panelId, token).arg(place.x()).arg(place.y())).toInt();
     }
 
+    // Its owner moves the panel's widget.
+    void move(const QString &panelId, const QPoint &place)
+    {
+        run(QStringLiteral("(function(widget) { widget.x = %2; widget.y = %3; })(find(%1));")
+                .arg(widgetOf(panelId)).arg(place.x()).arg(place.y()));
+    }
+
     // Its owner removes a widget: it no longer shows, and Plasma keeps it
     // until the removal can no longer be undone.
     void startRemoval(int widget) { run(QStringLiteral("find(%1).going = true;").arg(widget)); }

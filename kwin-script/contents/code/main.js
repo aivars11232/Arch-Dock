@@ -111,6 +111,8 @@ function watchWindow(window) {
     window.activeChanged.connect(function() { sendWindowUpdated(window); });
     window.minimizedChanged.connect(function() { sendWindowUpdated(window); });
     window.desktopFileNameChanged.connect(function() { sendWindowUpdated(window); });
+    if (window.windowClassChanged)
+        window.windowClassChanged.connect(function() { sendWindowUpdated(window); });
     window.captionChanged.connect(function() { sendWindowUpdated(window); });
     if (window.hiddenChanged)
         window.hiddenChanged.connect(function() { sendWindowUpdated(window); });

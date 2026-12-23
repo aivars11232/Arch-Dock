@@ -71,6 +71,14 @@ PlasmaCore.Dialog {
     function openPreview(keyboard) {
         if (!interactionAllowed || !visualParent || !windowEntries || windowEntries.length === 0)
             return false
+        // Plasma places a shown popup again only when its size or the item it
+        // is attached to changes, not when that item moves: a list still
+        // open for another icon is attached anew. It keeps an attachment
+        // throughout, as it would hide without one.
+        if (visible && anchorItem) {
+            visualParent = alongEdge ? anchorItem : placementItem
+            visualParent = Qt.binding(() => root.alongEdge ? root.placementItem : root.anchorItem)
+        }
         keyboardOpened = Boolean(keyboard)
         requested = true
         if (keyboardOpened) {

@@ -73,6 +73,15 @@ namespace
             QStringLiteral("applications/") + desktopFileName);
     }
 
+    // KWin names a window's desktop file without its ending, in the case the
+    // file has.
+    QString withDesktopEnding(const QString &identifier)
+    {
+        const QString name = identifier.trimmed();
+        return name.isEmpty() || name.endsWith(QStringLiteral(".desktop"), Qt::CaseInsensitive)
+            ? name : name + QStringLiteral(".desktop");
+    }
+
     // The fields the dock shows from a desktop file, read with KDE's reader
     // (the Desktop Entry rules: escapes, translated names; a generic INI
     // reader splits values at commas). The dock is rebuilt whenever a running
@@ -746,13 +755,11 @@ QString DockModel::desktopFileForApplication(const QString &appId) const
         application.desktopFileName.isEmpty()
             ? application.appId
             : application.desktopFileName);
-    // A running application's desktop id was normalized to its bare name; if
-    // that name is not installed under a standard applications directory,
-    // the window's own report may still name the file directly.
+    // Another window of the application may name a file that is there.
     for (auto window = application.windows.cbegin();
          path.isEmpty() && window != application.windows.cend(); ++window)
     {
-        path = desktopFilePath(window->desktopFileName);
+        path = desktopFilePath(withDesktopEnding(window->desktopFileName));
     }
     return path.isEmpty() ? QString{} : QFileInfo(path).absoluteFilePath();
 }
@@ -1007,7 +1014,7 @@ QString DockModel::applicationIdForWindow(const WindowItem &window)
     }
 
     const QString resourceClass = window.resourceClass.trimmed().toLower();
-    const QString mappedDesktopId = desktopIdForResourceClass(resourceClass);
+    const QString mappedDesktopId = normalizedDesktopId(desktopFileForResourceClass(resourceClass));
     if (!mappedDesktopId.isEmpty())
     {
         return mappedDesktopId;
@@ -1019,6 +1026,23 @@ QString DockModel::applicationIdForWindow(const WindowItem &window)
     }
 
     return window.resourceName.trimmed().toLower();
+}
+
+QString DockModel::desktopFileNameForWindow(const WindowItem &window, const QString &pinnedFileName)
+{
+    // The file system tells capital letters from small ones, so the file is
+    // looked for by its real name; the small-letter id finds one whose
+    // window names it in another case.
+    const QString ownName = withDesktopEnding(window.desktopFileName);
+    for (const QString &name : {pinnedFileName, ownName,
+             ownName.isEmpty() ? desktopFileForResourceClass(window.resourceClass) : QString{}})
+    {
+        if (!desktopFilePath(name).isEmpty())
+        {
+            return name;
+        }
+    }
+    return normalizedDesktopId(window.desktopFileName);
 }
 
 QString DockModel::folderPath(const DockApplication &application)
@@ -1053,7 +1077,7 @@ QString DockModel::normalizedDesktopId(const QString &identifier)
     return desktopId.toLower();
 }
 
-QString DockModel::desktopIdForResourceClass(const QString &resourceClass)
+QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
 {
     const QString normalizedResourceClass = resourceClass.trimmed().toLower();
     if (normalizedResourceClass.isEmpty())
@@ -1061,9 +1085,9 @@ QString DockModel::desktopIdForResourceClass(const QString &resourceClass)
         return {};
     }
 
-    static QHash<QString, QString> resourceClassDesktopIds;
-    const auto cached = resourceClassDesktopIds.constFind(normalizedResourceClass);
-    if (cached != resourceClassDesktopIds.cend())
+    static QHash<QString, QString> resourceClassDesktopFiles;
+    const auto cached = resourceClassDesktopFiles.constFind(normalizedResourceClass);
+    if (cached != resourceClassDesktopFiles.cend())
     {
         return cached.value();
     }
@@ -1093,13 +1117,12 @@ QString DockModel::desktopIdForResourceClass(const QString &resourceClass)
                 continue;
             }
 
-            const QString desktopId = normalizedDesktopId(desktopFilePath);
-            resourceClassDesktopIds.insert(normalizedResourceClass, desktopId);
-            return desktopId;
+            resourceClassDesktopFiles.insert(normalizedResourceClass, desktopFilePath);
+            return desktopFilePath;
         }
     }
 
-    resourceClassDesktopIds.insert(normalizedResourceClass, {});
+    resourceClassDesktopFiles.insert(normalizedResourceClass, {});
     return {};
 }
 
@@ -1206,6 +1229,9 @@ void DockModel::savePinnedApplications() const
 void DockModel::rebuild()
 {
     QHash<QString, DockApplication> applications;
+    // The open applications in the order their windows came: the hash's own
+    // order is another one in every process.
+    QStringList openIds;
     for (const WindowItem &window : m_windowModel.windows())
     {
         const QString appId = applicationIdForWindow(window);
@@ -1218,7 +1244,12 @@ void DockModel::rebuild()
         if (application.appId.isEmpty())
         {
             application.appId = appId;
-            application.desktopFileName = normalizedDesktopId(window.desktopFileName);
+            openIds.append(appId);
+            const auto pinned = std::find_if(
+                m_pinnedApplications.cbegin(), m_pinnedApplications.cend(),
+                [&appId](const PinnedApplication &pinnedApplication) { return pinnedApplication.appId == appId; });
+            application.desktopFileName = desktopFileNameForWindow(
+                window, pinned == m_pinnedApplications.cend() ? QString{} : pinned->desktopFileName);
             application.defaultIconName = window.iconName;
             application.iconName = window.iconName;
             application.displayName = window.caption;
@@ -1260,11 +1291,11 @@ void DockModel::rebuild()
             orderedIds.append(application.appId);
         }
     }
-    for (auto iterator = applications.cbegin(); iterator != applications.cend(); ++iterator)
+    for (const QString &appId : std::as_const(openIds))
     {
-        if (!orderedIds.contains(iterator.key()))
+        if (!orderedIds.contains(appId))
         {
-            orderedIds.append(iterator.key());
+            orderedIds.append(appId);
         }
     }
 

@@ -152,7 +152,11 @@ private:
 
     static QString applicationIdForWindow(const WindowItem &window);
     static QString normalizedDesktopId(const QString &identifier);
-    static QString desktopIdForResourceClass(const QString &resourceClass);
+    // The desktop file whose StartupWMClass names this window class.
+    static QString desktopFileForResourceClass(const QString &resourceClass);
+    // The desktop file of a window's application, `pinnedFileName` where the
+    // application is pinned.
+    static QString desktopFileNameForWindow(const WindowItem &window, const QString &pinnedFileName);
     static void hydrateDesktopEntry(DockApplication &application);
     static QString folderPath(const DockApplication &application);
 

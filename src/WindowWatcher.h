@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QHash>
+#include <QSet>
 #include <QTimer>
 #include <QVariantMap>
 #include <QRectF>
@@ -105,6 +106,8 @@ private:
     bool m_available = false;
     QHash<QString, QVariantMap> m_nativePanels;
     QHash<QString, WindowItem> m_untrackedWindows;
+    // Open windows left out because they had no name yet.
+    QSet<QString> m_namelessWindows;
     QDBusServiceWatcher m_kwinWatcher;
     QTimer m_reloadTimer;
     int m_reloadAttempts = 0;

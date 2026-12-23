@@ -86,7 +86,7 @@ Item {
     // (motionRoom: how far a hovered icon hops or swells past its cell).
     readonly property var dockRow: {
         const source = panelDefinition || ({})
-        const cell = Number(source.iconSize || 52) + Math.max(4, Number(source.spacing || 8))
+        const cell = Number(source.iconSize || 52) + Math.max(4, source.spacing === undefined ? 8 : Number(source.spacing))
         const name = String(source.iconAnimation || "none")
         let profile = source.animationProfile && source.animationProfile.id ? source.animationProfile : null
         const list = source.animationProfiles || []

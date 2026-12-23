@@ -147,7 +147,7 @@ PlasmoidItem {
     readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode,
         plasmaPanel !== null && plasmaPanel.userConfiguring === true)
     readonly property real iconSize: Number(configuration.iconSize || 52)
-    readonly property real spacing: Number(configuration.spacing || 8)
+    readonly property real spacing: configuration.spacing === undefined ? 8 : Number(configuration.spacing)
     readonly property real baseCellSize: iconSize + Math.max(4, spacing)
     // Icons on stands, floating as holograms, or grown, swollen and hopping
     // past their panel reach past it, which would cut them. A Plasma edge
@@ -753,6 +753,10 @@ PlasmoidItem {
         id: auditionGeometryMove
         interval: 25
         onTriggered: {
+            // The move ends with the panel's next report; one that changes
+            // nothing would bring none of its own.
+            if (root.activeDockRepresentation)
+                root.activeDockRepresentation.reportSoon();
             const command = root.pendingAuditionGeometry;
             root.pendingAuditionGeometry = null;
             if (!command || String(Plasmoid.configuration.auditionRestoreGeometry || "") !== command.raw
@@ -1270,6 +1274,12 @@ PlasmoidItem {
 
             // The scene this dock draws, read where the bar asks for it.
             readonly property Item scene: panelScene
+            // Whether the decoration's launcher seat takes an icon let go at
+            // a point of the window.
+            function overSeat(scenePoint) {
+                return seatDropArea.enabled
+                    && seatDropArea.contains(seatDropArea.mapFromItem(null, scenePoint.x, scenePoint.y))
+            }
             // The window round this widget, in its own coordinates. The
             // widget stays in it wherever the dock is drawn: in the panel, or
             // in the clear window laid exactly over the widget.
@@ -1285,10 +1295,12 @@ PlasmoidItem {
             // in Panel Studio or with the 3D handles - and it stands too
             // close to another, it moves straight away from it, just far
             // enough. Starting up, a profile or a preview moves nothing.
+            // Where it comes to rest after a move on the desktop is saved.
             property var reportedArea: null
             property double reportedSeen: 0
             property double reportedSince: 0
             property bool keepApartArmed: false
+            property bool placeToSave: false
             property bool movingItself: false
             property Item placedContainer: null
             property string placeKey: ""
@@ -1314,7 +1326,7 @@ PlasmoidItem {
                 if (root.commandedMove)
                     keepApartArmed = keepApartArmed || (settled && root.commandedMoveKeepsApart)
                 else if (settled && !movingItself)
-                    keepApartArmed = true
+                    keepApartArmed = placeToSave = true
                 areaReport.restart()
             }
             // A free panel Plasma had no room for at the size it first asked
@@ -1358,7 +1370,15 @@ PlasmoidItem {
                 if (keepApartArmed) {
                     keepApartArmed = false
                     keepApart(area, room)
+                } else {
+                    savePlace()
                 }
+            }
+            // Arch Dock reads the place from Plasma itself.
+            function savePlace() {
+                if (!placeToSave) return
+                placeToSave = false
+                root.callDock("freePanelMoved", [root.panelId])
             }
             function keepApart(area, room) {
                 root.callDock("freePanelAreas", [root.panelId], function(reply) {
@@ -1371,15 +1391,20 @@ PlasmoidItem {
                     const screen = { x: representation.Screen.virtualX, y: representation.Screen.virtualY,
                                      width: representation.Screen.width, height: representation.Screen.height }
                     const move = LayoutEngine.keepApart(area, others, screen)
-                    if (Math.hypot(move.x, move.y) < 0.5) return
                     const container = placedContainer || placedItem()
-                    if (!container || !container.layout || typeof container.layout.save !== "function") return
+                    if (Math.hypot(move.x, move.y) < 0.5 || !container || !container.layout
+                            || typeof container.layout.save !== "function") {
+                        savePlace()
+                        return
+                    }
+                    // Its place is saved with the report after this move.
                     movingItself = true
                     container.x += move.x
                     container.y += move.y
                     container.layout.save()
                 })
             }
+            function reportSoon() { areaReport.restart() }
             Timer {
                 id: areaReport
                 interval: 400
@@ -1440,7 +1465,11 @@ PlasmoidItem {
             }
             Connections {
                 target: dockService
-                function onRegisteredChanged() { areaReport.restart() }
+                function onRegisteredChanged() {
+                    // An Arch Dock that has just started knows nothing yet.
+                    representation.reportedSeen = 0
+                    areaReport.restart()
+                }
             }
             // A 3D panel moved or scaled with its handles or in Panel Studio.
             Connections {
@@ -2508,6 +2537,20 @@ PlasmoidItem {
             seatAvailable: parent.sceneSeatAvailable === true
             seated: parent.sceneSeated === true
             setSeat: root.setDecorationSeat
+            overSeat: function(scenePoint) {
+                return root.activeDockRepresentation !== null
+                    && root.activeDockRepresentation.overSeat(scenePoint)
+            }
+            panelEntries: function() {
+                const scene = root.activeDockRepresentation ? root.activeDockRepresentation.scene : null
+                const entries = []
+                for (let index = 0; scene && index < scene.entryCount; ++index) {
+                    const place = scene.entryItemAt(index)
+                    if (place && place.delegateItem)
+                        entries.push(place.delegateItem)
+                }
+                return entries
+            }
             appearance: root.configuration.appearance
             showReflection: root.configuration.showReflections
             showIndicator: root.configuration.showIndicators

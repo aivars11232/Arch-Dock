@@ -166,14 +166,20 @@ Item {
         shownMagnification, influence)
     property bool clickPulse: false
     property bool dragging: false
-    // Another icon of this panel nearest a point on the screen, within twice
-    // its size, that takes a drop in its state (as its drop area would), or
-    // none.
+    // The icons of this panel, this one too. The panel's scene holds each in
+    // a place of its own, so it names them; elsewhere they stand side by side.
+    property var panelEntries: function() { return root.parent ? root.parent.children : [] }
+    // Whether the decoration's launcher seat takes an icon let go at a point
+    // of the window.
+    property var overSeat: function(scenePoint) { return false }
+    // The icon of this panel nearest a point on the screen, within twice its
+    // size, that takes a drop in its state (as its drop area would), or none;
+    // this one too, nearest its own place.
     function nearestEntry(scenePoint) {
         let best = null;
         let bestDistance = Infinity;
-        for (const other of (root.parent ? root.parent.children : [])) {
-            if (!other || other === root || other.entry === undefined || !other.visible
+        for (const other of panelEntries()) {
+            if (!other || other.entry === undefined || !other.visible
                     || other.entry.isStatus === true || !other.acceptDrops || !other.inputEnabled
                     || (other.editMode && !other.reordersInEditMode))
                 continue;
@@ -610,14 +616,22 @@ Item {
         onReleased: mouse => {
             root.clickPulse = false;
             if (root.dragging) {
-                // The icon nearest where the pointer is let go, as the panel
-                // draws it now, takes the move: a drop area could miss once
-                // the panel turned, magnified or moved its icons meanwhile.
-                const target = root.nearestEntry(hoverArea.mapToItem(null, mouse.x, mouse.y));
-                if (target)
-                    target.reorder(root.entry.appId, target.entry.appId);
-                else
-                    dragProxy.Drag.drop();
+                // The seat under the pointer, else the icon nearest where it
+                // is let go, as the panel draws it now, takes the move: a
+                // drop area could miss once the panel turned, magnified or
+                // moved its icons meanwhile. Let go at its own place, the
+                // icon stays there.
+                const point = hoverArea.mapToItem(null, mouse.x, mouse.y);
+                if (root.overSeat(point)) {
+                    if (!root.seated && typeof root.setSeat === "function")
+                        root.setSeat(String(root.entry.appId));
+                } else if (!entryHitMask.contains(Qt.point(mouse.x, mouse.y))) {
+                    const target = root.nearestEntry(point);
+                    if (!target)
+                        dragProxy.Drag.drop();
+                    else if (target !== root)
+                        target.reorder(root.entry.appId, target.entry.appId);
+                }
                 dragProxy.x = 0;
                 dragProxy.y = 0;
                 root.dragging = false;

@@ -23,6 +23,7 @@
 #include <QScreen>
 #include <QSysInfo>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <unistd.h>
@@ -165,6 +166,17 @@ void PanelWindow::synchronizeFreePanels()
                 m_restoredFreeHosts.insert(panelId);
                 restoreFreePanelHost(controller, panelId);
             }
+            continue;
+        }
+        // Plasma did not answer: nothing is known of the widget, so one
+        // missing before stays noted. A Plasma that is gone is not asked
+        // again; its return starts a new look.
+        if (result.outcome == ArchDock::FreePanelLifecycleOutcome::QueryFailed)
+        {
+            qWarning() << "Could not ask Plasma about the widget of free panel"
+                       << panelId << result.errorCode;
+            const QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+            recheck = recheck || (bus && bus->isServiceRegistered(QStringLiteral("org.kde.plasmashell")).value());
             continue;
         }
         m_missingFreeHosts.remove(panelId);
@@ -1714,6 +1726,32 @@ print("ARCHDOCK_RESULT:" + String(outcome));
                                .arg(containmentId)
                                .arg(plasmaScriptStringLiteral(ownershipToken));
     return freePanelRemovalOutcome(evaluatePlasmaScriptResultOptional(script));
+}
+
+void PanelWindow::freePanelMoved(const QString &panelId)
+{
+    if (ArchDock::Updates::UpdateHold::held() || profileBusy())
+        return;
+    // Panel Studio's draft and a preset tried on the desktop place the panel
+    // only while they are shown, and put it back themselves.
+    const bool drafted = m_studioDraftHostBusy || m_studioDraftHost.panelId == panelId ||
+        std::any_of(m_studioDraftRestores.cbegin(), m_studioDraftRestores.cend(),
+                    [&panelId](const StudioDraftHost &host) { return host.panelId == panelId; });
+    const bool previewed = m_presetAudition && m_presetAudition->state() != QStringLiteral("IDLE") &&
+        m_presetAudition->status().value(QStringLiteral("panelId")).toString() == panelId;
+    const auto stored = m_panelRegistry.panelDefinition(panelId);
+    if (drafted || previewed || !stored)
+        return;
+    QString error;
+    const auto geometry = presetFreeHostGeometry(*stored, &error);
+    if (!geometry)
+    {
+        qWarning() << "The place free panel" << panelId << "was moved to could not be read:" << error;
+        return;
+    }
+    // The same place again writes nothing.
+    saveFreePanelPosition(panelId, qRound(geometry->value(QStringLiteral("x")).toDouble()),
+                          qRound(geometry->value(QStringLiteral("y")).toDouble()));
 }
 
 void PanelWindow::saveFreePanelPosition(const QString &panelId, int x, int y)

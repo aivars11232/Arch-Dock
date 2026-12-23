@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
@@ -32,6 +33,8 @@ private slots:
     void folderSnapshotsUseTheBoundedProvider();
     void onlyEntryRelevantWindowChangesRebuildTheDock();
     void desktopEntriesAreReadWithDesktopEntryRules();
+    void capitalLettersInADesktopFileNameKeepTheApplication();
+    void openApplicationsStandInTheOrderTheyWereOpened();
 
 private:
     QString writeDesktopEntry(const QString &fileName,
@@ -529,6 +532,116 @@ void DockModelTest::desktopEntriesAreReadWithDesktopEntryRules()
              QStringLiteral("Foo, the Bar; and more"));
     QCOMPARE(entry.value(QStringLiteral("iconName")).toString(),
              QStringLiteral("applications-system"));
+}
+
+// An application whose desktop file has capital letters in its name is found
+// by that name while it runs, pinned or not.
+void DockModelTest::capitalLettersInADesktopFileNameKeepTheApplication()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid() && QDir(data.path()).mkpath(QStringLiteral("applications")));
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const auto restore = qScopeGuard([&dataHome]
+    {
+        if (dataHome.isNull())
+            qunsetenv("XDG_DATA_HOME");
+        else
+            qputenv("XDG_DATA_HOME", dataHome);
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+    // Installed as `fileName`; where it is.
+    const auto install = [&](const QString &fileName, const QString &name, const QByteArray &more = {})
+    {
+        const QString made = writeDesktopEntry(fileName, name, QStringLiteral("applications-system"));
+        const QString path = data.filePath(QStringLiteral("applications/") + fileName);
+        QFile file(path);
+        if (made.isEmpty() || !QFile::rename(made, path) || !file.open(QIODevice::Append))
+            return QString{};
+        file.write(more);
+        file.setPermissions(file.permissions() | QFileDevice::ExeOwner);
+        return path;
+    };
+    const auto windowOf = [](const QString &id, const QString &desktopFileName, const QString &resourceClass)
+    {
+        WindowItem window;
+        window.internalId = id;
+        window.desktopFileName = desktopFileName;
+        window.resourceClass = resourceClass;
+        window.caption = QStringLiteral("Title of ") + id;
+        return window;
+    };
+    const QString capital = install(QStringLiteral("ArchDockTest.Capital.desktop"), QStringLiteral("Capital"));
+    const QString small = install(QStringLiteral("archdocktest.small.desktop"), QStringLiteral("Small"));
+    const QString classed = install(QStringLiteral("ArchDockTest.Classed.desktop"), QStringLiteral("Classed"),
+                                    "StartupWMClass=ArchDockTest-Class\n");
+    QVERIFY(!capital.isEmpty() && !small.isEmpty() && !classed.isEmpty());
+    // Pinned from a folder that is no applications folder.
+    const QString outside = writeDesktopEntry(
+        QStringLiteral("ArchDockTest.Outside.desktop"), QStringLiteral("Outside"),
+        QStringLiteral("applications-system"));
+    QVERIFY(!outside.isEmpty());
+
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    QVERIFY(model.pinUrl(QUrl::fromLocalFile(outside)));
+    windowModel.setWindows({
+        windowOf(QStringLiteral("capital"), QStringLiteral("ArchDockTest.Capital"), QStringLiteral("capital")),
+        windowOf(QStringLiteral("small"), QStringLiteral("ArchDockTest.Small"), QStringLiteral("small")),
+        windowOf(QStringLiteral("classed"), QString{}, QStringLiteral("ArchDockTest-Class")),
+        windowOf(QStringLiteral("outside"), QStringLiteral("ArchDockTest.Outside"), QStringLiteral("outside"))});
+    const QList<std::pair<QString, QString>> expected{
+        {QStringLiteral("Capital"), capital}, {QStringLiteral("Small"), small},
+        {QStringLiteral("Classed"), classed}, {QStringLiteral("Outside"), outside}};
+    for (const auto &[name, path] : expected)
+    {
+        const QString appId = QFileInfo(path).fileName().toLower();
+        const QVariantMap entry = model.applicationEntry(appId);
+        QVERIFY2(entry.value(QStringLiteral("running")).toBool(), qPrintable(name));
+        QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), name);
+        QCOMPARE(model.desktopFileForApplication(appId), QFileInfo(path).absoluteFilePath());
+        QVERIFY(entry.value(QStringLiteral("canPin")).toBool());
+        QCOMPARE(entry.value(QStringLiteral("stableIdentity")).toString(), QStringLiteral("desktop.") + appId);
+    }
+    const QString capitalId = QStringLiteral("archdocktest.capital.desktop");
+    QVERIFY(model.applicationEntry(capitalId).value(QStringLiteral("canNewInstance")).toBool());
+
+    // Pinned from its running icon, it keeps both once it has closed.
+    QVERIFY(model.togglePinnedApplication(capitalId));
+    for (int running = 1; running >= 0; --running)
+    {
+        const QVariantMap entry = model.applicationEntry(capitalId);
+        QVERIFY(entry.value(QStringLiteral("pinned")).toBool());
+        QCOMPARE(entry.value(QStringLiteral("running")).toBool(), running == 1);
+        QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Capital"));
+        QVERIFY(entry.value(QStringLiteral("canNewInstance")).toBool());
+        windowModel.setWindows({});
+    }
+}
+
+// Open applications neither pinned nor moved stand in the order their
+// windows came, a new one last.
+void DockModelTest::openApplicationsStandInTheOrderTheyWereOpened()
+{
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    QStringList opened;
+    for (int index = 0; index < 12; ++index)
+    {
+        WindowItem window;
+        window.internalId = QStringLiteral("window-%1").arg(index);
+        window.desktopFileName = QStringLiteral("org.example.opened%1.desktop").arg((index * 5) % 12);
+        window.caption = window.internalId;
+        windowModel.addWindow(window);
+        opened.append(window.desktopFileName);
+
+        QStringList shown;
+        const QVariantList entries = model.panelEntries(QStringLiteral("tasks"));
+        for (const QVariant &entry : entries)
+        {
+            shown.append(entry.toMap().value(QStringLiteral("appId")).toString());
+        }
+        QCOMPARE(shown, opened);
+    }
 }
 
 QString DockModelTest::writeDesktopEntry(const QString &fileName,

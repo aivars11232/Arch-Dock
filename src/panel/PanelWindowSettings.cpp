@@ -3074,7 +3074,7 @@ void PanelWindow::showStudioDraftHost()
         if (geometry)
         {
             // Where it stood first, to go back to: the place Plasma gives
-            // it, which a move by hand changes and the saved settings do not.
+            // it, which can differ from the one saved.
             if (!m_studioDraftHost.freeGeometry)
             {
                 m_studioDraftHost.freeGeometry = geometry;

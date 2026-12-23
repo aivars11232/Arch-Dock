@@ -21,6 +21,12 @@ TestCase {
         DockUi.DockEntry {}
     }
 
+    Component {
+        id: placeComponent
+
+        Item {}
+    }
+
     // Real pointer delivery needs a shown window, matching the existing
     // IconPropertiesInteractionHarness pattern.
     Component {
@@ -767,5 +773,50 @@ TestCase {
         mouseMove(host.contentItem, 350, 180)
         wait(20)
         compare(target.iconVisualState, data.edit ? "edit" : "normal", "target highlight clears")
+    }
+
+    function test_iconLetGoBetweenIcons_data() {
+        return [
+            { tag: "in-the-gap", x: 206, seat: false, calls: ["first", "third"] },
+            { tag: "above-an-icon", x: 250, y: -15, seat: false, calls: ["first", "third"] },
+            { tag: "at-its-own-place", x: 50, seat: false, calls: [] },
+            { tag: "just-beside-its-own-place", x: 90, seat: false, calls: [] },
+            { tag: "on-the-seat", x: 206, seat: true, calls: ["seat", "first"] }
+        ]
+    }
+
+    // As a panel holds them, each icon in a place of its own: let go beside
+    // the others, an icon moves before the nearest; at its own place it
+    // stays, and the decoration's seat comes first.
+    function test_iconLetGoBetweenIcons(data) {
+        const host = createTemporaryObject(hostWindowComponent, testCase, { width: 400 })
+        verify(host !== null)
+        verify(waitForRendering(host.contentItem))
+        const calls = []
+        const items = []
+        const names = ["first", "second", "third"]
+        for (let index = 0; index < names.length; ++index) {
+            const place = createTemporaryObject(placeComponent, host.contentItem,
+                                                { x: 20 + index * 100, y: 40, width: 60, height: 60 })
+            verify(place !== null)
+            items.push(createEntry({ entry: entry({ appId: names[index] }), entryIndex: index,
+                magnificationEnabled: false,
+                panelEntries: function() { return items },
+                overSeat: function(point) { return data.seat && Math.abs(point.x - data.x) < 1 },
+                setSeat: function(appId) { calls.push("seat", appId) },
+                reorder: function(from, before) { calls.push(from, before); return true } }, place))
+        }
+        wait(50)
+        const source = items[0]
+        const y = data.y === undefined ? 30 : data.y
+        mousePress(source, 20, 20)
+        mouseMove(source, 100, 20, 20)
+        mouseMove(source, data.x - 20, y, 20)
+        wait(30)
+        compare(calls.length, 0, "nothing moves before the icon is let go")
+        mouseRelease(source, data.x - 20, y)
+        wait(30)
+        compare(JSON.stringify(calls), JSON.stringify(data.calls))
+        compare(source.dragging, false)
     }
 }

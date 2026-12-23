@@ -354,6 +354,38 @@ TestCase {
         host.outwardNormal = alongWidth ? ({ x: 1, y: 0 }) : ({ x: 0, y: -1 })
         checkLine(data.tag + " turned")
     }
+    // A list still open for one icon when another icon's list is asked for:
+    // its point has moved, and it is attached to it anew, without hiding.
+    function test_openListIsAttachedAnewForAnotherIcon_data() { return test_hostLocations_data() }
+    function test_openListIsAttachedAnewForAnotherIcon(data) {
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const point = findChild(window, "previewPoint")
+        verify(waitForRendering(point))
+        const host = createTemporaryObject(hostComponent, testCase, {
+            anchorItem: point, panelEdge: data.edge, outwardNormal: data.normal,
+            windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(host.openPreview(true))
+        tryCompare(host, "visible", true)
+        const attached = host.visualParent
+        let changes = 0
+        let hidden = 0
+        host.visualParentChanged.connect(function() { ++changes })
+        host.visibleChanged.connect(function() { ++hidden })
+        point.x = 650
+        verify(host.openPreview(false))
+        verify(changes > 0, "the list is attached anew")
+        verify(host.visualParent === attached, "to the same point")
+        compare(hidden, 0, "it stays open")
+        verify(host.visible && host.requested)
+        // The attachment still follows the panel's edge.
+        host.panelEdge = data.edge === "free" ? "bottom" : "free"
+        verify(host.visualParent !== attached && host.visualParent !== null)
+        host.closePreview()
+        tryCompare(host, "visible", false)
+    }
     // The real list, on the disposable Wayland session: an icon 60 pixels past
     // the screen's middle keeps its list on itself, where Plasma moved the
     // list to the middle before.

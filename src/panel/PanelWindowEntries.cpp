@@ -16,6 +16,7 @@
 #include <KFileItem>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QPixmap>
 #include <QStandardPaths>
 #include <QDebug>
@@ -993,9 +994,9 @@ bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
     // seat, by the id the panel knows it by.
     if (!pinPanelUrls(panelId, {parsed.toString()}))
         return false;
-    const QString entryId = definition->host.kind == ArchDock::PanelHostKind::NativeEdge
-        ? m_dockModel.applicationIdForUrl(parsed)
-        : ArchDock::PanelContent::urlEntryId(parsed.toString());
+    const QString entryId = definition->holdsOwnEntries()
+        ? ArchDock::PanelContent::urlEntryId(parsed.toString())
+        : m_dockModel.applicationIdForUrl(parsed);
     return !entryId.isEmpty() && setPanelDecorationSeat(panelId, entryId);
 }
 
@@ -1088,6 +1089,23 @@ QUrl PanelWindow::panelFolderUrl(const QString &panelId, const QString &appId) c
 
 namespace
 {
+QString folderPreviewsFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/folder-previews");
+}
+
+// A changed, renamed or deleted file leaves its thumbnail behind, so only
+// the newest are kept, many more than one folder shows. One still wanted is
+// made again.
+void dropOldFolderPreviews()
+{
+    constexpr qsizetype kept = 1000;
+    const QFileInfoList newestFirst = QDir(folderPreviewsFolder())
+        .entryInfoList({QStringLiteral("*.png")}, QDir::Files, QDir::Time);
+    for (qsizetype index = kept; index < newestFirst.size(); ++index)
+        QFile::remove(newestFirst.at(index).absoluteFilePath());
+}
+
 // Where a child's thumbnail is kept: by its address, date and size, so a
 // changed file gets a new one.
 QString folderPreviewPath(const QVariantMap &child)
@@ -1097,8 +1115,7 @@ QString folderPreviewPath(const QVariantMap &child)
          + QString::number(child.value(QStringLiteral("modified")).toLongLong()) + QLatin1Char('|')
          + QString::number(child.value(QStringLiteral("size")).toLongLong())).toUtf8(),
         QCryptographicHash::Sha1).toHex();
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-        + QStringLiteral("/folder-previews/") + QString::fromLatin1(key) + QStringLiteral(".png");
+    return folderPreviewsFolder() + QLatin1Char('/') + QString::fromLatin1(key) + QStringLiteral(".png");
 }
 
 QString childSuffix(const QVariantMap &child)
@@ -1209,6 +1226,8 @@ bool PanelWindow::requestFolderPreviews(const QString &panelId, const QString &a
     const QUrl folder = panelFolderUrl(panelId, appId);
     if (folder.isEmpty())
         return false;
+    QDir().mkpath(folderPreviewsFolder());
+    dropOldFolderPreviews();
     const QVariantList entries = ArchDock::FolderContentModel::snapshot(folder).value(QStringLiteral("entries")).toList();
     KFileItemList items;
     QHash<QUrl, QString> paths;
@@ -1226,7 +1245,6 @@ bool PanelWindow::requestFolderPreviews(const QString &panelId, const QString &a
     }
     if (items.isEmpty())
         return true;
-    QDir().mkpath(QFileInfo(paths.cbegin().value()).absolutePath());
     // KIO makes the thumbnails as Dolphin's previews are made; each is kept
     // as it comes, and the opening asks for its contents again meanwhile.
     KIO::PreviewJob *job = KIO::filePreview(items, QSize(256, 256));

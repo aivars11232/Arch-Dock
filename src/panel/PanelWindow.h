@@ -227,6 +227,9 @@ public slots:
     // The same report from a widget of an older Arch Dock, which does not
     // name itself; it waits for the same checks.
     void panelRemovalRequested(const QString &panelId, bool removing);
+    // From a free panel's widget: its owner moved it on the desktop and it
+    // has come to rest. Where Plasma then holds it is saved as its place.
+    void freePanelMoved(const QString &panelId);
     void saveFreePanelPosition(const QString &panelId, int x, int y);
     bool setNativePanelType(const QString &panelId, const QString &type);
     QVariantMap dockConfiguration(const QString &panelId) const;

@@ -403,6 +403,16 @@ TestCase {
                      Kirigami.Units.largeSpacing + (data.magnified ? 60 * 0.65 : 0), 1e-6)
     }
 
+    // The cell grows with the spacing from 4 on; 0 is a spacing like any
+    // other, and none set is 8.
+    function test_edgePanelPictureTakesEverySpacing() {
+        const preview = createEdgePreview("bottom", "plasma", {})
+        for (const [spacing, cell] of [[0, 56], [1, 56], [4, 56], [8, 60], [12, 64], [undefined, 60]]) {
+            preview.panelDefinition = edgeDefinition("bottom", { spacing: spacing })
+            compare(Number(preview.dockRow.cell), cell, "spacing " + spacing)
+        }
+    }
+
     function test_edgePanelPictureDrawsItsLookToItsEnds_data() {
         return [{ tag: "bottom-plasma", edge: "bottom", host: "plasma" },
                 { tag: "right-plasma", edge: "right", host: "plasma" },

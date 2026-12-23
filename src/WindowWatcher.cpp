@@ -221,6 +221,7 @@ void WindowWatcher::kwinChanged(const QString &oldOwner, const QString &newOwner
     }
     qInfo() << "KWin" << (newOwner.isEmpty() ? "went away" : "is back") << "- its windows are read anew";
     m_windowModel.clearWindows();
+    m_namelessWindows.clear();
     if (!m_nativePanels.isEmpty())
     {
         m_nativePanels.clear();
@@ -416,9 +417,12 @@ void WindowWatcher::windowAdded(const QString &internalId,
 
     if (desktopFileName.trimmed().isEmpty() && resourceClass.trimmed().isEmpty())
     {
+        // Some programs name their window only after showing it; it is
+        // taken then (windowUpdated).
         qDebug() << "Ignoring window without an icon identifier:"
                  << internalId
                  << caption;
+        m_namelessWindows.insert(internalId);
         return;
     }
 
@@ -430,6 +434,7 @@ void WindowWatcher::windowRemoved(const QString &internalId)
 {
     if (m_nativePanels.remove(internalId)) emit nativePanelsChanged();
     if (m_untrackedWindows.remove(internalId)) emit untrackedWindowsChanged();
+    m_namelessWindows.remove(internalId);
     m_windowModel.removeWindow(internalId);
 }
 
@@ -446,6 +451,15 @@ void WindowWatcher::windowUpdated(const QString &internalId,
     if (resourceClass == QStringLiteral("org.kde.plasmashell")
         || resourceClass == QStringLiteral("plasmashell")) {
         observeNativePanel(internalId, state);
+        return;
+    }
+    // Only a window known to be open is added here: a last report can follow
+    // the one of its closing.
+    if (m_namelessWindows.contains(internalId)
+        && !(desktopFileName.trimmed().isEmpty() && resourceClass.trimmed().isEmpty()))
+    {
+        m_namelessWindows.remove(internalId);
+        windowAdded(internalId, desktopFileName, resourceClass, resourceName, caption, active, minimized, stateJson);
         return;
     }
     const WindowItem window = windowItem(internalId, desktopFileName, resourceClass, resourceName, caption,
