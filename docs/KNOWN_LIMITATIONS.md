@@ -260,7 +260,9 @@ before bars stays a Plasma panel until "Make it an Arch Dock bar" in its
 right-click menu moves it, its widgets and their settings with it (a system
 tray moved so starts from Plasma's defaults for the icons it hides); a
 profile brings each edge panel back as it was saved, a Plasma panel as a
-Plasma panel; launcher bars share one application list; on a narrow
+Plasma panel, and a bar's Plasma widgets with the settings they had when the
+bar left (its system tray starts from Plasma's defaults for the icons it
+hides); launcher bars share one application list; on a narrow
 decoration a clock's text can reach the decoration's side edge, Plasma's
 clock drawing no smaller than its smallest font. Live window previews in a bar need the installed entry
 `org.archdock.ArchDock.Bars.desktop`, by which KWin grants the bar host the
@@ -375,7 +377,9 @@ walls as on its top, with a seam where faces meet. Arch Dock keeps its copy
 of every picture
 imported in its data folder (`~/.local/share/Arch Dock/Arch Dock/pictures`)
 after the picture is removed from a panel, since a profile or another
-panel may still use it; an animated picture shows its first frame.
+panel may still use it; an animated picture shows its first frame. An
+exported profile carries its own copies of the pictures, within the 32 MiB
+limit of a transfer.
 A 3D panel's relief takes a picture's brightness (or, with Raised parts
 Dark, its darkness) for its height, which fits pictures seen from above:
 stones, bark, bricks, fabric, a terrain. A photo taken from the side (a
@@ -609,7 +613,8 @@ changes no behaviour.
   the same corner of one edge and set to a length stand side by side.
 - Size > Length offers Fill only while no other switched-on panel or bar
   stands on that edge of that screen, and Edge does not offer an edge another
-  switched-on panel fills. Only Arch Dock's own panels and bars are counted
+  switched-on panel fills. For a panel of a saved profile the profile's own
+  panels count, not those on the desktop. Only Arch Dock's own panels and bars are counted
   for this: a panel of another dock on that edge is not. Plasma's
   own edit mode can still put a second panel on an edge one fills, or set
   Fill on a panel that shares its edge; Arch Dock then follows Plasma, and
@@ -879,8 +884,8 @@ eliminated. The historical failures remain part of the evidence.
 Configuration restore is data-only. A pending profile-host recovery journal
 must be resolved through the existing profile transaction; configuration
 restore cannot bypass it. Recovery commands refuse a conflicting live service.
-Backups are bounded and exclude installed built-ins, generated caches,
-executable content and symbolic links. See
+Backups are bounded and exclude installed built-ins, generated caches and
+scripts or programs; a symbolic link is refused. See
 [configuration recovery](INSTALL.md#configuration-recovery).
 
 A profile holds the panels that are on the desktop when it is created or

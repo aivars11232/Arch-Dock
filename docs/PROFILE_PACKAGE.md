@@ -65,11 +65,16 @@ without overwriting an existing destination. Asset references use
 adjacent asset directory and copies validated artwork into the managed store's
 content-addressed assets directory. Duplicates share immutable managed artwork;
 deleting a definition does not remove artwork another profile can reference.
+Transfers include the imported pictures of panels, stands and folder stands,
+also those of the remembered flat look. A picture whose file is gone is
+exported as none.
 
 The existing theme package validator checks formats and paths. Transfers also
 reject symbolic links, traversal, absolute/remote references, executable file
 types and SVG scripts, event handlers, external links, entities, DTDs and
 external CSS resources. Transfers are bounded to 32 MiB and 256 unique files.
+An absolute picture address, as older versions wrote it, is dropped on import
+instead of refusing the file.
 Profiles are inert configuration; import does not run a script or install code.
 
 Import checks the store path, 512-profile capacity and final local definition

@@ -248,11 +248,17 @@ are explicitly requested. Icon Preset audition changes only icon style,
 overrides and motion, preserving panel theme, layout, placement, visibility,
 presentation and content. Built-in package bytes are never overwritten.
 
+Save as Custom Preset stores icons that differ from the recommended icon
+preset as a further user icon preset, which the copy recommends. Is that icon
+preset deleted later, the preset's fallback icons are used.
+
 ## Defaults and recovery
 
 Defaults are applied through the same preset preparation before a new native
 or free panel is adopted. Selecting or removing a default never rewrites
-existing panels. The defaults file is version 1, limited to 4096 bytes, and
+existing panels. Deleting a preset clears the default that names it; a default
+whose preset is missing is left out, and the other one still applies. The
+defaults file is version 1, limited to 4096 bytes, and
 written atomically; invalid or newer stores are rejected rather than replaced.
 
 The session states are `IDLE`, `PREPARING`, `ACTIVE`, `COMMITTING`,

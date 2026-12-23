@@ -292,7 +292,8 @@ radial panels.
   offset from the configured mode (`none`, `clockwise`, `counter-clockwise`),
   speed in degrees per second and trigger (`idle`, `hover`); it runs only when
   the resolver reports whole-panel rotation available, the layout is radial,
-  and nothing pauses it: a drag, Plasma Edit Mode, configuration, concealment
+  and nothing pauses it. It advances by the time that has passed, so the set
+  speed holds at any frame rate. What pauses it: a drag, Plasma Edit Mode, configuration, concealment
   and reduced motion all stop it. A pause holds the angle; switching rotation
   off, losing the capability or enabling reduced motion returns to the
   configured layout angle. The offset is runtime state and is never persisted.
@@ -465,8 +466,9 @@ dragging a tenth as far (`GizmoMath.orbit()`). A move arrow drawn shorter than
 vertical drag instead of doing nothing, and the hint under the toolbar says so
 (`endOnAxes`).
 
-**Unavailable 3D.** `CapabilityModel.scene3DBlocker()` names the first real
-blocker for the 3D page: an edge panel, the renderer (with its reason), a look
+**Unavailable 3D.** A panel that cannot be drawn in 3D has no 3D page; its
+Appearance lists the platform decorations. `CapabilityModel.scene3DBlocker()`
+names the first real blocker: an edge panel, the renderer (with its reason), a look
 that could not be loaded, imported artwork, a flat skin for straight panels,
 a layout without a platform, missing resources, the resolver refusing the 3D
 tier, or no flat renderer to return to.

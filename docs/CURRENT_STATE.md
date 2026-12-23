@@ -1,5 +1,56 @@
 # Arch Dock current state
 
+## Bug scan: 81 faults corrected — 2026-12-23
+
+Every area of the program was read for faults and each finding proved in the
+source before it was changed. The list with each cause and check is
+`docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
+
+- Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
+  its token (`candidate-rollback-failed`), and the next pass finds it by that
+  token; a record without one is made again only once Plasma says no panel
+  names it. Records keep the screen's name beside its number.
+- Free panels: a panel moved by hand is saved where it comes to rest, after
+  any push (widget -> `freePanelMoved`), so profiles, a panel put back and
+  Panel Studio use that place. The folder preview cache keeps the newest 1000.
+- Popups: a window list still open is attached anew when another icon opens
+  it; it keeps an attachment throughout, as it would hide without one.
+- Bars: an order changed in Panel Studio or by a profile also rewrites the
+  bar's Arrangement (`reorderedArrangement`), moves on the bar itself do not;
+  a widget brought back with Plasma's Undo is added to the record again
+  (`widgetRestoredByUser`).
+- Scene: a parted group closes up once whenever the icons, the widgets'
+  wanted lengths or the bar's set length change (`barHiltContent`,
+  `barSetLength`) and is placed again. A hilt does not part spiral, grid and
+  floating rows (`DecorationScene.partsRoundHilt`): the decoration is drawn
+  without its hilt there (`wornOn`). A Radial band whose ends are joined
+  starts at the arc's middle (`DecorationJob.extended`).
+- Decorations: a bake that arrives after a setting changed is dropped.
+  `surfaceLightness` is measured again when the decoration's colours, the
+  panel's picture or the look's palette change, and after each bake.
+- 3D icons: a flat panel's solid is taken anew when the picture's resting
+  layout changes (`solidLayout`: icon size, tile icon size and offsets, style
+  insets, tint) and has stood still for 120 ms; hover and press scaling do
+  not retake it. Its saved picture is named by that layout and by the program,
+  so panels, bars and Panel Studio never write over each other's. A picture
+  without a made object shows the flat picture, then its own cut relief
+  (`refreshSolid` asks the model itself, not a binding).
+- Rest: flat panels' stands (`SteadyPhase`) and the attention pulse
+  (`RunningIndicator.seen`) rest while the panel is hidden or covered.
+- `SceneRotationController` advances by the time that has passed. The flat
+  looks' moving light runs along `lightTrack()`, closed on closed shapes, a
+  polygon's sides cut into about 72 short stretches in all. In
+  `flowing-surface.frag` the second layer has two whole repeats per repeat of
+  the first and drifts one per loop.
+- Panel Studio offers Reflections only where something mirrors: a 3D panel,
+  3D icons, or an icon style's own reflection layer (`GlobalRenderer` in
+  `PanelWindowSettings`).
+- Tests: `two-screens-test` is new; `free-panel-profile-test`,
+  `switched-off-panel-test`, `panel-window-capability-test`,
+  `tst_DecorationScene`, `tst_PanelDecoration2D`, `tst_PanelScene`,
+  `tst_IconScene` and `tst_SettingsEditorModel` each gained the faults' own
+  checks.
+
 ## 3D decorations' side walls — 2026-12-23
 
 - `reliefMesh` gives a wall's foot its own map coordinate, as far inside the
@@ -401,9 +452,10 @@ candidate's own record (`nativeVisibilityCapabilities(definition)`),
 bars-cannot-hide line; the "Visibility detail" and "Placement detail" notices
 are left out in profile mode (the empty results kept there read as problems).
 A refused draft names its field (`PanelSettingsTransactionOutcome::errorField`,
-in the map only when set); after a rebase SettingsPopup drops a refused pending
-change (`projectionRefusedField`) and projects the rest again, so a change to a
-setting an outside change took away no longer blocks Apply.
+in the map only when set); `SettingsPopup.refreshProjection()` drops a pending
+change refused with `unavailable-panel-field` and projects the rest again, so
+neither a setting an outside change took away nor a flat setting still pending
+when 3D is switched on blocks Apply.
 `holdsOwnApplication` counts desktop entries of `Type=Application` only. Found with fault 34: under an edge panel's near camera
 a stand reaching toward the viewer was seen larger than its outline and
 covered its icon (Auto columns, and columns at a great Thickness):
@@ -1410,7 +1462,9 @@ dock tells how far its glow passes the side at the screen's edge
 (`DockWindowPolicy.glowPastEdgeSide` of `edgeGlowBounds`; `barEdgeReach`, the
 containment's and `Bar.qml`'s `wantedEdgeReach`), and `BarHost::layoutBars`
 has the window cover that much of the bar's own margin as `edgeGap`, with
-`edgeGapTakesPointer` false: only a hiding bar's gap takes the pointer. Past
+`edgeGapTakesPointer` false: only a hiding bar's gap, and a strip 2 px deep at
+the screen's edge along a bar that hides (by which the bar learns that KWin
+has shown it), take the pointer. Past
 the bar's two ends the same way (`glowPastEnds`, `barEndReach`,
 `wantedEndReach`): `BarWindow::EndRoom` holds that room beside the edit
 mode's, up to the screen's ends, and leaves it out of the window's input
@@ -2277,7 +2331,9 @@ Plasma widgets in bars.
   (`barHostRecordsJson`, again on `barHostRecordsChanged` and whenever
   `org.archdock.ArchDock` appears) or from `ARCHDOCK_BARS_RECORDS_FILE`;
   without an answer the bars stay; a bar no longer listed goes with its
-  containment. One per session: `org.archdock.ArchDock.Bars`, `/Bars`
+  containment, its widgets' settings and places kept in the layout file's
+  KeptBars group (at most 100 bars) and given back when a bar with that id is
+  listed again. One per session: `org.archdock.ArchDock.Bars`, `/Bars`
   `quit()`.
 - **Backend**: `PanelHost::edgeHost` ("plasma" or "bar"; protected schema
   key `edgeHost`), `PanelRegistry::addPanel(edge, type, edgeHost)`.
@@ -2297,7 +2353,7 @@ Plasma widgets in bars.
   bars (`ARCHDOCK_BARS_EXECUTABLE`, else beside the backend's real program
   file, else the PATH's), only from the process owning
   `org.archdock.ArchDock`; again after an unexpected stop or a start that
-  never comes up on the bus within 15 s, at most five times a minute, and
+  never comes up on the bus within 15 s, at most five times in two minutes, and
   once more when the bars change after it gave up; asks it to quit when the
   last bar goes or Arch Dock is stopped. `WindowWatcher` passes the bar host's windows by
   (`arch-dock-bars`, `org.archdock.ArchDock.Bars`).

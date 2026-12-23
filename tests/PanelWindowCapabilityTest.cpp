@@ -11598,7 +11598,9 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
 
     // A decoration picked in Panel Studio: the dock tells what it needs while
     // the draft is shown, and nothing more once it is applied. Applied, the
-    // panel is made that thick.
+    // panel is made that thick. The passes over the panels are through first:
+    // one going on while the draft is shown makes the panel fit the draft.
+    QVERIFY(settled());
     const QVariantMap picked{{QStringLiteral("panelDecoration"), hull}};
     const auto revision = registry->panelDefinition(panel)->settingsRevision;
     QVERIFY(window.previewPanelSettingsEditorDraft(panel, revision, picked, {}, QStringLiteral("studio"))

@@ -113,14 +113,16 @@ types, and verifies exactly one renderer with the expected panel id and type.
 The registry then commits the containment id, dock applet id, token, and
 `nativeRecoveryState=ready` in one persisted batch.
 
-No candidate id or token is written into the active association before those
-checks succeed. A failed attempt clears obsolete association fields and stores
+No candidate id is written into the active association before those checks
+succeed. A failed attempt clears obsolete association fields and stores
 `nativeRecoveryState=recoverable-error` plus a stable `nativeRecoveryError`.
 If a candidate exists when a later verification or registry commit fails, the
 rollback script removes it only after re-reading the same fresh token and panel
 id. A rollback that cannot be verified records `candidate-rollback-failed` and
-suppresses another automatic candidate rather than risking a duplicate or an
-unrelated containment.
+keeps the candidate's token with it: the next pass finds the leftover panel by
+that token, or makes the panel again when none is there. A record without a
+token is made again only once Plasma, its desktops loaded, says that no panel
+names it.
 
 ## Permanent Native Removal
 

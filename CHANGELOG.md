@@ -1,5 +1,156 @@
 # Changelog
 
+## A search for faults over the whole of Arch Dock — 2026-12-23
+
+Every part of Arch Dock was read for faults before this update; these were
+found and corrected.
+
+**Places and screens**
+
+- With several displays a panel goes to the display you picked, also where
+  Plasma numbers the displays differently, and a removed panel comes back to
+  the display it stood on.
+- Changing a setting of a panel whose display is off or unplugged no longer
+  ties it to another display; editing a saved profile no longer moves its
+  panel to another one.
+- A free panel you move by hand is remembered where you leave it, also for
+  profiles and when it is put back. A panel moved before this update keeps
+  its earlier place in those until it is moved again.
+- A free panel moved right after a profile or a preview keeps its distance
+  from the others again.
+- A panel dragged in Plasma's edit mode past a panel that has grown with its
+  icons stays where you leave it. After Apply or Cancel in Panel Studio the
+  panels on that edge take their right size and place at once.
+- Panels no longer jump aside for a moment after Plasma restarts. A missing
+  panel or dock widget is put back also when Plasma is slow to answer, and a
+  panel Plasma left half made is shown again.
+- Panels that had to move during an update do so when the update is stopped
+  or fails.
+- A removed panel brought back has its own settings, also when a preset is
+  the default for new panels. Changing a switched-off panel no longer makes
+  an empty Plasma panel for it.
+
+**Icons and applications**
+
+- An icon let go between two icons moves there, and one let go at its own
+  place stays. An item dropped on the free seat of an Empty edge panel or bar
+  now sits there.
+- Open applications stand in the order they were opened. Windows that get
+  their name only after they appear are shown. Applications whose desktop
+  file has capital letters in its name show their proper name and can be
+  pinned and opened again.
+- A window list that is still open moves to the icon you open it for next.
+- 3D icons follow the icon size, the tile's icon size and offsets and the
+  icon style at once. With Icon relief Modelled, an icon that is given
+  another picture no longer disappears while its new object is being made. A
+  3D icon no longer takes over the picture of the same icon laid out
+  differently on another panel or in Panel Studio's preview.
+- Plain icons no longer carry a tiny faint upside-down copy of themselves at
+  their foot. The running mark of an application with many windows stays
+  under its own icon.
+- The number of icons that fit on a 3D free panel is right again after Arch
+  Dock restarts. Spacing 0 on an edge panel no longer gives its icons more
+  room than Spacing 1.
+- Old folder previews are cleaned up; the newest 1,000 are kept.
+
+**Looks and motion**
+
+- The lava heats Ember, Blaze and Molten can be chosen for panels and stands.
+- Making an edge panel thicker or thinner in Panel Studio takes its icons
+  along, unless you set the icon size yourself.
+- On a Radial panel the Twin Plasma Blade's hilt and the Raptor Hull's
+  launcher seat stand in the middle of the arc instead of on the first icon.
+  On a Star panel the icons leave room for the hilt. On Spiral, Grid and
+  Floating panels, whose icons cannot make room, the twin blade is drawn
+  without its hilt.
+- Icons that travel round a panel move across a small gap instead of jumping
+  over it, no longer flip from behind a 3D Möbius Strip to its front, and no
+  longer jump one place after every round when a decoration has a seat for
+  the launcher. Dragging and scrolling them round works with an icon in that
+  seat too.
+- Panels that turn or move their icons by themselves keep the set speed on
+  slow displays and when the graphics card is busy. Clicking a round panel
+  while the mouse wheel is turning it no longer makes it swing all the way
+  round.
+- The Wave animation started by a click or a launch plays on every icon of a
+  long panel.
+- The moving light of Plasma, Circuit, River and Magma runs round every side
+  of cornered flat panels and slides along the sides. River and Magma on 3D
+  panels flow without a jump when their loop starts over, and without a seam
+  where a ring closes. River, Magma and Picture looks no longer draw a dark,
+  cut-off shade round edge panels and bars.
+- Changing a panel's decoration quickly no longer makes the panel jump to the
+  old decoration's thickness for a moment.
+- Floating stands on 3D panels turn smoothly all the way round. Moving stands
+  on flat panels and the pulse of an application asking for attention rest
+  while the panel is hidden or covered; a hidden panel stays at rest when a
+  profile changes whether it opens.
+
+**Bars**
+
+- A glowing bar that hides no longer stays up over the windows after the
+  pointer touches the display's edge just beside it.
+- Plasma widgets in a bar keep their settings and places when you switch to a
+  profile without that bar and back, or remove the bar and bring it back. A
+  widget brought back with Undo stays on its bar, at its old place.
+- Move left and Move right on Panel Studio's Widgets page move a widget again
+  after something on that bar was dragged.
+- A widget installed while Arch Dock runs can be put on a bar at once, and
+  widgets marked for uninstalling in a bar's widget window are uninstalled
+  when that window is closed.
+- The system tray's button for hidden icons follows the bar's thickness and
+  look. Widgets with Plasma's standard icon show their badge and open when
+  something is dragged over them.
+- The clock and other widgets change between light and dark text when the
+  decoration's colours or the panel's picture change. On a bar at the top or
+  right edge they stand inside a decoration that leans into the display.
+- With the Twin Plasma Blade the icons close up again as soon as there is
+  room for the hilt beside them.
+- Bars that cannot start at all are tried five times and then left until the
+  bars change, instead of every 16 seconds without end.
+
+**Panel Studio**
+
+- Cancel puts a free panel back to its saved place, also when its position
+  was turned past that place meanwhile. A change reported as not saved is no
+  longer written to the settings file later.
+- After Discard the saved panel's settings and theme are shown again.
+- The preview and the Segments list follow applications that start or close
+  while the window is open.
+- 3D can be switched on while a flat setting such as the panelpaper or a
+  colour is changed but not applied; switching 3D off brings that setting
+  back.
+- Removing an imported picture gives the panel or stand back the look it had
+  before it. A colour or picture chooser left open closes when Panel Studio
+  goes to another panel.
+- A panel's thickness or length changed elsewhere while a new edge waits is
+  kept on the new edge. "Placement detail" names the setting Plasma refused.
+- The open section and the chosen place stay highlighted when they are
+  clicked again. The "Browse themes" button, which led to a page without
+  themes, is gone.
+- Reflections (Icons > Appearance) is shown only where something mirrors: on
+  a 3D panel, with 3D icons, or with an icon style that brings a reflection.
+
+**Profiles, presets and backups**
+
+- An exported profile carries the imported pictures of its panels, stands and
+  folder stands.
+- A profile is no longer refused for creating too many free panels after the
+  displays changed their order. Editing a saved profile's panel offers the
+  edges, lengths and alignments that profile has room for.
+- A saved panel preset keeps the icons of the trial; when they differ from
+  the recommended icons they are stored as an icon preset of the same name.
+  Icon presets work again on panels whose tiles were set to bubble.
+- Deleting a preset that is the default for new panels clears that default,
+  and the other default still applies.
+- Artwork marked as executable, as files from exFAT and NTFS drives often
+  are, no longer stops updates, profile changes or backups, and a picture in
+  a folder reached through a link can be imported.
+- When the backup before an update fails, its error code can be copied with
+  the details.
+- The battery of a wireless mouse or keyboard is no longer shown as the
+  computer's.
+
 ## 3D decorations wear their texture on their sides — 2026-12-23
 
 - **The texture runs on over the edge.** On a 3D panel a decoration's side

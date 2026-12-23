@@ -96,7 +96,7 @@ callers.
 | `easing` | no | `linear`, `in/out/in-out-quad|cubic|sine|back`, `out-bounce`, `out-elastic` |
 | `duration` | yes | 0–60000 ms |
 | `delay` | no | Start offset in milliseconds |
-| `phase` | no | Per-entry stagger, multiplied by the entry index |
+| `phase` | no | Per-entry stagger, multiplied by the entry index; a click or launch event lasts longer by it, so the far icons play too |
 | `direction` | no | `normal`, `reverse`, `alternate` |
 | `repeat` | no | `-1` continuous, otherwise 1–10000. `0` is rejected |
 | `intensityScale` | no | 0–10, multiplied by the user intensity setting |

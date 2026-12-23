@@ -78,7 +78,7 @@ screen edge) is shown by a second program, `arch-dock-bars`, not by Plasma.
 Panel Studio adds every new edge panel as a bar, including a panel a preset
 is tried on, and brings a hidden Bottom, Top or Side panel back as one.
 The backend starts it while there are such bars, starts it again if it stops
-unexpectedly or does not come up (at most five times within a minute, and
+unexpectedly or does not come up (at most five times within two minutes, and
 again once the bars change), and stops it when the last bar goes or Arch Dock
 is stopped. Only one runs in a session, owning
 `org.archdock.ArchDock.Bars`; it keeps the bars' own layout in
@@ -332,8 +332,9 @@ Version-1 snapshots live in `AppDataLocation/config-backups` (normally
 `~/.local/share/Arch Dock/Arch Dock/config-backups`). They include registry
 settings, user profiles and managed assets, user panel/icon presets and defaults,
 managed theme sources, and profile shortcuts. Installed immutable built-ins,
-generated render caches, hidden temporary data and executable files are excluded.
-Symbolic links are refused. Copies are bounded to 256 MiB and 4096 files,
+generated render caches, hidden temporary data and files that are not Arch Dock
+data, such as scripts and programs, are excluded; a data file marked executable
+is saved without that mark. Symbolic links are refused. Copies are bounded to 256 MiB and 4096 files,
 owner-only, and verified with SHA256 before publishing the manifest. External
 source artwork is preserved in place during legacy migration; migration writes
 its managed copy only after a pre-migration snapshot succeeds.

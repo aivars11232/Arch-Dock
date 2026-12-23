@@ -49,7 +49,7 @@ TestCase {
         paintSpy.target = canvas
         paintSpy.clear()
         canvas.requestPaint()
-        paintSpy.wait()
+        paintSpy.wait(20000)
         captureWindow.update()
         verify(waitForRendering(scene))
         if (hasMaterials) tryVerify(function() {
@@ -233,9 +233,12 @@ TestCase {
                 appearance: "river", opacity: 1, rendererTier: "procedural2d" }
         })
         verify(scene)
+        // The gleams stand still, each at the place its phase gives it.
+        scene.animationProfiles = {reducedMotion: true}
         verify(waitForRendering(scene))
         const surface = scene.visualPanel
         tryCompare(surface, "materialReady", true)
+        tryCompare(surface, "materialAnimationActive", false)
         const gleams = findChild(scene, "procedural-material-energy")
         tryCompare(gleams, "visible", true)
         const corners = surface.surfacePath.points
@@ -254,13 +257,20 @@ TestCase {
         }
         // Half-way round no gleam is near the middle of the last side; seven
         // eighths of the way round the first stands on it.
-        surface.energyPhase = 0.5
-        gleams.requestPaint()
-        wait(500)
-        const plain = brightness()
-        surface.energyPhase = 0.875
-        gleams.requestPaint()
-        tryVerify(() => brightness() > plain + 10, 4000, "the gleam lights the closing side")
+        paintSpy.target = gleams
+        const litAt = function(phase) {
+            surface.energyPhase = phase
+            paintSpy.clear()
+            gleams.requestPaint()
+            paintSpy.wait(20000)
+            captureWindow.update()
+            verify(waitForRendering(scene))
+            return brightness()
+        }
+        // (The window is white until the dark water is drawn on it.)
+        let plain = 255
+        tryVerify(function() { plain = litAt(0.5); return plain < 200 }, 15000, "the water is drawn")
+        tryVerify(function() { return litAt(0.875) > plain + 10 }, 15000, "the gleam lights the closing side")
     }
 
     function test_tintKeepsTexture_data() {
@@ -352,7 +362,7 @@ TestCase {
         paintSpy.clear()
         scene.panelDefinition = Object.assign({}, scene.panelDefinition, {sparkleIntensity: 1})
         tryCompare(scene.visualPanel, "sparkleIntensity", 1)
-        paintSpy.wait()
+        paintSpy.wait(20000)
         if (data.sparkle) {
             tryVerify(function() {
                 captureWindow.update()
