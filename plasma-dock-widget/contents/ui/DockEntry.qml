@@ -720,12 +720,14 @@ Item {
             }
             QQC2.MenuSeparator {}
             QQC2.MenuItem {
+                objectName: "folder-descending"
                 text: qsTr("Descending")
                 checkable: true
                 checked: iconsMenu.openings >= 0 && iconsMenu.view.descending === true
                 onTriggered: iconsMenu.choose({ descending: iconsMenu.view.descending !== true })
             }
             QQC2.MenuItem {
+                objectName: "folder-folders-first"
                 text: qsTr("Folders First")
                 checkable: true
                 checked: iconsMenu.openings >= 0 && iconsMenu.view.foldersFirst !== false
@@ -756,6 +758,7 @@ Item {
             }
         }
         QQC2.MenuItem {
+            objectName: "folder-previews"
             text: qsTr("Show Previews")
             checkable: true
             checked: iconsMenu.openings >= 0 && iconsMenu.view.previews === true

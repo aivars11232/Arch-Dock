@@ -950,48 +950,31 @@ TestCase {
     // opened again ticks what is in use, not what was picked.
     function test_refusedFolderViewIsNotTicked_data() {
         return [
-            { tag: "sort", menu: "folderSortMenu", pick: "Date", used: "Name" },
-            { tag: "size", menu: "folderSizeMenu", pick: "Tiny", used: "Small-Medium" },
-            { tag: "descending", menu: "folderSortMenu", pick: "Descending", used: "Name" },
-            { tag: "folders first", menu: "folderSortMenu", pick: "Folders First", used: "Name" },
-            { tag: "previews", menu: "folderIconsMenu", pick: "Show Previews", used: "" }
+            { tag: "sort", pick: "folder-sort-date", used: "folder-sort-name" },
+            { tag: "size", pick: "folder-size-tiny", used: "folder-size-small-medium" },
+            { tag: "descending", pick: "folder-descending", used: "folder-sort-name" },
+            { tag: "folders first", pick: "folder-folders-first", used: "folder-sort-name" },
+            { tag: "previews", pick: "folder-previews", used: "folder-sort-name" }
         ]
     }
     function test_refusedFolderViewIsNotTicked(data) {
         let picked = 0
-        // High enough for the whole menu.
-        const window = createTemporaryObject(hostWindowComponent, testCase, { height: 480 })
-        verify(window !== null)
-        verify(waitForRendering(window.contentItem))
-        const item = createEntry({ entry: entry({ isFolder: true, folderView: {} }),
-            setFolderView: function() { ++picked } }, window.contentItem)
+        const item = createHostedEntry({ entry: entry({ isFolder: true, folderView: {} }),
+            setFolderView: function() { ++picked } })
+        // The rows are clicked without their menu open, as above.
         const icons = findChild(item, "folderIconsMenu")
-        const menu = findChild(item, data.menu)
-        verify(icons !== null && menu !== null)
-        const byText = function(text) {
-            for (let index = 0; index < menu.count; ++index) {
-                if (menu.itemAt(index).text === text)
-                    return menu.itemAt(index)
-            }
-            return null
-        }
-        menu.parent = item
-        menu.open()
-        tryCompare(menu, "opened", true)
-        const choice = byText(data.pick)
-        const used = data.used.length > 0 ? byText(data.used) : null
-        verify(choice !== null)
+        const choice = findChild(item, data.pick)
+        const used = findChild(item, data.used)
+        verify(icons !== null && choice !== null && used !== null && used.checked)
         const before = choice.checked
-        verify(waitForRendering(choice))
-        mouseClick(choice, choice.width / 2, choice.height / 2)
-        tryCompare(menu, "visible", false)
-        compare(picked, 1)
+        choice.animateClick()
+        tryVerify(function() { return picked === 1 })
         compare(choice.checked, !before, "the click moves the tick")
         icons.parent = item
         icons.open()
         tryCompare(icons, "opened", true)
         compare(choice.checked, before, "the choice refused")
-        verify(used === null || used.checked, "the one in use")
+        verify(used.checked, "the one in use")
         icons.close()
         tryCompare(icons, "visible", false)
     }

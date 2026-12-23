@@ -1,11 +1,12 @@
 # Arch Dock current state
 
-## Bug scan: over 130 faults corrected — 2026-12-23
+## Bug scan: about 150 faults corrected — 2026-12-23
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
 time in full (21 more) and a third time by what a person does with it (27
-more). The list with each cause and check is
+more), and a fourth by the order of events, live changes of looks, installing
+and extreme numbers (19 more). The list with each cause and check is
 `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -74,6 +75,23 @@ more). The list with each cause and check is
 - A panel that goes while a trial runs on it ends the trial
   (`presetPreviewHostGone`), also at the next recovery. While one runs, the
   panel's own icons, seat and bar widgets are refused (`presetTrialRefusal`).
+- What stands on a bar and the record agree again after a refusal: a refused
+  drag is taken back (`BarCorona::takeBackMove`), and a widget removed with
+  its own menu during a trial leaves the record once the trial is over
+  (`m_widgetsRemovedInTrials`).
+- While the saved panels cannot be read (`PanelRegistry::persistenceBlocked`)
+  nothing is published about bars: `barHostRecordsJson` answers an empty
+  string, not `[]`, and the login entry stays.
+- `freePanelMoved` notes a hand move made while Panel Studio's draft of the
+  panel shows (`StudioDraftHost::movedByHand`); Apply saves the place.
+  `ProfileApplyTransaction::Operations::applied`, not called when a profile is
+  taken back, drops what a draft had stored of the panels' places.
+- Under a decoration a 3D panel's own look rests
+  (`PanelScene3D.panelLookSeen`), unless a theme's entry parts or stands of
+  another look still wear its texture. A decoration's clock runs only while
+  its loop plays or its light animation reaches a light it has
+  (`lightsAnimated`, `DecorationScene.standsLit`); Panel Studio's two rows
+  follow `DecorationScene.animationShows`.
 - Panel Studio offers Reflections only where something mirrors: a 3D panel,
   3D icons, or an icon style's own reflection layer, the panel's or that of
   one icon (`GlobalRenderer` in `PanelWindowSettings`).
@@ -415,9 +433,7 @@ PanelWindowCapabilityTest `edgeMovesKeepThicknessAndLength`,
 `switched_off_panel_gives_its_edge_back` (end of the content matrix in
 folder-interaction-smoke). studioTruthMatrix's side-edge base now has the
 bottom panel's sizes turned. Noticed, not fixed: a preset trial moves an
-existing panel to the preset's own edge; a preset trial on an existing bar
-is refused (`invalid-preview-record`: bars have no Plasma ownership token,
-which `PresetPreviewRecord` requires for a trial on an existing panel).
+existing panel to the preset's own edge.
 
 Piece 4 (faults 5, 7, 19, 29), one rule for what reaches past an edge panel
 (plasma-dock-widget main.qml): `reachesPastPanel = standsOrHolograms ||

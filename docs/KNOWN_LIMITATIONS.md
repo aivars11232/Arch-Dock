@@ -262,8 +262,7 @@ tray moved so starts from Plasma's defaults for the icons it hides); a
 profile brings each edge panel back as it was saved, a Plasma panel as a
 Plasma panel, and a bar's Plasma widgets with the settings and keyboard
 shortcuts they had when they, or the bar, left (its system tray starts from
-Plasma's defaults for the icons it hides; a widget removed in a bar's edit
-mode comes back after the others, not where it was dragged to); a hidden bar
+Plasma's defaults for the icons it hides); a hidden bar
 brought back by a swipe from the display's edge stays up until it is touched
 or the pointer has been on it, as KWin does not say that a swipe showed it; a
 bar on the left or right edge stops at the bars always shown and at Plasma's

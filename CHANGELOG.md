@@ -52,7 +52,10 @@ what that brought up is corrected too.
   of their own display, a free panel still knows the display it belongs to,
   and Panel Studio offers the edges that are really free.
 - A free panel that has to make room for another one while Panel Studio is
-  open keeps the place it moved to.
+  open keeps the place it moved to. One you drag while Panel Studio shows a
+  change that is not applied yet has its new place saved with Apply.
+- A profile applied by its keyboard shortcut while Panel Studio is open keeps
+  its panels where it put them, also after Cancel.
 
 **Icons and applications**
 
@@ -89,6 +92,10 @@ what that brought up is corrected too.
 - The number of icons that fit on a 3D free panel is right again after Arch
   Dock restarts. Spacing 0 on an edge panel no longer gives its icons more
   room than Spacing 1.
+- A Star panel counts its room for icons by the star it draws, whatever number
+  of polygon sides was set before. One that already holds more keeps them.
+- In a bar's edit mode an icon can be dragged into a decoration's launcher
+  seat as well as out of it.
 - The icons of a free panel turned with Layout angle stay on the panel; they
   used to stand up to 220 px beside it. A long Spiral no longer leaves out
   its last icon.
@@ -115,6 +122,17 @@ what that brought up is corrected too.
 - The Rainbow finish of holographic panels also shows on the plasma blades.
   A white, grey or black Light colour gives light without a colour instead of
   a red one.
+- **3D panels that wear a decoration rest.** The look hidden under the
+  decoration went on moving, and the graphics card drew the panel about 30
+  times a second for nothing. Decorations without lights, and Aurora on flat
+  panels, no longer keep the panel busy either, and Panel Studio offers
+  Animation only where it changes something.
+- A decoration no longer disappears from a flat straight panel that holds
+  just one icon.
+- Importing another panelpaper of the same proportions shows the new picture
+  at once.
+- A free row split into segments keeps the colours, sky, speed, glow and
+  sparkle of its look, and rests while windows cover it.
 - Icon tiles without a texture offer their Glow settings, and a tile texture
   that takes no glow, such as River, no longer has one drawn round it.
 - Flow speed is offered for the River and Magma looks, and Strike rate for
@@ -161,6 +179,8 @@ what that brought up is corrected too.
   finger hides again when you are done.
 - A bar's widget window opens on the display the bar is on, and removing the
   bar while it is open no longer leaves the other bars pushed aside.
+- When the saved panels cannot be read at a start, bars on the screen stay and
+  Arch Dock still starts at the next login.
 - Move up and Move down for a bar's segments move its groups of icons again
   after something on that bar was dragged.
 - Move left and Move right on Panel Studio's Widgets page move a widget again
@@ -172,7 +192,7 @@ what that brought up is corrected too.
   look. Widgets with Plasma's standard icon show their badge and open when
   something is dragged over them.
 - The clock and other widgets change between light and dark text when the
-  decoration's colours or the panel's picture change. On a bar at the top or
+  decoration's colours, the panel's picture or its hologram change. On a bar at the top or
   right edge they stand inside a decoration that leans into the display.
 - With the Twin Plasma Blade the icons close up again as soon as there is
   room for the hilt beside them.
