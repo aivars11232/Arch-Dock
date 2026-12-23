@@ -152,10 +152,13 @@ ContainmentItem {
         const gaps = {}
         if (arrangement.length === 0)
             return gaps
+        // The pixels stand after the last ":": a group's token has one of
+        // its own.
         for (const entry of String(Plasmoid.configuration.AppletGaps || "").split(";")) {
-            const parts = entry.split(":")
-            if (parts.length === 2 && Number(parts[1]) > 0)
-                gaps[parts[0]] = Number(parts[1])
+            const colon = entry.lastIndexOf(":")
+            const room = Number(entry.slice(colon + 1))
+            if (colon > 0 && room > 0)
+                gaps[entry.slice(0, colon)] = room
         }
         return gaps
     }

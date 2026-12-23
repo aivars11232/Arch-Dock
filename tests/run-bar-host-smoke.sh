@@ -141,9 +141,24 @@ write_records '[
   {"id": "bar-c", "type": "empty", "edge": "left", "alignment": "start", "thickness": 50,
    "lengthMode": "fixed", "fixedLength": 300, "offset": 20}
 ]'
-ARCHDOCK_BARS_RECORDS_FILE="$records" ARCHDOCK_BARS_WINDOWS_FILE="$windows" \
-    "$ARCHDOCK_BUILD_DIR/arch-dock-bars" >"$log_dir/bars.log" 2>&1 &
-host_pid=$!
+start_host() {
+    ARCHDOCK_BARS_RECORDS_FILE="$records" ARCHDOCK_BARS_WINDOWS_FILE="$windows" \
+        "$ARCHDOCK_BUILD_DIR/arch-dock-bars" >>"$log_dir/bars.log" 2>&1 &
+    host_pid=$!
+}
+# Asks the bar host to stop, which it does at once.
+stop_host() {
+    local attempt
+    kill -TERM "$host_pid"
+    for ((attempt = 0; attempt < 50; ++attempt)); do
+        kill -0 "$host_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    kill -0 "$host_pid" 2>/dev/null && fail 'the bar host did not stop when asked.'
+    wait "$host_pid" || fail 'the bar host stopped with a failure.'
+    host_pid=''
+}
+start_host
 
 # Layer 1 is the bottom layer (the strips), 3 the top one (the bars). The
 # bottom edge's bars stand side by side at its two ends, the second 40 px in
@@ -246,11 +261,11 @@ for line in open(sys.argv[1], encoding="utf-8"):
         current = tuple(re.findall(r"\[([^\]]*)\]", line)); groups.setdefault(current, {})
     elif "=" in line and current is not None:
         key, value = line.split("=", 1); groups[current][key] = value
-clock = ""
+clock = []
 for group, values in groups.items():
     if values.get("archDockWidget") == "wdclock":
-        clock += ("kept " if group[0] == "KeptBars" else "bar ") + groups.get(group + ("Appearance",), {}).get("showDate", "-")
-print(clock or "none")
+        clock.append(("kept " if group[0] == "KeptBars" else "bar ") + groups.get(group + ("Appearance",), {}).get("showDate", "-"))
+print(", ".join(sorted(clock)) or "none")
 PY
 }
 two_bars='
@@ -258,15 +273,86 @@ two_bars='
    "lengthMode": "fixed", "fixedLength": 500},
   {"id": "bar-b", "type": "launcher", "edge": "bottom", "alignment": "end", "thickness": 76,
    "lengthMode": "fixed", "fixedLength": 400, "offset": 40}'
-bar_d() {
-    printf '{"id": "bar-d", "type": "empty", "edge": "left", "alignment": "start", "thickness": 50, "lengthMode": "fixed", "fixedLength": 300, "widgets": [{"key": "dock"}, {"key": "wdclock", "plugin": "org.kde.plasma.digitalclock"%s}]}' "$1"
+# A bar with one clock: its id, the clock's key and what else is said of it.
+clock_bar() {
+    printf '{"id": "%s", "type": "empty", "edge": "left", "alignment": "start", "thickness": 50, "lengthMode": "fixed", "fixedLength": 300, "widgets": [{"key": "dock"}, {"key": "%s", "plugin": "org.kde.plasma.digitalclock"%s}]}' "$1" "$2" "${3:-}"
 }
-write_records "[$two_bars, $(bar_d ', "settings": {"Appearance": {"showDate": "false"}}')]"
+write_records "[$two_bars, $(clock_bar bar-d wdclock ', "settings": {"Appearance": {"showDate": "false"}}')]"
 expect 'a clock set not to show the date' 'bar false' bar_d_clock
 write_records "[$two_bars]"
 expect 'its bar gone, the clock'"'"'s settings are kept' 'kept false' bar_d_clock
-write_records "[$two_bars, $(bar_d '')]"
+write_records "[$two_bars, $(clock_bar bar-d wdclock)]"
 expect 'its bar back, the clock is as it was' 'bar false' bar_d_clock
+
+# A removed bar brought back in Panel Studio has its widgets' keys but a new
+# id: it takes what was kept of the old one, how it was arranged as well.
+# How a clock's bar stands arranged, its applet ids given as their widgets'
+# keys, and whether the clock shows the date: "<id> <places> <gaps> <date>".
+clock_bar_arranged() {
+    python3 - "$layout" <<'PY'
+import re, sys
+groups, current = {}, None
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if line.startswith("["):
+        current = tuple(re.findall(r"\[([^\]]*)\]", line)); groups.setdefault(current, {})
+    elif "=" in line and current is not None:
+        key, value = line.split("=", 1); groups[current][key] = value
+for group, values in groups.items():
+    if len(group) != 2 or group[0] != "Containments" or values.get("archDockBar") not in ("bar-d", "bar-e", "bar-f", "bar-g"):
+        continue
+    keys = {g[3]: v["archDockWidget"] for g, v in groups.items()
+            if len(g) == 5 and g[:3] == group + ("Applets",) and "archDockWidget" in v}
+    arranged = next((v for g, v in groups.items() if g[:2] == group and "AppletOrder" in v), {})
+    places = [keys.get(place, place) for place in arranged.get("Arrangement", "").split(";") if place]
+    gaps = [gap.rsplit(":", 1) for gap in arranged.get("AppletGaps", "").split(";") if gap]
+    dates = [groups.get(group + ("Applets", applet, "Configuration", "Appearance"), {}).get("showDate", "-")
+             for applet in keys]
+    print(values["archDockBar"], ";".join(places) or "-",
+          ";".join(keys.get(place, place) + ":" + room for place, room in gaps) or "-", ";".join(dates))
+PY
+}
+write_records "[$two_bars]"
+expect 'the bar gone again' 'kept false' bar_d_clock
+write_records "[$two_bars, $(clock_bar bar-g wother)]"
+expect 'a bar with another clock takes nothing of it' 'bar-g - - -' clock_bar_arranged
+expect 'what was kept is still there' 'kept false' bar_d_clock
+write_records "[$two_bars, $(clock_bar bar-e wdclock)]"
+expect 'the bar back under a new id, the clock is as it was' 'bar-e - - false' clock_bar_arranged
+expect 'the old bar'"'"'s own copy stays, for a profile that holds it' 'bar false, kept false' bar_d_clock
+# Arranged as by dragging, while the bar host is stopped.
+stop_host
+python3 - "$layout" <<'PY'
+import re, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+group, bar, clock = None, None, None
+for line in lines:
+    if line.startswith("["):
+        group = re.findall(r"\[([^\]]*)\]", line)
+    elif line == "archDockBar=bar-e":
+        bar = group[1]
+    elif line == "archDockWidget=wdclock" and group[0] == "Containments":
+        clock = group[3]
+for index, line in enumerate(lines):
+    if line.startswith("["):
+        group = re.findall(r"\[([^\]]*)\]", line)
+    elif line.startswith("AppletOrder=") and group[:2] == ["Containments", bar]:
+        lines[index + 1:index + 1] = [f"Arrangement=group:main;{clock}", f"AppletGaps=group:main:12;{clock}:34"]
+        break
+else:
+    sys.exit("the bar's order is not in the layout")
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(lines))
+PY
+# The bar host started again finds the old bar in its layout only now, and
+# the new one in its list.
+write_records "[$two_bars, $(clock_bar bar-f wdclock)]"
+start_host
+expect 'back under a new id after a restart, the bar is as it was' \
+    'bar-f group:main;wdclock group:main:12;wdclock:34 false' clock_bar_arranged
+# The first bar under its own id again, as a profile lists it: it has what was
+# kept of it, not what the bars made from it were given since.
+write_records "[$two_bars, $(clock_bar bar-d wdclock)]"
+expect 'the first bar is as it was itself' 'bar-d - - false' clock_bar_arranged
 
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.
@@ -379,12 +465,5 @@ backend_pid=''
 expect 'Arch Dock gone, the bar it held hides again' "$(printf '%s\n' '0|false' '880|true')" bar_hiding
 
 # Asked to stop, the bar host stops at once.
-kill -TERM "$host_pid"
-for ((attempt = 0; attempt < 50; ++attempt)); do
-    kill -0 "$host_pid" 2>/dev/null || break
-    sleep 0.1
-done
-kill -0 "$host_pid" 2>/dev/null && fail 'the bar host did not stop when asked.'
-wait "$host_pid" || fail 'the bar host stopped with a failure.'
-host_pid=''
+stop_host
 printf 'PASS: the bar host stops when asked\n'

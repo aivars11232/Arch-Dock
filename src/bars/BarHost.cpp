@@ -39,6 +39,25 @@ const QString BackendPath = QStringLiteral("/Control");
 const QString BackendInterface = QStringLiteral("local.PanelWindow");
 // How far a bar's window reaches past the bar in edit mode, for its +.
 constexpr int EditRoom = 40;
+
+// The screen a window mostly lies on, by its place in the list; -1 when it
+// lies on none.
+int screenIndexOf(const QRect &window, const QList<QScreen *> &screens)
+{
+    int screen = -1;
+    qint64 most = 0;
+    for (int index = 0; index < screens.size(); ++index)
+    {
+        const QRect shared = screens.at(index)->geometry().intersected(window);
+        const qint64 area = qint64(shared.width()) * shared.height();
+        if (area > most)
+        {
+            most = area;
+            screen = index;
+        }
+    }
+    return screen;
+}
 }
 
 BarHost::BarHost(BarCorona *corona, const QUrl &barView, QObject *parent)
@@ -302,9 +321,6 @@ void BarHost::readWindowsFile()
 
 void BarHost::applyWindows(const QByteArray &json)
 {
-    // Each window's screen is the one it mostly lies on, so that windows and
-    // bars are counted on the same screens.
-    const QList<QScreen *> screens = QGuiApplication::screens();
     m_windows.clear();
     QList<QRect> sides;
     const QJsonArray list = QJsonDocument::fromJson(json).array();
@@ -323,17 +339,6 @@ void BarHost::applyWindows(const QByteArray &json)
         window.active = object.value(QLatin1String("active")).toBool();
         window.maximized = object.value(QLatin1String("maximized")).toBool();
         window.fullScreen = object.value(QLatin1String("fullScreen")).toBool();
-        qint64 most = 0;
-        for (int index = 0; index < screens.size(); ++index)
-        {
-            const QRect shared = screens.at(index)->geometry().intersected(window.frameGeometry);
-            const qint64 area = qint64(shared.width()) * shared.height();
-            if (area > most)
-            {
-                most = area;
-                window.screenIndex = index;
-            }
-        }
         m_windows.append(window);
     }
     if (sides != m_plasmaSides)
@@ -369,10 +374,19 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
 {
     m_records = records;
 
+    // What a bar no longer listed holds is kept before any bar is made: a
+    // removed bar can be brought back, under a new id, in the same list its
+    // old one is missing from (a bar host started again finds both at once).
     QSet<QString> listed;
     for (const BarRecord &record : records)
-    {
         listed.insert(record.id);
+    const QList<Plasma::Containment *> standing = m_corona->barContainments();
+    for (const Plasma::Containment *containment : standing)
+        if (!listed.contains(BarCorona::barId(containment)))
+            m_corona->keepForLater(containment);
+
+    for (const BarRecord &record : records)
+    {
         Plasma::Containment *containment = m_corona->barContainment(record);
         if (!containment)
             continue;
@@ -392,8 +406,8 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
         }
     }
 
-    // A bar no longer listed is gone from Arch Dock: its window goes, and the
-    // corona keeps what its widgets need should it come back.
+    // A bar no longer listed is gone from Arch Dock: its window goes, and
+    // what it held with it.
     for (auto it = m_bars.begin(); it != m_bars.end();)
     {
         if (listed.contains(it.key()))
@@ -578,7 +592,11 @@ void BarHost::layoutBars()
 
 void BarHost::evaluateBars()
 {
+    // Windows and bars are counted on the same screens, as they are now: a
+    // screen that comes or goes changes the others' places in the list.
     const QList<QScreen *> screens = QGuiApplication::screens();
+    for (ArchDock::WindowOcclusion &window : m_windows)
+        window.screenIndex = screenIndexOf(window.frameGeometry, screens);
     for (const BarRecord &record : std::as_const(m_records))
     {
         BarWindow *bar = m_bars.value(record.id);

@@ -35,6 +35,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QJSEngine>
 #include <QJSValue>
 #include <QMetaMethod>
 #include <QMetaProperty>
@@ -17553,11 +17554,29 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                  qPrintable(QStringLiteral("DefaultCompactRepresentation.qml no longer has: ") + code));
     // The system tray's button on a bar's end is sized anew when the end
     // piece or the tray's icons change size.
-    const QString barItem = sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified();
+    const QString barSource = sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"));
+    const QString barItem = barSource.simplified();
     for (const QString &code : {
              QStringLiteral("onWidthChanged: root.resizeTrayExpander()"),
              QStringLiteral("function onIconSizeChanged() { root.resizeTrayExpander() }")})
         QVERIFY2(barItem.contains(code), qPrintable(QStringLiteral("The bar's main.qml no longer has: ") + code));
+    // The free room before a widget and before a group of the dock's icons is
+    // read back as the bar saves it: a group's name has a ":" of its own.
+    {
+        const QRegularExpressionMatch reader = QRegularExpression(
+            QStringLiteral("readonly property var appletGaps: (\\{.*?\\n    \\})\\n"),
+            QRegularExpression::DotMatchesEverythingOption).match(barSource);
+        QVERIFY(reader.hasMatch());
+        QJSEngine script;
+        const QJSValue read = script.evaluate(
+            QStringLiteral("(function(arrangement, Plasmoid) ") + reader.captured(1) + QStringLiteral(")"));
+        QVERIFY2(read.isCallable(), qPrintable(read.toString()));
+        const QJSValue gaps = read.call({script.evaluate(QStringLiteral("['12', 'group:main', '14']")),
+            script.evaluate(QStringLiteral("({ configuration: { AppletGaps: '12:30;group:main:140;14:0' } })"))});
+        QCOMPARE(gaps.property(QStringLiteral("12")).toInt(), 30);
+        QCOMPARE(gaps.property(QStringLiteral("group:main")).toInt(), 140);
+        QVERIFY(!gaps.hasProperty(QStringLiteral("14")));
+    }
 
     // The dock reads Visible as saved: a Panel Studio draft that switches the
     // panel off leaves the dock where it is drawn until Apply saves it.

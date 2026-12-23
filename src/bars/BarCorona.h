@@ -48,9 +48,13 @@ public:
     // Every bar this corona holds, and which bar a containment is.
     QList<Plasma::Containment *> barContainments() const;
     static QString barId(const Plasma::Containment *containment);
-    // Takes a bar off the screen, with what it holds. Its widgets' settings
-    // and their places along it are kept, for a bar that comes back (with a
-    // profile, or a removed panel brought back).
+    // Keeps the settings of a bar's widgets and their places along it, for a
+    // bar that comes back: with a profile under its own id, or as a removed
+    // panel brought back, which has a new id and is known by its widgets'
+    // keys. They are let go once the bar is back under its own id.
+    void keepForLater(const Plasma::Containment *containment);
+    // Takes a bar off the screen, with what it holds. What is to come back
+    // is kept first (keepForLater).
     void removeBar(Plasma::Containment *containment);
     // A Plasma widget dropped on a bar (from Plasma's widget explorer) at a
     // place along it, counted in the bar's widgets before the drop.
@@ -90,8 +94,11 @@ Q_SIGNALS:
     void widgetWindowChanged(const QRect &area);
 
 private:
-    void followRecord(Plasma::Containment *containment, const BarRecord &record);
-    void followWidgets(Plasma::Containment *containment, Plasma::Applet *dock, const BarRecord &record);
+    // `keptAs` is the id under which what this bar held was kept, for a bar
+    // just made; empty for any other.
+    void followRecord(Plasma::Containment *containment, const BarRecord &record, const QString &keptAs);
+    void followWidgets(Plasma::Containment *containment, Plasma::Applet *dock, const BarRecord &record,
+                       const QString &keptAs);
     void rememberWidget(Plasma::Applet *applet, const QString &key);
     void trimMenus(Plasma::Applet *applet);
     void watchWidgets(Plasma::Containment *containment);
