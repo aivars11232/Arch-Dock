@@ -258,13 +258,19 @@ run_session_startup_smoke() {
     fixture="$(create_unrelated_free_host_sentinel)"
     PRESET_FREE_DESKTOP="${fixture%%|*}"; PRESET_FREE_APPLET="${fixture#*|}"
     PRESET_FREE_SNAPSHOT="$(wait_for_free_host_snapshot_stable "$PRESET_FREE_DESKTOP" "$PRESET_FREE_APPLET" fixture)"
-    wait_for_owned_panel bottom
+    # Plasma's own panel stands at the bottom, so the first one of a new
+    # installation is made on the top edge and Plasma's stays as it is.
+    wait_for_owned_panel top
     local host ids owner
-    host="$(owned_panel_record bottom)"; host="${host%%|*}"
-    wait_for_panel_registry_value bottom nativePanelId "$host"
-    require_visual_dock "$host" bottom hybrid
+    host="$(owned_panel_record top)"; host="${host%%|*}"
+    wait_for_panel_registry_value top nativePanelId "$host"
+    [[ "$(plasma_panels_on_edge 0 top)" == 1 && "$(plasma_panels_on_edge 0 bottom)" == 1 && \
+       "$(owned_panel_record bottom)" == '-1|' ]] || {
+        printf 'The first panel does not stand on the edge Plasma leaves free.\n' >&2; return 1;
+    }
+    require_visual_dock "$host" top hybrid
     local renderer
-    renderer="$(preset_renderer bottom)"
+    renderer="$(preset_renderer top)"
     jq -e --arg root "$(dirname -- "$(dirname -- "$ARCHDOCK_STARTUP_STAGED_BINARY")")/share/arch-dock" \
         '.iconStyleDefinition.sourceRoot | startswith($root + "/icon-styles/")' \
         <<<"$renderer" >/dev/null

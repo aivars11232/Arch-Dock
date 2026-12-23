@@ -717,6 +717,7 @@ private:
     // stands; none where Plasma cannot say it. Kept until a Plasma panel's
     // window changes, unless a `fresh` answer is asked for.
     [[nodiscard]] QStringList plasmasOwnPanelEdges(int screenIndex, bool fresh) const;
+    [[nodiscard]] std::optional<QStringList> askPlasmasOwnPanelEdges(int screenIndex) const;
     // Why the panel may not stand switched on at `edge` of screen
     // `screenIndex`: a panel of Plasma's own stands there. Nothing where it
     // may, where it stands there already or where Plasma cannot say it.

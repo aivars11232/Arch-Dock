@@ -271,6 +271,8 @@ deeper, so they are not cut and hide with the bar; the tooltips of the bar's
 widgets may open past what reaches off the bar, where their popups open at
 the bar. A bar standing off the screen's edge by its margin shows its glow in
 that gap, up to the screen's edge, or up to the panel or bar it stands beside.
+Its glow past its two ends goes up to the screen's ends, also over a panel or
+bar beside it on the edge.
 An edge panel that hides draws its stands and holograms inside itself, cut at
 its edge. Over a full-screen window KWin keeps its screen edges shut, so a bar
 hidden by it comes back only when the window leaves full screen, as Plasma's
@@ -621,8 +623,10 @@ changes no behaviour.
   an edge where an Arch Dock panel stands, a panel Arch Dock puts back after
   a Plasma or screen change returns to its saved edge without being asked
   about again, and where Plasma does not answer nothing is refused. At the
-  very first start the bottom panel still starts on the bottom edge, also
-  where Plasma's panel stands.
+  very first start Arch Dock's panel goes to the top, the right or the left
+  edge where Plasma's panel stands at the bottom, whichever is free first;
+  with Plasma's panels on all four edges none is shown, and free panels can
+  still be added from Panel Studio.
 - A filling panel's icons stand in the middle of its edge, and its Alignment
   and Offset are hidden. Its own length stays saved, and Plasma's Custom shows
   it when chosen there.

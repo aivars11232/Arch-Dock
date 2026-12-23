@@ -482,6 +482,9 @@ private slots:
     void cleanup();
     void provisionsPanelFamiliesAndNativeBridgeState();
     void migratesLegacyBottomPanelSettings();
+    void aNewInstallationsFirstPanelTakesAFreeEdge_data();
+    void aNewInstallationsFirstPanelTakesAFreeEdge();
+    void onlyAFirstPanelNobodyPlacedIsMoved();
     void preservesFreePanelForFreeSurface();
     void lightensOld3DDefaultsOnce();
     void namesPanelsByWhatTheyAre();
@@ -758,6 +761,92 @@ void PanelRegistryTest::migratesLegacyBottomPanelSettings()
              QStringLiteral("auto-hide"));
     QCOMPARE(registry.panelValue(QStringLiteral("top"), QStringLiteral("screen")).toInt(), 2);
     QCOMPARE(registry.panelValue(QStringLiteral("side"), QStringLiteral("screen")).toInt(), 2);
+}
+
+// A new installation's first panel stands on the bottom edge, or, where a
+// panel of Plasma's own stands there, on the next edge without one: the
+// built-in panel of that edge, with all the bottom panel was given.
+void PanelRegistryTest::aNewInstallationsFirstPanelTakesAFreeEdge_data()
+{
+    QTest::addColumn<QStringList>("plasmas");
+    QTest::addColumn<QString>("shown");
+    QTest::addColumn<QString>("edge");
+    QTest::newRow("no panel of Plasma's") << QStringList{} << "bottom" << "bottom";
+    QTest::newRow("on another edge") << QStringList{"top", "left"} << "bottom" << "bottom";
+    QTest::newRow("bottom") << QStringList{"bottom"} << "top" << "top";
+    QTest::newRow("top and bottom") << QStringList{"top", "bottom"} << "side" << "right";
+    QTest::newRow("all but the left") << QStringList{"top", "bottom", "right"} << "side" << "left";
+    QTest::newRow("every edge") << QStringList{"top", "bottom", "left", "right"} << QString{} << QString{};
+}
+
+void PanelRegistryTest::aNewInstallationsFirstPanelTakesAFreeEdge()
+{
+    QFETCH(QStringList, plasmas);
+    QFETCH(QString, shown);
+    QFETCH(QString, edge);
+    PanelRegistry registry;
+    QVERIFY(registry.firstPanelAwaitsEdge());
+    const auto bottom = *registry.panelDefinition(QStringLiteral("bottom"));
+    QVERIFY(bottom.visibility.visible);
+    QSignalSpy published(&registry, &PanelRegistry::panelsChanged);
+    QVERIFY(registry.settleFirstPanel(plasmas));
+    QVERIFY(!registry.firstPanelAwaitsEdge());
+    QCOMPARE(published.size(), shown == QStringLiteral("bottom") ? 0 : 1);
+
+    // As saved, too.
+    PanelRegistry reloaded;
+    QVERIFY(!reloaded.firstPanelAwaitsEdge());
+    for (const PanelRegistry *read : {&std::as_const(registry), &std::as_const(reloaded)})
+    {
+        QStringList visible;
+        for (const auto &panel : read->panelDefinitions())
+        {
+            if (panel.visibility.visible)
+                visible.append(panel.identity.id);
+        }
+        QCOMPARE(visible, shown.isEmpty() ? QStringList{} : QStringList{shown});
+        if (shown.isEmpty())
+            continue;
+        QCOMPARE(read->activePanelId(), shown);
+        const auto first = *read->panelDefinition(shown);
+        QCOMPARE(first.placement.edge, edge);
+        // Its length and thickness turn with it, and all else is the same.
+        const bool turned = edge == QStringLiteral("right") || edge == QStringLiteral("left");
+        QCOMPARE(first.placement.width, turned ? bottom.placement.height : bottom.placement.width);
+        QCOMPARE(first.placement.height, turned ? bottom.placement.width : bottom.placement.height);
+        auto same = first;
+        same.identity = bottom.identity;
+        same.placement.edge = bottom.placement.edge;
+        same.placement.width = bottom.placement.width;
+        same.placement.height = bottom.placement.height;
+        same.settingsRevision = bottom.settingsRevision;
+        QVERIFY(same == bottom);
+    }
+}
+
+// Panels saved before, an edge the old settings name and a panel changed
+// before Plasma could be asked stay where they are.
+void PanelRegistryTest::onlyAFirstPanelNobodyPlacedIsMoved()
+{
+    const QStringList plasmas{QStringLiteral("bottom")};
+    {
+        PanelRegistry registry;
+        QVERIFY(registry.updatePanelChecked(QStringLiteral("bottom"), {{QStringLiteral("edge"), QStringLiteral("left")}}));
+        QVERIFY(registry.settleFirstPanel(plasmas));
+        QCOMPARE(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("edge")).toString(),
+                 QStringLiteral("left"));
+        QVERIFY(registry.panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    }
+    {
+        PanelRegistry again;
+        QVERIFY(!again.firstPanelAwaitsEdge());
+    }
+    QSettings settings;
+    settings.clear();
+    settings.setValue(QStringLiteral("dock/position"), QStringLiteral("bottom"));
+    settings.sync();
+    PanelRegistry placed;
+    QVERIFY(!placed.firstPanelAwaitsEdge());
 }
 
 void PanelRegistryTest::preservesFreePanelForFreeSurface()

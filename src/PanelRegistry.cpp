@@ -56,6 +56,7 @@ constexpr auto kFreeCreationComplete = "complete";
 constexpr auto kFreeCreationRollbackPending = "rollback-pending";
 constexpr auto kPanelRecordsKey = "dock/panels";
 constexpr auto kPanelLegacyBackupKey = "dock/panelsLegacyV1Backup";
+constexpr auto kFirstPanelAwaitsEdgeKey = "firstPanel/awaitsEdge";
 
 // The material a generic 3D platform wears: the look's own colour as the
 // glowing accent, a deep shade of it as the body, and a finish that follows the
@@ -4031,6 +4032,95 @@ void PanelRegistry::load()
         settings.setValue(QStringLiteral("migrations/lightDefaults3D"), true);
         settings.sync();
     }
+    // A first panel whose edge nobody chose goes to a free one, once Plasma
+    // can be asked where its own panels stand (settleFirstPanel).
+    if (migrationCommitted && !hasStoredPanels && !settings.contains(QStringLiteral("dock/position")))
+    {
+        settings.setValue(QString::fromLatin1(kFirstPanelAwaitsEdgeKey), true);
+        settings.sync();
+    }
+}
+
+bool PanelRegistry::firstPanelAwaitsEdge() const
+{
+    return QSettings().value(QString::fromLatin1(kFirstPanelAwaitsEdgeKey), false).toBool();
+}
+
+bool PanelRegistry::settleFirstPanel(const QStringList &plasmasEdges)
+{
+    const auto settled = []
+    {
+        QSettings settings;
+        settings.remove(QString::fromLatin1(kFirstPanelAwaitsEdgeKey));
+        settings.sync();
+        return true;
+    };
+    const QList<QVariantMap> previousPanels = m_panels;
+    const QString previousActivePanelId = m_activePanelId;
+    const QString bottomEdge = QStringLiteral("bottom");
+    QVariantMap *bottom = record(bottomEdge);
+    // Changed, removed or made meanwhile, the panel stays as it is.
+    if (!bottom || !plasmasEdges.contains(bottomEdge) || !bottom->value(QStringLiteral("visible")).toBool()
+        || bottom->value(QStringLiteral("edge")).toString() != bottomEdge
+        || bottom->value(QStringLiteral("nativePanelId"), -1).toInt() >= 0)
+    {
+        return settled();
+    }
+
+    const auto isFree = [&](const QString &edge)
+    {
+        return !plasmasEdges.contains(edge) && std::none_of(m_panels.cbegin(), m_panels.cend(),
+            [&](const QVariantMap &panel)
+            {
+                return panel.value(QStringLiteral("visible")).toBool()
+                    && panel.value(QStringLiteral("edge")).toString() == edge;
+            });
+    };
+    const auto revised = [](const QVariantMap &values)
+    {
+        auto definition = ArchDock::PanelDefinition::fromLegacyMap(values);
+        if (!definition)
+        {
+            return values;
+        }
+        ++definition->settingsRevision;
+        return definition->toLegacyMap();
+    };
+    for (const auto &[id, edge] : {std::pair{"top", "top"}, std::pair{"side", "right"}, std::pair{"side", "left"}})
+    {
+        const QString panelId = QString::fromLatin1(id);
+        QVariantMap *first = record(panelId);
+        if (!first || first->value(QStringLiteral("visible")).toBool() || !isFree(QString::fromLatin1(edge)))
+        {
+            continue;
+        }
+        QVariantMap placed = *bottom;
+        for (const char *own : {"id", "name", "builtIn", "settingsRevision"})
+        {
+            placed.insert(QString::fromLatin1(own), first->value(QString::fromLatin1(own)));
+        }
+        QVariantMap moved{{QStringLiteral("edge"), QString::fromLatin1(edge)}};
+        ArchDock::keepThicknessAcrossEdges(*bottom, &moved);
+        placed.insert(moved);
+        *first = revised(placed);
+        m_activePanelId = panelId;
+        break;
+    }
+    bottom->insert(QStringLiteral("visible"), false);
+    *bottom = revised(*bottom);
+    if (!saveChecked())
+    {
+        m_panels = previousPanels;
+        m_activePanelId = previousActivePanelId;
+        return false;
+    }
+    if (m_activePanelId != previousActivePanelId)
+    {
+        QSettings().setValue(QStringLiteral("dock/activePanel"), m_activePanelId);
+        emit activePanelIdChanged();
+    }
+    changed(false);
+    return settled();
 }
 
 bool PanelRegistry::applyDeferredLightDefaults()

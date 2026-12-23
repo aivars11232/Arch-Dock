@@ -282,6 +282,16 @@ public:
     // decided. False when they could not all be written.
     bool applyDeferredLightDefaults();
 
+    // Whether a new installation's first panel, on the bottom edge until
+    // then, still waits for Plasma to say where its own panels stand.
+    [[nodiscard]] bool firstPanelAwaitsEdge() const;
+    // Settles it: with a panel of Plasma's own on the bottom edge, the first
+    // panel is the built-in one of a free edge instead - the top, then the
+    // right, then the left - with all the bottom panel was given; without a
+    // free edge none is shown. Decided once. False when it could not be
+    // written, with nothing changed.
+    bool settleFirstPanel(const QStringList &plasmasEdges);
+
 public slots:
     void setActivePanelId(const QString &panelId);
 

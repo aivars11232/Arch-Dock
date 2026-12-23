@@ -1237,18 +1237,64 @@ already passes bars over (`isBar`). Tests: `presetTrialsLeaveAPanelOnItsEdge`,
 `plasma-own-edge-test`, `recoveryJournalTakesABarWithoutAPlasmaMark`.
 
 Piece 22 (glow): `PanelScene3D.litPanelReach` is a holographic panel's own
-`hologramPanelGlowReach` while it glows, else Panels > Glow's, and feeds
-`bloomReach` and `glowReachBesidesMotion`, so the view's room follows. A bar's
+`hologramPanelGlowReach` while it glows, else Panels > Glow's, and
+`litStandReach` the holographic stands' own; both feed `bloomReach` and
+`glowReachBesidesMotion`, so the view's room follows. The view spreads only
+light brighter than white, which no hologram was, so in 3D none of their glow
+settings showed. The light comes from: `platformHologramRim`, the platform's
+rim a hair larger, drawn evenly bright (`HologramHalo`, `gathering` 0);
+`HologramSurface.glowStrength`, laid along the outline of a decoration drawn
+as light; and for a stand a shell round it (`standHologramGlow`), whose
+inside a body that only writes depth (`standHologramBody`) keeps from shining
+through the see-through stand. What stands under the stands is then drawn
+first (`underStandsBias`), so it still shows through them. Test:
+`holographicGlowShinesRoundPanelsAndStands`, which measures the light on the
+desktop round them (on the PC's graphics card; llvmpipe spreads none). A bar's
 dock tells how far its glow passes the side at the screen's edge
 (`DockWindowPolicy.glowPastEdgeSide` of `edgeGlowBounds`; `barEdgeReach`, the
 containment's and `Bar.qml`'s `wantedEdgeReach`), and `BarHost::layoutBars`
 has the window cover that much of the bar's own margin as `edgeGap`, with
-`edgeGapTakesPointer` false: only a hiding bar's gap takes the pointer.
+`edgeGapTakesPointer` false: only a hiding bar's gap takes the pointer. Past
+the bar's two ends the same way (`glowPastEnds`, `barEndReach`,
+`wantedEndReach`): `BarWindow::EndRoom` holds that room beside the edit
+mode's, up to the screen's ends, and leaves it out of the window's input
+shape and of `barGeometry`. In 3D the reach is read from the view's own
+`drawnBounds` (`PanelScene.barGlowBounds`).
 Studio's `panelGlowDrawn` mirrors `PanelScene.panelGlows` (hologram, segments
 on a free panel, a decoration, in 3D the platform's texture); the stands' own
 rule (`standGlowFits`) is unchanged. `glowFitsPanel` goes by the renderer in
 use, not the one asked for. Tests: `panelGlowIsOfferedWhereItIsDrawn`,
 `edgePanelGlowAgreesWithTheView`, tst_BarView, tst_DockWindowPolicy.
+
+Round parts in 3D: `DecorationScene.solidScene` leaves out what the tubes draw
+as a round body; an element without `spines` was taken for one and left out
+though no tube draws it. It now stays in the solid. Test:
+`test_everyRoundPartIsInTheSolidScene` (every decoration).
+A stand's piece of the band goes without the round parts, which stand on the
+panel in one place (`DecorationScene.withoutRoundParts`, given to
+`StandDecoration3D`'s baker as `decorationData`): a hilt in it raised the icon
+over every stand (`rise`). Test: `test_aStandsPieceHasNoRoundParts`.
+
+A solid decoration's maps are worn through `optional3d/DecorationTexture.qml`
+(a `Texture` on a `DecorationMap`). Qt Quick 3D 6.12.1 makes a texture's
+mipmaps only when it creates the texture (`QSSGBufferManager::setRhiTexture`),
+and a new picture of the same size goes into the old texture, so a panel kept
+the last decoration's colours. `DecorationMap::replaced` tells of such a
+picture and the texture data is let go and taken again, which gives it a new
+texture. Test: `aNewDecorationKeepsNothingOfTheLast` (panel, stands,
+holographic panel; measured on the PC's graphics card: 0 apart from the
+decoration picked first, before 5,205 of 5,205).
+
+The first panel: a load without saved panels and without an old
+`dock/position` marks `firstPanel/awaitsEdge`; the recovery pass that makes
+missing panels asks Plasma once where its own panels stand and calls
+`PanelRegistry::settleFirstPanel`, which shows the built-in panel of a free
+edge (`top`, then `side` on the right, then on the left) with all of
+`bottom`'s settings instead of `bottom`. The private-desktop tests write
+`dock/position=bottom`, all but the start-up test, which checks the rule.
+Tests: `aNewInstallationsFirstPanelTakesAFreeEdge`,
+`onlyAFirstPanelNobodyPlacedIsMoved`, `plasma-own-edge-test`,
+session-startup-smoke.
 
 ## Free-panel fixes after 0.1.1-55 — 2026-11-29
 

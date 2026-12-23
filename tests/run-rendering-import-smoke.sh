@@ -1848,6 +1848,10 @@ run_outer() {
         "$ARCHDOCK_RENDERING_STATE_ROOT/runtime" \
         "$ARCHDOCK_RENDERING_STATE_ROOT/state"
     chmod 700 "$ARCHDOCK_RENDERING_STATE_ROOT/runtime"
+    # The checks work with the panel at the bottom, beside Plasma's own.
+    mkdir -p "$ARCHDOCK_RENDERING_STATE_ROOT/config/Arch Dock"
+    printf '[dock]\nposition=bottom\n' \
+        >"$ARCHDOCK_RENDERING_STATE_ROOT/config/Arch Dock/Arch Dock.conf"
 
     if [[ -n "${ARCHDOCK_RENDERING_INSTALL_ROOT:-}" ]]; then
         local installed_root

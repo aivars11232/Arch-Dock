@@ -3807,6 +3807,15 @@ run_outer() {
             >"$ARCHDOCK_LIFECYCLE_STATE_ROOT/config/plasma-welcomerc"
     fi
 
+    # The checks work with Arch Dock's own panel beside Plasma's at the bottom,
+    # so its edge is chosen here. The startup smoke starts with nothing chosen,
+    # as a new installation does.
+    if [[ "${ARCHDOCK_STARTUP_SMOKE:-0}" != 1 ]]; then
+        mkdir -p "$ARCHDOCK_LIFECYCLE_STATE_ROOT/config/Arch Dock"
+        printf '[dock]\nposition=bottom\n' \
+            >"$ARCHDOCK_LIFECYCLE_STATE_ROOT/config/Arch Dock/Arch Dock.conf"
+    fi
+
     cp "$0" "$session_script"
     chmod +x "$session_script"
 

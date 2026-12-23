@@ -820,6 +820,18 @@ void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
         return;
     }
 
+    // The pass that makes missing panels first gives a new installation's
+    // first panel an edge that is free of Plasma's own.
+    if (allowMissingHostRecovery && m_panelRegistry.firstPanelAwaitsEdge())
+    {
+        if (const auto edges = askPlasmasOwnPanelEdges(screenIndexForPanel(QStringLiteral("bottom")));
+            edges && !m_panelRegistry.settleFirstPanel(*edges))
+        {
+            qWarning() << "The first panel's edge could not be saved; it is chosen at the next start.";
+            return;
+        }
+    }
+
     m_nativePanelRecoveryActive = true;
     for (const QString &panelId : m_panelRegistry.panelIds())
     {

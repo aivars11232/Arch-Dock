@@ -555,13 +555,39 @@
   where the panel is. Presets can also be tried on Arch Dock's own bars, which
   was refused before.
 
-- **Glow: three corrections.** A 3D holographic panel's glow now reaches as
-  far as its Glow reach (Panels > Hologram) says; before, the setting changed
-  nothing in 3D. A bar standing off the screen's edge shows its glow on that
-  side too, no longer cut there; clicks in the gap still reach what lies under
-  it. Panels > Glow is offered only where the panel is drawn with it: not on a
-  holographic panel, which has a glow of its own, nor on a free panel divided
-  into segments, nor where the look it is drawn in takes none.
+- **3D holograms glow.** A holographic panel, its decoration drawn as light
+  and holographic stands had Glow intensity, Glow reach and a glow colour
+  (Panels > Hologram and Pedestals > Hologram), but in 3D nothing shone round
+  them, whatever was set. They now have a glow round their outline, as bright,
+  as wide and in the colour set, and their faces keep their look. Holographic
+  panels and stands already on the desktop glow as their settings say; Glow
+  intensity at 0 draws them as before.
+
+- **The glow of Arch Dock's own bars fades out all round.** Past a bar's two
+  ends its glow was cut in a straight line; it now fades out there too, and
+  clicks beside the bar still reach what lies under the glow. A bar standing
+  off the screen's edge shows its glow on that side as well, no longer cut
+  there. Panels > Glow is offered only where the panel is drawn with it: not
+  on a holographic panel, which has a glow of its own, nor on a free panel
+  divided into segments, nor where the look it is drawn in takes none.
+
+- **Decorations have all their parts in 3D.** On a 3D panel eleven decorations
+  were missing round parts they have on a flat one: the Raptor Hull its two
+  arms, the five plasma blades their hilts, the Laser Gate its two posts, the
+  Cracked Stone Pillar and the Marble Column their ends, the Racing Broom the
+  body of its brush and the Floating Candles three candles. They are there
+  again.
+
+- **A new decoration on a 3D panel shows in its own colours at once.** Picked
+  after another one of the same shape and size, a red plasma blade after a
+  green one for instance, or given a new colour or material, it kept the last
+  one's colours on the panel, its stands and as a hologram until the panel was
+  drawn anew.
+
+- **A new installation's first panel leaves Plasma's panel alone.** The first
+  time Arch Dock starts, its panel was put at the bottom, also where Plasma's
+  own panel stands. It now takes a free edge there: the top, else the right,
+  else the left.
 
 - **An edge panel is thick enough for its decoration.** On a flat Bottom, Top
   or Side panel a decoration that rises past the band the icons stand on, such

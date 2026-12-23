@@ -1050,6 +1050,7 @@ private slots:
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
     void aTallDecorationMakesItsPlasmaPanelThicker();
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
+    void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
@@ -5946,6 +5947,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
         QStringLiteral("aTallDecorationMakesItsPlasmaPanelThicker"),
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
+        QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
@@ -10335,6 +10337,37 @@ void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
     show(QStringLiteral("second-window"), secondHeld.translated(0, -30));
     (void)dockTells(second, secondHeld);
     QTRY_COMPARE(bus.shell.roomAsked.size(), 4);
+}
+
+// A new installation on a desktop with Plasma's own panel at the bottom:
+// Arch Dock's first panel is made at the top, the only one Plasma is asked
+// for, and it is the one Panel Studio opens with.
+void PanelWindowCapabilityTest::theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    bus.shell.panelPresent = false;
+    bus.shell.plasmasEdges = {QStringLiteral("bottom")};
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(registry->firstPanelAwaitsEdge());
+    QTRY_VERIFY_WITH_TIMEOUT(!bus.shell.madeOn.isEmpty(), 20000);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.madeOn, QStringList{QStringLiteral("top")});
+    QCOMPARE(bus.shell.heldPanel, QStringLiteral("top"));
+    QVERIFY(!registry->firstPanelAwaitsEdge());
+    QCOMPARE(registry->activePanelId(), QStringLiteral("top"));
+    QVERIFY(registry->panelValue(QStringLiteral("top"), QStringLiteral("visible")).toBool());
+    QVERIFY(registry->panelDefinition(QStringLiteral("top"))->host.nativePanelId >= 0);
+    QVERIFY(!bottomValue(*registry, QStringLiteral("visible")).toBool());
 }
 
 // Where a panel of Plasma's own stands, no Arch Dock panel is put: not added

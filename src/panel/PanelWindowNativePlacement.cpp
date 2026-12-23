@@ -818,12 +818,7 @@ QStringList PanelWindow::plasmasOwnPanelEdges(int screenIndex, bool fresh) const
         }
     }
     m_plasmasOwnPanelEdges.remove(screenIndex);
-    const ArchDock::PlasmaPanelAdapter adapter(
-        [this](const QString &script)
-        {
-            return evaluatePlasmaScriptResultOptional(script);
-        });
-    const std::optional<QStringList> edges = adapter.edgesOfPlasmasOwnPanels(screenIndex);
+    const std::optional<QStringList> edges = askPlasmasOwnPanelEdges(screenIndex);
     // Kept only while KWin reports Plasma's panels: nothing else says when
     // one comes, goes or moves.
     if (edges && m_windowWatcher.available())
@@ -831,6 +826,16 @@ QStringList PanelWindow::plasmasOwnPanelEdges(int screenIndex, bool fresh) const
         m_plasmasOwnPanelEdges.insert(screenIndex, *edges);
     }
     return edges.value_or(QStringList{});
+}
+
+std::optional<QStringList> PanelWindow::askPlasmasOwnPanelEdges(int screenIndex) const
+{
+    const ArchDock::PlasmaPanelAdapter adapter(
+        [this](const QString &script)
+        {
+            return evaluatePlasmaScriptResultOptional(script);
+        });
+    return adapter.edgesOfPlasmasOwnPanels(screenIndex);
 }
 
 std::optional<QString> PanelWindow::plasmasPanelRefusal(const QString &panelId, const QString &edge,
