@@ -481,6 +481,7 @@ qt_add_library(archdock-profile-backend STATIC
   src/persistence/ConfigurationBackup.h src/persistence/ConfigurationBackup.cpp
   src/persistence/ProfileStore.h src/persistence/ProfileStore.cpp
   src/persistence/RemovedPanelStore.h src/persistence/RemovedPanelStore.cpp
+  src/persistence/PendingRemovalStore.h src/persistence/PendingRemovalStore.cpp
   src/persistence/PanelNumberStore.h src/persistence/PanelNumberStore.cpp
   src/panel/ProfileApplyTransaction.h src/panel/ProfileApplyTransaction.cpp
   src/panel/ProfileManager.h src/panel/ProfileManager.cpp
@@ -891,8 +892,9 @@ if(BUILD_TESTING)
   qt_add_executable(profile-manager-test tests/ProfileManagerTest.cpp)
   qt_add_executable(profile-shortcut-manager-test tests/ProfileShortcutManagerTest.cpp)
   qt_add_executable(removed-panel-store-test tests/RemovedPanelStoreTest.cpp)
+  qt_add_executable(pending-removal-store-test tests/PendingRemovalStoreTest.cpp)
   qt_add_executable(panel-number-store-test tests/PanelNumberStoreTest.cpp)
-  foreach(profile_test configuration-backup-test profile-store-test profile-apply-transaction-test profile-manager-test profile-shortcut-manager-test removed-panel-store-test panel-number-store-test)
+  foreach(profile_test configuration-backup-test profile-store-test profile-apply-transaction-test profile-manager-test profile-shortcut-manager-test removed-panel-store-test pending-removal-store-test panel-number-store-test)
     target_link_libraries(${profile_test} PRIVATE archdock-profile-backend Qt6::Test)
     add_test(NAME ${profile_test} COMMAND ${profile_test})
   endforeach()
@@ -1790,12 +1792,14 @@ if(BUILD_TESTING)
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-cache")
   # Profiles putting free panels back on Plasma's desktop, played by
   # FakePlasmaDesktop.h: the size a panel grows to, its place, and a panel
-  # being removed in Plasma. The same screen, on a private bus of its own.
+  # being removed in Plasma, also over a stop of Arch Dock. The same screen,
+  # on a private bus of its own.
   add_test(NAME free-panel-profile-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       aProfilePutsItsFreePanelBackAsItStood
-      aFreePanelBeingRemovedIsGoneForProfiles)
+      aFreePanelBeingRemovedIsGoneForProfiles
+      aRemovalOutlivesAStopOfArchDock)
   set_tests_properties(free-panel-profile-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/free-panel-profile-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/free-panel-profile-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/free-panel-profile-cache")
   set_tests_properties(update-guard-test PROPERTIES ENVIRONMENT

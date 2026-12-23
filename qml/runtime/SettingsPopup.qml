@@ -154,9 +154,14 @@ Window {
             if (profile.id === profileId) return profile;
         return null;
     }
-    // The edited panel's name as it is drafted.
-    readonly property string editedPanelName: profileMode ? String(panelValue("name", ""))
-        : String(root.panelValue("name", "")) || panelRegistry.panelName(root.selectedPanelId)
+    // The edited panel's name as it is drafted. The chosen panel is read
+    // before the draft: worked out here for the first time, as the window
+    // opens, it loads the draft the name comes from.
+    readonly property string editedPanelName: {
+        const panel = selectedPanelId;
+        const drafted = String(panelValue("name", ""));
+        return profileMode || drafted.length > 0 ? drafted : panelRegistry.panelName(panel);
+    }
 
     readonly property var auditionService: typeof presetAudition === "undefined" ? null : presetAudition
     readonly property var auditionStatus: {

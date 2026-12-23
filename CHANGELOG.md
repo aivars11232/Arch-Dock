@@ -24,6 +24,15 @@
   failed or used the widget about to go. Such a panel is now left out, and a
   profile that holds it makes it a new widget.
 
+- **A removed panel stays removed when Arch Dock restarts.** Arch Dock takes
+  a panel for removed only once Plasma has deleted it for good, up to a few
+  minutes later. Stopped in that time, by an update for instance, it forgot
+  about the removal, took the panel for one Plasma had lost and put it back.
+  It now remembers the removal over a restart.
+
+- **Panel Studio opens without a warning in the log.** Each opening wrote
+  that the panel's name was worked out in a circle ("Binding loop detected").
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 - **Edge panels react to the pointer along their whole length.** After

@@ -6,6 +6,7 @@
 #include "PanelWindow.h"
 #include "PanelWindowHelpers.h"
 
+#include "../persistence/PendingRemovalStore.h"
 #include "../persistence/RemovedPanelStore.h"
 #include "../presets/PresetApplication.h"
 
@@ -20,6 +21,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QSysInfo>
 
 #include <limits>
 #include <optional>
@@ -49,29 +51,53 @@ qint64 startGrace()
     return ok && chosen > 0 ? chosen : qint64(90000);
 }
 
-// How long the running plasmashell has been running, in seconds, from its
-// process start time; unknown when it cannot be read.
-std::optional<double> plasmaShellAge()
+// The running plasmashell: its process number, and when it started, in clock
+// ticks since the computer did; unknown when it cannot be read.
+struct PlasmaProcess
+{
+    uint number = 0;
+    qulonglong startTicks = 0;
+};
+std::optional<PlasmaProcess> plasmaProcess()
 {
     QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
     if (!bus) return std::nullopt;
     const QDBusReply<uint> pid = bus->servicePid(QStringLiteral("org.kde.plasmashell"));
     if (!pid.isValid() || pid.value() == 0) return std::nullopt;
     QFile stat(QStringLiteral("/proc/%1/stat").arg(pid.value()));
-    QFile uptime(QStringLiteral("/proc/uptime"));
-    if (!stat.open(QIODevice::ReadOnly) || !uptime.open(QIODevice::ReadOnly)) return std::nullopt;
+    if (!stat.open(QIODevice::ReadOnly)) return std::nullopt;
     // The start time is the 22nd field, the 20th after the name in brackets.
     const QByteArray text = stat.readAll();
     const qsizetype nameEnd = text.lastIndexOf(')');
     if (nameEnd < 0) return std::nullopt;
-    const QList<QByteArray> fields = text.mid(nameEnd + 2).split(' ');
-    bool startOk = false;
-    bool uptimeOk = false;
-    const double startTicks = fields.size() > 19 ? fields.at(19).toDouble(&startOk) : 0.0;
-    const double sinceBoot = uptime.readAll().split(' ').value(0).toDouble(&uptimeOk);
+    bool ok = false;
+    const qulonglong startTicks = text.mid(nameEnd + 2).split(' ').value(19).toULongLong(&ok);
+    if (!ok) return std::nullopt;
+    return PlasmaProcess{pid.value(), startTicks};
+}
+
+// How long the running plasmashell has been running, in seconds; unknown
+// when it cannot be read.
+std::optional<double> plasmaShellAge()
+{
+    const std::optional<PlasmaProcess> plasma = plasmaProcess();
+    QFile uptime(QStringLiteral("/proc/uptime"));
+    if (!plasma || !uptime.open(QIODevice::ReadOnly)) return std::nullopt;
+    bool ok = false;
+    const double sinceBoot = uptime.readAll().split(' ').value(0).toDouble(&ok);
     const long ticksPerSecond = sysconf(_SC_CLK_TCK);
-    if (!startOk || !uptimeOk || ticksPerSecond <= 0) return std::nullopt;
-    return sinceBoot - startTicks / double(ticksPerSecond);
+    if (!ok || ticksPerSecond <= 0) return std::nullopt;
+    return sinceBoot - double(plasma->startTicks) / double(ticksPerSecond);
+}
+
+// What names this run of plasmashell and no other, for what is only true
+// while it runs; empty when it is not known.
+QString plasmaRun()
+{
+    const std::optional<PlasmaProcess> plasma = plasmaProcess();
+    const QByteArray boot = QSysInfo::bootUniqueId();
+    if (!plasma || boot.isEmpty()) return {};
+    return QStringLiteral("%1/%2/%3").arg(QString::fromLatin1(boot)).arg(plasma->number).arg(plasma->startTicks);
 }
 
 ArchDock::FreePanelRemovalOutcome freePanelRemovalOutcome(
@@ -260,7 +286,7 @@ void PanelWindow::panelRemovalReported(const QString &panelId, bool removing, in
     }
     if (!removing)
     {
-        m_removalRequested.remove(panelId);
+        endRemovalReport(panelId);
         // Kept after all: an editing in Plasma that waited for the removal
         // is taken now (one still open goes on).
         resumePlasmaPanelEdits();
@@ -292,10 +318,66 @@ void PanelWindow::panelRemovalReported(const QString &panelId, bool removing, in
         }
     }
     m_removalRequested.insert(panelId, pending);
+    saveRemovalReports();
     if (!m_removalCheckTimer.isActive())
     {
         m_removalCheckTimer.start();
     }
+}
+
+void PanelWindow::endRemovalReport(const QString &panelId)
+{
+    if (m_removalRequested.remove(panelId))
+        saveRemovalReports();
+}
+
+void PanelWindow::saveRemovalReports() const
+{
+    // A panel put back once its widget is gone needs no report for that at
+    // the next start, and one without a token could not be told from a newer
+    // panel with its id.
+    QList<ArchDock::PendingRemovalStore::Removal> waiting;
+    for (auto report = m_removalRequested.cbegin(); report != m_removalRequested.cend(); ++report)
+    {
+        if (!report->putBack && !report->ownerToken.isEmpty())
+            waiting.append(ArchDock::PendingRemovalStore::Removal{
+                report.key(), report->appletId, report->ownerToken});
+    }
+    QString error;
+    const ArchDock::PendingRemovalStore store;
+    if (!store.save(waiting.isEmpty() ? QString{} : plasmaRun(), waiting, &error))
+        qWarning() << "The removals waited for could not be written down; should Arch Dock stop before"
+                   << "they are over, the panels come back:" << error;
+}
+
+void PanelWindow::takeUpRemovalReports()
+{
+    const ArchDock::PendingRemovalStore store;
+    if (store.isEmpty())
+        return;
+    QString error;
+    const QList<ArchDock::PendingRemovalStore::Removal> written = store.removals(plasmaRun(), &error);
+    if (!error.isEmpty())
+        qWarning() << "The removals waited for when Arch Dock stopped could not be read:" << error;
+    for (const ArchDock::PendingRemovalStore::Removal &removal : written)
+    {
+        if (!m_panelRegistry.panelIds().contains(removal.panelId) ||
+            panelOwnershipToken(removal.panelId) != removal.ownerToken)
+        {
+            continue;
+        }
+        PendingRemoval pending;
+        pending.appletId = removal.appletId;
+        pending.ownerToken = removal.ownerToken;
+        pending.received.start();
+        m_removalRequested.insert(removal.panelId, pending);
+        qInfo() << "Panel" << removal.panelId
+                << "was being removed in Plasma when Arch Dock stopped; its removal is waited for.";
+    }
+    // Those of another Plasma, or of a panel gone since, are dropped.
+    saveRemovalReports();
+    if (!m_removalRequested.isEmpty())
+        m_removalCheckTimer.start();
 }
 
 void PanelWindow::checkRequestedRemovals()
@@ -322,7 +404,7 @@ void PanelWindow::checkRequestedRemovals()
             continue;
         if (!m_panelRegistry.panelIds().contains(panelId))
         {
-            m_removalRequested.remove(panelId);
+            endRemovalReport(panelId);
             changed = true;
             continue;
         }
@@ -332,7 +414,7 @@ void PanelWindow::checkRequestedRemovals()
         const QString token = panelOwnershipToken(panelId);
         if (!token.isEmpty() && token != pending.ownerToken)
         {
-            m_removalRequested.remove(panelId);
+            endRemovalReport(panelId);
             changed = true;
             continue;
         }
@@ -340,7 +422,7 @@ void PanelWindow::checkRequestedRemovals()
         {
             if (state.received.elapsed() > lifetime)
             {
-                m_removalRequested.remove(panelId);
+                endRemovalReport(panelId);
                 changed = true;
                 if (state.putBack)
                     qInfo() << "Panel" << panelId << "stays: its widget was not removed after all.";
@@ -389,7 +471,7 @@ void PanelWindow::checkRequestedRemovals()
             const int native = nativePanelId(panelId);
             if (native < 0)
             {
-                m_removalRequested.remove(panelId);
+                endRemovalReport(panelId);
                 changed = true;
                 continue;
             }
@@ -415,7 +497,7 @@ void PanelWindow::checkRequestedRemovals()
                 }
                 if (!*present)
                 {
-                    m_removalRequested.remove(panelId);
+                    endRemovalReport(panelId);
                     // Put back at once; the widget was the panel's only word
                     // on an editing in Plasma, which the new one goes on with.
                     putBackLostWidget(panelId);
@@ -449,7 +531,7 @@ void PanelWindow::checkRequestedRemovals()
             // recovery the desktop synchronization below schedules; an
             // editing in Plasma its widget reported went with it, and is
             // let go so as not to hold that recovery up.
-            m_removalRequested.remove(panelId);
+            endRemovalReport(panelId);
             if (!free)
                 forgetPanelInteraction(panelId);
             changed = true;
@@ -480,7 +562,7 @@ void PanelWindow::checkRequestedRemovals()
                 keepWaiting(pending);
                 continue;
             }
-            m_removalRequested.remove(panelId);
+            endRemovalReport(panelId);
             // Its widget went with its Plasma panel.
             forgetPanelInteraction(panelId);
             changed = true;
@@ -520,7 +602,7 @@ void PanelWindow::checkRequestedRemovals()
         changed = true;
         if (removed)
         {
-            m_removalRequested.remove(panelId);
+            endRemovalReport(panelId);
             reportRemovedPanel(kept, cause);
         }
         else

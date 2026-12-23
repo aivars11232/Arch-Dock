@@ -11,6 +11,7 @@
 #include "panel/PanelWindow.h"
 #include "panel/ProfileManager.h"
 #include "IntentionalStop.h"
+#include "persistence/PendingRemovalStore.h"
 #include "persistence/RemovedPanelStore.h"
 #include "presets/PresetPreviewSession.h"
 #include "themes/ThemePackage.h"
@@ -1055,6 +1056,7 @@ private slots:
     void switchedOffPanelsHoldNothingUp();
     void aProfilePutsItsFreePanelBackAsItStood();
     void aFreePanelBeingRemovedIsGoneForProfiles();
+    void aRemovalOutlivesAStopOfArchDock();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -5292,9 +5294,12 @@ void PanelWindowCapabilityTest::screenSignalsCoalesceAndUtilityWindowFitsWorkAre
 // Panel Studio is the heaviest thing the backend loads (its live preview,
 // preset cards and their renderers). A closed Studio is destroyed rather than
 // kept hidden: hidden, it held its whole scene in memory and its preview
-// animations kept waking the backend. Opening it again builds a new one.
+// animations kept waking the backend. Opening it again builds a new one. The
+// Studio takes its panel from the panel list here, as when it is opened from
+// a panel, and nothing in it is worked out in a circle.
 void PanelWindowCapabilityTest::closedStudioIsReleased()
 {
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|Binding loop|Cannot read property")));
     QQmlApplicationEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
     PanelWindow backend(engine);
@@ -5940,6 +5945,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
         QStringLiteral("aProfilePutsItsFreePanelBackAsItStood"),
         QStringLiteral("aFreePanelBeingRemovedIsGoneForProfiles"),
+        QStringLiteral("aRemovalOutlivesAStopOfArchDock"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -15248,6 +15254,103 @@ void PanelWindowCapabilityTest::aFreePanelBeingRemovedIsGoneForProfiles()
     QVERIFY(!registry->panelIds().contains(panel));
     QCOMPARE(window.removedPanels().size(), keptBefore + 1);
     QCOMPARE(desktop.widgetOf(other), othersWidget);
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// Arch Dock stopped between its owner removing a panel in Plasma and Plasma
+// deleting it (an update, a crash, Quit) still knows of the removal when it
+// starts again: the panel goes once its widget is gone, instead of being put
+// back as one Plasma lost. A removal undone, or reported to a Plasma that has
+// gone since, is not remembered.
+void PanelWindowCapabilityTest::aRemovalOutlivesAStopOfArchDock()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    qputenv("ARCHDOCK_START_GRACE_MS", "1");
+    const auto startGrace = qScopeGuard([] { qunsetenv("ARCHDOCK_START_GRACE_MS"); });
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    const auto dropMade = qScopeGuard(dropProfilesAndKeptPanels);
+    struct Running
+    {
+        QQmlApplicationEngine engine;
+        PanelWindow window{engine};
+        PanelRegistry *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+            ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+        ArchDock::ProfileManager *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+            ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    };
+    std::optional<Running> archDock;
+    archDock.emplace();
+    QVERIFY(archDock->registry && archDock->profiles);
+    QVERIFY(switchEdgePanelsOff(archDock->window, *archDock->registry));
+    const QString panel = standFreePanel(*archDock->registry, bus.shell, QSize(500, 500), QPoint(240, 180));
+    QVERIFY(!panel.isEmpty());
+    const int widget = desktop.widgetOf(panel);
+    const QVariantMap made = archDock->profiles->createProfile(QStringLiteral("With the panel"));
+    QVERIFY2(made.value(QStringLiteral("success")).toBool(),
+             qPrintable(made.value(QStringLiteral("errorCode")).toString()));
+
+    const auto startAgain = [&archDock]
+    {
+        archDock.reset();
+        archDock.emplace();
+    };
+    // Whether Arch Dock takes the panel for one being removed: the profile
+    // that has it would then make it a new widget.
+    const auto beingRemoved = [&archDock]
+    {
+        const QVariantList listed = archDock->profiles->listProfiles();
+        return listed.size() == 1 &&
+            listed.first().toMap().value(QStringLiteral("freePanelsToCreate")).toInt() == 1;
+    };
+    startAgain();
+    QVERIFY(!beingRemoved());
+
+    archDock->window.panelRemovalReported(panel, true, widget);
+    QVERIFY(beingRemoved());
+    startAgain();
+    QVERIFY(beingRemoved());
+
+    // Undone in Plasma: the panel stays, also over another stop.
+    archDock->window.panelRemovalReported(panel, false, widget);
+    QVERIFY(!beingRemoved());
+    startAgain();
+    QVERIFY(!beingRemoved());
+
+    // Removed again, and Plasma restarted with Arch Dock running: the panel
+    // may be one the old Plasma lost, here and after a stop.
+    archDock->window.panelRemovalReported(panel, true, widget);
+    QVERIFY(bus.plasmaLeaves());
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(!beingRemoved());
+    startAgain();
+    QVERIFY(!beingRemoved());
+
+    // The same with Arch Dock stopped while Plasma restarts.
+    archDock.reset();
+    const QList<ArchDock::PendingRemovalStore::Removal> reported{
+        {panel, widget, QStringLiteral("free-panel-test-") + panel}};
+    QVERIFY(ArchDock::PendingRemovalStore().save(QStringLiteral("a Plasma that has gone"), reported));
+    archDock.emplace();
+    QVERIFY(!beingRemoved());
+    QVERIFY(ArchDock::PendingRemovalStore().isEmpty());
+
+    // Removed, Arch Dock stopped, and Plasma done with the widget before it
+    // starts again: the panel is removed with its settings kept, and no new
+    // widget is made for it.
+    desktop.startRemoval(widget);
+    archDock->window.panelRemovalReported(panel, true, widget);
+    archDock.reset();
+    desktop.finishRemoval(widget);
+    archDock.emplace();
+    const qsizetype keptBefore = archDock->window.removedPanels().size();
+    QTRY_VERIFY_WITH_TIMEOUT(!archDock->registry->panelIds().contains(panel), 60000);
+    QCOMPARE(desktop.widgetOf(panel), -1);
+    QCOMPARE(archDock->window.removedPanels().size(), keptBefore + 1);
+    QVERIFY(ArchDock::PendingRemovalStore().isEmpty());
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 

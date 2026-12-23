@@ -1024,7 +1024,9 @@ private:
     // them (a removal can be undone until then), and the check that waits.
     // A report is acted on only once Plasma has not had the widget on two
     // looks at least half a minute apart, with its desktops loaded; it ends
-    // when Plasma restarts, and after ten minutes when the widget stayed.
+    // when Plasma restarts, and after ten minutes when the widget stayed. It
+    // is written down (PendingRemovalStore), so that Arch Dock stopping
+    // meanwhile does not end it.
     struct PendingRemoval
     {
         // The widget that reported, or -1 from an older widget.
@@ -1041,6 +1043,10 @@ private:
     };
     QHash<QString, PendingRemoval> m_removalRequested;
     QTimer m_removalCheckTimer;
+    void endRemovalReport(const QString &panelId);
+    void saveRemovalReports() const;
+    // At start: the removals Arch Dock was waiting for when it stopped.
+    void takeUpRemovalReports();
     // Window changes that may cover or uncover a panel are told at most five
     // times a second, and only when what windows cover changed (checkCover).
     void scheduleCoverCheck();

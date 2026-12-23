@@ -646,9 +646,11 @@ changes no behaviour.
 - An edge panel of the "empty" type is a plain Plasma panel with no Arch Dock
   in it; Panel Studio does not create or offer it, though records from older
   versions keep it.
-- A removed panel's settings go once Plasma has deleted it; a session that
-  ends while Plasma's Undo is still possible leaves the decision to the next
-  start (a panel whose widget stays missing is removed then).
+- A removed panel goes once Plasma has deleted it for good, also when Arch
+  Dock stops and starts again meanwhile. Not when Plasma itself ends or
+  restarts first: the panel's widget is then missing for a reason Arch Dock
+  cannot tell, and the panel is put back. The same goes for a panel removed
+  after Arch Dock was quit, which its next start does not know of.
 - A folder's items are created when it opens: about a tenth of a second for
   two dozen items on the owner's PC, the one pause left in an opening.
 - Stands in a glowing look are drawn as light in 2D (the look's texture

@@ -29,6 +29,15 @@ grow, keep off each other and outlive their removal. Tests: ctest
 `free-panel-profile-test` (`aProfilePutsItsFreePanelBackAsItStood`,
 `aFreePanelBeingRemovedIsGoneForProfiles`), `FreeGeometrySettleTest`,
 `ProfileApplyTransactionTest`, `ProfileManagerTest`.
+Piece 30: the removals waited for outlive a stop of Arch Dock
+(`PendingRemovalStore`; see "Panels are not lost" below). Tests:
+`pending-removal-store-test`,
+`PanelWindowCapabilityTest::aRemovalOutlivesAStopOfArchDock`.
+Piece 31: `SettingsPopup.editedPanelName` reads `selectedPanelId` before the
+draft. As the window opens, that property's own binding is first worked out
+from here, and its change handler loads the draft (`loadEditor` sets
+`editorSession`); read after the draft, it changed what the name had just
+been read from. Test: `closedStudioIsReleased` fails on a binding loop.
 
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
@@ -1679,6 +1688,16 @@ given out again"): a new free-N or panel-N is never given out again
   synchronized (`updateDesktopSuite`) only when a look changed something,
   so the native recovery's final attempt is not restarted every 5 s.
   Built-in panels are hidden.
+- Reports outlive a stop of Arch Dock, not of Plasma: `PendingRemovalStore`
+  (`pending-removals.json` in the app data folder: the panel, its widget and
+  its ownership token, and `plasmaRun()`, which names one run of plasmashell
+  by the boot, its process number and its start time). Written by
+  `saveRemovalReports` whenever a report comes or ends
+  (`endRemovalReport`), put-back reports left out; the file goes with the
+  last one. `takeUpRemovalReports` reads it at the end of the constructor,
+  before the first look for lost widgets, and drops the reports of another
+  Plasma, of a panel that is gone and of one with another token. A report
+  taken up waits its full 10 minutes anew.
 - Kept settings: `RemovedPanelStore` (`removed-panels.json` in the app data
   folder; newest 10, at most 20 stored, 8 MB cap; no reading or writing
   through a symlink). The deletion paths here (confirmed removal, Detached

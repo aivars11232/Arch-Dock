@@ -231,6 +231,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                     qInfo() << "Plasma restarted; removals reported before are not acted on:"
                             << m_removalRequested.keys();
                     m_removalRequested.clear();
+                    saveRemovalReports();
                     m_removalCheckTimer.stop();
                 }
                 // Plasma gone or back: its editing of its panels is over,
@@ -416,6 +417,8 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                 });
     }
 
+    // Before anything looks for a panel's widget and puts it back.
+    takeUpRemovalReports();
     synchronizeScreenAssignments();
     scheduleNativePanelRecovery();
 }
