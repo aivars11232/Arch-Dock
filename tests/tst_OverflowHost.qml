@@ -6,8 +6,8 @@ import org.kde.layershell 1.0 as LayerShell
 // The clear window an always-shown Plasma edge panel's dock is drawn in
 // (OverflowHost.qml), past the panel: the dock lies over the placeholder it
 // leaves in the panel wherever Plasma moves it, and the window is deep
-// enough for all the dock shows past the panel. The window is never shown
-// here (not wanted); only its numbers are read.
+// enough for all the dock shows past the panel. Only one test shows the
+// window; the others read its numbers without it (not wanted).
 TestCase {
     id: testCase
     name: "OverflowHost"
@@ -135,6 +135,31 @@ TestCase {
         const panelWindow = testCase.Window.window
         compare(host.depth, Math.ceil(panelWindow[data.across] + 40),
                 "the placeholder alone (" + placeholder[data.across] + ") would cut what reaches past the panel")
+    }
+
+    // Plasma takes a removed panel apart while its placeholder still tells
+    // about it: the window is not hidden in the middle of that, only when
+    // it is over. A dock wanted again meanwhile stays where it is drawn.
+    function test_hiddenOnlyOnceThePanelIsGone() {
+        const host = makeHost("bottom", 40)
+        host.wanted = true
+        verify(host.hosting)
+        verify(host.visible, "shown at once")
+        host.wanted = false
+        verify(!host.hosting)
+        verify(host.visible, "not hidden from inside the change")
+        tryCompare(host, "visible", false)
+
+        host.wanted = true
+        host.wanted = false
+        host.wanted = true
+        wait(0)
+        verify(host.visible, "wanted again before it was hidden")
+
+        host.placeholder = null
+        verify(!host.hosting)
+        verify(host.visible, "not hidden from inside the change")
+        tryCompare(host, "visible", false)
     }
 
     // The window keeps Arch Dock's own kind, so KWin never counts it as a

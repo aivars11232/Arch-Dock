@@ -1477,6 +1477,15 @@ given out again"): a new free-N or panel-N is never given out again
   `OverflowHost`, a full-width layer-shell window over the bar, which took
   the bar's clicks (finding 8) and which KWin's Show Desktop hid (it spares
   only windows of the program owning the desktop window, plasmashell).
+- `OverflowHost` shows itself at once but hides a turn later (`leave()`,
+  `Qt.callLater`): when Plasma removes a panel, the placeholder loses its
+  window while Plasma still takes the panel apart, and hiding the host window
+  in the middle of that crashed plasmashell now and then (Plasma 6.8.4: the
+  half-gone `PanelView` hears `visibleChanged`, and `restoreAutoHide()`
+  disconnects a connection its destructor has already let go). Any other
+  window that belongs to a panel must not be hidden from there either. Tests:
+  `overflow-host-test`, `folder-interaction-smoke` (a panel with stands
+  switched off).
 - Bar popups: `plasma-bar-shell/contents/applet/CompactApplet.qml` finds
   its bar (`barItem`, the ancestor with `wantedReach`); while the bar
   reaches past itself its `AppletPopup` is `floating` with `visualParent:

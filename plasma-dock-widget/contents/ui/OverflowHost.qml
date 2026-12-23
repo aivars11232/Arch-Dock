@@ -127,6 +127,22 @@ Window {
         }
     }
 
-    onHostingChanged: visible = hosting
+    // Shown at once, hidden a turn later. When Plasma removes a panel, the
+    // placeholder loses its window while Plasma is still taking the panel
+    // apart. A panel watches the windows that belong to it (PanelView::
+    // restoreAutoHide), and one hidden in the middle of that made it give up
+    // the same watch twice, which crashed plasmashell. By the next turn the
+    // panel is gone, and this window mostly with it.
+    onHostingChanged: {
+        if (hosting)
+            visible = true
+        else
+            Qt.callLater(leave)
+    }
     Component.onCompleted: visible = hosting
+
+    function leave() {
+        if (!hosting)
+            visible = false
+    }
 }
