@@ -18,13 +18,18 @@ Window {
     // Panel Studio's look (UI Themes), and its controls in its colours.
     readonly property var studioTheme: StudioThemes.theme(typeof dockSettings !== "undefined" && dockSettings
         ? String(dockSettings.studioTheme || "") : "")
+    // As in Panel Studio's own window: a colour set for every state would
+    // also cover switched-off controls, which then looked like working ones.
     palette.window: studioTheme.windowBottom
-    palette.windowText: studioTheme.text
+    palette.active.windowText: studioTheme.text
+    palette.inactive.windowText: studioTheme.text
     palette.base: studioTheme.controlBase
     palette.alternateBase: studioTheme.row
-    palette.text: studioTheme.controlText
+    palette.active.text: studioTheme.controlText
+    palette.inactive.text: studioTheme.controlText
     palette.button: studioTheme.controlButton
-    palette.buttonText: studioTheme.controlText
+    palette.active.buttonText: studioTheme.controlText
+    palette.inactive.buttonText: studioTheme.controlText
     palette.brightText: studioTheme.accentText
     palette.highlight: studioTheme.accent
     palette.highlightedText: studioTheme.accentText

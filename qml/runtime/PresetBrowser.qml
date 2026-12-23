@@ -259,6 +259,9 @@ Item {
                     maximumLength: 120
                     Accessible.name: qsTr("New preset name")
                     onAccepted: root.confirmPendingAction()
+                    // Taken before Panel Studio's own Escape, which closes
+                    // the window and drops the draft.
+                    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
                     Keys.onEscapePressed: root.cancelPendingAction()
                 }
 

@@ -120,6 +120,9 @@ public:
     // The desktop panel Panel Studio edits ("" while it edits none): a panel
     // or bar that hides is held shown meanwhile, so its changes can be seen.
     Q_INVOKABLE void setStudioEditedPanel(const QString &panelId);
+    // Why no panel can be changed while a profile is being applied, or waits
+    // to be recovered, in words ("" while neither is so).
+    Q_INVOKABLE QString profileRefusal() const;
     // Opens Panel Studio on its Updates page (from an update's notice, or
     // after the restart). Not a slot, so nothing on the bus reaches it.
     void showUpdatesPage();
@@ -491,6 +494,9 @@ private:
     // Why something is refused while profileBusy(): `applying` says what to do
     // once a running change has finished.
     [[nodiscard]] QString profileBusyMessage(const QString &applying) const;
+    // The answer to a change refused while profileBusy(): its code, and
+    // profileRefusal() as both kinds of message its readers look for.
+    [[nodiscard]] QVariantMap profileRefusedChange() const;
     [[nodiscard]] ArchDock::PresetPreviewRecord profileHostRecord(
         const ArchDock::PanelDefinition &definition) const;
     [[nodiscard]] QUrl panelFolderUrl(const QString &panelId, const QString &appId) const;

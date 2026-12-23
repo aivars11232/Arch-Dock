@@ -17,6 +17,21 @@ TestCase {
     }
     Component { id: spyComponent; SignalSpy {} }
 
+    // The window's own Escape, as Panel Studio has it: it counts the times
+    // the window would close.
+    Component {
+        id: closingComponent
+
+        Item {
+            id: closing
+            property int closings: 0
+            Shortcut {
+                sequences: [StandardKey.Cancel]
+                onActivated: ++closing.closings
+            }
+        }
+    }
+
     function bar(properties) {
         const item = createTemporaryObject(barComponent, testCase, properties || {});
         verify(item !== null);
@@ -78,6 +93,33 @@ TestCase {
         item.forceActiveFocus();
         keyClick(Qt.Key_Escape);
         compare(requests.signalArguments[requests.count - 1][0], "cancel");
+    }
+
+    // Escape in the bar ends the preview and leaves Panel Studio open, from
+    // its name field as from its buttons; with nothing to cancel it is the
+    // window's.
+    function test_escapeInTheBarLeavesTheWindowOpen() {
+        const item = bar({ auditionStatus: { state: "ACTIVE" }, presetId: "obsidian-dock", resourceAvailable: true });
+        const studioWindow = createTemporaryObject(closingComponent, testCase);
+        const requests = spy(item);
+        let count = 0;
+        for (const name of ["preset-audition-name", "preset-audition-apply"]) {
+            findChild(item, name).forceActiveFocus();
+            keyClick(Qt.Key_Escape);
+            compare(requests.count, ++count, name);
+            compare(requests.signalArguments[count - 1][0], "cancel");
+            compare(studioWindow.closings, 0, name);
+        }
+        item.auditionStatus = { state: "BLOCKED", errorCode: "ownership-mismatch" };
+        button(item, "cancel").forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(requests.count, ++count);
+        compare(studioWindow.closings, 0);
+        item.auditionStatus = { state: "IDLE" };
+        button(item, "default").forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(requests.count, count);
+        compare(studioWindow.closings, 1);
     }
 
     function test_guardsDisableMutationAndExplainConflict_data() {

@@ -47,6 +47,22 @@ function canonicalMode(value) {
     return ""
 }
 
+// A mode by the name Panel Studio's Visibility mode list gives it.
+function modeName(value) {
+    switch (canonicalMode(value)) {
+    case "always":
+        return "Always visible"
+    case "auto-hide":
+        return "Auto-hide"
+    case "dodge":
+        return "Dodge windows"
+    case "cover":
+        return "Hide for maximized windows"
+    default:
+        return String(value || "mode")
+    }
+}
+
 function supportedModeValues(status, nativeHost) {
     if (!Boolean(nativeHost))
         return []
@@ -128,7 +144,7 @@ function problemText(result) {
         return ""
 
     if (Boolean(result.fallbackApplied)) {
-        return "Requested " + String(result.requestedMode || "mode")
+        return "Requested " + modeName(result.requestedMode)
             + " could not be applied ("
             + String(result.fallbackReason || result.errorCode || "unsupported")
             + "). Always visible was applied and verified."

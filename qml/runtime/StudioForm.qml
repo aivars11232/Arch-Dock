@@ -120,6 +120,36 @@ ScrollView {
         }
     }
 
+    // The box being typed in while its text is not taken over yet: a number or
+    // a name counts at Enter or when the box is left.
+    property Item typedBox: null
+    readonly property bool holdsTypedText: typedBox !== null
+    // While true, a box that is left does not hand over its text.
+    property bool dropsTypedText: false
+
+    // A press on Apply takes the box's text over and lets go of the box in
+    // one step. The box is forgotten only afterwards: Apply switched off
+    // in the middle would lose its own press.
+    function noteTypedText(box) {
+        if (box.holdsTypedText)
+            typedBox = box;
+        else
+            Qt.callLater(root.forgetTypedBox);
+    }
+    function forgetTypedBox() {
+        if (typedBox && !typedBox.holdsTypedText)
+            typedBox = null;
+    }
+    // Leaves the box and puts its saved value back.
+    function dropTypedText() {
+        if (!typedBox)
+            return;
+        dropsTypedText = true;
+        typedBox.focus = false;
+        dropsTypedText = false;
+        typedBox = null;
+    }
+
     onRowsChanged: synchronizeRows()
     onPageKeyChanged: contentItem.contentY = 0
     Component.onCompleted: {
@@ -398,7 +428,12 @@ ScrollView {
                                 return root.studio.parseFieldValue(rowDelegate.modelData, text,
                                     Number(root.studio.fieldValue(rowDelegate.modelData)))
                             }
-                            onValueModified: root.studio.setFieldValue(rowDelegate.modelData, value)
+                            readonly property bool holdsTypedText: activeFocus && contentItem.text !== textFromValue(value, locale)
+                            onHoldsTypedTextChanged: root.noteTypedText(spinBox)
+                            onValueModified: {
+                                if (!root.dropsTypedText)
+                                    root.studio.setFieldValue(rowDelegate.modelData, value)
+                            }
                         }
 
                         RowLayout {
@@ -459,7 +494,12 @@ ScrollView {
                                 value: String(root.studio.fieldValue(rowDelegate.modelData))
                                 restoreMode: Binding.RestoreNone
                             }
-                            onEditingFinished: root.studio.setFieldValue(rowDelegate.modelData, text)
+                            readonly property bool holdsTypedText: activeFocus && text !== String(root.studio.fieldValue(rowDelegate.modelData))
+                            onHoldsTypedTextChanged: root.noteTypedText(textBox)
+                            onEditingFinished: {
+                                if (!root.dropsTypedText)
+                                    root.studio.setFieldValue(rowDelegate.modelData, text)
+                            }
                         }
 
                         RowLayout {

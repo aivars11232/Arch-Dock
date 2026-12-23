@@ -30,6 +30,7 @@ TestCase {
         function fieldOptionIndex(row) { return 0 }
         function displayFieldValue(row) { return String(fieldValue(row)) }
         function formatFieldValue(row, value) { return String(value) }
+        function parseFieldValue(row, text, fallback) { return Number(text) || fallback }
         function colorPreviewValue(row) { return "transparent" }
         function colorDisplayValue(row) { return "Default" }
     }
@@ -105,6 +106,51 @@ TestCase {
         keyClick(Qt.Key_A, Qt.ControlModifier); keyClick(Qt.Key_Z)
         keyClick(Qt.Key_Tab); compare(fields.values.label, "z")
     }
+    // Text typed in a box counts only once it is entered or the box is left;
+    // until then the form says that it is there, and it can be dropped.
+    function test_studioFieldsSayWhatIsTypedAndNotEntered() {
+        const form = createTemporaryObject(formComponent, testCase, {width: Math.min(440, width),
+            height: Math.min(330, height), studio: fields, rows: [
+                {kind: "switch", key: "enabled", label: "Enable magnification"},
+                {kind: "spin", key: "count", label: "Icon count", from: 0, to: 10},
+                {kind: "text", key: "label", label: "Panel name"}]})
+        verify(form)
+        const count = findChild(form, "studio-spin-count")
+        const label = findChild(form, "studio-text-label")
+        function type(box, key) {
+            box.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_A, Qt.ControlModifier); keyClick(key)
+        }
+        compare(form.holdsTypedText, false)
+        type(count, Qt.Key_7)
+        compare(form.holdsTypedText, true)
+        compare(fields.values.count, 2)
+        // The value it already has is nothing new.
+        type(count, Qt.Key_2)
+        tryCompare(form, "holdsTypedText", false)
+        type(count, Qt.Key_8)
+        keyClick(Qt.Key_Return)
+        compare(fields.values.count, 8)
+        tryCompare(form, "holdsTypedText", false)
+        type(count, Qt.Key_9)
+        form.dropTypedText()
+        compare(form.holdsTypedText, false)
+        compare(fields.values.count, 8)
+        compare(count.displayText, "8")
+        compare(count.contentItem.text, "8")
+
+        type(label, Qt.Key_Z)
+        compare(form.holdsTypedText, true)
+        compare(fields.values.label, "old")
+        form.dropTypedText()
+        compare(form.holdsTypedText, false)
+        compare(fields.values.label, "old")
+        compare(label.text, "old")
+        type(label, Qt.Key_Z)
+        keyClick(Qt.Key_Tab)
+        compare(fields.values.label, "z")
+        tryCompare(form, "holdsTypedText", false)
+    }
     function test_iconEditorTabOrderAndApplyRemainTransactional() {
         const editor = createTemporaryObject(editorComponent, testCase, {
             width: Math.min(600, width), height: Math.min(320, height),
@@ -136,6 +182,12 @@ TestCase {
         verify(card.Accessible.name.indexOf("Keyboard preset") >= 0)
         card.forceActiveFocus(Qt.TabFocusReason); keyClick(Qt.Key_Return)
         compare(selected.count, 1)
+        for (const mode of [["always", "always visible"], ["auto-hide", "auto-hide"], ["dodge", "dodges windows"],
+                            ["cover", "hides for maximized windows"]]) {
+            card.preset = {id: "keyboard", kind: "panel", name: "Keyboard preset", builtIn: true,
+                compatibility: {available: false}, visibilityMode: mode[0]}
+            compare(card.behaviorLine(), "Behavior: " + mode[1] + ", rests open")
+        }
         card.visible = false
         const bar = createTemporaryObject(auditionComponent, testCase, {width: Math.min(600, width),
             height: 260, presetId: "keyboard", resourceAvailable: true,

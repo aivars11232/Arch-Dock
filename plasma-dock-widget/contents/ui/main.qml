@@ -1074,7 +1074,8 @@ PlasmoidItem {
     // the panel holds as many as its shape has room for, or an edge panel as
     // many as it may, say so on the panel for a few seconds. So does a change
     // of the panel's own settings (`ownChange`: its own icons, or its seat)
-    // refused while a preview runs on the panel.
+    // refused while a preview runs on the panel, or a profile change is
+    // under way or waits to be recovered.
     property string fullNotice: ""
     function explainRefusedDrop(added, ownChange = ownsEntries) {
         callDock("panelIconRoom", [panelId], function(reply) {
@@ -1127,7 +1128,7 @@ PlasmoidItem {
         callDock("setPanelFolderView", [panelId, String(appId), values], function(reply) {
             refreshEntries();
             const result = normalizeReply(reply);
-            if (result && result.errorCode === "preset-audition-active")
+            if (result && ["preset-audition-active", "profile-recovery-or-apply-active"].includes(result.errorCode))
                 showRefusal(String(result.errorMessage));
         });
     }

@@ -494,8 +494,7 @@ QVariantMap PanelWindow::commitIconOverrideTransaction(
     bool reset)
 {
     if (profileBusy())
-        return {{QStringLiteral("success"), false},
-                {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+        return profileRefusedChange();
     if (const QString refusal = presetTrialRefusal(panelId); !refusal.isEmpty())
         return {{QStringLiteral("success"), false},
                 {QStringLiteral("errorCode"), QStringLiteral("preset-audition-active")},
@@ -935,7 +934,7 @@ QVariantMap PanelWindow::panelIconRoom(const QString &panelId) const
             {QStringLiteral("seen"), seen},
             {QStringLiteral("minimumRadius"), radius ? *radius : -1},
             {QStringLiteral("maximumIconSize"), size ? *size : -1},
-            {QStringLiteral("changeRefusal"), presetTrialRefusal(panelId)}};
+            {QStringLiteral("changeRefusal"), profileBusy() ? profileRefusal() : presetTrialRefusal(panelId)}};
 }
 
 bool PanelWindow::addPanelEntries(const QString &panelId, const QStringList &entries)

@@ -699,7 +699,7 @@ QVariantMap PanelWindow::createFreePanel()
     // that ends it cuts off nothing.
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+    if (profileBusy()) return profileRefusedChange();
 
     const QList<QScreen *> screens = QGuiApplication::screens();
     ArchDock::FreePanelCreationRequest request;
@@ -728,7 +728,7 @@ QVariantMap PanelWindow::createFreePanelFromTemplate(
 {
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+    if (profileBusy()) return profileRefusedChange();
 
     ArchDock::FreePanelCreationRequest request;
     request.origin = ArchDock::FreePanelCreationOrigin::TemplateBridge;
@@ -756,7 +756,7 @@ QVariantMap PanelWindow::adoptFreePanelApplet(
     // A widget added while an update runs asks again when Arch Dock is back.
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return {{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+    if (profileBusy()) return profileRefusedChange();
 
     ArchDock::FreePanelCreationRequest request;
     request.origin = ArchDock::FreePanelCreationOrigin::ExistingApplet;

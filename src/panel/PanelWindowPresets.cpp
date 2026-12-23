@@ -413,6 +413,22 @@ QString PanelWindow::profileBusyMessage(const QString &applying) const
         : applying;
 }
 
+QString PanelWindow::profileRefusal() const
+{
+    return profileBusy()
+        ? profileBusyMessage(tr("A profile is being applied. Try again when it has finished."))
+        : QString{};
+}
+
+QVariantMap PanelWindow::profileRefusedChange() const
+{
+    const QString message = profileRefusal();
+    return {{QStringLiteral("success"), false},
+            {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")},
+            {QStringLiteral("message"), message},
+            {QStringLiteral("errorMessage"), message}};
+}
+
 ArchDock::PresetPreviewRecord PanelWindow::profileHostRecord(
     const ArchDock::PanelDefinition &definition) const
 {

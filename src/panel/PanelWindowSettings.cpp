@@ -2181,6 +2181,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                  {{QStringLiteral("items"), QT_TR_NOOP("Items along the path")},
                   {QStringLiteral("panel"), QT_TR_NOOP("Whole panel")},
                   {QStringLiteral("both"), QT_TR_NOOP("Both")}}},
+                // The names every message about a panel's hiding uses.
+                {QStringLiteral("visibilityMode"),
+                 {{QStringLiteral("always"), QT_TR_NOOP("Always visible")},
+                  {QStringLiteral("auto-hide"), QT_TR_NOOP("Auto-hide")},
+                  {QStringLiteral("dodge"), QT_TR_NOOP("Dodge windows")},
+                  {QStringLiteral("cover"), QT_TR_NOOP("Hide for maximized windows")}}},
                 // Plasma's own names for its three length choices.
                 {QStringLiteral("lengthMode"),
                  {{QStringLiteral("fill"), QT_TR_NOOP("Fill")},
@@ -3421,8 +3427,7 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
     ArchDock::PanelSettingsTransactionOutcome outcome)
 {
     if (profileBusy())
-        return {{QStringLiteral("success"), false},
-                {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+        return profileRefusedChange();
 
     // Panel Studio's Apply commits the draft the desktop shows. Another
     // change to the panel leaves that draft for Panel Studio to make again

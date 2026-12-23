@@ -46,6 +46,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QQmlListReference>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -1338,6 +1339,7 @@ private slots:
     void presetTrialsOnANewPanelAreBars();
     void presetTrialsLeaveAPanelOnItsEdge();
     void aPanelsIconsStayAsTheyAreDuringATrial();
+    void studioSaysWhatATrialIsWhileItLasts();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
@@ -4016,6 +4018,8 @@ void PanelWindowCapabilityTest::studioEdgePanelIn3DShowsItsPanelpaper()
     QVERIFY(!free.isEmpty());
     QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"},
                          {"scene3DMaterial", "lightning"}, {"scene3DTexture", "lightning"}}));
+    registry->setPanelValue(free, QStringLiteral("appearance"), QStringLiteral("metallic"));
+    registry->setPanelValue(free, QStringLiteral("color"), QStringLiteral("#22aa66"));
     std::unique_ptr<QObject> popup = open(free);
     QVERIFY(popup);
     const bool drawn3D = popup->property("scene3DControlsAvailable").toBool();
@@ -4031,6 +4035,30 @@ void PanelWindowCapabilityTest::studioEdgePanelIn3DShowsItsPanelpaper()
                 && row.toMap().value("label").toString() == QStringLiteral("Panelpaper"));
         QVERIFY(material);
         QVERIFY(page.reset);
+        // Overview names that panelpaper and its colour, not the flat ones
+        // the panel does not wear; with the 3D panelpaper on Default it wears
+        // the flat ones, under a 3D colour of its own.
+        const auto stage = [&](const QString &key, const QString &value) {
+            return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+                Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value));
+        };
+        const auto overview = [&] {
+            QVariant rows;
+            QMetaObject::invokeMethod(popup.get(), "overviewPanelRows", Q_RETURN_ARG(QVariant, rows));
+            QStringList named;
+            for (const QVariant &row : toList(rows))
+                if (const QString label = row.toMap().value("label").toString();
+                    label == QStringLiteral("Panelpaper") || label == QStringLiteral("Color"))
+                    named << row.toMap().value("value").toString();
+            return named;
+        };
+        QTRY_COMPARE(overview(), (QStringList{QStringLiteral("Lightning"), QStringLiteral("Default")}));
+        QVERIFY(stage(QStringLiteral("scene3DColor"), QStringLiteral("#ff8800")));
+        QTRY_COMPARE(overview(), (QStringList{QStringLiteral("Lightning"), QStringLiteral("#ff8800")}));
+        QVERIFY(stage(QStringLiteral("scene3DMaterial"), QStringLiteral("theme")));
+        QTRY_COMPARE(overview(), (QStringList{QStringLiteral("Metallic"), QStringLiteral("#ff8800")}));
+        QVERIFY(stage(QStringLiteral("scene3DColor"), QString()));
+        QTRY_COMPARE(overview(), (QStringList{QStringLiteral("Metallic"), QStringLiteral("#22aa66")}));
     }
     const qsizetype errors = typeErrors.size();
     resetMaterial(popup.get());
@@ -5604,6 +5632,91 @@ void PanelWindowCapabilityTest::aPanelsIconsStayAsTheyAreDuringATrial()
     QVERIFY(applet.contains(QStringLiteral("showRefusal(String(room.changeRefusal))")));
 }
 
+// What Panel Studio says about a preset tried on the desktop is there while
+// the trial lasts, on every page, and gone once it is over.
+void PanelWindowCapabilityTest::studioSaysWhatATrialIsWhileItLasts()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    const QByteArray previousDataHome = qgetenv("XDG_DATA_HOME");
+    const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+    const auto restoreDataHome = qScopeGuard([&] {
+        if (hadDataHome) qputenv("XDG_DATA_HOME", previousDataHome);
+        else qunsetenv("XDG_DATA_HOME");
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar},
+        {"mainTabIndex", 1}, {"subTabIndex", 6}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    auto *beside = popup->findChild<QQuickItem *>(QStringLiteral("studio-preset-notice"));
+    QVERIFY(beside);
+    const auto begin = [&] {
+        QVariant started;
+        return QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, started),
+                                         Q_ARG(QVariant, QStringLiteral("obsidian-glass-dock")), Q_ARG(QVariant, false))
+            && started.toBool() && session->active();
+    };
+    const auto act = [&](const QString &action, const QString &name) {
+        QVariant done;
+        return QMetaObject::invokeMethod(popup.get(), "performAuditionAction", Q_RETURN_ARG(QVariant, done),
+                                         Q_ARG(QVariant, action), Q_ARG(QVariant, name)) && done.toBool();
+    };
+
+    // Saved on the preset page, its list says so; saved on any other page,
+    // a line under the preview bar does.
+    for (const int page : {6, 0})
+    {
+        popup->setProperty("subTabIndex", 6);
+        QVERIFY2(begin(), qPrintable(popup->property("studioError").toString()));
+        popup->setProperty("subTabIndex", page);
+        QVERIFY(act(QStringLiteral("save-custom"), QStringLiteral("Mine %1").arg(page)));
+        QVERIFY(popup->property("presetNoticeText").toString().contains(QStringLiteral("still active")));
+        QCOMPARE(beside->isVisible(), page != 6);
+        QVERIFY(act(QStringLiteral("cancel"), QString()));
+        QCOMPARE(popup->property("presetNoticeText").toString(), QString());
+        QVERIFY(!beside->isVisible());
+    }
+
+    // The line under the picture: the preset only looked at, the trial on its
+    // own page and on Overview, the saved panel, and a panel not added yet.
+    auto *status = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-preview-status"));
+    QVERIFY(status);
+    const auto line = [status] { return status->property("text").toString(); };
+    const QString trying = QStringLiteral("On the desktop. Not saved until Apply as Active");
+    popup->setProperty("subTabIndex", 6);
+    popup->setProperty("selectedPresetId", QStringLiteral("obsidian-glass-dock"));
+    QCOMPARE(line(), QStringLiteral("Preset preview only — no panel is changed"));
+    QVERIFY(begin());
+    QCOMPARE(line(), trying);
+    popup->setProperty("selectedPresetId", QStringLiteral("minimal-neon-rail"));
+    QCOMPARE(line(), QStringLiteral("Preset preview only — no panel is changed"));
+    popup->setProperty("mainTabIndex", 0);
+    popup->setProperty("subTabIndex", 0);
+    QCOMPARE(line(), trying);
+    QVERIFY(act(QStringLiteral("cancel"), QString()));
+    QCOMPARE(line(), QStringLiteral("Saved settings"));
+    QVariant opened;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, QStringLiteral("free"))));
+    QVERIFY(opened.toBool());
+    popup->setProperty("subTabIndex", 0);
+    QCOMPARE(line(), QStringLiteral("New panel, not on the desktop yet"));
+}
+
 // A widget removed with its own menu while a preset is tried on its bar is off
 // the bar at once and out of the bar's record once the trial is over: until
 // then the record stays as the trial began with it, so the trial can be kept,
@@ -5925,6 +6038,27 @@ void PanelWindowCapabilityTest::studioWidgetsPageEditsTheBar()
     QVERIFY(QMetaObject::invokeMethod(page, "removeRequested", Q_ARG(QString, key)));
     QTRY_COMPARE(listed().size(), 1);
     QCOMPARE(popup->property("barWidgetsNotice").toString(), QString());
+
+    // A refused change is told where it was tried: not on another bar, and
+    // not after the page was left.
+    const QString other = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!other.isEmpty());
+    const auto refuse = [&] {
+        return QMetaObject::invokeMethod(popup.get(), "changeBarWidgets", Q_ARG(QVariant, false)) &&
+            !popup->property("barWidgetsNotice").toString().isEmpty();
+    };
+    QVERIFY(refuse());
+    popup->setProperty("selectedPanelId", other);
+    QCOMPARE(popup->property("barWidgetsNotice").toString(), QString());
+    QVERIFY(refuse());
+    QVariant moved;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "selectPanel", Q_RETURN_ARG(QVariant, moved),
+                                      Q_ARG(QVariant, bar)));
+    QVERIFY(moved.toBool());
+    QCOMPARE(popup->property("barWidgetsNotice").toString(), QString());
+    QVERIFY(refuse());
+    popup->setProperty("subTabIndex", 0);
+    QCOMPARE(popup->property("barWidgetsNotice").toString(), QString());
 }
 
 void PanelWindowCapabilityTest::studioEditsOnePanelAtATime()
@@ -6055,12 +6189,18 @@ void PanelWindowCapabilityTest::studioEditsOnePanelAtATime()
         return evaluate("colorField !== null || pictureRow !== null || pictureFallback !== null").toBool();
     };
     const auto openChoosers = [&] {
-        popup->setProperty("colorField", QVariantMap{{"key", "color"}, {"scope", "panel"}});
+        popup->setProperty("colorField", QVariantMap{{"key", "color"}, {"scope", "panel"}, {"label", "Panel color"}});
         popup->setProperty("pictureRow", QVariantMap{{"key", "panelPicture"}});
         popup->setProperty("pictureFallback", QVariantMap{{"key", "appearance"}, {"value", "neon"}});
     };
+    auto *colours = popup->findChild<QObject *>(QStringLiteral("studio-color-dialog"));
+    QVERIFY(colours);
     openChoosers();
     QVERIFY(choosersWait());
+    // The colour chooser carries the name of the setting it was opened for.
+    QCOMPARE(colours->property("title").toString(), QStringLiteral("Panel color"));
+    popup->setProperty("colorField", QVariantMap{{"key", "iconGlowColor"}, {"scope", "panel"}, {"label", "Glow color"}});
+    QCOMPARE(colours->property("title").toString(), QStringLiteral("Glow color"));
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "editPanel", Q_RETURN_ARG(QVariant, moved),
         Q_ARG(QVariant, QStringLiteral("bottom"))));
     QCOMPARE(popup->property("selectedPanelId").toString(), QStringLiteral("bottom"));
@@ -9296,6 +9436,20 @@ void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhileKWinIsAway()
                                     {{QStringLiteral("visibilityMode"), QStringLiteral("always")}},
                                     {}, QStringLiteral("studio")))
                 .contains(QStringLiteral("cover")));
+    // The list names each way as the messages about hiding do.
+    const QHash<QString, QString> names{
+        {QStringLiteral("always"), QStringLiteral("Always visible")},
+        {QStringLiteral("auto-hide"), QStringLiteral("Auto-hide")},
+        {QStringLiteral("dodge"), QStringLiteral("Dodge windows")},
+        {QStringLiteral("cover"), QStringLiteral("Hide for maximized windows")}};
+    const QVariantMap studioPage = window.panelSettingsEditorSnapshot(QStringLiteral("bottom"), QStringLiteral("studio"));
+    const QVariantList listed = fieldByKey(studioPage.value(QStringLiteral("panelFields")).toList(),
+                                           QStringLiteral("visibilityMode"))
+                                    .value(QStringLiteral("options")).toList();
+    QCOMPARE(listed.size(), names.size());
+    for (const QVariant &option : listed)
+        QCOMPARE(option.toMap().value(QStringLiteral("label")).toString(),
+                 names.value(option.toMap().value(QStringLiteral("value")).toString()));
     const QStringList topChoices = studioVisibilityChoices(window, QStringLiteral("top"));
     QVERIFY(topChoices.contains(QStringLiteral("auto-hide")));
     QVERIFY(!topChoices.contains(QStringLiteral("cover")));
@@ -13745,6 +13899,17 @@ void PanelWindowCapabilityTest::studioIconAppearanceOptionsAreTransactional()
     for (char key : QByteArray("invalid")) QTest::keyClick(window, key);
     QTest::keyClick(window, Qt::Key_Return);
     QCOMPARE(draft(popup.get()).value("iconDiameter").toInt(), 74);
+    // A number is taken with its unit, with or without the space, or alone.
+    auto *thickness = qvariant_cast<QQuickItem *>(outline->property("contentItem")); QVERIFY(thickness);
+    const std::pair<const char *, int> typed[] = {{"7px", 7}, {"5 px", 5}, {"6", 6}};
+    for (const auto &[text, number] : typed) {
+        thickness->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        for (char key : QByteArray(text)) QTest::keyClick(window, key);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(draft(popup.get()).value("iconOutlineWidth").toInt(), number);
+        QCOMPARE(outline->property("displayText").toString(), QStringLiteral("%1 px").arg(number));
+    }
 
     // The style's own pedestal is on Pedestals, the shape under the icons on
     // Icon Tiles (one page per setting).
@@ -13796,6 +13961,41 @@ void PanelWindowCapabilityTest::studioIconAppearanceOptionsAreTransactional()
     popup.reset();
     popup = open(); QVERIFY(popup);
     QCOMPARE(draft(popup.get()).value("iconPedestalHeight").toInt(), 32);
+
+    // A number typed and not entered changes nothing yet, but Apply works:
+    // its one press takes the number over and saves it. Escape drops it.
+    window = qobject_cast<QQuickWindow *>(popup.get()); QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(QQuickTest::qWaitForPolish(window));
+    const auto type = [&](const QByteArray &text) {
+        auto *box = visibleItem(window, "studio-spin-iconDiameter");
+        auto *editor = box ? qvariant_cast<QQuickItem *>(box->property("contentItem")) : nullptr;
+        if (!editor) return false;
+        editor->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        for (char key : text) QTest::keyClick(window, key);
+        return editor->property("text").toByteArray() == text;
+    };
+    auto *applyButton = visibleItem(window, "studio-apply"); QVERIFY(applyButton);
+    QVERIFY(!applyButton->isEnabled());
+    QVERIFY(type("66%"));
+    QVERIFY(applyButton->isEnabled());
+    QVERIFY(!popup->property("hasPendingChanges").toBool());
+    QCOMPARE(draft(popup.get()).value("iconDiameter").toInt(), 74);
+    QVERIFY(QQuickTest::qWaitForPolish(window));
+    QTest::mouseClick(window, Qt::LeftButton, {},
+        applyButton->mapToScene({applyButton->width() / 2, applyButton->height() / 2}).toPoint());
+    QTRY_COMPARE(registry->panelDefinition(panel)->iconStyle.diameter, 66);
+    QCOMPARE(popup->property("studioError").toString(), QString());
+    QTRY_VERIFY(!applyButton->isEnabled());
+    QVERIFY(type("81%"));
+    QVERIFY(applyButton->isEnabled());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!window->isVisible());
+    QVERIFY(!popup->property("hasPendingChanges").toBool());
+    QCOMPARE(draft(popup.get()).value("iconDiameter").toInt(), 66);
+    QCOMPARE(registry->panelDefinition(panel)->iconStyle.diameter, 66);
 }
 
 void PanelWindowCapabilityTest::studioTileParametersAreTransactional()
@@ -17677,6 +17877,20 @@ void PanelWindowCapabilityTest::studioPicksTheProfileJustMade()
     QVERIFY(act(QStringLiteral("duplicate"), mine, QStringLiteral("Mine too")));
     QCOMPARE(picked(), QStringLiteral("Mine too"));
     QCOMPARE(shown(), QStringLiteral("Mine too"));
+
+    // What the last action said stands with its own profile: it is gone when
+    // another one is picked, or the page is left.
+    const auto notice = [&popup] { return popup->property("profileNotice").toString(); };
+    QVERIFY(!notice().isEmpty());
+    QVERIFY(!act(QStringLiteral("rename"), QStringLiteral("none"), QStringLiteral("Other")));
+    QVERIFY(!notice().isEmpty());
+    QVERIFY(page->setProperty("selectedId", old));
+    QCOMPARE(notice(), QString());
+    QVERIFY(!popup->property("profileNoticeIsError").toBool());
+    QVERIFY(!act(QStringLiteral("rename"), QStringLiteral("none"), QStringLiteral("Other")));
+    QVERIFY(!notice().isEmpty());
+    popup->setProperty("mainTabIndex", 0);
+    QCOMPARE(notice(), QString());
 }
 
 // A profile whose pictures are more than an export takes is refused, and
@@ -19363,6 +19577,27 @@ void PanelWindowCapabilityTest::studioSwitchedOffControlsLookSwitchedOff()
         QVERIFY(!apply->isEnabled());
         QCOMPARE(words(apply), themeColor("textMuted"));
     }
+    // So in the Icon Properties window, with nothing to reset or apply.
+    {
+        QQmlComponent iconComponent(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/IconPropertiesWindow.qml")));
+        QVERIFY2(iconComponent.isReady(), qPrintable(iconComponent.errorString()));
+        std::unique_ptr<QObject> iconObject(iconComponent.create());
+        auto *iconWindow = qobject_cast<QQuickWindow *>(iconObject.get());
+        QVERIFY2(iconWindow, qPrintable(iconComponent.errorString()));
+        iconWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(iconWindow));
+        QQuickItem *leave = visibleItem(iconWindow, "cancelButton");
+        QVERIFY(leave);
+        for (const char *theme : {"alien-white", "teal-glass", "classic"}) {
+            QVERIFY(settings->setProperty("studioTheme", QString::fromLatin1(theme)));
+            QTRY_COMPARE(words(leave), themeColor("controlText"));
+            for (const char *off : {"resetButton", "applyButton"}) {
+                QQuickItem *button = visibleItem(iconWindow, off);
+                QVERIFY2(button && !button->isEnabled(), off);
+                QCOMPARE(words(button), themeColor("textMuted"));
+            }
+        }
+    }
     QVERIFY(settings->setProperty("studioTheme", QStringLiteral("classic")));
     QTRY_COMPARE(words(cancel), themeColor("controlText"));
 
@@ -19781,6 +20016,69 @@ void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
         const QString message = refused.value("message").toString();
         QVERIFY2(message.contains(QStringLiteral("press Recover Interrupted Apply")), qPrintable(message));
     }
+    // So do a free panel, an icon's own look, a panel's settings, and a change
+    // of its icons, each where its reader looks for the words.
+    const QString why = backend.profileRefusal();
+    QVERIFY2(why.contains(QStringLiteral("press Recover Interrupted Apply")), qPrintable(why));
+    auto *registry = qobject_cast<PanelRegistry *>(
+        engine.rootContext()->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString bottom = QStringLiteral("bottom");
+    const qulonglong revision = registry->panelDefinition(bottom)->settingsRevision;
+    QCOMPARE(backend.createFreePanel().value("message").toString(), why);
+    QCOMPARE(backend.applyIconOverrideTransaction(bottom, revision, QStringLiteral("any"), {{"displayName", "Another"}})
+                 .value("errorMessage").toString(), why);
+    QCOMPARE(backend.applyPanelSettingsTransaction(bottom, revision, {{"opacity", 0.5}}, {})
+                 .value("errorMessage").toString(), why);
+    QCOMPARE(backend.panelIconRoom(bottom).value("changeRefusal").toString(), why);
+    // The panel shows the words also where a folder's view is chosen in its
+    // icon's menu (a D-Bus answer the applet reads).
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
+    QVERIFY(applet.contains(QStringLiteral("[\"preset-audition-active\", \"profile-recovery-or-apply-active\"]"
+                                           ".includes(result.errorCode)) showRefusal(String(result.errorMessage))")));
+
+    // Panel Studio's settings pages, switched off meanwhile, say so and lead
+    // to the Profiles page; what it still offers is refused in those words.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bottom},
+        {"mainTabIndex", 1}, {"subTabIndex", 0}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    auto *form = popup->findChild<QQuickItem *>(QStringLiteral("studio-page-form"));
+    auto *line = popup->findChild<QQuickItem *>(QStringLiteral("studio-profile-recovery"));
+    QVERIFY(form && line);
+    QVERIFY(!form->isEnabled());
+    QTRY_VERIFY(line->isVisible());
+    QCOMPARE(line->property("text").toString(), why);
+    for (const QString &place : {QStringLiteral("free"), QStringLiteral("right")})
+    {
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
+                                          Q_ARG(QVariant, place)));
+        QVERIFY(opened.toBool());
+        QVERIFY(!line->isVisible());
+        const QStringList panels = registry->panelIds();
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "performStudioAction",
+                                          Q_ARG(QVariant, QStringLiteral("add-new-panel")), Q_ARG(QVariant, QVariantMap{})));
+        QCOMPARE(registry->panelIds(), panels);
+        QCOMPARE(popup->property("studioError").toString(), why);
+    }
+    popup->setProperty("newPanelEdge", QString());
+    popup->setProperty("subTabIndex", 6);
+    popup->setProperty("studioError", QString());
+    QVariant tried;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, tried),
+                                      Q_ARG(QVariant, QStringLiteral("obsidian-glass-dock")), Q_ARG(QVariant, false)));
+    QVERIFY(!tried.toBool());
+    QCOMPARE(popup->property("studioError").toString(), why);
+    popup->setProperty("subTabIndex", 0);
+    QTRY_VERIFY(line->isVisible());
+    QQmlListReference actions(line, "actions");
+    QCOMPARE(actions.count(), 1);
+    QVERIFY(QMetaObject::invokeMethod(actions.at(0), "trigger"));
+    QCOMPARE(popup->property("mainTabIndex").toInt(), 5);
+    QCOMPARE(popup->property("subTabIndex").toInt(), 0);
+    QTRY_VERIFY(!line->isVisible());
 }
 
 void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo_data()

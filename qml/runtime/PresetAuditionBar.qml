@@ -59,6 +59,10 @@ Rectangle {
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("Desktop preset audition")
 
+    // Escape anywhere in the bar ends the preview only: it is taken before
+    // Panel Studio's own Escape, which closes the window and drops the draft.
+    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+        && (root.active || root.blocked)
     Keys.onEscapePressed: function(event) {
         if (root.active || root.blocked) {
             root.actionRequested("cancel", "");

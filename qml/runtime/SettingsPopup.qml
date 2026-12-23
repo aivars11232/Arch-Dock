@@ -120,6 +120,15 @@ Window {
         const revision = profilesService ? profilesService.revision : 0;
         return profilesService ? profilesService.listProfiles() : [];
     }
+    // Why no panel can be changed while a profile is being applied, or an
+    // interrupted change waits to be recovered; "" while neither is so.
+    readonly property string profileRefusal: {
+        const revision = profilesService ? profilesService.revision : 0;
+        return typeof panelController.profileRefusal === "function" ? String(panelController.profileRefusal() || "") : "";
+    }
+    // The settings pages are switched off until Recover Interrupted Apply.
+    readonly property bool profileRecoveryWaits: profilesService !== null
+        && (profilesService.status || {}).recoveryRequired === true
     readonly property bool currentProfilePage: mainTabIndex === 5 && subTabIndex < 3
     // Panel Studio edits a panel of a saved profile, not the desktop, while
     // this names the profile: the same pages, on the profile's own copy of
@@ -734,6 +743,7 @@ Window {
             return false;
         }
         dropChoosers();
+        barWidgetsNotice = "";
         newPanelEdge = "";
         internalPanelSelection = true;
         selectedPanelId = normalizedPanelId;
@@ -1125,8 +1135,10 @@ Window {
             return Number(field.from);
         if (field.prefix && value.startsWith(field.prefix))
             value = value.slice(field.prefix.length);
-        if (field.suffix && value.endsWith(field.suffix))
-            value = value.slice(0, -field.suffix.length);
+        // The unit is understood with its space or without: "60 px", "60px".
+        const unit = String(field.suffix || "").trim();
+        if (unit.length > 0 && value.endsWith(unit))
+            value = value.slice(0, -unit.length);
         const numeric = Number(value.trim());
         return isFinite(numeric) && value.trim().length > 0 ? numeric : fallback;
     }
@@ -1416,12 +1428,21 @@ Window {
     }
 
     function overviewPanelRows() {
-        const color = String(panelValue("color", "")).trim();
+        // Drawn in 3D the panel wears its 3D Panelpaper and colour, where
+        // Appearance offers them; its flat ones, which are not offered then,
+        // only as that Panelpaper's Default.
+        const flat = editorSession.flatLookValues || ({});
+        const material = scene3DQualityVisible && fieldOffered("scene3DMaterial")
+            ? String(panelValue("scene3DMaterial", "theme")) : "theme";
+        const color = String(scene3DQualityVisible && fieldOffered("scene3DColor")
+            ? panelValue("scene3DColor", "") || (material === "theme" ? flat.color || "" : "")
+            : panelValue("color", "")).trim();
         const free = !isNativePanel();
         const themeId = String(panelValue("completeThemeId", "") || panelValue("panelThemeId", ""));
-        const look = themeId.length > 0 && String((selectedPreviewTheme || {}).id || "") === themeId
+        const look = material !== "theme" ? lookLabel(material)
+            : themeId.length > 0 && String((selectedPreviewTheme || {}).id || "") === themeId
             && String(selectedPreviewTheme.name || "").length > 0
-            ? String(selectedPreviewTheme.name) : optionLabel("appearance", panelValue("appearance", "glass"));
+            ? String(selectedPreviewTheme.name) : optionLabel("appearance", panelValue("appearance", flat.appearance || "glass"));
         return [section(qsTr("Panel"), qsTr("Settings currently applied to the selected panel."), true),
             readOnlyRow(qsTr("Name"), profileMode ? editedPanelName : panelRegistry.panelName(selectedPanelId)),
             readOnlyRow(qsTr("Type"), optionLabel("type", panelValue("type", "empty"))),
@@ -2449,6 +2470,7 @@ Window {
     }
 
     function discardStudioChanges() {
+        studioForm.dropTypedText();
         projectionTimer.stop();
         clearLivePreview();
         newPanelEdge = "";
@@ -2652,14 +2674,14 @@ Window {
                 if (panelController.showEdgePanelAsBar(builtIn))
                     openPanelEditor(builtIn);
                 else
-                    studioError = qsTr("Could not add %1 to the desktop.").arg(panelRegistry.panelName(builtIn));
+                    studioError = profileRefusal || qsTr("Could not add %1 to the desktop.").arg(panelRegistry.panelName(builtIn));
                 return;
             }
             const panelId = String(panelController.createBar(edge, "launcher") || "");
             if (panelId.length > 0)
                 openPanelEditor(panelId);
             else
-                studioError = qsTr("Could not add a panel on the screen's %1 edge.").arg(edge);
+                studioError = profileRefusal || qsTr("Could not add a panel on the screen's %1 edge.").arg(edge);
         } else if (action === "add-new-panel") {
             if (!newPanelPicked || hasPendingChanges || auditionBusy)
                 return;
@@ -2695,6 +2717,8 @@ Window {
             ? qsTr("Plasma's own panel stands on that edge. Pick another edge, or move or remove Plasma's panel first.")
             : result && result.errorCode === "panel-switched-off"
             ? qsTr("This panel is switched off. Switch it on first, then try the preset.")
+            : result && result.errorCode === "profile-recovery-or-apply-active" && profileRefusal.length > 0
+            ? profileRefusal
             : qsTr("Desktop preview action refused (%1).")
                 .arg(String(result && result.errorCode || "unavailable"));
         return false;
@@ -2875,6 +2899,22 @@ Window {
         }
     }
 
+    // What a widget change or a profile action said is over with the panel,
+    // profile or page it was said on.
+    function clearProfileNotice() {
+        profileNotice = "";
+        profileNoticeIsError = false;
+    }
+    onCurrentWidgetsPageChanged: barWidgetsNotice = ""
+    onCurrentProfilePageChanged: clearProfileNotice()
+
+    // What was said while a preview ran ("the desktop preview is still
+    // active") is over with it, however it ended.
+    onAuditionBusyChanged: if (!auditionBusy) {
+        presetNoticeText = "";
+        presetNoticeIsError = false;
+    }
+
     onCurrentPresetPageChanged: {
         selectedPresetId = "";
         presetNoticeText = "";
@@ -2899,6 +2939,7 @@ Window {
             return;
         }
         dropChoosers();
+        barWidgetsNotice = "";
         newPanelEdge = "";
         artifactDraft = {};
         loadEditor(selectedPanelId);
@@ -3629,14 +3670,20 @@ Window {
 
                         Label {
                             objectName: "panel-studio-preview-status"
-                            text: root.presetPreviewActive
+                            // A preview on the desktop shows the tried draft,
+                            // which the editor holds as if it were saved.
+                            text: root.presetPreviewActive && !root.showingAuditionDraft
                                 ? qsTr("Preset preview only — no panel is changed")
+                                : root.auditionActive
+                                ? qsTr("On the desktop. Not saved until Apply as Active")
+                                : root.newPanelPicked
+                                ? qsTr("New panel, not on the desktop yet")
                                 : root.hasSettingsChanges
                                     ? (root.livePreviewShown ? qsTr("On the desktop — not saved until Apply")
                                                              : qsTr("Draft only — desktop unchanged"))
                                     : qsTr("Saved settings")
-                            color: root.hasSettingsChanges
-                                    || root.presetPreviewActive
+                            color: root.hasSettingsChanges || root.presetPreviewActive
+                                    || root.auditionActive || root.newPanelPicked
                                 ? root.studioTheme.ready : root.studioTheme.hint
                             font.pixelSize: 10
                         }
@@ -3776,6 +3823,16 @@ Window {
                 onActionRequested: function(action, name) { root.performAuditionAction(action, name); }
             }
 
+            // The preview bar is on every page: saved from a page without
+            // the preset list, which shows the notice itself, it says so here.
+            Kirigami.InlineMessage {
+                objectName: "studio-preset-notice"
+                visible: root.presetNoticeText.length > 0 && !presetBrowser.visible
+                Layout.fillWidth: true
+                type: root.presetNoticeIsError ? Kirigami.MessageType.Warning : Kirigami.MessageType.Positive
+                text: root.presetNoticeText
+            }
+
             RowLayout {
                 visible: root.currentPresetPage !== null && root.currentPresetPage.kind === "panel" && !root.newPanelPicked
                 && !root.profileMode
@@ -3802,6 +3859,25 @@ Window {
                 visible: root.newPanelPicked
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+            }
+
+            // An interrupted profile change switches the settings pages off:
+            // why, and the way to the button that ends it.
+            Kirigami.InlineMessage {
+                objectName: "studio-profile-recovery"
+                visible: root.profileRecoveryWaits && (studioForm.visible || root.currentWidgetsPage)
+                    && !root.newPanelPicked
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Warning
+                text: root.profileRefusal
+                actions: Kirigami.Action {
+                    text: qsTr("Open Profiles")
+                    icon.name: "document-save"
+                    onTriggered: {
+                        root.chooseMainTab(5);
+                        root.setSubTab(0);
+                    }
+                }
             }
 
             StudioForm {
@@ -3885,6 +3961,7 @@ Window {
                 actionsBlocked: !root.profilesService || root.hasPendingChanges || root.auditionBusy
                 notice: root.profileNotice
                 noticeIsError: root.profileNoticeIsError
+                onSelectedIdChanged: root.clearProfileNotice()
                 onActionRequested: function(action, profileId, revision, value) {
                     root.performProfileAction(action, profileId, revision, value);
                 }
@@ -4019,7 +4096,7 @@ Window {
         }
 
         Label {
-            visible: root.hasPendingChanges && root.studioError.length === 0 && root.studioWarning.length === 0
+            visible: (root.hasPendingChanges || studioForm.holdsTypedText) && root.studioError.length === 0 && root.studioWarning.length === 0
             text: qsTr("Pending changes")
             color: root.studioTheme.ready
             font.pixelSize: 10
@@ -4041,7 +4118,9 @@ Window {
             text: qsTr("Apply")
             objectName: "studio-apply"
             icon.name: "dialog-ok-apply"
-            enabled: !root.auditionBusy && root.hasPendingChanges && !root.updateHold
+            // Also with text typed in a box and not entered: pressing the
+            // button leaves the box, and the text counts before it is applied.
+            enabled: !root.auditionBusy && (root.hasPendingChanges || studioForm.holdsTypedText) && !root.updateHold
             onClicked: root.applyStudioChanges()
         }
 
@@ -4114,8 +4193,10 @@ Window {
 
     ColorDialog {
         id: colorDialog
+        objectName: "studio-color-dialog"
 
-        title: qsTr("Choose panel color")
+        // Named by the setting whose colour it chooses.
+        title: root.colorField && root.colorField.label ? root.colorField.label : qsTr("Choose a colour")
         parentWindow: root
         modality: Qt.WindowModal
         // Qt's own colour picker, as it always was: in a widgets application

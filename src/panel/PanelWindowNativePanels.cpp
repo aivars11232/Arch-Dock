@@ -1598,8 +1598,7 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
                            {QStringLiteral("message"), message}};
     };
     if (profileBusy())
-        return failed(QStringLiteral("profile-recovery-or-apply-active"),
-                      profileBusyMessage(tr("A profile is being applied. Try again when it has finished.")));
+        return failed(QStringLiteral("profile-recovery-or-apply-active"), profileRefusal());
 
     ArchDock::RemovedPanelStore store;
     const auto entry = store.entry(key);

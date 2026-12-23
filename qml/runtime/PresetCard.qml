@@ -71,7 +71,7 @@ Rectangle {
             "always": qsTr("always visible"),
             "auto-hide": qsTr("auto-hide"),
             "dodge": qsTr("dodges windows"),
-            "cover": qsTr("windows can cover")
+            "cover": qsTr("hides for maximized windows")
         };
         const mode = String(preset.visibilityMode || "always");
         const visibility = visibilityLabels[mode] || mode;

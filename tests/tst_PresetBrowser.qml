@@ -28,6 +28,21 @@ TestCase {
         SignalSpy {}
     }
 
+    // The window's own Escape, as Panel Studio has it: it counts the times
+    // the window would close.
+    Component {
+        id: closingComponent
+
+        Item {
+            id: closing
+            property int closings: 0
+            Shortcut {
+                sequences: [StandardKey.Cancel]
+                onActivated: ++closing.closings
+            }
+        }
+    }
+
     // What a look card asks of Panel Studio: the look drawn on a plain dock.
     Component {
         id: fakeStudioComponent
@@ -516,10 +531,17 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(renamed.count, 2);
         compare(renamed.signalArguments[1][1], "Keyboard Name");
+        // Escape in the name field ends the rename, not Panel Studio; away
+        // from the field it is the window's.
+        const studioWindow = createTemporaryObject(closingComponent, testCase);
         clickToReveal(browser, "preset-rename-" + id);
         keyClick(Qt.Key_Escape);
         verify(!pending.visible);
         compare(renamed.count, 2);
+        compare(studioWindow.closings, 0);
+        browser.forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(studioWindow.closings, 1);
 
         mouseClick(findChild(browser, "preset-duplicate-" + id));
         compare(duplicated.count, 1);

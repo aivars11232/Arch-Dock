@@ -88,7 +88,7 @@ TestCase {
             "Fallback applied and verified")
         compare(
             VisibilityStatus.problemText(result),
-            "Requested cover could not be applied (cover-controller-unsupported). "
+            "Requested Hide for maximized windows could not be applied (cover-controller-unsupported). "
                 + "Always visible was applied and verified.")
     }
 
