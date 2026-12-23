@@ -1323,7 +1323,8 @@ private:
                                  QStringLiteral("shade"), QStringLiteral("depth"), QStringLiteral("bevel"),
                                  QStringLiteral("colour"), QStringLiteral("ink"), QStringLiteral("sheen"),
                                  QStringLiteral("hole"), QStringLiteral("lean"), QStringLiteral("cut"), QStringLiteral("halo"),
-                                 QStringLiteral("gleam"), QStringLiteral("dim"), QStringLiteral("x"), QStringLiteral("y")}, at);
+                                 QStringLiteral("gleam"), QStringLiteral("dim"), QStringLiteral("covers"),
+                                 QStringLiteral("x"), QStringLiteral("y")}, at);
             oneOf(part, QStringLiteral("kind"), at, {QStringLiteral("ellipse"), QStringLiteral("dome"), QStringLiteral("box"),
                   QStringLiteral("trapezoid"), QStringLiteral("capsule"), QStringLiteral("polygon"), QStringLiteral("strut"),
                   QStringLiteral("branch"), QStringLiteral("crystal"), QStringLiteral("star"), QStringLiteral("ring"),
@@ -1359,7 +1360,8 @@ private:
             bounded(part, QStringLiteral("halo"), at, 0, 24);
             bounded(part, QStringLiteral("gleam"), at, 0.5, 3);
             bounded(part, QStringLiteral("dim"), at, 0, 1);
-            for (const QString flag : {QStringLiteral("alternate"), QStringLiteral("ink"), QStringLiteral("sheen")})
+            for (const QString flag : {QStringLiteral("alternate"), QStringLiteral("ink"), QStringLiteral("sheen"),
+                                       QStringLiteral("covers")})
                 boolean(part, flag, at);
             oneOf(part, QStringLiteral("on"), at, {QStringLiteral("outer"), QStringLiteral("inner")});
             oneOf(part, QStringLiteral("align"), at, {QStringLiteral("base"), QStringLiteral("centre")});

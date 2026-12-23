@@ -702,6 +702,8 @@ void ThemePackageTest::contourMistakesAreRefused_data()
     QTest::addColumn<QString>("pointer");
     QTest::newRow("unknown part member") << QByteArray(R"({"parts":[{"kind":"gem","sparkle":3}]})")
                                          << QStringLiteral("/contour/parts/0/sparkle");
+    QTest::newRow("covers not yes or no") << QByteArray(R"({"parts":[{"kind":"box","covers":"all"}]})")
+                                          << QStringLiteral("/contour/parts/0/covers");
     QTest::newRow("unknown gem cut") << QByteArray(R"({"parts":[{"kind":"gem","cut":"rose"}]})")
                                      << QStringLiteral("/contour/parts/0/cut");
     QTest::newRow("gleam out of range") << QByteArray(R"({"body":{"gleam":9}})") << QStringLiteral("/contour/body/gleam");

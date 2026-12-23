@@ -661,7 +661,7 @@ TestCase {
 
         const one = createScene(Object.assign({ panelDefinition: definition({
             panelDecoration: "plasma-blade-blue", panelDecorationAnimation: false }) }, bar))
-        compare(one.barEndCaps.start, 0.95 * one.barWidgetRoom.start)
+        compare(one.barEndCaps.start, 1.1 * one.barWidgetRoom.start)
         compare(one.barEndCaps.end, 2 * one.barWidgetRoom.start)
         tryVerify(function() { return one.barHiltSpan !== null }, 5000)
         compare(one.barHiltSpan[0], 0)

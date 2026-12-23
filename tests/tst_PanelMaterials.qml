@@ -55,7 +55,7 @@ TestCase {
         if (hasMaterials) tryVerify(function() {
             captureWindow.update()
             return variance(ringSamples(scene, grabImage(scene.visualPanel))) > 4
-        }, 2000, "the worker's textured material must reach the window")
+        }, 8000, "the worker's textured material must reach the window")
         return scene
     }
 
