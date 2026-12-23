@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QUrl>
 
+#include <algorithm>
 #include <limits>
 #include "../updates/UpdateHold.h"
 
@@ -162,6 +163,7 @@ std::optional<IconOverrideTransactionDraft> IconOverrideTransaction::prepare(
     }
 
     PanelDefinition candidate = currentPanel;
+    candidate.iconStyle.perEntryOverrides.remove(request.formerIdentity);
     if (request.reset)
     {
         candidate.iconStyle.perEntryOverrides.remove(identity);
@@ -224,15 +226,38 @@ std::optional<IconOverrideTransactionDraft> IconOverrideTransaction::prepare(
     };
 }
 
+QString IconOverrideTransaction::formerIdentity(
+    const PanelDefinition &panel,
+    const QVariantMap &entry)
+{
+    const QString former = IconEntryIdentity::formerForEntry(entry);
+    if (former.isEmpty() || !panel.iconStyle.perEntryOverrides.contains(former))
+    {
+        return {};
+    }
+    const QStringList entryIds = panel.content.canonicalEntryOrder();
+    const bool anotherEntrys = std::any_of(
+        entryIds.cbegin(), entryIds.cend(), [&former](const QString &entryId)
+        {
+            return IconEntryIdentity::forApplication(entryId) == former;
+        });
+    return anotherEntrys ? QString{} : former;
+}
+
 QVariantMap IconOverrideTransaction::resolve(
     const PanelDefinition &panel,
     const QString &entryIdentity,
     const QString &baseGlyph,
     const QString &baseLabel,
-    const StyleResolver &styleResolver)
+    const StyleResolver &styleResolver,
+    const QString &formerIdentity)
 {
     const QString identity = entryIdentity.trimmed();
-    const auto match = panel.iconStyle.perEntryOverrides.constFind(identity);
+    auto match = panel.iconStyle.perEntryOverrides.constFind(identity);
+    if (match == panel.iconStyle.perEntryOverrides.cend())
+    {
+        match = panel.iconStyle.perEntryOverrides.constFind(formerIdentity);
+    }
     const bool overridden = IconEntryIdentity::isValid(identity) &&
         match != panel.iconStyle.perEntryOverrides.cend();
     const PanelIconStyleDefinition::EntryOverride override = overridden

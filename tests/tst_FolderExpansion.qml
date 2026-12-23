@@ -1250,6 +1250,68 @@ TestCase {
         host.mainItem.dismissRequested()
         tryCompare(host, "visible", false)
     }
+    // Another folder opened while the last one is shown, or closes still,
+    // starts at its first children, at once; the same folder opened again
+    // meanwhile stays where it was scrolled to.
+    function test_anotherFolderStartsAtItsFirstChildren_data() {
+        return [
+            { tag: "popup-shown", along: false, closing: false },
+            { tag: "popup-closing", along: false, closing: true },
+            { tag: "along-the-dock-shown", along: true, closing: false },
+            { tag: "along-the-dock-closing", along: true, closing: true }
+        ]
+    }
+    function test_anotherFolderStartsAtItsFirstChildren(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = screen.width / 2 - icon.width / 2
+        icon.y = screen.height / 2 - icon.height / 2
+        const samples = []
+        for (let k = 0; k < 91; ++k) {
+            const a = -Math.PI / 3 + 2 * Math.PI / 3 * k / 90
+            samples.push({ x: icon.x + icon.width / 2 - 150 + 214 * Math.cos(a),
+                           y: icon.y + icon.height / 2 + 214 * Math.sin(a), scale: 1 })
+        }
+        const folder = function(name) { return { status: "ready", appId: name, entries: rows(48) } }
+        const common = { folderItem: icon, reducedMotion: false, folderSpeed: 1000, snapshot: folder("one") }
+        const host = data.along
+            ? createTemporaryObject(trackHostComponent, testCase, Object.assign({
+                iconSize: 48, trackSamples: function() { return samples } }, common))
+            : createTemporaryObject(hostComponent, testCase, Object.assign({
+                folderLayout: "grid", panelEdge: "bottom" }, common))
+        verify(host.openFolder())
+        const content = host.mainItem
+        const viewport = findChild(content, "folderViewport")
+        const scrolled = function() { return data.along ? content.trackOffset : viewport.contentY }
+        tryVerify(function() { return host.visible && content.openingProgress > 0 && !content.openingInProgress }, 5000)
+        if (data.along) {
+            content.moveAlong(3)
+            tryCompare(content, "trackOffset", 3)
+        } else {
+            viewport.contentY = 100
+            tryCompare(viewport, "contentY", 100)
+        }
+        const again = function(name) {
+            if (data.closing) {
+                host.closeFolder()
+                verify(content.closing)
+            }
+            host.snapshot = folder(name)
+            verify(host.openFolder())
+            verify(host.visible && !content.closing, "the window stays shown")
+        }
+        again("one")
+        compare(scrolled(), data.along ? 3 : 100, "the same folder")
+        again("two")
+        compare(scrolled(), 0, "another folder")
+        compare(content.selectedChildId, "child-0")
+        verify(!content.keyboardSelection)
+        host.interactionAllowed = false
+        tryCompare(host, "visible", false)
+    }
     // A child's icon and its name's text as drawn, in `item`'s pixels.
     function drawnParts(item, child, index) {
         const size = item.iconSize * child.drawnScale

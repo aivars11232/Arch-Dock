@@ -232,14 +232,21 @@ QQC2.Pane {
         openingPhase = opened && reducedMotion ? 1 : 0
         if (opened) {
             if (!reducedMotion) runPhase(1)
-            viewport.cancelFlick()
-            // Every opening starts at its first children: a ring's first one
-            // stands beside the folder.
-            viewport.contentX = 0
-            viewport.contentY = 0
-            selectedChildId = entries.length ? String(entries[0].id) : ""
-            keyboardSelection = false
+            toStart()
         }
+    }
+    // Every opening starts at its first children: a ring's first one stands
+    // beside the folder. Another folder opened while the last one is still
+    // shown starts there too (FolderExpansionHost.openFolder).
+    function toStart() {
+        viewport.cancelFlick()
+        // At once: the contents glide only while the keys choose no child.
+        selectedChildId = ""
+        keyboardSelection = true
+        viewport.contentX = 0
+        viewport.contentY = 0
+        keyboardSelection = false
+        selectedChildId = entries.length ? String(entries[0].id) : ""
     }
 
     function indexForId(id) {

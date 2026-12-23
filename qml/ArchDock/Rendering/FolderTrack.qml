@@ -305,12 +305,18 @@ Item {
         openingPhase = opened && reducedMotion ? 1 : 0
         if (opened) {
             if (!reducedMotion) runPhase(1)
-            trackOffset = 0
-            travelTarget = 0
-            wheelRemainder = 0
-            selectedChildId = entries.length ? String(entries[0].id) : ""
-            keyboardSelection = false
+            toStart()
         }
+    }
+    // Every opening starts at its first children; another folder opened while
+    // the last one is still shown too (FolderTrackHost.openFolder).
+    function toStart() {
+        travelAnimation.stop()
+        trackOffset = 0
+        travelTarget = 0
+        wheelRemainder = 0
+        selectedChildId = entries.length ? String(entries[0].id) : ""
+        keyboardSelection = false
     }
     onEntriesChanged: if (indexForId(selectedChildId) < 0)
         selectedChildId = entries.length ? String(entries[0].id) : ""

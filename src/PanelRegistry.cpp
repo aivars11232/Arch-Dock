@@ -2520,7 +2520,8 @@ QVariantMap PanelRegistry::resolveIconEntryOverride(
             const QVariantMap style = resolveStyle(styleReference);
             styleCache->insert(styleReference, style);
             return style;
-        });
+        },
+        ArchDock::IconOverrideTransaction::formerIdentity(definition, entry));
 }
 
 std::optional<QVariantMap> PanelRegistry::iconStyleRuntimeProjection(

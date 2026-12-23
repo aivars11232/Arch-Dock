@@ -563,7 +563,8 @@ QVariantMap PanelWindow::commitIconOverrideTransaction(
          expectedRevision,
          entryIdentity,
          overrideValues,
-         reset},
+         reset,
+         ArchDock::IconOverrideTransaction::formerIdentity(*current, entryAfterCommit)},
         &outcome,
         [this](const QString &styleReference)
         {

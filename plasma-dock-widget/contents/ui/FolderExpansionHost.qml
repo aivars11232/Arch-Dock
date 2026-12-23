@@ -11,6 +11,8 @@ import org.kde.plasma.core as PlasmaCore
 PlasmaCore.Dialog {
     id: root
     property var snapshot: ({ status: "unavailable", entries: [] })
+    // The folder last opened here, by its icon.
+    property string openedAppId: ""
     property string folderTitle: ""
     property string folderLayout: "fan"
     property int folderSpeed: 260
@@ -131,6 +133,11 @@ PlasmaCore.Dialog {
     }
     function openFolder() {
         if (!interactionAllowed || !folderItem || !placementItem) return false
+        // A folder opened while the last one is shown or closing keeps the
+        // window, but not how far the last one was scrolled.
+        const appId = String((snapshot && snapshot.appId) || "")
+        if (appId !== openedAppId) content.toStart()
+        openedAppId = appId
         chooseSide()
         // A hidden popup draws no frame, so its contents are not laid out and
         // it still has the last folder's height: an edge panel's popup is

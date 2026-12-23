@@ -126,6 +126,80 @@ TestCase {
         compare(activation.count, 0)
     }
 
+    // A window that changes, comes or goes leaves the others' rows, and how
+    // far the list is scrolled, as they are.
+    function test_changedWindowsKeepTheListAndItsRows() {
+        const item = popup()
+        const list = findChild(item, "windowPreviewList")
+        const many = function(count) {
+            const result = []
+            for (let index = 0; index < count; ++index)
+                result.push({ windowId: "w" + index, title: "Window " + index, active: index === 0,
+                    minimized: false, canActivate: true, canMinimize: true, canClose: true })
+            return result
+        }
+        item.windows = many(10)
+        item.height = item.implicitHeight
+        compare(list.height, 320, "as high as the list may be")
+        verify(waitForRendering(item))
+        tryCompare(list, "contentHeight", 520)
+        list.contentY = 150
+        tryVerify(function() { return findChild(item, "window-preview-w8") !== null })
+        const row = findChild(item, "window-preview-w5")
+        verify(row !== null)
+
+        // One changes its title, another is minimized.
+        const changed = many(10)
+        changed[5].title = "Another page"
+        changed[4].minimized = true
+        item.windows = changed
+        verify(row.text.indexOf("Another page") >= 0)
+        wait(50)
+        compare(list.contentY, 150)
+        verify(findChild(item, "window-preview-w5") === row, "the same row")
+        verify(findChild(item, "window-preview-w4").text.indexOf("Minimized") >= 0)
+
+        // One closes below, one opens at the end, two change places.
+        changed.splice(7, 1)
+        changed.push(many(11)[10])
+        const moved = changed[5]
+        changed[5] = changed[6]
+        changed[6] = moved
+        item.windows = changed
+        tryVerify(function() { return findChild(item, "window-preview-w7") === null })
+        compare(list.contentY, 150)
+        verify(findChild(item, "window-preview-w5") === row, "the same row")
+        tryCompare(row, "y", 6 * 52)
+
+        item.windows = many(2)
+        compare(list.height, 104, "the list is as high as its rows")
+        tryCompare(list, "contentY", 0)
+    }
+
+    // The list opened for another application starts at its first window,
+    // however far the last one was scrolled.
+    function test_anotherApplicationsWindowsStartAtTheTop() {
+        const item = popup()
+        const list = findChild(item, "windowPreviewList")
+        const windowsOf = function(application) {
+            const result = []
+            for (let index = 0; index < 10; ++index)
+                result.push({ windowId: application + index, title: "Window " + index, active: false,
+                    minimized: false, canActivate: true, canMinimize: true, canClose: true })
+            return result
+        }
+        item.windows = windowsOf("one-")
+        item.height = item.implicitHeight
+        verify(waitForRendering(item))
+        tryCompare(list, "contentHeight", 520)
+        list.contentY = 150
+        item.windows = windowsOf("two-")
+        compare(list.contentY, list.originY)
+        wait(50)
+        compare(list.contentY, list.originY)
+        verify(findChild(item, "window-preview-two-0") !== null)
+    }
+
     function test_rapidReplacementRejectsStaleActions() {
         const item = popup()
         let removedId = "two"

@@ -35,8 +35,7 @@ Item {
     ]
 
     readonly property real iconSize: Number(configuration.iconSize || 52) // applet
-    readonly property real spacing: configuration.spacing === undefined ? 8 : Number(configuration.spacing) // applet
-    readonly property real baseCellSize: iconSize + Math.max(4, spacing) // applet
+    readonly property real baseCellSize: LayoutEngine.edgeCellSize(iconSize) // applet
     readonly property real magnification: Number(configuration.magnification || 1.65) // applet
     readonly property int motionDuration: configuration.reducedMotion // applet
         ? 0 : Math.max(80, Math.min(1200, // applet

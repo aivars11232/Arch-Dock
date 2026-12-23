@@ -403,13 +403,17 @@ TestCase {
                      Kirigami.Units.largeSpacing + (data.magnified ? 60 * 0.65 : 0), 1e-6)
     }
 
-    // The cell grows with the spacing from 4 on; 0 is a spacing like any
-    // other, and none set is 8.
+    // The spacing moves the icons apart and never changes their size, which
+    // the panel's thickness holds; 0 is a spacing like any other, and none
+    // set is 8.
     function test_edgePanelPictureTakesEverySpacing() {
         const preview = createEdgePreview("bottom", "plasma", {})
-        for (const [spacing, cell] of [[0, 56], [1, 56], [4, 56], [8, 60], [12, 64], [undefined, 60]]) {
+        for (const [spacing, gap] of [[0, 0], [1, 1], [4, 4], [8, 8], [48, 48], [undefined, 8]]) {
             preview.panelDefinition = edgeDefinition("bottom", { spacing: spacing })
-            compare(Number(preview.dockRow.cell), cell, "spacing " + spacing)
+            compare(Number(preview.dockRow.cell), 60, "the icon's cell at spacing " + spacing)
+            const scene = preview.panelSceneItem
+            compare(scene.iconSize, 60)
+            compare(scene.iconSpacing, gap, "the gap at spacing " + spacing)
         }
     }
 

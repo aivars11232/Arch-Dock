@@ -17,10 +17,48 @@ QQC2.Pane {
 
     objectName: "windowPreviewPopup"
     implicitWidth: 340
-    implicitHeight: heading.implicitHeight + Math.min(windowList.contentHeight, 320) + 24
+    implicitHeight: heading.implicitHeight + listHeight + 24
     padding: 8
     focus: true
     activeFocusOnTab: true
+
+    // The list's rows, by window. A window that changes, comes or goes leaves
+    // every other row where it is, with its thumbnail and a press on its
+    // buttons, and the list where it was scrolled to: a plain array as the
+    // model would make all rows anew, from the top. Each row reads its window
+    // from `windows`.
+    readonly property ListModel windowRows: ListModel {}
+    // The list's height comes from its rows' number: the list itself learns
+    // of new rows only with the next frame, and the popup is sized before it
+    // is shown.
+    readonly property int rowHeight: 52
+    readonly property real listHeight: Math.min(windowRows.count * rowHeight, 320)
+    function synchronizeRows() {
+        const wanted = (windows || []).map(window => String(window.windowId))
+        for (let row = windowRows.count - 1; row >= 0; --row) {
+            if (!wanted.includes(windowRows.get(row).windowId))
+                windowRows.remove(row)
+        }
+        const otherList = windowRows.count === 0 && wanted.length > 0
+        for (let place = 0; place < wanted.length; ++place) {
+            let row = place
+            while (row < windowRows.count && windowRows.get(row).windowId !== wanted[place])
+                ++row
+            if (row === windowRows.count)
+                windowRows.insert(place, { windowId: wanted[place] })
+            else if (row !== place)
+                windowRows.move(row, place, 1)
+        }
+        while (windowRows.count > wanted.length)
+            windowRows.remove(windowRows.count - 1)
+        // Another application's windows start at the top. The list takes in
+        // its new rows first, which it does by itself only with a frame.
+        if (otherList && windowList) {
+            windowList.forceLayout()
+            windowList.positionViewAtBeginning()
+        }
+    }
+    Component.onCompleted: synchronizeRows()
 
     function indexForId(windowId) {
         const current = windows || []
@@ -66,6 +104,7 @@ QQC2.Pane {
     }
 
     onWindowsChanged: {
+        synchronizeRows()
         if (!windows || windows.length === 0) {
             selectedWindowId = ""
             dismissRequested()
@@ -96,32 +135,36 @@ QQC2.Pane {
             id: windowList
             objectName: "windowPreviewList"
             width: parent.width
-            height: Math.min(contentHeight, 320)
-            model: root.windows
+            height: root.listHeight
+            model: root.windowRows
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
             delegate: QQC2.ItemDelegate {
                 id: row
-                required property var modelData
+                required property string windowId
+                readonly property var shownWindow: {
+                    const index = root.indexForId(windowId)
+                    return index < 0 ? ({}) : root.windows[index]
+                }
                 width: windowList.width
-                height: 52
-                objectName: "window-preview-" + String(modelData.windowId)
-                text: String(modelData.title || qsTr("Untitled window"))
-                    + (modelData.minimized ? qsTr(" — Minimized")
-                       : modelData.active ? qsTr(" — Active") : "")
-                enabled: modelData.canActivate === true || modelData.canMinimize === true
-                    || modelData.canClose === true
-                highlighted: String(modelData.windowId) === root.selectedWindowId
+                height: root.rowHeight
+                objectName: "window-preview-" + row.windowId
+                text: String(shownWindow.title || qsTr("Untitled window"))
+                    + (shownWindow.minimized ? qsTr(" — Minimized")
+                       : shownWindow.active ? qsTr(" — Active") : "")
+                enabled: shownWindow.canActivate === true || shownWindow.canMinimize === true
+                    || shownWindow.canClose === true
+                highlighted: row.windowId === root.selectedWindowId
                 Accessible.name: text
-                onClicked: root.activateWindow(String(modelData.windowId))
+                onClicked: root.activateWindow(row.windowId)
 
                 contentItem: Row {
                     spacing: 8
                     Loader {
                         id: thumbnail
-                        readonly property string thumbnailWindowId: String(row.modelData.windowId)
+                        readonly property string thumbnailWindowId: row.windowId
                         // PipeWire pauses an invisible item. Allow its first
                         // frame to arrive before reserving thumbnail space.
                         width: item && item.ready === true ? 72 : 0
@@ -151,30 +194,30 @@ QQC2.Pane {
                         visible: stateAction.visible || closeAction.visible
                         QQC2.ToolButton {
                             id: stateAction
-                            objectName: "window-state-" + String(row.modelData.windowId)
+                            objectName: "window-state-" + row.windowId
                             width: 36; height: 40
-                            visible: row.modelData.canMinimize === true
-                            icon.name: row.modelData.minimized ? "window-restore" : "window-minimize"
-                            text: row.modelData.minimized ? qsTr("Restore") : qsTr("Minimize")
+                            visible: row.shownWindow.canMinimize === true
+                            icon.name: row.shownWindow.minimized ? "window-restore" : "window-minimize"
+                            text: row.shownWindow.minimized ? qsTr("Restore") : qsTr("Minimize")
                             display: QQC2.AbstractButton.IconOnly
-                            Accessible.name: text + " " + String(row.modelData.title || "")
+                            Accessible.name: text + " " + String(row.shownWindow.title || "")
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.text: text
-                            onClicked: root.requestWindowAction(String(row.modelData.windowId),
-                                row.modelData.minimized ? "restore" : "minimize")
+                            onClicked: root.requestWindowAction(row.windowId,
+                                row.shownWindow.minimized ? "restore" : "minimize")
                         }
                         QQC2.ToolButton {
                             id: closeAction
-                            objectName: "window-close-" + String(row.modelData.windowId)
+                            objectName: "window-close-" + row.windowId
                             width: 36; height: 40
-                            visible: row.modelData.canClose === true
+                            visible: row.shownWindow.canClose === true
                             icon.name: "window-close"
                             text: qsTr("Close")
                             display: QQC2.AbstractButton.IconOnly
-                            Accessible.name: text + " " + String(row.modelData.title || "")
+                            Accessible.name: text + " " + String(row.shownWindow.title || "")
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.text: text
-                            onClicked: root.requestWindowAction(String(row.modelData.windowId), "close")
+                            onClicked: root.requestWindowAction(row.windowId, "close")
                         }
                     }
                 }

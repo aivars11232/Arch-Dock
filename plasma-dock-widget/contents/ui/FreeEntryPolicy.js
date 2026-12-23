@@ -1,8 +1,8 @@
 .pragma library
 
-// Small rules for free panel entries in the applet: which entry ids are
-// pinned URLs, when entries take input, and what a free panel keeps showing
-// when the backend is unavailable.
+// Small rules for panel entries in the applet: which entry ids are pinned
+// URLs, when entries take input, what a free panel keeps showing when the
+// backend is unavailable, and where in its row an icon let go lands.
 
 const freeUrlPrefix = "free-url:";
 
@@ -51,4 +51,50 @@ function panelEntryId(entries, appId) {
 function actionAppId(entries, appId) {
     const entry = entryFor(entries, appId);
     return entry && entry.runningAppId ? String(entry.runningAppId) : String(appId || "");
+}
+
+// Where an icon let go at `point` goes: the id of the entry it lands before,
+// "" for the last place, or null when the row stays as it is. `row` holds the
+// panel's entries in their order,
+//     { id, x, y, shown, seated, movable, segment },
+// with the middle of each as drawn; the entry `targetId` is the nearest one
+// shown. Which side of it the point lies on follows from its neighbours as
+// drawn, so a row along a side edge, turned, curved or run from right to left
+// comes out the same. On a `closed` path the last and the first entry are
+// neighbours. An entry in the decoration's seat is not in the row, and an icon
+// moves within its own segment, among the entries that can be moved.
+function placeBefore(row, movedId, targetId, point, closed) {
+    const drawn = row.filter(entry => entry.shown && !entry.seated);
+    const order = row.filter(entry => !entry.seated && entry.id !== movedId);
+    const moved = row.find(entry => entry.id === movedId);
+    const at = order.findIndex(entry => entry.id === targetId);
+    const near = drawn.findIndex(entry => entry.id === targetId);
+    if (!moved || !moved.movable || at < 0 || near < 0)
+        return null;
+
+    const target = drawn[near];
+    const wraps = closed && drawn.length > 2;
+    // The way from the target to the entry drawn `step` places on, shorter the
+    // farther off that one stands: where a grid breaks into its next row, or
+    // an open path's travel has carried the first icon round behind the last,
+    // the neighbour at the target's side tells the row's direction. Nothing
+    // past the row's ends.
+    function way(step) {
+        const other = drawn[wraps ? (near + step + drawn.length) % drawn.length : near + step];
+        const x = other ? other.x - target.x : 0;
+        const y = other ? other.y - target.y : 0;
+        const square = x * x + y * y || 1;
+        return { x: x / square, y: y / square };
+    }
+    const next = way(1);
+    const previous = way(-1);
+    const past = (point.x - target.x) * (next.x - previous.x)
+        + (point.y - target.y) * (next.y - previous.y) > 0;
+
+    const place = past ? at + 1 : at;
+    // The place it stands at already.
+    if (!moved.seated && place === row.slice(0, row.indexOf(moved)).filter(entry => !entry.seated).length)
+        return null;
+    const beside = entry => entry !== undefined && entry.movable && entry.segment === moved.segment;
+    return beside(order[place]) ? order[place].id : beside(order[place - 1]) ? "" : null;
 }

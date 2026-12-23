@@ -30,6 +30,9 @@ struct IconOverrideTransactionRequest
     QString entryIdentity;
     QVariantMap overrideValues;
     bool reset = false;
+    // Where an older record keeps this entry's override (formerIdentity);
+    // a change moves it to the entry's identity, a reset removes it.
+    QString formerIdentity{};
 };
 
 struct IconOverrideTransactionDraft
@@ -70,12 +73,21 @@ public:
         IconOverrideTransactionOutcome *outcome,
         const StyleValidator &styleValidator = {});
 
+    // The identity an older record keeps the entry's override under, or empty:
+    // the panel has none there, or it belongs to another entry of the panel.
+    [[nodiscard]] static QString formerIdentity(
+        const PanelDefinition &panel,
+        const QVariantMap &entry);
+
+    // The override under `formerIdentity` counts while there is none under
+    // `entryIdentity`.
     [[nodiscard]] static QVariantMap resolve(
         const PanelDefinition &panel,
         const QString &entryIdentity,
         const QString &baseGlyph,
         const QString &baseLabel,
-        const StyleResolver &styleResolver);
+        const StyleResolver &styleResolver,
+        const QString &formerIdentity = {});
 
     [[nodiscard]] static QString statusName(
         IconOverrideTransactionStatus status);

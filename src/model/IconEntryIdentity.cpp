@@ -64,10 +64,13 @@ QString IconEntryIdentity::forFreeUrl(const QUrl &url)
     {
         return {};
     }
-    const QFileInfo fileInfo(url.toLocalFile());
-    const QString path = fileInfo.exists() && !fileInfo.canonicalFilePath().isEmpty()
-        ? fileInfo.canonicalFilePath()
-        : fileInfo.absoluteFilePath();
+    // Links stay unresolved: a Flatpak application's launcher is a link into
+    // a folder that every update of the application replaces.
+    return forFreePath(QFileInfo(url.toLocalFile()).absoluteFilePath());
+}
+
+QString IconEntryIdentity::forFreePath(const QString &path)
+{
     if (path.isEmpty())
     {
         return {};
@@ -93,6 +96,22 @@ QString IconEntryIdentity::forEntry(const QVariantMap &entry)
         return supplied;
     }
     return {};
+}
+
+QString IconEntryIdentity::formerForEntry(const QVariantMap &entry)
+{
+    const QString appId = entry.value(QStringLiteral("appId")).toString().trimmed();
+    if (!appId.startsWith(QStringLiteral("free-url:"), Qt::CaseInsensitive))
+    {
+        return {};
+    }
+    const QUrl url = QUrl::fromEncoded(appId.mid(9).toUtf8(), QUrl::StrictMode);
+    if (!url.isLocalFile())
+    {
+        return {};
+    }
+    const QString former = forFreePath(QFileInfo(url.toLocalFile()).canonicalFilePath());
+    return former == forEntry(entry) ? QString{} : former;
 }
 
 bool IconEntryIdentity::isValid(const QString &identity)

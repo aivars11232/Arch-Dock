@@ -762,13 +762,13 @@ TestCase {
         wait(50)
         mousePress(source, 20, 20)
         mouseMove(source, 50, 20, 20)
-        mouseMove(source, 152, 20, 20)
+        mouseMove(source, 180, 20, 20)
         wait(30)
         compare(calls.length, 0, "hover alone must not persist a reorder")
-        mouseRelease(source, 152, 20)
+        mouseRelease(source, 180, 20)
         wait(30)
         compare(calls.length, data.edit || !data.accept ? 0 : 1)
-        if (calls.length) compare(JSON.stringify(calls[0]), '["source","target"]')
+        if (calls.length) compare(JSON.stringify(calls[0]), '["source",""]', "past the last icon")
         compare(source.dragging, false, "release clears the drag guard")
         mouseMove(host.contentItem, 350, 180)
         wait(20)
@@ -778,6 +778,11 @@ TestCase {
     function test_iconLetGoBetweenIcons_data() {
         return [
             { tag: "in-the-gap", x: 206, seat: false, calls: ["first", "third"] },
+            { tag: "in-the-gap-nearer-the-icon-before", x: 190, seat: false, calls: ["first", "third"] },
+            { tag: "last-icon-in-the-first-gap", moved: 2, x: 70, seat: false, calls: ["third", "second"] },
+            { tag: "past-the-last-icon", x: 300, seat: false, calls: ["first", ""] },
+            { tag: "before-the-first-icon", moved: 2, x: 20, seat: false, calls: ["third", "first"] },
+            { tag: "beside-its-neighbour", moved: 2, x: 170, seat: false, calls: [] },
             { tag: "above-an-icon", x: 250, y: -15, seat: false, calls: ["first", "third"] },
             { tag: "at-its-own-place", x: 50, seat: false, calls: [] },
             { tag: "just-beside-its-own-place", x: 90, seat: false, calls: [] },
@@ -786,8 +791,8 @@ TestCase {
     }
 
     // As a panel holds them, each icon in a place of its own: let go beside
-    // the others, an icon moves before the nearest; at its own place it
-    // stays, and the decoration's seat comes first.
+    // the others, an icon moves to that side of the nearest; at its own place
+    // it stays, and the decoration's seat comes first.
     function test_iconLetGoBetweenIcons(data) {
         const host = createTemporaryObject(hostWindowComponent, testCase, { width: 400 })
         verify(host !== null)
@@ -807,16 +812,139 @@ TestCase {
                 reorder: function(from, before) { calls.push(from, before); return true } }, place))
         }
         wait(50)
-        const source = items[0]
+        const source = items[data.moved || 0]
+        const x = data.x - 20 - 100 * (data.moved || 0)
         const y = data.y === undefined ? 30 : data.y
         mousePress(source, 20, 20)
         mouseMove(source, 100, 20, 20)
-        mouseMove(source, data.x - 20, y, 20)
+        mouseMove(source, x, y, 20)
         wait(30)
         compare(calls.length, 0, "nothing moves before the icon is let go")
-        mouseRelease(source, data.x - 20, y)
+        mouseRelease(source, x, y)
         wait(30)
         compare(JSON.stringify(calls), JSON.stringify(data.calls))
         compare(source.dragging, false)
+    }
+
+    // Two icons in places of their own, as a panel holds them, and the one
+    // hovered number the panel keeps for them.
+    property int panelHovered: -1
+    function hoverPair() {
+        const host = createTemporaryObject(hostWindowComponent, testCase, { width: 400 })
+        verify(host !== null)
+        verify(waitForRendering(host.contentItem))
+        panelHovered = -1
+        const items = []
+        for (let index = 0; index < 2; ++index) {
+            const place = createTemporaryObject(placeComponent, host.contentItem,
+                                                { x: 40 + index * 160, y: 80, width: 60, height: 60 })
+            verify(place !== null)
+            items.push(createEntry({ entry: entry({ appId: "icon-" + index }), entryIndex: index,
+                magnificationEnabled: false,
+                hoveredIndex: Qt.binding(function() { return testCase.panelHovered }),
+                setHoveredIndex: function(value) { testCase.panelHovered = value } }, place))
+        }
+        wait(50)
+        return items
+    }
+
+    // An icon before the hovered one comes or goes: the hover stays with the
+    // icon under the resting pointer.
+    function test_hoverFollowsItsIconToANewPlace() {
+        const icon = hoverPair()[0]
+        mouseMove(icon, 30, 30)
+        tryCompare(testCase, "panelHovered", 0)
+        icon.entryIndex = 4
+        compare(panelHovered, 4)
+        mouseMove(icon, 30, -60)
+        tryCompare(testCase, "panelHovered", -1)
+        icon.entryIndex = 5
+        compare(panelHovered, -1, "an icon the pointer is not on takes no hover")
+    }
+
+    // An icon that takes no input is not hovered, whichever icons come or go
+    // before it while the pointer rests there.
+    function test_iconWithoutInputTakesNoHover() {
+        const icon = hoverPair()[0]
+        mouseMove(icon, 30, 30)
+        tryCompare(testCase, "panelHovered", 0)
+        icon.inputEnabled = false
+        compare(panelHovered, -1)
+        icon.entryIndex = 3
+        compare(panelHovered, -1)
+    }
+
+    // The hovered icon goes away: nothing is hovered, unless another icon is.
+    function test_hoverEndsWithItsIcon() {
+        const items = hoverPair()
+        mouseMove(items[0], 30, 30)
+        tryCompare(testCase, "panelHovered", 0)
+        items[0].destroy()
+        tryCompare(testCase, "panelHovered", -1)
+
+        const others = hoverPair()
+        mouseMove(others[1], 30, 30)
+        tryCompare(testCase, "panelHovered", 1)
+        others[0].entryIndex = 1
+        others[0].destroy()
+        wait(50)
+        compare(panelHovered, 1, "an icon the pointer is not on ends no hover")
+    }
+
+    // The leave of one icon may come after the enter of the next.
+    function test_lateLeaveKeepsTheNextIconsHover() {
+        const icon = hoverPair()[0]
+        mouseMove(icon, 30, 30)
+        tryCompare(testCase, "panelHovered", 0)
+        panelHovered = 1
+        mouseMove(icon, 30, -60)
+        tryCompare(findChild(icon, "dockEntryPointerTarget"), "containsMouse", false)
+        compare(panelHovered, 1)
+    }
+
+    // Dragged a little and let go at its own place, the icon is hovered still.
+    function test_iconLetGoAtItsOwnPlaceStaysHovered() {
+        const icon = hoverPair()[0]
+        mousePress(icon, 20, 20)
+        mouseMove(icon, 50, 20, 20)
+        mouseMove(icon, 90, 20, 20)
+        verify(icon.dragging)
+        mouseMove(icon, 30, 20, 20)
+        mouseRelease(icon, 30, 20)
+        verify(!icon.dragging)
+        compare(panelHovered, 0)
+    }
+
+    // The Sort By or Icon Size in use picked once more stays ticked: the
+    // panel's answer is the same then, and nothing sets the tick again.
+    function test_folderViewPickedAgainKeepsItsTick_data() {
+        return [
+            { tag: "sort", menu: "folderSortMenu", used: "folder-sort-type", other: "folder-sort-date",
+              view: { sort: "type" }, next: { sort: "date" } },
+            { tag: "size", menu: "folderSizeMenu", used: "folder-size-very-small", other: "folder-size-small",
+              view: { iconSize: "very-small" }, next: { iconSize: "small" } }
+        ]
+    }
+    function test_folderViewPickedAgainKeepsItsTick(data) {
+        const picked = []
+        const item = createHostedEntry({ entry: entry({ isFolder: true, folderView: data.view }),
+            setFolderView: function(appId, values) { picked.push(values) } })
+        const menu = findChild(item, data.menu)
+        verify(menu !== null)
+        // Opened alone, beside the icon.
+        menu.parent = item
+        menu.open()
+        tryCompare(menu, "opened", true)
+        const used = findChild(item, data.used)
+        const other = findChild(item, data.other)
+        verify(used !== null && used.checked)
+        verify(other !== null && !other.checked)
+        verify(waitForRendering(used))
+        mouseClick(used, used.width / 2, used.height / 2)
+        tryCompare(menu, "visible", false)
+        compare(JSON.stringify(picked), JSON.stringify([data.view]))
+        verify(used.checked, "still ticked")
+        item.entry = entry({ isFolder: true, folderView: data.next })
+        verify(other.checked && !used.checked, "another choice moves the tick")
     }
 }

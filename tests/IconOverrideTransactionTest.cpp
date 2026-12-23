@@ -1,10 +1,13 @@
+#include "model/IconEntryIdentity.h"
 #include "panel/IconOverrideTransaction.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 
+using ArchDock::IconEntryIdentity;
 using ArchDock::IconOverrideTransaction;
 using ArchDock::IconOverrideTransactionOutcome;
 using ArchDock::IconOverrideTransactionRequest;
@@ -46,6 +49,7 @@ private slots:
     void resolutionUsesOverrideThenPanelThenSafeStyleFallback();
     void tileDefaultYieldsToAnExplicitEntryOverride();
     void unavailableStoredOverrideFallsBackThroughPanelStyle();
+    void overrideOfAnOlderRecordIsFoundMovedAndRemoved();
 };
 
 void IconOverrideTransactionTest::completeOverrideIsTypedRevisionedAndRoundTrips()
@@ -335,6 +339,67 @@ void IconOverrideTransactionTest::unavailableStoredOverrideFallsBackThroughPanel
     QVERIFY(resolved.value(QStringLiteral("styleFallbackApplied")).toBool());
     QCOMPARE(resolved.value(QStringLiteral("styleFallbackReason")).toString(),
              QStringLiteral("unknown-style"));
+}
+
+// Older records keep a linked launcher's override under the file the link
+// leads to.
+void IconOverrideTransactionTest::overrideOfAnOlderRecordIsFoundMovedAndRemoved()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = QFileInfo(directory.path()).canonicalFilePath();
+    const QString target = root + QStringLiteral("/target.desktop");
+    const QString link = root + QStringLiteral("/link.desktop");
+    QFile file(target);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QVERIFY(QFile::link(target, link));
+    const QVariantMap entry{{QStringLiteral("appId"),
+        ArchDock::PanelContent::urlEntryId(QUrl::fromLocalFile(link).toString())}};
+    const QString identity = IconEntryIdentity::forEntry(entry);
+    const QString former = IconEntryIdentity::forFreeUrl(QUrl::fromLocalFile(target));
+    QVERIFY(former != identity);
+
+    PanelDefinition panel = PanelDefinition::defaults(
+        QStringLiteral("free"), QStringLiteral("Free"), QStringLiteral("free"), false);
+    panel.content.urls = {QUrl::fromLocalFile(link).toString()};
+    // Nothing is kept there yet.
+    QVERIFY(IconOverrideTransaction::formerIdentity(panel, entry).isEmpty());
+    PanelIconStyleDefinition::EntryOverride old;
+    old.customLabel = QStringLiteral("Old");
+    panel.iconStyle.perEntryOverrides.insert(former, old);
+    QCOMPARE(IconOverrideTransaction::formerIdentity(panel, entry), former);
+    const auto label = [&](const PanelDefinition &shown) {
+        return IconOverrideTransaction::resolve(shown, identity, QStringLiteral("folder"), QStringLiteral("Base"), {},
+                                                IconOverrideTransaction::formerIdentity(shown, entry))
+            .value(QStringLiteral("resolvedLabel")).toString();
+    };
+    QCOMPARE(label(panel), QStringLiteral("Old"));
+
+    // A change moves it, a reset takes it away.
+    IconOverrideTransactionOutcome outcome;
+    const auto changed = IconOverrideTransaction::prepare(
+        panel, {panel.identity.id, panel.settingsRevision, identity,
+                {{QStringLiteral("customLabel"), QStringLiteral("New")}}, false, former}, &outcome);
+    QVERIFY2(changed.has_value(), qPrintable(outcome.errorMessage));
+    QCOMPARE(changed->candidatePanel.iconStyle.perEntryOverrides.keys(), QStringList{identity});
+    QCOMPARE(label(changed->candidatePanel), QStringLiteral("New"));
+    const auto reset = IconOverrideTransaction::prepare(
+        panel, {panel.identity.id, panel.settingsRevision, identity, {}, true, former}, &outcome);
+    QVERIFY2(reset.has_value(), qPrintable(outcome.errorMessage));
+    QVERIFY(reset->candidatePanel.iconStyle.perEntryOverrides.isEmpty());
+    QCOMPARE(label(reset->candidatePanel), QStringLiteral("Base"));
+
+    // The entry's own override counts before the old one.
+    PanelDefinition both = panel;
+    both.iconStyle.perEntryOverrides.insert(
+        identity, changed->candidatePanel.iconStyle.perEntryOverrides.value(identity));
+    QCOMPARE(label(both), QStringLiteral("New"));
+
+    // With the target itself on the panel too, the override is the target's.
+    panel.content.urls.append(QUrl::fromLocalFile(target).toString());
+    QVERIFY(IconOverrideTransaction::formerIdentity(panel, entry).isEmpty());
+    QCOMPARE(label(panel), QStringLiteral("Base"));
 }
 
 QTEST_GUILESS_MAIN(IconOverrideTransactionTest)

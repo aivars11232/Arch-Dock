@@ -147,8 +147,7 @@ PlasmoidItem {
     readonly property bool plasmaEditing: DockWindowPolicy.plasmaEditing(plasmaEditMode,
         plasmaPanel !== null && plasmaPanel.userConfiguring === true)
     readonly property real iconSize: Number(configuration.iconSize || 52)
-    readonly property real spacing: configuration.spacing === undefined ? 8 : Number(configuration.spacing)
-    readonly property real baseCellSize: iconSize + Math.max(4, spacing)
+    readonly property real baseCellSize: LayoutEngine.edgeCellSize(iconSize)
     // Icons on stands, floating as holograms, or grown, swollen and hopping
     // past their panel reach past it, which would cut them. A Plasma edge
     // panel always shown draws its dock in Arch Dock's own window over the
@@ -1005,6 +1004,16 @@ PlasmoidItem {
     function seatAnswered(reply, added) {
         refresh();
         if (normalizeReply(reply) === false) explainRefusedDrop(added, true);
+    }
+    // An application or a file dropped on that seat: the panel gains it, in
+    // the seat.
+    function seatDroppedUrl(url) {
+        if (!dockService.registered)
+            return false;
+        callDock("seatPanelUrl", [panelId, String(url)], function(reply) {
+            seatAnswered(reply, 1);
+        });
+        return true;
     }
 
     // A bar's edit mode is Arch Dock's own, with nothing of Plasma's over the
@@ -1962,11 +1971,13 @@ PlasmoidItem {
                 y: overflowHost.hosting ? overflowHost.layerPlace.y : 0
                 width: representation.width
                 height: representation.height
-                // On an edge panel or bar, what the dock shows past the panel
+                // A free panel's dock reaches as far as its representation
+                // does, over what is drawn past the widget's box. On an edge
+                // panel or bar, what the dock shows past the panel
                 // (an icon over its stand, a hanging hologram) is the dock's
                 // own while the panel is open: pointing at it is not leaving
                 // the panel (its window list stays, a hiding panel stays).
-                containmentMask: root.freeSurface ? null : shownPastArea
+                containmentMask: root.freeSurface ? drawnArea : shownPastArea
                 QtObject {
                     id: shownPastArea
                     // Typed, as Qt looks for contains(QPointF) on a mask.
@@ -2134,10 +2145,7 @@ PlasmoidItem {
                             if (appId.length > 0) {
                                 root.setDecorationSeat(appId);
                                 drop.acceptProposedAction();
-                            } else if (drop.hasUrls && drop.urls.length > 0 && dockService.registered) {
-                                root.callDock("seatPanelUrl", [root.panelId, String(drop.urls[0])], function(reply) {
-                                    root.seatAnswered(reply, 1);
-                                });
+                            } else if (drop.hasUrls && drop.urls.length > 0 && root.seatDroppedUrl(drop.urls[0])) {
                                 drop.acceptProposedAction();
                             }
                         }
@@ -2494,7 +2502,17 @@ PlasmoidItem {
                     onDropped: drop => {
                         drop.accepted = false;
                         try {
-                            if (drop.hasUrls && root.pinDroppedUrls(drop.urls))
+                            if (!drop.hasUrls || drop.urls.length === 0)
+                                return;
+                            // This area lies in front of the scene and its
+                            // decoration's launcher seat: what is let go on
+                            // the seat sits there, the first of several.
+                            const urls = Array.from(drop.urls);
+                            const seats = representation.overSeat(
+                                panelDropArea.mapToItem(null, drop.x, drop.y))
+                                && root.seatDroppedUrl(urls.shift());
+                            const pins = urls.length > 0 && root.pinDroppedUrls(urls);
+                            if (seats || pins)
                                 drop.acceptProposedAction();
                         } finally {
                             root.panelDropActive = false;
@@ -2600,6 +2618,10 @@ PlasmoidItem {
                         entries.push(place.delegateItem)
                 }
                 return entries
+            }
+            rowClosed: function() {
+                return root.activeDockRepresentation !== null
+                    && root.activeDockRepresentation.scene.trackWindow.closed === true
             }
             appearance: root.configuration.appearance
             showReflection: root.configuration.showReflections

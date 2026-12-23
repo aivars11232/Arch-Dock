@@ -397,6 +397,14 @@ function hostEdgeNormalAngle(edge, resolvedLayout) {
     return null;
 }
 
+// The cell an edge panel's or a bar's icon stands in: the icon with 4 px on
+// each side, which its tile fills. Icons > Size stops at the panel's
+// thickness less those 8 (PanelWindow's settings), so a cell never passes the
+// panel; Spacing is the gap between two cells alone.
+function edgeCellSize(iconSize) {
+    return iconSize + 8;
+}
+
 // `smallest`: the smallest an entry's place is laid out, 16 px unless the
 // caller names another (an edge panel's row drawn to fit its panel).
 // `hiltRoom`: a decoration's hilt stands in the middle of the entries' path,

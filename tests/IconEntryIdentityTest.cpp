@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -16,6 +17,7 @@ private slots:
     void desktopIdentityWinsOverTransientApplicationIds();
     void identityChangesWhenTheDesktopEntryChanges();
     void freeEntriesUseCanonicalLocalUrlIdentity();
+    void linkKeepsItsIdentityWhenItsTargetChanges();
     void unsafeAndEmptySourcesAreRejected();
 };
 
@@ -83,6 +85,48 @@ void IconEntryIdentityTest::freeEntriesUseCanonicalLocalUrlIdentity()
                      QString::fromUtf8(direct.toEncoded())),
              first);
     QVERIFY(IconEntryIdentity::isValid(first));
+}
+
+// A Flatpak application's launcher is reached through a link that leads to
+// another folder after every update.
+void IconEntryIdentityTest::linkKeepsItsIdentityWhenItsTargetChanges()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = QFileInfo(directory.path()).canonicalFilePath();
+    const auto launcherOf = [&root](const QString &version) {
+        return root + QLatin1Char('/') + version + QStringLiteral("/app.desktop");
+    };
+    for (const QString &version : {QStringLiteral("one"), QStringLiteral("two")})
+    {
+        QVERIFY(QDir().mkpath(root + QLatin1Char('/') + version));
+        QFile file(launcherOf(version));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[Desktop Entry]\n");
+    }
+    const QString active = root + QStringLiteral("/active");
+    QVERIFY(QFile::link(root + QStringLiteral("/one"), active));
+    const QUrl link = QUrl::fromLocalFile(active + QStringLiteral("/app.desktop"));
+    const QVariantMap entry{{QStringLiteral("appId"),
+        QStringLiteral("free-url:") + QString::fromUtf8(link.toEncoded())}};
+
+    const QString identity = IconEntryIdentity::forEntry(entry);
+    QVERIFY(IconEntryIdentity::isValid(identity));
+    QCOMPARE(IconEntryIdentity::formerForEntry(entry),
+             IconEntryIdentity::forFreeUrl(QUrl::fromLocalFile(launcherOf(QStringLiteral("one")))));
+
+    QVERIFY(QFile::remove(active));
+    QVERIFY(QFile::link(root + QStringLiteral("/two"), active));
+    QCOMPARE(IconEntryIdentity::forEntry(entry), identity);
+    QCOMPARE(IconEntryIdentity::formerForEntry(entry),
+             IconEntryIdentity::forFreeUrl(QUrl::fromLocalFile(launcherOf(QStringLiteral("two")))));
+
+    // A file no link leads to has the one identity, and so has an application.
+    const QUrl plain = QUrl::fromLocalFile(launcherOf(QStringLiteral("one")));
+    QVERIFY(IconEntryIdentity::formerForEntry({{QStringLiteral("appId"),
+        QStringLiteral("free-url:") + QString::fromUtf8(plain.toEncoded())}}).isEmpty());
+    QVERIFY(IconEntryIdentity::formerForEntry({{QStringLiteral("appId"),
+        QStringLiteral("org.kde.dolphin.desktop")}}).isEmpty());
 }
 
 void IconEntryIdentityTest::unsafeAndEmptySourcesAreRejected()

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import ArchDock.Rendering 1.0
 import org.kde.kirigami as Kirigami
+import "FreeEntryPolicy.js" as FreeEntryPolicy
 
 // One entry in the dock applet: its icon (IconScene) with magnification and
 // indicator, and everything a user does to it. Click launches or raises it,
@@ -169,18 +170,22 @@ Item {
     // The icons of this panel, this one too. The panel's scene holds each in
     // a place of its own, so it names them; elsewhere they stand side by side.
     property var panelEntries: function() { return root.parent ? root.parent.children : [] }
+    // Whether their row closes on itself, as a ring's does.
+    property var rowClosed: function() { return false }
     // Whether the decoration's launcher seat takes an icon let go at a point
     // of the window.
     property var overSeat: function(scenePoint) { return false }
     // The icon of this panel nearest a point on the screen, within twice its
     // size, that takes a drop in its state (as its drop area would), or none;
-    // this one too, nearest its own place.
+    // this one too, nearest its own place. Another icon in the decoration's
+    // seat is not in the row.
     function nearestEntry(scenePoint) {
         let best = null;
         let bestDistance = Infinity;
         for (const other of panelEntries()) {
             if (!other || other.entry === undefined || !other.visible
                     || other.entry.isStatus === true || !other.acceptDrops || !other.inputEnabled
+                    || (other.seated && other !== root)
                     || (other.editMode && !other.reordersInEditMode))
                 continue;
             const centre = other.mapToItem(null, other.width / 2, other.height / 2);
@@ -191,6 +196,21 @@ Item {
             }
         }
         return best && bestDistance <= 2 * Math.max(best.width, best.height) ? best : null;
+    }
+    // The panel's icons in their order, as FreeEntryPolicy.placeBefore reads
+    // them. A panel with entries of its own cannot order an application that
+    // is only running, which has no id there.
+    function rowPlaces() {
+        const row = [];
+        for (const other of panelEntries()) {
+            if (!other || other.entry === undefined)
+                continue;
+            const centre = other.mapToItem(null, other.width / 2, other.height / 2);
+            row.push({ id: String(other.entry.appId), x: centre.x, y: centre.y, shown: other.visible,
+                       seated: other.seated, segment: String(other.entry.segmentId || ""),
+                       movable: other.entry.isStatus !== true && other.entry.panelEntryId !== "" });
+        }
+        return row;
     }
     readonly property int cycleDuration: Math.max(80, motionDuration)
     readonly property real visualScale: magnificationLayer.scale
@@ -385,9 +405,21 @@ Item {
         }
         guardPlaces = places
     }
+    // The panel knows its hovered icon by place alone. Whether this entry is
+    // that icon: the pointer rests on it, or carries it, while it takes input.
+    readonly property bool holdsHover: inputEnabled && (hoverArea.containsMouse || dragging)
     onEntryIndexChanged: {
         for (const name of Object.keys(guardPlaces))
             holdGuard(name, true)
+        // No enter comes for a pointer that rests on the entry as entries
+        // before it come and go.
+        if (holdsHover)
+            setHoveredIndex(entryIndex)
+    }
+    // Only its own hover ends: the next icon may have been entered already.
+    function dropHover() {
+        if (hoveredIndex === entryIndex)
+            setHoveredIndex(-1)
     }
     onInputEnabledChanged: {
         updateTabFocus();
@@ -397,12 +429,15 @@ Item {
             closeFolderExpansion();
             dragging = false;
             clickPulse = false;
-            setHoveredIndex(-1);
+            dropHover();
         }
     }
     // An entry that goes away must not leave a guard behind holding the panel
-    // open forever.
+    // open forever, nor the hover to the entry that takes its place, which
+    // may have the same number by now: only one that holds it lets it go.
     Component.onDestruction: {
+        if (holdsHover)
+            dropHover();
         holdGuard("drag", false);
         holdGuard("menu", false);
     }
@@ -578,7 +613,7 @@ Item {
         onExited: {
             root.namePressed = false;
             if (!root.dragging)
-                root.setHoveredIndex(-1);
+                root.dropHover();
             root.dispatchMotionEvent("hover-exit");
         }
         onPressed: mouse => {
@@ -619,23 +654,30 @@ Item {
                 // The seat under the pointer, else the icon nearest where it
                 // is let go, as the panel draws it now, takes the move: a
                 // drop area could miss once the panel turned, magnified or
-                // moved its icons meanwhile. Let go at its own place, the
-                // icon stays there.
+                // moved its icons meanwhile. The icon lands on the side of
+                // that one it is let go on. Let go at its own place, it
+                // stays there.
                 const point = hoverArea.mapToItem(null, mouse.x, mouse.y);
                 if (root.overSeat(point)) {
                     if (!root.seated && typeof root.setSeat === "function")
                         root.setSeat(String(root.entry.appId));
                 } else if (!entryHitMask.contains(Qt.point(mouse.x, mouse.y))) {
                     const target = root.nearestEntry(point);
-                    if (!target)
+                    if (!target) {
                         dragProxy.Drag.drop();
-                    else if (target !== root)
-                        target.reorder(root.entry.appId, target.entry.appId);
+                    } else if (target !== root) {
+                        const appId = String(root.entry.appId);
+                        const before = FreeEntryPolicy.placeBefore(
+                            root.rowPlaces(), appId, String(target.entry.appId), point, root.rowClosed());
+                        if (before !== null)
+                            target.reorder(appId, before);
+                    }
                 }
                 dragProxy.x = 0;
                 dragProxy.y = 0;
                 root.dragging = false;
-                root.setHoveredIndex(-1);
+                // Let go over its own place, the pointer rests on it still.
+                root.setHoveredIndex(hoverArea.containsMouse ? root.entryIndex : -1);
             }
         }
     }
@@ -648,6 +690,7 @@ Item {
         function choose(values) { root.setFolderView(String(root.entry.appId), values); }
         QQC2.Menu {
             id: sortMenu
+            objectName: "folderSortMenu"
             title: qsTr("Sort By")
             popupType: QQC2.Popup.Window
             Instantiator {
@@ -655,8 +698,11 @@ Item {
                         { key: "date", text: qsTr("Date") }, { key: "size", text: qsTr("Size") }]
                 delegate: QQC2.MenuItem {
                     required property var modelData
+                    objectName: "folder-sort-" + modelData.key
                     text: modelData.text
                     checkable: true
+                    // One of a set: picked again, it keeps its tick.
+                    autoExclusive: true
                     checked: String(iconsMenu.view.sort || "name") === modelData.key
                     onTriggered: iconsMenu.choose({ sort: modelData.key })
                 }
@@ -679,6 +725,7 @@ Item {
         }
         QQC2.Menu {
             id: sizeMenu
+            objectName: "folderSizeMenu"
             title: qsTr("Icon Size")
             popupType: QQC2.Popup.Window
             Instantiator {
@@ -688,8 +735,10 @@ Item {
                         { key: "huge", text: qsTr("Huge") }]
                 delegate: QQC2.MenuItem {
                     required property var modelData
+                    objectName: "folder-size-" + modelData.key
                     text: modelData.text
                     checkable: true
+                    autoExclusive: true
                     checked: String(iconsMenu.view.iconSize || "small-medium") === modelData.key
                     onTriggered: iconsMenu.choose({ iconSize: modelData.key })
                 }

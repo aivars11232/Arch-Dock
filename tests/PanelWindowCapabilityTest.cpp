@@ -1,3 +1,4 @@
+#include "model/IconEntryIdentity.h"
 #include "model/PanelIconCapacity.h"
 #include "content/OverlayModel.h"
 #include "updates/ArchDockUpdates.h"
@@ -1066,6 +1067,7 @@ private slots:
     void compatibilityConfigurationSurfaceRemainsExactlyBounded();
     void rejectedCapabilityTransactionStopsBeforePersistenceAndHosts();
     void iconOverridesCommitResolveAndResetOneEntryOnly();
+    void linkedLauncherKeepsItsIconSettings();
     void iconPropertiesPublicInteractionIsTransactional();
     void runningOnlyIconPropertiesAreUnavailable();
     void interactionGuardsReachTheHostVisibilityDecision();
@@ -8074,6 +8076,63 @@ void PanelWindowCapabilityTest::iconOverridesCommitResolveAndResetOneEntryOnly()
         QStringLiteral("iconOverrideApplied")).toBool());
     QCOMPARE(entries.at(1).toMap().value(QStringLiteral("iconName")).toString(),
              second.value(QStringLiteral("iconName")).toString());
+}
+
+// A launcher reached through a link that every update of its application
+// points at another file keeps its icon's own settings, also those an older
+// record keeps under the file the link led to.
+void PanelWindowCapabilityTest::linkedLauncherKeepsItsIconSettings()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const auto launcherOf = [&files](const QString &version) { return files.filePath(version + "/app.desktop"); };
+    for (const QString &version : {QStringLiteral("One"), QStringLiteral("Two")})
+    {
+        QVERIFY(QDir().mkpath(files.filePath(version)));
+        QFile file(launcherOf(version));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[Desktop Entry]\nType=Application\nName=" + version.toUtf8() + "\nExec=/bin/true\n");
+    }
+    const QString link = files.filePath("app.desktop");
+    QVERIFY(QFile::link(launcherOf("One"), link));
+    const QString panel = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!panel.isEmpty());
+    QVERIFY(backend.pinPanelUrls(panel, {QUrl::fromLocalFile(link).toString()}));
+    const auto shown = [&] {
+        const QVariantList entries = backend.dockEntriesForPanel(panel, QStringLiteral("empty"));
+        return entries.size() == 1 ? entries.first().toMap() : QVariantMap{};
+    };
+    const QString identity = shown().value("stableIdentity").toString();
+    QVERIFY(!identity.isEmpty());
+    QCOMPARE(shown().value("displayName").toString(), QStringLiteral("One"));
+
+    const auto previous = registry->panelDefinition(panel);
+    QVERIFY(previous.has_value());
+    auto older = *previous;
+    older.settingsRevision++;
+    older.iconStyle.perEntryOverrides[ArchDock::IconEntryIdentity::forFreeUrl(QUrl::fromLocalFile(
+        QFileInfo(link).canonicalFilePath()))].customLabel = QStringLiteral("Mine");
+    QString error;
+    QVERIFY2(registry->persistPanelDefinitionTransaction(*previous, older, {}, &error), qPrintable(error));
+    QCOMPARE(shown().value("displayName").toString(), QStringLiteral("Mine"));
+
+    const QVariantMap changed = backend.applyIconOverrideTransaction(
+        panel, registry->panelDefinition(panel)->settingsRevision, identity, {{"customLabel", "Mine too"}});
+    QVERIFY2(changed.value("success").toBool(), qPrintable(changed.value("errorMessage").toString()));
+    QCOMPARE(registry->panelDefinition(panel)->iconStyle.perEntryOverrides.keys(), QStringList{identity});
+
+    QVERIFY(QFile::remove(link));
+    QVERIFY(QFile::link(launcherOf("Two"), link));
+    QCOMPARE(shown().value("stableIdentity").toString(), identity);
+    QCOMPARE(shown().value("displayName").toString(), QStringLiteral("Mine too"));
+    QVERIFY(backend.resetIconOverrideTransaction(
+        panel, registry->panelDefinition(panel)->settingsRevision, identity).value("success").toBool());
+    QCOMPARE(shown().value("displayName").toString(), QStringLiteral("Two"));
 }
 
 void PanelWindowCapabilityTest::iconPropertiesPublicInteractionIsTransactional()
@@ -18011,8 +18070,11 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // Icons on a decoration stand bare, on free panels too.
              QStringLiteral("panelDecorated: parent.scenePanelDecorated === true"),
              QStringLiteral("panelDecorated: root.barScene !== null && root.barScene.decorationDrawn"),
-             // What hangs past an edge panel or bar is the dock's while it is open.
-             QStringLiteral("containmentMask: root.freeSurface ? null : shownPastArea"),
+             // What is drawn past a free panel's box is the panel's own, for
+             // the pointer resting there as for presses and drops; what hangs
+             // past an edge panel or bar is the dock's while it is open.
+             QStringLiteral("containmentMask: root.freeSurface ? drawnArea : null QtObject { id: drawnArea"),
+             QStringLiteral("containmentMask: root.freeSurface ? drawnArea : shownPastArea"),
              QStringLiteral("return DockWindowPolicy.pointOnDock(point, dockContent.width, dockContent.height, "
                             "overflowHost.shownRects, panelScene.collapseProgress <= 0)"),
              QStringLiteral("readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted( "
@@ -18118,7 +18180,16 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // place of its own in the scene, and the decoration's seat.
              QStringLiteral("const place = scene.entryItemAt(index) if (place && place.delegateItem) "
                             "entries.push(place.delegateItem)"),
+             QStringLiteral("&& root.activeDockRepresentation.scene.trackWindow.closed === true"),
              QStringLiteral("&& root.activeDockRepresentation.overSeat(scenePoint)"),
+             // The panel's own drop area lies in front of that seat: a file
+             // or an application from elsewhere let go there sits in it, and
+             // the panel gains the others dropped with it.
+             QStringLiteral("const seats = representation.overSeat( panelDropArea.mapToItem(null, drop.x, drop.y)) "
+                            "&& root.seatDroppedUrl(urls.shift()); "
+                            "const pins = urls.length > 0 && root.pinDroppedUrls(urls); "
+                            "if (seats || pins) drop.acceptProposedAction();"),
+             QStringLiteral("callDock(\"seatPanelUrl\", [panelId, String(url)], function(reply) { seatAnswered(reply, 1); });"),
              // One that moved nothing ends too: the next move is its
              // owner's again.
              QStringLiteral("root.activeDockRepresentation.reportSoon(); const command = root.pendingAuditionGeometry;"),
