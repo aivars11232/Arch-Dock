@@ -9,6 +9,26 @@ is made again in `onModelChanged`. `SettingsPopup.performProfileAction` sets
 `profilePage.selectedId` to the profile a create, duplicate or import made.
 Tests: `tst_ProfilePage::test_theBoxShowsTheProfileTheButtonsActOn`,
 `PanelWindowCapabilityTest::studioPicksTheProfileJustMade`.
+Piece 29: `setPresetFreeHostGeometry` takes a `FreePanelSize`
+(`FreeGeometrySettle.h`). `ItsOwn`, the default, takes the size the widget
+grew to once the geometry holds still, 400 ms after the command at the
+earliest; `Kept`, for a panel put back as it stood (a failed preview or
+profile, a Studio draft), waits for the size it had and accepts another only
+at the end of the wait. `ProfileApplyTransaction::Operations` has two
+optional operations: `leaving` (a panel whose owner has removed its widget
+or Plasma panel, `PanelWindow::removalUnderWay`: a removal report that is
+not one to put back and names the record's own token) and `place` (free
+panels placed again once a free panel the profile leaves out is gone, as
+Plasma keeps two widgets off one place). A leaving panel's host is neither
+captured, reused, restored nor removed; `ProfileManager::withoutLeaving`
+leaves it out of Create, Save and the count of free panels to make (a
+built-in edge panel is kept hidden), and one the profile leaves out has its
+settings kept to bring back. `tests/FakePlasmaDesktop.h` plays Plasma's
+desktop: Arch Dock's own scripts run in a `QJSEngine` against widgets that
+grow, keep off each other and outlive their removal. Tests: ctest
+`free-panel-profile-test` (`aProfilePutsItsFreePanelBackAsItStood`,
+`aFreePanelBeingRemovedIsGoneForProfiles`), `FreeGeometrySettleTest`,
+`ProfileApplyTransactionTest`, `ProfileManagerTest`.
 
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 

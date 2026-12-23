@@ -200,8 +200,8 @@ void PanelWindow::restoreFreePanelHost(const ArchDock::FreePanelController &cont
 
 void PanelWindow::moveFreePanelToSavedPlace(const QString &panelId)
 {
-    // Where it stood, at its size. A refused move leaves the widget where
-    // Plasma placed it.
+    // Where it stood; its size follows its look. A refused move leaves the
+    // widget where Plasma placed it.
     if (const auto definition = runtimePanelDefinition(panelId))
     {
         const QVariantMap legacy = definition->toLegacyMap();
@@ -215,6 +215,13 @@ void PanelWindow::moveFreePanelToSavedPlace(const QString &panelId)
             qWarning() << "Free panel" << panelId << "is back on the desktop but not at its place:"
                        << geometryError;
     }
+}
+
+bool PanelWindow::removalUnderWay(const ArchDock::PanelDefinition &panel) const
+{
+    const auto report = m_removalRequested.constFind(panel.identity.id);
+    return report != m_removalRequested.constEnd() && !report->putBack && !report->ownerToken.isEmpty() &&
+        report->ownerToken == ArchDock::ProfileApplyTransaction::hostToken(panel);
 }
 
 void PanelWindow::panelRemovalRequested(const QString &panelId, bool removing)

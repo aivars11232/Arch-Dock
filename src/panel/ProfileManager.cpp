@@ -118,6 +118,20 @@ QList<PanelDefinition> ProfileManager::panelsOnTheDesktop(const QList<PanelDefin
         if (onTheDesktop(panel)) result.append(panel);
     return result;
 }
+QList<PanelDefinition> ProfileManager::withoutLeaving(const QList<PanelDefinition> &panels) const
+{
+    QList<PanelDefinition> result;
+    for (PanelDefinition panel : panels)
+    {
+        if (m_operations.leaving && m_operations.leaving(panel))
+        {
+            if (!panel.identity.builtIn) continue;
+            panel.visibility.visible = false;
+        }
+        result.append(panel);
+    }
+    return result;
+}
 int ProfileManager::freePanelsToCreate(const ProfileDefinition &profile, const QList<PanelDefinition> &desktop)
 {
     int count = 0;
@@ -137,7 +151,8 @@ QVariantList ProfileManager::listProfiles() const
 {
     QVariantList result;
     QString code;
-    const auto desktop = m_operations.snapshot ? m_operations.snapshot(&code) : QList<PanelDefinition>{};
+    const auto desktop = m_operations.snapshot ? withoutLeaving(m_operations.snapshot(&code))
+                                               : QList<PanelDefinition>{};
     const bool known = m_operations.snapshot && code.isEmpty();
     for (const auto &profile : m_store.profiles())
     {
@@ -167,7 +182,7 @@ QVariantMap ProfileManager::createProfile(const QString &name)
     const auto guarded = guard(); if (!guarded.isEmpty()) return failure(guarded);
     if (!m_operations.snapshot) return failure(QStringLiteral("profile-host-operations-unavailable"));
     QString code;
-    const auto panels = m_operations.snapshot(&code);
+    const auto panels = withoutLeaving(m_operations.snapshot(&code));
     if (!code.isEmpty()) return failure(code);
     const auto profile = m_store.create(name, panelsOnTheDesktop(panels), &code);
     return finish(profile, code);
@@ -184,7 +199,7 @@ QVariantMap ProfileManager::saveProfile(const QString &id, int revision)
     if (!profile) return failure(code);
     if (profile->revision != revision) return failure(QStringLiteral("stale-profile-revision"));
     if (!m_operations.snapshot) return failure(QStringLiteral("profile-host-operations-unavailable"));
-    const auto panels = m_operations.snapshot(&code);
+    const auto panels = withoutLeaving(m_operations.snapshot(&code));
     if (!code.isEmpty()) return failure(code);
     profile->panels = ProfileDefinition::capture(profile->name, panelsOnTheDesktop(panels)).panels;
     const auto saved = m_store.save(*profile, &code);
@@ -251,7 +266,7 @@ QVariantMap ProfileManager::applyProfile(const QString &id, int revision)
     if (m_operations.snapshot)
     {
         QString snapshotCode;
-        const auto desktop = m_operations.snapshot(&snapshotCode);
+        const auto desktop = withoutLeaving(m_operations.snapshot(&snapshotCode));
         const int creating = snapshotCode.isEmpty() ? freePanelsToCreate(*profile, desktop) : 0;
         if (creating > MaximumFreePanelsCreatedPerApply)
         {

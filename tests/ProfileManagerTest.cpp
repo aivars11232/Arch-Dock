@@ -301,6 +301,39 @@ private slots:
         QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 0);
         QCOMPARE(registry.commits, 0); QCOMPARE(registry.creates, 0);
     }
+    // A panel its owner is removing in Plasma counts as gone: a profile
+    // leaves it out (a built-in edge panel is hidden in it), and applying one
+    // that has it makes it again.
+    void panelsBeingRemovedAreLeftOut()
+    {
+        QTemporaryDir directory; Registry registry;
+        registry.panels.first().visibility.visible = true;
+        registry.panels.append(freePanel("free-1", "hosted-owned"));
+        registry.panels.append(freePanel("free-2", "hosted-owned"));
+        QStringList leaving;
+        auto operations = registry.operations();
+        operations.leaving = [&leaving](const PanelDefinition &panel) { return leaving.contains(panel.identity.id); };
+        const QString root = directory.filePath("profiles");
+        ProfileManager manager(operations, root, directory.filePath("journal.json"));
+        const auto whole = manager.createProfile("Whole");
+        QVERIFY(success(whole));
+        const QString id = whole.value("profileId").toString();
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 0);
+
+        leaving = {"bottom", "free-1"};
+        QCOMPARE(first(manager).value("freePanelsToCreate").toInt(), 1);
+        QVERIFY(success(manager.saveProfile(id, 1)));
+        const auto saved = ProfileStore(root).load(id)->panels;
+        QCOMPARE(ids(saved), QStringList({"bottom", "free-2"}));
+        QVERIFY(!saved.first().visibility.visible);
+        const auto created = manager.createProfile("Now");
+        QVERIFY(success(created));
+        QCOMPARE(ProfileStore(root).load(created.value("profileId").toString())->panels, saved);
+        // The panels themselves are not changed by it.
+        QVERIFY(registry.panels.first().visibility.visible);
+        QCOMPARE(registry.panels.size(), 3);
+        QCOMPARE(registry.commits, 0);
+    }
     void applyRefusesToCreateMoreFreePanelsThanTheLimit()
     {
         QTemporaryDir directory; Registry registry;

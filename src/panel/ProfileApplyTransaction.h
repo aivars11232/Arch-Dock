@@ -39,6 +39,14 @@ public:
         std::function<bool(const PanelDefinition &, QString *)> remove;
         std::function<bool(const QList<PanelDefinition> &, const QList<PanelDefinition> &, QString *)> commit;
         std::function<void()> publish;
+        // Not needed for an apply. Whether the panel's owner has removed its
+        // widget and only Plasma's last word on it is waited for: the panel
+        // counts as gone, so the profile's gets a new widget and the old one
+        // is left to go.
+        std::function<bool(const PanelDefinition &)> leaving;
+        // Not needed either. Puts a free panel at its place again once a
+        // panel that may have stood there is gone.
+        std::function<void(const PanelDefinition &)> place;
     };
     explicit ProfileApplyTransaction(Operations operations, QString journalPath,
         QObject *parent = nullptr);

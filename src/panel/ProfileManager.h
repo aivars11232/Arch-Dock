@@ -90,6 +90,9 @@ private:
     [[nodiscard]] QVariantMap finish(const std::optional<ProfileDefinition> &profile,
         const QString &error);
     [[nodiscard]] QVariantMap failure(const QString &error) const;
+    // The panels without those being removed (Operations::leaving). A
+    // built-in edge panel, which every arrangement keeps, is a hidden one.
+    [[nodiscard]] QList<PanelDefinition> withoutLeaving(const QList<PanelDefinition> &panels) const;
     ProfileStore m_store;
     ProfileApplyTransaction::Operations m_operations;
     ProfileApplyTransaction m_transaction;

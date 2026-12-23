@@ -406,7 +406,7 @@ scaling are set by hand (Edit on desktop); Panel Studio keeps the exact turn.
 Plasma keeps a free panel's widget out of a Plasma panel's own area and on
 the screen, so a free panel put on the desktop from a profile, a preset or
 "Put back on the desktop" may settle a little away from its saved position;
-the backend accepts that placement.
+the backend accepts that placement, and the size the panel's look gives it.
 True 3D draws at Medium quality unless High or Low is chosen on Panels > 3D
 > Render quality, on free and edge panels alike: High supersamples the scene
 (four times the pixels), which a weak graphics chip may not keep up with.
@@ -889,7 +889,10 @@ executable content and symbolic links. See
 
 A profile holds the panels that are on the desktop when it is created or
 saved: native panels always, a free panel only while the backend has
-verified its widget. Detached free panel records are not captured. Apply
+verified its widget. A panel its owner has just removed in Plasma is left
+out, also while Plasma can still undo the removal; undone after a profile
+was applied, Plasma's old widget is a second copy of the panel. Detached
+free panel records are not captured. Apply
 Profile creates at most four free panels at once and refuses otherwise
 (`profile-creates-too-many-free-panels`); a profile saved before 0.1.1-19
 may hold every record the registry had and needs one Save Current to

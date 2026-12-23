@@ -33,6 +33,7 @@
 #include "../presets/PresetLibrary.h"
 #include "../presets/PresetPreviewSession.h"
 #include "BarHostSupervisor.h"
+#include "FreeGeometrySettle.h"
 #include "../bars/BarWidgets.h"
 #include "FreePanelController.h"
 #include "PanelContentTransaction.h"
@@ -581,9 +582,14 @@ private:
         const ArchDock::PanelDefinition &definition, QString *errorCode) const;
     // `keepApart`: the widget moves on afterwards if it then stands too close
     // to another free panel, as when its owner moved it; a profile, a preview
-    // or a panel put back keeps the place it is given.
+    // or a panel put back keeps the place it is given. `size`: whether the
+    // size is waited for (FreeGeometrySettle.h).
     bool setPresetFreeHostGeometry(const ArchDock::PanelDefinition &definition,
-        const QVariantMap &geometry, QString *errorCode, bool keepApart = false) const;
+        const QVariantMap &geometry, QString *errorCode, bool keepApart = false,
+        ArchDock::FreePanelSize size = ArchDock::FreePanelSize::ItsOwn) const;
+    // Whether the panel's owner has removed its widget or its Plasma panel,
+    // and only Plasma's last word on it is waited for (checkRequestedRemovals).
+    [[nodiscard]] bool removalUnderWay(const ArchDock::PanelDefinition &panel) const;
     bool capturePresetPreviewHost(ArchDock::PresetPreviewRecord &record, QString *errorCode) const;
     bool restorePresetPreviewHost(const ArchDock::PresetPreviewRecord &record, QString *errorCode,
         bool profileTransaction = false) const;

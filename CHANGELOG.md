@@ -9,6 +9,21 @@
   one's name. The box now stays on the chosen profile, and a profile just
   created, duplicated or imported is the one chosen.
 
+- **A profile brings a removed free panel back.** Applying a profile whose
+  free panel had been removed from the desktop gave an error and changed
+  nothing: Arch Dock demanded that the panel's new widget have its first,
+  standard size, while the widget grows to what the panel draws. A free
+  panel now has the size of its look and is only moved, by a profile, a
+  preset, its X and Y in Panel Studio or when Arch Dock puts it back. A
+  panel standing in its place that the profile leaves out no longer keeps it
+  from there.
+
+- **A panel just removed in Plasma counts as removed.** Plasma keeps a
+  removed panel for a while, so that the removal can be undone. In that time
+  a new or saved profile still took the panel in, and applying a profile
+  failed or used the widget about to go. Such a panel is now left out, and a
+  profile that holds it makes it a new widget.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 - **Edge panels react to the pointer along their whole length.** After

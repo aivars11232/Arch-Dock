@@ -168,6 +168,76 @@ private slots:
         QVERIFY(!hosts.physical.contains(key(previous)));
         QVERIFY(hosts.physical.contains(key(hosts.registry.last())));
     }
+    // A free panel its owner is removing in Plasma counts as gone: the
+    // profile's gets a new widget, and the old one is neither read, moved,
+    // put back nor removed.
+    void aPanelBeingRemovedGetsANewWidget()
+    {
+        QTemporaryDir directory; Hosts hosts;
+        const auto going = hosts.registry.last();
+        auto profile = hosts.profile();
+        profile.panels.last().visibility.visible = true;
+        auto op = hosts.operations();
+        op.leaving = [](const PanelDefinition &panel) { return panel.identity.id == "free-old"; };
+        ProfileApplyTransaction transaction(op, directory.filePath("journal.json"));
+        const auto result = transaction.apply(profile);
+        QVERIFY2(success(result), qPrintable(result.value("errorCode").toString()));
+        QVERIFY(!hosts.events.contains("capture:free-old"));
+        QCOMPARE(hosts.events.count("create:free-old"), 1);
+        QVERIFY(!hosts.events.contains("remove:free-old"));
+        QVERIFY(hosts.registry.last().host.freeOwnershipToken != going.host.freeOwnershipToken);
+        QVERIFY(hosts.registry.last().host.freeDockAppletId != going.host.freeDockAppletId);
+        QCOMPARE(hosts.physical.value(key(going)), going);
+
+        // Failed, only the new widget goes, and the record is as it was.
+        Hosts failed;
+        const auto before = failed.registry; const auto physical = failed.physical;
+        failed.failApply = "free-old";
+        auto failing = failed.operations(); failing.leaving = op.leaving;
+        ProfileApplyTransaction second(failing, directory.filePath("second.json"));
+        const auto undone = second.apply(profile);
+        QVERIFY(!success(undone));
+        QCOMPARE(undone.value("rollbackStatus").toString(), QString("complete"));
+        QVERIFY(!failed.events.contains("restore:free-old"));
+        QCOMPARE(failed.events.count("remove:free-old"), 1);
+        QVERIFY(failed.registry == before);
+        QVERIFY(failed.physical == physical);
+
+        // A profile without it leaves its widget to Plasma.
+        Hosts without;
+        auto shorter = without.profile(); shorter.panels.removeLast();
+        auto leftOut = without.operations(); leftOut.leaving = op.leaving;
+        ProfileApplyTransaction third(leftOut, directory.filePath("third.json"));
+        QVERIFY(success(third.apply(shorter)));
+        QVERIFY(!without.events.contains("remove:free-old"));
+        QCOMPARE(without.registry.size(), 1);
+    }
+    // The free panels are put at their places again once a free panel the
+    // profile leaves out, which may have stood there, is gone; not otherwise.
+    void freePanelsArePlacedAgainOnceAnotherIsGone()
+    {
+        QTemporaryDir directory; Hosts hosts;
+        auto profile = hosts.profile(); profile.panels.removeLast();
+        auto made = PanelDefinition::defaults("free-new", "New", "free", false);
+        made.visibility.visible = true;
+        profile.panels.append(made.normalized());
+        const auto placing = [](Hosts &target) {
+            auto op = target.operations();
+            op.place = [&target](const PanelDefinition &panel) { target.events.append("place:" + panel.identity.id); };
+            return op;
+        };
+        ProfileApplyTransaction transaction(placing(hosts), directory.filePath("journal.json"));
+        const auto result = transaction.apply(profile);
+        QVERIFY2(success(result), qPrintable(result.value("errorCode").toString()));
+        QCOMPARE(hosts.events.filter(QStringLiteral("place:")), QStringList{"place:free-new"});
+        QVERIFY(hosts.events.indexOf("remove:free-old") < hosts.events.indexOf("place:free-new"));
+        QVERIFY(hosts.events.indexOf("place:free-new") < hosts.events.indexOf("commit"));
+
+        Hosts same;
+        ProfileApplyTransaction second(placing(same), directory.filePath("second.json"));
+        QVERIFY(success(second.apply(same.profile())));
+        QVERIFY(same.events.filter(QStringLiteral("place:")).isEmpty());
+    }
     void aBarInTheProfileNeverTakesOverAPlasmaPanel()
     {
         QTemporaryDir directory; Hosts hosts;

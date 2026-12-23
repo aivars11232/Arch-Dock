@@ -3028,7 +3028,8 @@ void PanelWindow::restoreStudioDraftHosts()
             QString error;
             const auto standing = presetFreeHostGeometry(*stored, &error);
             if (standing && *standing != *host.freeGeometry &&
-                !setPresetFreeHostGeometry(*stored, *host.freeGeometry, &error, false))
+                !setPresetFreeHostGeometry(*stored, *host.freeGeometry, &error, false,
+                                           ArchDock::FreePanelSize::Kept))
             {
                 qWarning() << "Could not put free panel" << host.panelId << "back after Panel Studio's draft:" << error;
             }

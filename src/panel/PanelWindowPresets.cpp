@@ -11,7 +11,6 @@
 #include "../ScreenIdentity.h"
 #include "../integration/PlasmaPanelAdapter.h"
 #include "../integration/PlasmaPanelScreenGuard.h"
-#include "FreeGeometrySettle.h"
 #include "../model/PanelEdgeSize.h"
 #include "../model/PanelIconCapacity.h"
 #include "../model/PanelSettingsSchema.h"
@@ -582,6 +581,18 @@ var result = (function() {
         { if (error) *error = QStringLiteral("profile-visibility-readback-failed"); return false; }
         return true;
     };
+    operations.leaving = [this](const PanelDefinition &panel) { return removalUnderWay(panel); };
+    operations.place = [this](const PanelDefinition &panel) {
+        QString error;
+        auto geometry = presetFreeHostGeometry(panel, &error);
+        if (!geometry || (std::abs(geometry->value(QStringLiteral("x")).toDouble() - panel.placement.x) <= 1.0 &&
+                std::abs(geometry->value(QStringLiteral("y")).toDouble() - panel.placement.y) <= 1.0))
+            return;
+        geometry->insert(QStringLiteral("x"), panel.placement.x);
+        geometry->insert(QStringLiteral("y"), panel.placement.y);
+        // Kept from it still, it stands where Plasma let it.
+        (void)setPresetFreeHostGeometry(panel, *geometry, &error);
+    };
     operations.verify = [this](const PanelDefinition &panel, QString *error) {
         auto record = profileHostRecord(panel);
         return presetAuditionOperations().captureHost(record, error);
@@ -641,13 +652,28 @@ var result = (function() {
         return removePresetPreviewHost(record, error, true);
     };
     operations.commit = [this](const QList<PanelDefinition> &before, const QList<PanelDefinition> &panels, QString *error) {
+        QSet<QString> kept;
+        for (const PanelDefinition &panel : panels) kept.insert(panel.identity.id);
+        // One its owner was removing goes here instead of at the end of that
+        // wait: its settings are kept to bring it back all the same.
+        QVariantMap removed;
+        for (const PanelDefinition &panel : before)
+            if (!kept.contains(panel.identity.id) && removalUnderWay(panel))
+                removed.insert(panel.identity.id, m_panelRegistry.panelSnapshot(panel.identity.id));
         if (!m_panelRegistry.persistPanelSetTransaction(before, panels, error)) return false;
         // A panel the profile leaves out goes with what its widget last
         // reported, as a removed panel does.
-        QSet<QString> kept;
-        for (const PanelDefinition &panel : panels) kept.insert(panel.identity.id);
         for (const PanelDefinition &panel : before)
             if (!kept.contains(panel.identity.id)) forgetPanelInteraction(panel.identity.id);
+        for (const QVariant &record : std::as_const(removed))
+        {
+            const QString cause = QStringLiteral("it was removed in Plasma");
+            QString keepError;
+            if (keepRemovedPanelSettings(record.toMap(), cause, &keepError).isEmpty())
+                qWarning() << "A removed panel's settings could not be kept:" << keepError;
+            else
+                reportRemovedPanel(record.toMap(), cause);
+        }
         return true;
     };
     operations.publish = [this] { m_panelRegistry.notifyPanelSettingsTransactionAdopted(true); };
@@ -1017,7 +1043,7 @@ var value = (function() {
 }
 
 bool PanelWindow::setPresetFreeHostGeometry(const ArchDock::PanelDefinition &definition,
-    const QVariantMap &geometry, QString *errorCode, bool keepApart) const
+    const QVariantMap &geometry, QString *errorCode, bool keepApart, ArchDock::FreePanelSize size) const
 {
     const auto current = presetFreeHostGeometry(definition, errorCode);
     if (!current || geometry.keys() != current->keys()) return false;
@@ -1057,10 +1083,10 @@ var result = (function() {
         .arg(plasmaScriptStringLiteral(definition.identity.id)).arg(plasmaScriptStringLiteral(host.freeOwnershipToken))
         .arg(plasmaScriptStringLiteral(payload)));
     // Plasma's desktop keeps a widget out of a panel's own area and on the
-    // screen, so the position it settles at may differ from the one asked
-    // for; demanding the exact position rolled every profile
-    // apply, preset preview and re-host back. The size must match and the
-    // geometry must hold still; the position Plasma chose is accepted.
+    // screen, and the widget grows to what its panel draws, so the place and
+    // the size it settles at may differ from the ones asked for. Demanding
+    // them undid every profile, preset preview and panel put back that met
+    // it. The geometry must hold still; what it then is, is accepted.
     const auto number = [](const QVariantMap &map, const QString &key) { return map.value(key).toDouble(); };
     const auto sameSize = [&](const QVariantMap &map) {
         return std::abs(number(map, QStringLiteral("width")) - number(geometry, QStringLiteral("width"))) < 0.5 &&
@@ -1076,7 +1102,7 @@ var result = (function() {
     sinceCommand.start();
     std::optional<QVariantMap> observed;
     std::optional<QVariantMap> previous;
-    int stableSamples = 0;
+    int equalReadings = 0;
     // Other events run while this waits on Plasma, an update's finisher
     // check included: it is a change under way until it settles.
     const ArchDock::Updates::ChangeUnderWay waitingOnPlasma;
@@ -1086,13 +1112,12 @@ var result = (function() {
         QTimer::singleShot(25, &wait, &QEventLoop::quit);
         wait.exec(QEventLoop::ExcludeUserInputEvents);
         observed = presetFreeHostGeometry(definition, errorCode);
-        // A single frame can precede Plasma's queued relayout: the right
-        // size must be seen unchanged three times in a row.
-        stableSamples = observed && sameSize(*observed)
-            ? (previous && *previous == *observed ? stableSamples + 1 : 1) : 0;
+        // A single frame can precede Plasma's queued relayout: the geometry
+        // must be seen unchanged three times in a row.
+        equalReadings = observed ? (previous && *previous == *observed ? equalReadings + 1 : 1) : 0;
         previous = observed;
-        if (ArchDock::freeGeometrySettled(stableSamples, movesPlace, observed && samePlace(*observed, geometry),
-                                          sinceCommand.elapsed()))
+        if (ArchDock::freeGeometrySettled(equalReadings, observed && sameSize(*observed), size, movesPlace,
+                                          observed && samePlace(*observed, geometry), sinceCommand.elapsed()))
             break;
     }
     // A command is not retained as active configuration. The recovery
@@ -1110,7 +1135,7 @@ var result = (function() {
 })(); print('ARCHDOCK_RESULT:' + String(result));
 )JS").arg(host.freeDesktopContainmentId).arg(host.freeDockAppletId)
         .arg(plasmaScriptStringLiteral(definition.identity.id)).arg(plasmaScriptStringLiteral(host.freeOwnershipToken)));
-    if (cleared != 1 || stableSamples < 3 || !observed || !sameSize(*observed))
+    if (cleared != 1 || equalReadings < 3 || !observed)
     {
         qWarning() << "Preset free geometry read-back failed:" << definition.identity.id
             << "script-result" << applied << "requested" << geometry
@@ -1125,6 +1150,13 @@ var result = (function() {
             << number(*observed, QStringLiteral("x")) << number(*observed, QStringLiteral("y"))
             << "instead of" << number(geometry, QStringLiteral("x")) << number(geometry, QStringLiteral("y"))
             << "(a free panel keeps out of a panel's own area and on the screen)";
+    }
+    if (size == ArchDock::FreePanelSize::Kept && !sameSize(*observed))
+    {
+        qInfo() << "Free panel" << definition.identity.id << "stands at"
+            << number(*observed, QStringLiteral("width")) << "x" << number(*observed, QStringLiteral("height"))
+            << "instead of" << number(geometry, QStringLiteral("width")) << "x"
+            << number(geometry, QStringLiteral("height")) << "(its look sets its size)";
     }
     return true;
 }
@@ -1233,7 +1265,9 @@ bool PanelWindow::restorePresetPreviewHost(const ArchDock::PresetPreviewRecord &
     {
         if (record.hostState.keys() != QStringList{QStringLiteral("geometry")})
             return fail(QStringLiteral("invalid-preview-host-snapshot"));
-        return setPresetFreeHostGeometry(record.snapshot, record.hostState.value(QStringLiteral("geometry")).toMap(), errorCode);
+        return setPresetFreeHostGeometry(record.snapshot,
+            record.hostState.value(QStringLiteral("geometry")).toMap(), errorCode, false,
+            ArchDock::FreePanelSize::Kept);
     }
     // Revalidate the journal's bounded property shape before generating any
     // mutation. Property names and write order are fixed in this function.

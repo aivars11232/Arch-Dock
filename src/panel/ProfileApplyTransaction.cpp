@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
 #include <algorithm>
@@ -240,10 +241,12 @@ QVariantMap ProfileApplyTransaction::apply(const ProfileDefinition &profile)
         !op.prepare(before, m_candidates, &m_diagnostics, &code))
     { m_running = false; transition(QStringLiteral("IDLE")); return outcome(false, code.isEmpty() ? QStringLiteral("profile-preflight-failed") : code); }
     QMap<QString, PanelDefinition> previous;
+    QSet<QString> leaving;
     for (const auto &panel : before)
     {
         ProfileHostSnapshot snapshot{panel, {}, false, false};
-        if (hosted(panel) && !op.capture(snapshot, &code))
+        if (hosted(panel) && op.leaving && op.leaving(panel)) leaving.insert(panel.identity.id);
+        else if (hosted(panel) && !op.capture(snapshot, &code))
         { m_running = false; transition(QStringLiteral("IDLE")); return outcome(false, code); }
         m_backup.append(snapshot); previous.insert(panel.identity.id, panel);
     }
@@ -256,7 +259,8 @@ QVariantMap ProfileApplyTransaction::apply(const ProfileDefinition &profile)
         panel.identity.builtIn = found != previous.cend() && found->identity.builtIn;
         const auto requestedHost = panel.host;
         panel.host = ProfileDefinition::portablePanel(panel).host;
-        if (found != previous.cend() && hosted(*found) && found->host.kind == panel.host.kind &&
+        if (found != previous.cend() && hosted(*found) && !leaving.contains(panel.identity.id) &&
+            found->host.kind == panel.host.kind &&
             found->host.edgeHost == panel.host.edgeHost &&
             found->content.type == panel.content.type && (panel.host.kind != PanelHostKind::FreeDesktop ||
                 found->host.screenIndex == requestedHost.screenIndex))
@@ -265,7 +269,8 @@ QVariantMap ProfileApplyTransaction::apply(const ProfileDefinition &profile)
         panel = panel.normalized();
     }
     for (auto &snapshot : m_backup)
-        snapshot.touched = hosted(snapshot.definition) && std::any_of(m_candidates.cbegin(), m_candidates.cend(),
+        snapshot.touched = hosted(snapshot.definition) && !leaving.contains(snapshot.definition.identity.id) &&
+            std::any_of(m_candidates.cbegin(), m_candidates.cend(),
             [&](const auto &panel) { return panel.identity.id == snapshot.definition.identity.id; });
     if (!op.backupConfiguration(&code))
     { m_running = false; transition(QStringLiteral("IDLE")); return outcome(false, code.isEmpty() ? QStringLiteral("configuration-backup-failed") : code); }
@@ -290,16 +295,23 @@ QVariantMap ProfileApplyTransaction::apply(const ProfileDefinition &profile)
         const auto original = previous.value(panel.identity.id, ProfileDefinition::portablePanel(panel));
         if (!op.apply(original, panel, &code) || !op.verify(panel, &code)) return abort(code);
     }
+    bool freeRemoved = false;
     for (auto &snapshot : m_backup)
     {
-        if (!hosted(snapshot.definition)) continue;
+        if (!hosted(snapshot.definition) || leaving.contains(snapshot.definition.identity.id)) continue;
         const auto found = std::find_if(m_candidates.cbegin(), m_candidates.cend(), [&](const auto &panel) {
             return panel.identity.id == snapshot.definition.identity.id && sameHost(panel, snapshot.definition);
         });
         if (found != m_candidates.cend()) continue;
         snapshot.removed = true;
         if (!op.matches(before, &code) || !journal(QStringLiteral("REMOVING"), &code) || !op.remove(snapshot.definition, &code)) return abort(code);
+        freeRemoved = freeRemoved || snapshot.definition.host.kind == PanelHostKind::FreeDesktop;
     }
+    // The profile's free panels were placed while the ones it leaves out
+    // still stood, and Plasma keeps two widgets off one place.
+    if (freeRemoved && op.place)
+        for (const auto &panel : std::as_const(m_candidates))
+            if (hosted(panel) && panel.host.kind == PanelHostKind::FreeDesktop) op.place(panel);
     if (!journal(QStringLiteral("COMMITTING"), &code) || !op.commit(before, m_candidates, &code)) return abort(code);
     op.publish();
     if (!journal(QStringLiteral("COMMITTED"), &code) || !clearJournal(&code))

@@ -1,0 +1,184 @@
+#pragma once
+
+#include <QJSEngine>
+#include <QRect>
+#include <QSize>
+#include <QString>
+#include <optional>
+
+namespace ArchDockTest
+{
+// Plasma's desktop played for Arch Dock's free panels: the scripts Arch Dock
+// sends plasmashell run here as they are, on a desktop (number 1, on the
+// first screen) that holds widgets only. A widget behaves as the dock's does
+// where Arch Dock depends on it: one just made starts at the size asked for
+// and grows to what its panel draws a moment later, it takes the place given
+// in its auditionRestoreGeometry setting, and Plasma keeps two widgets off
+// one place. It has no Plasma panels.
+class FakePlasmaDesktop final
+{
+public:
+    FakePlasmaDesktop()
+    {
+        const QJSValue made = m_engine.evaluate(QStringLiteral(R"JS(
+var gridUnit = 20;
+var knownWidgetTypes = ['org.archdock.dock'];
+var printed = '';
+function print(text) { printed = String(text); }
+var looks = {};
+var widgets = [];
+var nextId = 70;
+function keepOff(widget) {
+    for (const other of widgets) {
+        if (other === widget || other.going) continue;
+        if (widget.x < other.x + other.w && other.x < widget.x + widget.w &&
+            widget.y < other.y + other.h && other.y < widget.y + widget.h) {
+            widget.x = other.x + other.w;
+            keepOff(widget);
+            return;
+        }
+    }
+}
+function makeWidget(type, x, y, w, h) {
+    const groups = {};
+    let group = 'General';
+    let seen = false;
+    const widget = { id: nextId++, type: type, x: x, y: y, w: w, h: h, going: false };
+    widget.values = function() { return groups[group] || (groups[group] = {}); };
+    widget.look = function() { return looks[String((groups.General || {}).panelId || '')] || { w: 0, h: 0 }; };
+    widget.grow = function() {
+        const look = widget.look();
+        if (widget.w >= look.w && widget.h >= look.h) return;
+        widget.w = Math.max(widget.w, look.w);
+        widget.h = Math.max(widget.h, look.h);
+        keepOff(widget);
+    };
+    Object.defineProperty(widget, 'currentConfigGroup', {
+        get: function() { return [group]; },
+        set: function(path) { group = String(path[0]); }
+    });
+    Object.defineProperty(widget, 'geometry', { get: function() {
+        const now = { x: widget.x, y: widget.y, width: widget.w, height: widget.h };
+        if (seen) return now;
+        seen = true;
+        widget.grow();
+        return now;
+    } });
+    widget.readConfig = function(key, fallback) {
+        const values = widget.values();
+        return key in values ? values[key] : fallback;
+    };
+    widget.writeConfig = function(key, value) {
+        widget.values()[key] = value;
+        if (key !== 'auditionRestoreGeometry' || value === '') return;
+        const asked = JSON.parse(value);
+        widget.x = asked.x;
+        widget.y = asked.y;
+        widget.w = asked.width;
+        widget.h = asked.height;
+        widget.grow();
+        keepOff(widget);
+    };
+    widget.reloadConfig = function() {};
+    // Plasma takes a widget away once: not again while it is going.
+    widget.remove = function() { if (!widget.going) takeAway(widget.id); };
+    widgets.push(widget);
+    keepOff(widget);
+    return widget;
+}
+function takeAway(id) { widgets = widgets.filter(function(widget) { return widget.id !== id; }); }
+function find(id) { return widgets.find(function(widget) { return widget.id === Number(id); }) || null; }
+const desktop = {
+    id: 1, screen: 0,
+    widgets: function(type) { return widgets.filter(function(widget) { return widget.type === type; }); },
+    widgetById: find,
+    addWidget: makeWidget
+};
+function desktops() { return [desktop]; }
+function desktopById(id) { return Number(id) === 1 ? desktop : null; }
+function desktopForScreen(screen) { return Number(screen) === 0 ? desktop : null; }
+function panels() { return []; }
+function panelById(id) { return null; }
+function standing(panelId) {
+    return widgets.filter(function(widget) {
+        widget.currentConfigGroup = ['General'];
+        return !widget.going && widget.readConfig('panelId', '') === panelId;
+    });
+}
+)JS"));
+        m_error = made.isError() ? made.toString() : QString{};
+    }
+
+    // What went wrong in the desktop itself or in a script it ran.
+    QString error() const { return m_error; }
+
+    // Plasma's answer, for a script about desktops.
+    std::optional<QString> answer(const QString &script)
+    {
+        if (!script.contains(QStringLiteral("desktops()")) && !script.contains(QStringLiteral("desktopById(")) &&
+            !script.contains(QStringLiteral("desktopForScreen(")))
+        {
+            return std::nullopt;
+        }
+        run(QStringLiteral("printed = ''; (function() {\n%1\n})();").arg(script));
+        return run(QStringLiteral("printed")).toString();
+    }
+
+    // The size the panel draws, which its widget grows to.
+    void setLook(const QString &panelId, const QSize &size)
+    {
+        run(QStringLiteral("looks['%1'] = { w: %2, h: %3 };").arg(panelId).arg(size.width()).arg(size.height()));
+    }
+
+    // The panel's widget put on the desktop, grown already: its number.
+    int add(const QString &panelId, const QString &token, const QPoint &place)
+    {
+        return run(QStringLiteral(R"JS((function() {
+    const widget = makeWidget('org.archdock.dock', %3, %4, 16, 16);
+    widget.writeConfig('panelId', '%1');
+    widget.writeConfig('ownerToken', '%2');
+    widget.writeConfig('panelType', 'empty');
+    widget.writeConfig('bootstrapFreeDock', false);
+    widget.grow();
+    return widget.id;
+})();)JS").arg(panelId, token).arg(place.x()).arg(place.y())).toInt();
+    }
+
+    // Its owner removes a widget: it no longer shows, and Plasma keeps it
+    // until the removal can no longer be undone.
+    void startRemoval(int widget) { run(QStringLiteral("find(%1).going = true;").arg(widget)); }
+    void finishRemoval(int widget) { run(QStringLiteral("takeAway(%1);").arg(widget)); }
+
+    // The widget that shows the panel, or -1 for none or more than one, and
+    // where it stands.
+    int widgetOf(const QString &panelId)
+    {
+        return run(QStringLiteral("standing('%1').length === 1 ? standing('%1')[0].id : -1").arg(panelId)).toInt();
+    }
+    QRect place(const QString &panelId)
+    {
+        const int widget = widgetOf(panelId);
+        if (widget < 0)
+        {
+            return {};
+        }
+        const auto value = [this, widget](const char *name)
+        { return run(QStringLiteral("find(%1).%2").arg(widget).arg(QLatin1String(name))).toInt(); };
+        return {value("x"), value("y"), value("w"), value("h")};
+    }
+
+private:
+    QJSValue run(const QString &code)
+    {
+        const QJSValue result = m_engine.evaluate(code);
+        if (result.isError() && m_error.isEmpty())
+        {
+            m_error = result.toString();
+        }
+        return result;
+    }
+
+    QJSEngine m_engine;
+    QString m_error;
+};
+}
