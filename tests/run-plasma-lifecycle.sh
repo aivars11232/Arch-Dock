@@ -1500,11 +1500,13 @@ native_panel_placement_snapshot() {
 }
 
 # A panel's thickness, length mode, two length limits and length as Plasma
-# holds them, and how long its screen's side along its edge is.
+# holds them, and how long its screen's side along its edge is. What Plasma
+# gives as a panel's length is what its contents ask for: one set to a length
+# is held between its limits.
 native_panel_geometry_snapshot() {
     local containment_id="$1"
     plasma_script \
-        "var panel = panelById($containment_id); if (!panel) { print('missing'); } else if (!(screenCount > Math.max(Number(panel.screen), 0))) { print('screen-unavailable'); } else { print([String(panel.height), String(panel.lengthMode).toLowerCase(), String(panel.minimumLength), String(panel.maximumLength), String(panel.length), String(['left', 'right'].includes(String(panel.location).toLowerCase()) ? screenGeometry(panel.screen).height : screenGeometry(panel.screen).width)].join('|')); }" |
+        "var panel = panelById($containment_id); if (!panel) { print('missing'); } else if (!(screenCount > Math.max(Number(panel.screen), 0))) { print('screen-unavailable'); } else { var mode = String(panel.lengthMode).toLowerCase(); var length = Number(panel.length); if (mode === 'custom') { length = Math.max(Number(panel.minimumLength), Math.min(length, Number(panel.maximumLength))); } print([String(panel.height), mode, String(panel.minimumLength), String(panel.maximumLength), String(length), String(['left', 'right'].includes(String(panel.location).toLowerCase()) ? screenGeometry(panel.screen).height : screenGeometry(panel.screen).width)].join('|')); }" |
         gvariant_string
 }
 

@@ -690,9 +690,26 @@ private slots:
                     low.insert("scene3DCameraPitch", 60.0);
                     scene->setProperty("panelDefinition", low);
                     QTRY_COMPARE(renderer->property("shownPitch").toDouble(), 60.0);
-                    QTest::qWait(300);
-                    const QImage mirrored = pixels();
+                    // First without them, once the picture stands still: a
+                    // slow machine draws a change later.
+                    renderer->setProperty("reflectionsAllowed", false);
+                    QTRY_VERIFY(!renderer->property("waterReflections").toBool());
+                    QImage plain = pixels();
+                    (void)QTest::qWaitFor([&]() {
+                        QTest::qWait(200);
+                        const QImage before = plain;
+                        plain = pixels();
+                        return plain == before;
+                    });
+                    renderer->setProperty("reflectionsAllowed", true);
+                    QTRY_VERIFY(renderer->property("waterReflections").toBool());
+                    QImage mirrored;
+                    const bool mirrorShows = QTest::qWaitFor([&]() {
+                        mirrored = pixels();
+                        return !mirrored.isNull() && mirrored != plain;
+                    }, 15000);
                     if (!evidence.isEmpty()) {
+                        QVERIFY(plain.save(QDir(evidence).filePath("mirror-off.png")));
                         QVERIFY(mirrored.save(QDir(evidence).filePath("mirror-river.png")));
                         // What the mirror sheet holds.
                         auto *mirrorItem = qobject_cast<QQuickItem *>(mirrorView);
@@ -702,12 +719,7 @@ private slots:
                         QTRY_VERIFY(!grab->image().isNull());
                         QVERIFY(grab->image().save(QDir(evidence).filePath("mirror-view.png")));
                     }
-                    renderer->setProperty("reflectionsAllowed", false);
-                    QTRY_VERIFY(!renderer->property("waterReflections").toBool());
-                    QTest::qWait(150);
-                    if (!evidence.isEmpty()) QVERIFY(pixels().save(QDir(evidence).filePath("mirror-off.png")));
-                    QVERIFY2(!mirrored.isNull() && pixels() != mirrored, "the icons' mirror images show in the water");
-                    renderer->setProperty("reflectionsAllowed", true);
+                    QVERIFY2(!plain.isNull() && mirrorShows, "the icons' mirror images show in the water");
                     scene->setProperty("panelDefinition", edited);
                     QTRY_COMPARE(renderer->property("shownPitch").toDouble(), edited.value("scene3DCameraPitch").toDouble());
                 }
