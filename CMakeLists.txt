@@ -1773,7 +1773,8 @@ if(BUILD_TESTING)
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-edit-cache")
   # A panel set to a length growing with its icons where Plasma holds it:
   # a preset tried on it leaves its length to Plasma, a panel past it at its
-  # corner moves along, one KWin shows past the room of another is put back
+  # corner moves along and keeps the spot it is dragged to in Plasma's edit
+  # mode, one KWin shows past the room of another is put back
   # to the edge, and one its decoration rises out of is made thicker. The
   # same stand-ins and screen, on a private bus of its own.
   add_test(NAME panel-grows-test
@@ -1781,17 +1782,21 @@ if(BUILD_TESTING)
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       presetTrialLeavesAGrownPanelsLengthToPlasma
       plasmaPanelsMoveOnWhenAnEarlierOneGrows
+      aPanelsNewWindowIsNotInItsOwnWay
+      aSpotDraggedPastAGrownPanelIsKept
       plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom
       aTallDecorationMakesItsPlasmaPanelThicker)
-  set_tests_properties(panel-grows-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
+  set_tests_properties(panel-grows-test PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-cache")
-  # No Arch Dock panel on an edge where a panel of Plasma's own stands. The
+  # No Arch Dock panel on an edge where a panel of Plasma's own stands, and
+  # the pass that makes missing panels while Plasma is slow to answer. The
   # same stand-ins and screen, on a private bus of its own.
   add_test(NAME plasma-own-edge-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       noPanelIsPutOnAnEdgeOfPlasmasOwnPanel
-      theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel)
+      theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel
+      theLastRecoveryPassWaitsForASlowPlasma)
   set_tests_properties(plasma-own-edge-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-cache")
   # An edge panel switched off or removed goes from Plasma and is made there

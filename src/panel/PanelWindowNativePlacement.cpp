@@ -348,6 +348,39 @@ QList<ArchDock::EdgePanel> PanelWindow::edgePanels() const
 int PanelWindow::usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
                                         const QString &alignment, bool bar) const
 {
+    // On a screen Arch Dock knows, the panels before it count as its edge's
+    // plan counts them, by the length they show: that is where the plan then
+    // stands it. Its own Offset takes no room from them here.
+    int found = -1;
+    if (const std::optional<QRect> screen = screenAreaFor({}, screenIndex, &found))
+    {
+        ArchDock::EdgePlanPanel placed = edgePlanPanel(
+            panelId,
+            [this, &panelId, &alignment, bar](const QString &key) -> QVariant
+            {
+                if (key == QLatin1String("alignment"))
+                {
+                    return alignment;
+                }
+                if (key == QLatin1String("edgeHost"))
+                {
+                    return bar ? QStringLiteral("bar") : QString();
+                }
+                return m_panelRegistry.panelValue(panelId, key);
+            },
+            edge,
+            found,
+            *screen);
+        placed.ownOffset = 0;
+        const QList<ArchDock::EdgePlanEntry> plan = nativeEdgePlan(edge, found, *screen, placed);
+        for (const ArchDock::EdgePlanEntry &entry : plan)
+        {
+            if (entry.id == panelId)
+            {
+                return entry.usual;
+            }
+        }
+    }
     QList<ArchDock::EdgePanel> panels = edgePanels();
     for (ArchDock::EdgePanel &panel : panels)
     {
@@ -545,7 +578,10 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
 {
     const bool sideEdge = ArchDock::isSideEdge(edge);
     QList<ArchDock::EdgePlanPanel> panels;
-    // Arch Dock's panels in Plasma on this edge, matched to their windows.
+    // Arch Dock's panels in Plasma on this edge, matched to their windows. A
+    // window KWin no longer knows (Plasma or KWin was started again) matches
+    // none until the panel's dock has told of the new one.
+    const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
     QSet<QString> ownWindows;
     bool allMatched = true;
     for (const QString &panelId : m_panelRegistry.panelIds())
@@ -577,7 +613,7 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
             continue;
         }
         const auto report = m_nativeHostReports.constFind(panelId);
-        if (report != m_nativeHostReports.cend() && !report->windowId.isEmpty())
+        if (report != m_nativeHostReports.cend() && frames.contains(report->windowId))
         {
             ownWindows.insert(report->windowId);
         }
@@ -591,7 +627,6 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
     // on this edge is matched to its window, the windows lying along the
     // edge are not counted: one of them may be its own.
     QList<ArchDock::EdgeWall> walls;
-    const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
     for (auto frame = frames.cbegin(); frame != frames.cend(); ++frame)
     {
         if (ownWindows.contains(frame.key()) || !frame->intersects(QRectF(screen)))
@@ -613,10 +648,10 @@ QList<ArchDock::EdgePlanEntry> PanelWindow::nativeEdgePlan(const QString &edge, 
 
 void PanelWindow::planEdgesAgain()
 {
-    // Never while an update holds changes. Never inside a recovery pass, nor
-    // while Panel Studio's settings are taken over or its draft is put up:
-    // once that is over. While a profile is applied, or waits to be
-    // recovered, once profiles settle.
+    // Never while an update holds changes: once it lets go of them. Never
+    // inside a recovery pass, nor while Panel Studio's settings are taken
+    // over or its draft is put up: once that is over. While a profile is
+    // applied, or waits to be recovered, once profiles settle.
     if (ArchDock::Updates::UpdateHold::held())
     {
         return;
@@ -733,12 +768,14 @@ void PanelWindow::decideEdgeRoomAgain()
     // Plasma gives the room on an edge to one Always visible panel, the
     // thickest, and asks a panel only after that panel itself moved. The one
     // that kept the room before is not asked as another comes to keep it:
-    // both do then, and KWin stands them behind one another.
-    if (ArchDock::Updates::UpdateHold::held())
+    // both do then, and KWin stands them behind one another. While an update
+    // holds changes, or a profile is applied or waits to be recovered, once
+    // that is over, which starts this again.
+    if (ArchDock::Updates::UpdateHold::held() || profileBusy())
     {
         return;
     }
-    if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive || m_studioDraftHostBusy || profileBusy() ||
+    if (m_nativePanelRecoveryActive || m_settingsTransactionAdoptionActive || m_studioDraftHostBusy ||
         !m_plasmaPanelEdits.isEmpty())
     {
         m_edgeRoomTimer.start();
@@ -819,7 +856,7 @@ std::optional<QStringList> PanelWindow::askPlasmasOwnPanelEdges(int screenIndex)
         {
             return evaluatePlasmaScriptResultOptional(script);
         });
-    return adapter.edgesOfPlasmasOwnPanels(screenIndex);
+    return adapter.edgesOfPlasmasOwnPanels(plasmaScreenNumber(screenIndex, adapter));
 }
 
 std::optional<QString> PanelWindow::plasmasPanelRefusal(const QString &panelId, const QString &edge,
@@ -1092,6 +1129,7 @@ void PanelWindow::notePlasmaPanelEditing(const QString &panelId, bool editing)
         return;
     }
     edit->ended = !editing;
+    edit->settleBy.reset();
     // Plasma is asked once the widget's report is answered, never inside it.
     m_plasmaPanelEditTimer.start(0);
 }
@@ -1158,7 +1196,26 @@ void PanelWindow::takePlasmaPanelEdits()
         }
         if (edit->ended && !plasmaPanelEditWaits(panelId))
         {
+            // Its spot counts the panels before it by the length they show,
+            // which Plasma's edit mode makes longer until a moment after it
+            // closes.
+            const bool settled = earlierPanelsSettled(panelId);
+            if (!settled && !edit->settleBy)
+            {
+                edit->settleBy = QDeadlineTimer(1000);
+            }
+            if (!settled && !edit->settleBy->hasExpired())
+            {
+                m_plasmaPanelEditTimer.start(100);
+                continue;
+            }
+            const bool waited = edit->settleBy.has_value();
             followPlasmaPanelEdit(panelId, edit->before);
+            if (waited)
+            {
+                // The edge was not planned meanwhile.
+                m_edgePlanTimer.start();
+            }
         }
     }
 }
@@ -1185,6 +1242,44 @@ bool PanelWindow::plasmaPanelEditWaits(const QString &panelId) const
         }
     }
     return false;
+}
+
+bool PanelWindow::earlierPanelsSettled(const QString &panelId) const
+{
+    const QHash<QString, QRectF> frames = m_windowWatcher.nativePanelFrames();
+    const int screen = screenIndexForPanel(panelId);
+    for (const QString &earlier : m_panelRegistry.panelIds())
+    {
+        if (earlier == panelId)
+        {
+            break;
+        }
+        const auto report = m_nativeHostReports.constFind(earlier);
+        if (report == m_nativeHostReports.cend() || nativePanelId(earlier) < 0 || barHosted(earlier) ||
+            !m_panelRegistry.panelValue(earlier, QStringLiteral("visible")).toBool() ||
+            screenIndexForPanel(earlier) != screen)
+        {
+            continue;
+        }
+        // Its dock, KWin and Plasma name the same length once it is settled.
+        const bool sideEdge =
+            ArchDock::isSideEdge(m_panelRegistry.panelValue(earlier, QStringLiteral("edge")).toString());
+        const auto lengthOf = [sideEdge](const QRectF &window)
+        {
+            return qRound(sideEdge ? window.height() : window.width());
+        };
+        const auto frame = frames.constFind(report->windowId);
+        if (frame == frames.cend() || qAbs(lengthOf(*frame) - lengthOf(report->bounds)) > 1)
+        {
+            return false;
+        }
+        const std::optional<ArchDock::PlasmaPanelHostSettings> held = plasmaPanelHostSettings(earlier);
+        if (held && held->shownLength && qAbs(lengthOf(*frame) - *held->shownLength) > 1)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool PanelWindow::plasmaPanelEditPending(const QString &panelId) const
@@ -1253,9 +1348,9 @@ void PanelWindow::followPlasmaPanelEdit(
         const ArchDock::PanelSettingsFieldDescriptor *height =
             ArchDock::PanelSettingsSchema::panelDescriptor(QStringLiteral("height"));
         // Arch Dock's usual offset for the panel along an edge, aligned there
-        // as Plasma names it, as if it stood there already (edgeOffset: 8 px,
-        // plus the length and 8 px more of each switched-on panel listed
-        // before it at that corner).
+        // as Plasma names it, as if it stood there already (8 px, plus the
+        // length and 8 px more of each switched-on panel listed before it at
+        // that corner).
         const auto usualOffsetOn = [this, &panelId](const QString &edge, const QString &alignment)
         {
             return usualNativePanelOffset(panelId, edge, screenIndexForPanel(panelId), alignment, false);
@@ -2354,7 +2449,7 @@ ArchDock::PlasmaPanelPlacementApplyResult PanelWindow::applyNativePanelPlacement
             containmentId,
             panelId,
             ownershipToken,
-            *normalized.placement,
+            onPlasmasScreen(*normalized.placement, adapter),
             std::move(persistence));
     }
     catch (const PanelWindowHelpers::PlasmaScriptSuperseded &)

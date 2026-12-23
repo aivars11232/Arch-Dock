@@ -1296,7 +1296,7 @@ QStringList PanelWindow::occupiedScreenEdges() const
                 QStringLiteral("evaluateScript"),
                 QStringLiteral("const out = []; for (const p of panels()) "
                                "if (Number(p.screen) === %1) out.push(String(p.location)); "
-                               "print('ARCHDOCK_EDGES:' + out.join(','));").arg(screenIndex));
+                               "print('ARCHDOCK_EDGES:' + out.join(','));").arg(plasmaScreenNumber(screenIndex)));
             const QString text = reply.isValid() ? reply.value().trimmed() : QString{};
             if (text.startsWith(QStringLiteral("ARCHDOCK_EDGES:")))
             {

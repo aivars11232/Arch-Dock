@@ -267,13 +267,17 @@ struct EdgePlanPanel
 // A panel's place in its edge's plan. For a panel that grows: the corner
 // Plasma is asked to count its offset from (neither for one left in the
 // middle), the offset, and Plasma's two length limits for it. For every
-// panel: its offset from its corner and the stretch it is planned to take.
+// panel: its offset from its corner, its usual place there (where it stands
+// with no Offset of its own: 8 px, plus the planned length and 8 px more of
+// each panel before it at that corner; 8 px in the middle) and the stretch
+// it is planned to take.
 struct EdgePlanEntry
 {
     QString id;
     bool grows = false;
     EdgeEnd at = EdgeEnd::Middle;
     int offset = 0;
+    int usual = 0;
     int minimumLength = 0;
     int maximumLength = 0;
     EdgeSpan span;

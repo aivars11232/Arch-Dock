@@ -164,8 +164,13 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         if (!m_panelsLeftAlone.isEmpty() && !profileBusy()) m_panelLeftAloneTimer.start();
         // So are the panels Plasma's own settings changed meanwhile.
         if (!profileBusy()) resumePlasmaPanelEdits();
-        // And the edges whose panels changed meanwhile are planned again.
-        if (!profileBusy()) m_edgePlanTimer.start();
+        // And the edges whose panels changed meanwhile are planned again,
+        // and their room is decided again.
+        if (!profileBusy())
+        {
+            m_edgePlanTimer.start();
+            m_edgeRoomTimer.start();
+        }
     });
     m_engine.rootContext()->setContextProperty(
         QStringLiteral("systemStatus"),
@@ -186,6 +191,18 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     updateHooks.plasmaEditing = [this] { return !m_plasmaPanelEdits.isEmpty(); };
     updateHooks.openStudioOnUpdates = [this] { showUpdatesPage(); };
     m_updates = new ArchDock::Updates::ArchDockUpdates(updateHooks, this);
+    // An update that ends without a restart lets go of what it held back:
+    // the edges whose panels changed meanwhile are planned again.
+    connect(m_updates, &ArchDock::Updates::ArchDockUpdates::changed, this,
+            [this, held = ArchDock::Updates::UpdateHold::held()]() mutable
+            {
+                if (std::exchange(held, ArchDock::Updates::UpdateHold::held())
+                    && !ArchDock::Updates::UpdateHold::held())
+                {
+                    m_edgePlanTimer.start();
+                    m_edgeRoomTimer.start();
+                }
+            });
     m_engine.rootContext()->setContextProperty(QStringLiteral("archDockUpdates"), m_updates);
 
     // The D-Bus objects the applets and Studio call. When plasmashell goes

@@ -625,11 +625,10 @@ QList<EdgePlanEntry> planEdge(int side, const QList<EdgePlanPanel> &panels, cons
         }
         return qMax(0, panel.setLength);
     };
-    // A panel's usual place plus its own Offset, from where KWin starts its
-    // room: 8 px, then the length and 8 px more of each panel before it at
-    // its corner (as planned, where planned already). A centred panel's
-    // offset is 8 px whatever its own: Plasma centres it.
-    const auto fromCorner = [&](qsizetype index)
+    // A panel's usual place, from where KWin starts its room: 8 px, then the
+    // length and 8 px more of each panel before it at its corner (as planned,
+    // where planned already).
+    const auto usualPlace = [&](qsizetype index)
     {
         const EdgePlanPanel &panel = panels.at(index);
         if (panel.end == EdgeEnd::Middle)
@@ -646,7 +645,14 @@ QList<EdgePlanEntry> planEdge(int side, const QList<EdgePlanPanel> &panels, cons
                     kEdgeGap;
             }
         }
-        return usual + panel.ownOffset;
+        return usual;
+    };
+    // The same plus its own Offset. A centred panel's offset is 8 px whatever
+    // its own: Plasma centres it.
+    const auto fromCorner = [&](qsizetype index)
+    {
+        const EdgePlanPanel &panel = panels.at(index);
+        return usualPlace(index) + (panel.end == EdgeEnd::Middle ? 0 : panel.ownOffset);
     };
     // Where a panel stands before its own turn: where KWin shows one that
     // does not grow, else at its usual place, at the length it keeps room
@@ -702,6 +708,7 @@ QList<EdgePlanEntry> planEdge(int side, const QList<EdgePlanPanel> &panels, cons
         entry.id = panel.id;
         entry.grows = panel.grows;
         entry.at = panel.end;
+        entry.usual = usualPlace(index);
         entry.minimumLength = setLength;
         entry.maximumLength = setLength;
         if (!panel.grows)

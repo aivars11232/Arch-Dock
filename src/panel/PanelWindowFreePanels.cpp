@@ -922,7 +922,7 @@ print("ARCHDOCK_RESULT:" + String(verifiedScreen + 1));
     {
         return std::nullopt;
     }
-    return *marker - 1;
+    return screenIndexFromPlasma(*marker - 1);
 }
 
 std::optional<int> PanelWindow::freePanelHostMatchCount(
@@ -1173,7 +1173,7 @@ print("ARCHDOCK_FREE_HOST_RESULT:" + JSON.stringify(payload));
 
     result.outcome = ArchDock::FreePanelHostDiscoveryOutcome::Unique;
     result.host = {desktopContainmentId, dockAppletId};
-    result.screenIndex = screenIndex;
+    result.screenIndex = screenIndexFromPlasma(screenIndex);
     return result;
 }
 
@@ -1190,11 +1190,12 @@ ArchDock::FreePanelHostMutationResult PanelWindow::createConfiguredFreePanelHost
         return result;
     }
 
+    const int plasmaScreen = plasmaScreenNumber(screenIndex);
     const std::optional<int> desktopContainmentId = evaluatePlasmaScriptResultOptional(
         QStringLiteral(
             "const desktop = desktopForScreen(%1); "
             "print('ARCHDOCK_RESULT:' + String(desktop ? Number(desktop.id) : -1));")
-            .arg(screenIndex));
+            .arg(plasmaScreen));
     if (!desktopContainmentId.has_value())
     {
         return result;
@@ -1268,7 +1269,7 @@ if (desktop && Number(desktop.id) === %2) {
 }
 print("ARCHDOCK_RESULT:" + String(marker));
 )JS")
-                               .arg(screenIndex)
+                               .arg(plasmaScreen)
                                .arg(*desktopContainmentId)
                                .arg(panel)
                                .arg(token);
@@ -1380,7 +1381,7 @@ print("ARCHDOCK_RESULT:" + String(marker));
     if (*marker > 0)
     {
         result.outcome = ArchDock::FreePanelHostMutationOutcome::Verified;
-        result.screenIndex = *marker - 1;
+        result.screenIndex = screenIndexFromPlasma(*marker - 1);
     }
     else if (*marker == 0)
     {

@@ -566,7 +566,7 @@ var result = (function() {
         const auto placement = normalizedNativePanelPlacement(panel);
         const PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
         if (!placement.placement || !adapter.applyPlacement(panel.host.nativePanelId, panel.identity.id,
-            panel.host.nativeOwnershipToken, *placement.placement).success())
+            panel.host.nativeOwnershipToken, onPlasmasScreen(*placement.placement, adapter)).success())
         { if (error) *error = QStringLiteral("profile-placement-readback-failed"); return false; }
         const auto mode = panelVisibilityModeFromString(panel.visibility.hostMode);
         const auto visibility = resolveNativeVisibility(mode, nativePanelVisibilityDecision(panel, mode, panel.visibility.visible),
@@ -765,7 +765,7 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             const PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
             if (!placement.isValid() || !placement.isSupported() || !placement.placement ||
                 !adapter.applyPlacement(candidate.host.nativePanelId, candidate.identity.id,
-                    candidate.host.nativeOwnershipToken, *placement.placement).success())
+                    candidate.host.nativeOwnershipToken, onPlasmasScreen(*placement.placement, adapter)).success())
             {
                 if (error) *error = QStringLiteral("preview-native-placement-failed");
                 return false;
@@ -1432,7 +1432,8 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
     const ArchDock::PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
     const auto placement = normalizedNativePanelPlacement(*stored);
     if (!placement.isValid() || !placement.isSupported() || !placement.placement ||
-        !adapter.applyPlacement(record.containmentId, record.panelId, record.previewToken, *placement.placement).success()) return fail();
+        !adapter.applyPlacement(record.containmentId, record.panelId, record.previewToken,
+            onPlasmasScreen(*placement.placement, adapter)).success()) return fail();
     if (record.appletId >= 0 && evaluatePlasmaScriptResult(QStringLiteral(
         "var result = (function() { var panel = panelById(%1); if (!panel) return 0; "
         "panel.currentConfigGroup = ['ArchDock']; if (String(panel.readConfig('ownerToken', '')) !== %2 || "

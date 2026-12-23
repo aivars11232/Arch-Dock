@@ -1560,9 +1560,28 @@ std::optional<int> PlasmaPanelAdapter::readShownLengthWithin(int containmentId,
     return executionFailure(reply).has_value() ? std::nullopt : reply;
 }
 
-std::optional<QStringList> PlasmaPanelAdapter::edgesOfPlasmasOwnPanels(int screenIndex) const
+std::optional<int> PlasmaPanelAdapter::screenShowing(const QRect &area) const
 {
-    if (screenIndex < 0 || !m_executor)
+    if (!area.isValid() || !m_executor)
+    {
+        return std::nullopt;
+    }
+    const std::optional<int> reply = m_executor(QStringLiteral(
+        "var result = (function() { try {"
+        "for (var i = 0; i < screenCount; ++i) {"
+        "var area = screenGeometry(i);"
+        "if (Math.round(area.x) === %1 && Math.round(area.y) === %2 &&"
+        " Math.round(area.width) === %3 && Math.round(area.height) === %4) { return i; }"
+        "}"
+        "} catch (error) { } return -1; })();"
+        "print('ARCHDOCK_RESULT:' + String(result));")
+        .arg(area.x()).arg(area.y()).arg(area.width()).arg(area.height()));
+    return reply && *reply >= 0 ? reply : std::nullopt;
+}
+
+std::optional<QStringList> PlasmaPanelAdapter::edgesOfPlasmasOwnPanels(int plasmaScreen) const
+{
+    if (plasmaScreen < 0 || !m_executor)
     {
         return std::nullopt;
     }
@@ -1586,7 +1605,7 @@ std::optional<QStringList> PlasmaPanelAdapter::edgesOfPlasmasOwnPanels(int scree
         "return held;"
         "} catch (error) { return -1; } })();"
         "print('ARCHDOCK_RESULT:' + String(result));")
-        .arg(edges.join(QStringLiteral("','"))).arg(screenIndex));
+        .arg(edges.join(QStringLiteral("','"))).arg(plasmaScreen));
     if (!reply || *reply < 0 || *reply >= (1 << edges.size()))
     {
         return std::nullopt;

@@ -80,6 +80,8 @@ class PlasmaPanelAdapterTest final : public QObject
 private slots:
     void roomIsDecidedAgainOnlyForAnAlwaysVisiblePanel();
     void edgesOfPlasmasOwnPanelsLeaveOutArchDocks();
+    void aScreenIsFoundInPlasmasOwnOrder();
+    void everyPlacementNamesPlasmasScreen();
     void edgeScriptsUseSupportedProperties_data();
     void edgeScriptsUseSupportedProperties();
     void appliesAndReadsBackEveryField();
@@ -1511,6 +1513,69 @@ void PlasmaPanelAdapterTest::edgesOfPlasmasOwnPanelsLeaveOutArchDocks()
     script.clear();
     QVERIFY(!adapter.edgesOfPlasmasOwnPanels(-1));
     QVERIFY(script.isEmpty());
+}
+
+// Plasma counts its screens in its own order, the primary one first: a
+// screen is found there by the part of the desktop it covers. Run as
+// Plasma's script engine would.
+void PlasmaPanelAdapterTest::aScreenIsFoundInPlasmasOwnOrder()
+{
+    QStringList screens;
+    const ArchDock::PlasmaPanelAdapter adapter([&screens](const QString &script) -> std::optional<int>
+                                     {
+                                         QJSEngine engine;
+                                         const QString seen = engine.evaluate(
+                                             QStringLiteral("var printed = '', held = [%1], screenCount = held.length;"
+                                                            "function print(text) { printed += text; }"
+                                                            "function screenGeometry(i) { var s = held[i];"
+                                                            " return { x: s[0], y: s[1], width: s[2], height: s[3] }; }")
+                                                 .arg(screens.join(QLatin1Char(','))) + script +
+                                             QStringLiteral("\nprinted;")).toString();
+                                         const QString marker = QStringLiteral("ARCHDOCK_RESULT:");
+                                         return seen.startsWith(marker)
+                                             ? std::optional<int>(seen.mid(marker.size()).toInt())
+                                             : std::nullopt;
+                                     });
+    const QRect laptop(0, 0, 1920, 1200);
+    const QRect external(1920, -240, 2560, 1440);
+    screens = {QStringLiteral("[1920, -240, 2560, 1440]"), QStringLiteral("[0, 0, 1920, 1200]")};
+    QCOMPARE(adapter.screenShowing(laptop), std::optional<int>(1));
+    QCOMPARE(adapter.screenShowing(external), std::optional<int>(0));
+    screens = {QStringLiteral("[0, 0, 1920, 1200]"), QStringLiteral("[1920, -240, 2560, 1440]")};
+    QCOMPARE(adapter.screenShowing(laptop), std::optional<int>(0));
+    QCOMPARE(adapter.screenShowing(external), std::optional<int>(1));
+    // One of the same size elsewhere, none at all, and no answer.
+    QVERIFY(!adapter.screenShowing(laptop.translated(0, 1200)));
+    screens.clear();
+    QVERIFY(!adapter.screenShowing(laptop));
+    QVERIFY(!adapter.screenShowing(QRect()));
+    const ArchDock::PlasmaPanelAdapter silent([](const QString &) -> std::optional<int> { return std::nullopt; });
+    QVERIFY(!silent.screenShowing(laptop));
+}
+
+// Every placement Arch Dock's sources give Plasma names the screen by
+// Plasma's own number: a panel's own, a profile's and a tried preset's.
+void PlasmaPanelAdapterTest::everyPlacementNamesPlasmasScreen()
+{
+    QDirIterator files(QStringLiteral(ARCHDOCK_SOURCE_DIR "/src/panel"), {QStringLiteral("*.cpp")},
+                       QDir::Files, QDirIterator::Subdirectories);
+    int sites = 0;
+    while (files.hasNext())
+    {
+        const QString path = files.next();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString source = QString::fromUtf8(file.readAll());
+        const QString call = QStringLiteral("adapter.applyPlacement(");
+        for (qsizetype at = source.indexOf(call); at >= 0; at = source.indexOf(call, at + 1))
+        {
+            const QString statement = source.mid(at, source.indexOf(QLatin1Char(';'), at) - at);
+            QVERIFY2(statement.contains(QLatin1String("onPlasmasScreen(")),
+                     qPrintable(path + QStringLiteral(": ") + statement));
+            ++sites;
+        }
+    }
+    QVERIFY(sites >= 4);
 }
 
 // What a panel takes of where along its edge Plasma's own settings put it

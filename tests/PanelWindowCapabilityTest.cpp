@@ -463,6 +463,8 @@ public:
     // come then (inside a recovery pass, Arch Dock answers other calls
     // while Plasma puts the widget in).
     std::function<void()> whileDockPutIn;
+    // Called with each script before it is answered: a slow Plasma.
+    std::function<void(const QString &)> beforeAnswering;
     // The most changes an update counted as under way (UpdateHold) while
     // Arch Dock asked this shell something.
     int mostChangesUnderWay = 0;
@@ -515,6 +517,10 @@ public Q_SLOTS:
     {
         mostChangesUnderWay =
             std::max(mostChangesUnderWay, ArchDock::Updates::UpdateHold::changesUnderWay());
+        if (const auto slowly = beforeAnswering)
+        {
+            slowly(script);
+        }
         if (script.contains(QStringLiteral("var names = ['top','bottom','left','right'];")))
         {
             int held = 0;
@@ -1047,10 +1053,14 @@ private slots:
     void plasmaEditsOfTwoPanelsOnOneEdgeAreKept();
     void presetTrialLeavesAGrownPanelsLengthToPlasma();
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
+    void aPanelsNewWindowIsNotInItsOwnWay();
+    void aSpotDraggedPastAGrownPanelIsKept_data();
+    void aSpotDraggedPastAGrownPanelIsKept();
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
     void aTallDecorationMakesItsPlasmaPanelThicker();
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
     void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
+    void theLastRecoveryPassWaitsForASlowPlasma();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
     void aPanelPlasmaDoesNotRemoveIsHidden();
@@ -5950,10 +5960,13 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("plasmaEditsOfTwoPanelsOnOneEdgeAreKept"),
         QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
+        QStringLiteral("aPanelsNewWindowIsNotInItsOwnWay"),
+        QStringLiteral("aSpotDraggedPastAGrownPanelIsKept"),
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
         QStringLiteral("aTallDecorationMakesItsPlasmaPanelThicker"),
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
         QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
+        QStringLiteral("theLastRecoveryPassWaitsForASlowPlasma"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
@@ -7938,6 +7951,33 @@ bool editInPlasma(PanelWindow &window, StandInPlasmaShell &shell, const QMap<QSt
         closes);
 }
 
+// The record of a profile apply cut short as it changed `definition`, written
+// to `journal`.
+bool writeCutShortProfileApply(const QString &journal, const ArchDock::PanelDefinition &definition)
+{
+    const QVariantMap panel = definition.toPersistedMap();
+    const QVariantMap cutShort{
+        {QStringLiteral("format"), QStringLiteral("org.archdock.profile-apply")},
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("state"), QStringLiteral("APPLYING")},
+        {QStringLiteral("sessionId"), QStringLiteral("6f9619ff-8b86-d011-b42d-00c04fc964ff")},
+        {QStringLiteral("profileId"), QStringLiteral("cut-short")},
+        {QStringLiteral("backup"),
+         QVariantList{QVariantMap{{QStringLiteral("definition"), panel},
+                                  {QStringLiteral("hostState"), QVariantMap{}},
+                                  {QStringLiteral("removed"), false},
+                                  {QStringLiteral("touched"), false}}}},
+        {QStringLiteral("candidates"), QVariantList{panel}},
+        {QStringLiteral("created"), QVariantMap{}},
+        {QStringLiteral("errorCode"), QString()},
+        {QStringLiteral("rollbackErrors"), QVariantList{}},
+        {QStringLiteral("diagnostics"), QVariantList{}},
+    };
+    QFile written(journal);
+    return QDir().mkpath(QFileInfo(journal).absolutePath()) && written.open(QIODevice::WriteOnly) &&
+        written.write(QJsonDocument::fromVariant(cutShort).toJson(QJsonDocument::Compact)) > 0;
+}
+
 // What the panel the stand-in holds wears that can ask for a thicker panel,
 // as its dock is told with its settings.
 QString wornByHeldPanel(const PanelWindow &window, const StandInPlasmaShell &shell)
@@ -8992,29 +9032,7 @@ void PanelWindowCapabilityTest::plasmaEditsWaitForProfilesNotForUpdates()
     // to put right, profiles are settled, and the panel takes the change.
     const QString journal = ArchDock::ProfileApplyTransaction::defaultJournalPath();
     const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
-    const QVariantMap panel = registry->panelDefinition(bottom)->toPersistedMap();
-    const QVariantMap cutShort{
-        {QStringLiteral("format"), QStringLiteral("org.archdock.profile-apply")},
-        {QStringLiteral("version"), 1},
-        {QStringLiteral("state"), QStringLiteral("APPLYING")},
-        {QStringLiteral("sessionId"), QStringLiteral("6f9619ff-8b86-d011-b42d-00c04fc964ff")},
-        {QStringLiteral("profileId"), QStringLiteral("cut-short")},
-        {QStringLiteral("backup"),
-         QVariantList{QVariantMap{{QStringLiteral("definition"), panel},
-                                  {QStringLiteral("hostState"), QVariantMap{}},
-                                  {QStringLiteral("removed"), false},
-                                  {QStringLiteral("touched"), false}}}},
-        {QStringLiteral("candidates"), QVariantList{panel}},
-        {QStringLiteral("created"), QVariantMap{}},
-        {QStringLiteral("errorCode"), QString()},
-        {QStringLiteral("rollbackErrors"), QVariantList{}},
-        {QStringLiteral("diagnostics"), QVariantList{}},
-    };
-    QVERIFY(QDir().mkpath(QFileInfo(journal).absolutePath()));
-    QFile written(journal);
-    QVERIFY(written.open(QIODevice::WriteOnly));
-    QVERIFY(written.write(QJsonDocument::fromVariant(cutShort).toJson(QJsonDocument::Compact)) > 0);
-    written.close();
+    QVERIFY(writeCutShortProfileApply(journal, *registry->panelDefinition(bottom)));
     QVERIFY(editInPlasma(window, bus.shell, {}, false));
     const QVariantMap refused = profiles->recoverInterruptedApply();
     QCOMPARE(refused.value(QStringLiteral("errorCode")).toString(), QStringLiteral("edit-mode-active"));
@@ -10265,8 +10283,186 @@ void PanelWindowCapabilityTest::plasmaPanelsMoveOnWhenAnEarlierOneGrows()
     QVERIFY(!window.edgePlanDueForTesting());
     QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|516|custom|200|276|200"));
     QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|500|500"));
+
+    // Its icons come to need 50 px more while Panel Studio shows a draft of
+    // the second panel, which holds the edge as it is. The draft dropped, the
+    // second panel moves along.
+    QVERIFY(window.previewPanelSettingsEditorDraft(second, registry->panelDefinition(second)->settingsRevision,
+                                                   {{QStringLiteral("iconSize"), 44}}, {}, QStringLiteral("studio"))
+                .value(QStringLiteral("previewShown")).toBool());
+    QVERIFY(window.nativePanelHostState(first, {{QStringLiteral("x"), grown.x()}, {QStringLiteral("y"), grown.y()},
+                                                {QStringLiteral("width"), grown.width()},
+                                                {QStringLiteral("height"), grown.height()},
+                                                {QStringLiteral("natural"), 534}, {QStringLiteral("slot"), 484}})
+                .value(QStringLiteral("available")).toBool());
+    QTest::qWait(600);
+    QVERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|516|custom|200|276|200"));
+    window.clearPanelSettingsPreview();
+    QTRY_COMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|566|custom|200|226|200"));
+    QTRY_COMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|550|500"));
+
+    // They come to need 20 px more while an update holds changes. The update
+    // stopped, the second panel moves along.
+    QVERIFY(panelPassesOver(window));
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    auto *updates = engine.rootContext()->contextProperty(QStringLiteral("archDockUpdates")).value<QObject *>();
+    QVERIFY(updates);
+    ArchDock::Updates::UpdateHold::take();
+    const auto release = qScopeGuard([] { ArchDock::Updates::UpdateHold::release(); });
+    QVERIFY(QMetaObject::invokeMethod(updates, "changed"));
+    QVERIFY(window.nativePanelHostState(first, {{QStringLiteral("x"), grown.x()}, {QStringLiteral("y"), grown.y()},
+                                                {QStringLiteral("width"), grown.width()},
+                                                {QStringLiteral("height"), grown.height()},
+                                                {QStringLiteral("natural"), 554}, {QStringLiteral("slot"), 484}})
+                .value(QStringLiteral("available")).toBool());
+    QTest::qWait(600);
+    QVERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|566|custom|200|226|200"));
+    ArchDock::Updates::UpdateHold::release();
+    QVERIFY(QMetaObject::invokeMethod(updates, "changed"));
+    QTRY_COMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|586|custom|200|206|200"));
+    QTRY_COMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|570|500"));
     QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|300|76|false"));
     QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|none|200|76|false"));
+    QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
+}
+
+// Plasma started again shows a panel in a new window before the dock in it
+// tells Arch Dock which one it is: the panel stays in the middle of its edge,
+// its own new window not counted as another panel standing there.
+void PanelWindowCapabilityTest::aPanelsNewWindowIsNotInItsOwnWay()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCOMPARE(screen.size(), QSize(800, 600));
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("width"), 300}}));
+    bus.shell.host.content = 284;
+    bus.shell.host.setEditMode(false);
+    const QRectF frame(250, screen.height() - 76, 300, 76);
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("old-window"), frame);
+    QVERIFY(window.nativePanelHostState(QStringLiteral("bottom"),
+                                        {{QStringLiteral("x"), frame.x()}, {QStringLiteral("y"), frame.y()},
+                                         {QStringLiteral("width"), frame.width()},
+                                         {QStringLiteral("height"), frame.height()}})
+                .value(QStringLiteral("available")).toBool());
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    const QString place = QStringLiteral("center|8|custom|300|784|300");
+    QCOMPARE(bus.shell.place(), place);
+
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("old-window"), {});
+    window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("new-window"), frame);
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(bus.shell.place(), place);
+}
+
+// The first of two panels at the start of the bottom edge has grown from 300
+// px to 500 with its icons, and the second, 40 px past its usual place, is
+// dragged 20 px further in Plasma's edit mode, which shows the first one 30
+// px longer. The second keeps the spot it was left at, its own Offset counted
+// past the first one as that shows once the edit mode is closed: also where
+// KWin tells of that a moment after the edit mode closed.
+void PanelWindowCapabilityTest::aSpotDraggedPastAGrownPanelIsKept_data()
+{
+    QTest::addColumn<bool>("shownLater");
+
+    QTest::newRow("the first shown as it is before the editing ends") << false;
+    QTest::newRow("the first shown as it is a moment later") << true;
+}
+
+void PanelWindowCapabilityTest::aSpotDraggedPastAGrownPanelIsKept()
+{
+    QFETCH(bool, shownLater);
+
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCOMPARE(screen.size(), QSize(800, 600));
+    const QString first = QStringLiteral("bottom");
+    const QString second = QStringLiteral("top");
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("alignment"), QStringLiteral("start")}, {QStringLiteral("width"), 300}}));
+    QVERIFY(holdSecondEditedPanel(window, *registry, bus.shell, second,
+                                  {{QStringLiteral("alignment"), QStringLiteral("start")},
+                                   {QStringLiteral("width"), 200},
+                                   {QStringLiteral("offset"), 40}}));
+    bus.shell.host.content = 484;
+    bus.shell.second.host.content = 184;
+    bus.shell.host.setEditMode(false);
+    bus.shell.second.host.setEditMode(false);
+    QVERIFY(panelPassesOver(window));
+
+    // The first panel's window as KWin shows it, `length` long, and its dock
+    // telling what its icons need of the room it has.
+    const auto firstShown = [&](int length, int slot)
+    {
+        const QRectF frame(8, screen.height() - 76, length, 76);
+        window.windowWatcherForTesting().reportNativePanelForTesting(QStringLiteral("first-window"), frame);
+        return window.nativePanelHostState(first, {{QStringLiteral("x"), frame.x()},
+                                                   {QStringLiteral("y"), frame.y()},
+                                                   {QStringLiteral("width"), frame.width()},
+                                                   {QStringLiteral("height"), frame.height()},
+                                                   {QStringLiteral("natural"), 484},
+                                                   {QStringLiteral("slot"), slot}})
+            .value(QStringLiteral("available")).toBool();
+    };
+    QVERIFY(firstShown(300, 284));
+    QTRY_COMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|556|custom|200|236|200"));
+    QTRY_COMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|540|500"));
+    QVERIFY(firstShown(500, 484));
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+
+    bus.shell.host.setEditMode(true);
+    bus.shell.second.host.setEditMode(true);
+    QCOMPARE(bus.shell.host.shown(), 530);
+    QVERIFY(window.reportPanelInteractionGuards(first, plasmaEditing));
+    QVERIFY(window.reportPanelInteractionGuards(second, plasmaEditing));
+    QTest::qWait(100);
+    QVERIFY(firstShown(530, 484));
+    bus.shell.second.host.dragPositionHandle(0, 576);
+    bus.shell.host.setEditMode(false);
+    bus.shell.second.host.setEditMode(false);
+    if (!shownLater)
+    {
+        QVERIFY(firstShown(500, 484));
+    }
+    QVERIFY(window.reportPanelInteractionGuards(first, {}));
+    QVERIFY(window.reportPanelInteractionGuards(second, {}));
+    if (shownLater)
+    {
+        QTest::qWait(200);
+        QVERIFY(firstShown(500, 484));
+    }
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(edgePanelSettings(*registry, second), QStringLiteral("bottom|start|60|200|76|false"));
+    QCOMPARE(edgePanelSettings(*registry, first), QStringLiteral("bottom|start|none|300|76|false"));
+    screenAreaChanges();
+    QVERIFY(panelPassesOver(window));
+    QTRY_VERIFY(!window.edgePlanDueForTesting());
+    QCOMPARE(StandInPlasmaShell::place(bus.shell.second.host), QStringLiteral("left|576|custom|200|216|200"));
+    QCOMPARE(bus.shell.place(), QStringLiteral("left|8|custom|300|560|500"));
     QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty() && bus.shell.second.host.stepsNotFollowed.isEmpty());
 }
 
@@ -10274,7 +10470,7 @@ void PanelWindowCapabilityTest::plasmaPanelsMoveOnWhenAnEarlierOneGrows()
 // there (Plasma asks a panel only after that panel itself moved), and KWin
 // then shows one of them further in, past the other. Plasma is asked about
 // both again, once, and not where a panel stands as it is held or is only
-// passing there.
+// passing there; and once profiles settle where one waits to be recovered.
 void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
 {
     CoverHidingBus bus;
@@ -10343,6 +10539,33 @@ void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
     show(QStringLiteral("second-window"), secondHeld.translated(0, -30));
     (void)dockTells(second, secondHeld);
     QTRY_COMPARE(bus.shell.roomAsked.size(), 4);
+
+    // Further in while a profile apply cut short waits to be put right,
+    // which Plasma's edit mode held up: Arch Dock rests until that is done,
+    // then asks about both.
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    QVERIFY(profiles);
+    show(QStringLiteral("second-window"), secondHeld);
+    QVERIFY(dockTells(second, secondHeld));
+    const QString journal = ArchDock::ProfileApplyTransaction::defaultJournalPath();
+    const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
+    QVERIFY(writeCutShortProfileApply(journal, *registry->panelDefinition(first)));
+    QVERIFY(editInPlasma(window, bus.shell, {}, false));
+    QVERIFY(!profiles->recoverInterruptedApply().value(QStringLiteral("success")).toBool());
+    QVERIFY(profiles->active());
+    bus.shell.host.setEditMode(false);
+    QVERIFY(window.reportPanelInteractionGuards(first, {}));
+    show(QStringLiteral("second-window"), secondHeld.translated(0, -76));
+    QVERIFY(!dockTells(second, secondHeld));
+    QVERIFY(window.edgeRoomDueForTesting());
+    QTRY_VERIFY_WITH_TIMEOUT(!window.edgeRoomDueForTesting(), 3000);
+    QCOMPARE(bus.shell.roomAsked.size(), 4);
+    QVERIFY(QFile::remove(journal));
+    const QVariantMap recovered = profiles->recoverInterruptedApply();
+    QVERIFY2(recovered.value(QStringLiteral("success")).toBool(),
+             qPrintable(recovered.value(QStringLiteral("errorCode")).toString()));
+    QTRY_COMPARE(bus.shell.roomAsked.size(), 6);
 }
 
 // A new installation on a desktop with Plasma's own panel at the bottom:
@@ -10374,6 +10597,45 @@ void PanelWindowCapabilityTest::theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel()
     QVERIFY(registry->panelValue(QStringLiteral("top"), QStringLiteral("visible")).toBool());
     QVERIFY(registry->panelDefinition(QStringLiteral("top"))->host.nativePanelId >= 0);
     QVERIFY(!bottomValue(*registry, QStringLiteral("visible")).toBool());
+}
+
+// Plasma started again answers the first recovery pass only after the last
+// one was due: the last one, which alone makes missing panels again, follows
+// once the first is over.
+void PanelWindowCapabilityTest::theLastRecoveryPassWaitsForASlowPlasma()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(holdEditedPanel(window, *registry));
+
+    QSignalSpy finished(&window, &PanelWindow::nativePanelRecoveryFinished);
+    QVERIFY(bus.plasmaLeaves());
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(window.panelPassesDueForTesting());
+    // Each pass looks for its panels first.
+    bool answered = false;
+    bus.shell.beforeAnswering = [&](const QString &script)
+    {
+        if (script.contains(QStringLiteral("var candidates = panels();")))
+        {
+            bus.shell.beforeAnswering = {};
+            QTest::qWait(5500);
+            answered = true;
+        }
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(answered, 15000);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QVERIFY(!window.panelPassesDueForTesting());
+    bus.shell.beforeAnswering = {};
 }
 
 // Where a panel of Plasma's own stands, no Arch Dock panel is put: not added
@@ -10827,6 +11089,23 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
     QTRY_COMPARE(thickness(), 204);
 
     // Without a decoration, as thick as set.
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelDecoration"), QString()}}));
+    dockTells(0, QString());
+    QTRY_COMPARE(thickness(), 89);
+
+    // A decoration picked in Panel Studio: the dock tells what it needs while
+    // the draft is shown, and nothing more once it is applied. Applied, the
+    // panel is made that thick.
+    const QVariantMap picked{{QStringLiteral("panelDecoration"), hull}};
+    const auto revision = registry->panelDefinition(panel)->settingsRevision;
+    QVERIFY(window.previewPanelSettingsEditorDraft(panel, revision, picked, {}, QStringLiteral("studio"))
+                .value(QStringLiteral("previewShown")).toBool());
+    QCOMPARE(wornByHeldPanel(window, bus.shell), hull);
+    dockTells(204, hull);
+    QVERIFY(settled());
+    QCOMPARE(thickness(), 89);
+    QVERIFY(window.applyPanelSettingsTransaction(panel, revision, picked).value(QStringLiteral("success")).toBool());
+    QTRY_COMPARE(thickness(), 204);
     QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelDecoration"), QString()}}));
     dockTells(0, QString());
     QTRY_COMPARE(thickness(), 89);
@@ -17337,6 +17616,8 @@ void PanelWindowCapabilityTest::plasmaPanelsStandPastEarlierOnesAtTheirEnd_data(
         << with(first, {{"dynamic", true}, {"shown", 500}}) << false << with(second, shorter) << "requested" << "516";
     QTest::newRow("the first grown to 500")
         << with(first, {{"shown", 500}}) << false << with(second, shorter) << "requested" << "516";
+    QTest::newRow("Panel Studio's Offset, the first grown to 500")
+        << with(first, {{"shown", 500}}) << false << with(second, shorter) << "Studio's Offset" << "shown -516..26";
     QTest::newRow("both at the end, the first shown 500 long")
         << with(first, {{"alignment", "end"}, {"dynamic", true}, {"shown", 500}}) << false
         << with(with(second, atTheEnd), shorter) << "requested" << "516";

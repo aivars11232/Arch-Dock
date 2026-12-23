@@ -2971,6 +2971,9 @@ void PanelWindow::clearPanelSettingsPreview()
     {
         m_studioDraftRestores.append(m_studioDraftHost);
         m_studioDraftHost = {};
+        // The panel's edge was not planned while the draft was shown: what
+        // its docks told meanwhile is planned now.
+        m_edgePlanTimer.start();
         // Once the widget draws the saved panel again.
         QTimer::singleShot(400, this, &PanelWindow::restoreStudioDraftHosts);
         // Before that, what Plasma's own settings changed of the panel
@@ -3371,6 +3374,9 @@ QVariantMap PanelWindow::commitPanelSettingsDraft(
             m_studioDraftHostTimer.stop();
             m_studioDraft.reset();
             m_studioDraftHost = {};
+            // The panel's edge was not planned while the draft was shown:
+            // what its docks told meanwhile is planned now.
+            m_edgePlanTimer.start();
             resumePlasmaPanelEdits();
         }
         m_panelRegistry.notifyPanelSettingsTransactionAdopted(

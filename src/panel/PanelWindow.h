@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDBusContext>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QDBusMessage>
 #include <QHash>
@@ -131,6 +132,8 @@ public:
     WindowWatcher &windowWatcherForTesting() { return m_windowWatcher; }
     // Tests only: whether the edges are still to be planned again.
     bool edgePlanDueForTesting() const { return m_edgePlanTimer.isActive(); }
+    // Tests only: whether an edge's room is still to be decided again.
+    bool edgeRoomDueForTesting() const { return m_edgeRoomTimer.isActive(); }
     // Tests only: whether Arch Dock's routine passes over its panels after a
     // change are still to come or under way (the screen pass, a tenth of a
     // second after a screen or its free area changes, and the recovery passes
@@ -640,6 +643,9 @@ private:
     void handleScreensChanged();
     void watchScreen(QScreen *screen);
     void scheduleNativePanelRecovery();
+    // One of its passes, unless passes were asked for anew since
+    // (`generation`); the last one waits for one still under way.
+    void attemptNativePanelRecovery(int generation, bool finalAttempt);
     void recoverNativePanels(bool allowMissingHostRecovery);
     void synchronizeFreePanels();
     void restoreFreePanelHost(const ArchDock::FreePanelController &controller, const QString &panelId);
@@ -696,13 +702,26 @@ private:
         const QString &ownershipToken) const;
     [[nodiscard]] QScreen *screenForPanel(const QString &panelId) const;
     [[nodiscard]] QString screenIdForIndex(int screenIndex) const;
+    // Plasma numbers the screens in an order of its own. Everywhere in Arch
+    // Dock a screen's number is its place in Qt's list; it is turned into
+    // Plasma's where a Plasma script is given it, and back where a script
+    // answers with one. A screen Plasma does not show there keeps its number.
+    [[nodiscard]] int plasmaScreenNumber(int screenIndex) const;
+    [[nodiscard]] int plasmaScreenNumber(int screenIndex, const ArchDock::PlasmaPanelAdapter &adapter) const;
+    [[nodiscard]] int screenIndexFromPlasma(int plasmaScreen) const;
+    // The placement as Plasma is given it, its screen by Plasma's number:
+    // every placement written with PlasmaPanelAdapter::applyPlacement goes
+    // through here.
+    [[nodiscard]] ArchDock::NativePanelPlacement onPlasmasScreen(
+        ArchDock::NativePanelPlacement placement, const ArchDock::PlasmaPanelAdapter &adapter) const;
     [[nodiscard]] QList<ArchDock::EdgePanel> edgePanels() const;
     // Arch Dock's usual place for an edge panel along `edge` on screen
     // `screenIndex`, aligned `alignment` there and held by Plasma or, with
     // `bar`, by the bar host: 8 px in from the corner it stands at, plus the
     // length and 8 px more of each switched-on panel listed before it at
-    // that corner of the edge and screen (ArchDock::edgeOffset); 8 px when
-    // centred.
+    // that corner of the edge and screen, as the edge's plan counts them
+    // (ArchDock::EdgePlanEntry::usual), or by their saved lengths without a
+    // screen (ArchDock::edgeOffset); 8 px when centred.
     [[nodiscard]] int usualNativePanelOffset(const QString &panelId, const QString &edge, int screenIndex,
                                              const QString &alignment, bool bar) const;
     // How long a screen is along an edge, the screen found as Arch Dock finds
@@ -875,6 +894,11 @@ private:
     // open or not yet taken: the changes are taken in the order the panels
     // are listed, as their usual places count each other.
     [[nodiscard]] bool plasmaPanelEditWaits(const QString &panelId) const;
+    // Whether each panel Plasma holds that is listed before this one on its
+    // screen shows the length Plasma now gives it, as KWin and its dock tell
+    // it. Plasma's edit mode shows a panel longer, by its configure button,
+    // until a moment after it closes.
+    [[nodiscard]] bool earlierPanelsSettled(const QString &panelId) const;
     // Plasma's own settings are changing the panel, or what they changed
     // waits to be taken. Meanwhile screen changes, recovery passes, Hide
     // for maximized windows, Panel Studio's draft, its Apply and its
@@ -1143,6 +1167,10 @@ private:
         bool ended = false;
         quint64 widgetAwaited = 0;
         bool widgetLost = false;
+        // How long the ended editing waits at most for the panels listed
+        // before this one to show their length again (earlierPanelsSettled);
+        // none where it does not wait.
+        std::optional<QDeadlineTimer> settleBy;
     };
     QHash<QString, PlasmaPanelEdit> m_plasmaPanelEdits;
     quint64 m_widgetPutBacks = 0;
@@ -1208,7 +1236,7 @@ private:
     QHash<QString, QString> m_nativePanelVisibilityStateCache;
     int m_nativePanelRecoveryGeneration = 0;
     bool m_nativePanelRecoveryActive = false;
-    // From recovery passes being asked for until the last of them is due.
+    // From recovery passes being asked for until the last of them begins.
     bool m_nativePanelRecoveryDue = false;
     bool m_settingsTransactionAdoptionActive = false;
 

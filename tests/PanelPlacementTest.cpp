@@ -132,6 +132,7 @@ private slots:
     void preservesStableScreenIdWithFallback();
     void edgePlanGivesEachPanelItsRoom_data();
     void edgePlanGivesEachPanelItsRoom();
+    void edgePlanTellsEachPanelsUsualPlace();
 };
 
 void PanelPlacementTest::defaultsAreCanonical()
@@ -558,6 +559,24 @@ void PanelPlacementTest::edgePlanGivesEachPanelItsRoom()
     for (const QString &wall : walls)
         windows.append(planWall(wall));
     QCOMPARE(planText(ArchDock::planEdge(side, planned, windows)), expected);
+}
+
+// A panel's usual place counts the panels before it at its corner by the
+// length they are planned at, grown ones too, and not its own Offset.
+void PanelPlacementTest::edgePlanTellsEachPanelsUsualPlace()
+{
+    const QList<ArchDock::EdgePlanEntry> plan = ArchDock::planEdge(
+        1200,
+        {planPanel(QStringLiteral("a first grows 300/500")), planPanel(QStringLiteral("b last grows 100")),
+         planPanel(QStringLiteral("c first grows 200 own=50")), planPanel(QStringLiteral("d first stands 100 shown=120")),
+         planPanel(QStringLiteral("e first grows 60"))},
+        {});
+    QList<int> usual;
+    for (const ArchDock::EdgePlanEntry &entry : plan)
+        usual.append(entry.usual);
+    QCOMPARE(usual, QList<int>({8, 8, 516, 724, 852}));
+    QCOMPARE(plan.at(2).offset, 566);
+    QCOMPARE(ArchDock::planEdge(800, {planPanel(QStringLiteral("a middle grows 300 own=50"))}, {}).constFirst().usual, 8);
 }
 
 QTEST_APPLESS_MAIN(PanelPlacementTest)

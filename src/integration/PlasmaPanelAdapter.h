@@ -4,6 +4,7 @@
 #include "../PanelVisibility.h"
 
 #include <QList>
+#include <QRect>
 #include <QString>
 #include <QVariantMap>
 
@@ -167,7 +168,14 @@ public:
     // "bottom", "left", "right"), whatever its hiding: every Plasma panel
     // there that does not carry Arch Dock's mark. Read without changing
     // anything, and none where Plasma cannot say it.
-    [[nodiscard]] std::optional<QStringList> edgesOfPlasmasOwnPanels(int screenIndex) const;
+    // `plasmaScreen` is Plasma's number for the screen (screenShowing).
+    [[nodiscard]] std::optional<QStringList> edgesOfPlasmasOwnPanels(int plasmaScreen) const;
+
+    // Plasma's number for the screen that covers `area` of the desktop, as
+    // its panels' `screen` counts them: in Plasma's own order, the primary
+    // one first, which need not be Qt's. None where no screen of Plasma's
+    // covers just that, or Plasma cannot say it.
+    [[nodiscard]] std::optional<int> screenShowing(const QRect &area) const;
 
 private:
     PlasmaPanelScriptExecutor m_executor;

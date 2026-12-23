@@ -79,6 +79,50 @@ QString PanelWindow::screenIdForIndex(int screenIndex) const
     return ArchDock::persistentScreenId(screens.at(qBound(0, screenIndex, screens.size() - 1)));
 }
 
+int PanelWindow::plasmaScreenNumber(int screenIndex) const
+{
+    return plasmaScreenNumber(screenIndex,
+                              ArchDock::PlasmaPanelAdapter(
+                                  [this](const QString &script)
+                                  {
+                                      return evaluatePlasmaScriptResultOptional(script);
+                                  }));
+}
+
+int PanelWindow::plasmaScreenNumber(int screenIndex, const ArchDock::PlasmaPanelAdapter &adapter) const
+{
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    // The only screen is the first in both.
+    if (screens.size() < 2 || screenIndex < 0 || screenIndex >= screens.size())
+    {
+        return screenIndex;
+    }
+    return adapter.screenShowing(screens.at(screenIndex)->geometry()).value_or(screenIndex);
+}
+
+int PanelWindow::screenIndexFromPlasma(int plasmaScreen) const
+{
+    const int count = static_cast<int>(QGuiApplication::screens().size());
+    if (count > 1)
+    {
+        for (int index = 0; index < count; ++index)
+        {
+            if (plasmaScreenNumber(index) == plasmaScreen)
+            {
+                return index;
+            }
+        }
+    }
+    return plasmaScreen;
+}
+
+ArchDock::NativePanelPlacement PanelWindow::onPlasmasScreen(
+    ArchDock::NativePanelPlacement placement, const ArchDock::PlasmaPanelAdapter &adapter) const
+{
+    placement.screen.fallbackIndex = plasmaScreenNumber(placement.screen.fallbackIndex, adapter);
+    return placement;
+}
+
 QVariantList PanelWindow::availableScreens() const
 {
     const QList<QScreen *> screens = QGuiApplication::screens();
@@ -762,25 +806,38 @@ void PanelWindow::scheduleNativePanelRecovery()
             this,
             [this, generation, finalAttempt = index == static_cast<int>(recoveryDelays.size()) - 1]
             {
-                // The last pass asked for is no longer to come, run or not.
-                if (finalAttempt && generation == m_nativePanelRecoveryGeneration)
-                {
-                    m_nativePanelRecoveryDue = false;
-                }
-                // Recovery's native script wait dispatches incoming backend
-                // calls so a synchronous Plasma drop can finish. A later
-                // timer must not reenter that recovery or complete a stale one.
-                if (generation != m_nativePanelRecoveryGeneration || m_nativePanelRecoveryActive)
-                {
-                    return;
-                }
-
-                recoverNativePanels(finalAttempt);
-                if (finalAttempt && generation == m_nativePanelRecoveryGeneration)
-                {
-                    emit nativePanelRecoveryFinished();
-                }
+                attemptNativePanelRecovery(generation, finalAttempt);
             });
+    }
+}
+
+void PanelWindow::attemptNativePanelRecovery(int generation, bool finalAttempt)
+{
+    if (generation != m_nativePanelRecoveryGeneration)
+    {
+        return;
+    }
+    // Recovery's native script wait dispatches incoming backend calls so a
+    // synchronous Plasma drop can finish, and timers with them: a later pass
+    // must not reenter that recovery. The last one, the only one that makes
+    // missing panels again, follows once the one before it is over.
+    if (m_nativePanelRecoveryActive)
+    {
+        if (finalAttempt)
+        {
+            QTimer::singleShot(200, this, [this, generation] { attemptNativePanelRecovery(generation, true); });
+        }
+        return;
+    }
+    if (finalAttempt)
+    {
+        m_nativePanelRecoveryDue = false;
+    }
+
+    recoverNativePanels(finalAttempt);
+    if (finalAttempt && generation == m_nativePanelRecoveryGeneration)
+    {
+        emit nativePanelRecoveryFinished();
     }
 }
 
