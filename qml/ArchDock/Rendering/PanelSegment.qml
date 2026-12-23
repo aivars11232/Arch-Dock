@@ -12,11 +12,21 @@ Item {
     property var motionCatalog: ({})
     property bool reducedMotion: false
     property bool concealed: false
+    // The panel cannot be seen but stays drawn (PanelScene.sceneResting):
+    // motion only rests, the segment still takes input.
+    property bool resting: false
     property string layout: "horizontal"
     property real layoutAngle: 0
     property string appearance: "glass"
     property string customColor: ""
     property real panelOpacity: 0.9
+    // The panel's look as the panel itself would draw it: its glow, how dark
+    // its sky is, its pace, its palette and its sparkle.
+    property real glowIntensity: 1
+    property real lightningBackground: 0
+    property real lookMotionSpeed: 1
+    property string lookPalette: ""
+    property real sparkleIntensity: 0
     property bool forceOpen: false
     property bool entryHovered: false
     // The panel's own look is drawn under this segment (along an Arch Dock
@@ -84,7 +94,7 @@ Item {
         catalog: root.motionCatalog
         reducedMotion: root.reducedMotion
         hovered: root.hovered
-        sceneVisible: !root.concealed && root.visible && root.expanded
+        sceneVisible: !root.concealed && !root.resting && root.visible && root.expanded
     }
     Item {
         x: motion.contentClip.x
@@ -122,7 +132,14 @@ Item {
                 appearance: root.appearance
                 customColor: root.customColor
                 panelOpacity: root.panelOpacity
+                glowIntensity: root.glowIntensity
+                lightningBackground: root.lightningBackground
+                lookMotionSpeed: root.lookMotionSpeed
+                lookPalette: root.lookPalette
+                sparkleIntensity: root.sparkleIntensity
                 reducedMotion: root.reducedMotion
+                sceneConcealed: root.concealed
+                sceneResting: root.resting
             }
         }
     }

@@ -90,8 +90,14 @@ void PanelContentTransactionTest::capacityFollowsTheShapeAndTheIconSize()
     QCOMPARE(panelIconCapacity(QStringLiteral("hexagon"), 150, 52, 6), std::optional<int>(13));
     // An open arc holds one more than its slots: one at each end.
     QCOMPARE(panelIconCapacity(QStringLiteral("arc"), 150, 52, 6), std::optional<int>(6));
-    // A star's outline, notches at 0.46 of the radius.
-    QCOMPARE(panelIconCapacity(QStringLiteral("star"), 150, 52, 5), std::optional<int>(15));
+    // A star is drawn with six points and its notches at 1 / √3 of the
+    // radius, whatever number of corners is saved with it.
+    for (const int savedSides : {3, 5, 6, 8, 12})
+    {
+        QCOMPARE(panelIconCapacity(QStringLiteral("star"), 150, 52, savedSides), std::optional<int>(15));
+        QCOMPARE(ArchDock::panelMinimumRadius(QStringLiteral("star"), 15, 52, savedSides), std::optional<int>(148));
+        QCOMPARE(ArchDock::panelMaximumIconSize(QStringLiteral("star"), 15, 150, savedSides), std::optional<int>(53));
+    }
     // A Möbius band holds its length in slots less the two gaps where its
     // loops cross, a little less round its tight loop ends: at radius 150,
     // 12 to a ring's 13; ten need a radius of 125.
@@ -121,6 +127,32 @@ void PanelContentTransactionTest::capacityFollowsTheShapeAndTheIconSize()
 // side; the refusal says how many fit.
 void PanelContentTransactionTest::addStopsWhenTheShapeIsFull()
 {
+    // A star that holds more icons than it has room for keeps them all: it
+    // takes no more, and one can still be taken off.
+    PanelDefinition star = freePanel();
+    star.layout.pathType = QStringLiteral("star");
+    star.layout.polygonSides = 12;
+    star.layout.radius = 60;
+    star.iconStyle.size = 52;
+    for (int index = 0; index < 7; ++index)
+        star.content.urls.append(QStringLiteral("file:///tmp/more-%1.desktop").arg(index));
+    star.content.entryOrder = star.content.canonicalEntryOrder();
+    QCOMPARE(ArchDock::panelIconCapacity(star), std::optional<int>(6));
+    QCOMPARE(ArchDock::panelIconCount(star), 10);
+    QVERIFY(!ArchDock::panelIconRoomRefusal(star, star).has_value());
+    PanelContentOutcome starOutcome;
+    PanelContentRequest starRequest;
+    starRequest.operation = PanelContentOperation::Add;
+    starRequest.urls = {QStringLiteral("file:///tmp/another.desktop")};
+    QVERIFY(!PanelContentTransaction::prepare(star, starRequest, &starOutcome).has_value());
+    QCOMPARE(starOutcome.errorCode, QStringLiteral("panel-full"));
+    starRequest = PanelContentRequest();
+    starRequest.operation = PanelContentOperation::Remove;
+    starRequest.entryId = kKate;
+    const auto fewer = PanelContentTransaction::prepare(star, starRequest, &starOutcome);
+    QVERIFY2(fewer.has_value(), qPrintable(starOutcome.errorMessage));
+    QCOMPARE(ArchDock::panelIconCount(*fewer), 9);
+
     PanelDefinition ring = freePanel();
     ring.layout.pathType = QStringLiteral("circular");
     ring.layout.radius = 60;

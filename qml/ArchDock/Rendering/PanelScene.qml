@@ -2305,6 +2305,11 @@ Item {
             last = Math.max(last, centre)
         })
         segmentLayout.segments.forEach(function(run) {
+            // A hilt stands after a segment's only icon: the line runs over it
+            // and as far beyond, to where the next icon would stand.
+            const hiltRoom = Number(run.geometry.hiltRoom || 0)
+            if (hiltRoom > 0 && run.indices.length === 1)
+                last = Math.max(last, segmentLayout.hiltAt + offset + hiltRoom / 2)
             if (run.indices.length || String((run.definition || {}).background || "inherited") === "solid") return
             const centre = run[along] + run[length] / 2 + offset
             first = Math.min(first, centre)
@@ -2318,6 +2323,12 @@ Item {
             const total = Number((verticalLayout ? layoutGeometry.height : layoutGeometry.width) || 0) + edgeLengthExtra
             first = Math.min(first, inset)
             last = Math.max(last, total - inset)
+        }
+        // One icon alone gives a line of no length, along which a decoration
+        // has no way to run: it is taken a pixel long.
+        if (last - first < 1) {
+            first = (first + last) / 2 - 0.5
+            last = first + 1
         }
         const middle = Number(verticalLayout ? layoutGeometry.width : layoutGeometry.height) / 2
         const hiltAt = segmentLayout.hiltAt >= 0 ? segmentLayout.hiltAt + offset - first : -1
@@ -3074,8 +3085,14 @@ Item {
             appearance: root.appearance
             customColor: root.customColor
             panelOpacity: root.panelOpacity
+            glowIntensity: surfaceLoader.glowIntensity
+            lightningBackground: surfaceLoader.lightningBackground
+            lookMotionSpeed: surfaceLoader.lookMotionSpeed
+            lookPalette: surfaceLoader.lookPalette
+            sparkleIntensity: surfaceLoader.sparkleIntensity
             reducedMotion: root.reducedMotion
             concealed: !root.sceneShown
+            resting: root.sceneResting
             // The panel's own look runs under it (a bar's, an edge panel's
             // band): it draws only a background it was given.
             panelLookUnder: root.lookAlongPanel

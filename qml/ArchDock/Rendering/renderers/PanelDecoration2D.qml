@@ -82,7 +82,22 @@ Item {
     // its own path.
     readonly property var surfacePath: geometry && geometry.decorationLine
         ? straightPath(geometry.decorationLine.from, geometry.decorationLine.to)
-        : LayoutEngine.surface(layout, geometry, drawnAngle, polygonSides)
+        : withLength(LayoutEngine.surface(layout, geometry, drawnAngle, polygonSides))
+    // A straight row holding one icon has no length, and a band along it no
+    // way to run: it is taken a pixel long, in the direction the row grows.
+    function withLength(path) {
+        const points = path.points
+        let length = 0
+        for (let index = 1; index < points.length && length < 1; ++index)
+            length += Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y)
+        if (path.closed || length >= 1) return path
+        const first = points[0], last = points[points.length - 1]
+        const way = LayoutEngine.entryGeometry(layout, 0, 1, geometry, drawnAngle, polygonSides).tangentAngle
+            * Math.PI / 180
+        const x = (first.x + last.x) / 2, y = (first.y + last.y) / 2
+        const halfX = Math.cos(way) / 2, halfY = Math.sin(way) / 2
+        return straightPath({ x: x - halfX, y: y - halfY }, { x: x + halfX, y: y + halfY })
+    }
     // A straight line, sampled as LayoutEngine.surface samples a row.
     function straightPath(from, to) {
         const points = []

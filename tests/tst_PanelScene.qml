@@ -1388,6 +1388,48 @@ TestCase {
         verify(bar.panelGlows)
     }
 
+    // A free row's segments draw the panel's look as the whole panel would:
+    // in its palette, its sky, its pace and its glow, and with no motion while
+    // the panel cannot be seen.
+    function test_freeSegmentsWearTheLooksOwnSettingsAndRest() {
+        const look = { appearance: "lightning", reducedMotion: false, panelLookColour: "crimson",
+                       lookMotionSpeed: 1.5, glowIntensity: 0.4, sparkleIntensity: 0.6 }
+        const segmented = function(own) {
+            return definition(Object.assign({}, look, { segments: twoSegments() }, own || ({})))
+        }
+        const scene = createScene({ panelDefinition: segmented(), orderedEntries: segmentedEntries(),
+                                    animationProfiles: ({}),
+                                    entryDelegateContext: ({ hostKind: "free" }) }, shownParent())
+        verify(scene.segmentedScene && !scene.lookAlongPanel)
+        const segment = scene.segmentSurfaces.itemAt(0)
+        const strip = findChild(segment, "procedural-surface-fallback").item
+        verify(strip && strip.visible)
+        const whole = createScene({ panelDefinition: definition(look), animationProfiles: ({}),
+                                    entryDelegateContext: ({ hostKind: "free" }) }, shownParent()).visualPanel
+        verify(String(strip.materialSource).endsWith("lightning-crimson.png"), strip.materialSource)
+        compare(String(strip.materialSource), String(whole.materialSource))
+        compare(strip.lightningBackground, 0.5)
+        compare(strip.lightningBackground, whole.lightningBackground)
+        compare(strip.motionPace, 1.5)
+        compare(strip.motionPace, whole.motionPace)
+        compare(strip.lookGlow, 0.4)
+        compare(strip.lookGlow, whole.lookGlow)
+        compare(strip.sparkleIntensity, 0.6)
+        compare(strip.sparkleIntensity, whole.sparkleIntensity)
+        scene.panelDefinition = segmented({ panelLookBackground: 0.9 })
+        const changed = findChild(scene.segmentSurfaces.itemAt(0), "procedural-surface-fallback").item
+        compare(changed.lightningBackground, 0.9)
+
+        tryVerify(function() { return changed.materialAnimationActive }, 3000, "seen, the look moves")
+        scene.sceneResting = true
+        verify(!changed.materialAnimationActive, "a panel that cannot be seen rests")
+        verify(!scene.segmentSurfaces.itemAt(0).concealed, "it still takes input")
+        scene.sceneResting = false
+        verify(changed.materialAnimationActive)
+        scene.sceneConcealed = true
+        verify(!changed.materialAnimationActive)
+    }
+
     function test_solidSegmentDeeperThanItsEdgePanelIsDrawnWhole_data() {
         return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
                 { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]

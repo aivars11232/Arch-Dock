@@ -700,6 +700,85 @@ TestCase {
         fuzzyCompare(plain.visualPanel.surfacePath.points[0][along], 30, 0.5)
     }
 
+    function test_aRowOfOneIconWearsItsDecoration_data() {
+        return [{ tag: "horizontal", layout: "horizontal", angle: 0, way: 0 },
+                { tag: "vertical", layout: "vertical", angle: 0, way: 90 },
+                { tag: "diagonal", layout: "diagonal", angle: 0, way: Math.atan2(0.34, 0.78) * 180 / Math.PI },
+                { tag: "turned", layout: "horizontal", angle: 30, way: 30 }]
+    }
+
+    // One icon alone gives a straight row no length: the decoration is drawn
+    // round it all the same, running the way the row does with more icons.
+    function test_aRowOfOneIconWearsItsDecoration(data) {
+        const geometry = LayoutEngine.metrics(data.layout, 1, 52, 8, 1, 150, 2, 18, false, data.angle, 6)
+        const middle = { x: geometry.width / 2, y: geometry.height / 2 }
+        const renderer = made({ decoration: "starship-red-core", layout: data.layout, geometry: geometry,
+                                layoutAngle: data.angle, iconCentres: [middle], animated: false })
+        const points = renderer.surfacePath.points
+        const first = points[0], last = points[points.length - 1]
+        fuzzyCompare(Math.hypot(last.x - first.x, last.y - first.y), 1, 1e-6)
+        fuzzyCompare(Math.atan2(last.y - first.y, last.x - first.x) * 180 / Math.PI, data.way, 1e-3)
+        fuzzyCompare((first.x + last.x) / 2, middle.x, 1)
+        fuzzyCompare((first.y + last.y) / 2, middle.y, 1)
+        tryVerify(function() { return renderer.rendererReady }, 30000, "the decoration is lit: " + renderer.errorReason)
+        verify(renderer.baker.bounds.width > 52 && renderer.baker.bounds.height > 52, String(renderer.baker.bounds))
+        // More icons keep the way, and a row that has a length keeps its own.
+        const longer = LayoutEngine.metrics(data.layout, 4, 52, 8, 1, 150, 2, 18, false, data.angle, 6)
+        renderer.geometry = longer
+        const row = LayoutEngine.surface(data.layout, longer, data.angle, 6).points
+        compare(JSON.stringify(renderer.surfacePath.points), JSON.stringify(row))
+        const end = row[row.length - 1]
+        fuzzyCompare(Math.atan2(end.y - row[0].y, end.x - row[0].x) * 180 / Math.PI, data.way, 0.5)
+    }
+
+    // The same where a segmented edge panel says where the line runs.
+    function test_aSegmentedEdgePanelOfOneIconWearsItsDecoration() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 20, panelThickness: 44, orderedEntries: sceneEntries().slice(0, 1),
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", segments: [
+                { id: "main", source: "inherited", order: 0, entryIds: [], background: "inherited",
+                  corners: "inherited", padding: 4, spacing: -1, presentation: "open", motionProfile: "" }] }) })
+        verify(scene && scene.segmentedScene)
+        // The first icon's middle: 4 of padding and half of its 36 pixels in.
+        fuzzyCompare(scene.segmentedDecorationLine.from.x, 21.5, 0.5)
+        fuzzyCompare(scene.segmentedDecorationLine.to.x - scene.segmentedDecorationLine.from.x, 1, 1e-6)
+        tryVerify(function() {
+            return scene.visualPanel && scene.visualPanel.objectName === "panel-decoration"
+                && scene.visualPanel.rendererReady
+        }, 30000, "the decoration is lit")
+    }
+
+    // A hilt in the middle of the blade stands clear of a segment's only icon,
+    // the line running on over it as on the panel unsegmented.
+    function test_aHiltStandsClearOfASegmentsOnlyIcon_data() {
+        return [{ tag: "one icon", icons: 1 }, { tag: "alone in the last segment", icons: 2 }]
+    }
+
+    function test_aHiltStandsClearOfASegmentsOnlyIcon(data) {
+        const segment = { source: "inherited", entryIds: [], background: "inherited", corners: "inherited",
+                          padding: 4, spacing: -1, presentation: "open", motionProfile: "" }
+        const segments = [Object.assign({ id: "main", order: 0 }, segment)]
+        const items = sceneEntries().slice(0, data.icons)
+        if (data.icons === 2) {
+            segments.push(Object.assign({}, segment, { id: "files", source: "custom", order: 1, padding: 20,
+                                                       entryIds: ["org.example.1"] }))
+            items[1].segmentId = "files"
+        }
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 20, panelThickness: 44, orderedEntries: items,
+            panelDefinition: sceneDefinition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false,
+                                               segments: segments }) })
+        verify(scene && scene.segmentedScene && scene.middleHilt)
+        const line = scene.segmentedDecorationLine, room = scene.hiltRoomAt(1)
+        const icon = scene.entryGeometryAt(data.icons - 1).entryBounds
+        const middle = icon.x + icon.width / 2
+        fuzzyCompare(line.from.x + line.hiltAt - middle, room / 2, 1)
+        fuzzyCompare(line.to.x - middle, room, 1)
+        verify(line.from.x + line.hiltAt - scene.hiltHalfLength(icon.width) > icon.x + icon.width, "clear of the icon")
+    }
+
     function test_anEntrySitsInTheLauncherSeat() {
         const window = createTemporaryObject(windowComponent, testCase)
         const scene = createTemporaryObject(sceneComponent, window.contentItem, {

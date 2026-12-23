@@ -72,12 +72,16 @@ std::optional<Track> trackFor(const QString &layout, int polygonSides, double st
         if (layout == QStringLiteral("pentagon")) sides = 5;
         if (layout == QStringLiteral("hexagon")) sides = 6;
         if (layout == QStringLiteral("octagon")) sides = 8;
-        // A star's points stand on the radius, its notches at 0.46 of it.
+        // A star is the six-pointed Star of David whatever the corner count,
+        // as LayoutEngine.starPoint() draws it: its points on the radius, its
+        // notches where its two triangles cross, 1 / √3 of the way out.
         const bool star = layout == QStringLiteral("star");
+        if (star) sides = 6;
+        const double notch = 1 / std::sqrt(3.0);
         const int corners = star ? 2 * sides : sides;
         for (int corner = 0; corner <= corners; ++corner)
         {
-            const double reach = star && corner % 2 ? 0.46 : 1.0;
+            const double reach = star && corner % 2 ? notch : 1.0;
             const double turn = -M_PI / 2 + corner * 2 * M_PI / corners;
             outline.append(QPointF(reach * std::cos(turn), reach * std::sin(turn)));
         }
