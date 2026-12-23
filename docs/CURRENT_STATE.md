@@ -1,12 +1,14 @@
 # Arch Dock current state
 
-## Bug scan: about 150 faults corrected — 2026-12-23
+## Bug scan: about 200 faults corrected — 2026-12-23
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
 time in full (21 more) and a third time by what a person does with it (27
-more), and a fourth by the order of events, live changes of looks, installing
-and extreme numbers (19 more). The list with each cause and check is
+more), a fourth by the order of events, live changes of looks, installing and
+extreme numbers (19 more), and a fifth by what the documents promise, the
+texts, rare pairs of settings, bad input and what is done around Arch Dock in
+Plasma (51 more). The list with each cause and check is
 `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -78,7 +80,19 @@ and extreme numbers (19 more). The list with each cause and check is
 - What stands on a bar and the record agree again after a refusal: a refused
   drag is taken back (`BarCorona::takeBackMove`), and a widget removed with
   its own menu during a trial leaves the record once the trial is over
-  (`m_widgetsRemovedInTrials`).
+  (`m_widgetsRemovedInTrials`), unless Undo brought it back in that trial.
+- `heldPlasmaPanel` holds only for a widget that has a panel, so an Arch Dock
+  widget added by hand leaves the Plasma panel it stands in alone.
+  `removePanelOfWidget` and `moveEdgePanelIntoBar` take the asking widget's
+  number and refuse a widget other than the stored one
+  (`isWidgetOfPanelCopy`: a panel made with Clone Panel).
+- On a free flat panel `panelIconCount` leaves the seated icon out while the
+  worn decoration has a seat (`decorationHasSeat`, kept in step with
+  DecorationCatalogue.js by the test `decorationSeatTakesAnIcon`); taking the
+  icon out of the seat of a full ring lets the ring grow.
+- `explainRefusedDrop` also says how many more items fit. The `QuitRefused`
+  notice is sent for a profile being applied, or an interrupted one waiting,
+  as well as for an update.
 - While the saved panels cannot be read (`PanelRegistry::persistenceBlocked`)
   nothing is published about bars: `barHostRecordsJson` answers an empty
   string, not `[]`, and the login entry stays.

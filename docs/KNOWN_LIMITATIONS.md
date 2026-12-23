@@ -282,8 +282,15 @@ Its glow past its two ends goes up to the screen's ends, also over a panel or
 bar beside it on the edge.
 An edge panel that hides draws its stands and holograms inside itself, cut at
 its edge. Over a full-screen window KWin keeps its screen edges shut, so a bar
-hidden by it comes back only when the window leaves full screen, as Plasma's
-own panels do.
+hidden by it comes back only when the window leaves full screen or the desktop
+is shown, as Plasma's own panels do. Now and then a maximized window keeps
+clear of the room of a panel that has hidden, until the pointer comes back to
+that edge: Plasma sends KWin the change and does not complete it.
+
+A copy of an edge panel made with Plasma's Clone Panel is not a panel of Arch
+Dock's: it shows the first one's icons, and Remove Panel and Make it an Arch
+Dock bar are refused in it. Take it away with Delete Panel in Plasma's edit
+mode.
 
 KDE's own widgets (the clock, the application launcher, Panel Colorizer)
 can be added to an edge panel with Plasma's Add Widgets, since it is a
@@ -456,8 +463,7 @@ is drawn that little smaller instead. How thick it has to be is known once
 the decoration is drawn, so a newly chosen one is shown smaller for a moment
 first. In 3D a decoration is never drawn smaller: the panel grows for it, a
 little even for a plain band at the default thickness, and one that would need
-more than half the screen runs past the panel. A free 3D panel's view does not
-measure its decoration, so a very tall one could be cut at the view's edge.
+more than half the screen runs past the panel.
 A frame theme (a skin) on a Bottom or Top panel is as thick as the panel, which
 grows in the same way until the icons fit inside the frame at their size (76 px
 thick with 52 px icons becomes about 125 px); past half the screen, and on one
@@ -567,8 +573,10 @@ A free panel removed from the desktop with its right-click menu keeps its
 settings: Panel Studio's page for a new panel lists it under Removed panels,
 and **Bring back** adds it again. Panel Studio has no button that deletes a
 panel's settings. An edge panel is taken off the
-desktop with Panels > Behavior > Visible; one removed through Plasma's own
-menu while meant to be shown is rebuilt.
+desktop with Panels > Behavior > Visible or with Remove Panel in its
+right-click menu; one removed with Plasma's own menu is listed under Removed
+panels as well. Bottom, Top and Side are only hidden, and come back with
+their edge on the page for a new panel.
 
 A change in Panel Studio shows on the panel on the desktop at once; Apply or
 OK keeps it and Cancel or closing the window drops it. Some changes still
@@ -805,7 +813,15 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   segment without a Solid background.
 - A free row split into segments draws each segment's own strip of its
   look, without the panel's decoration, glow, holographic panel or picture
-  (edge panels and bars draw their look whole).
+  (edge panels and bars draw their look whole). Panel Studio offers its
+  Panelpaper there, and not the decoration's own settings or a picture.
+- On a full free panel with an icon in the Raptor Hull's seat, a decoration
+  without a seat, or 3D, can be chosen only after the panel is made larger,
+  its icons smaller, or that icon taken out of the seat: it has no room in
+  the row.
+- A bar's widget removed before a preset is tried and brought back with
+  Plasma's Undo during the trial is taken off again. Press Undo before the
+  trial or after it.
 - A preset tried on a panel shows its own stand-in icons in Panel Studio's
   preview, as on a free panel.
 - An edge panel's row longer than the whole room on its edge is drawn smaller

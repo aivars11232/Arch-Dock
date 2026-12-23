@@ -56,6 +56,12 @@ what that brought up is corrected too.
   change that is not applied yet has its new place saved with Apply.
 - A profile applied by its keyboard shortcut while Panel Studio is open keeps
   its panels where it put them, also after Cancel.
+- An Arch Dock widget added to a Plasma panel by hand no longer takes away
+  that panel's own background and drops, and no longer stops an edge panel
+  from being switched off, removed or made a bar.
+- In a copy made with Plasma's Clone Panel, Remove Panel and Make it an Arch
+  Dock bar no longer act on the panel it was copied from.
+- A panel that dodges windows comes out while Show Desktop is on.
 
 **Icons and applications**
 
@@ -95,7 +101,19 @@ what that brought up is corrected too.
 - A Star panel counts its room for icons by the star it draws, whatever number
   of polygon sides was set before. One that already holds more keeps them.
 - In a bar's edit mode an icon can be dragged into a decoration's launcher
-  seat as well as out of it.
+  seat as well as out of it. On a bar the seated icon now stands in its seat
+  and takes no room in the row, and icons dropped on the seat are taken.
+- The icon in the Raptor Hull's seat no longer counts among the icons of a
+  full free panel, so one more fits. A row split into segments closes up when
+  an icon sits in the seat.
+- The windows of an application join its launcher when they carry the name the
+  application gives for them, and an application installed while Arch Dock
+  runs is matched at once.
+- A file whose name ends in a space can be put on a panel, and a window with
+  an unusual application name no longer empties the panels.
+- Dropping more than fits on a panel says how many more fit, and that none was
+  added. A panel that takes no drops no longer asks for them, and a dock
+  widget without a panel names the real steps to give it one.
 - The icons of a free panel turned with Layout angle stay on the panel; they
   used to stand up to 220 px beside it. A long Spiral no longer leaves out
   its last icon.
@@ -132,7 +150,14 @@ what that brought up is corrected too.
 - Importing another panelpaper of the same proportions shows the new picture
   at once.
 - A free row split into segments keeps the colours, sky, speed, glow and
-  sparkle of its look, and rests while windows cover it.
+  sparkle of its look, and rests while windows cover it. Panel Studio offers
+  its Panelpaper, and its icons no longer make room for a decoration that is
+  not drawn there.
+- A decoration made larger on a free 3D panel with few icons is no longer cut
+  off.
+- A folder opened Along the dock and then in another shape stands right.
+- Icons keep their colours while they fade at the end of an open path, and in
+  Plasma's edit mode; they turned grey.
 - Icon tiles without a texture offer their Glow settings, and a tile texture
   that takes no glow, such as River, no longer has one drawn round it.
 - Flow speed is offered for the River and Magma looks, and Strike rate for
@@ -168,7 +193,7 @@ what that brought up is corrected too.
 - Plasma widgets in a bar keep their settings and places when you switch to a
   profile without that bar and back, or remove the bar and bring it back,
   also after Arch Dock was restarted in between. A widget brought back with
-  Undo stays on its bar, at its old place.
+  Undo stays on its bar, at its old place, also while a preset is tried.
 - A group of widgets dragged to a free part of a bar stays there. A widget
   taken out of a bar has its settings and place again when a profile puts it
   back, and a bar's widget keeps its keyboard shortcut.
@@ -196,6 +221,7 @@ what that brought up is corrected too.
   right edge they stand inside a decoration that leans into the display.
 - With the Twin Plasma Blade the icons close up again as soon as there is
   room for the hilt beside them.
+- "Make it an Arch Dock bar" says so when it is refused.
 - Bars that cannot start at all are tried five times and then left until the
   bars change, instead of every 16 seconds without end.
 
@@ -225,6 +251,30 @@ what that brought up is corrected too.
 - The open section and the chosen place stay highlighted when they are
   clicked again. The "Browse themes" button, which led to a page without
   themes, is gone.
+- **Icons in Panel Studio's preview have their colours.** Those of a panel that
+  is not worked on were grey.
+- **Visibility** says Always visible, Auto-hide, Dodge windows and Hide for
+  maximized windows, the names Arch Dock uses everywhere, and a preset's card
+  says that its panel hides for maximized windows.
+- Escape while a preset is renamed, or in the bar shown while one is tried,
+  ends only that and leaves the window open. Cancel and Escape drop text that
+  is typed but not applied, and Apply works at once after typing. "60px" is
+  read as 60.
+- After an interrupted profile change, Panel Studio and the panels say why
+  nothing can be changed, and a button leads to the Profiles page.
+- The notice about a saved preset is shown on every page and goes when the
+  trial ends; notices on the Widgets and Profiles pages go away again.
+- A preset's card says when it is only tried, and that a new panel is not on
+  the desktop yet. The Overview names the Panelpaper and the colour a 3D panel
+  wears, and a colour chooser carries the name of its setting.
+- Switched-off buttons in Icon Properties look switched off.
+- The Updates page looks for an update when it is first opened after a start,
+  shows when it looked last also with the daily look off, and says when Arch
+  Dock was not restarted after an update. Its buttons name what they wait for
+  while another program installs something. Screen readers read the dot on
+  Updates and the switch for the daily look.
+- Quit in the application menu says in a notice why Arch Dock did not quit
+  during a profile change.
 - Reflections (Icons > Appearance) is shown only where something mirrors: on
   a 3D panel, with 3D icons, or with an icon style that brings a reflection.
 
@@ -242,7 +292,12 @@ what that brought up is corrected too.
   earlier look back while Panel Studio is still open (later the plain look),
   not the one of the panel on the desktop.
 - An exported profile carries the imported pictures of its panels, stands and
-  folder stands.
+  folder stands. An icon's own picture that is gone or cannot be carried is
+  left out instead of stopping the export.
+- Importing a picture or a profile again repairs a kept copy that was damaged.
+  Very long or narrow pictures no longer take much memory.
+- Names and descriptions are shown exactly as they were typed, also with "&"
+  or "<" in them.
 - A profile is no longer refused for creating too many free panels after the
   displays changed their order. Editing a saved profile's panel offers the
   edges, lengths and alignments that profile has room for.

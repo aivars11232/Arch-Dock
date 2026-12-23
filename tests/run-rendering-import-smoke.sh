@@ -311,6 +311,24 @@ panel_call() {
         "$@"
 }
 
+# Applies settings to a free panel and prints the reply. A look of another size
+# makes the panel save its new place a moment later, which makes a revision read
+# before it out of date: it is read again then.
+apply_to_free_panel() {
+    local panel="$1" values="$2"
+    local revision reply attempt
+    for ((attempt = 0; attempt < 5; ++attempt)); do
+        revision="$(reply_revision <<<"$(panel_call dockConfiguration "$panel")")"
+        [[ "$revision" =~ ^[0-9]+$ ]] || {
+            printf 'Could not read the revision of %s: %s\n' "$panel" "$revision" >&2
+            return 1
+        }
+        reply="$(panel_call applyPanelSettingsTransaction "$panel" "uint64 $revision" "$values" '{}')"
+        [[ "$reply" == *"'errorCode': <'stale-revision'>"* ]] || break
+    done
+    printf '%s\n' "$reply"
+}
+
 # Observe the real applet, after this mutation's log offset. Backend selection
 # alone cannot establish that the applet created a scene or rendered a frame.
 wait_for_mesh_renderer() {
@@ -974,7 +992,6 @@ run_private_session() {
     fi
     local free_configuration
     local native_revision
-    local free_revision
 
     local energy_theme_id
     local energy_tint
@@ -1000,13 +1017,10 @@ run_private_session() {
         }
 
         native_configuration="$(panel_call dockConfiguration bottom)"
-        free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
         native_revision="$(reply_revision <<<"$native_configuration")"
-        free_revision="$(reply_revision <<<"$free_configuration")"
-        [[ "$native_revision" =~ ^[0-9]+$ &&
-           "$free_revision" =~ ^[0-9]+$ ]] || {
-            printf 'Could not read revisions before selecting %s: native=%s free=%s\n' \
-                "$energy_theme_id" "$native_revision" "$free_revision" >&2
+        [[ "$native_revision" =~ ^[0-9]+$ ]] || {
+            printf 'Could not read the revision before selecting %s: %s\n' \
+                "$energy_theme_id" "$native_revision" >&2
             return 1
         }
 
@@ -1017,8 +1031,8 @@ run_private_session() {
             "$energy_theme_id"
         native_theme_reply="$(panel_call applyPanelSettingsTransaction \
             bottom "uint64 $native_revision" "$energy_values" '{}')"
-        free_theme_reply="$(panel_call applyPanelSettingsTransaction \
-            "$free_panel_id" "uint64 $free_revision" "{'layout': <'horizontal'>, ${energy_values#\{}" '{}')"
+        free_theme_reply="$(apply_to_free_panel "$free_panel_id" \
+            "{'layout': <'horizontal'>, ${energy_values#\{}")"
         [[ "$native_theme_reply" == *"'success': <true>"* &&
            "$native_theme_reply" == *"'status': <'succeeded'>"* &&
            "$free_theme_reply" == *"'success': <true>"* &&
@@ -1097,22 +1111,10 @@ run_private_session() {
             return 1
         }
 
-        free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
-        free_revision="$(sed -n \
-            "s/.*'settingsRevision': <uint64 \\([0-9][0-9]*\\)>.*/\\1/p" \
-            <<<"$free_configuration")"
-        [[ "$free_revision" =~ ^[0-9]+$ ]] || {
-            printf 'Could not read the free revision before selecting %s: %s\n' \
-                "$perspective_theme_id" "$free_revision" >&2
-            return 1
-        }
-
         printf 'Selecting staged perspective theme %s on the private free host.\n' \
             "$perspective_theme_id"
-        perspective_reply="$(panel_call applyPanelSettingsTransaction \
-            "$free_panel_id" "uint64 $free_revision" \
-            "{'layout': <'$perspective_layout'>, 'rendererTier': <'baked2.5d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'layoutRadius': <int32 300>}" \
-            '{}')"
+        perspective_reply="$(apply_to_free_panel "$free_panel_id" \
+            "{'layout': <'$perspective_layout'>, 'rendererTier': <'baked2.5d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'layoutRadius': <int32 300>}")"
         [[ "$perspective_reply" == *"'success': <true>"* &&
            "$perspective_reply" == *"'status': <'succeeded'>"* ]] || {
             printf 'Could not select perspective theme %s: %s\n' \
@@ -1153,15 +1155,12 @@ run_private_session() {
         mesh_qualities=(low high low)
     fi
     for mesh_quality in "${mesh_qualities[@]}"; do
-        free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
-        free_revision="$(sed -n "s/.*'settingsRevision': <uint64 \\([0-9][0-9]*\\)>.*/\\1/p" <<<"$free_configuration")"
-        [[ "$free_revision" =~ ^[0-9]+$ ]]
         mesh_values="{'layout': <'ring'>, 'rendererTier': <'true3d'>, 'panelThemeId': <'mesh-platform-cyan'>, 'completeThemeId': <'mesh-platform-cyan'>}"
         if [[ "$mesh_tier" == 'true3d' ]]; then
             mesh_values="${mesh_values%\}}, 'scene3DQuality': <'$mesh_quality'>}"
         fi
         mesh_offset="$(stat -c %s "$ARCHDOCK_RENDERING_LOG_DIR/plasmashell.log")"
-        mesh_reply="$(panel_call applyPanelSettingsTransaction "$free_panel_id" "uint64 $free_revision" "$mesh_values" '{}')"
+        mesh_reply="$(apply_to_free_panel "$free_panel_id" "$mesh_values")"
         [[ "$mesh_reply" == *"'success': <true>"* ]] || {
             printf 'Mesh theme/quality transaction failed: %s\n' "$mesh_reply" >&2
             return 1
@@ -1215,12 +1214,8 @@ run_private_session() {
     if [[ "$mesh_tier" == 'true3d' ]]; then
         [[ "$free_configuration" == *"'scene3DQuality': <'low'>"* ]]
         for mesh_quality in high low; do
-            free_revision="$(sed -n "s/.*'settingsRevision': <uint64 \\([0-9][0-9]*\\)>.*/\\1/p" \
-                <<<"$(panel_call dockConfiguration "$free_panel_id")")"
-            [[ "$free_revision" =~ ^[0-9]+$ ]]
             mesh_offset="$(stat -c %s "$ARCHDOCK_RENDERING_LOG_DIR/plasmashell.log")"
-            mesh_reply="$(panel_call applyPanelSettingsTransaction "$free_panel_id" "uint64 $free_revision" \
-                "{'scene3DQuality': <'$mesh_quality'>}" '{}')"
+            mesh_reply="$(apply_to_free_panel "$free_panel_id" "{'scene3DQuality': <'$mesh_quality'>}")"
             [[ "$mesh_reply" == *"'success': <true>"* ]]
             wait_for_mesh_renderer "$free_panel_id" "$free_applet_id" "$mesh_tier" "$mesh_quality" "$mesh_offset"
         done
@@ -1261,25 +1256,12 @@ run_private_session() {
                 energy-frame-cyan)
                     perspective_layout='horizontal'; perspective_tint='#44ddea' ;;
             esac
-            free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
-            free_revision="$(sed -n \
-                "s/.*'settingsRevision': <uint64 \\([0-9][0-9]*\\)>.*/\\1/p" \
-                <<<"$free_configuration")"
-            [[ "$free_revision" =~ ^[0-9]+$ ]] || {
-                printf 'Could not read the free revision during cycle %s\n' \
-                    "$cycle" >&2
-                return 1
-            }
             if [[ "$perspective_theme_id" == 'energy-frame-cyan' ]]; then
-                perspective_reply="$(panel_call applyPanelSettingsTransaction \
-                    "$free_panel_id" "uint64 $free_revision" \
-                    "{'layout': <'horizontal'>, 'rendererTier': <'skinned2d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'glowIntensity': <1.15>}" \
-                    '{}')"
+                perspective_reply="$(apply_to_free_panel "$free_panel_id" \
+                    "{'layout': <'horizontal'>, 'rendererTier': <'skinned2d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'glowIntensity': <1.15>}")"
             else
-                perspective_reply="$(panel_call applyPanelSettingsTransaction \
-                    "$free_panel_id" "uint64 $free_revision" \
-                    "{'layout': <'$perspective_layout'>, 'rendererTier': <'baked2.5d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'layoutRadius': <int32 300>}" \
-                    '{}')"
+                perspective_reply="$(apply_to_free_panel "$free_panel_id" \
+                    "{'layout': <'$perspective_layout'>, 'rendererTier': <'baked2.5d'>, 'panelThemeId': <'$perspective_theme_id'>, 'completeThemeId': <'$perspective_theme_id'>, 'color': <'$perspective_tint'>, 'layoutRadius': <int32 300>}")"
             fi
             [[ "$perspective_reply" == *"'success': <true>"* ]] || {
                 printf 'Theme cycle %s failed on %s: %s\n' \
@@ -1305,14 +1287,8 @@ run_private_session() {
     }
 
     # Restore the deterministic cyan energy free host the later checks expect.
-    free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
-    free_revision="$(sed -n \
-        "s/.*'settingsRevision': <uint64 \\([0-9][0-9]*\\)>.*/\\1/p" \
-        <<<"$free_configuration")"
-    perspective_reply="$(panel_call applyPanelSettingsTransaction \
-        "$free_panel_id" "uint64 $free_revision" \
-        "{'layout': <'horizontal'>, 'rendererTier': <'skinned2d'>, 'panelThemeId': <'energy-frame-cyan'>, 'completeThemeId': <'energy-frame-cyan'>, 'color': <'#44ddea'>, 'glowIntensity': <1.15>}" \
-        '{}')"
+    perspective_reply="$(apply_to_free_panel "$free_panel_id" \
+        "{'layout': <'horizontal'>, 'rendererTier': <'skinned2d'>, 'panelThemeId': <'energy-frame-cyan'>, 'completeThemeId': <'energy-frame-cyan'>, 'color': <'#44ddea'>, 'glowIntensity': <1.15>}")"
     [[ "$perspective_reply" == *"'success': <true>"* ]] || {
         printf 'Could not restore the cyan energy free host: %s\n' \
             "$perspective_reply" >&2
@@ -1350,13 +1326,10 @@ run_private_session() {
         }
 
         native_configuration="$(panel_call dockConfiguration bottom)"
-        free_configuration="$(panel_call dockConfiguration "$free_panel_id")"
         native_revision="$(reply_revision <<<"$native_configuration")"
-        free_revision="$(reply_revision <<<"$free_configuration")"
-        [[ "$native_revision" =~ ^[0-9]+$ &&
-           "$free_revision" =~ ^[0-9]+$ ]] || {
-            printf 'Could not read revisions before selecting %s: native=%s free=%s\n' \
-                "$style_id" "$native_revision" "$free_revision" >&2
+        [[ "$native_revision" =~ ^[0-9]+$ ]] || {
+            printf 'Could not read the revision before selecting %s: %s\n' \
+                "$style_id" "$native_revision" >&2
             return 1
         }
 
@@ -1365,8 +1338,7 @@ run_private_session() {
             "$style_id"
         native_style_reply="$(panel_call applyPanelSettingsTransaction \
             bottom "uint64 $native_revision" "$style_values" '{}')"
-        free_style_reply="$(panel_call applyPanelSettingsTransaction \
-            "$free_panel_id" "uint64 $free_revision" "$style_values" '{}')"
+        free_style_reply="$(apply_to_free_panel "$free_panel_id" "$style_values")"
         [[ "$native_style_reply" == *"'success': <true>"* &&
            "$native_style_reply" == *"'status': <'succeeded'>"* &&
            "$free_style_reply" == *"'success': <true>"* &&

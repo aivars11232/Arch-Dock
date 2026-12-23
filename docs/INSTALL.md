@@ -96,7 +96,7 @@ System Settings lists it), and removes it when the last bar goes. A second
 start finds Arch Dock running and stops. A saved profile brings its bars back
 as they were saved, each with its length, place and icons.
 
-A bar that hides (Auto hide, Dodge windows, or hiding for maximized windows)
+A bar that hides (Auto-hide, Dodge windows or Hide for maximized windows)
 is hidden through KWin's own auto-hide screen edge, as Plasma's panels are:
 pushing the pointer against the screen edge along a hidden bar brings it
 back, over any window, and it hides again once the pointer leaves it and no
@@ -125,8 +125,7 @@ Pedestals > 3D > Pedestal height, up to 2 icon sizes, on an edge panel up to
 Cube, Hexagon, Octagon, Star, Cone, Pyramid, Dome, Orb, Bowl, Pillar,
 Tiered, Goblet, Hourglass, Crystal and Halo. Then its **Size** and
 **Thickness**, its **Float height** (the gap the icon floats above it), a
-**Material** (the panel's own look or any other), a **Texture** (the
-material's own, none, or any look's), **Colour**, **Opacity**, **Glow**, and
+**Look** (the panel's own or any other), **Colour**, **Opacity**, **Glow**, and
 an **Animation** (Bob, Spin, Pulse, Sway, Wobble, Glow or Float) with its
 speed. The icon is centred over its stand and floats above its top. On a
 free panel's path the stand stands on the path at its icon's place; in an
@@ -157,7 +156,7 @@ Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
   or **Right edge** and press **Add to desktop**. A panel
   whose **Visibility** is Auto-hide stays in view while Panel Studio edits
   it; after that it stays out of sight until the pointer touches its screen
-  edge; Studio says so under its actions. Choose Always on
+  edge; Studio says so under its actions. Choose Always visible on
   **Panels > Behavior** to keep it in view.
   A Launcher or Hybrid edge panel shows the applications dropped on it from
   the application menu or a file manager, and (Hybrid, Tasks)
@@ -615,7 +614,8 @@ restart it: their Updates page and a notice say a restart is needed, and
 **Network use.** Only looks on GitHub, each up to three small requests (the
 newest release, then its signed description and the signature): the daily
 one, which the switch turns off, and one each time you press **Check for
-Updates** or **Try Again**. After **Update Now**, one more look and the
+Updates** or **Try Again**. While that switch is on, Arch Dock also looks once
+when you open the Updates page and nothing is known yet since it started. After **Update Now**, one more look and the
 download.
 
 Do not use `arch-dock --quit` to restart Arch Dock after an update: it keeps

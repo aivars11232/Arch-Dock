@@ -67,12 +67,18 @@ content-addressed assets directory. Duplicates share immutable managed artwork;
 deleting a definition does not remove artwork another profile can reference.
 Transfers include the imported pictures of panels, stands and folder stands,
 also those of the remembered flat look. A picture whose file is gone is
-exported as none.
+exported as none. The same holds for the picture chosen for a single icon: a
+link is followed to its file, and a picture that is gone, is not on this
+computer, is an `.svgz` or does not pass the checks below is left out, so that
+the icon has its application's picture after the import. The saved profile
+itself is not changed.
 
 The existing theme package validator checks formats and paths. Transfers also
 reject symbolic links, traversal, absolute/remote references, executable file
 types and SVG scripts, event handlers, external links, entities, DTDs and
 external CSS resources. Transfers are bounded to 256 MiB and 256 unique files.
+On export, an icon's picture that would be rejected is left out instead of
+stopping the export; the limits of 256 MiB and 256 files still stop it.
 An absolute picture address, as older versions wrote it, is dropped on import
 instead of refusing the file.
 Profiles are inert configuration; import does not run a script or install code.

@@ -68,11 +68,13 @@ to 320 by 180 pixels and are never upscaled. Crop and layer rectangles, scale
 factors, identifiers, and output paths are validated before publication.
 
 Processing is non-destructive and content-addressed. The source hash and
-normalized settings select an immutable derivative directory; PNG hashes,
+normalized settings select a derivative directory that is only ever replaced
+when it is damaged; PNG hashes,
 dimensions, roles, relative paths, inspection results, and processing settings
 are recorded in `processing.json`. Publication uses a temporary directory and
 an atomic rename, and existing outputs are reused only after their paths and
-hashes revalidate. Cleanup requirements such as logo or placeholder removal
+hashes revalidate. A kept copy that fails this check is replaced by the newly
+made one when the same picture or package is imported again. Cleanup requirements such as logo or placeholder removal
 remain `pending-manual-review`; Arch Dock does not claim those edits happened.
 
 `.blend` sources are retained as optional offline 3D inputs. Arch Dock does not

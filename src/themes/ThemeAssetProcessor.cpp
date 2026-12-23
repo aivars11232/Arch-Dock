@@ -749,6 +749,8 @@ ThemeAssetProcessingResult ThemeAssetProcessor::process(
     {
         previewSize.scale(
             request.previewBounds, Qt::KeepAspectRatio);
+        // A very long, narrow picture keeps a line of one pixel.
+        previewSize = previewSize.expandedTo(QSize(1, 1));
     }
     const QImage preview = previewSize == working.size()
         ? working
