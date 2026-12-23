@@ -54,7 +54,8 @@
   light: the twin blade's row leaves room for the hilt in its middle, and in
   a bar the hilt takes free room between the icons and widgets where there
   is some. Widgets and the application menu may stand on a hilt, and are
-  drawn light there, as its metal is dark.
+  drawn light there, as its metal is dark; the menu stands in the middle of
+  the hilt's round end piece.
 - **The twin blade's hilt is dark metal.** It was drawn through by the red
   light it should cover.
 - **An empty panel's hint and a bar's widget icons** keep their light
