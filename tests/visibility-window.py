@@ -1422,7 +1422,15 @@ def run_interaction_matrix(free_panel):
             evidence_shot("switched-off-" + what.replace(" ", "-").replace("'", "") + "-pointer-on-the-edge")
             motion([320, 100])
 
+        def placed_at(place):
+            placed = panel_call("applyNativePanelPlacementDraft", "(sa{sv})", ("bottom", values(place)))
+            assert placed["success"], placed
+
         motion([320, 100])
+        # The bottom edge is looked at below, wherever the panel stood.
+        stood = {key: value for key, value in record().items() if key in ("edge", "dynamic", "width", "height")}
+        if stood["edge"] != "bottom":
+            placed_at({"edge": "bottom", "dynamic": False, "width": 720, "height": 92})
         configure("bottom", {"visibilityMode": "always", "pedestalShape": "column"})
         wait_for(lambda: drawn_over_panel() is True and opened("bottom"), "stands drawn in the see-through window")
         kept = ("edge", "alignment", "width", "height", "dynamic", "iconSize", "type", "visibilityMode",
@@ -1461,6 +1469,8 @@ def run_interaction_matrix(free_panel):
         configure("bottom", {"pedestalShape": "none"})
         wait_for(lambda: drawn_over_panel() is False, "without stands the dock is drawn in its panel")
         configure_global({"magnificationEnabled": bool(growth)})
+        if stood["edge"] != "bottom":
+            placed_at(stood)
         print("PASS: a panel switched off or removed is gone from Plasma and its edge is free; switched on, "
               "it is made again with its settings", flush=True)
 

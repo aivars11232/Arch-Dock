@@ -1734,6 +1734,32 @@ move_unrelated_panel() {
     exit 1
 }
 
+# Plasma's own panels on an edge, those without Arch Dock's mark. The private
+# desktop starts with one at the bottom, beside Arch Dock's own.
+plasmas_own_panels_on_edge() {
+    plasma_script \
+        "var own = []; panels().forEach(function(panel) { var p = panelById(Number(panel.id)); if (!p || String(p.location) !== '$1') { return; } p.currentConfigGroup = ['ArchDock']; if (!String(p.readConfig('panelId', '')) && !String(p.readConfig('ownerToken', ''))) { own.push(Number(p.id)); } }); print(own.join(' '));" |
+        gvariant_string
+}
+
+# Removes them, for a step that puts another Arch Dock panel on that edge.
+remove_plasmas_own_panels_from_edge() {
+    local edge="$1"
+    local own attempt
+    own="$(plasmas_own_panels_on_edge "$edge")"
+    [[ "$own" =~ ^[0-9]+(\ [0-9]+)*$ ]] || {
+        printf "Plasma has no panel of its own on the %s edge: %s\n" "$edge" "$own" >&2
+        exit 1
+    }
+    plasma_script "[${own// /, }].forEach(function(id) { var p = panelById(id); if (p) { p.remove(); } }); print('');" >/dev/null
+    for ((attempt = 0; attempt < 100; ++attempt)); do
+        [[ -z "$(plasmas_own_panels_on_edge "$edge")" ]] && return
+        sleep 0.1
+    done
+    printf "Plasma's own panels on the %s edge were not removed: %s\n" "$edge" "$own" >&2
+    exit 1
+}
+
 unrelated_panel_archdock_marker() {
     local containment_id="$1"
     plasma_script \

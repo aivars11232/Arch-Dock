@@ -499,8 +499,8 @@ preset_defaults_group() {
     reply="$(preset_call updateDraft "{'appearance': <'neon'>}")"
     jq -e '.success==false and .errorCode=="unavailable-panel-field" and .state=="ACTIVE"' <<<"$reply" >/dev/null
     preset_ok updateDraft "{'layoutRadius': <240>}" >/dev/null
+    preset_free_geometry_leaves "$desktop" "$applet" "$geometry" 'S12 preview'
     wait_for_free_host_snapshot_stable "$desktop" "$applet" preview >/dev/null
-    [[ "$(preset_free_geometry "$desktop" "$applet")" != "$geometry" ]]
     preset_require_equal "$registry" "$(panel_registry_json)" 'S12 no durable preview write'
     preset_ok cancel >/dev/null
     wait_for_free_host_snapshot_stable "$desktop" "$applet" rollback >/dev/null
@@ -510,6 +510,7 @@ preset_defaults_group() {
     log_session_phase 'S12 existing free service interruption / exact recovery'
     preset_ok beginPreview "{'kind': <'panel'>, 'presetId': <'circular-blue-ring'>, 'panelId': <'$id'>, 'newPanel': <false>, 'useRecommendedIcons': <false>}" >/dev/null
     preset_ok updateDraft "{'layoutRadius': <240>}" >/dev/null
+    preset_free_geometry_leaves "$desktop" "$applet" "$geometry" 'S12 preview before the crash'
     wait_for_free_host_snapshot_stable "$desktop" "$applet" crash >/dev/null
     preset_crash_service existing-free
     wait_for_free_host_snapshot_stable "$desktop" "$applet" recovery >/dev/null
@@ -587,6 +588,17 @@ preset_free_place_settled() {
         ((same >= 8)) && return 0
         sleep 0.1
     done
+    return 1
+}
+# A previewed free panel has its new size once its widget has drawn the look,
+# which a slow machine takes longer for than the panel is watched for changes.
+preset_free_geometry_leaves() {
+    local desktop="$1" applet="$2" before="$3" phase="$4" attempt
+    for ((attempt = 0; attempt < 150; ++attempt)); do
+        [[ "$(preset_free_geometry "$desktop" "$applet")" != "$before" ]] && return 0
+        sleep 0.1
+    done
+    printf '%s: the free panel keeps the size and place it had: %s\n' "$phase" "$before" >&2
     return 1
 }
 preset_free_geometry() {

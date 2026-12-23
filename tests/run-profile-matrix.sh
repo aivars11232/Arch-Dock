@@ -26,6 +26,36 @@ profile_native_snapshot() {
     printf '%s;%s\n' "$(preset_host_snapshot "$1")" \
         "$(plasma_script "var p = panelById($1); if (!p) { print('missing'); } else { p.currentConfigGroup = ['ArchDock']; print(String(p.hiding) + '|' + String(p.readConfig('temporaryHidden', '0'))); }" | gvariant_string)"
 }
+# An edge panel's place, size and hiding once they stay as they are: Plasma
+# lays a panel out only after it was told its size.
+profile_native_snapshot_settled() {
+    local previous='' current attempt same=0
+    for ((attempt = 0; attempt < 150; ++attempt)); do
+        current="$(profile_native_snapshot "$1")"
+        if [[ "$current" == "$previous" ]]; then ((same += 1)); else same=0; previous="$current"; fi
+        ((same >= 8)) && break
+        sleep 0.1
+    done
+    printf '%s\n' "$current"
+}
+# A profile is refused while Arch Dock still goes over its panels after a
+# change: asked again until it is done.
+profile_apply_when_idle() {
+    local reply attempt
+    for ((attempt = 0; attempt < 150; ++attempt)); do
+        reply="$(profile_call applyProfile "$1" "$2")"
+        jq -e '.errorCode == "panel-lifecycle-active"' <<<"$reply" >/dev/null || break
+        sleep 0.1
+    done
+    printf '%s\n' "$reply"
+}
+profile_apply_ok() {
+    local reply
+    reply="$(profile_apply_when_idle "$@")"
+    jq -e '.success == true' <<<"$reply" >/dev/null || {
+        printf 'Profile action applyProfile failed: %s\n' "$reply" >&2; return 1;
+    }
+}
 profile_accel_call() {
     local method="$1"; shift
     preset_variant_json "$(gdbus call --session --timeout=30 --dest org.kde.kglobalaccel \
@@ -129,8 +159,22 @@ PY
     preset_require_equal "$before" "$(panel_registry_json)" 'profile capture/import are data only'
     profile_no_journal
     profile_path="$(profile_data_root)/profiles/$imported.json"
+    # The imported edge panel is a new one, and Plasma's own panel stands on
+    # its edge: refused with nothing changed, and applied once that one is gone.
+    log_session_phase "P0 a profile's panel on the edge of Plasma's own panel is refused"
+    local panels_before_refusal
+    panels_before_refusal="$(panel_ids)"
+    reply="$(profile_apply_when_idle "$imported" 1)"
+    jq -e '.success == false and .errorCode == "plasma-panel-on-edge"' <<<"$reply" >/dev/null || {
+        printf "Expected the apply to be refused on the edge of Plasma's own panel: %s\n" "$reply" >&2; return 1;
+    }
+    preset_require_equal "$before" "$(panel_registry_json)" "the registry stays when an edge is Plasma's"
+    preset_require_equal "$panels_before_refusal" "$(panel_ids)" "the panels stay when an edge is Plasma's"
+    profile_no_journal
+    preset_unrelated_unchanged P0
+    remove_plasmas_own_panels_from_edge bottom
     log_session_phase 'P1 imported native/free full-set apply'
-    profile_ok applyProfile "$imported" 1 >/dev/null
+    profile_apply_ok "$imported" 1
     preset_require_equal "$(jq -c '[.panels[].id] | sort' "$profile_path")" \
         "$(panel_registry_json | jq -c '[.[].id] | sort')" 'declared managed panel set'
     native_id="$(jq -r '.panels[] | select(.hostKind == "native-edge") | .id' "$profile_path")"
@@ -151,7 +195,7 @@ PY
     log_session_phase 'P1b the same profile again keeps every number and widget'
     local hosts_after_first
     hosts_after_first="$(profile_hosts)"
-    profile_ok applyProfile "$imported" 1 >/dev/null
+    profile_apply_ok "$imported" 1
     wait_for_native_panel_placement "$host" "$native_id" bottom center profile
     wait_for_free_host_snapshot_stable "$free_desktop" "$free_applet" profile >/dev/null
     preset_require_equal "$hosts_after_first" "$(profile_hosts)" 'a second apply keeps every number and widget'
@@ -170,7 +214,7 @@ PY
     wait_for_free_host_match_count "$free_id" archdock-free-profile-leftover 1
     before="$(panel_registry_json)"
     free_before_refusal="$(free_host_snapshot "$free_desktop" "$free_applet")"
-    reply="$(profile_call applyProfile "$imported" 1)"
+    reply="$(profile_apply_when_idle "$imported" 1)"
     jq -e '.success == false and .errorCode == "profile-foreign-host-conflict"' <<<"$reply" >/dev/null || {
         printf 'Expected the apply to be refused for the leftover widget: %s\n' "$reply" >&2; return 1;
     }
@@ -196,7 +240,7 @@ for p in profile['panels']:
 with open(sys.argv[1], 'w') as f: json.dump(profile, f)
 PY
     before="$(panel_registry_json)"
-    native_before="$(profile_native_snapshot "$host")"
+    native_before="$(profile_native_snapshot_settled "$host")"
     free_before="$(free_host_snapshot "$free_desktop" "$free_applet")"
     settings_file="$(arch_dock_settings_file)"; settings_dir="$(dirname -- "$settings_file")"
     ARCHDOCK_SETTINGS_FIXTURE_FILE="$settings_file"
@@ -205,13 +249,13 @@ PY
     ARCHDOCK_SETTINGS_FIXTURE_DIRECTORY_MODE="$(stat -c '%a' "$settings_dir")"
     chmod 400 "$settings_file"; chmod 500 "$settings_dir"
     log_session_phase 'P2 full-set write refusal / verified host rollback'
-    reply="$(profile_call applyProfile "$failed" 1)"
+    reply="$(profile_apply_when_idle "$failed" 1)"
     restore_settings_fixture_permissions
     jq -e '.success == false and .errorCode == "profile-registry-unwritable" and .rollbackStatus == "complete"' <<<"$reply" >/dev/null || {
         printf 'Expected complete profile rollback: %s\n' "$reply" >&2; return 1;
     }
     preset_require_equal "$before" "$(panel_registry_json)" 'failed apply registry preserved'
-    preset_require_equal "$native_before" "$(profile_native_snapshot "$host")" 'failed apply native host restored'
+    preset_require_equal "$native_before" "$(profile_native_snapshot_settled "$host")" 'failed apply native host restored'
     preset_require_equal "$free_before" "$(free_host_snapshot "$free_desktop" "$free_applet")" 'failed apply free host restored'
     preset_unrelated_unchanged P2
     profile_no_journal
@@ -241,7 +285,7 @@ PY
     preset_require_equal "$before" "$(panel_registry_json)" 'restart does not apply a profile'
     [[ "$native_before" != "$(profile_native_snapshot "$host")" ]]
     profile_ok recoverInterruptedApply >/dev/null
-    preset_require_equal "$native_before" "$(profile_native_snapshot "$host")" 'explicit recovery restores native host'
+    preset_require_equal "$native_before" "$(profile_native_snapshot_settled "$host")" 'explicit recovery restores native host'
     preset_require_equal "$free_before" "$(free_host_snapshot "$free_desktop" "$free_applet")" 'explicit recovery restores free host'
     profile_no_journal
     preset_unrelated_unchanged P3

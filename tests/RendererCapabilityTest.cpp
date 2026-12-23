@@ -835,8 +835,7 @@ private slots:
             QVERIFY(pixels() != coloured);
             edited.remove("scene3DColor"); edited.remove("scene3DTexture"); edited.remove("scene3DMaterial");
             scene->setProperty("panelDefinition", edited);
-            QTest::qWait(150);
-            QCOMPARE(pixels(), ownPixels);
+            QTRY_COMPARE(pixels(), ownPixels);
             const auto flatGeometry = plainValue(renderer->property("projectedEntryGeometry"));
             for (double fold : {0.75, -0.75}) {
                 edited.insert("scene3DFold", fold);
@@ -3021,6 +3020,18 @@ private slots:
                 }
             return count;
         };
+        // Read until there is more of it than that, at most 5 s: a slow
+        // machine draws the changed light later.
+        const auto greenLightPast = [&](double least) {
+            QElapsedTimer waited;
+            waited.start();
+            int count = greenLight();
+            while (count <= least && waited.elapsed() < 5000) {
+                QTest::qWait(200);
+                count = greenLight();
+            }
+            return count;
+        };
         QTest::qWait(400);
         QVERIFY(!renderer->property("bloomWanted").toBool());
         QVERIFY(!objectValue(viewport->property("environment"))->property("glowEnabled").toBool());
@@ -3032,7 +3043,7 @@ private slots:
         QTRY_VERIFY(objectValue(viewport->property("environment"))->property("glowEnabled").toBool());
         QCOMPARE(renderer->property("bloomLevels").toInt(), 6);
         QTest::qWait(500);
-        const int lit = greenLight();
+        const int lit = greenLightPast(unlit * 1.3 + 300);
         QVERIFY2(lit > unlit * 1.3 + 300,
                  qPrintable(QStringLiteral("%1 lit pixels with glow, %2 without").arg(lit).arg(unlit)));
 
@@ -3045,7 +3056,7 @@ private slots:
         scene->setProperty("reach", 1.0);
         QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 7);
         QTest::qWait(500);
-        const int far = greenLight();
+        const int far = greenLightPast(near * 1.2);
         QVERIFY2(far > near * 1.2,
                  qPrintable(QStringLiteral("%1 lit pixels at full reach, %2 at none").arg(far).arg(near)));
         QVERIFY(renderer->property("glowReach").toDouble() >= 12 * 32);
@@ -3578,6 +3589,11 @@ private slots:
         struct Lit { int white; double pastBox; double step; double margin; };
         const auto glowAt = [&](double amount, const QString &name) {
             scene->setProperty("glow", amount);
+            // The view has room for the light once it was measured with it,
+            // which takes a slow machine longer than the time given here.
+            (void)QTest::qWaitFor([&]() {
+                return renderer->property("overflowX").toDouble() >= renderer->property("glowReach").toDouble();
+            });
             QTest::qWait(900);
             const QImage lit = grab(name);
             const qreal ratio = lit.devicePixelRatio();
@@ -5506,6 +5522,8 @@ void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove()
             {QStringLiteral("animationTrigger"), QStringLiteral("hover")}});
         QTRY_VERIFY(renderer->property("bloomWanted").toBool());
         QCOMPARE(entryNode->property("iconGlowShown").toDouble(), 0.0);
+        // The view keeps room for the light once it has been measured with it.
+        QTRY_VERIFY(renderer->property("overflowX").toDouble() > 0 || renderer->property("overflowY").toDouble() > 0);
         QTest::qWait(300);
         QCOMPARE(renderer->property("motionGlowCount").toInt(), 0);
         QCOMPARE(renderer->property("bloomLevels").toInt(), 3);
