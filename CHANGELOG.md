@@ -596,6 +596,21 @@
   drawn at full size over one another. A bar does not grow, so its icons are
   drawn as small as their places.
 
+- **Removing an edge panel no longer crashes Plasma.** With stands, holograms,
+  a glow or growing icons on it, a panel switched off or removed now and then
+  took plasmashell down, which then started again. Arch Dock hid the window
+  such a dock is drawn in while Plasma was still taking the panel apart; it
+  now waits until Plasma is done.
+
+- **A free panel keeps following its own size.** A free panel that for a moment
+  needed more room than the desktop had free, when just made or while a preset
+  was tried on it, kept its old size from then on. It now asks for its place
+  again whenever its size changes.
+
+- **The river shows on a theme's own 3D platform with every graphics driver.**
+  With some drivers the water there was plain sky, without its bed and the
+  icons' mirror images.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel
