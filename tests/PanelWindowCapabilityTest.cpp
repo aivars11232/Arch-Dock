@@ -9255,13 +9255,11 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
     QTest::newRow("13 a length of its own, then the middle") << fittingAtTheStart
         << inPlasma([](Host &host) { host.setLengthMode(1); host.chooseAlignment(1); })
         << "top|center|none|416|76|false" << "top|76|center|8|custom|416|784|416";
-    // The preset stands in the middle of the bottom edge, where it would
-    // stand over the bar at the start: it leaves the middle for the room
-    // past the bar and, longer than that room, stands at its far end, 8 px
-    // from the screen's end, over the bar as little as it can.
+    // A preset leaves the panel on the edge it has, and puts it in the
+    // middle there with a length of its own, whatever Plasma aligned it to.
     QTest::newRow("16 alignment, then a preset kept") << pastTheUsualPlace
         << inPlasma([](Host &host) { host.chooseAlignment(2); }, QStringLiteral("obsidian-glass-dock"))
-        << "bottom|center|none|720|76|false" << "bottom|76|left|72|custom|720|720|720";
+        << "top|center|none|720|76|false" << "top|76|center|8|custom|720|784|720";
     QTest::newRow("17 longer limit further in, then Studio's alignment") << centred
         << thenStudio([](Host &host) { host.setMaximumLength(500); }, {{"alignment", "end"}})
         << "top|end|none|500|76|false" << "top|76|right|8|custom|500|784|500";
@@ -9644,8 +9642,11 @@ void PanelWindowCapabilityTest::plasmaEditsKeepTheSpotAndLength_data()
         << "bottom|center|none|600|76|false" << "bottom|76|center|8|custom|600|616|600";
     // After Plasma moved the panel to another edge, what Plasma gave it
     // along that edge says nothing of another edge Studio chose; nor does a
-    // spot Plasma gave it there between two of Studio's other edges. (On the
-    // bottom edge the 720 px panel stands past the bar, as in row 16.)
+    // spot Plasma gave it there between two of Studio's other edges. (In the
+    // middle of the bottom edge the 720 px panel would stand over the bar at
+    // the start: it leaves the middle for the room past the bar and, longer
+    // than that room, stands at its far end, 8 px from the screen's end, over
+    // the bar as little as it can.)
     QTest::newRow("27 moved across, then Studio's edge") << QVariantMap{{"width", 720}}
         << thenStudio([](Host &host) { host.setLocation(2); }, {{"edge", "bottom"}})
         << "bottom|center|none|720|76|false" << "bottom|76|left|72|custom|720|720|720";

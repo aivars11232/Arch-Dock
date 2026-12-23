@@ -59,6 +59,9 @@ TestCase {
         verify(question.text.indexOf("Ring panel") >= 0 && question.text.indexOf("Desk") >= 0);
         question.buttonClicked(MessageDialog.Ok, MessageDialog.AcceptRole);
         compare(sent(2), ["remove", "profile-first", 3, "free-1", ""]);
+        // Answered from here, not by its button, it is still open, and keeps
+        // the keyboard from the page.
+        question.close();
         // Blocked while Panel Studio holds changes.
         item.actionsBlocked = true;
         verify(!findChild(item, "profile-panel-edit-free-1").enabled);
@@ -95,6 +98,11 @@ TestCase {
                     what + ": acted on");
         };
         agrees("Circle", "at first");
+        // Another check's question, a window of its own, may have had the
+        // keyboard before.
+        const shown = testCase.Window.window;
+        shown.requestActivate();
+        tryVerify(function() { return shown.activeFocusItem !== null; });
         box.forceActiveFocus();
         keyClick(Qt.Key_Down);
         keyClick(Qt.Key_Down);

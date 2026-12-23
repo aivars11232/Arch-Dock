@@ -476,8 +476,10 @@ void PanelPlacementTest::edgePlanGivesEachPanelItsRoom_data()
                                                          << "a first 0 300..792 0+300";
     QTest::newRow("as long as its side: the whole side") << 800 << QStringList{"a first grows 800"} << none
                                                          << "a first 0 800..800 0+800";
-    QTest::newRow("on a screen wider than Plasma's longest panel") << 6000 << QStringList{"a first grows 300"}
-                                                                   << none << "a first 8 300..4096 8+300";
+    QTest::newRow("on a very wide screen: its whole side") << 6000 << QStringList{"a first grows 300"} << none
+                                                           << "a first 8 300..5984 8+300";
+    QTest::newRow("on a screen wider than the longest panel") << 20000 << QStringList{"a first grows 300"} << none
+                                                              << "a first 8 300..16384 8+300";
     QTest::newRow("two at one corner: the second past the first") << 800
         << QStringList{"a first grows 300/400", "b first grows 200"} << none
         << "a first 8 300..400 8+400, b first 416 200..376 416+200";

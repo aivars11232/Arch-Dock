@@ -2086,11 +2086,13 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
         request.minimumLength = request.fixedLength;
         request.maximumLength = request.fixedLength;
     }
-    else if (request.lengthMode == QLatin1String("fit") && side)
+    else
     {
-        // Fitting its content, as far as its screen's side.
-        request.maximumLength =
-            std::min(std::max(request.maximumLength, *side), ArchDock::kNativePanelMaximumDimension);
+        // As long as its own length at least and, fitting its content, as
+        // far as its screen's side.
+        const int reach = request.lengthMode == QLatin1String("fit") ? side.value_or(0) : 0;
+        request.maximumLength = std::min(std::max({request.maximumLength, request.fixedLength, reach}),
+                                         ArchDock::kNativePanelMaximumDimension);
     }
 
     // Arch Dock's usual place along the edge: 8 px in from the corner it
