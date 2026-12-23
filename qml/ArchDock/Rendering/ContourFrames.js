@@ -60,8 +60,8 @@
 //             s, t, on: "outer" | "inner", align, w, h, top, r, chamfer,
 //             angle, points, from, to, width, length, tip, bend, forks,
 //             fill, material, glow, stroke, gradient, opacity, z, shade, dim,
-//             depth, bevel, colour, ink, sheen }] pieces standing on or round the band (a
-//           nacelle, a dome, a twig, a hilt); a "lens" is a glowing glass
+//             depth, bevel, colour, ink, sheen, covers }] pieces standing on or round
+//           the band (a nacelle, a dome, a twig, a hilt); a "lens" is a glowing glass
 //           lens in its bezel, drawn by the renderer from its colour (one
 //           resting `dim`, 0 to 1, is darker glass that lights up under the
 //           pointer); a
@@ -1545,13 +1545,16 @@ function colourOf(decoration, value, fallback) {
 // The places a part stands along the band: [{ s, dir, index }], `dir` the
 // way its own x runs (back from the end for a part at the end, so a pair at
 // the two ends mirror each other).
-function partAnchors(part, runs, length, closed, slots, halfWidth) {
+// `middle` says where an open band's middle parts stand along it when that is
+// not half way (undefined: half way).
+function partAnchors(part, runs, length, closed, slots, halfWidth, middle) {
     const at = String(part.at || "middle")
     const first = runs.length ? runs[0].from : 0
     const last = runs.length ? runs[runs.length - 1].to : length
     let list = []
     if (at === "middle") {
-        list.push({ s: closed ? finite(part.phase, 0) * length : (first + last) / 2, dir: 1 })
+        list.push({ s: closed ? finite(part.phase, 0) * length : clamp(finite(middle, (first + last) / 2), first, last),
+                    dir: 1 })
     } else if (at === "start" || at === "end" || at === "both") {
         if (!closed && at !== "end") list.push({ s: first, dir: 1 })
         if (!closed && at !== "start") list.push({ s: last, dir: -1 })
@@ -1734,7 +1737,7 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
     const floating = motion && motion.sway !== undefined && motion.swayMode === "float"
     for (let partIndex = 0; partIndex < decoration.parts.length; ++partIndex) {
         const part = decoration.parts[partIndex]
-        for (const anchor of partAnchors(part, runs, length, closed, slots, halfWidth)) {
+        for (const anchor of partAnchors(part, runs, length, closed, slots, halfWidth, lay.middleAt)) {
             // The edge a part stands on is measured where the part stands,
             // its own place along the band, not at the anchor (a band's
             // pointed tip has no edge to stand on).
@@ -1791,6 +1794,8 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                 ink: part.ink === true,
                 // a reflection on glass: it brightens what lies under it
                 sheen: part.sheen === true,
+                // no light under it shines through or round it
+                covers: part.covers === true,
                 gradient: gradient ? { inner: colourOf(decoration, gradient[0], "#ffffff"), outer: colourOf(decoration, gradient[1], "#000000") } : null,
                 opacity: clamp(finite(part.opacity, 1), 0, 1),
                 shade: String(part.shade || ""),
@@ -2059,6 +2064,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     const decoration = normalizedContour(contour)
     decoration.motion = settings.motion || null
     const lay = ribbon(path)
+    lay.middleAt = path.middleAt
     const length = lay.length
     if (length <= 0) return { shapes: [], lines: [], parts: [], layers: [], shading: [], fades: [], length: 0 }
     const step = finite(settings.step, Math.max(1, halfWidth / 6))

@@ -57,30 +57,38 @@ struct Request
 };
 
 void deliver(const Request &request, int index, int count, qreal loop, qreal halfWidth, QPointF reach, QPointF designed,
-             const QVariant &launcher, const QVariantList &lightSpots, const ArchDock::DecorationBake &bake)
+             const DecorationBaker::Places &places, const ArchDock::DecorationBake &bake)
 {
     QMetaObject::invokeMethod(
         QCoreApplication::instance(),
-        [request, index, count, loop, halfWidth, reach, designed, launcher, lightSpots, bake]() {
+        [request, index, count, loop, halfWidth, reach, designed, places, bake]() {
             if (request.baker)
-                request.baker->acceptFrame(request.generation, index, count, loop, halfWidth, reach, designed, launcher,
-                                           lightSpots, bake);
+                request.baker->acceptFrame(request.generation, index, count, loop, halfWidth, reach, designed, places,
+                                           bake);
         },
         Qt::QueuedConnection);
 }
 
-void deliverSolid(const Request &request, qreal halfWidth, const QVariant &launcher, const QVariantList &lightSpots,
+void deliverSolid(const Request &request, qreal halfWidth, const DecorationBaker::Places &places,
                   const std::shared_ptr<const ArchDock::DecorationSurface> &surface,
                   const std::shared_ptr<const ArchDock::ReliefMesh> &solid,
                   const std::shared_ptr<const ArchDock::DecorationTubes> &tubes, const QVariantList &iconHeights)
 {
     QMetaObject::invokeMethod(
         QCoreApplication::instance(),
-        [request, halfWidth, launcher, lightSpots, surface, solid, tubes, iconHeights]() {
+        [request, halfWidth, places, surface, solid, tubes, iconHeights]() {
             if (request.baker)
-                request.baker->acceptSolid(request.generation, halfWidth, launcher, lightSpots, surface, solid, tubes, iconHeights);
+                request.baker->acceptSolid(request.generation, halfWidth, places, surface, solid, tubes, iconHeights);
         },
         Qt::QueuedConnection);
+}
+
+// The places a scene names (DecorationScene.js).
+DecorationBaker::Places placesIn(const QJsonObject &scene)
+{
+    return {scene.value(QLatin1String("launcher")).toVariant(),
+            scene.value(QLatin1String("lightSpots")).toArray().toVariantList(),
+            scene.value(QLatin1String("blades")).toArray().toVariantList()};
 }
 
 // How high a surface stands round a point (path pixels): the highest it is
@@ -131,7 +139,7 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     const auto fail = [&request](const QString &error) {
         ArchDock::DecorationBake failed;
         failed.error = error;
-        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), QVariant(), {}, failed);
+        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
     };
     const QJSValue text = job.property(QStringLiteral("sceneText"))
                               .call({QJSValue(request.input), QJSValue(-1.0), QJSValue(halfWidth)});
@@ -166,18 +174,18 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     }
     // Its round lights, each with how high it stands, to be found under the
     // pointer in the scene.
-    QVariantList spots;
-    for (const QJsonValue &value : scene.value(QLatin1String("lightSpots")).toArray())
+    DecorationBaker::Places places = placesIn(scene);
+    for (QVariant &each : places.lightSpots)
     {
-        QVariantMap spot = value.toObject().toVariantMap();
+        QVariantMap spot = each.toMap();
         spot.insert(QStringLiteral("z"), heightUnder(*surface, QPointF(spot.value(QStringLiteral("x")).toDouble(),
                                                                         spot.value(QStringLiteral("y")).toDouble())));
-        spots.append(spot);
+        each = spot;
     }
     std::tie(surface->levelMost, surface->levelTop) = reliefLevels(*surface);
     for (std::vector<float> *used : { &surface->cover, &surface->rise, &surface->edgeAlong, &surface->edgeLevel })
         std::vector<float>().swap(*used);
-    deliverSolid(request, halfWidth, scene.value(QLatin1String("launcher")).toVariant(), spots, surface, solid, tubes, heights);
+    deliverSolid(request, halfWidth, places, surface, solid, tubes, heights);
 }
 
 // The shape an input's outline makes (rings of {x, y} or [x, y] points, path
@@ -280,7 +288,7 @@ void bake(ArchDock::DecorationScripts &scripts, const Request &request)
     const auto fail = [&request](const QString &error) {
         ArchDock::DecorationBake failed;
         failed.error = error;
-        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), QVariant(), {}, failed);
+        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
     };
     QString error;
     const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
@@ -328,13 +336,12 @@ void bake(ArchDock::DecorationScripts &scripts, const Request &request)
             }
             scene.insert(QStringLiteral("bounds"), sharedBounds);
         }
-        const QVariant launcher = scene.value(QLatin1String("launcher")).toVariant();
-        const QVariantList spots = scene.value(QLatin1String("lightSpots")).toArray().toVariantList();
+        const DecorationBaker::Places places = placesIn(scene);
         ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
             scene, request.directory + QStringLiteral("/materials"), request.scale, frames ? framePixels : stillPixels, cancelled);
         if (lit.error == QLatin1String("cancelled")) return;
         if (!outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, outline);
-        deliver(request, index, count, loop, halfWidth, reach, designed, launcher, spots, lit);
+        deliver(request, index, count, loop, halfWidth, reach, designed, places, lit);
     }
 }
 
@@ -501,8 +508,7 @@ void DecorationBaker::clearPictures(const QString &error)
     m_reachOut = 0;
     m_designedIn = 0;
     m_designedOut = 0;
-    m_launcher = QVariant();
-    m_lightSpots.clear();
+    m_places = {};
     m_surface.reset();
     m_solid.reset();
     m_tubes.reset();
@@ -562,7 +568,7 @@ void DecorationBaker::start()
 }
 
 void DecorationBaker::acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach,
-                                  QPointF designed, const QVariant &launcher, const QVariantList &lightSpots,
+                                  QPointF designed, const Places &places,
                                   const ArchDock::DecorationBake &bake)
 {
     // Only the newest settings' pictures are kept.
@@ -589,8 +595,7 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
         m_reachOut = reach.y();
         m_designedIn = designed.x();
         m_designedOut = designed.y();
-        m_launcher = launcher;
-        m_lightSpots = lightSpots;
+        m_places = places;
         m_error.clear();
     }
     else if (index != m_frames.size())
@@ -623,7 +628,7 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
     emit baked();
 }
 
-void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const QVariant &launcher, const QVariantList &lightSpots,
+void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const Places &places,
                                   const std::shared_ptr<const ArchDock::DecorationSurface> &surface,
                                   const std::shared_ptr<const ArchDock::ReliefMesh> &solid,
                                   const std::shared_ptr<const ArchDock::DecorationTubes> &tubes, const QVariantList &iconHeights)
@@ -645,8 +650,7 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const QVarian
     m_reachOut = 0;
     m_designedIn = 0;
     m_designedOut = 0;
-    m_launcher = launcher;
-    m_lightSpots = lightSpots;
+    m_places = places;
     m_error.clear();
     QStringList names = surface->lights.keys();
     names.sort();

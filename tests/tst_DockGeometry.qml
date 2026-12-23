@@ -36,6 +36,86 @@ TestCase {
         }
     }
 
+    // A hilt in the middle of the row keeps its room free of icons: as many
+    // places on either side, all inside the panel, and no change without one.
+    function test_aHiltPartsTheRow() {
+        const size = 52, hilt = 190
+        const lay = function(layout, count, room, travel) {
+            const box = LayoutEngine.metrics(layout, count, size, 8, 1, layout === "arc" ? 400 : 150, 1, 12, layout === "vertical", 0, 6, undefined, room)
+            const geometry = Object.assign({}, box, travel === undefined ? {} : { travel: travel })
+            const middles = []
+            for (let k = 0; k < count; ++k) {
+                const entry = LayoutEngine.entryGeometry(layout, k, count, geometry, 0, 6, "upright", "canonical", "")
+                verify(entry.x >= -0.5 && entry.y >= -0.5 && entry.x + size <= box.width + 0.5
+                       && entry.y + size <= box.height + 0.5, layout + " " + count + ": icon " + k + " is inside")
+                middles.push({ x: entry.x + size / 2, y: entry.y + size / 2 })
+            }
+            return { box: box, middles: middles }
+        }
+        for (const layout of ["horizontal", "vertical", "diagonal", "ribbon", "ring", "arc"]) {
+            for (const count of [1, 2, 3, 4, 7]) {
+                compare(JSON.stringify(lay(layout, count, 0)), JSON.stringify(lay(layout, count, undefined)),
+                        layout + " " + count + ": no hilt, no change")
+                const tag = layout + " " + count
+                const parted = lay(layout, count, hilt)
+                if (layout === "ring") {
+                    // A closed path's hilt is where it starts.
+                    const centre = { x: parted.box.width / 2, y: parted.box.height / 2 }
+                    const start = lay(layout, count, 0).middles[0]
+                    const from = Math.atan2(start.y - centre.y, start.x - centre.x)
+                    for (const at of parted.middles) {
+                        let turn = Math.abs(Math.atan2(at.y - centre.y, at.x - centre.x) - from)
+                        turn = Math.min(turn, 2 * Math.PI - turn)
+                        verify(turn * parted.box.radius >= hilt / 2 - 0.5, tag + ": clear of the hilt")
+                    }
+                    continue
+                }
+                const middle = { x: parted.box.width / 2, y: parted.box.height / 2 }
+                let before = 0
+                for (const at of parted.middles) {
+                    const away = layout === "vertical" ? at.y - middle.y : at.x - middle.x
+                    // An arc's hilt is measured along the arc, a diagonal's along its slope.
+                    const share = layout === "arc" ? 0.85 : layout === "diagonal" ? 0.78 / Math.hypot(0.78, 0.34) : 1
+                    verify(Math.abs(away) >= hilt / 2 * share - 0.5, tag + ": clear of the hilt, " + away)
+                    if (away < 0) ++before
+                }
+                compare(before, Math.ceil(count / 2), tag + ": as many on one side as on the other")
+            }
+        }
+        // Travelled by a whole slot, the icons stand in each other's places.
+        const places = function(travel) {
+            return lay("ring", 4, hilt, travel).middles.map(function(at) {
+                return Math.round(at.x) + "," + Math.round(at.y) }).sort().join(" ")
+        }
+        compare(places(1), places(0))
+    }
+
+    // In a row of segments the hilt parts the one named, or the one the row's
+    // middle lies in, and the row says where it is.
+    function test_aHiltPartsOneSegment() {
+        const segments = [{ id: "one", order: 0, padding: 4, spacing: 2 }, { id: "two", order: 1, padding: 4, spacing: 2 }]
+        const entries = [{ segmentId: "one" }, { segmentId: "two" }, { segmentId: "two" }, { segmentId: "two" }]
+        for (const vertical of [false, true]) {
+            const axis = vertical ? "y" : "x"
+            const split = function(hilt) {
+                return LayoutEngine.segmentGeometry(segments, entries, vertical ? "vertical" : "horizontal", 40, 8, 1, 12,
+                    vertical, 0, "upright", "canonical", "bottom", {}, undefined, hilt)
+            }
+            const plain = split(null)
+            compare(plain.hiltAt, -1)
+            compare(JSON.stringify(split({ room: 0, segment: "" })), JSON.stringify(plain))
+            for (const named of ["", "one", "two"]) {
+                const parted = split({ room: 160, segment: named })
+                verify(parted.hiltAt > 0, named)
+                for (const entry of parted.entries)
+                    verify(Math.abs(entry[axis] + 20 - parted.hiltAt) >= 79.5, "'" + named + "': clear of the hilt")
+                const run = parted.segments[named === "one" ? 0 : 1]
+                const from = run[axis], to = from + (vertical ? run.height : run.width)
+                verify(parted.hiltAt > from && parted.hiltAt < to, "'" + named + "': in its segment")
+            }
+        }
+    }
+
     // Places are never smaller than 16 px, unless the caller names a smaller
     // smallest one: an edge panel's row, drawn to fit its panel.
     function test_theSmallestPlaceIsTheCallers() {

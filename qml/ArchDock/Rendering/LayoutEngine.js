@@ -44,6 +44,8 @@ function pathSweep(layout) {
 // The schema default of the canonical `spacing` control, in pixels at layout
 // scale 1. A curved track reads the control relative to it: see below.
 var canonicalSpacing = 8;
+// How long a diagonal row's step is per slot (0.78 across, 0.34 down).
+var diagonalStep = Math.hypot(0.78, 0.34);
 
 // Where entry `index` of `count` sits along a curved track `length` pixels
 // long, as a fraction of the track: 0 at its start, 1 at its end (a closed
@@ -71,8 +73,13 @@ var canonicalSpacing = 8;
 // it and comes back at the other end, whether or not every entry fits.
 // Only an entry wholly on the path is `onTrack`, which is what may be drawn
 // solid and pressed; `visibility` fades one that is leaving or arriving.
+//
+// `hiltRoom` (a decoration's hilt stands on the track: at the middle of an
+// open one, where a closed one starts) keeps that much of the track, from one
+// neighbour's middle to the other's, free of entries: they share out the
+// rest, and one that travels passes over the hilt between two slots.
 function trackPlacement(index, count, length, closed, iconSize, spacing,
-                        spacingReference, travel) {
+                        spacingReference, travel, hiltRoom) {
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
     const safeIndex = clamp(Math.round(finite(index, 0)), 0, safeCount - 1);
     const size = Math.max(1, finite(iconSize, 1));
@@ -93,6 +100,10 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
         startProgress: 0,
         endProgress: 1
     };
+    const hilt = Math.max(0, finite(hiltRoom, 0));
+    if (trackLength > 0 && hilt > 0 && (closed || trackLength > hilt))
+        return hiltPlacement(result, safeIndex + phase, safeCount, trackLength,
+                             closed, size, gap, reference, hilt);
     if (spans <= 0 || trackLength <= 0)
         return result;
     if (!closed && result.pitch < size) {
@@ -121,7 +132,22 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
     // slot, or one icon where the slots are wider than an icon.
     const reach = Math.min(1, size / pitch);
     const loop = Math.max(safeCount, capacity + 1);
-    const position = wrapped(safeIndex + phase, loop);
+    const leaving = openSlot(safeIndex + phase, loop, capacity, reach);
+    const slot = leaving.slot;
+    result.loop = loop;
+    result.slot = slot;
+    result.visibility = leaving.visibility;
+    result.onTrack = leaving.onTrack;
+    result.progress = (margin + slot * pitch) / trackLength;
+    result.startProgress = (margin - reach * pitch) / trackLength;
+    result.endProgress = (margin + (capacity - 1 + reach) * pitch) / trackLength;
+    return result;
+}
+
+// Where on an open track's loop of `loop` slots, `capacity` of them on the
+// path, an entry travelled to `travelled` is, and how solid it is there.
+function openSlot(travelled, loop, capacity, reach) {
+    const position = wrapped(travelled, loop);
     let slot = position;
     let visibility = 1;
     if (position > capacity - 1) {
@@ -140,14 +166,72 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
             visibility = 0;
         }
     }
+    return { slot: slot, visibility: visibility, onTrack: position <= capacity - 1 + 1e-9 };
+}
+
+// trackPlacement for a track with a hilt on it. An open one has as many slots
+// on either side of the hilt, so its last stays empty with an odd count.
+function hiltPlacement(result, travelled, count, length, closed, size, gap, reference, hilt) {
+    const pitchFor = function(even) {
+        const evenGap = even - size;
+        return reference > 0 && gap < reference && evenGap > 0
+            ? size + Math.min(evenGap, Math.max(gap, evenGap * gap / reference)) : even;
+    };
+    if (closed) {
+        // No wider than leaves the entries room side by side.
+        const across = Math.max(length / count, Math.min(hilt, length - (count - 1) * size));
+        const pitch = count > 1 ? pitchFor((length - across) / (count - 1)) : 0;
+        const slot = wrapped(travelled, count);
+        const first = (length - (count - 1) * pitch) / 2;
+        const at = slot <= count - 1 ? first + slot * pitch
+            : first + (count - 1) * pitch + (slot - (count - 1)) * 2 * first;
+        result.slot = slot;
+        result.pitch = pitch;
+        result.progress = wrapped(at, length) / length;
+        return result;
+    }
+    let capacity = count + count % 2;
+    let pitch = capacity > 2 ? (length - hilt) / (capacity - 2) : size + gap;
+    if (capacity > 2 && pitch < size) {
+        pitch = size + gap;
+        capacity = Math.min(capacity, 2 * Math.max(1, Math.floor((length - hilt) / 2 / pitch) + 1));
+        result.windowed = capacity < count;
+    } else if (capacity > 2) {
+        pitch = pitchFor(pitch);
+    }
+    const margin = (length - hilt - (capacity - 2) * pitch) / 2;
+    const along = function(slot) {
+        const half = capacity / 2;
+        return margin + (slot <= half - 1 ? slot * pitch
+            : slot < half ? (half - 1) * pitch + (slot - half + 1) * hilt
+            : (slot - 1) * pitch + hilt);
+    };
+    const reach = Math.min(1, size / pitch);
+    const loop = Math.max(count, capacity + 1);
+    const leaving = openSlot(travelled, loop, capacity, reach);
     result.loop = loop;
-    result.slot = slot;
-    result.visibility = visibility;
-    result.onTrack = position <= capacity - 1 + 1e-9;
-    result.progress = (margin + slot * pitch) / trackLength;
-    result.startProgress = (margin - reach * pitch) / trackLength;
-    result.endProgress = (margin + (capacity - 1 + reach) * pitch) / trackLength;
+    result.capacity = capacity;
+    result.pitch = pitch;
+    result.slot = leaving.slot;
+    result.visibility = leaving.visibility;
+    result.onTrack = leaving.onTrack;
+    result.progress = along(leaving.slot) / length;
+    result.startProgress = along(-reach) / length;
+    result.endProgress = along(capacity - 1 + reach) / length;
     return result;
+}
+
+// How far entry `index` of a straight row stands along it, from the first
+// one's middle to its own, and how long the row is that way (`span`): a slot
+// each, and `hiltRoom` between the two either side of a hilt in the middle,
+// which has as many places on one side as on the other (the last stays empty
+// with an odd count).
+function rowAlong(index, count, slot, hiltRoom) {
+    const hilt = Math.max(0, finite(hiltRoom, 0));
+    if (hilt <= slot) return { along: index * slot, span: Math.max(0, count - 1) * slot };
+    const half = Math.ceil(count / 2);
+    return { along: index * slot + (index >= half ? hilt - slot : 0),
+             span: (2 * half - 2) * slot + hilt };
 }
 
 // `value` brought into [0, period).
@@ -164,10 +248,17 @@ function travelTrack(resolvedLayout, geometry, polygonSides, count) {
     if (track) {
         return { closed: track.closed, length: track.length,
                  spacing: geometry.spacing,
-                 spacingReference: geometry.spacingReference };
+                 spacingReference: geometry.spacingReference,
+                 hiltRoom: resolvedLayout === "mobius" ? 0 : geometry.hiltRoom };
     }
-    if (resolvedLayout === "star")
-        return { closed: true, length: 1, spacing: 0, spacingReference: 0 };
+    if (resolvedLayout === "star") {
+        const sides = shapeSides(resolvedLayout, polygonSides);
+        const tip = starPoint(0, sides, geometry.radius), notch = starPoint(0.5 / sides, sides, geometry.radius);
+        const round = 2 * sides * Math.hypot(tip.x - notch.x, tip.y - notch.y);
+        return { closed: true, length: 1, spacing: 0, spacingReference: 0,
+                 hiltRoom: round > 0 ? geometry.hiltRoom / round : 0,
+                 iconSize: round > 0 ? geometry.iconSize / round : geometry.iconSize };
+    }
     if (resolvedLayout === "spiral") {
         const entries = Math.max(1, Math.round(finite(count, 0)));
         return { closed: false,
@@ -186,8 +277,8 @@ function pathWindow(layout, count, rawGeometry) {
     const track = travelTrack(geometry.layout, geometry, geometry.sides, entries);
     const placement = track
         ? trackPlacement(0, entries, track.length, track.closed,
-                         geometry.iconSize, track.spacing,
-                         track.spacingReference, 0)
+                         track.hiltRoom > 0 && track.iconSize ? track.iconSize : geometry.iconSize,
+                         track.spacing, track.spacingReference, 0, track.hiltRoom)
         : null;
     return {
         travels: placement !== null && entries > 1,
@@ -296,8 +387,11 @@ function hostEdgeNormalAngle(edge, resolvedLayout) {
 
 // `smallest`: the smallest an entry's place is laid out, 16 px unless the
 // caller names another (an edge panel's row drawn to fit its panel).
+// `hiltRoom`: a decoration's hilt stands in the middle of the entries' path,
+// and keeps that much free of them, from the middle of one neighbour to the
+// other's (rowAlong, trackPlacement).
 function metrics(layout, count, iconSize, spacing, scale, radius, rows,
-                 padding, vertical, angle, polygonSides, smallest) {
+                 padding, vertical, angle, polygonSides, smallest, hiltRoom) {
     const resolvedLayout = normalizedLayout(layout, vertical);
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
     const safeScale = finiteAtLeast(scale, 0.05, 1);
@@ -307,7 +401,8 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
     const safeRadius = Math.max(size * 0.75, finite(radius, 0) * safeScale);
     const safeRows = clamp(Math.round(finite(rows, 1)), 1, 8);
     const slot = size + gap;
-    const linearLength = safeCount * size + Math.max(0, safeCount - 1) * gap;
+    const hilt = Math.max(0, finite(hiltRoom, 0));
+    const linearLength = size + rowAlong(0, safeCount, slot, hilt).span;
     let width = linearLength + safePadding * 2;
     let height = size + safePadding * 2;
 
@@ -318,10 +413,9 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
         // The last entry ends at (count - 1) steps plus its own size on both
         // axes; sizing the width by count whole steps left the final icon
         // hanging past the panel once a few entries were present.
-        width = Math.max(size, size + Math.max(0, safeCount - 1) * slot * 0.78)
-            + safePadding * 2;
-        height = Math.max(size, size + Math.max(0, safeCount - 1) * slot * 0.34)
-            + safePadding * 2;
+        const steps = rowAlong(0, safeCount, slot, hilt / diagonalStep).span;
+        width = size + steps * 0.78 + safePadding * 2;
+        height = size + steps * 0.34 + safePadding * 2;
     } else if (["circular", "ellipse", "ring", "radial", "polygon",
                 "triangle", "square", "pentagon", "hexagon", "octagon",
                 "star", "spiral", "vertical-curve"].includes(resolvedLayout)) {
@@ -363,6 +457,7 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
         // How many entries the panel was laid out for: the spiral draws the
         // path that many entries stand on.
         count: safeCount,
+        hiltRoom: hilt,
         layout: resolvedLayout
     };
 }
@@ -391,6 +486,7 @@ function safeGeometry(geometry, layout) {
         sides: clamp(Math.round(finite(source.sides, 6)), 3, 12),
         count: Math.max(0, Math.round(finite(source.count, 0))),
         padding: Math.max(0, finite(source.padding, 0)),
+        hiltRoom: Math.max(0, finite(source.hiltRoom, 0)),
         layout: source.layout || normalizedLayout(layout, false),
         // Set by rotationEnvelope(): open paths are then centred on the box
         // so a turning scene pivots on its own circle centre.
@@ -585,11 +681,14 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
     // travels the same way.
     const track = travelTrack(resolvedLayout, geometry, polygonSides, safeCount);
     const placement = track
-        ? trackPlacement(safeIndex, safeCount, track.length, track.closed, size,
-                         track.spacing, track.spacingReference, geometry.travel)
+        ? trackPlacement(safeIndex, safeCount, track.length, track.closed,
+                         track.hiltRoom > 0 && track.iconSize ? track.iconSize : size,
+                         track.spacing, track.spacingReference, geometry.travel, track.hiltRoom)
         : null;
+    const row = rowAlong(safeIndex, safeCount, slot,
+        geometry.hiltRoom / (resolvedLayout === "diagonal" ? diagonalStep : 1));
     const progress = placement && !track.closed ? placement.progress
-        : safeCount === 1 ? 0.5 : safeIndex / (safeCount - 1);
+        : row.span > 0 ? row.along / row.span : 0.5;
     let closedProgress = placement && track.closed ? placement.progress
         : safeIndex / safeCount;
     let surfaceProgress = 0;
@@ -601,16 +700,16 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
     let radial = -90;
 
     if (resolvedLayout === "horizontal") {
-        x += safeIndex * slot;
+        x += row.along;
         tangent = 0;
         radial = -90;
     } else if (resolvedLayout === "vertical") {
-        y += safeIndex * slot;
+        y += row.along;
         tangent = 90;
         radial = 0;
     } else if (resolvedLayout === "diagonal") {
-        x += safeIndex * slot * 0.78;
-        y += safeIndex * slot * 0.34;
+        x += row.along * 0.78;
+        y += row.along * 0.34;
         tangent = Math.atan2(0.34, 0.78) * 180 / Math.PI;
         radial = tangent - 90;
     } else if (resolvedLayout === "circular" || resolvedLayout === "ring") {
@@ -686,7 +785,7 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
         tangent = radial + 90;
     } else if (resolvedLayout === "ribbon"
                || resolvedLayout === "horizontal-curve") {
-        x += safeIndex * slot;
+        x += row.along;
         y = centerY - size / 2
             + Math.sin(progress * Math.PI * 2) * size * 0.36;
         rotation = Math.cos(progress * Math.PI * 2) * 8;
@@ -800,7 +899,27 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
 // as an ordinary panel. Entries already carry backend-validated segment IDs.
 function segmentGeometry(segments, entries, layout, size, spacing, scale,
                          padding, vertical, angle, orientation, profile, edge,
-                         places, smallest) {
+                         places, smallest, hilt) {
+    // `hilt` ({ room, segment }): a decoration's hilt stands in the middle of
+    // one segment's icons and keeps `room` free there (rowAlong): of the
+    // segment named, or of the one the row's middle lies in. `hiltAt` says
+    // where along the row its middle is.
+    const hiltRoom = hilt ? Math.max(0, finite(hilt.room, 0)) : 0;
+    if (hiltRoom > 0 && !hilt.segment) {
+        const plain = segmentGeometry(segments, entries, layout, size, spacing, scale,
+            padding, vertical, angle, orientation, profile, edge, places, smallest);
+        const middle = Number(vertical ? plain.geometry.height : plain.geometry.width) / 2;
+        let nearest = "", distance = Infinity;
+        for (const run of plain.segments) {
+            const from = vertical ? run.y : run.x, to = from + (vertical ? run.height : run.width);
+            const away = Math.max(0, from - middle, middle - to);
+            if (run.indices.length > 0 && away < distance) { distance = away; nearest = run.id; }
+        }
+        return nearest.length ? segmentGeometry(segments, entries, layout, size, spacing, scale,
+            padding, vertical, angle, orientation, profile, edge, places, smallest,
+            { room: hiltRoom, segment: nearest }) : plain;
+    }
+    let hiltAt = -1;
     // `places`: where along the panel each segment's first icon stands, by
     // segment id, from a bar that lays the segments out among its widgets.
     // The segments it names stand there, in that order; the rest follow one
@@ -830,7 +949,8 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         const local = metrics(layout, indices.length, size,
             Number(segment.spacing) >= 0 ? segment.spacing : spacing, scale,
             0, 1, Number(segment.padding) >= 0 ? segment.padding : padding,
-            vertical, angle, 6, smallest);
+            vertical, angle, 6, smallest,
+            hiltRoom > 0 && String(segment.id) === String(hilt.segment) ? hiltRoom : 0);
         // Where its first icon stands inside it.
         const lead = indices.length > 0
             ? entryGeometry(layout, 0, indices.length, local, angle, 6, orientation, profile, edge) : null;
@@ -841,6 +961,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
             if (!isFinite(base)) { base = place; baseInner = inner; }
             along = Math.max(0, place - base + baseInner - inner);
         }
+        if (local.hiltRoom > 0) hiltAt = along + (vertical ? local.height : local.width) / 2;
         runs.push({ id: String(segment.id), definition: segment, geometry: local,
             indices: indices, x: vertical ? 0 : along, y: vertical ? along : 0,
             width: local.width, height: local.height });
@@ -869,7 +990,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
             outputs[run.indices[i]] = output;
         }
     }
-    return { geometry: combined, segments: runs, entries: outputs };
+    return { geometry: combined, segments: runs, entries: outputs, hiltAt: hiltAt };
 }
 
 function position(layout, index, count, geometry, angle, polygonSides,

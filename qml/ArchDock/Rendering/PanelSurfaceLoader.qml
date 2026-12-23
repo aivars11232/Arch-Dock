@@ -147,6 +147,8 @@ Item {
     // The icons' animation can light their glow (PanelScene.iconMotionMayGlow).
     property bool iconMotionMayGlow: false
     property real decorationSpeed: 1
+    // How much of its blades of light is out of their hilt (PanelScene.bladesOut).
+    property real bladesOut: 1
     property string decorationEdge: ""
     property var iconCentres: []
     // In an Arch Dock bar, the bar's own window in this item's pixels, which
@@ -378,6 +380,9 @@ Item {
         ? decorationItem.reach : ({ left: 0, top: 0, right: 0, bottom: 0 })
     readonly property var decorationLauncher: decorationActive && decorationItem
         ? decorationItem.launcherSeat : null
+    // Its blades of light, in this item's pixels (DecorationBaker.blades).
+    readonly property var decorationBlades: true3DReady && true3DItem ? true3DItem.decorationBlades || []
+        : decorationActive && decorationItem ? decorationItem.blades : []
     readonly property var surfaceItem:
         true3DReady ? true3DItem : bakedReady ? bakedItem
         : skinnedReady ? skinnedItem
@@ -525,6 +530,7 @@ Item {
             decorationChoices: Qt.binding(function() { return root.decorationChoices }),
             decorationAnimated: Qt.binding(function() { return root.decorationAnimated }),
             decorationSpeed: Qt.binding(function() { return root.decorationSpeed }),
+            bladesOut: Qt.binding(function() { return root.bladesOut }),
             iconMotionMayGlow: Qt.binding(function() { return root.iconMotionMayGlow }),
             layoutTrackRadius: Qt.binding(function() { return Number(root.geometry.radius || 0) }),
             iconCellSize: Qt.binding(function() { return Number(root.geometry.iconSize || 52) }),
@@ -696,6 +702,7 @@ Item {
             choices: root.decorationChoices
             animated: root.decorationAnimated
             motionSpeed: root.decorationSpeed
+            bladesOut: root.bladesOut
             edge: root.decorationEdge
             barWindow: root.decorationWindow
             panelThickness: root.decorationPanelThickness

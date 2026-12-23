@@ -1,5 +1,24 @@
 # Changelog
 
+## Plasma blades open like lightsabers — 2026-12-23
+
+- **A hidden panel with a plasma blade opens hilt first.** As the panel
+  comes back to its screen edge its hilt is seen for a moment, then the
+  blade shoots out of it with the icons riding on the light. The twin blade
+  opens to both sides. In a bar the clock, the tray and the other widgets
+  keep their places and appear as the light passes them. It works flat, in
+  3D and as a hologram, on every edge, and is left out with the
+  decoration's animation or the system's animations switched off.
+- **Icons no longer stand on a hilt.** A panel's icons all stand on the
+  light: the twin blade's row leaves room for the hilt in its middle, and in
+  a bar the hilt takes free room between the icons and widgets where there
+  is some. Widgets and the application menu may stand on a hilt, and are
+  drawn light there, as its metal is dark.
+- **The twin blade's hilt is dark metal.** It was drawn through by the red
+  light it should cover.
+- **An empty panel's hint and a bar's widget icons** keep their light
+  colour on a dark panel; they could turn black as the panel changed.
+
 ## Lighter Arch Dock after 0.1.1-56 — 2026-12-23
 
 - **The glow of 3D panels is lighter to draw.** The light that spreads

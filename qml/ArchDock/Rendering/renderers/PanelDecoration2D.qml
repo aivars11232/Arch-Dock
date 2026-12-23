@@ -69,6 +69,10 @@ Item {
     property var motionTracks: null
     property bool reducedMotion: false
     property bool sceneConcealed: false
+    // How much of its blades of light is out of their hilt, 0 to 1
+    // (PanelScene.bladesOut), and where they are in this item's pixels.
+    property real bladesOut: 1
+    readonly property var blades: decorationBaker.blades
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool rendererReady: width > 0 && height > 0 && decorationBaker.frames > 0
@@ -113,13 +117,19 @@ Item {
         }
         return points
     }
-    readonly property var decorationPath: ({
+    // Where a hilt stands along the line when that is not its middle (-1).
+    readonly property real hiltAlong: {
+        const line = !inBar && geometry ? geometry.decorationLine : null
+        const at = inBar ? barWindow.hiltAt : line ? line.hiltAt : -1
+        return at >= 0 ? Math.max(0, at - (inBar ? barMargin : 0)) : -1
+    }
+    readonly property var decorationPath: Object.assign({
         points: inBar ? barLine : surfacePath.points,
         closed: !inBar && surfacePath.closed === true,
         outward: outward,
         // The band's own ends at the path's ends (a bar's), not past them.
         within: inBar
-    })
+    }, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({}))
     readonly property var iconPlaces: DecorationScene.slotsOnPath(decorationPath, iconCentres)
 
     // ---- A Plasma-held panel's thickness --------------------------------
@@ -386,12 +396,14 @@ Item {
                     anchors.fill: parent
                     baker: decorationBaker
                     picture: "base"
+                    bladesOut: root.bladesOut
                     frame: root.frameA
                 }
                 DecorationLayer {
                     anchors.fill: parent
                     baker: decorationBaker
                     picture: "base"
+                    bladesOut: root.bladesOut
                     frame: root.frameB
                     visible: root.looping
                     opacity: root.blend
@@ -401,13 +413,16 @@ Item {
                     delegate: Item {
                         id: lightLayer
                         required property string modelData
-                        readonly property real level: root.playing ? root.lightLevel(modelData, root.clock) : 1
+                        // The light on the hilt comes up as the blades come out.
+                        readonly property real level: (root.playing ? root.lightLevel(modelData, root.clock) : 1)
+                            * (root.blades.length ? Math.min(1, root.bladesOut * 8) : 1)
                         anchors.fill: parent
                         DecorationLayer {
                             objectName: "panel-decoration-" + lightLayer.modelData
                             anchors.fill: parent
                             baker: decorationBaker
                             picture: lightLayer.modelData
+                            bladesOut: root.bladesOut
                             frame: root.frameA
                             opacity: lightLayer.level * (root.looping ? 1 - root.blend : 1)
                         }
@@ -415,6 +430,7 @@ Item {
                             anchors.fill: parent
                             baker: decorationBaker
                             picture: lightLayer.modelData
+                            bladesOut: root.bladesOut
                             frame: root.frameB
                             visible: root.looping
                             opacity: lightLayer.level * root.blend

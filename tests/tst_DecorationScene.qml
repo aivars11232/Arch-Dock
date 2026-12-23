@@ -131,6 +131,99 @@ TestCase {
         compare(DecorationScene.edgeRowShift(90, 34, 4, 260), 0, "room enough in the middle")
     }
 
+    // A hilt lets its blade out along an edge panel's straight line: one
+    // from a hilt at the row's start, two from one in its middle; none on a
+    // ring, nor for a decoration with no hilt.
+    function test_aHiltsBladesRunAlongTheEdge() {
+        const one = DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"), bar(), 26)
+        compare(one.length, 1)
+        compare(one[0].x, 40)
+        compare(one[0].dx, 1)
+        compare(one[0].dy, 0)
+        compare(one[0].length, 800 + 0.6 * 26)
+        const two = DecorationScene.blades(DecorationCatalogue.decoration("twin-plasma-blade"), bar(), 26)
+        compare(two.length, 2)
+        compare(two[0].x - 440, 440 - two[1].x)
+        verify(two[0].x > 440 && two[0].dx === 1 && two[1].dx === -1)
+        compare(two[0].length, two[1].length)
+        compare(DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"), ring(), 26).length, 0)
+        compare(DecorationScene.blades(DecorationCatalogue.decoration("raptor-hull"), bar(), 26).length, 0)
+        // Down a side edge it runs down.
+        const points = []
+        for (let k = 0; k <= 40; ++k) points.push({ x: 100, y: 40 + k * 10 })
+        const side = DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"),
+                                            { points: points, closed: false, outward: { x: 1, y: 0 } }, 26)
+        compare(side[0].dx, 0)
+        compare(side[0].dy, 1)
+        compare(side[0].y, 40)
+    }
+
+    // What keeps its place on the bar shows as the light passes it.
+    function test_theLightReachesWhatStandsThere() {
+        const one = DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"), bar(), 26)
+        compare(DecorationScene.bladeReach(one, 0, 440, 100, 60), 0)
+        compare(DecorationScene.bladeReach(one, 400 / one[0].length, 440, 100, 60), 0.5, "half way over it")
+        compare(DecorationScene.bladeReach(one, 0.9, 440, 100, 60), 1)
+        compare(DecorationScene.bladeReach(one, 0, 20, 100, 30), 1, "on the hilt")
+        compare(DecorationScene.bladeReach(one, 1, 440, 100, 60), 1)
+        const twin = DecorationScene.blades(DecorationCatalogue.decoration("twin-plasma-blade"), bar(), 26)
+        compare(DecorationScene.bladeReach(twin, 0, 440, 100, 60), 1, "on the middle hilt")
+        for (const x of [100, 780]) {
+            compare(DecorationScene.bladeReach(twin, 0.1, x, 100, 60), 0)
+            compare(DecorationScene.bladeReach(twin, 0.99, x, 100, 60), 1)
+        }
+    }
+
+    // A middle hilt stands where the path says its middle is: its two blades
+    // then differ in length, and still end at the row's ends.
+    function test_aHiltsPlaceMayBeGiven() {
+        const twin = DecorationCatalogue.decoration("twin-plasma-blade")
+        const two = DecorationScene.blades(twin, Object.assign(bar(), { middleAt: 200 }), 26)
+        compare(two[0].x - 240, 240 - two[1].x)
+        compare(two[0].x + two[0].length, 840 + 0.6 * 26)
+        compare(two[1].x - two[1].length, 40 - 0.6 * 26)
+        compare(JSON.stringify(DecorationScene.blades(twin, Object.assign(bar(), { middleAt: -1 }), 26)),
+                JSON.stringify(DecorationScene.blades(twin, bar(), 26)))
+    }
+
+    // The free place nearest the middle, clear of what stands there and kept
+    // while it is about as good.
+    function test_theFreePlaceNearestTheMiddle() {
+        const room = { from: 0, to: 1000, half: 60 }
+        compare(DecorationScene.freePlace([], room, -1), 500)
+        compare(DecorationScene.freePlace([[0, 300], [500, 560]], room, -1), 440)
+        compare(DecorationScene.freePlace([[0, 443]], room, -1), 503)
+        compare(DecorationScene.freePlace([[0, 443]], room, 515), 515, "it keeps its place")
+        compare(DecorationScene.freePlace([[0, 443]], room, 800), 503, "a place far off is given up")
+        compare(DecorationScene.freePlace([[0, 1000]], room, 500), -1, "no room")
+        compare(DecorationScene.freePlace([], { from: 0, to: 100, half: 60 }, -1), -1, "too short")
+    }
+
+    // An icon rides the blade: inside the hilt it is not seen, on the way out
+    // it keeps its distance to the tip, and with the blade out it stands
+    // where it always does.
+    function test_iconsRideTheBladeOut() {
+        const blades = DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"), bar(), 26)
+        const inside = DecorationScene.bladeRide(blades, 0, 440, 100, 52)
+        compare(inside.share, 0)
+        compare(440 + inside.x, 40)
+        const half = DecorationScene.bladeRide(blades, 0.75, 440, 100, 52)
+        fuzzyCompare(half.x, -blades[0].length * 0.25, 1e-6)
+        compare(half.share, 1)
+        const leaving = DecorationScene.bladeRide(blades, 0.55, 440, 100, 52)
+        verify(leaving.share > 0 && leaving.share < 1, leaving.share)
+        const out = DecorationScene.bladeRide(blades, 1, 440, 100, 52)
+        compare(out.x, 0)
+        compare(out.y, 0)
+        compare(out.share, 1)
+        // One over a hilt in the middle stays and comes with the light.
+        const twin = DecorationScene.blades(DecorationCatalogue.decoration("twin-plasma-blade"), bar(), 26)
+        const over = DecorationScene.bladeRide(twin, 0.1, 440, 100, 52)
+        compare(over.x, 0)
+        verify(over.share > 0 && over.share < 1, over.share)
+        verify(DecorationScene.bladeRide(twin, 0.5, 140, 100, 52).x > 0)
+    }
+
     function test_stonesAreCut() {
         const scene = DecorationScene.scene(DecorationCatalogue.decoration("polished-gold-tennis"), bar(), 26,
                                             [60, 240, 420, 600], { step: 4 })

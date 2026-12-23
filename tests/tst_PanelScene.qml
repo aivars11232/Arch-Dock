@@ -617,6 +617,68 @@ TestCase {
         compare(scene.visualPanel.reducedMotion, false)
     }
 
+    // App icons never stand on a blade of light's hilt: a middle hilt parts an
+    // edge panel's row; along a bar it takes free room, then the widgets',
+    // and parts the icons only in a bar full of them. A hilt at a bar's start
+    // is where its menu stands, and its icons start after it.
+    function test_iconsStayOffAHilt() {
+        const twin = definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false })
+        const edge = createScene({ panelDefinition: twin })
+        verify(edge.middleHilt)
+        const room = edge.hiltRoomAt(1)
+        verify(room > 2 * edge.hiltHalfLength(edge.layoutGeometry.iconSize), room)
+        const middles = [0, 1, 2].map(function(index) {
+            const entry = edge.entryGeometryAt(index)
+            return entry.position.x + edge.layoutGeometry.iconSize / 2
+        })
+        fuzzyCompare(middles[2] - middles[1], room, 0.01, "two on one side, one on the other")
+        verify(middles[1] - middles[0] < room)
+        const plain = createScene({ panelDefinition: definition({ panelDecoration: "raptor-hull" }) })
+        compare(plain.hiltRoomAt(1), 0)
+
+        const bar = { surfaceSpanBefore: 120, surfaceSpanAfter: 500, surfaceSpanThickness: 76 }
+        const along = createScene(Object.assign({ panelDefinition: twin }, bar))
+        const half = along.hiltHalfLength(along.iconSize), icons = along.barGroups[0].length
+        along.segmentPlaces = { main: 120 }
+        tryVerify(function() { return along.barHiltAt >= 0 }, 1000)
+        verify(!along.barHiltParts)
+        verify(along.barHiltAt - half >= 120 + icons, "after the icons, " + along.barHiltAt)
+        // A widget there is given its place while there is room beside it...
+        along.barWidgetSpans = [[120 + icons, along.barHiltAt + half + 40]]
+        tryVerify(function() { return along.barHiltAt - half >= 120 + icons + 40 }, 1000)
+        verify(!along.barHiltParts)
+        // ...and stands on the hilt when there is none.
+        along.barWidgetSpans = [[0, 120], [120 + icons, along.barLength]]
+        wait(50)
+        verify(!along.barHiltParts)
+        verify(along.barHiltAt - half >= 120 + icons)
+        // Icons from end to end: their row is parted.
+        along.surfaceSpanBefore = 10
+        along.surfaceSpanAfter = 10
+        along.segmentPlaces = { main: 10 }
+        tryVerify(function() { return along.barHiltParts }, 1000)
+        compare(along.barHiltGroup, "main")
+
+        const one = createScene(Object.assign({ panelDefinition: definition({
+            panelDecoration: "plasma-blade-blue", panelDecorationAnimation: false }) }, bar))
+        compare(one.barEndCaps.start, 0.95 * one.barWidgetRoom.start)
+        compare(one.barEndCaps.end, 2 * one.barWidgetRoom.start)
+        tryVerify(function() { return one.barHiltSpan !== null }, 5000)
+        compare(one.barHiltSpan[0], 0)
+        verify(one.barHiltSpan[1] > 3 * one.barWidgetRoom.start, one.barHiltSpan[1])
+        compare(one.hiltRoomAt(1), 0, "its icons are clear of it already")
+        // How light the bar is is not measured on the hilt alone.
+        tryVerify(function() { return one.surfaceLightness >= 0 }, 5000)
+        verify(one.surfaceLightness > 0.42, "a blade of light measured " + one.surfaceLightness)
+        one.surfaceLightness = -1
+        one.bladesOut = 0
+        one.measureSurfaceTone()
+        wait(300)
+        compare(one.surfaceLightness, -1)
+        one.bladesOut = 1
+        tryVerify(function() { return one.surfaceLightness > 0.42 }, 5000)
+    }
+
     // The panel drawn along an Arch Dock bar keeps the bar's widgets inside
     // it: clear of the flat band's round ends and inside its sides. How
     // light it is drawn is measured from the drawing, for the widgets' text.

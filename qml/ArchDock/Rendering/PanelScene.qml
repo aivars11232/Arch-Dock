@@ -40,6 +40,129 @@ Item {
     readonly property bool sceneShown: !sceneConcealed && visible && opacity > 0
         && (!Window.window || Window.window.visible)
     readonly property bool entriesAnimatable: sceneShown && !sceneResting
+    // Set by the host while the panel is away at its screen edge: hidden by
+    // Plasma, or in a bar that has hidden itself.
+    property bool hiddenAway: false
+    // A blade of light opens as a hidden panel shows itself: its hilt is seen
+    // first, then the blade shoots out of it with the icons riding on it. Away,
+    // the panel stands ready with the hilt alone.
+    readonly property bool bladeOpens: !freeHost && decorationAnimated && !reducedMotion
+        && Boolean((DecorationCatalogue.decoration(panelDecoration) || ({})).hilt)
+    property real bladesOut: 1
+    onBladesOutChanged: if (bladesOut >= 1 && surfaceToneAwaitsBlade) surfaceToneTimer.restart()
+    onHiddenAwayChanged: openBlades()
+    onBladeOpensChanged: openBlades()
+    function openBlades() {
+        bladeOpening.stop()
+        if (!bladeOpens) bladesOut = 1
+        else if (hiddenAway) bladesOut = 0
+        else if (bladesOut < 1) bladeOpening.start()
+    }
+    SequentialAnimation {
+        id: bladeOpening
+        PauseAnimation { duration: 160 }
+        NumberAnimation {
+            target: root
+            property: "bladesOut"
+            to: 1
+            duration: 380
+            easing.type: Easing.OutCubic
+        }
+    }
+    readonly property var noBladeRide: ({ x: 0, y: 0, share: 1 })
+
+    // ---- A blade's hilt --------------------------------------------------
+    // Icons stand on the light, never on the hilt it comes out of; a bar's
+    // widgets may stand on it. A hilt at the band's start lies before the
+    // first icon already, and a bar starts its icons after it (barHiltEnd).
+    // One in the middle parts the row there.
+    readonly property var bladeHilt: panelDecoration.length
+        && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
+        ? (DecorationCatalogue.decoration(panelDecoration) || ({})).hilt || null : null
+    readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
+    // Half the hilt's length, with icons `icon` large: the band is as wide as
+    // the renderers make it, no wider than an edge panel holds.
+    function hiltHalfLength(icon) {
+        if (!middleHilt) return 0
+        const thickness = freeHost ? 0 : inBar ? surfaceSpanThickness : setThickness > 0 ? setThickness : panelThickness
+        const half = Math.max(6, icon / 1.7)
+        return Number(bladeHilt.mouth) * (thickness > 0 ? Math.min(half, Math.max(1, thickness / 2 - 4)) : half)
+    }
+    // How much of the row a middle hilt keeps free, from the middle of the
+    // icon on one side to the other's, the row drawn at `scale`.
+    function hiltRoomAt(scale) {
+        if (!middleHilt || (inBar && !barHiltParts)) return 0
+        const icon = iconSize * scale
+        return 2 * hiltHalfLength(icon) + icon + Math.max(4, iconSpacing * scale)
+    }
+    function segmentHiltAt(scale) {
+        const room = hiltRoomAt(scale)
+        return room > 0 ? ({ room: room, segment: inBar ? barHiltGroup : "" }) : null
+    }
+
+    // Along a bar the hilt stands where no icons do: on free room, as near
+    // the bar's middle as there is some long enough; else under its widgets;
+    // and only in a bar full of icons between them, their group parted
+    // (barHiltParts, barHiltGroup). -1: in the middle, or no such hilt.
+    // Set by the bar: where its widgets stand along it ([from, to] each).
+    property var barWidgetSpans: []
+    property real barHiltAt: -1
+    property bool barHiltParts: false
+    property string barHiltGroup: ""
+    readonly property real barLength: surfaceSpanBefore + surfaceSpanAfter + (verticalLayout ? height : width)
+    readonly property string barHiltKey: inBar && middleHilt && surfaceSpanned
+        ? JSON.stringify([barLength, barGroups, segmentPlaces, barWidgetSpans, hiltHalfLength(iconSize * layoutScale)]) : ""
+    onBarHiltKeyChanged: Qt.callLater(placeBarHilt)
+    function placeBarHilt() {
+        if (barHiltKey.length === 0) {
+            barHiltParts = false
+            barHiltAt = -1
+            return
+        }
+        const half = hiltHalfLength(iconSize * layoutScale), gap = Math.max(4, iconSpacing / 2)
+        const groups = []
+        for (const group of barGroups) {
+            const place = Number((segmentPlaces || ({}))[group.id])
+            if (isFinite(place) && orderedEntries.length > 0)
+                groups.push({ id: group.id, from: place, to: place + Number(group.length || 0) })
+        }
+        const icons = groups.map(function(group) { return [group.from, group.to] })
+        const room = { from: 0, to: barLength, half: half + gap }
+        let at = DecorationScene.freePlace(icons.concat(barWidgetSpans || []), room, barHiltAt)
+        if (at < 0) at = DecorationScene.freePlace(icons, room, barHiltAt)
+        if (at >= 0) {
+            barHiltParts = false
+            barHiltAt = at
+            return
+        }
+        // The group nearest the bar's middle is parted; the hilt follows it.
+        let nearest = null, distance = Infinity
+        for (const group of groups) {
+            const away = Math.max(0, group.from - barLength / 2, barLength / 2 - group.to)
+            if (away < distance) { nearest = group; distance = away }
+        }
+        if (!nearest) return
+        barHiltGroup = nearest.id
+        barHiltAt = (nearest.from + nearest.to) / 2
+        barHiltParts = true
+    }
+    // Where a hilt lies along the bar ([from, to]), null for none: read by the
+    // bar, which starts its icons after one at its start and draws what
+    // stands on it light, as the metal is dark.
+    readonly property var barHiltSpan: {
+        const blades = inBar && surfaceSpanned && bladeHilt ? surfaceLoader.decorationBlades : []
+        if (!blades.length) return null
+        const along = function(blade) { return Number(verticalLayout ? blade.y : blade.x) - surfaceLineInset }
+        return middleHilt && blades.length > 1 ? [along(blades[1]), along(blades[0])] : [0, along(blades[0])]
+    }
+    // How far the light coming out of its hilt has reached a bar's widget
+    // `length` long standing at `from` along the bar (0 to 1): it shows with it.
+    function barLightReach(from, length) {
+        if (!(bladesOut < 1) || !inBar || !surfaceSpanned) return 1
+        const at = surfaceLineInset + from + length / 2
+        return DecorationScene.bladeReach(surfaceLoader.decorationBlades, bladesOut,
+                                          verticalLayout ? 0 : at, verticalLayout ? at : 0, length)
+    }
     property int entryVisualRevision: 0
     property int motionContextRevision: 0
     onThemeDefinitionChanged: motionContextRevision += 1
@@ -868,9 +991,10 @@ Item {
         const row = segmentedScene ? LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
             padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
-            placementEdge, segmentPlaces, edgeSmallestPlace(fit)).geometry
+            placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale)).geometry
             : LayoutEngine.metrics(layoutPath, rowEntryCount, iconSize, iconSpacing, scale,
-                layoutRadius, layoutRows, padding, verticalLayout, layoutAngle, polygonSides, edgeSmallestPlace(fit))
+                layoutRadius, layoutRows, padding, verticalLayout, layoutAngle, polygonSides, edgeSmallestPlace(fit),
+                hiltRoomAt(scale))
         const look = bakedMetadataUsable ? bakedTrackMetricsFor(row)
             : skinMetadataUsable && !skinSpansBar ? skinSizeFor(row) : row
         return Number(verticalLayout ? look.height : look.width) || 0
@@ -921,7 +1045,7 @@ Item {
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * skinIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces,
-        edgeSmallestPlace(edgeLengthFit)) : null
+        edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * skinIconFit * edgeLengthFit)) : null
     // A bar lays this scene's segments out among its widgets: where along
     // the bar each segment's first icon stands, by segment id.
     property var segmentPlaces: ({})
@@ -933,7 +1057,8 @@ Item {
         ? segmentLayout.geometry : LayoutEngine.metrics(
         layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * skinIconFit * edgeLengthFit,
         layoutRadius, layoutRows, layoutPadding, verticalLayout,
-        layoutAngle, polygonSides, edgeSmallestPlace(edgeLengthFit))
+        layoutAngle, polygonSides, edgeSmallestPlace(edgeLengthFit),
+        hiltRoomAt(layoutScale * skinIconFit * edgeLengthFit))
     // While rotation is enabled the scene keeps the square every angle fits
     // in, so the host is not asked to resize on every frame.
     readonly property var layoutGeometry: sceneRotationEnabled || rotationGeometryAvailable
@@ -1762,7 +1887,8 @@ Item {
         const packed = LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
             layoutScale * skinIconFit, layoutPadding, verticalLayout, layoutAngle,
-            pathOrientation, geometryCompatibilityProfile, placementEdge)
+            pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, undefined,
+            segmentHiltAt(layoutScale * skinIconFit))
         return packed.segments.map(function(run) {
             return { id: run.id, length: rectsExtent(packed.entries.map(function(output) {
                 return output ? output.entryBounds : null }), run.indices) }
@@ -1906,8 +2032,10 @@ Item {
         if (!inBar || !surfaceSpanned || skinSpansBar || !panelDecoration.length) return null
         const box = surfaceBox, inset = surfaceLineInset, deep = surfaceSpanThickness
         return verticalLayout
-            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset) })
-            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep })
+            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset),
+                 hiltAt: barHiltAt })
+            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep,
+                 hiltAt: barHiltAt })
     }
     // The room a dock standing at a bar's end keeps there: its own padding
     // keeps its icons clear of a round end, not of a skin's ends.
@@ -1917,14 +2045,15 @@ Item {
         : ({ start: 0, end: 0 })
     // The panel's ends along a bar, which the bar makes its application menu
     // and its tray's hidden-icons button, in any look: a skin's end pieces,
-    // the flat band's round ends, a decoration's band as wide as it is deep.
+    // the flat band's round ends, a decoration's band as wide as it is deep,
+    // a hilt's end piece.
     readonly property var barEndCaps: {
         if (!inBar || !surfaceSpanned) return ({ start: 0, end: 0 })
         if (skinSpansBar)
             return ({ start: Number(activeThemeSlice.fixedStart || 0) * skinScale,
                       end: Number(activeThemeSlice.fixedEnd || 0) * skinScale })
         const end = surfaceLoader.decorationActive ? 2 * barWidgetRoom.start : surfaceBand
-        return ({ start: end, end: end })
+        return ({ start: bladeHilt && bladeHilt.cap > 0 ? bladeHilt.cap * barWidgetRoom.start : end, end: end })
     }
     // How light the panel drawn along a bar is where its widgets stand (0
     // black to 1 white, -1 not measured yet), measured from what is drawn,
@@ -1949,6 +2078,7 @@ Item {
     // destroyed crashed the bars).
     property bool sceneGoingAway: false
     Component.onDestruction: sceneGoingAway = true
+    property bool surfaceToneAwaitsBlade: false
     function measureSurfaceTone() {
         const item = surfaceLoader
         if (!inBar || !surfaceSpanned || item.width <= 0 || item.height <= 0 || sceneGoingAway)
@@ -1959,10 +2089,15 @@ Item {
             surfaceToneTimer.restart()
             return
         }
+        // Nor while a blade of light is in its hilt: measured once it is out.
+        surfaceToneAwaitsBlade = bladesOut < 1
+        if (surfaceToneAwaitsBlade)
+            return
         const room = barWidgetRoom
         const along = verticalLayout ? item.height : item.width
         const deep = verticalLayout ? item.width : item.height
-        const from = surfaceLineInset + Number(room.start || 0)
+        const from = surfaceLineInset + Math.max(Number(room.start || 0),
+            barHiltSpan && barHiltSpan[0] <= 0 ? barHiltSpan[1] : 0)
         const to = along - surfaceLineInset - Number(room.end || 0)
         const near = (deep - surfaceSpanThickness) / 2 + Number(room.sideStart || 0)
         const far = (deep + surfaceSpanThickness) / 2 - Number(room.sideEnd || 0)
@@ -2077,8 +2212,9 @@ Item {
             last = Math.max(last, total - inset)
         }
         const middle = Number(verticalLayout ? layoutGeometry.width : layoutGeometry.height) / 2
-        return verticalLayout ? { from: { x: middle, y: first }, to: { x: middle, y: last } }
-                              : { from: { x: first, y: middle }, to: { x: last, y: middle } }
+        const hiltAt = segmentLayout.hiltAt >= 0 ? segmentLayout.hiltAt + offset - first : -1
+        return verticalLayout ? { from: { x: middle, y: first }, to: { x: middle, y: last }, hiltAt: hiltAt }
+                              : { from: { x: first, y: middle }, to: { x: last, y: middle }, hiltAt: hiltAt }
     }
     readonly property var edgePanelGeometry: Object.assign({}, rendererGeometry, {
         bandWidth: Math.max(1, panelThickness - 8), bandToEnds: true
@@ -2681,6 +2817,7 @@ Item {
         decorationChoices: root.decorationChoices
         decorationAnimated: root.decorationAnimated
         decorationSpeed: root.decorationSpeed
+        bladesOut: root.bladesOut
         iconMotionMayGlow: root.iconMotionMayGlow
         decorationEdge: root.freeHost ? "" : root.screenEdge
         decorationWindow: root.barDecorationWindow
@@ -2911,6 +3048,11 @@ Item {
             // False for an entry that is off its path, or leaving or coming
             // back onto an open one; such an entry takes no input.
             readonly property bool onTrack: geometryOutput.onTrack !== false
+            // Where it is on a blade of light coming out of its hilt.
+            readonly property var bladeRide: root.bladesOut < 1
+                ? DecorationScene.bladeRide(surfaceLoader.decorationBlades, root.bladesOut,
+                    x + width / 2 - root.surfaceBox.x, y + height / 2 - root.surfaceBox.y, width)
+                : root.noBladeRide
             readonly property real trackVisibility: geometryOutput.trackVisibility === undefined
                 ? 1 : Math.max(0, Math.min(1, Number(geometryOutput.trackVisibility)))
             readonly property bool sceneInputEnabled:
@@ -2959,11 +3101,16 @@ Item {
             width: root.layoutGeometry.iconSize
             height: width
             rotation: geometryOutput.rotation
-            transform: Scale {
-                origin.x: entryItem.width / 2; origin.y: entryItem.height / 2
-                xScale: Number(entryItem.geometryOutput.projectedWidth || entryItem.width) / entryItem.width
-                yScale: Number(entryItem.geometryOutput.projectedHeight || entryItem.height) / entryItem.height
-            }
+            transform: [
+                Scale {
+                    origin.x: entryItem.width / 2; origin.y: entryItem.height / 2
+                    xScale: Number(entryItem.geometryOutput.projectedWidth || entryItem.width) / entryItem.width
+                        * entryItem.bladeRide.share
+                    yScale: Number(entryItem.geometryOutput.projectedHeight || entryItem.height) / entryItem.height
+                        * entryItem.bladeRide.share
+                },
+                Translate { x: entryItem.bladeRide.x; y: entryItem.bladeRide.y }
+            ]
             scale: geometryOutput.scaleFactor
             opacity: trackVisibility * (root.entryDelegate === null && sceneEntry.minimized ? 0.55 : 1)
 

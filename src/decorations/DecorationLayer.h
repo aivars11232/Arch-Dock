@@ -19,6 +19,10 @@ class DecorationLayer : public QQuickItem
     // Which of the baker's pictures: "base", or a group of lights.
     Q_PROPERTY(QString picture READ picture WRITE setPicture NOTIFY pictureChanged)
     Q_PROPERTY(int frame READ frame WRITE setFrame NOTIFY frameChanged)
+    // How much of the decoration's blades of light (DecorationBaker.blades)
+    // is out of the hilt, 0 to 1: each is drawn slid back into it, so its
+    // tip comes out first, and what of it is still inside is not drawn.
+    Q_PROPERTY(qreal bladesOut READ bladesOut WRITE setBladesOut NOTIFY bladesOutChanged)
     // Whether the baker has that picture in this frame.
     Q_PROPERTY(bool present READ present NOTIFY presentChanged)
 
@@ -31,12 +35,15 @@ public:
     void setPicture(const QString &picture);
     int frame() const { return m_frame; }
     void setFrame(int frame);
+    qreal bladesOut() const { return m_bladesOut; }
+    void setBladesOut(qreal share);
     bool present() const { return m_present; }
 
 signals:
     void bakerChanged();
     void pictureChanged();
     void frameChanged();
+    void bladesOutChanged();
     void presentChanged();
 
 protected:
@@ -48,6 +55,7 @@ private:
     QPointer<DecorationBaker> m_baker;
     QString m_picture = QStringLiteral("base");
     int m_frame = 0;
+    qreal m_bladesOut = 1;
     QImage m_image;
     QRectF m_rect;
     QList<qint64> m_keys;

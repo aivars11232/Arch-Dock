@@ -21,6 +21,20 @@ void MAIN()
     vec3 ax = vec3(1.0, 0.0, 0.0);
     vec3 ay = vec3(0.0, 1.0, 0.0);
     vec3 az = vec3(0.0, 0.0, 1.0);
+    // Its blades of light slid back into their hilt while they come out of it
+    // (DecorationScene.blades). What is still inside lies flat at its mouth
+    // and closes it, in the colour just inside it.
+    vec2 uv = UV0;
+    if (bladesBack > 0.0) {
+        float along = dot(p.xy, bladeWay.xy);
+        // How far past the nearer mouth, and which way out of it is.
+        float way = abs(along - bladeWay.z) < abs(along - bladeWay.w) ? 1.0 : -1.0;
+        float past = way > 0.0 ? along - bladeWay.z : bladeWay.w - along;
+        if (past > 0.0)
+            p.xy -= bladeWay.xy * way * min(bladesBack, past);
+        if (past > 0.0 && past <= bladesBack)
+            uv -= bladeWay.xy * way * (past + 0.06 * hiltHalfWidth) * mapPerUnit;
+    }
     // The far half (y above the middle) turned about the hinge at the
     // ground, as PlatformGeometry.foldPoint turns the platform.
     if (abs(foldTurn) > 1e-6 && p.y > 0.0) {
@@ -31,7 +45,7 @@ void MAIN()
         ay = vec3(0.0, c, s);
         az = vec3(0.0, -s, c);
     }
-    mapUv = UV0;
+    mapUv = uv;
     lightWay = lightInSolid;
     upperSurface = UV1.x;
     edgeRound = UV1.y;

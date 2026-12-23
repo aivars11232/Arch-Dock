@@ -43,6 +43,14 @@ CustomMaterial {
     property matrix4x4 viewMatrix: Qt.matrix4x4()
     // The platform folded (radians): its far half turned about its middle.
     property real foldTurn: 0
+    // The way its first blade of light runs in the solid's frame (x, y) and how
+    // far along it the blades leave their hilt (z, and w the other way), how
+    // much of them is still inside, the band's half width (the solid's units),
+    // and how far a unit goes on the surface maps.
+    property vector4d bladeWay: Qt.vector4d(1, 0, 0, 0)
+    property real bladesBack: 0
+    property real hiltHalfWidth: 24
+    property vector2d mapPerUnit: Qt.vector2d(0.001, -0.001)
     property real emissionScale: 1
     // How much of its lights its walls show: the panel's walls show what
     // lights reach their edge; a stand's (0) show none, so no light runs

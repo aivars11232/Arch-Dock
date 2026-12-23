@@ -205,19 +205,41 @@ ContainmentItem {
     }
     // Edit mode: the strip after a widget that holds its buttons.
     readonly property real editStrip: editing ? 22 : 0
+    // Icons stand on a blade's light, not on the hilt at the bar's start
+    // (`hiltSpan`): the first group starts after it, whatever widgets stand
+    // there before it.
+    readonly property var hiltSpan: dockApplet && dockApplet.barHiltSpan ? dockApplet.barHiltSpan : null
+    readonly property real hiltEnd: hiltSpan && Number(hiltSpan[0]) <= 0 ? Number(hiltSpan[1]) : 0
+    // What stands at `from` along the bar, `length` long, shows as a blade
+    // coming out of its hilt reaches it (0 to 1).
+    function lightReach(from, length) {
+        return dockApplet && typeof dockApplet.barLightReach === "function" ? dockApplet.barLightReach(from, length) : 1
+    }
+    // How much room the widgets before `slot` take, with the room round them;
+    // one that fills takes what it needs.
+    function lengthBefore(slot) {
+        let length = 0
+        for (const child of row.children)
+            if (child.token && child.visible && child !== slot && child.place < slot.place)
+                length += child.lead + child.preferredAlong + child.trail
+        return length
+    }
     // The fixed room before a widget or group: at the bar's start if it is
     // first (clear of the panel's end and the menu on it; for a group of
     // icons at least the dock's own room before its first icon, so the dock
     // starts at the bar's start and its look ends on the bar's end), and one
     // icon gap before a group that follows something, as Plasma's task
     // manager starts one gap after the application menu.
-    function leadOf(slot, first, capHeld) {
+    // `before`: where what stands before it ends.
+    function leadOf(slot, first, capHeld, before) {
         const room = root.widgetRoom
         let lead = first ? Math.max(Number(room.start || 0), capHeld ? Number(root.endCaps.start || 0) + root.editStrip : 0) : 0
         if (slot.group && first && !capHeld)
             lead = Math.max(lead, root.groupLead)
         if (slot.group && (!first || capHeld))
             lead += root.iconGap
+        if (slot.group && root.hiltEnd > 0)
+            lead = Math.max(lead, root.hiltEnd + root.iconGap - before)
         return lead
     }
     // A spacer widget takes the bar's free room; without one it lies after
@@ -396,8 +418,8 @@ ContainmentItem {
         visible: root.launcherSlot !== null
         width: root.capButton
         height: root.capButton
-        x: root.vertical ? (root.width - width) / 2 : (root.endCaps.start - width) / 2
-        y: root.vertical ? (root.endCaps.start - height) / 2 : (root.height - height) / 2
+        x: root.vertical ? (root.width - width) / 2 : Math.max(0, (root.endCaps.start - width) / 2)
+        y: root.vertical ? Math.max(0, (root.endCaps.start - height) / 2) : (root.height - height) / 2
         z: root.movingSlot !== null && root.movingSlot === root.launcherSlot ? 10 : 0
         transform: Translate {
             x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.dragShift
@@ -450,6 +472,7 @@ ContainmentItem {
         height: root.capButton
         x: root.vertical ? (root.width - width) / 2 : root.width - (root.endCaps.end + width) / 2
         y: root.vertical ? root.height - (root.endCaps.end + height) / 2 : (root.height - height) / 2
+        opacity: root.lightReach(root.vertical ? y : x, width)
     }
     function seat(slot) {
         const item = slot.applet
@@ -579,12 +602,21 @@ ContainmentItem {
 
             property var plasmaApplet: null
             property Item applet: null
+            opacity: root.lightReach(root.vertical ? y : x, root.vertical ? height : width)
             // A group of the dock's icons: the dock draws them in this place
             // along the bar; the place itself shows nothing.
             property string groupId: ""
             readonly property bool group: groupId.length > 0
             readonly property real groupLength: group ? Number(root.groupLengths[groupId] || 0) : 0
             property bool dying: false
+            // On a blade's hilt, dark metal, a widget is drawn light.
+            readonly property bool onHilt: !group && root.hiltSpan !== null
+                && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
+                && (root.vertical ? y + height / 2 : x + width / 2) < Number(root.hiltSpan[1])
+            Kirigami.Theme.inherit: false
+            Kirigami.Theme.textColor: onHilt ? complementary.Kirigami.Theme.textColor : root.Kirigami.Theme.textColor
+            Kirigami.Theme.disabledTextColor: onHilt ? complementary.Kirigami.Theme.disabledTextColor
+                : root.Kirigami.Theme.disabledTextColor
             // What the bar's arrangement names it by.
             readonly property string token: group ? "group:" + groupId : plasmaApplet ? String(plasmaApplet.id) : ""
             // An icon widget's icon is drawn by the dock (`widgetPlaces`); the
@@ -787,7 +819,8 @@ ContainmentItem {
             // Before it: the fixed room there, and the free room it keeps
             // from where it was dropped.
             readonly property real gap: Number(root.appletGaps[token] || 0)
-            readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherSlot !== null) + gap
+            readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherSlot !== null,
+                slot.group && root.hiltEnd > 0 ? root.lengthBefore(slot) : 0) + gap
             readonly property real trail: roomAfter + editRoom
             Layout.leftMargin: root.vertical ? roomSideStart : lead
             Layout.rightMargin: root.vertical ? roomSideEnd : trail
@@ -1078,7 +1111,7 @@ ContainmentItem {
             const gaps = {}
             sequence.forEach((span, k) => {
                 const before = k > 0 ? sequence[k - 1].end : 0
-                gaps[span.slot.token] = Math.max(0, Math.round(span.start - before - root.leadOf(span.slot, k === 0, capHeld)))
+                gaps[span.slot.token] = Math.max(0, Math.round(span.start - before - root.leadOf(span.slot, k === 0, capHeld, before)))
             })
             return { free: true, sequence: sequence.map(span => span.slot), gaps: gaps,
                      at: start, length: size - moving.editRoom }

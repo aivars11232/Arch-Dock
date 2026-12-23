@@ -390,6 +390,7 @@ function scene(decoration, path, halfWidth, slots, options) {
                                                 radius: part.radius } : null,
                  flame: part.kind === "flame", glowGain: part.kind === "flame" ? 3.0 : part.kind === "star" ? 3.5 : 1,
                  bodyMaterial: bodyMaterial, solid: tube ? "round" : undefined,
+                 covers: part.covers === true ? true : undefined,
                  // A light resting dim, lit up under the pointer.
                  lit: part.dim !== undefined ? Math.max(0, Math.min(1, Number(part.dim) || 0)) : undefined }
     }
@@ -847,6 +848,84 @@ function edgeRowShift(out, inward, margin, thickness) {
     if (out + inward + 2 * margin > thickness + 1) return 0
     const half = thickness / 2 - margin
     return Math.max(0, out - half) - Math.max(0, inward - half)
+}
+
+// The blades of light a decoration's hilt lets out along an edge panel's
+// straight line: for each, where it leaves the hilt (x, y), which way it runs
+// (dx, dy, of length 1) and how long it is to its tip (pixels). None for a
+// decoration with no hilt, or on a path that bends or goes round.
+function blades(decoration, path, halfWidth) {
+    const hilt = decoration ? decoration.hilt : null
+    const points = path && path.points || []
+    if (!hilt || !path.outward || path.closed === true || points.length < 2) return []
+    const first = points[0], last = points[points.length - 1]
+    const total = Math.hypot(last.x - first.x, last.y - first.y)
+    if (!(total > 0)) return []
+    const dx = (last.x - first.x) / total, dy = (last.y - first.y) / total
+    const middle = hilt.at === "middle"
+    const mouth = (Number(hilt.mouth) || 0) * halfWidth
+    const centre = !middle ? 0 : path.middleAt >= 0 ? Math.min(total, path.middleAt) : total / 2
+    // The tip is rounded past the line's end.
+    const tip = 0.6 * halfWidth
+    const ahead = total - centre - mouth + tip, behind = centre - mouth + tip
+    if (!(ahead > 0) || (middle && !(behind > 0))) return []
+    const out = [{ x: first.x + dx * (centre + mouth), y: first.y + dy * (centre + mouth), dx: dx, dy: dy, length: ahead }]
+    if (middle)
+        out.push({ x: first.x + dx * (centre - mouth), y: first.y + dy * (centre - mouth), dx: -dx, dy: -dy, length: behind })
+    return out
+}
+
+// The place nearest the middle of `room` ({ from, to, half }) where something
+// reaching `half` to either side stands clear of every span in `taken`
+// ([from, to] each) and inside the room, or -1. It keeps the place it has
+// (`present`) while that is free and about as good, so that a clock growing
+// by a digit does not move it.
+function freePlace(taken, room, present) {
+    const low = room.from + room.half, high = room.to - room.half
+    if (high < low) return -1
+    const spans = (taken || []).map(function(span) { return [Number(span[0]) - room.half, Number(span[1]) + room.half] })
+    const free = function(at) {
+        return at >= low - 0.5 && at <= high + 0.5
+            && !spans.some(function(span) { return at > span[0] + 0.5 && at < span[1] - 0.5 })
+    }
+    const middle = (room.from + room.to) / 2
+    let best = -1
+    for (const at of [middle, low, high].concat(...spans))
+        if (free(at) && (best < 0 || Math.abs(at - middle) < Math.abs(best - middle))) best = at
+    if (best >= 0 && present >= 0 && free(present) && Math.abs(present - best) < room.half / 2) return present
+    return best
+}
+
+// Where an icon `size` large whose place is at x, y is while the blades are
+// out only `share` of their length: how far it is moved, and how large it is
+// drawn (0 to 1). A blade comes out of its hilt whole, tip first, and the
+// icons ride on it, growing as they leave the hilt; one that stands over the
+// hilt itself comes with the light.
+function bladeRide(blades, share, x, y, size) {
+    const still = { x: 0, y: 0, share: 1 }
+    if (!(share < 1) || !blades || !blades.length) return still
+    let own = null, along = 0
+    for (const blade of blades) {
+        const away = (x - blade.x) * blade.dx + (y - blade.y) * blade.dy
+        if (away > along) { own = blade; along = away }
+    }
+    const grown = function(value) { const v = Math.max(0, Math.min(1, value)); return v * v * (3 - 2 * v) }
+    if (!own) return { x: 0, y: 0, share: grown(share * 3) }
+    const back = Math.min(along, own.length * (1 - Math.max(0, share)))
+    return { x: -own.dx * back, y: -own.dy * back, share: grown((along - back) / Math.max(1, size)) }
+}
+
+// How far the light coming out of a hilt has reached something `size` long
+// that keeps its place at x, y (a bar's clock): 0 before it, 1 once past, and
+// always on the hilt itself.
+function bladeReach(blades, share, x, y, size) {
+    if (!(share < 1) || !blades || !blades.length) return 1
+    let reach = 1
+    for (const blade of blades) {
+        const away = (x - blade.x) * blade.dx + (y - blade.y) * blade.dy
+        if (away > 0) reach = (blade.length * Math.max(0, share) - away) / Math.max(1, size) + 0.5
+    }
+    return Math.max(0, Math.min(1, reach))
 }
 
 // The colour settings that fit a decoration: light

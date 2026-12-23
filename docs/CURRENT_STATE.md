@@ -1,5 +1,34 @@
 # Arch Dock current state
 
+## Plasma blades: opening and hilt — 2026-12-23
+
+- `DecorationCatalogue`: `hilt` (`at` start or middle, `mouth`, `cap`) on the
+  five blades. `DecorationScene.blades` tells where each blade leaves its
+  hilt; `bladeRide` moves and sizes an icon riding one, `bladeReach` tells
+  how far the light has reached something that keeps its place.
+- `PanelScene.hiddenAway` is set by the host (`DockWindowPolicy`, the
+  window's `concealed`, a bar's own hiding); `bladesOut` runs 0 to 1 after a
+  pause of 160 ms, in 380 ms. `DecorationLayer` cuts the blade's piece at
+  the mouth and slides it out; in 3D `decoration-surface.vert` and
+  `hologram-folded.vert` do the same to the blade's vertices.
+- A middle hilt parts the row: `LayoutEngine.metrics` (`hiltRoom`) and
+  `segmentGeometry` (`hilt`), as long as `hiltRoomAt`. In a bar
+  `placeBarHilt` looks for free room (`DecorationScene.freePlace`), then
+  under the widgets, and parts the nearest group of icons only in a full
+  bar. A bar starts its first icons after a hilt at its start
+  (`barHiltSpan`), and its menu cap is as long as the hilt's end piece.
+- `covers` on a decoration's part keeps the light from shining through it.
+- `measureSurfaceTone` waits until the blades are out and leaves the hilt
+  out of the measure.
+- An item whose `Kirigami.Theme.inherit` changes while it runs gets black
+  text from Plasma's theme: the dock and bar keep it false and set
+  `textColor` themselves.
+- Tests: `tst_DecorationScene`, `tst_DockGeometry` (`test_aHiltPartsTheRow`,
+  `test_aHiltPartsOneSegment`), `tst_DockWindowPolicy::test_onSpan`,
+  `tst_PanelScene::test_iconsStayOffAHilt`, `tst_PanelDecoration2D`
+  (`test_aBladeComesOutOfItsHilt`,
+  `test_aHiddenPanelsBladeOpensAsItShows`).
+
 ## Lighter Arch Dock after 0.1.1-56 — 2026-12-23
 
 - Glow: `PanelGlow` (an `Effect` on a plain `SceneEnvironment`) in place of

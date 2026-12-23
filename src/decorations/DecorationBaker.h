@@ -102,6 +102,9 @@ class DecorationBaker : public QObject
     // Its round lights (lenses), which brighten under the pointer:
     // [{ x, y, radius, colour, group }] in the path's pixels.
     Q_PROPERTY(QVariantList lightSpots READ lightSpots NOTIFY baked)
+    // The blades of light its hilt lets out on an edge panel, in the path's
+    // pixels: [{ x, y, dx, dy, length }] (DecorationScene.blades).
+    Q_PROPERTY(QVariantList blades READ blades NOTIFY baked)
     Q_PROPERTY(QString error READ error NOTIFY baked)
     // As a solid: how high the decoration stands under each icon (path
     // pixels above its ground), and how many triangles its mesh has.
@@ -126,6 +129,13 @@ class DecorationBaker : public QObject
     Q_PROPERTY(qreal tubeMetalness READ tubeMetalness NOTIFY baked)
 
 public:
+    // Where a decoration's own places are (the properties of these names).
+    struct Places
+    {
+        QVariant launcher;
+        QVariantList lightSpots, blades;
+    };
+
     explicit DecorationBaker(QObject *parent = nullptr);
     ~DecorationBaker() override;
 
@@ -174,8 +184,9 @@ public:
     qreal reachOut() const { return m_reachOut; }
     qreal designedIn() const { return m_designedIn; }
     qreal designedOut() const { return m_designedOut; }
-    QVariant launcher() const { return m_launcher; }
-    QVariantList lightSpots() const { return m_lightSpots; }
+    QVariant launcher() const { return m_places.launcher; }
+    QVariantList lightSpots() const { return m_places.lightSpots; }
+    QVariantList blades() const { return m_places.blades; }
     QString error() const { return m_error; }
     QVariantList iconHeights() const { return m_iconHeights; }
     qreal reliefBase() const { return m_reliefBase; }
@@ -213,9 +224,9 @@ public:
 
     // A frame lit on the worker's thread.
     void acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach, QPointF designed,
-                     const QVariant &launcher, const QVariantList &lightSpots, const ArchDock::DecorationBake &bake);
+                     const Places &places, const ArchDock::DecorationBake &bake);
     // A solid made on the worker's thread.
-    void acceptSolid(int generation, qreal halfWidth, const QVariant &launcher, const QVariantList &lightSpots,
+    void acceptSolid(int generation, qreal halfWidth, const Places &places,
                      const std::shared_ptr<const ArchDock::DecorationSurface> &surface,
                      const std::shared_ptr<const ArchDock::ReliefMesh> &solid,
                      const std::shared_ptr<const ArchDock::DecorationTubes> &tubes, const QVariantList &iconHeights);
@@ -258,8 +269,7 @@ private:
     qreal m_reachOut = 0;
     qreal m_designedIn = 0;
     qreal m_designedOut = 0;
-    QVariant m_launcher;
-    QVariantList m_lightSpots;
+    Places m_places;
     QString m_error;
     QList<ArchDock::DecorationBake> m_frames;
     std::shared_ptr<const ArchDock::DecorationSurface> m_surface;

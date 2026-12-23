@@ -8,8 +8,12 @@
 // draws. `material` is the body's material (an id from `materials`, with an
 // optional tint and relief); `room` is the length a decoration needs past
 // the icons at its start and end (a hilt, a broom's straw), in half-widths
-// of the band; `folds` folds a paper body; `classic` marks the first
-// designs, whose textures keep their own grain direction and scale.
+// of the band; `hilt` says where a blade of light leaves its hilt (`mouth`
+// half-widths past the band's start, or either way from its middle), out of
+// which it opens as a hidden panel shows itself, and how long a hilt's end
+// piece is (`cap`, a bar's place for its application menu); `folds` folds a
+// paper body; `classic` marks the first designs, whose textures keep their
+// own grain direction and scale.
 // A material's `metal`, `rough` and `coat` say how it answers light
 // (metalness, roughness, a clear coat); `grain: "vertical"` marks a picture
 // photographed upright, which is turned to run along the band; `strip` a
@@ -1071,6 +1075,7 @@ var decorations = [
       } },
     { id: "plasma-blade-blue", name: "Blue Plasma Blade", family: "energy",
       room: [4.7, 0.6],
+      hilt: {at: "start", mouth: 0, cap: 0.95},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1097,6 +1102,7 @@ var decorations = [
       } },
     { id: "plasma-blade-green", name: "Green Plasma Blade", family: "energy",
       room: [4.7, 0.6],
+      hilt: {at: "start", mouth: 0, cap: 0.95},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1123,6 +1129,7 @@ var decorations = [
       } },
     { id: "plasma-blade-red", name: "Red Plasma Blade", family: "energy",
       room: [4.7, 0.6],
+      hilt: {at: "start", mouth: 0, cap: 0.95},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1149,6 +1156,7 @@ var decorations = [
       } },
     { id: "plasma-blade-violet", name: "Violet Plasma Blade", family: "energy",
       room: [4.7, 0.6],
+      hilt: {at: "start", mouth: 0, cap: 0.95},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1174,6 +1182,7 @@ var decorations = [
         colours: {body: "#a03cff", edge: "#00000000", light: "#fbf2ff", accent: "#a03cff"}
       } },
     { id: "twin-plasma-blade", name: "Twin Plasma Blade", family: "energy",
+      hilt: {at: "middle", mouth: 2.1},
       animation: [{kind: "flicker", period: 0.08, amount: 0.12}, {kind: "pulse", period: 2, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1185,11 +1194,11 @@ var decorations = [
             {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f"}
         ],
         parts: [
-            {kind: "box", at: "middle", w: 3.6, h: 0.95, r: 0.08, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
-            {kind: "box", at: "middle", s: -1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
-            {kind: "box", at: "middle", s: 1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front"},
-            {kind: "box", at: "middle", s: -1.18, w: 0.22, h: 1.04, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
-            {kind: "box", at: "middle", s: 1.18, w: 0.22, h: 1.04, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"}
+            {kind: "box", at: "middle", w: 3.6, h: 0.95, r: 0.08, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true},
+            {kind: "box", at: "middle", s: -1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front", covers: true},
+            {kind: "box", at: "middle", s: 1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front", covers: true},
+            {kind: "box", at: "middle", s: -1.18, w: 0.22, h: 1.04, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true},
+            {kind: "box", at: "middle", s: 1.18, w: 0.22, h: 1.04, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true}
         ],
         colours: {body: "#ff2a1f", edge: "#00000000", light: "#fff4f2", accent: "#ff2a1f"}
       } },

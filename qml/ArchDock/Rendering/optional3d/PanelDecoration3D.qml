@@ -34,6 +34,9 @@ Node {
     // panel): the side a decoration's tall parts rise on, as on a flat panel.
     property var outward: null
     property var iconPoints: []
+    // Where a hilt stands along that line when it is not its middle (the
+    // scene's pixels, -1: its middle).
+    property real hiltAt: -1
     property real unit: 100
     property real halfWidth: 30
     // The platform's top and bottom, in its units.
@@ -64,6 +67,10 @@ Node {
     property real hologramBrightness: 1
     property color hologramGlowColour: "#22d9ff"
     property real hologramGlowStrength: 0
+    // How much of its blades of light is out of their hilt, 0 to 1, and where
+    // they are (DecorationBaker.blades: the solid's pixels, y down).
+    property real bladesOut: 1
+    readonly property var blades: decorationBaker.blades
     // Drawn this much earlier than its place in the view says (Model).
     property real depthBias: 0
 
@@ -136,7 +143,8 @@ Node {
             for (let k = 0; k < count; ++k)
                 points.push({ x: samples[k].c[0] * unit, y: -samples[k].c[1] * unit })
         }
-        return outward ? { points: points, closed: closed, outward: outward } : { points: points, closed: closed }
+        return Object.assign({ points: points, closed: closed }, outward ? { outward: outward } : ({}),
+                             hiltAt >= 0 ? { middleAt: hiltAt } : ({}))
     }
     readonly property var iconPlaces: DecorationScene.slotsOnPath(path, (iconPoints || []).map(function(p) {
         return { x: p[0] * unit, y: -p[1] * unit }
@@ -206,7 +214,9 @@ Node {
     Component.onCompleted: follow(playing)
     Component.onDestruction: holdClock(false)
     function level(group) {
-        return root.playing ? DecorationScene.lightLevel(root.lightAnimations, group, root.clock) : 1
+        // The light on a hilt comes up as its blades come out.
+        return (root.playing ? DecorationScene.lightLevel(root.lightAnimations, group, root.clock) : 1)
+            * (blades.length ? Math.min(1, bladesOut * 8) : 1)
     }
     function lightRect(group) {
         const r = decorationBaker.revision >= 0 ? decorationBaker.lightRect(group) : Qt.rect(0, 0, 0, 0)
@@ -252,6 +262,19 @@ Node {
         }
         viewMatrix: root.cameraTransform.inverted()
         foldTurn: Math.max(-1, Math.min(1, root.fold)) * Math.PI / 2
+        bladeWay: {
+            const first = root.blades[0], second = root.blades[1]
+            if (!first) return Qt.vector4d(1, 0, 0, 0)
+            const along = function(blade) { return blade.x * first.dx + blade.y * first.dy }
+            return Qt.vector4d(first.dx, -first.dy, along(first), second ? along(second) : -1e9)
+        }
+        hiltHalfWidth: root.halfWidth
+        mapPerUnit: {
+            const b = decorationBaker.bounds
+            return b.width > 0 && b.height > 0 ? Qt.vector2d(1 / b.width, -1 / b.height) : Qt.vector2d(0, 0)
+        }
+        bladesBack: root.bladesOut < 1
+            ? Math.max(0, ...root.blades.map(function(blade) { return blade.length })) * (1 - root.bladesOut) : 0
         emissionScale: root.emissionScale
         hoverSpot: {
             const s = root.litSpot >= 0 ? root.lightSpots[root.litSpot] : null
@@ -279,6 +302,10 @@ Node {
     // made light, folded with the platform.
     component HologramPart: HologramSurface {
         property real foldTurn: 0
+        property vector4d bladeWay: surfaceMaterial.bladeWay
+        property real bladesBack: surfaceMaterial.bladesBack
+        property real hiltHalfWidth: surfaceMaterial.hiltHalfWidth
+        property vector2d mapPerUnit: surfaceMaterial.mapPerUnit
         vertexShader: "hologram-folded.vert"
         usePicture: 1
         keepColour: 1

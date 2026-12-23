@@ -345,6 +345,74 @@ TestCase {
         tryVerify(function() { return !decorated.visualPanel.playing })
     }
 
+    // A blade of light on an edge panel comes out of its hilt: with none of
+    // it out only the hilt is drawn, half out it ends half way, and all out it
+    // is drawn as ever.
+    function test_aBladeComesOutOfItsHilt_data() {
+        return [{ tag: "one", decoration: "plasma-blade-blue" }, { tag: "twin", decoration: "twin-plasma-blade" }]
+    }
+    function test_aBladeComesOutOfItsHilt(data) {
+        const geometry = rowGeometry(7)
+        const renderer = made({ decoration: data.decoration, geometry: geometry, edge: "bottom",
+                                iconCentres: centresOn(geometry, 7), animated: false })
+        tryVerify(function() { return renderer.rendererReady }, 30000, "the decoration is lit")
+        const blades = renderer.blades
+        compare(blades.length, data.tag === "twin" ? 2 : 1)
+        const window = renderer.Window.window
+        // Whether the blade is seen `share` of its length from its mouth.
+        const lit = function(blade, share) {
+            const picture = grabImage(window.contentItem)
+            const place = renderer.mapToItem(null, blade.x + blade.dx * blade.length * share, blade.y)
+            const colour = picture.pixel(Math.round(place.x), Math.round(place.y))
+            return colour.r + colour.g + colour.b > 1.2
+        }
+        for (const blade of blades) {
+            verify(lit(blade, 0.2) && lit(blade, 0.8), "whole")
+        }
+        renderer.bladesOut = 0
+        for (const blade of blades) {
+            tryVerify(function() { return !lit(blade, 0.2) && !lit(blade, 0.8) }, 3000, "in its hilt")
+        }
+        renderer.bladesOut = 0.5
+        for (const blade of blades) {
+            tryVerify(function() { return lit(blade, 0.2) && !lit(blade, 0.8) }, 3000, "half out")
+        }
+        renderer.bladesOut = 1
+        for (const blade of blades) {
+            tryVerify(function() { return lit(blade, 0.2) && lit(blade, 0.8) }, 3000, "out")
+        }
+    }
+
+    // A hidden edge panel's blade waits in its hilt, comes out when the panel
+    // shows itself, and stays out where nothing opens it: with its animation
+    // off, with reduced motion, on a free panel, on a look with no hilt.
+    function test_aHiddenPanelsBladeOpensAsItShows() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 140, panelDefinition: sceneDefinition({ panelDecoration: "plasma-blade-blue" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "plasma" } })
+        verify(scene && scene.bladeOpens)
+        compare(scene.bladesOut, 1)
+        scene.hiddenAway = true
+        compare(scene.bladesOut, 0)
+        scene.hiddenAway = false
+        compare(scene.bladesOut, 0)
+        tryVerify(function() { return scene.bladesOut > 0 && scene.bladesOut < 1 }, 2000, "on its way")
+        tryCompare(scene, "bladesOut", 1, 3000)
+        // Turned off while the blade is in, it is out at once.
+        scene.hiddenAway = true
+        compare(scene.bladesOut, 0)
+        scene.panelDefinition = sceneDefinition({ panelDecoration: "plasma-blade-blue", panelDecorationAnimation: false })
+        compare(scene.bladesOut, 1)
+        scene.panelDefinition = sceneDefinition({ panelDecoration: "raptor-hull" })
+        verify(!scene.bladeOpens)
+        compare(scene.bladesOut, 1)
+        const free = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 260, panelDefinition: sceneDefinition({ panelDecoration: "plasma-blade-blue" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "free" }, hiddenAway: true })
+        compare(free.bladesOut, 1)
+    }
+
     // A piece of a decoration for stands drawn flat: lit once, cut to the
     // stand's top - the band past it gone - its lights as bright as the
     // panel's.

@@ -87,6 +87,13 @@ PlasmoidItem {
     // start and the look's end lands on the bar's end, not past it.
     readonly property real barGroupLead: barScene ? Number(barScene.barGroupsStart || 0) : 0
     property var barGroupPlaces: ({})
+    // Read by the bar: where a blade of light's hilt lies along it ([from, to],
+    // null for none), which its icons start after when it is at the bar's
+    // start and on which its widgets stand light, the hilt being dark metal.
+    readonly property var barHiltSpan: barScene ? barScene.barHiltSpan : null
+    // Read by the bar: how far a blade of light coming out of its hilt has
+    // reached the widget standing there along it (0 to 1).
+    function barLightReach(from, length) { return barScene ? barScene.barLightReach(from, length) : 1 }
     // Set by the bar: where each of its widgets stands, and the icon of each
     // that shows only its icon, as Plasma's launchers do. This dock draws
     // those icons as its own, where the widgets stand (read by the bar).
@@ -2080,6 +2087,10 @@ PlasmoidItem {
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
+                    barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).map(function(place) {
+                        const from = root.vertical ? place.rect.y : place.rect.x
+                        return [from, from + (root.vertical ? place.rect.height : place.rect.width)]
+                    }) : []
                     // Along a bar holding other widgets, from where the bar
                     // starts to where it ends: the dock's surface spans the
                     // whole bar, its groups of icons keeping their room among
@@ -2161,6 +2172,7 @@ PlasmoidItem {
                     // Covered by windows, or its bar hidden at the edge: only
                     // its motion rests.
                     sceneResting: root.panelCovered || root.barHidden
+                    hiddenAway: root.hostConcealed || root.barHidden
                     geometryCompatibilityProfile: root.freeSurface
                         ? "live" : "canonical"
                     entryDelegateContext: ({
@@ -2241,12 +2253,9 @@ PlasmoidItem {
                         source: dockService.registered
                             ? (root.requestFailed ? "data-error" : emptyHint.unbound ? "dialog-information" : "list-add")
                             : "network-disconnect"
-                        // Light on the dark notice over icons, as on any
-                        // dark notice of KDE's; elsewhere the panel's own
-                        // colours, also where no item above sets any.
-                        Kirigami.Theme.inherit: root.entries.length === 0
-                        Kirigami.Theme.colorSet: root.entries.length > 0
-                            ? Kirigami.Theme.Complementary : Kirigami.Theme.Window
+                        // White on the dark notice over icons, as its words
+                        // are; elsewhere the panel's own colours.
+                        color: root.entries.length > 0 ? "white" : "transparent"
                         HoverHandler {
                             id: emptyHintHover
                             enabled: emptyHint.compact
@@ -2299,6 +2308,12 @@ PlasmoidItem {
                     }
                 }
 
+                // The desktop's colours for dark panels, for what stands on dark metal.
+                Item {
+                    id: darkPanelColours
+                    Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
+                    Kirigami.Theme.inherit: false
+                }
                 // In a bar: its icon widgets (its application launchers), each
                 // drawn as one of this dock's icons where the widget stands -
                 // the widget's own icon, a picture chosen for it too, with the
@@ -2332,6 +2347,15 @@ PlasmoidItem {
                         y: modelData.rect.y + (modelData.rect.height - size) / 2
                         width: size
                         height: size
+                        opacity: root.barLightReach(root.vertical ? y : x, size)
+                        // On a blade's hilt, dark metal, its symbol is light. The
+                        // colour itself is set: an item turned to another colour
+                        // set while it runs gets black from Plasma.
+                        Kirigami.Theme.inherit: false
+                        Kirigami.Theme.textColor: DockWindowPolicy.onSpan(root.barHiltSpan,
+                            root.vertical ? modelData.rect.y : modelData.rect.x,
+                            root.vertical ? modelData.rect.height : modelData.rect.width)
+                            ? darkPanelColours.Kirigami.Theme.textColor : root.Kirigami.Theme.textColor
                         IconScene {
                             id: widgetIcon
                             anchors.fill: parent

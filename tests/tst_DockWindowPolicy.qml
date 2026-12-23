@@ -399,4 +399,15 @@ TestCase {
         compare(DockWindowPolicy.alongShift(seen, {}, "right", 0), 0)
         compare(DockWindowPolicy.alongShift({ available: true, x: 0, y: NaN }, asked, "right", 5), 5)
     }
+
+    // Whether a widget stands for the most part on the hilt of a bar's blade.
+    function test_onSpan() {
+        verify(DockWindowPolicy.onSpan([0, 167], 18, 35))
+        verify(DockWindowPolicy.onSpan([0, 167], 140, 40), "more than half of it")
+        verify(!DockWindowPolicy.onSpan([0, 167], 160, 40))
+        verify(!DockWindowPolicy.onSpan([600, 760], 560, 60), "before it")
+        verify(DockWindowPolicy.onSpan([600, 760], 640, 60))
+        verify(!DockWindowPolicy.onSpan(null, 18, 35), "no hilt")
+        verify(!DockWindowPolicy.onSpan([0, 167], 18, 0), "nothing there")
+    }
 }

@@ -52,6 +52,14 @@ function alongShift(state, asked, edge, before) {
     return isFinite(shift) ? shift : Number(before) || 0
 }
 
+// Whether something `length` long standing at `from` along a bar is for the
+// most part on `span` ([from, to], null for none).
+function onSpan(span, from, length) {
+    if (!span || !(length > 0)) return false
+    const middle = Number(from) + length / 2
+    return middle > Number(span[0]) && middle < Number(span[1])
+}
+
 function barReachWanted(inBar, reachesPast) {
     return Boolean(inBar) && Boolean(reachesPast);
 }

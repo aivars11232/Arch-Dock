@@ -9,7 +9,9 @@
 //
 // The job's input (JSON text, made by the baker from its properties):
 //   decoration: a catalogue id, or a decoration's own data;
-//   path: { points: [{x, y}], closed, outward }; halfWidth; slots;
+//   path: { points: [{x, y}], closed, outward, middleAt }; halfWidth; slots;
+//        `middleAt` how far along an open path its middle parts (a hilt)
+//        stand, undefined half way;
 //   choices: the viewer's colours; animated: draw the motion's frames;
 //   fit: { out, in } the room (pixels) the band has across, toward the
 //        outward side and the other, or null to draw it as large as asked;
@@ -66,7 +68,8 @@ function extended(path, slots, extra, halfWidth) {
     }
     const longer = [{ x: first.x + head.x * extra, y: first.y + head.y * extra }].concat(points,
         [{ x: last.x + tail.x * extra, y: last.y + tail.y * extra }])
-    return { path: Object.assign({}, path, { points: longer }),
+    return { path: Object.assign({}, path, { points: longer },
+                                 path.middleAt >= 0 ? { middleAt: path.middleAt + extra } : ({})),
              slots: (slots || []).map(function(s) { return Number(s) + extra }) }
 }
 
@@ -120,7 +123,8 @@ function cutBack(path, slots, start, end) {
     for (let i = 1; i + 1 < points.length; ++i)
         if (lengths[i] > from && lengths[i] < to) kept.push(points[i])
     kept.push(at(to))
-    return { path: Object.assign({}, path, { points: kept }),
+    return { path: Object.assign({}, path, { points: kept },
+                                 path.middleAt >= 0 ? { middleAt: Math.max(0, path.middleAt - from) } : ({})),
              slots: (slots || []).map(function(s) { return Number(s) - from }) }
 }
 
@@ -237,6 +241,7 @@ function sceneText(text, phase, halfWidth) {
     const scene = Scene.scene(decoration, layout.path, Number(halfWidth), layout.slots, options)
     if (input.clip) scene.clip = input.clip
     if (input.relief) scene.iconPoints = (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
+    scene.blades = Scene.blades(decoration, layout.path, Number(halfWidth))
     // Where its round lights (lenses) are, which brighten under the pointer.
     scene.lightSpots = scene.elements.filter(function(e) { return e.lens }).map(function(e) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,

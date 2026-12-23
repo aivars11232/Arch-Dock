@@ -448,6 +448,9 @@ struct Element
     std::vector<QPointF> points; // a stroke's points
     bool closed = false, evenOdd = false, taper = false, clip = false, stack = false;
     bool ink = false, overlay = false, sheen = false, flame = false, hasLens = false;
+    // Whether the lights under it give no halo either (a hilt a blade of
+    // light runs through).
+    bool covers = false;
     float width = 1, radius = 0, height = 0.3f, bevel = 0.15f, period = 2.6f, feather = 0;
     float metal = 0, rough = 0.5f, coat = 0, opacity = 1, emissive = 0, glowGain = 1, strength = 0.8f;
     // How much of its light it gives at this moment (lights chasing along).
@@ -517,6 +520,7 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.ink = object.value(QLatin1String("ink")).toBool();
     e.overlay = object.value(QLatin1String("overlay")).toBool();
     e.sheen = object.value(QLatin1String("sheen")).toBool();
+    e.covers = object.value(QLatin1String("covers")).toBool();
     e.flame = object.value(QLatin1String("flame")).toBool();
     e.width = number(object, "width", 1) * float(scale);
     e.radius = number(object, "radius", 0) * float(scale);
@@ -1355,6 +1359,11 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     v[2] *= 1 - aa;
                 }
                 for (int k = 0; k < 3; ++k) own.emission.at(X, Y, k) += colour[i][k] * e.emissive * e.lit * aa;
+                if (e.covers)
+                    for (LightGroup &each : groups)
+                        for (Plane *under : {&each.glow, &each.halo})
+                            if (!under->data.empty())
+                                for (int k = 0; k < 3; ++k) under->data[at + k] *= 1 - aa;
                 if (e.emissive > 0 || e.glow) own.touch(X, Y);
                 LIGHT.at(X, Y) = lightElement ? std::max(LIGHT.at(X, Y) * (1 - aa), aa) : LIGHT.at(X, Y) * (1 - aa);
                 LINE.at(X, Y) = lineElement ? std::max(LINE.at(X, Y) * (1 - aa), aa) : LINE.at(X, Y) * (1 - aa);

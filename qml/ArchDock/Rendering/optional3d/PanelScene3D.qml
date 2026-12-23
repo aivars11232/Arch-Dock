@@ -59,6 +59,12 @@ Item {
     property var decorationChoices: ({})
     property bool decorationAnimated: true
     property real decorationSpeed: 1
+    // How much of the decoration's blades of light is out of their hilt
+    // (PanelScene.bladesOut), and where they are in this item's pixels.
+    property real bladesOut: 1
+    readonly property var decorationBlades: decorationWanted ? platformDecoration.blades.map(function(blade) {
+        return Object.assign({}, blade, { x: blade.x + root.width / 2, y: blade.y + root.height / 2 })
+    }) : []
     readonly property bool motionAllowed: rendererReady && !sceneConcealed && !sceneResting && visible
         && panelOpacity > 0
     readonly property bool inputAllowed: rendererReady && !sceneConcealed && visible && panelOpacity > 0
@@ -3857,7 +3863,13 @@ Item {
                 // back onto an open path fades, exactly as its 2D delegate does.
                 readonly property real trackVisibility: rect.visibility === undefined
                     ? (rect.onTrack === false ? 0 : 1) : Math.max(0, Math.min(1, Number(rect.visibility)))
-                visible: trackVisibility > 0
+                visible: trackVisibility > 0 && bladeRide.share > 0
+                // Riding on a blade of light out of its hilt (PanelScene): moved
+                // through the pivot, so that where it stands stays as it is.
+                readonly property var bladeRide: entry && entry.bladeRide || ({ x: 0, y: 0, share: 1 })
+                readonly property real bladeGrowth: Math.max(0.01, bladeRide.share)
+                scale: Qt.vector3d(bladeGrowth, bladeGrowth, bladeGrowth)
+                pivot: Qt.vector3d(-bladeRide.x / bladeGrowth, bladeRide.y / bladeGrowth, 0)
                 // The entry's origin is where its icon stands: on the platform's
                 // track, on top of its pedestal. Motion offsets move it along.
                 // The entry's origin travels with the layout; the icon's own
@@ -4865,10 +4877,13 @@ Item {
                 choices: root.decorationChoices
                 animated: root.decorationAnimated && !root.reducedMotion
                 motionSpeed: root.decorationSpeed
+                bladesOut: root.bladesOut
                 running: root.motionAllowed
                 centreRuns: root.decorationRuns
                 outward: root.edgeOutward
                 iconPoints: root.decorationIconPoints
+                hiltAt: root.edgePanel && root.decorationLine && root.decorationLine.hiltAt >= 0
+                    ? Number(root.decorationLine.hiltAt) : -1
                 unit: root.platformScale
                 halfWidth: root.decorationHalfWidth
                 fold: root.platformFold
