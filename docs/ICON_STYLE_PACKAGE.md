@@ -186,8 +186,7 @@ style ID. `iconThemeId` is retained only as a legacy compatibility mirror.
 Panel-theme `iconStyleRef` metadata is a recommendation; loading the panel layer
 does not change the selected icon style.
 
-Per-entry overrides are keyed by stable desktop-entry or canonical free-entry
-identity. Their deterministic resolution is:
+Per-entry overrides are keyed by stable desktop-entry or free-entry identity. Their deterministic resolution is:
 
 ```text
 validated entry override -> panel icon style/base glyph -> plain original glyph
@@ -199,7 +198,9 @@ entry's override. The animation reference is persistence-only until TASK-0030.
 
 The durable `iconOverrides` map uses bounded, namespaced keys. Desktop entries
 use `desktop.<lower-case-desktop-file-id>`, fallback application identities use
-`application.<id>`, and free local URLs use `free.sha256-<canonical-url-digest>`.
+`application.<id>`, and free local URLs use `free.sha256-<digest>` of the URL as
+it was added, links not resolved; an override an older record keeps under the
+link's target is still found, and moves to the new key with the next change.
 The desktop-entry key takes precedence over transient Wayland/X11 application
 identifiers, so pinned and running representations of one application converge
 on the same record without exposing free-entry filesystem paths in map keys.

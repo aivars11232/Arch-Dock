@@ -87,7 +87,7 @@ pointer.
 | `panel.layout` | `layout`, `layoutScale`, `layoutAngle`, `layoutRadius`, `layoutRows`, `layoutPadding`, `pathSides`, `pathOrientation`, `panelRotationMode`, `panelRotationSpeed`, `panelRotationTrigger`, `iconShape`, `iconSize`, `spacing` |
 | `panel.theme` | `completeThemeId`, `rendererTier` |
 | `panel.surface` | `appearance`, `shape`, `opacity`, `color`, `glowIntensity`, `scene3DQuality` |
-| `panel.motion` | `iconAnimation`, `animationTrigger`, `animationSpeed`, `animationIntensity`, `magnificationRadius`, `magnificationFalloff` |
+| `panel.motion` | `iconAnimation`, `animationTrigger`, `animationSpeed`, `animationIntensity`, `magnificationRadius`, `magnificationFalloff`, and optionally `magnificationReachChosen` (`true` keeps a reach of 2.4; without it 2.4 is read as the old default and becomes 1) |
 | `panel.recommendedIconPresetId` | An Icon Preset id |
 | `fallback` | `themeId` (empty names the built-in procedural surface), `iconPresetId`, `unsupportedFieldPolicy` (`reject` or `drop`) |
 
@@ -120,7 +120,7 @@ Catalog-time checks beyond the schema:
 | `icon.visualOverrides` | Layer id → `shape`, `color`, `secondaryColor`, `borderColor`, `opacity`, `inset`, `radius`, `borderWidth` |
 | `icon.stateOverrides` | Icon state id → state fields |
 | `icon.glyphPolicy` | The icon-style glyph policy |
-| `icon.motion` | `profileId`, `animationTrigger`, `animationSpeed`, `animationIntensity`, `magnificationRadius`, `magnificationFalloff` |
+| `icon.motion` | `profileId`, `animationTrigger`, `animationSpeed`, `animationIntensity`, `magnificationRadius`, `magnificationFalloff`, and optionally `magnificationReachChosen` (`true` keeps a reach of 2.4; without it 2.4 is read as the old default and becomes 1) |
 | `icon.perStateAnimationOverrides` | Icon state id → motion profile id |
 | `fallback` | `iconStyleId`, `motionProfileId` |
 

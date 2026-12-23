@@ -628,7 +628,7 @@ Item {
             dragProxy.y = 0;
             root.dragging = false;
             root.clickPulse = false;
-            root.setHoveredIndex(-1);
+            root.dropHover();
         }
         onClicked: mouse => {
             if (root.dragging || root.entry.isStatus === true)
@@ -667,6 +667,10 @@ Item {
                         dragProxy.Drag.drop();
                     } else if (target !== root) {
                         const appId = String(root.entry.appId);
+                        // Taken out of the decoration's seat, it stands in
+                        // the row again.
+                        if (root.seated && typeof root.setSeat === "function")
+                            root.setSeat("");
                         const before = FreeEntryPolicy.placeBefore(
                             root.rowPlaces(), appId, String(target.entry.appId), point, root.rowClosed());
                         if (before !== null)
@@ -690,7 +694,6 @@ Item {
         function choose(values) { root.setFolderView(String(root.entry.appId), values); }
         QQC2.Menu {
             id: sortMenu
-            objectName: "folderSortMenu"
             title: qsTr("Sort By")
             popupType: QQC2.Popup.Window
             Instantiator {
@@ -725,7 +728,6 @@ Item {
         }
         QQC2.Menu {
             id: sizeMenu
-            objectName: "folderSizeMenu"
             title: qsTr("Icon Size")
             popupType: QQC2.Popup.Window
             Instantiator {

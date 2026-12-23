@@ -346,7 +346,7 @@ QString PanelWindow::addBarWidget(const QString &panelId, const QString &plugin)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return {};
-    if (profileBusy() || !barHosted(panelId))
+    if (profileBusy() || !barHosted(panelId) || !presetTrialRefusal(panelId).isEmpty())
         return {};
     // The widget may have been installed since the list was read.
     if (!installedBarWidgets().contains(plugin) && !installedBarWidgets(true).contains(plugin))
@@ -359,21 +359,14 @@ QString PanelWindow::addBarWidget(const QString &panelId, const QString &plugin)
 
 bool PanelWindow::removeBarWidget(const QString &panelId, const QString &key)
 {
-    if (ArchDock::Updates::UpdateHold::held())
-        return false;
-    if (profileBusy() || !barHosted(panelId) || key == ArchDock::Bars::BarWidget::dockKey())
-        return false;
-    QList<ArchDock::Bars::BarWidget> widgets = barWidgetsOf(panelId);
-    const qsizetype removed = widgets.removeIf([&key](const ArchDock::Bars::BarWidget &widget)
-                                               { return widget.key == key; });
-    return removed > 0 && setBarWidgets(panelId, widgets);
+    return presetTrialRefusal(panelId).isEmpty() && barWidgetRemoved(panelId, key);
 }
 
 bool PanelWindow::moveBarWidget(const QString &panelId, const QString &key, int index)
 {
     if (ArchDock::Updates::UpdateHold::held())
         return false;
-    if (profileBusy() || !barHosted(panelId))
+    if (profileBusy() || !barHosted(panelId) || !presetTrialRefusal(panelId).isEmpty())
         return false;
     QList<ArchDock::Bars::BarWidget> widgets = barWidgetsOf(panelId);
     const auto found = std::find_if(widgets.cbegin(), widgets.cend(),
@@ -390,7 +383,14 @@ bool PanelWindow::moveBarWidget(const QString &panelId, const QString &key, int 
 
 bool PanelWindow::barWidgetRemoved(const QString &panelId, const QString &key)
 {
-    return removeBarWidget(panelId, key);
+    if (ArchDock::Updates::UpdateHold::held())
+        return false;
+    if (profileBusy() || !barHosted(panelId) || key == ArchDock::Bars::BarWidget::dockKey())
+        return false;
+    QList<ArchDock::Bars::BarWidget> widgets = barWidgetsOf(panelId);
+    const qsizetype removed = widgets.removeIf([&key](const ArchDock::Bars::BarWidget &widget)
+                                               { return widget.key == key; });
+    return removed > 0 && setBarWidgets(panelId, widgets);
 }
 
 bool PanelWindow::moveEdgePanelIntoBar(const QString &panelId)

@@ -201,6 +201,8 @@ public slots:
     // The Plasma widgets installed that a bar can hold, each with its plugin
     // id, name, icon, description and category, in name order.
     QVariantList availableBarWidgets() const;
+    // While a preset is tried on a bar its widgets stay as they are: the next
+    // three are refused.
     // Adds a Plasma widget at the end of a bar; the new widget's key, or
     // nothing when the panel is no bar or no such widget is installed.
     QString addBarWidget(const QString &panelId, const QString &plugin);
@@ -208,7 +210,8 @@ public slots:
     bool removeBarWidget(const QString &panelId, const QString &key);
     // Moves a widget, or the dock, to another place along its bar.
     bool moveBarWidget(const QString &panelId, const QString &key, int index);
-    // From the bar host: a widget was removed through its own menu.
+    // From the bar host: a widget was removed through its own menu, which a
+    // preset's trial on the bar cannot refuse any more.
     bool barWidgetRemoved(const QString &panelId, const QString &key);
     // Moves an edge panel Plasma holds for Arch Dock into a bar of Arch
     // Dock's own: the Plasma widgets beside its dock, in their order and with

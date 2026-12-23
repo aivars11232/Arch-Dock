@@ -711,6 +711,8 @@ Waiting for something else:
 
 - "Finish or cancel the preview on the desktop first."
 - "A profile is being applied. Update when it has finished."
+- "An earlier profile change was interrupted. Open Profiles in Panel Studio
+  and press Recover Interrupted Apply first."
 - "Arch Dock 0.1.1-56 is installed. Finish the preview, the profile or the
   panel change first, then press Restart Arch Dock."
 - "Arch Dock is being updated. Try again when it has finished." Settings

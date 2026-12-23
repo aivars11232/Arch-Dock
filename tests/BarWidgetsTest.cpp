@@ -213,6 +213,29 @@ private slots:
         QCOMPARE(back.places, list("group:a 11 group:b"));
         QCOMPARE(back.gaps, list("group:b:20 11:10"));
     }
+
+    void widgetsMadeOnABarTakeTheirOwnPlaces()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3"), list("3 group:a 1 2"), list("3:30 1:10"), {}};
+        const auto id = [](int number) { return QString::number(number); };
+        // Brought back under another id: the place and the room it had.
+        BarArrangement now = arrangementWithReturned(kept, list("1 2 7"), {{id(3), id(7)}}, {});
+        QCOMPARE(now.order, list("1 2 7"));
+        QCOMPARE(now.places, list("7 group:a 1 2"));
+        QCOMPARE(now.gaps, list("7:30 1:10"));
+        // Its old id is another widget's by now, which stays where it is.
+        now = arrangementWithReturned(kept, list("1 2 3 7"), {{id(3), id(7)}}, {});
+        QCOMPARE(now.places, kept.places);
+        // A new widget with the id of one long gone is new to the bar.
+        now = arrangementWithReturned(kept, list("1 2 3"), {}, {id(3)});
+        QCOMPARE(now.order, list("1 2"));
+        QCOMPARE(now.places, list("group:a 1 2"));
+        QCOMPARE(now.gaps, list("1:10"));
+        // Unless the one that had it comes back beside it.
+        now = arrangementWithReturned(kept, list("1 2 3 7"), {{id(3), id(7)}}, {id(3)});
+        QCOMPARE(now.places, list("7 group:a 1 2"));
+    }
 };
 
 QTEST_GUILESS_MAIN(BarWidgetsTest)

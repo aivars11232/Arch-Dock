@@ -786,13 +786,15 @@ TestCase {
             { tag: "above-an-icon", x: 250, y: -15, seat: false, calls: ["first", "third"] },
             { tag: "at-its-own-place", x: 50, seat: false, calls: [] },
             { tag: "just-beside-its-own-place", x: 90, seat: false, calls: [] },
-            { tag: "on-the-seat", x: 206, seat: true, calls: ["seat", "first"] }
+            { tag: "on-the-seat", x: 206, seat: true, calls: ["seat", "first"] },
+            { tag: "out-of-the-seat", x: 206, seated: true, seat: false, calls: ["seat", "", "first", "third"] }
         ]
     }
 
     // As a panel holds them, each icon in a place of its own: let go beside
     // the others, an icon moves to that side of the nearest; at its own place
-    // it stays, and the decoration's seat comes first.
+    // it stays, and the decoration's seat comes first. One taken out of the seat
+    // leaves it.
     function test_iconLetGoBetweenIcons(data) {
         const host = createTemporaryObject(hostWindowComponent, testCase, { width: 400 })
         verify(host !== null)
@@ -806,6 +808,7 @@ TestCase {
             verify(place !== null)
             items.push(createEntry({ entry: entry({ appId: names[index] }), entryIndex: index,
                 magnificationEnabled: false,
+                seated: data.seated === true && index === 0,
                 panelEntries: function() { return items },
                 overSeat: function(point) { return data.seat && Math.abs(point.x - data.x) < 1 },
                 setSeat: function(appId) { calls.push("seat", appId) },
@@ -919,9 +922,9 @@ TestCase {
     // panel's answer is the same then, and nothing sets the tick again.
     function test_folderViewPickedAgainKeepsItsTick_data() {
         return [
-            { tag: "sort", menu: "folderSortMenu", used: "folder-sort-type", other: "folder-sort-date",
+            { tag: "sort", used: "folder-sort-type", other: "folder-sort-date",
               view: { sort: "type" }, next: { sort: "date" } },
-            { tag: "size", menu: "folderSizeMenu", used: "folder-size-very-small", other: "folder-size-small",
+            { tag: "size", used: "folder-size-very-small", other: "folder-size-small",
               view: { iconSize: "very-small" }, next: { iconSize: "small" } }
         ]
     }
@@ -929,19 +932,14 @@ TestCase {
         const picked = []
         const item = createHostedEntry({ entry: entry({ isFolder: true, folderView: data.view }),
             setFolderView: function(appId, values) { picked.push(values) } })
-        const menu = findChild(item, data.menu)
-        verify(menu !== null)
-        // Opened alone, beside the icon.
-        menu.parent = item
-        menu.open()
-        tryCompare(menu, "opened", true)
+        // The rows are clicked without their menu open: a submenu's window
+        // counts on the window of the menu above it.
         const used = findChild(item, data.used)
         const other = findChild(item, data.other)
         verify(used !== null && used.checked)
         verify(other !== null && !other.checked)
-        verify(waitForRendering(used))
-        mouseClick(used, used.width / 2, used.height / 2)
-        tryCompare(menu, "visible", false)
+        used.animateClick()
+        tryCompare(picked, "length", 1)
         compare(JSON.stringify(picked), JSON.stringify([data.view]))
         verify(used.checked, "still ticked")
         item.entry = entry({ isFolder: true, folderView: data.next })

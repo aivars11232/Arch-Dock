@@ -12,6 +12,7 @@ Usage: eis-pointer.py X Y [X Y ...]
        eis-pointer.py drag X1 Y1 X2 Y2 [STEPS]
        eis-pointer.py type TEXT
        eis-pointer.py key NAME [NAME ...]
+       eis-pointer.py hold
 The first moves the pointer to each point in turn, waiting for KWin to take
 each move. The second puts it at X Y and pushes it by DX DY again and again
 (five times unless told), a tenth of a second apart, as a hand pushes a mouse
@@ -22,6 +23,9 @@ moves to X2 Y2 in STEPS steps (twenty unless told) and lets go there, as a
 hand drags something across the screen. The fifth types TEXT (small
 letters, digits, spaces, "-" and ".") on the keyboard, and the sixth presses
 the named keys one after another: escape, backspace, tab, enter or ctrl+a.
+Each of these plugs a mouse and a keyboard into that KWin and takes them away
+again when it ends. The last keeps one of each plugged in, moving nothing,
+until it is stopped; it says "held" when they are there.
 ARCHDOCK_PRIVATE_KWIN_PID must name the private KWin the test started; the
 pointer is moved only when that KWin's runtime folder, session bus and
 Wayland display are this process's own, so a session outside the test is
@@ -85,7 +89,10 @@ def main(arguments):
     drag = None
     chords = None
     clicks = 1
-    if arguments and arguments[0] == "push":
+    hold = arguments == ["hold"]
+    if hold:
+        points = []
+    elif arguments and arguments[0] == "push":
         if len(arguments) not in (5, 6):
             sys.exit(__doc__)
         push = [float(value) for value in arguments[1:5]] + [int(arguments[5]) if len(arguments) == 6 else 5]
@@ -193,6 +200,11 @@ def main(arguments):
         sys.exit("eis-pointer: no " + what)
 
     wait_for(lambda: 2 in devices, "absolute pointer from KWin")
+    if hold:
+        print("held", flush=True)
+        while True:
+            pump()
+            time.sleep(0.2)
 
     def taken():
         target = pongs + 1

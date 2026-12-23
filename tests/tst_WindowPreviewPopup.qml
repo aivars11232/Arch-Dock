@@ -165,7 +165,7 @@ TestCase {
         const moved = changed[5]
         changed[5] = changed[6]
         changed[6] = moved
-        item.windows = changed
+        item.windows = changed.slice()
         tryVerify(function() { return findChild(item, "window-preview-w7") === null })
         compare(list.contentY, 150)
         verify(findChild(item, "window-preview-w5") === row, "the same row")

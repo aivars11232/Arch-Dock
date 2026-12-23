@@ -495,6 +495,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     // applet id, given here with the one it has now.
     const QString keptUnder = keptAs.isEmpty() ? record.id : keptAs;
     QHash<QString, QString> returned;
+    // The ids of the ones that were kept nowhere.
+    QStringList fresh;
     for (const BarWidget &widget : record.widgets)
     {
         Plasma::Applet *applet = widget.dock() ? dock : byKey.value(widget.key);
@@ -518,6 +520,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
                 giveShortcut(this, keptUnder, widget.key, applet);
                 if (const QString id = keptIds(this, keptUnder).readEntry(widget.key, QString()); !id.isEmpty())
                     returned.insert(id, QString::number(applet->id()));
+                else
+                    fresh.append(QString::number(applet->id()));
                 if (keptUnder == record.id)
                     forgetKeptWidget(this, record.id, widget.key);
                 rememberWidget(applet, widget.key);
@@ -539,15 +543,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     BarArrangement kept = arrangementOf(containment);
     if (!keptAs.isEmpty())
         kept = keptArrangement(this, keptAs, ids);
-    else if (!returned.isEmpty())
-    {
-        QHash<QString, QString> names;
-        const QStringList held = kept.order + kept.places;
-        // An id another widget has by now stays that widget's.
-        for (const QString &name : held)
-            names.insert(name, order.contains(name) ? name : returned.value(name, name));
-        kept = renamedArrangement(kept, names);
-    }
+    else if (!returned.isEmpty() || !fresh.isEmpty())
+        kept = arrangementWithReturned(kept, order, returned, fresh);
     bool ownMove = false;
     if (const auto asked = m_ownMoves.constFind(record.id); asked != m_ownMoves.cend())
     {

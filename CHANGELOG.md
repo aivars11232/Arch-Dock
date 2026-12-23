@@ -19,7 +19,8 @@
 ## A search for faults over the whole of Arch Dock — 2026-12-23
 
 Every part of Arch Dock was read for faults before this update; these were
-found and corrected. Then the corrected program was read once more in full.
+found and corrected. Then the corrected program was read in full again, and
+what that brought up is corrected too.
 
 **Places and screens**
 
@@ -57,7 +58,21 @@ found and corrected. Then the corrected program was read once more in full.
 
 - An icon let go between two icons moves there, and one let go at its own
   place stays. An item dropped on the free seat of an Empty edge panel or bar
-  now sits there.
+  now sits there. It lands on the side of the icon where you let it go, before
+  or after it, and can be dragged to the last place too. A file dropped on a
+  decoration's launcher seat sits there, and an icon dragged out of that seat
+  stands in the row again.
+- **Spacing only moves icons apart.** On edge panels and bars it also made
+  them bigger or smaller, up to past the panel. A panel with a Spacing other
+  than 8 shows its icons at the size you set now.
+- The icon under the pointer stays magnified, and its window list open, when
+  applications open or close beside it or the pointer moves on quickly. An
+  icon drawn past the box of a free 3D panel counts as part of the panel.
+- The window list keeps its scroll place when a window changes its title. A
+  folder opened while another is shown starts at its first items.
+- A Flatpak application's icon on a free or Empty panel keeps the picture,
+  name and style you gave it when the application is updated.
+- Magnification reach 2.4 can be chosen; it used to jump back to 1.
 - Open applications stand in the order they were opened. Windows that get
   their name only after they appear are shown. Applications whose desktop
   file has capital letters in its name show their proper name and can be
@@ -77,6 +92,10 @@ found and corrected. Then the corrected program was read once more in full.
 - The icons of a free panel turned with Layout angle stay on the panel; they
   used to stand up to 220 px beside it. A long Spiral no longer leaves out
   its last icon.
+- Switching 3D off, or loading a flat theme, no longer brings back icons too
+  large for an edge panel that was made thinner in the meantime.
+- Picking the Sort By or Icon Size already in use keeps its tick in the
+  folder's menu.
 - Old folder previews are cleaned up; the newest 1,000 are kept.
 
 **Looks and motion**
@@ -96,6 +115,11 @@ found and corrected. Then the corrected program was read once more in full.
 - The Rainbow finish of holographic panels also shows on the plasma blades.
   A white, grey or black Light colour gives light without a colour instead of
   a red one.
+- Icon tiles without a texture offer their Glow settings, and a tile texture
+  that takes no glow, such as River, no longer has one drawn round it.
+- Flow speed is offered for the River and Magma looks, and Strike rate for
+  lightning stands on a 3D panel. An opened folder's stands also take the
+  panel's stand glow colour, look colours and background.
 - Icons that travel round a panel move across a small gap instead of jumping
   over it, no longer flip from behind a 3D Möbius Strip to its front, and no
   longer jump one place after every round when a decoration has a seat for
@@ -127,7 +151,18 @@ found and corrected. Then the corrected program was read once more in full.
   profile without that bar and back, or remove the bar and bring it back,
   also after Arch Dock was restarted in between. A widget brought back with
   Undo stays on its bar, at its old place.
-- A group of widgets dragged to a free part of a bar stays there.
+- A group of widgets dragged to a free part of a bar stays there. A widget
+  taken out of a bar has its settings and place again when a profile puts it
+  back, and a bar's widget keeps its keyboard shortcut.
+- **A bar on the left or right edge stops at the bars and Plasma panels along
+  the top and bottom** instead of covering their corner; a bar that fills its
+  edge is shorter there.
+- A hidden bar brought back by dragging a file to the display's edge or by a
+  finger hides again when you are done.
+- A bar's widget window opens on the display the bar is on, and removing the
+  bar while it is open no longer leaves the other bars pushed aside.
+- Move up and Move down for a bar's segments move its groups of icons again
+  after something on that bar was dragged.
 - Move left and Move right on Panel Studio's Widgets page move a widget again
   after something on that bar was dragged.
 - A widget installed while Arch Dock runs can be put on a bar at once, and
@@ -173,6 +208,16 @@ found and corrected. Then the corrected program was read once more in full.
 
 **Profiles, presets and backups**
 
+- **Removing a panel while a preset is tried on it ends the trial.** It used
+  to block every later trial, and Panel Studio with it, for good.
+- While a preset is tried on a panel, that panel's own icons, a bar's widgets
+  and the decoration's seat stay as they are, and the panel says so; the trial
+  can always be kept or cancelled. A cancelled one puts a free panel back to
+  its place and size.
+- After an interrupted profile change, Arch Dock says to press Recover
+  Interrupted Apply on the Profiles page instead of asking you to wait.
+- Removing the picture of a panel in a saved profile gives that panel its own
+  earlier look back, not the one of the panel on the desktop.
 - An exported profile carries the imported pictures of its panels, stands and
   folder stands.
 - A profile is no longer refused for creating too many free panels after the

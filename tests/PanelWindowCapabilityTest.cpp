@@ -5389,6 +5389,14 @@ void PanelWindowCapabilityTest::aPanelsIconsStayAsTheyAreDuringATrial()
     QVERIFY(!backend.setPanelEntryOrder(bar, {order.last(), order.first()}));
     QVERIFY(!backend.setPanelDecorationSeat(bar, order.first()));
     QVERIFY(!backend.seatPanelUrl(bar, urls.last()));
+    // Nor are the bar's widgets.
+    for (const QVariant &widget : backend.availableBarWidgets().mid(0, 1))
+    {
+        const QString plugin = widget.toMap().value("plugin").toString();
+        QVERIFY(backend.addBarWidget(bar, plugin).isEmpty());
+        QVERIFY(!backend.addBarWidget(other, plugin).isEmpty());
+    }
+    QVERIFY(!backend.moveBarWidget(bar, QStringLiteral("dock"), 0));
     const QVariantMap refused = backend.applyIconOverrideTransaction(
         bar, before.settingsRevision, identity, {{"displayName", "Another name"}});
     QVERIFY(!refused.value("success").toBool());

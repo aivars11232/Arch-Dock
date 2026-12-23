@@ -83,6 +83,14 @@ BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &gr
 // by the ones they have; what has no other name is left out.
 BarArrangement renamedArrangement(const BarArrangement &arrangement, const QHash<QString, QString> &names);
 
+// A bar's arrangement once widgets were made on it: `ids` are the ones the
+// bar's widgets have now, `returned` gives those of the ones brought back by
+// the ids they had when they left, and `fresh` are those of new ones. A
+// widget brought back takes its old place, unless another has that id by now;
+// a new one's id that is named already is left of a widget long gone.
+BarArrangement arrangementWithReturned(const BarArrangement &kept, const QStringList &ids,
+                                       const QHash<QString, QString> &returned, const QStringList &fresh);
+
 // A key no widget in the list has yet.
 QString newWidgetKey(const QList<BarWidget> &widgets);
 }

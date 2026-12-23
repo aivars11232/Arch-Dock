@@ -219,6 +219,22 @@ BarArrangement renamedArrangement(const BarArrangement &arrangement, const QHash
     return result;
 }
 
+BarArrangement arrangementWithReturned(const BarArrangement &kept, const QStringList &ids,
+                                       const QHash<QString, QString> &returned, const QStringList &fresh)
+{
+    QHash<QString, QString> names;
+    const QStringList held = kept.order + kept.places;
+    for (const QString &name : held)
+    {
+        const bool leftOver = fresh.contains(name);
+        const QString other = ids.contains(name) && !leftOver ? name
+                                                              : returned.value(name, leftOver ? QString() : name);
+        if (!other.isEmpty())
+            names.insert(name, other);
+    }
+    return renamedArrangement(kept, names);
+}
+
 QString newWidgetKey(const QList<BarWidget> &widgets)
 {
     QSet<QString> taken;

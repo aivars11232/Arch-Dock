@@ -1,10 +1,11 @@
 # Arch Dock current state
 
-## Bug scan: over 100 faults corrected — 2026-12-23
+## Bug scan: over 130 faults corrected — 2026-12-23
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
-time in full (21 more). The list with each cause and check is
+time in full (21 more) and a third time by what a person does with it (27
+more). The list with each cause and check is
 `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -59,6 +60,20 @@ time in full (21 more). The list with each cause and check is
   and surface are laid out in the box as it was before turning
   (`LayoutEngine.unturnedBox`, `plainWidth`, `plainHeight`). Panel Studio's
   drafts replay the icon size last, after a thickness that changes it too.
+- An edge panel's or a bar's cell is `LayoutEngine.edgeCellSize(iconSize)`,
+  the icon and 8 px; Spacing is the gap between cells alone.
+- The dock knows its hovered icon by its number: `DockEntry.holdsHover` gives
+  it anew when the icon's number changes, and only the icon that has the hover
+  ends it (`dropHover`). `FreeEntryPolicy.placeBefore` finds the place of an
+  icon let go from the neighbours' directions, each by its nearness.
+- A pinned file's own icon settings are kept by its path with links left as
+  they are (`IconEntryIdentity::forFreeUrl`); those older records keep under
+  the link's target are found (`formerForEntry`) and move with the next change.
+- Saved records carry `magnificationReachChosen`; without it a reach of 2.4 is
+  the old default and becomes 1.
+- A panel that goes while a trial runs on it ends the trial
+  (`presetPreviewHostGone`), also at the next recovery. While one runs, the
+  panel's own icons, seat and bar widgets are refused (`presetTrialRefusal`).
 - Panel Studio offers Reflections only where something mirrors: a 3D panel,
   3D icons, or an icon style's own reflection layer, the panel's or that of
   one icon (`GlobalRenderer` in `PanelWindowSettings`).
@@ -623,7 +638,8 @@ Piece 10, part 1 (faults 24, 25a, 25b): PanelScene's entries carry
 `scenePanelDecorated` (`decorationDrawn`); DockEntry passes `panelDecorated`
 to its IconScene, set by main.qml on edge panels and bars (and on a bar's
 widget icons) and by LivePanelPreview off free panels. main.qml's
-`dockContent` takes a `containmentMask` on edge panels and bars
+`dockContent` takes a `containmentMask`: on a free panel the area drawn past
+its box (`drawnArea`), on edge panels and bars
 (DockWindowPolicy `pointOnDock`: the box, or the overflow's shown
 rectangles while `collapseProgress` is 0), so `panelHover` holds over a
 hanging hologram. PanelScene `entryShownRects` on a 3D edge panel joins the
@@ -2381,14 +2397,19 @@ Plasma widgets in bars.
   thickness and margin (corner-anchored surfaces cannot reserve).
   `placeOnEdge` (`BarLayout`): start bars from the start, end bars from the
   end, the middle group centred and moved by its first bar's offset, all
-  kept in the room the others leave, 8 px apart, nothing past the edge.
+  kept in the room the others leave, 8 px apart, nothing past the edge nor
+  into its taken ends (`TakenEnds`): `takenAtCorners` works these out for a
+  side edge from the always shown top and bottom bars, placed first, and from
+  Plasma's panels; offsets and the middle are measured on the whole edge.
   `parseBarRecords` (`BarRecord`): the backend's JSON list, unknown values
   defaulted and numbers bounded. `BarHost`: the list from the backend
   (`barHostRecordsJson`, again on `barHostRecordsChanged` and whenever
   `org.archdock.ArchDock` appears) or from `ARCHDOCK_BARS_RECORDS_FILE`;
   without an answer the bars stay; a bar no longer listed goes with its
-  containment, its widgets' settings and places kept in the layout file's
-  KeptBars group (at most 100 bars) before any new bar is made
+  containment, its widgets' settings, shortcuts and places kept in the layout
+  file's KeptBars group (at most 100 bars, 100 widgets each; a widget taken
+  out of a bar that stays is kept there too, by its key) before any new bar is
+  made
   (`BarCorona::keepForLater`). A new bar takes them by its own id, by the id
   it had before it was removed (`BarRecord::formerId`), or by one of its
   widgets' keys (`keptBarFor`); the copy goes once the bar stands under its
@@ -2441,8 +2462,9 @@ Plasma widgets in bars.
   (when it is exposed; never earlier, which KWin treats as a protocol
   error), dropped when it is hidden or loses its platform surface (public
   window events only, no Qt private symbol). `BarWindow::setConcealWanted`
-  shows at once and hides 400 ms later; Enter/Leave mark the pointer on the
-  bar; `BarHost` counts popups (visible windows whose transient parent chain
+  shows at once and hides 400 ms later; Enter and Leave, a drag's DragEnter,
+  DragLeave and Drop, and a touch's begin and end mark the bar in use
+  (`BarWindow::followPointer`); `BarHost` counts popups (visible windows whose transient parent chain
   reaches the bar, followed by an application event filter on Show/Hide),
   takes the windows from the backend (`barHostWindowsJson`,
   `barHostWindowsChanged`, at most every 50 ms and only while there are
@@ -2457,7 +2479,7 @@ Plasma widgets in bars.
   through KWin's EIS input, checking first that the KWin is the test's own.
   Tests: `PanelVisibilityTest::barsDodgeAnyWindowOverThem`,
   `PanelWindowCapabilityTest::windowsOffTheTaskListStillCoverBars`,
-  `bar-host-smoke` (17 checks; its KWin keeps global shortcuts, without
+  `bar-host-smoke` (its KWin keeps global shortcuts, without
   which KWin's screen edges never take the pointer).
 - **Step 3, Panel Studio, profiles, presets, login**: Studio's new edge
   panel is a bar (`createBar(edge, "launcher")`), several to an edge; a
@@ -6429,8 +6451,7 @@ icon drifted off its anchor. `orbit` was re-expressed on those primitives at
 its original 0.22 amplitude and 340 ms cycle.
 
 `motion.magnifyRadius` and `motion.magnifyFalloff` make neighbour influence
-configurable; the defaults, 2.4 and `linear`, are the historical curve, so an
-existing panel magnifies exactly as before. Every falloff peaks at 1, decreases
+configurable; the defaults are 1 (the hovered icon alone) and `linear`. Every falloff peaks at 1, decreases
 monotonically and is exactly 0 at and beyond its reach. The influence is
 visual only: it never changes an entry's logical size, position or hit area, and
 no user-facing physical-rearrangement setting was introduced, so there is no

@@ -260,9 +260,15 @@ before bars stays a Plasma panel until "Make it an Arch Dock bar" in its
 right-click menu moves it, its widgets and their settings with it (a system
 tray moved so starts from Plasma's defaults for the icons it hides); a
 profile brings each edge panel back as it was saved, a Plasma panel as a
-Plasma panel, and a bar's Plasma widgets with the settings they had when the
-bar left (its system tray starts from Plasma's defaults for the icons it
-hides); launcher bars share one application list; on a narrow
+Plasma panel, and a bar's Plasma widgets with the settings and keyboard
+shortcuts they had when they, or the bar, left (its system tray starts from
+Plasma's defaults for the icons it hides; a widget removed in a bar's edit
+mode comes back after the others, not where it was dragged to); a hidden bar
+brought back by a swipe from the display's edge stays up until it is touched
+or the pointer has been on it, as KWin does not say that a swipe showed it; a
+bar on the left or right edge stops at the bars always shown and at Plasma's
+panels along the top and bottom, not at a bar that hides, and is shorter while
+a Plasma panel that hides itself is out; launcher bars share one application list; on a narrow
 decoration a clock's text can reach the decoration's side edge, Plasma's
 clock drawing no smaller than its smallest font. Live window previews in a bar need the installed entry
 `org.archdock.ArchDock.Bars.desktop`, by which KWin grants the bar host the
@@ -576,7 +582,9 @@ position keeps its distance from the other free panels, so it may stand a
 little away from the place asked for.
 A change Apply would refuse is not drawn; the desktop keeps the last change
 it could show. While a preset's desktop preview runs, it is what the panel
-shows. Pictures of this from the private test desktop are made with the same
+shows, and the panel's own icons, their settings, a bar's widgets and the icon
+in the decoration's seat cannot be changed until it is applied or cancelled;
+the panel says so. Pictures of this from the private test desktop are made with the same
 backend calls Panel Studio makes on each change: there, nothing can click
 inside Panel Studio; the Studio's own path is covered by its tests.
 

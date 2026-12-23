@@ -23,7 +23,9 @@ if [[ "${ARCHDOCK_BAR_SMOKE_INNER:-}" != 1 ]]; then
         command -v "$command" >/dev/null || { printf 'bar-host-smoke needs %s.\n' "$command" >&2; exit 1; }
     done
     root="$(mktemp -d "${TMPDIR:-/tmp}/archdock-bars.XXXXXX")"
-    trap "$(printf 'rm -rf -- %q' "$root")" EXIT
+    # The desktop portal's document folder in there may take a moment to be
+    # unmounted; a folder left over is no failure of the checks.
+    trap "$(printf 'rm -rf -- %q || { sleep 2; rm -rf -- %q; } || true' "$root" "$root")" EXIT
     mkdir -p "$root"/{runtime,config,data,cache,logs}
     chmod 700 "$root/runtime"
     # Arch Dock's own packages, from the source tree.
@@ -67,8 +69,9 @@ kwin_pid=''
 host_pid=''
 window_pid=''
 backend_pid=''
+mouse_pid=''
 stop_all() {
-    for pid in "$backend_pid" "$window_pid" "$host_pid" "$kwin_pid"; do
+    for pid in "$mouse_pid" "$backend_pid" "$window_pid" "$host_pid" "$kwin_pid"; do
         [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null || true
     done
 }
@@ -455,6 +458,17 @@ printf '[]\n' > "$windows.new"
 mv -f "$windows.new" "$windows"
 
 # Bars that hide: the left one dodges windows, the right one hides itself.
+# One mouse stays plugged in meanwhile, as on a desk. With only the ones the
+# pointer calls bring and take away, a bar that has not yet noticed the next
+# one is not told that the pointer has left it.
+ARCHDOCK_PRIVATE_KWIN_PID="$kwin_pid" python3 "$source_dir/tests/eis-pointer.py" hold >"$log_dir/mouse.log" 2>&1 &
+mouse_pid=$!
+for ((attempt = 0; attempt < 100; ++attempt)); do
+    grep -q '^held$' "$log_dir/mouse.log" && break
+    kill -0 "$mouse_pid" 2>/dev/null || break
+    sleep 0.1
+done
+grep -q '^held$' "$log_dir/mouse.log" || fail 'the private KWin took no mouse.'
 pointer 640 300
 write_records '[
   {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "start", "thickness": 60,
