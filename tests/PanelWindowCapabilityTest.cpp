@@ -1612,11 +1612,11 @@ void PanelWindowCapabilityTest::reflectionsShowWhereSomethingMirrors()
             .value("success").toBool();
     };
     QVERIFY(apply({{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "procedural2d"},
-                   {"iconSolid", false}}));
+                   {"scene3DIconSolid", false}}));
     QVERIFY(!shown());
-    QVERIFY(apply({{"iconSolid", true}}));
+    QVERIFY(apply({{"scene3DIconSolid", true}}));
     QVERIFY(shown());
-    QVERIFY(apply({{"iconSolid", false}, {"rendererTier", "true3d"}}));
+    QVERIFY(apply({{"scene3DIconSolid", false}, {"rendererTier", "true3d"}}));
     QVERIFY(shown());
 
     // Flat again, with plain icons but for one, whose own style draws a

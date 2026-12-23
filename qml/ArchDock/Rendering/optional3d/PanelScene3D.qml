@@ -491,7 +491,7 @@ Item {
     // (entryGeometry) move every frame and would start the bake over each
     // time, so it never ended while the dock turned.
     property var restEntryCentres: []
-    readonly property var decorationIconPoints: decorationWanted ? restEntryCentres.map(function(centre) {
+    readonly property var decorationIconPoints: decorationWanted && generatedPlatform ? restEntryCentres.map(function(centre) {
         return platformPlace(Number(centre.x) - width / 2, height / 2 - Number(centre.y))
     }) : []
     // Where on a generated platform an icon stands whose place in the flat

@@ -72,7 +72,7 @@ exported as none.
 The existing theme package validator checks formats and paths. Transfers also
 reject symbolic links, traversal, absolute/remote references, executable file
 types and SVG scripts, event handlers, external links, entities, DTDs and
-external CSS resources. Transfers are bounded to 32 MiB and 256 unique files.
+external CSS resources. Transfers are bounded to 256 MiB and 256 unique files.
 An absolute picture address, as older versions wrote it, is dropped on import
 instead of refusing the file.
 Profiles are inert configuration; import does not run a script or install code.

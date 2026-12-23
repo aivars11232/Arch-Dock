@@ -378,8 +378,10 @@ of every picture
 imported in its data folder (`~/.local/share/Arch Dock/Arch Dock/pictures`)
 after the picture is removed from a panel, since a profile or another
 panel may still use it; an animated picture shows its first frame. An
-exported profile carries its own copies of the pictures, within the 32 MiB
-limit of a transfer.
+exported profile carries its own copies of the pictures, within the 256 MiB
+limit of a transfer. The pictures of a deleted profile stay too, and the
+backup Arch Dock takes before it applies a profile holds all of them, up to
+512 MiB: with more than that a profile is not applied.
 A 3D panel's relief takes a picture's brightness (or, with Raised parts
 Dark, its darkness) for its height, which fits pictures seen from above:
 stones, bark, bricks, fabric, a terrain. A photo taken from the side (a

@@ -1,9 +1,10 @@
 # Arch Dock current state
 
-## Bug scan: 81 faults corrected — 2026-12-23
+## Bug scan: over 100 faults corrected — 2026-12-23
 
 Every area of the program was read for faults and each finding proved in the
-source before it was changed. The list with each cause and check is
+source before it was changed; the corrected program was then read a second
+time in full (21 more). The list with each cause and check is
 `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -42,9 +43,25 @@ source before it was changed. The list with each cause and check is
   polygon's sides cut into about 72 short stretches in all. In
   `flowing-surface.frag` the second layer has two whole repeats per repeat of
   the first and drifts one per loop.
+- A panel lost while an update or a profile change holds Arch Dock still is
+  remembered (`m_nativePanelRecoveryHeld`) and put back when that ends
+  (`resumeHeldPanelRecovery`).
+- Screens: windows and bars are matched by the screen's name
+  (`WindowItem::outputName`, `WindowWatcher::screenIndexOfOutput`,
+  `BarHost::screenIndexOf`), as Qt numbers the screens anew when one goes.
+  `handleScreensChanged` asks Plasma again which edges its own panels hold.
+- `PanelWindow::quit` takes the stop record back when a profile change makes
+  it refuse, else Arch Dock would not start at the next login.
+- Sizes: a profile's pictures up to `ThemePackage::MaximumPackageAssetBytes`
+  (256 MiB) in all; `ConfigurationBackup::MaximumBytes` (512 MiB) must stay
+  above it, since a profile is applied only with a backup taken.
+- Layouts: the size of a turned layout is that of the turned box, so icons
+  and surface are laid out in the box as it was before turning
+  (`LayoutEngine.unturnedBox`, `plainWidth`, `plainHeight`). Panel Studio's
+  drafts replay the icon size last, after a thickness that changes it too.
 - Panel Studio offers Reflections only where something mirrors: a 3D panel,
-  3D icons, or an icon style's own reflection layer (`GlobalRenderer` in
-  `PanelWindowSettings`).
+  3D icons, or an icon style's own reflection layer, the panel's or that of
+  one icon (`GlobalRenderer` in `PanelWindowSettings`).
 - Tests: `two-screens-test` is new; `free-panel-profile-test`,
   `switched-off-panel-test`, `panel-window-capability-test`,
   `tst_DecorationScene`, `tst_PanelDecoration2D`, `tst_PanelScene`,
@@ -101,6 +118,32 @@ source before it was changed. The list with each cause and check is
   `reflectionsAreOnOrOff`, `projectorLightOnlyAddsLight`,
   `hologramGlowRisesWithItsSetting`.
 
+## Plasma as a gas in 3D — 2026-12-23
+
+- `DecorationCatalogue` marks the middle layers of the five blades
+  `plasma: true` (a theme file may too, `ThemePackage`). In a solid scene
+  `DecorationScene.scene` takes those strips out of the surface and gives
+  their centre lines as `plasma` (`colour`, `core`, `finish`, `lines`); a
+  blade with nothing but plasma then has no surface maps. Flat panels draw
+  the strips as before.
+- `DecorationTubes::addPlasma` makes one round tube along each line, 1.25
+  times as thick as the blade, closed ones without a seam
+  (`DecorationSolid`, part `plasma`). Its vertices carry the place along the
+  tube in radii and the round section's axes.
+- `PlasmaColumn` (`plasma-column.frag`) works out each pixel's line of sight
+  through the round section and how near it comes to five threads, lines
+  whose place in the section changes by smooth noise along the tube and in
+  time (Max, "Optical Models for Direct Volume Rendering", 1995; hashes by
+  Dave Hoskins, MIT). It covers what is behind it by its depth and is
+  blended with its alpha multiplied in. `PlasmaStand` draws the same on the
+  round stands.
+- `halo` is Panels > Glow, 0 to 1: from the brightest thread alone to all of
+  them added up, above 1, which the view's glow spreads.
+- As a hologram the column wears `hologram-surface`, as every other part.
+- Tests: `DecorationLightingTest::plasmaIsARoundColumn`,
+  `tst_DecorationScene`, `ThemePackageTest`,
+  `RendererCapabilityTest::decorationsStandAsSolids`.
+
 ## Plasma blades: opening and hilt — 2026-12-23
 
 - `DecorationCatalogue`: `hilt` (`at` start or middle, `mouth`, `cap`) on the
@@ -116,7 +159,14 @@ source before it was changed. The list with each cause and check is
   `segmentGeometry` (`hilt`), as long as `hiltRoomAt`. In a bar
   `placeBarHilt` looks for free room (`DecorationScene.freePlace`), then
   under the widgets, and parts the nearest group of icons only in a full
-  bar. A bar starts its first icons after a hilt at its start
+  bar: `barGroup` tells with `hiltAt` and `hiltExtra` where the group opens
+  and by how much, so that the hilt stands in the middle of the opening with
+  any number of icons. A full vertical curve grows by the hilt's length, a
+  flat Möbius strip's lobes start past it (`lobeTravel`; five icons or fewer
+  on a very small strip may still touch it), and a 3D ring's centre line
+  starts at the top (`hiltAtTop`), where the icons part. The plasma's lines
+  stop at the hilt (`clearOfHilt`). A bar starts its first icons after a hilt
+  at its start
   (`barHiltSpan`), and its menu cap is as long as the hilt's end piece.
 - `covers` on a decoration's part keeps the light from shining through it.
 - `measureSurfaceTone` waits until the blades are out and leaves the hilt
@@ -125,8 +175,11 @@ source before it was changed. The list with each cause and check is
   text from Plasma's theme: the dock and bar keep it false and set
   `textColor` themselves.
 - Tests: `tst_DecorationScene`, `tst_DockGeometry` (`test_aHiltPartsTheRow`,
-  `test_aHiltPartsOneSegment`), `tst_DockWindowPolicy::test_onSpan`,
-  `tst_PanelScene::test_iconsStayOffAHilt`, `tst_PanelDecoration2D`
+  `test_aHiltPartsOneSegment`, `test_aFullVerticalCurveKeepsTheHiltClear`,
+  `test_aFullMobiusStripKeepsTheHiltClear`, `test_aTurnedRowStaysInItsBox`),
+  `tst_DockWindowPolicy::test_onSpan`,
+  `tst_PanelScene` (`test_iconsStayOffAHilt`,
+  `test_aPartedGroupStandsClearOfTheHilt`), `tst_PanelDecoration2D`
   (`test_aBladeComesOutOfItsHilt`,
   `test_aHiddenPanelsBladeOpensAsItShows`).
 
@@ -1471,8 +1524,11 @@ mode's, up to the screen's ends, and leaves it out of the window's input
 shape and of `barGeometry`. In 3D the reach is read from the view's own
 `drawnBounds` (`PanelScene.barGlowBounds`).
 Studio's `panelGlowDrawn` mirrors `PanelScene.panelGlows` (hologram, segments
-on a free panel, a decoration, in 3D the platform's texture); the stands' own
-rule (`standGlowFits`) is unchanged. `glowFitsPanel` goes by the renderer in
+on a free panel, a decoration, in 3D the platform's texture) and offers Glow
+for a 3D panel that wears a plasma blade, where it brightens the plasma
+(`panelGlowApplies` in `SettingsPopup`); another decoration's panel keeps a
+saved Glow without it widening the light. The stands' own rule
+(`standGlowFits`) is unchanged. `glowFitsPanel` goes by the renderer in
 use, not the one asked for. Tests: `panelGlowIsOfferedWhereItIsDrawn`,
 `edgePanelGlowAgreesWithTheView`, tst_BarView, tst_DockWindowPolicy.
 
@@ -2332,8 +2388,11 @@ Plasma widgets in bars.
   `org.archdock.ArchDock` appears) or from `ARCHDOCK_BARS_RECORDS_FILE`;
   without an answer the bars stay; a bar no longer listed goes with its
   containment, its widgets' settings and places kept in the layout file's
-  KeptBars group (at most 100 bars) and given back when a bar with that id is
-  listed again. One per session: `org.archdock.ArchDock.Bars`, `/Bars`
+  KeptBars group (at most 100 bars) before any new bar is made
+  (`BarCorona::keepForLater`). A new bar takes them by its own id, by the id
+  it had before it was removed (`BarRecord::formerId`), or by one of its
+  widgets' keys (`keptBarFor`); the copy goes once the bar stands under its
+  own id again. One per session: `org.archdock.ArchDock.Bars`, `/Bars`
   `quit()`.
 - **Backend**: `PanelHost::edgeHost` ("plasma" or "bar"; protected schema
   key `edgeHost`), `PanelRegistry::addPanel(edge, type, edgeHost)`.

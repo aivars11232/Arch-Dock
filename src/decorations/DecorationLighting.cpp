@@ -374,7 +374,7 @@ std::vector<float> partHalfWidth(const std::vector<float> &distance, int w, int 
     for (float d : distance)
         if (d > 0) ++start[std::size_t(bucketOf(d)) + 1];
     for (int b = 0; b < buckets; ++b) start[std::size_t(b) + 1] += start[std::size_t(b)];
-    std::vector<int> order(std::size_t(start[std::size_t(buckets)]));
+    std::vector<int> order(static_cast<std::size_t>(start[std::size_t(buckets)]));
     for (std::size_t i = 0; i < distance.size(); ++i)
         if (distance[i] > 0) order[std::size_t(start[std::size_t(bucketOf(distance[i]))]++)] = int(i);
     for (int p : order)

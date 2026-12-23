@@ -4028,7 +4028,11 @@ private slots:
                 {QStringLiteral("indexes"), QVariantList{0, 1, 2, 0, 2, 3}},
                 {QStringLiteral("rimOffset"), 3}, {QStringLiteral("rimCount"), 3}};
         };
-        std::unique_ptr<QObject> model(component.createWithInitialProperties({{QStringLiteral("meshData"), mesh(1)}}));
+        const QVariantMap material{{QStringLiteral("format"), QStringLiteral("org.archdock.material")},
+            {QStringLiteral("baseColor"), QStringLiteral("#406080")}, {QStringLiteral("emissiveColor"), QStringLiteral("#000000")},
+            {QStringLiteral("emissiveStrength"), 0.0}, {QStringLiteral("metalness"), 0.3}, {QStringLiteral("roughness"), 0.45}};
+        std::unique_ptr<QObject> model(component.createWithInitialProperties({
+            {QStringLiteral("meshData"), mesh(1)}, {QStringLiteral("materialData"), material}}));
         QVERIFY2(model != nullptr, qPrintable(component.errorString()));
         QVERIFY(model->property("meshReady").toBool());
         QCOMPARE(model->property("rimCount").toInt(), 3);

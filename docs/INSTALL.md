@@ -334,7 +334,7 @@ settings, user profiles and managed assets, user panel/icon presets and defaults
 managed theme sources, and profile shortcuts. Installed immutable built-ins,
 generated render caches, hidden temporary data and files that are not Arch Dock
 data, such as scripts and programs, are excluded; a data file marked executable
-is saved without that mark. Symbolic links are refused. Copies are bounded to 256 MiB and 4096 files,
+is saved without that mark. Symbolic links are refused. Copies are bounded to 512 MiB and 4096 files,
 owner-only, and verified with SHA256 before publishing the manifest. External
 source artwork is preserved in place during legacy migration; migration writes
 its managed copy only after a pre-migration snapshot succeeds.

@@ -1,9 +1,25 @@
 # Changelog
 
+## Plasma blades look like plasma in 3D — 2026-12-23
+
+- **The light of the five plasma blades is a gas with currents in it.** On a
+  3D panel it was a round rod of one even light, more like a lamp. It is now
+  a see-through column in the blade's colour, with thin, nearly white threads
+  that wander through it, twist round each other, go out and light up again,
+  as in a plasma lamp. Stands with the panel's look do the same on a disc of
+  dark glass, their threads running from the middle to the rim.
+- **Panels > Glow makes it brighter.** At 0 (the usual) the threads are seen
+  one by one. Raised, they melt into a bright light that shines round the
+  panel; Glow reach says how far. Both settings are now offered on a 3D panel
+  that wears a plasma blade. The Glow of an earlier look no longer changes how
+  far other decorations' lights spread.
+- **Reflections is offered only where something mirrors**: on 3D panels, with
+  3D icons, and with icon styles that have a reflection of their own.
+
 ## A search for faults over the whole of Arch Dock — 2026-12-23
 
 Every part of Arch Dock was read for faults before this update; these were
-found and corrected.
+found and corrected. Then the corrected program was read once more in full.
 
 **Places and screens**
 
@@ -29,6 +45,13 @@ found and corrected.
 - A removed panel brought back has its own settings, also when a preset is
   the default for new panels. Changing a switched-off panel no longer makes
   an empty Plasma panel for it.
+- A panel that Plasma lost during an update or a profile change is put back
+  as soon as that has ended.
+- After a display is plugged in or out, panels and bars hide for the windows
+  of their own display, a free panel still knows the display it belongs to,
+  and Panel Studio offers the edges that are really free.
+- A free panel that has to make room for another one while Panel Studio is
+  open keeps the place it moved to.
 
 **Icons and applications**
 
@@ -51,6 +74,9 @@ found and corrected.
 - The number of icons that fit on a 3D free panel is right again after Arch
   Dock restarts. Spacing 0 on an edge panel no longer gives its icons more
   room than Spacing 1.
+- The icons of a free panel turned with Layout angle stay on the panel; they
+  used to stand up to 220 px beside it. A long Spiral no longer leaves out
+  its last icon.
 - Old folder previews are cleaned up; the newest 1,000 are kept.
 
 **Looks and motion**
@@ -60,9 +86,16 @@ found and corrected.
   along, unless you set the icon size yourself.
 - On a Radial panel the Twin Plasma Blade's hilt and the Raptor Hull's
   launcher seat stand in the middle of the arc instead of on the first icon.
-  On a Star panel the icons leave room for the hilt. On Spiral, Grid and
-  Floating panels, whose icons cannot make room, the twin blade is drawn
-  without its hilt.
+  On a Star panel, a full Vertical curve and a flat Möbius Strip the icons
+  leave room for the hilt, and on a 3D ring it stands where they part. With
+  an odd number of icons, or only one, the hilt stands exactly in the gap.
+  On Spiral, Grid and Floating panels, whose icons cannot make room, the twin
+  blade is drawn without its hilt.
+- The Twin Plasma Blade's hilt is dark metal in 3D and on holographic panels
+  too, as it is on flat ones.
+- The Rainbow finish of holographic panels also shows on the plasma blades.
+  A white, grey or black Light colour gives light without a colour instead of
+  a red one.
 - Icons that travel round a panel move across a small gap instead of jumping
   over it, no longer flip from behind a 3D Möbius Strip to its front, and no
   longer jump one place after every round when a decoration has a seat for
@@ -91,8 +124,10 @@ found and corrected.
 - A glowing bar that hides no longer stays up over the windows after the
   pointer touches the display's edge just beside it.
 - Plasma widgets in a bar keep their settings and places when you switch to a
-  profile without that bar and back, or remove the bar and bring it back. A
-  widget brought back with Undo stays on its bar, at its old place.
+  profile without that bar and back, or remove the bar and bring it back,
+  also after Arch Dock was restarted in between. A widget brought back with
+  Undo stays on its bar, at its old place.
+- A group of widgets dragged to a free part of a bar stays there.
 - Move left and Move right on Panel Studio's Widgets page move a widget again
   after something on that bar was dragged.
 - A widget installed while Arch Dock runs can be put on a bar at once, and
@@ -125,6 +160,11 @@ found and corrected.
   goes to another panel.
 - A panel's thickness or length changed elsewhere while a new edge waits is
   kept on the new edge. "Placement detail" names the setting Plasma refused.
+- An icon size changed together with the panel's thickness is no longer lost.
+- A profile may carry up to 256 MiB of pictures (32 MiB before); a larger one
+  is refused with a plain sentence.
+- When Quit is refused because a profile is just being applied, Arch Dock
+  starts again as usual at the next login.
 - The open section and the chosen place stay highlighted when they are
   clicked again. The "Browse themes" button, which led to a page without
   themes, is gone.

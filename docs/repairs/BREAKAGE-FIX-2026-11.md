@@ -868,7 +868,8 @@ starting.
   lost, screens that changed, Plasma's panels put back after Plasma
   restarted); and a bar's Plasma widgets, whose own settings and Remove act
   in the bars' program (a widget removed from a bar during an update comes
-  back after it).
+  back after it). A panel Plasma lost during an update is made again only
+  once the update has ended.
 - **Quit.** Before the password is accepted, Quit stops the update first,
   then Arch Dock quits. During Update Now's second look on GitHub it waits
   until that look ends: the look asks GitHub up to three times, one after
