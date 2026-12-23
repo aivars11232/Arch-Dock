@@ -2040,7 +2040,9 @@ Item {
         return camera.mapPositionToScene(Qt.vector3d((point.x - width / 2) * factor,
             (height / 2 - point.y) * factor, -depth))
     }
-    // The view's own picking, at a point in the panel's coordinates.
+    // The view's own picking, at a point in the panel's coordinates. Only the
+    // handles are pickable: for each pickable mesh Qt builds and keeps a tree
+    // of all its triangles, more memory than a decoration's mesh itself.
     function pickAllAt(x, y) { return view.pickAll(x + overflowX, y + overflowY) }
     // The curve a folder's contents follow ("Along the dock"): the dock's
     // own track round the folder, `outward` pixels further out on the
@@ -4647,7 +4649,6 @@ Item {
                         }
                         Model {
                             id: glyphModel
-                            pickable: true
                             objectName: "mesh-glyph-" + entryNode.index
                             source: "#Rectangle"
                             visible: entryNode.visual !== null && root.collapseProgress < 1
@@ -4798,7 +4799,6 @@ Item {
                 // Under a decoration it is not drawn; its mesh stays the
                 // panel's shape for input.
                 visible: !root.decorationShown
-                pickable: true
                 underGlow: root.platformGlowMesh !== null
                 depthBias: root.underStandsBias + (underGlow ? 10 : 0)
                 meshData: root.platformMesh

@@ -1,5 +1,7 @@
 #include "MeshGeometry.h"
 
+#include "DecorationWorker.h"
+
 #include <QVector3D>
 
 #include <algorithm>
@@ -82,4 +84,5 @@ void MeshGeometry::draw(const QByteArray &points, const QByteArray &corners, boo
         }
     }
     update();
+    ArchDock::DecorationWorker::tidyLater();
 }

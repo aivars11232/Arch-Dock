@@ -47,6 +47,11 @@
 - `DecorationBaker::makeSolid` works out the solid's levels on the worker
   and empties the surface's `cover`, `rise` and edge maps once its mesh is
   cut.
+- Fifteen seconds after the last job or mesh `DecorationWorker` lets its
+  scripts go and hands the freed memory back (`malloc_trim`, 4 to 5 ms in
+  plasmashell, on the worker's thread). Only the 3D edit's handles are
+  pickable: for every pickable mesh Qt keeps a tree of its triangles (12 MB
+  for a decoration), and nothing else asks Qt what lies under a point.
 
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 

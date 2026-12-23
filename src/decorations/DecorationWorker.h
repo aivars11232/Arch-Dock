@@ -41,6 +41,10 @@ enum Turn { InTurn, Soon };
 // Runs `job` on the worker's thread after the jobs of its kind posted
 // before it.
 void post(std::function<void(DecorationScripts &)> job, Turn turn = InTurn);
+// A look has been built: once nothing new has been for a while, the scripts
+// and the memory the building no longer needs go back to the system. Posting
+// a job says so too.
+void tidyLater();
 // True once the application has started to quit: a job then stops.
 bool stopping();
 } // namespace DecorationWorker

@@ -7,10 +7,15 @@
 #include <QObject>
 #include <QRegularExpression>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <deque>
 #include <memory>
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace ArchDock
 {
@@ -82,6 +87,10 @@ namespace
 
 std::atomic<bool> quitting{false};
 
+// How long nothing new has to be built before the worker tidies up: longer
+// than the pauses of someone trying looks in the Studio.
+constexpr int quietMilliseconds = 15'000;
+
 // Lives on the worker's thread with the scripts, and is deleted there when
 // the thread ends.
 class WorkerContext : public QObject
@@ -91,6 +100,26 @@ public:
     // The jobs waiting, by their turn (DecorationWorker::Turn).
     QMutex mutex;
     std::deque<std::function<void(DecorationScripts &)>> waiting[2];
+    QTimer quiet{this};
+
+    WorkerContext()
+    {
+        quiet.setSingleShot(true);
+        quiet.setInterval(quietMilliseconds);
+        connect(&quiet, &QTimer::timeout, this, &WorkerContext::tidy);
+    }
+
+    // Building a look takes many times the memory the look keeps, and what
+    // is freed stays with the program: tens of megabytes no one uses. The
+    // scripts load again in a moment when they are wanted.
+    void tidy()
+    {
+        if (quitting) return;
+        scripts.reset();
+#ifdef __GLIBC__
+        malloc_trim(0);
+#endif
+    }
 
     void runNext()
     {
@@ -105,6 +134,7 @@ public:
         if (quitting) return;
         if (!scripts) scripts = std::make_unique<DecorationScripts>();
         job(*scripts);
+        quiet.start();
     }
 };
 
@@ -157,6 +187,13 @@ void DecorationWorker::post(std::function<void(DecorationScripts &)> job, Turn t
         context->waiting[turn].push_back(std::move(job));
     }
     QMetaObject::invokeMethod(context, [context]() { context->runNext(); }, Qt::QueuedConnection);
+}
+
+void DecorationWorker::tidyLater()
+{
+    if (quitting) return;
+    WorkerContext *context = worker()->context;
+    QMetaObject::invokeMethod(context, [context]() { context->quiet.start(); }, Qt::QueuedConnection);
 }
 
 bool DecorationWorker::stopping()

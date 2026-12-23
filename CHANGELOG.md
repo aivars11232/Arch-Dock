@@ -35,8 +35,11 @@
   panel's slow float are drawn thirty times a second while the pointer is
   away from every panel, and at the screen's full rate while it is over one.
   They move as fast as before.
-- **3D decorations keep less in memory:** what was needed only while one was
-  being made is let go once it stands.
+- **Less memory.** Building a look takes many times the memory the look
+  keeps, and the rest stayed with Plasma. It goes back to the system a
+  quarter of a minute after the last change, and what 3D decorations needed
+  only while being made at once. Plasma with a holographic 3D ring of three
+  icons keeps 242 MB of its own at rest, 334 before.
 
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 

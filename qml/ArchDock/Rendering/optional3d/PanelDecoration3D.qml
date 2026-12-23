@@ -327,7 +327,6 @@ Node {
             objectName: "mesh-platform-decoration"
             depthBias: root.depthBias
             visible: root.ready
-            pickable: true
             geometry: DecorationSolid { id: solidGeometry; baker: decorationBaker }
             materials: root.hologram ? hologramSolid : surfaceMaterial
         }
@@ -337,7 +336,6 @@ Node {
             objectName: "mesh-platform-decoration-tubes"
             depthBias: root.depthBias
             visible: root.ready
-            pickable: true
             geometry: DecorationSolid { baker: decorationBaker; part: "tubes" }
             materials: root.hologram ? hologramTubes : tubeMaterial
         }
