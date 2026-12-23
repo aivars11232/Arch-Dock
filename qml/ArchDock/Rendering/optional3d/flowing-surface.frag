@@ -27,7 +27,10 @@ vec3 flowDirection(vec3 v)
 void MAIN()
 {
     vec2 flow1 = vec2(flowUv.x + flowOffset, flowUv.y);
-    vec2 flow2 = vec2(flowUv.x * 1.7 - flowOffset * 0.6, flowUv.y * 1.7 + flowOffset * 0.2);
+    // Whole repeats along the band, and one whole repeat of drift per loop:
+    // the layer meets itself where the band closes and where the loop starts
+    // over.
+    vec2 flow2 = vec2(flowUv.x * 2.0 - flowOffset, flowUv.y * 1.7);
     vec3 r1 = texture(reliefMap, flow1).xyz * 2.0 - 1.0;
     vec3 r2 = texture(reliefMap, flow2).xyz * 2.0 - 1.0;
     vec2 bend = (r1.xy + r2.xy) * 0.5;
@@ -46,8 +49,9 @@ void MAIN()
         c = mix(c, under, (1.0 - heat) * heatUnder * 0.5);
         heat = max(heat, heatUnder * (1.0 - heat) * 0.5);
         // Two shimmers per loop, so the light never jumps when the loop
-        // starts over.
-        float shimmer = 0.5 + 0.5 * sin(flowOffset * 12.566371 + flowUv.x * 12.0 + flowUv.y * 3.0);
+        // starts over, and two per repeat of the texture, so it meets itself
+        // where the band closes.
+        float shimmer = 0.5 + 0.5 * sin(flowOffset * 12.566371 + flowUv.x * 12.566371 + flowUv.y * 3.0);
         vec3 lava = toLinear(c);
         BASE_COLOR = vec4(lava, 1.0);
         EMISSIVE_COLOR = lava * heat * (1.3 + 0.6 * shimmer);

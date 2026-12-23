@@ -187,6 +187,82 @@ TestCase {
         }, 4000, "the light moves along the band")
     }
 
+    // The moving light runs the whole way round a closed shape, the side from
+    // its last corner back to its first with it, in stretches short enough to
+    // slide along a side instead of lighting it whole; along an open panel it
+    // ends where the panel does.
+    function test_movingLightRunsRoundEverySide_data() {
+        return ["river", "magma", "plasma", "futuristic"].map(look => ({ tag: look, look: look }))
+    }
+
+    function test_movingLightRunsRoundEverySide(data) {
+        const sceneOf = function(layout) {
+            const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, {
+                panelDefinition: { layout: layout, layoutRadius: 300, iconSize: 52,
+                    appearance: data.look, opacity: 1, rendererTier: "procedural2d" }
+            })
+            verify(scene)
+            verify(waitForRendering(scene))
+            return scene
+        }
+        for (const layout of ["triangle", "square", "star", "circular", "mobius"]) {
+            const scene = sceneOf(layout)
+            const surface = scene.visualPanel
+            verify(surface.surfacePath.closed)
+            const corners = surface.surfacePath.points
+            const track = surface.lightTrack()
+            const end = track[track.length - 1]
+            verify(track.length >= 60, layout + ": in short stretches: " + track.length)
+            fuzzyCompare(end.x, corners[0].x, 1e-6, layout + ": back at the first corner")
+            fuzzyCompare(end.y, corners[0].y, 1e-6)
+            fuzzyCompare(end.at, 1, 1e-9, layout + ": one whole round")
+            scene.visible = false
+        }
+        const arc = sceneOf("arc")
+        const open = arc.visualPanel
+        verify(!open.surfacePath.closed)
+        const line = open.surfacePath.points, run = open.lightTrack()
+        fuzzyCompare(run[run.length - 1].x, line[line.length - 1].x, 1e-6, "an open panel's light ends with it")
+        fuzzyCompare(run[run.length - 1].y, line[line.length - 1].y, 1e-6)
+    }
+
+    // The river's gleam is drawn on the side that closes a square as well.
+    function test_gleamShowsOnTheClosingSide() {
+        const scene = createTemporaryObject(sceneComponent, captureWindow.contentItem, {
+            panelDefinition: { layout: "square", layoutRadius: 300, iconSize: 52,
+                appearance: "river", opacity: 1, rendererTier: "procedural2d" }
+        })
+        verify(scene)
+        verify(waitForRendering(scene))
+        const surface = scene.visualPanel
+        tryCompare(surface, "materialReady", true)
+        const gleams = findChild(scene, "procedural-material-energy")
+        tryCompare(gleams, "visible", true)
+        const corners = surface.surfacePath.points
+        compare(corners.length, 4)
+        const middle = { x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2 }
+        const brightness = function() {
+            captureWindow.update()
+            const picture = grabImage(surface)
+            let sum = 0
+            for (let dx = -3; dx <= 3; ++dx)
+                for (let dy = -3; dy <= 3; ++dy) {
+                    const x = Math.round(middle.x) + dx, y = Math.round(middle.y) + dy
+                    sum += picture.red(x, y) + picture.green(x, y) + picture.blue(x, y)
+                }
+            return sum / 147
+        }
+        // Half-way round no gleam is near the middle of the last side; seven
+        // eighths of the way round the first stands on it.
+        surface.energyPhase = 0.5
+        gleams.requestPaint()
+        wait(500)
+        const plain = brightness()
+        surface.energyPhase = 0.875
+        gleams.requestPaint()
+        tryVerify(() => brightness() > plain + 10, 4000, "the gleam lights the closing side")
+    }
+
     function test_tintKeepsTexture_data() {
         return looks.map(look => ({ tag: look, look: look }))
     }

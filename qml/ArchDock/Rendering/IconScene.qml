@@ -190,9 +190,11 @@ Item {
     // jumps back (a piece of the panel's decoration on its top would).
     readonly property int pedestalLoops: pedestalAnimation === "float" ? 4 : 1
     readonly property real pedestalPhase: pedestalMotion.phase * pedestalLoops
+    // It rests while the icon is not seen, as a hologram does, and keeps its
+    // place: the stand goes on from there.
     SteadyPhase {
         id: pedestalMotion
-        running: root.pedestalMotionActive
+        running: root.pedestalMotionActive && root.shown && root.windowShown
         duration: root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
     }
     property real logicalSize: 52
@@ -474,7 +476,7 @@ Item {
     // layer; till it is made, and where objects cannot be made, the glyph
     // layer's picture, taken small, gives the solid its outline from its own
     // transparency (IconSolid.js), the scene scaling its depth. Taken anew
-    // when the icon changes.
+    // when the icon changes, or the way it lies in its layer (solidLayout).
     property real solidDepth: 0
     // "auto": made at once from the picture, a block or rounded by the
     // picture's own kind; "rounded": the picture's parts inflated into
@@ -501,8 +503,8 @@ Item {
     readonly property bool flatSolidShown: flatSolidWanted && solidMesh !== null && solidPictureUrl.length > 0
         && flatSolidLoader.status === Loader.Ready
     // The picture a flat panel's solid wears: a copy of the icon's picture
-    // saved among the session's passing files (one per picture, written
-    // over) and loaded by the 3D view as an ordinary picture. Qt Quick 3D
+    // saved among the session's passing files (one per picture as drawn,
+    // written over) and loaded by the 3D view as an ordinary picture. Qt Quick 3D
     // refreshes a picture taken from a live layer every frame, even after
     // the layer's item is gone, and crashed doing so.
     property string solidPictureUrl: ""
@@ -521,7 +523,11 @@ Item {
         }
         const pixels = Math.max(64, Math.min(512, Math.ceil(logicalSize * Math.max(1, Screen.devicePixelRatio) * 2)))
         const folder = String(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)).replace(/^file:\/\//, "")
-        const path = folder + "/" + solidPictureName([resolvedIconSource, pixels, glyphTint, glyphIsMask].join("|"))
+        // Named by all that decides what the picture shows, and by the
+        // program: panels, bars and Panel Studio keep their pictures in one
+        // folder and never write over each other's with another.
+        const path = folder + "/" + solidPictureName([Qt.application.name, resolvedIconSource, pixels, solidLayout,
+            glyph.scale, glyph.opacity, styleState.reflectionOpacity].join("|"))
         grabGlyph(function(result) {
             if (result.saveToFile(path))
                 root.solidPictureUrl = "file://" + path
@@ -589,7 +595,29 @@ Item {
     readonly property bool solidWanted: (meshVisualActive || flatSolidWanted) && solidDepth > 0
     property var solidMesh: null
     readonly property bool solidModelled: solidRelief === "modelled" && solidModel.ready
+    // How the icon's picture lies in the glyph layer at rest, and how it is
+    // coloured. The solid is cut from that layer and wears a still picture of
+    // it, so both are taken anew when this changes. The icon style is named,
+    // as two styles may differ only in the scale they show the picture at.
+    // What a hover or a press does to the picture is left out: the solid is
+    // not cut again for it.
+    readonly property string solidLayout: [logicalSize, glyph.width, glyph.height, tileRenderingEnabled,
+        tileRenderingEnabled ? [tileValue("iconTileIconScale", 100, 25, 150), tileValue("iconTileIconOffsetX", 0, -40, 40),
+                                tileValue("iconTileIconOffsetY", 0, -40, 40)].join(" ") : "",
+        glyphTint, glyphIsMask, resolvedIconStyle.styleId,
+        styledLayersActive && showReflection && styleReflection.layerCount > 0].join("|")
+    // The layout the solid was last taken with.
+    property string solidLayoutTaken: ""
+    onSolidLayoutChanged: if (solidWanted) solidLayoutSettle.restart()
+    // Once the layout has stood still for a moment: a slider being dragged
+    // does not cut a solid and save a picture for every step.
+    Timer {
+        id: solidLayoutSettle
+        interval: 120
+        onTriggered: if (root.solidWanted && root.solidLayout !== root.solidLayoutTaken) root.refreshSolid()
+    }
     function refreshSolid() {
+        solidLayoutTaken = solidLayout
         if (!solidWanted) {
             solidCutter.cancel()
             solidMesh = null
@@ -1602,21 +1630,6 @@ Item {
                 }
             }
 
-            Kirigami.Icon {
-                anchors.horizontalCenter: glyph.horizontalCenter
-                anchors.top: glyph.bottom
-                anchors.topMargin: -root.logicalSize * 0.08
-                width: glyph.width
-                height: glyph.height * 0.28
-                source: glyph.source
-                opacity: !root.styledLayersActive && root.showReflection
-                    ? 0.16 : 0
-                transform: Scale {
-                    yScale: -0.28
-                    origin.y: 0
-                }
-            }
-
             IconStyle2D {
                 id: styleReflection
 
@@ -1814,7 +1827,11 @@ Item {
             urgent: root.urgent
             windowCount: root.windowCount
             reducedMotion: root.reducedMotion
+            seen: root.shown && root.windowShown
             style: root.resolvedIndicatorStyle
+            // No longer than a plain icon's picture is wide, so that it never
+            // reaches under the icons beside it.
+            maximumLength: root.logicalSize * 0.72
             anchors.horizontalCenter: root.vertical
                 ? undefined : parent.horizontalCenter
             anchors.verticalCenter: root.vertical

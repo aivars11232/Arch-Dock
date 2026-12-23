@@ -202,6 +202,62 @@ TestCase {
         scene.parent = testCase
     }
 
+    // A 3D icon follows the way its picture is laid out: another size or place
+    // on its tile, or another icon size, and its solid and its picture are
+    // taken anew. A hover, which some icon styles answer by scaling the
+    // picture, takes nothing anew.
+    function test_solidFollowsItsPicturesLayout() {
+        const style = styleWith({ states: [{ id: "normal", glyphOpacity: 1, glyphScale: 1 },
+                                           { id: "hover", glyphOpacity: 1, glyphScale: 0.8 }] })
+        const values = { solidOnFlat: true, solidDepth: 0.5, solidRelief: "rounded", iconStyleDefinition: style,
+                         tileSettings: ({ iconTileIconScale: 100 }) }
+        const scene = createScene(values)
+        tryVerify(() => scene.solidPictureUrl.length > 0, 5000)
+        wait(300)
+        let picture = scene.solidPictureUrl
+        const restingLayout = scene.solidLayout
+        scene.hovered = true
+        compare(scene.glyphItem.scale, 0.8, "the picture shrinks under the pointer")
+        compare(scene.solidLayout, restingLayout, "which is not another layout")
+        wait(300)
+        compare(scene.solidPictureUrl, picture, "and takes no new picture")
+        scene.hovered = false
+
+        // As a slider is dragged: only the last step is taken.
+        let taken = 0
+        const count = function() { ++taken }
+        scene.solidPictureUrlChanged.connect(count)
+        for (const share of [90, 80, 70, 60]) {
+            scene.tileSettings = ({ iconTileIconScale: share })
+            wait(5)
+        }
+        tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a smaller picture on the tile")
+        wait(300)
+        compare(taken, 1, "one picture for the whole drag")
+        scene.solidPictureUrlChanged.disconnect(count)
+        picture = scene.solidPictureUrl
+        scene.tileSettings = ({ iconTileIconScale: 60, iconTileIconOffsetX: 10 })
+        tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a picture moved on the tile")
+        picture = scene.solidPictureUrl
+        scene.logicalSize = 96
+        tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a larger icon")
+
+        // Another icon of the same application, laid out differently, keeps
+        // its own picture; laid out the same, it shares it.
+        const other = createScene(values)
+        tryVerify(() => other.solidPictureUrl.length > 0, 5000)
+        wait(300)
+        verify(other.solidPictureUrl !== scene.solidPictureUrl, "two layouts, two files")
+        scene.tileSettings = values.tileSettings
+        scene.logicalSize = 64
+        tryVerify(() => scene.solidPictureUrl === other.solidPictureUrl, 5000, "one layout, one file")
+
+        // An icon style that differs only in how large it shows the picture.
+        scene.iconStyleDefinition = styleWith({ id: "smaller-style",
+                                                states: [{ id: "normal", glyphOpacity: 1, glyphScale: 0.6 }] })
+        tryVerify(() => scene.solidPictureUrl !== other.solidPictureUrl, 5000, "another icon style")
+    }
+
     // No picture is taken of an icon being taken apart or not yet whole,
     // and an answer that comes after the icon went is dropped.
     function test_noPictureOfAnIconGoingAway() {
@@ -304,6 +360,25 @@ TestCase {
         scene.shown = true
         verify(scene.hologramMoving, "moving again once it is seen")
         compare(HologramClock.holders, held + 1)
+    }
+
+    // So does a stand's motion, which keeps its place: the stand neither
+    // jumps as its panel is covered nor as it is seen again.
+    function test_standRestsWhileItsPanelIsNotSeen() {
+        const held = MotionClock.holders
+        const scene = createScene({ tileSettings: ({ pedestalShape: "hexagon", pedestalAnimation: "spin" }),
+                                    reducedMotion: false })
+        compare(MotionClock.holders, held + 1, "moving while its panel is seen")
+        tryVerify(() => scene.pedestalPhase > 0, 3000)
+        scene.shown = false
+        compare(MotionClock.holders, held, "resting while it is not")
+        const rested = scene.pedestalPhase
+        verify(scene.pedestalMotionActive && rested > 0, "where it was")
+        wait(150)
+        compare(scene.pedestalPhase, rested)
+        scene.shown = true
+        compare(MotionClock.holders, held + 1, "moving again once it is seen")
+        tryVerify(() => scene.pedestalPhase > rested, 3000, "from where it was")
     }
 
     function test_standsTurnAwayFromTheScreenEdge() {
@@ -562,6 +637,22 @@ TestCase {
         compare(scene.progressSlotActive, true)
         verify(scene.badgeItem !== null)
         verify(scene.progressItem !== null)
+    }
+
+    // The icon's picture layer, which its solid and its hologram are made
+    // from, holds the picture once: a flat icon is mirrored nowhere, whatever
+    // Reflections says.
+    function test_flatIconHoldsItsPictureOnce() {
+        for (const reflection of [true, false]) {
+            const scene = createScene({ showReflection: reflection })
+            const layers = scene.glyphLayerItem.children
+            let pictures = 0
+            for (let index = 0; index < layers.length; ++index) {
+                if (layers[index].source !== undefined)
+                    ++pictures
+            }
+            compare(pictures, 1, "the icon's picture alone, Reflections " + reflection)
+        }
     }
 
     function test_explicitVisualStates() {
@@ -909,6 +1000,49 @@ TestCase {
         compare(scene.indicatorItem.resolvedLength, 14)
         compare(scene.indicatorItem.pulseEnabled, false)
         compare(scene.indicatorItem.indicatorColor.toString(), "#ff3344")
+    }
+
+    // The pulse of an application asking for attention rests where nobody
+    // sees it: on a covered or hidden panel, and with the marks switched off.
+    function test_attentionPulseRestsWhileItIsNotSeen() {
+        const scene = createScene({ running: true, urgent: true, reducedMotion: false })
+        const mark = scene.indicatorItem
+        verify(mark.visible && mark.pulseEnabled)
+        const rests = function(what) {
+            const from = mark.opacity
+            for (let look = 0; look < 6; ++look) {
+                wait(50)
+                compare(mark.opacity, from, what)
+            }
+        }
+        const pulses = function(what) {
+            const from = mark.opacity
+            tryVerify(() => mark.opacity !== from, 2000, what)
+        }
+        pulses("it pulses while its panel is seen")
+        scene.shown = false
+        rests("at rest while the panel is not seen")
+        scene.shown = true
+        pulses("again once it is")
+        scene.showIndicator = false
+        rests("at rest with the marks switched off")
+        scene.showIndicator = true
+        pulses("again once they are on")
+    }
+
+    // The mark grows with its application's windows, no longer than the icon's
+    // picture is wide.
+    function test_runningMarkStaysUnderItsIcon() {
+        for (const vertical of [false, true]) {
+            const scene = createScene({ running: true, vertical: vertical, windowCount: 3 })
+            const mark = scene.indicatorItem
+            const length = function() { return vertical ? mark.height : mark.width }
+            compare(length(), 12, "three windows")
+            scene.windowCount = 5
+            compare(length(), 20, "five windows, a longer mark")
+            scene.windowCount = 40
+            fuzzyCompare(length(), scene.logicalSize * 0.72, 1e-6, "forty windows, inside the icon")
+        }
     }
 
     // How far an icon reaches from its middle at rest, as an edge panel that

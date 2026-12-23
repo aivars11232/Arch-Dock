@@ -398,7 +398,16 @@
     "iconSize": {"probe": "frame", "value": 72, "alternate": 40},
     "spacing": {"probe": "frame", "value": 24, "alternate": 4},
     "iconStyle": {"probe": "frame", "value": "metallic-blue", "alternate": "neon-green"},
-    "showReflections": {"probe": "frame"},
+    "showReflections": {
+      "probe": "runtime",
+      "consumers": [
+        ["plasma-dock-widget/contents/ui/main.qml", "showReflection: root.configuration.showReflections"],
+        ["qml/ArchDock/Rendering/PanelScene.qml", "[\"showReflections\", \"reflections\"]"],
+        ["qml/ArchDock/Rendering/IconScene.qml", "visible: root.styledLayersActive && root.showReflection"],
+        ["qml/ArchDock/Rendering/optional3d/IconSolidView.qml", "icon.showReflection === true"]
+      ],
+      "proof": "edge-panel-3d-smoke: reflectionsAreOnOrOff; a flat panel shows it only on 3D icons and on icon styles with a reflection of their own"
+    },
     "iconShape": {"probe": "hoverFrame", "value": "circle", "alternate": "square"},
     "iconDiameter": {"probe": "frame", "needsShaders": ["true3d"], "value": 70},
     "iconLogoSize": {"probe": "frame", "needsShaders": ["true3d"], "value": 60},

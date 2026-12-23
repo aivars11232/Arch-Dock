@@ -317,7 +317,8 @@ Item {
                     context.drawImage(source, x, y, repeatWidth, repeatHeight)
             context.restore()
         }
-        if (lookGlow > 0) {
+        // None round a band, which fills its panel's depth (as in onPaint).
+        if (lookGlow > 0 && !(Number(geometry.bandWidth || 0) > 0)) {
             context.save()
             context.globalCompositeOperation = "destination-over"
             context.shadowColor = surfaceStyle.shadow
@@ -390,18 +391,40 @@ Item {
         return data
     }
 
+    // The track as the moving light runs along it, back to its first point
+    // where it is closed: each point with its share of the way round (`at`).
+    // The sides of a square, a star or another shape of few pieces are cut
+    // into short stretches, as many round the track as a ring has, so that
+    // the light slides along them.
+    function lightTrack() {
+        const points = surfacePath.points
+        const count = points.length
+        if (count < 2) return []
+        const last = surfacePath.closed ? count : count - 1
+        const stretches = Math.max(1, Math.round(72 / last))
+        const track = [{ x: points[0].x, y: points[0].y, at: 0 }]
+        for (let i = 1; i <= last; ++i) {
+            const a = points[i - 1], b = points[i % count]
+            for (let stretch = 1; stretch <= stretches; ++stretch) {
+                const part = stretch / stretches
+                track.push({ x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part,
+                             at: (i - 1 + part) / count })
+            }
+        }
+        return track
+    }
+
     // The light sliding along a flowing look on a flat panel: the river's
     // three pale gleams, or the magma's two broad hot streaks adding their
     // light to the crust. Each is a soft stretch of light that laps the
     // band a whole number of times per round of the phase, so nothing
     // jumps when the phase wraps.
-    function paintFlowingLight(context, points) {
+    function paintFlowingLight(context, track) {
         const lava = surfaceStyle.lava
         context.lineCap = "round"
         context.lineJoin = "round"
         if (lava) context.globalCompositeOperation = "lighter"
         const width = surfaceStyle.lineWidth
-        const count = points.length
         const bands = lava ? 2 : 3
         for (let band = 0; band < bands; ++band) {
             const speed = band + 1
@@ -409,16 +432,16 @@ Item {
             const offset = band * 0.37
             const peak = lava ? 0.3 - band * 0.08 : 0.28 - band * 0.05
             context.lineWidth = Math.max(1, width * (lava ? 0.8 - band * 0.25 : 0.5 - band * 0.12))
-            for (let i = 1; i < count; ++i) {
-                let place = (i / count - (energyPhase * speed + offset)) % 1
+            for (let i = 1; i < track.length; ++i) {
+                let place = (track[i].at - (energyPhase * speed + offset)) % 1
                 if (place < 0) place += 1
                 const near = Math.min(place, 1 - place)
                 const light = Math.exp(-(near / spread) * (near / spread)) * peak
                 if (light < 0.01) continue
                 context.strokeStyle = (lava ? "rgba(255,170,60," : "rgba(220,240,255,") + light.toFixed(3) + ")"
                 context.beginPath()
-                context.moveTo(points[i - 1].x, points[i - 1].y)
-                context.lineTo(points[i].x, points[i].y)
+                context.moveTo(track[i - 1].x, track[i - 1].y)
+                context.lineTo(track[i].x, track[i].y)
                 context.stroke()
             }
         }
@@ -723,20 +746,21 @@ Item {
                 return
             }
             if (root.surfaceStyle.water || root.surfaceStyle.lava) {
-                root.paintFlowingLight(context, points)
+                root.paintFlowingLight(context, root.lightTrack())
                 return
             }
             // Aurora's light is all in its curtains.
             if (root.surfaceStyle.clearGround) return
             context.lineWidth = root.appearance === "plasma" ? 3 : 1.6
-            for (let i = 1; i < points.length; ++i) {
-                const wave = (i / points.length - root.energyPhase + 1) % 1
+            const track = root.lightTrack()
+            for (let i = 1; i < track.length; ++i) {
+                const wave = (track[i].at - root.energyPhase + 1) % 1
                 context.strokeStyle = "rgba(225,250,255," + Math.min(1, root.lookGlow *
                     (root.appearance === "plasma" ? Math.max(0, 1 - wave * 4)
                         : 0.2 + 0.4 * (1 + Math.sin(wave * Math.PI * 6)))) + ")"
                 context.beginPath()
-                context.moveTo(points[i-1].x, points[i-1].y)
-                context.lineTo(points[i].x, points[i].y)
+                context.moveTo(track[i - 1].x, track[i - 1].y)
+                context.lineTo(track[i].x, track[i].y)
                 context.stroke()
             }
         }

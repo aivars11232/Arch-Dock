@@ -12,7 +12,12 @@ Rectangle {
     property bool urgent: false
     property int windowCount: 1
     property bool reducedMotion: false
+    // Whether the panel it is on can be seen, as its host tells: the pulse
+    // rests while it cannot.
+    property bool seen: true
     property var style: ({})
+    // How far it grows with its windows.
+    property real maximumLength: Infinity
 
     readonly property string mode: String(style.mode || "bar").toLowerCase()
     readonly property real resolvedThickness: Math.max(1, Number(
@@ -20,8 +25,8 @@ Rectangle {
     readonly property real resolvedLength: Math.max(
         resolvedThickness,
         Number(style.length || (active ? Kirigami.Units.gridUnit
-            : Math.max(5, Math.max(1, windowCount)
-                * Number(style.windowStep || 4)))))
+            : Math.min(maximumLength, Math.max(5, Math.max(1, windowCount)
+                * Number(style.windowStep || 4))))))
     readonly property bool pulseEnabled: urgent && !reducedMotion
         && style.pulse !== false
     readonly property color indicatorColor: urgent
@@ -41,7 +46,7 @@ Rectangle {
     color: indicatorColor
 
     SequentialAnimation on opacity {
-        running: root.pulseEnabled
+        running: root.pulseEnabled && root.visible && root.seen
         loops: Animation.Infinite
         NumberAnimation { from: 1; to: 0.35; duration: 420 }
         NumberAnimation { from: 0.35; to: 1; duration: 420 }

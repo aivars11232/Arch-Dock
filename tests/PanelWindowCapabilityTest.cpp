@@ -3760,6 +3760,8 @@ void PanelWindowCapabilityTest::edgeBandsOfferNoNeonOrAuroraGlow()
     QVERIFY(!flat.isEmpty());
     QVERIFY(flat.contains(QStringLiteral("context.shadowColor = root.lookGlow > 0 "
                                          "&& !(Number(root.geometry.bandWidth || 0) > 0)")));
+    // Nor does a picture's, a river's or a magma's band get one.
+    QVERIFY(flat.contains(QStringLiteral("if (lookGlow > 0 && !(Number(geometry.bandWidth || 0) > 0)) {")));
     const qsizetype curtains = flat.indexOf(QStringLiteral("if (root.surfaceStyle.clearGround) return"));
     QVERIFY(curtains >= 0);
     QVERIFY(curtains < flat.indexOf(QStringLiteral("context.strokeStyle = \"rgba(225,250,255,\" + Math.min(1, root.lookGlow *")));

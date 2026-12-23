@@ -667,6 +667,52 @@ private slots:
                 QVERIFY2(!flows[flowIndex].isNull(), qPrintable(look));
                 if (!evidence.isEmpty()) QVERIFY(flows[flowIndex].save(QDir(evidence).filePath("flow-" + look + ".png")));
                 ++flowIndex;
+                // The end of the flow's loop looks as its start does, though
+                // half-way round it looks different: nothing jumps as the
+                // loop starts over. Told by the magma, whose second layer shows
+                // its own lava; the river's second layer runs the same way.
+                if (look == QStringLiteral("magma"))
+                {
+                    QObject *flowing = objectValue(platformNode->property("reliefMaterial"));
+                    const QVariant resting = flowing->property("flowOffset");
+                    QVERIFY(resting.isValid());
+                    const auto drawnAt = [&](double offset, const QImage &before) {
+                        flowing->setProperty("flowOffset", offset);
+                        QImage picture;
+                        (void)QTest::qWaitFor([&]() {
+                            picture = pixels();
+                            return !picture.isNull() && picture != before;
+                        }, 5000);
+                        // Till the picture stands still.
+                        (void)QTest::qWaitFor([&]() {
+                            QTest::qWait(200);
+                            const QImage last = picture;
+                            picture = pixels();
+                            return picture == last;
+                        });
+                        return picture;
+                    };
+                    const auto difference = [](const QImage &a, const QImage &b) {
+                        double sum = 0;
+                        for (int y = 0; y < a.height(); ++y)
+                            for (int x = 0; x < a.width(); ++x)
+                            {
+                                const QRgb one = a.pixel(x, y), other = b.pixel(x, y);
+                                sum += std::abs(qRed(one) - qRed(other)) + std::abs(qGreen(one) - qGreen(other))
+                                    + std::abs(qBlue(one) - qBlue(other));
+                            }
+                        return sum;
+                    };
+                    const QImage start = drawnAt(0.0, QImage());
+                    const QImage half = drawnAt(0.5, start);
+                    const QImage end = drawnAt(1.0, half);
+                    QVERIFY(!start.isNull() && start.size() == half.size() && start.size() == end.size());
+                    const double across = difference(start, half), closing = difference(start, end);
+                    QVERIFY2(across > 0 && closing < across / 10,
+                             qPrintable(QStringLiteral("the loop's end differs from its start by %1, its middle by %2")
+                                            .arg(closing).arg(across)));
+                    flowing->setProperty("flowOffset", resting);
+                }
                 if (look == QStringLiteral("river")) {
                     // The water mirrors the icons: the mirror sheet holds one
                     // picture per icon, and the water changes when the mirror
@@ -7291,6 +7337,13 @@ void RendererCapabilityTest::edgeStandsStandUnderTheirIcons()
         standMoved = standMoved || std::abs(standNow().second - bobFrom.second) > 0.5;
     }
     QVERIFY2(standMoved, "the stand bobs");
+    // Float turns the stands slowly on, a whole turn round, instead of
+    // jumping back after a quarter of one.
+    apply({{QStringLiteral("pedestalShape"), QStringLiteral("hexagon")},
+           {QStringLiteral("pedestalAnimation"), QStringLiteral("float")},
+           {QStringLiteral("pedestalAnimationSpeed"), 5.0}});
+    QTRY_VERIFY2_WITH_TIMEOUT(renderer->property("pedestalTurn").toDouble() > 100,
+                              "a floating stand turns past a quarter turn", 10000);
     // A stand reaching almost to the near camera (an Orb at its greatest
     // Thickness) cannot be measured as seen: its icon keeps to the panel,
     // where its outline from far away puts it, instead of being thrown far

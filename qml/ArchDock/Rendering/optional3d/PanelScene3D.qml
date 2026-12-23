@@ -937,16 +937,20 @@ Item {
     // behind the one before it.
     readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
-    readonly property real pedestalPhase: pedestalMotion.phase
+    // One loop of the motion is one step of its phase; Float's quarter turn a
+    // loop runs on over four loops, so that it ends in a whole turn and never
+    // jumps back (as on a flat panel, IconScene).
+    readonly property int pedestalLoops: pedestalAnimation === "float" ? 4 : 1
+    readonly property real pedestalPhase: pedestalMotion.phase * pedestalLoops
     // The stands' own turn now (degrees): Spin's whole turns, Float's slow
-    // quarter turn.
+    // quarter turn a loop.
     readonly property real pedestalTurn: !pedestalMotionActive ? 0
         : pedestalAnimation === "spin" ? pedestalPhase * 360
         : pedestalAnimation === "float" ? pedestalPhase * 90 : 0
     SteadyPhase {
         id: pedestalMotion
         running: root.pedestalMotionActive
-        duration: 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
+        duration: root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
     }
     // Holograms (the Hologram tabs): the icons' solids, the stands and the
     // platform drawn as light (HologramSurface), each icon floating over
