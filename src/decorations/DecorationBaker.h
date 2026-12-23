@@ -92,6 +92,10 @@ class DecorationBaker : public QObject
     // side of its line); 0 on a free panel.
     Q_PROPERTY(qreal reachIn READ reachIn NOTIFY baked)
     Q_PROPERTY(qreal reachOut READ reachOut NOTIFY baked)
+    // The same as designed, before the band was drawn smaller to fit, in
+    // half-widths of the band.
+    Q_PROPERTY(qreal designedIn READ designedIn NOTIFY baked)
+    Q_PROPERTY(qreal designedOut READ designedOut NOTIFY baked)
     // Where the decoration's launcher seat is, in the path's pixels:
     // { x, y, size }, or null when it has none.
     Q_PROPERTY(QVariant launcher READ launcher NOTIFY baked)
@@ -164,6 +168,8 @@ public:
     qreal drawnHalfWidth() const { return m_drawnHalfWidth; }
     qreal reachIn() const { return m_reachIn; }
     qreal reachOut() const { return m_reachOut; }
+    qreal designedIn() const { return m_designedIn; }
+    qreal designedOut() const { return m_designedOut; }
     QVariant launcher() const { return m_launcher; }
     QVariantList lightSpots() const { return m_lightSpots; }
     QString error() const { return m_error; }
@@ -201,7 +207,7 @@ public:
     Q_INVOKABLE QRectF lightRect(const QString &name) const;
 
     // A frame lit on the worker's thread.
-    void acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach,
+    void acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach, QPointF designed,
                      const QVariant &launcher, const QVariantList &lightSpots, const ArchDock::DecorationBake &bake);
     // A solid made on the worker's thread.
     void acceptSolid(int generation, qreal halfWidth, const QVariant &launcher, const QVariantList &lightSpots,
@@ -245,6 +251,8 @@ private:
     qreal m_drawnHalfWidth = 0;
     qreal m_reachIn = 0;
     qreal m_reachOut = 0;
+    qreal m_designedIn = 0;
+    qreal m_designedOut = 0;
     QVariant m_launcher;
     QVariantList m_lightSpots;
     QString m_error;

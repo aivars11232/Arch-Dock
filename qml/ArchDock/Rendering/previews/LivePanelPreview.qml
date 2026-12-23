@@ -64,13 +64,21 @@ Item {
         const needed = panelScene.edgeLookLength + panelScene.madeDecorationAlong
         return Math.max(set, side > 0 ? Math.min(needed, side - 16) : needed)
     }
-    // How thick that panel is, across its edge.
+    // How thick that panel is set to be, across its edge.
     readonly property real edgeThickness: {
         if (!drawsEdgePanel)
             return 0
         const key = drawnMode === "vertical" ? "width" : "height"
         const value = Number(definitionValue(panelDefinition, "placement", key, key, 0))
         return isFinite(value) && value > 0 ? value : 0
+    }
+    // How thick it is: a Plasma panel grows for a decoration that rises past
+    // its band, up to half its screen, as Arch Dock makes it.
+    readonly property real drawnThickness: {
+        const wanted = edgeHost === "plasma" && edgeThickness > 0 ? panelScene.thicknessWanted : 0
+        const definition = panelDefinition || ({})
+        const across = Number((drawnMode === "vertical" ? definition.screenWidth : definition.screenHeight) || 0)
+        return Math.max(edgeThickness, across > 0 ? Math.min(wanted, Math.floor(across / 2)) : wanted)
     }
     // The dock's own row, from the panel's settings alone, as the dock widget
     // lays an edge panel's row out: its cell, and the room it keeps round its
@@ -158,11 +166,12 @@ Item {
             return Qt.rect(0, 0, 0, 0)
         const side = drawnMode === "vertical"
         const effect = panelScene.effectBounds
-        const thick = edgeThickness > 0 ? edgeThickness : (side ? panelScene.width : panelScene.height)
-        let left = side ? panelScene.width / 2 - thick / 2 : Number(effect.x)
-        let right = side ? panelScene.width / 2 + thick / 2 : Number(effect.x) + Number(effect.width)
-        let top = side ? Number(effect.y) : panelScene.height / 2 - thick / 2
-        let bottom = side ? Number(effect.y) + Number(effect.height) : panelScene.height / 2 + thick / 2
+        const thick = drawnThickness > 0 ? drawnThickness : (side ? panelScene.width : panelScene.height)
+        const middle = side ? panelScene.width / 2 - panelScene.rowShift.x : panelScene.height / 2 - panelScene.rowShift.y
+        let left = side ? middle - thick / 2 : Number(effect.x)
+        let right = side ? middle + thick / 2 : Number(effect.x) + Number(effect.width)
+        let top = side ? Number(effect.y) : middle - thick / 2
+        let bottom = side ? Number(effect.y) + Number(effect.height) : middle + thick / 2
         const room = panelScene.pedestalHeadroom
         const motion = Number(dockRow.motionRoom) || 0
         const cells = panelScene.entryRects || []
@@ -395,7 +404,8 @@ Item {
             rotationAnimationEnabled: root.animateRotation
             // A panel along an edge as thick as the dock widget gives it: a
             // Plasma panel its own thickness, a bar the depth its look spans.
-            panelThickness: root.edgeHost === "plasma" ? root.edgeThickness : 0
+            panelThickness: root.edgeHost === "plasma" ? root.drawnThickness : 0
+            setThickness: root.edgeHost === "plasma" ? root.edgeThickness : 0
             // A Plasma-held panel filling its edge or set to a length (Fit
             // content off) runs it, as the dock does.
             panelLength: root.edgeHost === "plasma" && root.drawsEdgePanel

@@ -173,6 +173,9 @@ function reachAcross(scene, path) {
 // What the baker needs before the frames: how many there are (0 for a still
 // decoration), the loop's length in seconds, and the half-width the band is
 // drawn at - smaller than asked when an edge panel is too thin to hold it.
+// For an edge panel also how far the decoration reaches from its line each
+// way as designed, in half-widths of its band: a Plasma panel is made as
+// thick as that asks.
 function prepare(text) {
     const input = inputOf(text)
     const decoration = decorationOf(input)
@@ -182,6 +185,7 @@ function prepare(text) {
     // How far the fitted band reaches from its line, each way: a decoration
     // may lean to one side of it.
     let reachOut = 0, reachIn = 0
+    let designedOut = 0, designedIn = 0
     if (input.fit) {
         const probeLayout = laidOut(input, halfWidth)
         const probe = Scene.scene(decoration, probeLayout.path, halfWidth, probeLayout.slots, { choices: input.choices || ({}) })
@@ -189,13 +193,16 @@ function prepare(text) {
         const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
         const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
         const fitted = Math.max(4, halfWidth * share)
-        reachOut = reach.out * fitted / halfWidth
-        reachIn = reach.in * fitted / halfWidth
+        designedOut = reach.out / halfWidth
+        designedIn = reach.in / halfWidth
+        reachOut = designedOut * fitted
+        reachIn = designedIn * fitted
         halfWidth = fitted
     }
     const frames = input.animated ? Scene.motionFrames(decoration) : 0
     return JSON.stringify({ frames: frames, loop: frames ? Scene.motionLoop(decoration) : 0, halfWidth: halfWidth,
-                            reachOut: reachOut, reachIn: reachIn })
+                            reachOut: reachOut, reachIn: reachIn,
+                            designedOut: designedOut, designedIn: designedIn })
 }
 
 // The point `distance` pixels along a path from its first point.

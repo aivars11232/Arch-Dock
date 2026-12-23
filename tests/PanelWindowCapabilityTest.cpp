@@ -1036,6 +1036,7 @@ private slots:
     void presetTrialLeavesAGrownPanelsLengthToPlasma();
     void plasmaPanelsMoveOnWhenAnEarlierOneGrows();
     void plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom();
+    void aTallDecorationMakesItsPlasmaPanelThicker();
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
     void switchedOffPanelsGiveTheirEdgeBack_data();
     void switchedOffPanelsGiveTheirEdgeBack();
@@ -1761,9 +1762,12 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
 
     // In 3D: what the platform is textured with, the flat look only where
     // the platform wears it - a Möbius strip's band too.
+    // The flat look is chosen while the panel is flat.
     QVERIFY(apply(free, {{"rendererTier", "true3d"}}));
     QVERIFY(offered(free));
+    QVERIFY(apply(free, {{"rendererTier", "procedural2d"}}));
     QVERIFY(apply(free, {{"appearance", "organic"}}));
+    QVERIFY(apply(free, {{"rendererTier", "true3d"}}));
     QVERIFY(!offered(free));
     QVERIFY(apply(free, {{"layout", "mobius"}}));
     QVERIFY(!offered(free));
@@ -1776,7 +1780,8 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
 
     // A free panel divided into segments is drawn as strips with no glow;
     // one along a screen edge keeps its look, and its glow, behind them.
-    QVERIFY(apply(free, {{"rendererTier", "procedural2d"}, {"layout", "horizontal"}, {"appearance", "neon"}}));
+    QVERIFY(apply(free, {{"rendererTier", "procedural2d"}, {"layout", "horizontal"}}));
+    QVERIFY(apply(free, {{"appearance", "neon"}}));
     QVERIFY(offered(free));
     const auto divided = [&](const QString &panel) {
         ArchDock::PanelSegmentDefinition second;
@@ -5914,6 +5919,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("presetTrialLeavesAGrownPanelsLengthToPlasma"),
         QStringLiteral("plasmaPanelsMoveOnWhenAnEarlierOneGrows"),
         QStringLiteral("plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom"),
+        QStringLiteral("aTallDecorationMakesItsPlasmaPanelThicker"),
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
@@ -10597,6 +10603,82 @@ void PanelWindowCapabilityTest::switchedOffPanelsHoldNothingUp()
     QVERIFY(window.setPanelVisible(panel, true));
     QCOMPARE(bus.shell.madeOn, QStringList{panel});
     QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+}
+
+// A decoration that rises past its band makes the Plasma panel as thick as
+// its dock says it needs, at most half the screen; the thickness set stays
+// the panel's own. While that is not known (Arch Dock or the dock just
+// started, another decoration being made) the panel stays as thick as it is.
+// Dragged in Plasma's edit mode the thickness set follows, and without the
+// decoration the panel is as thick as set.
+void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.host.playsPlasma = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCOMPARE(screen.size(), QSize(800, 600));
+    const QString panel = QStringLiteral("bottom");
+    const QString hull = QStringLiteral("raptor-hull");
+    const auto thickness = [&bus] { return bus.shell.host.values.value(QStringLiteral("height")); };
+    // As Plasma kept it from before Arch Dock started.
+    bus.shell.host.values.insert(QStringLiteral("height"), 148);
+    QVERIFY(holdEditedPanel(window, *registry,
+                            {{QStringLiteral("width"), 400}, {QStringLiteral("panelDecoration"), hull}}));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(thickness(), 148);
+
+    const auto dockTells = [&](int thick, const QString &wearing)
+    {
+        const QRectF held(200, screen.height() - thickness(), 400, thickness());
+        (void)window.nativePanelHostState(panel, {{QStringLiteral("x"), held.x()}, {QStringLiteral("y"), held.y()},
+                                                  {QStringLiteral("width"), held.width()},
+                                                  {QStringLiteral("height"), held.height()},
+                                                  {QStringLiteral("thick"), thick},
+                                                  {QStringLiteral("wearing"), wearing}});
+    };
+    const auto settled = [&window]
+    {
+        return QTest::qWaitFor([&window] { return !window.edgePlanDueForTesting(); }, 5000) && panelPassesOver(window);
+    };
+    dockTells(164, hull);
+    QTRY_COMPARE(thickness(), 164);
+    QCOMPARE(edgePanelSettings(*registry, panel), QStringLiteral("bottom|center|none|400|76|false"));
+    // Not known: the decoration being made anew, or another one measured.
+    dockTells(-1, hull);
+    QVERIFY(settled());
+    QCOMPARE(thickness(), 164);
+    dockTells(120, QStringLiteral("starship-hull"));
+    QVERIFY(settled());
+    QCOMPARE(thickness(), 164);
+    // No thicker than half the screen, whatever it asks for.
+    dockTells(400, hull);
+    QTRY_COMPARE(thickness(), 300);
+    dockTells(164, hull);
+    QTRY_COMPARE(thickness(), 164);
+
+    // Dragged thicker in Plasma: the thickness set and the icons follow, and
+    // the dock then asks for what its larger decoration needs.
+    QVERIFY(editInPlasma(window, bus.shell, {{QStringLiteral("height"), 205}}));
+    QTRY_COMPARE(edgePanelSettings(*registry, panel), QStringLiteral("bottom|center|none|400|89|false"));
+    QCOMPARE(registry->panelValue(panel, QStringLiteral("iconSize")).toInt(), 65);
+    dockTells(204, hull);
+    QTRY_COMPARE(thickness(), 204);
+
+    // Without a decoration, as thick as set.
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelDecoration"), QString()}}));
+    dockTells(0, QString());
+    QTRY_COMPARE(thickness(), 89);
+    QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty());
 }
 
 // The live applet's resting presentation state is
@@ -15599,7 +15681,18 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("Binding on gateThickness { when: !root.plasmaEditMode value: root.edgeThickness"),
              QStringLiteral("readonly property bool growthKeptInPanel: !freeSurface "
                             "&& (plasmaPanel !== null ? !dockReachesPastPanel : drawsBarSurface && !reachesPastPanel)"),
-             QStringLiteral("growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0"),
+             QStringLiteral("growthRoom: root.growthKeptInPanel "
+                            "? Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross) : 0"),
+             // A decoration rising past its band asks Arch Dock for a
+             // thicker panel, the band as wide as the thickness set holds
+             // it, and the row stands where its scene says.
+             QStringLiteral("thick: DockWindowPolicy.thicknessAsked(settingsAnswered, "
+                            "activeDockRepresentation.scene.thicknessWanted, plasmaMargin), "
+                            "wearing: String(activeDockRepresentation.scene.panelDecoration || \"\")"),
+             QStringLiteral("setThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.setCrossSize"),
+             QStringLiteral("panelThickness: root.freeSurface ? 0 : root.bandCrossSize"),
+             QStringLiteral(": Number(decorationAlongRoom.offsetX || 0) + rowShift.x + "),
+             QStringLiteral(": Number(decorationAlongRoom.offsetY || 0) + rowShift.y + "),
              QStringLiteral("motionKeptInPanel: root.growthKeptInPanel"),
              QStringLiteral("clipsAlong: !root.standsOrHolograms && !root.panelGlowsPast"),
              QStringLiteral("readonly property rect panelWindowRect: Window.window "

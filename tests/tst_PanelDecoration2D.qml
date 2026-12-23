@@ -6,8 +6,9 @@ import ArchDock.Decorations 1.0
 
 // The decoration renderer on a flat panel: a decoration is worked out and
 // lit off the panel's thread, shows its lights in their own layers, plays
-// its motion as a loop of frames, fits an edge panel's thickness and
-// reaches out of a free panel's box as far as it is drawn.
+// its motion as a loop of frames, fits an edge panel's thickness, asks a
+// Plasma panel for the thickness that holds it whole, and reaches out of a
+// free panel's box as far as it is drawn.
 TestCase {
     id: testCase
     name: "PanelDecoration2D"
@@ -164,6 +165,98 @@ TestCase {
         const box = renderer.baker.bounds
         verify(box.y + halo >= 32 - 2 && box.y + box.height - halo <= 96 + 2,
                JSON.stringify(box) + " halo " + halo)
+    }
+
+    function test_aTallDecorationAsksForAThickerPanel_data() {
+        return [{ tag: "bottom", edge: "bottom", toEdge: 1 }, { tag: "top", edge: "top", toEdge: -1 }]
+    }
+
+    // The raptor's dome rises far past its hull. In a panel as thick as set
+    // it is drawn small; it asks for the thickness that holds it whole with
+    // its hull as wide as that thickness holds it, and in a panel that thick
+    // it is drawn so, all of it inside, the row standing nearer the screen's
+    // edge to give the dome its room. What it asks for does not follow the
+    // thickness it is given.
+    function test_aTallDecorationAsksForAThickerPanel(data) {
+        const geometry = Object.assign({}, rowGeometry(5), { height: 128 })
+        const renderer = made({ decoration: "raptor-hull", geometry: geometry, edge: data.edge, setThickness: 68,
+                                panelThickness: 68, iconCentres: centresOn(geometry, 5), animated: false })
+        compare(renderer.thicknessWanted, -1, "not known before it is made")
+        tryVerify(function() { return renderer.rendererReady }, 30000)
+        const wanted = renderer.thicknessWanted, band = renderer.setBand
+        compare(band, 30)
+        verify(wanted > 130 && wanted < 150, "asks for " + wanted)
+        compare(renderer.rowShift, 0, "the row stays in the middle until the panel has grown")
+        verify(renderer.baker.drawnHalfWidth < band / 2, "drawn small: " + renderer.baker.drawnHalfWidth)
+
+        renderer.panelThickness = wanted
+        tryVerify(function() { return Math.abs(renderer.baker.drawnHalfWidth - band) < 0.5 }, 30000,
+                  "drawn at its own width")
+        compare(renderer.thicknessWanted, wanted)
+        verify(renderer.rowShift > 25 && renderer.rowShift < 40, "row " + renderer.rowShift)
+        compare(renderer.rowShiftAcross, data.toEdge * renderer.rowShift)
+        compare(renderer.windowFar - renderer.windowNear, wanted)
+        const line = renderer.decorationPath.points[0].y
+        const edgeward = data.toEdge > 0 ? renderer.windowFar - line : line - renderer.windowNear
+        const inward = data.toEdge > 0 ? line - renderer.windowNear : renderer.windowFar - line
+        verify(edgeward >= renderer.baker.reachIn + renderer.barMargin - 1
+               && inward >= renderer.baker.reachOut + renderer.barMargin - 1,
+               [edgeward, renderer.baker.reachIn, inward, renderer.baker.reachOut].join(" "))
+        verify(edgeward >= renderer.iconSize / 2, "its icons inside the panel too")
+
+        // In a panel set thick enough it asks for nothing, the hull as wide
+        // as it was designed.
+        renderer.setThickness = 200
+        renderer.panelThickness = 200
+        tryVerify(function() { return Math.abs(renderer.baker.drawnHalfWidth - renderer.halfWidth) < 0.5 }, 30000)
+        compare(renderer.thicknessWanted, 0)
+    }
+
+    function test_whatAsksForNoThickerPanel_data() {
+        return [
+            { tag: "a hull as wide as its band", decoration: "starship-hull", properties: { edge: "bottom", panelThickness: 68 } },
+            { tag: "a free panel", decoration: "raptor-hull", properties: {} },
+            { tag: "a bar", decoration: "raptor-hull",
+              properties: { edge: "bottom", barWindow: { x: 0, y: 30, width: 400, height: 68 } } }
+        ]
+    }
+
+    function test_whatAsksForNoThickerPanel(data) {
+        const geometry = Object.assign({}, rowGeometry(5), { height: 128 })
+        const renderer = made(Object.assign({ decoration: data.decoration, geometry: geometry, animated: false,
+                                              iconCentres: centresOn(geometry, 5) }, data.properties))
+        tryVerify(function() { return renderer.rendererReady }, 30000)
+        compare(renderer.thicknessWanted, 0)
+        compare(renderer.rowShift, 0)
+    }
+
+    // The scene tells its host what the decoration asks for and how far to
+    // place the scene from the panel's middle.
+    function test_theSceneStandsWhereItsTallDecorationHasRoom_data() {
+        return [{ tag: "bottom", edge: "bottom", x: 0, y: 1 }, { tag: "top", edge: "top", x: 0, y: -1 },
+                { tag: "left", edge: "left", x: -1, y: 0 }, { tag: "right", edge: "right", x: 1, y: 0 }]
+    }
+
+    function test_theSceneStandsWhereItsTallDecorationHasRoom(data) {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 200, y: 20, panelThickness: 60, setThickness: 60, orderedEntries: sceneEntries(),
+            entryDelegateContext: { hostKind: "native", vertical: data.x !== 0 },
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", edge: data.edge,
+                                               layout: data.x !== 0 ? "vertical" : "horizontal" }) })
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 30000)
+        tryVerify(function() { return scene.thicknessWanted > 60 })
+        compare(scene.rowShift.x, 0)
+        compare(scene.rowShift.y, 0)
+        scene.panelThickness = scene.thicknessWanted
+        tryVerify(function() { return Math.abs(scene.rowShift.x) + Math.abs(scene.rowShift.y) > 10 }, 30000)
+        compare(Math.sign(scene.rowShift.x), data.x)
+        compare(Math.sign(scene.rowShift.y), data.y)
+        // Plain again, the scene stands in the middle and asks for nothing.
+        scene.panelDefinition = sceneDefinition({ edge: data.edge, layout: data.x !== 0 ? "vertical" : "horizontal" })
+        tryVerify(function() { return scene.thicknessWanted === 0 })
+        compare(scene.rowShift.x, 0)
+        compare(scene.rowShift.y, 0)
     }
 
     function sceneDefinition(overrides) {

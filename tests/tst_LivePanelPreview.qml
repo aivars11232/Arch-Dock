@@ -307,6 +307,7 @@ TestCase {
     // rules: its stands point away from that edge and its decoration faces
     // into the screen.
     function test_edgePanelPictureStandsOnItsOwnEdge(data) {
+        failOnWarning(/Binding loop detected/)
         const side = data.edge === "left" || data.edge === "right"
         const preview = createEdgePreview(data.edge, data.host,
             { pedestalShape: "column", panelDecoration: "wizard-arches" })
@@ -321,7 +322,7 @@ TestCase {
             compare(icon.panelThickness, 76)
         }
         if (data.host === "plasma") {
-            compare(scene.panelThickness, 76)
+            compare(scene.setThickness, 76)
             compare(scene.surfaceSpanThickness, 0)
             verify(scene.edgePanelBand)
         } else {
@@ -336,7 +337,18 @@ TestCase {
         tryVerify(function() { return decoration.item !== null })
         compare(decoration.item.edge, data.edge)
         if (data.host === "plasma") {
-            compare(decoration.item.panelThickness, 76)
+            compare(decoration.item.setThickness, 76)
+            // The arches rise past their band: the panel is as thick as
+            // they ask, as on the desktop.
+            tryVerify(function() { return scene.thicknessWanted > 100 }, 30000)
+            compare(preview.drawnThickness, scene.thicknessWanted)
+            compare(scene.panelThickness, scene.thicknessWanted)
+            const across = side ? scene.rowShift.x : scene.rowShift.y
+            verify(data.edge === "bottom" || data.edge === "right" ? across > 0 : across < 0, "row " + across)
+            const shown = preview.edgeShownArea, middle = (side ? scene.width : scene.height) / 2 - across
+            verify((side ? shown.x : shown.y) <= middle - scene.panelThickness / 2 + 0.5
+                   && (side ? shown.x + shown.width : shown.y + shown.height) >= middle + scene.panelThickness / 2 - 0.5,
+                   "the whole panel in the picture")
         } else {
             const window = decoration.item.barWindow
             verify(window !== null)

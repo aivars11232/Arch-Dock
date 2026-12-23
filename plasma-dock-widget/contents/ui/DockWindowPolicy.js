@@ -157,6 +157,24 @@ function plasmaLengthChoice(inPlasmaPanel, dynamic, lengthMode) {
     return String(lengthMode || "").trim().toLowerCase() === "fill" ? "fill" : "fixed";
 }
 
+// What Plasma keeps free round the dock across the panel (its look's margins,
+// the same at every thickness but the smallest): how much thicker the panel
+// is than the dock in it. Between a new thickness and the dock's new size
+// the difference says nothing; no margins are that large.
+function plasmaMargin(panelThickness, dockAcross) {
+    const margin = Number(panelThickness) - Number(dockAcross);
+    return dockAcross > 0 && margin > 0 && margin <= 48 ? margin : 0;
+}
+
+// How thick the dock asks its Plasma panel to be: what its decoration wants
+// (PanelScene.thicknessWanted) with Plasma's margins round it; 0 for no more
+// than the thickness set, -1 while it is not known.
+function thicknessAsked(known, wanted, margin) {
+    if (!known || !(wanted >= 0))
+        return -1;
+    return wanted > 0 ? Math.ceil(wanted + Math.max(0, margin)) : 0;
+}
+
 // How long the dock asks its Plasma panel to be along the edge (its
 // preferred length there), or -1 to ask nothing. Set to a length (Custom),
 // Plasma holds the panel between the length set and the room Arch Dock

@@ -166,6 +166,27 @@ inline bool plasmaRulerMovedTheLimits(const PlasmaPanelHostSettings &before, con
     return false;
 }
 
+// The thickness set for a panel its decoration makes thicker (`shown` when
+// Plasma's editing began), once the editing made it `dragged` thick. The
+// panel's icons and its decoration follow the thickness set, and the
+// decoration decides how thick the panel is: so set, it comes out about as
+// thick as it was dragged. Icons that fill the panel are its thickness less
+// 24 (PanelWindow's rule for a new thickness), others keep their share of it.
+inline int thicknessSetByDrag(const QVariantMap &record, int shown, int dragged)
+{
+    const int set = record.value(isSideEdge(record.value(QStringLiteral("edge")).toString())
+                                     ? QStringLiteral("width")
+                                     : QStringLiteral("height"))
+                        .toInt();
+    if (shown <= set || set <= 0 || dragged == shown)
+    {
+        return dragged == shown ? set : dragged;
+    }
+    const double share = double(dragged) / shown;
+    const int icon = record.value(QStringLiteral("iconSize"), 52).toInt();
+    return icon == std::clamp(set - 24, 24, 128) ? qRound(icon * share) + 24 : qRound(set * share);
+}
+
 inline QVariantMap settingsFromPlasmaEdit(const QVariantMap &record,
                                           const PlasmaPanelHostSettings &before,
                                           const PlasmaPanelHostSettings &after,

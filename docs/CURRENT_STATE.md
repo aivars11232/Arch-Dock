@@ -1011,6 +1011,26 @@ not pinned do not count, and items past 20 from before stay. The dock says why
 on the panel (`explainRefusedDrop`). Test:
 `edgePanelsHoldTwentyIcons`.
 
+A flat Plasma-held panel grows thicker for a decoration that rises past its
+band. DecorationJob tells the reach as designed (`DecorationBaker.designedOut`,
+`designedIn`, in half-widths of the band); PanelDecoration2D's
+`thicknessWanted` is that reach with the band as wide as the thickness set
+(`setThickness`) holds it, 0 where it needs less than a tenth more than set, -1
+until the decoration is made, and `rowShift` stands the row off the panel's
+middle by what the higher side needs once the panel is thick enough. The dock
+reports it with Plasma's margins added as `thick`, and the decoration as
+`wearing` (`nativePanelHostState`; DockWindowPolicy `plasmaMargin`,
+`thicknessAsked`). `PanelWindow::thicknessForDecoration` caps it at half the
+screen; the placement asks for the larger of it and the thickness set, and
+`planEdgesAgain` asks again when it changes. While it is not known (a start,
+another decoration) `NativePanelPlacement::thickerStays` leaves a thicker panel
+as it is. `thicknessSetByDrag` reads a thickness dragged in Plasma's edit mode
+as the one set. Bars fit their decoration instead. Tests: `panel-grows-test`
+`aTallDecorationMakesItsPlasmaPanelThicker`, PlasmaPanelAdapterTest
+`aThickerPanelStaysUntilItsDecorationIsKnown` and
+`aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet`, tst_PanelDecoration2D,
+tst_LivePanelPreview, tst_DockWindowPolicy `test_thicknessAsked`.
+
 Plasma 6.8 lets one Always visible panel per edge keep room (the thickest; a
 tie goes by Plasma's own order) and asks a panel only 200 ms after that panel
 moved or was resized. When another panel comes to keep the room, the one that
@@ -2078,7 +2098,8 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   kept by image key.
 - `renderers/PanelDecoration2D.qml` (`objectName: "panel-decoration"`):
   the path from `LayoutEngine.surface`, the half width the icon size /
-  1.7 (fitted to an edge panel's thickness), the icons' resting centres
+  1.7 (its band fitted to an edge panel's thickness; a Plasma-held panel
+  grows for what rises past the band, below), the icons' resting centres
   as slots (`DecorationScene.slotsOnPath`), end room 2.5 half widths.
   Light kinds (pulse, flicker, twinkle, blink, crackle) are the layers'
   opacity on a 33 ms clock; motion kinds (waves, drift, flow, sway, walk,

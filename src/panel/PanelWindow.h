@@ -724,6 +724,12 @@ private:
     // and its number in `found`; not known without screens.
     [[nodiscard]] std::optional<QRect> screenAreaFor(const QString &screenId, int screenIndex,
                                                      int *found = nullptr) const;
+    // How thick the panel has to be for `decoration` to be drawn whole on
+    // it, as its dock told, at most half of `acrossScreen` (the screen's
+    // size across the panel; 0: not known): 0 for no thicker than set, and
+    // nothing until the dock has told it of that decoration.
+    [[nodiscard]] std::optional<int> thicknessForDecoration(const QString &panelId, const QString &decoration,
+                                                            int acrossScreen) const;
     // An edge panel as its edge's plan counts it (ArchDock::EdgePlanPanel),
     // from `value` (its settings, or a draft over them), on `edge` of
     // `screen`, screen number `screenIndex`: where its dock and KWin last
@@ -1114,13 +1120,17 @@ private:
     quint64 m_widgetPutBacks = 0;
     QTimer m_plasmaPanelEditTimer;
     // What the dock in each Plasma panel last told of its window: the KWin
-    // window it is (empty where none matched), and how long its row is
-    // against the length it has now along the edge (0 where not told).
+    // window it is (empty where none matched), how long its row is against
+    // the length it has now along the edge (0 where not told), and how thick
+    // the decoration it draws needs the panel to be (0: no thicker than set;
+    // -1: not told, or not known yet), with that decoration.
     struct NativeHostReport
     {
         QString windowId;
         int natural = 0;
         int slot = 0;
+        int thick = -1;
+        QString wearing;
         // Where Plasma holds the window, and whether Plasma was asked about
         // the room on its edge since the panel was last shown further in.
         QRectF bounds;
@@ -1128,7 +1138,7 @@ private:
     };
     QHash<QString, NativeHostReport> m_nativeHostReports;
     // Where Plasma was last asked to stand each of its panels, and its two
-    // length limits then.
+    // length limits and its thickness then.
     struct NativeEdgeAsked
     {
         QString edge;
@@ -1137,6 +1147,7 @@ private:
         int minimumLength = 0;
         int maximumLength = 0;
         bool grows = false;
+        int thickness = 0;
     };
     QHash<QString, NativeEdgeAsked> m_nativeEdgeAsked;
     // The edges are planned again a moment after a report or a Plasma panel

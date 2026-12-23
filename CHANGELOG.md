@@ -513,6 +513,18 @@
   holographic panel, which has a glow of its own, nor on a free panel divided
   into segments, nor where the look it is drawn in takes none.
 
+- **An edge panel is thick enough for its decoration.** On a flat Bottom, Top
+  or Side panel a decoration that rises past the band the icons stand on, such
+  as the Raptor Hull with its launcher seat, or one with arches, spires or a
+  crown, was squeezed into the panel's thickness: the hull was drawn at about a
+  third of its width. The panel now grows thicker until such a decoration is
+  drawn whole in its own shape, as on a free panel, at most to half the
+  screen. Thickness is then how thick the panel is without it, and the icons
+  keep their size. With the decoration taken off, the panel is as thick as set
+  again. Dragging the thickness in Plasma's edit mode makes the whole panel
+  thicker or thinner. Panel Studio's preview shows the same. Arch Dock's own
+  bars still fit a decoration to their thickness.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

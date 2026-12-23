@@ -237,6 +237,20 @@ PlasmoidItem {
     // there, which Plasma gives it.
     readonly property real panelCrossSize: activeDockRepresentation
         ? (vertical ? activeDockRepresentation.width : activeDockRepresentation.height) : 0
+    // The margins Plasma keeps round the dock there, and how thick the dock
+    // is in a panel of the thickness set: a decoration that rises past its
+    // band makes the panel thicker than that.
+    readonly property real plasmaMargin: plasmaPanel !== null && nativeHostWindow
+        ? DockWindowPolicy.plasmaMargin(Number(nativeHostWindow.thickness) || 0, panelCrossSize) : 0
+    readonly property real setCrossSize: plasmaPanel === null || !settingsAnswered ? 0
+        : Math.max(0, Number(vertical ? configuration.width : configuration.height) - plasmaMargin || 0)
+    // How thick the band the icons stand on is: the panel, but for what a
+    // decoration makes it thicker by.
+    readonly property real bandCrossSize: setCrossSize > 0 && activeDockRepresentation
+        && activeDockRepresentation.scene.thicknessWanted > 0 ? Math.min(panelCrossSize, setCrossSize) : panelCrossSize
+    // How far the row stands from the panel's middle, across it.
+    readonly property real rowShiftAcross: activeDockRepresentation
+        ? Math.abs(activeDockRepresentation.scene.rowShift.x + activeDockRepresentation.scene.rowShift.y) : 0
     readonly property real magnification: Number(configuration.magnification || 1.65)
     readonly property real panelOpacity: configuration.opacity === undefined
         ? 0.9 : Number(configuration.opacity)
@@ -377,12 +391,16 @@ PlasmoidItem {
     // Where the panel's window is, how long the dock asks to be along the
     // panel (lengthAsked, for a panel set to a length) and how long it is:
     // Arch Dock gives a panel set to a length the room its icons need along
-    // its edge from these.
+    // its edge from these. And how thick the decoration it wears needs the
+    // panel to be (DockWindowPolicy.thicknessAsked), and which one that is.
     readonly property var nativeHostBounds: nativeHostWindow ? ({
         x: nativeHostWindow.x, y: nativeHostWindow.y,
         width: nativeHostWindow.width, height: nativeHostWindow.height,
         natural: Math.max(0, Number(activeDockRepresentation.lengthAsked) || 0),
-        slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width
+        slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width,
+        thick: DockWindowPolicy.thicknessAsked(settingsAnswered, activeDockRepresentation.scene.thicknessWanted,
+                                               plasmaMargin),
+        wearing: String(activeDockRepresentation.scene.panelDecoration || "")
     }) : ({})
     onNativeHostBoundsChanged: refreshNativeHostState()
     // How far along its edge the panel's window stands from where Qt has it:
@@ -2019,10 +2037,10 @@ PlasmoidItem {
                     // among its widgets.
                     anchors.horizontalCenterOffset: root.freeSurface ? 0
                         : root.drawsBarSurface ? (root.vertical ? 0 : root.barSceneOffset(parent.width, width, barGroupsStart))
-                        : Number(decorationAlongRoom.offsetX || 0) + (root.vertical ? 0 : representation.growthShift)
+                        : Number(decorationAlongRoom.offsetX || 0) + rowShift.x + (root.vertical ? 0 : representation.growthShift)
                     anchors.verticalCenterOffset: root.freeSurface ? 0
                         : root.drawsBarSurface ? (root.vertical ? root.barSceneOffset(parent.height, height, barGroupsStart) : 0)
-                        : Number(decorationAlongRoom.offsetY || 0) + (root.vertical ? representation.growthShift : 0)
+                        : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
                     // Along a bar holding other widgets, from where the bar
@@ -2036,6 +2054,7 @@ PlasmoidItem {
                                                                             : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     panelThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.panelCrossSize
+                    setThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.setCrossSize
                     // The length of a Plasma panel set to one, or too short
                     // for the row though it fits its content, less what a
                     // decoration's ends take past the scene (as last made),
@@ -2402,7 +2421,7 @@ PlasmoidItem {
             baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize * (Number(parent.sceneRowFit) || 1))
             entryGeometry: parent.sceneGeometry
             magnification: root.magnification
-            growthRoom: root.growthKeptInPanel ? root.panelCrossSize / 2 : 0
+            growthRoom: root.growthKeptInPanel ? Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross) : 0
             growthSwell: root.motionScaleHeadroom
             // The hop an icon drawn smaller with its row makes, as much
             // smaller as the icon.
@@ -2424,7 +2443,7 @@ PlasmoidItem {
             // Panel Studio's preview.
             panelDecorated: parent.scenePanelDecorated === true
             screenEdge: String(parent.sceneScreenEdge || "bottom")
-            panelThickness: root.freeSurface ? 0 : root.panelCrossSize
+            panelThickness: root.freeSurface ? 0 : root.bandCrossSize
             seatAvailable: parent.sceneSeatAvailable === true
             seated: parent.sceneSeated === true
             setSeat: root.setDecorationSeat

@@ -278,6 +278,25 @@ TestCase {
         compare(DockWindowPolicy.edgeLengthAsked("fixed", 300, NaN, 1280), 300)
     }
 
+    // How thick the dock asks its Plasma panel to be: what its decoration
+    // wants with Plasma's margins, nothing without one, and not known until
+    // Arch Dock has answered and the decoration is made.
+    function test_thicknessAsked() {
+        compare(DockWindowPolicy.plasmaMargin(76, 68), 8)
+        compare(DockWindowPolicy.plasmaMargin(68, 68), 0)
+        compare(DockWindowPolicy.plasmaMargin(148, 68), 0, "the dock not as large as its panel yet")
+        compare(DockWindowPolicy.plasmaMargin(68, 140), 0)
+        compare(DockWindowPolicy.plasmaMargin(76, 0), 0)
+        compare(DockWindowPolicy.plasmaMargin(NaN, 68), 0)
+        compare(DockWindowPolicy.thicknessAsked(true, 140, 8), 148)
+        compare(DockWindowPolicy.thicknessAsked(true, 140.2, 0), 141)
+        compare(DockWindowPolicy.thicknessAsked(true, 0, 8), 0)
+        compare(DockWindowPolicy.thicknessAsked(true, -1, 8), -1)
+        compare(DockWindowPolicy.thicknessAsked(false, 140, 8), -1)
+        compare(DockWindowPolicy.thicknessAsked(false, 0, 8), -1)
+        compare(DockWindowPolicy.thicknessAsked(true, undefined, 8), -1)
+    }
+
     // A row longer than its panel for the moment the panel grows stays where
     // it stands: held at the corner the panel stands at, which on a side
     // edge is the lower one for a panel at its start.

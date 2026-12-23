@@ -382,6 +382,19 @@ public:
             return -1002;
         }
 
+        // A thickness given only to a thinner panel, or asked for as such:
+        // a thicker one stays and answers as asked.
+        static const QRegularExpression atLeast(QStringLiteral("return Math\\.min\\(actual, (\\d+)\\);"));
+        if (const QRegularExpressionMatch least = atLeast.match(script); least.hasMatch())
+        {
+            const int asked = least.captured(1).toInt();
+            if (script.contains(QStringLiteral("{ panel.height = %1; }").arg(asked)) && values.value(property) < asked)
+            {
+                set(property, asked);
+            }
+            return std::min(values.value(property), asked);
+        }
+
         const std::optional<int> mutation = mutationValue(script, property);
         if (mutation.has_value())
         {

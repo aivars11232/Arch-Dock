@@ -12,7 +12,8 @@ import ArchDock.Decorations 1.0
 // parts swaying, footprints walking, gauges spinning, colours cycling)
 // plays as a loop of lit frames, each blended into the next. On an edge
 // panel it faces into the screen, fits the panel's thickness and fades out
-// where the panel ends.
+// where the panel ends; a Plasma-held one is made thicker for a decoration
+// that rises past its band (thicknessWanted).
 Item {
     id: root
     objectName: "panel-decoration"
@@ -61,6 +62,9 @@ Item {
     // this item is deeper (room for magnification) and centred across it,
     // and the band fits inside the panel. 0: the item's own thickness.
     property real panelThickness: 0
+    // How thick that panel was set to be, where a decoration has made it
+    // thicker since; 0: as thick as it is.
+    property real setThickness: 0
     property real panelOpacity: 0.9
     property var motionTracks: null
     property bool reducedMotion: false
@@ -117,17 +121,52 @@ Item {
         within: inBar
     })
     readonly property var iconPlaces: DecorationScene.slotsOnPath(decorationPath, iconCentres)
+
+    // ---- A Plasma-held panel's thickness --------------------------------
+    // The decoration the reach below was measured on.
+    property string madeDecoration: ""
+    readonly property bool inPlasmaPanel: outward !== null && !inBar && panelThickness > 0
+    // Its band as wide as the thickness set holds it, as on every decorated
+    // panel, and how far the decoration then reaches toward the screen's
+    // middle and toward its edge: no less than the band itself, on which the
+    // icons stand.
+    readonly property real setBand: Math.min(halfWidth,
+        Math.max(1, (setThickness > 0 ? setThickness : panelThickness) / 2 - barMargin))
+    readonly property real risesOut: setBand * Math.max(1, decorationBaker.designedOut)
+    readonly property real risesIn: setBand * Math.max(1, decorationBaker.designedIn)
+    // How thick the panel has to be to hold the decoration whole at that
+    // width: a launcher seat, spires or a crown rise past the band. One that
+    // needs less than a tenth more than the thickness set asks for nothing
+    // and is drawn that little smaller. 0: nothing asked; -1: not known yet.
+    readonly property real thicknessWanted: {
+        if (!inPlasmaPanel || !entry || decorationBaker.error.length > 0) return 0
+        if (madeDecoration !== decoration) return -1
+        const wanted = risesOut + risesIn + 2 * barMargin
+        return wanted > (setThickness > 0 ? setThickness : panelThickness) * 1.1 ? Math.ceil(wanted) : 0
+    }
+    // How far the row stands from the panel's middle toward the screen's
+    // edge (below 0: away from it), so that a decoration rising farther one
+    // way has the room there. Only in a panel thick enough for all of it: in
+    // a thinner one, until it has grown, the row stays in the middle.
+    readonly property real rowShift: {
+        if (!inPlasmaPanel || madeDecoration !== decoration) return 0
+        if (risesOut + risesIn + 2 * barMargin > panelThickness + 1) return 0
+        const half = panelThickness / 2 - barMargin
+        return Math.max(0, risesOut - half) - Math.max(0, risesIn - half)
+    }
+    // The same along this item's axis across the panel.
+    readonly property real rowShiftAcross: outward ? (outward.x + outward.y < 0 ? rowShift : -rowShift) : 0
     // An edge panel's room across its band, either side of its path, and
     // the window the panel is seen through.
     // Across the panel, where its window starts and ends: a bar's own
-    // window, a Plasma-held panel's thickness centred in this item, or the
-    // whole item.
+    // window, a Plasma-held panel's thickness (this item's middle standing
+    // rowShift from its own), or the whole item.
     readonly property bool runsDown: outward ? outward.x !== 0 : false
     readonly property real ownAcross: runsDown ? width : height
     readonly property real windowNear: inBar ? Number(runsDown ? barWindow.x : barWindow.y)
-        : panelThickness > 0 ? Math.max(0, (ownAcross - panelThickness) / 2) : 0
+        : panelThickness > 0 ? (ownAcross - panelThickness) / 2 - rowShiftAcross : 0
     readonly property real windowFar: inBar ? windowNear + Number(runsDown ? barWindow.width : barWindow.height)
-        : panelThickness > 0 ? Math.min(ownAcross, windowNear + panelThickness) : ownAcross
+        : panelThickness > 0 ? windowNear + panelThickness : ownAcross
     readonly property var fitRoom: {
         const first = decorationPath.points.length ? decorationPath.points[0] : null
         if (!outward || !first) return undefined
@@ -167,6 +206,7 @@ Item {
         function onBaked() {
             root.madeWidth = root.width
             root.madeHeight = root.height
+            root.madeDecoration = root.decoration
         }
     }
     readonly property var reach: decorationBaker.bounds.width > 0 && madeWidth > 0 ? ({

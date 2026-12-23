@@ -442,9 +442,14 @@ its lights still pulse and twinkle, and the launcher seat is a flat
 panel's only. A part thinner than about two of the solid's grid steps can
 break into pieces on a very long 3D panel, whose grid is coarser to stay
 within the triangle limit. While icons travel along a free panel's
-path (continuous motion) the decoration stays where the icons rest. On a
-thin edge panel a decoration with a tall launcher seat (the Raptor Hull)
-shrinks to fit the panel's thickness, and its seat with it. A theme
+path (continuous motion) the decoration stays where the icons rest. A flat
+panel Plasma holds along an edge grows thicker for a decoration that rises
+past its band (the Raptor Hull's launcher seat, spires, a crown), at most to
+half the screen; one that needs less than a tenth more than the thickness set
+is drawn that little smaller instead. How thick it has to be is known once
+the decoration is drawn, so a newly chosen one is shown smaller for a moment
+first. One of Arch Dock's own bars does not grow: there such a decoration
+shrinks to fit the bar's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
 

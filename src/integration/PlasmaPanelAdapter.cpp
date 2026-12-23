@@ -501,6 +501,27 @@ QString integerScript(int containmentId,
                            propertyName != QLatin1String("screen"));
 }
 
+// The panel's thickness made at least `least`, or read: a thicker panel is
+// left as it is and answers `least`, as asked.
+QString leastThicknessScript(int containmentId,
+                             const QString &panelId,
+                             const QString &ownershipToken,
+                             int least,
+                             bool set)
+{
+    const QString body = QStringLiteral(
+        "if (typeof panel.height === 'undefined') { return %1; }"
+        "%2"
+        "var actual = Number(panel.height);"
+        "if (!isFinite(actual) || Math.floor(actual) !== actual) { return %3; }"
+        "return Math.min(actual, %4);")
+        .arg(kPropertyUnsupported)
+        .arg(set ? QStringLiteral("if (Number(panel.height) < %1) { panel.height = %1; }").arg(least) : QString())
+        .arg(kUnrecognizedReadback)
+        .arg(least);
+    return placementScript(containmentId, panelId, ownershipToken, body, true);
+}
+
 std::optional<QString> decodedEdge(int result, bool)
 {
     const QString value = edgeName(result);
@@ -736,6 +757,20 @@ QList<FieldOperation> placementOperations(int containmentId,
             placement.thickness,
             decodedNonNegativeInteger),
     };
+    if (placement.thickerStays)
+    {
+        FieldOperation &thickness = operations.last();
+        const int least = placement.thickness;
+        thickness.readScript = leastThicknessScript(containmentId, panelId, ownershipToken, least, false);
+        thickness.mutationScript = leastThicknessScript(containmentId, panelId, ownershipToken, least, true);
+        // Put back only where it was thinner before.
+        thickness.restoreScript = [containmentId, panelId, ownershipToken, least](int rawValue)
+        {
+            return rawValue < least
+                ? integerScript(containmentId, panelId, ownershipToken, QStringLiteral("height"), rawValue)
+                : leastThicknessScript(containmentId, panelId, ownershipToken, least, false);
+        };
+    }
 
     const auto appendIntegerOperation = [&](NativePlacementField field,
                                             const QString &propertyName,

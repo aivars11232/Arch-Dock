@@ -1572,7 +1572,8 @@ Item {
     // ends (a hilt, a broom's tail, a band running on past its end icons),
     // and how far the scene stands off the widget's centre so each end has
     // its own room: the ends lie along the panel, where a thin panel has
-    // room; across it the decoration fits the panel's thickness.
+    // room; across it the decoration fits the panel's thickness, which grows
+    // for one that rises past its band (thicknessWanted).
     // Whether a decoration is drawn in the look's place.
     readonly property bool decorationDrawn: surfaceLoader.decorationActive
     // Whether the panel wears one, flat or in 3D: its icons stand on it bare
@@ -1624,8 +1625,29 @@ Item {
     property real surfaceSpanThickness: 0
     // How thick a Plasma-held edge panel is across its edge (the widget's
     // own size there, which Plasma gives it); 0 elsewhere. This scene is
-    // deeper than the panel (room for magnification) and centred across it.
+    // deeper than the panel (room for magnification) and centred across it,
+    // but for rowShift.
     property real panelThickness: 0
+    // How thick that panel was set to be, where its decoration has made it
+    // thicker since; 0: as thick as it is.
+    property real setThickness: 0
+    readonly property bool inPlasmaPanel: !freeHost && !inBar && panelThickness > 0
+    // How thick a Plasma-held panel has to be for the decoration it wears to
+    // be drawn whole, its band as wide as the thickness set holds it. 0:
+    // nothing asked; -1: not known yet, the decoration still being made.
+    readonly property real thicknessWanted: {
+        if (!inPlasmaPanel || !surfaceLoader.decorationActive) return 0
+        const item = surfaceLoader.decorationItem
+        return item ? Number(item.thicknessWanted) : -1
+    }
+    // How far this scene's middle stands from the panel's across it: a
+    // decoration that rises farther one way has the room there. The host
+    // places the scene by it.
+    readonly property point rowShift: {
+        const item = surfaceLoader.decorationActive && !freeHost && !inBar ? surfaceLoader.decorationItem : null
+        const across = item ? Number(item.rowShiftAcross) || 0 : 0
+        return verticalLayout ? Qt.point(across, 0) : Qt.point(0, across)
+    }
     // In an Arch Dock bar: told by the bar's depth alone, which nothing in
     // this scene's own size feeds back into.
     readonly property bool inBar: surfaceSpanThickness > 0
@@ -1663,12 +1685,13 @@ Item {
         const side = verticalLayout, extent = side ? width : height, thickness = panelThickness
         const inward = screenEdge === "bottom" || screenEdge === "right" ? 1 : -1
         // The panel window's inner edge: where the host says it is, else the
-        // panel's thickness centred in the scene.
+        // panel's thickness round the panel's middle.
         const known = hostWindowRect.width > 0 && hostWindowRect.height > 0
         const windowStart = side ? hostWindowRect.x : hostWindowRect.y
         const windowEnd = windowStart + (side ? hostWindowRect.width : hostWindowRect.height)
         const gone = known ? (inward > 0 ? Math.ceil(windowStart) : Math.floor(windowEnd))
-            : inward > 0 ? Math.ceil((extent - thickness) / 2) : Math.floor((extent + thickness) / 2)
+            : inward > 0 ? Math.ceil((extent - thickness) / 2 - (side ? rowShift.x : rowShift.y))
+                         : Math.floor((extent + thickness) / 2 - (side ? rowShift.x : rowShift.y))
         const whole = gone + inward * edgeWindowFade
         const drawn = drawnBounds
         const alongStart = Math.floor(side ? drawn.y : drawn.x)
@@ -2162,12 +2185,10 @@ Item {
         const right = left + Number(bounds.width || 0)
         const bottom = top + Number(bounds.height || 0)
         // Across its row, an edge panel that holds its icons whole lets them
-        // move only within its band: its thickness, in the middle of the box
-        // the scene centres on the panel.
+        // move only within its band: its thickness round the panel's middle.
+        const middle = verticalLayout ? width / 2 - rowShift.x : height / 2 - rowShift.y
         const across = motionWithinPanel
-            ? (verticalLayout ? { start: (width - panelThickness) / 2, end: (width + panelThickness) / 2 }
-                              : { start: (height - panelThickness) / 2, end: (height + panelThickness) / 2 })
-            : null
+            ? { start: middle - panelThickness / 2, end: middle + panelThickness / 2 } : null
         const fromX = across && verticalLayout ? across.start : effectBounds.x
         const toX = across && verticalLayout ? across.end : effectBounds.x + effectBounds.width
         const fromY = across && !verticalLayout ? across.start : effectBounds.y
@@ -2598,6 +2619,7 @@ Item {
         decorationEdge: root.freeHost ? "" : root.screenEdge
         decorationWindow: root.barDecorationWindow
         decorationPanelThickness: root.freeHost || root.inBar ? 0 : root.panelThickness
+        decorationSetThickness: root.freeHost || root.inBar ? 0 : root.setThickness
         edgePanelThickness: root.freeHost ? 0 : root.inBar ? root.surfaceSpanThickness : root.panelThickness
         iconCentres: root.surfaceIconCentres
         restEntryCentres: root.restEntryCentres

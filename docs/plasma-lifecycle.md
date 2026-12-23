@@ -259,7 +259,9 @@ churn; `tasks` and `hybrid` free panels do.
   settings, and a hiding Arch Dock writes meanwhile, once Plasma has taken it,
   counts as where the editing began. What changed becomes the panel's settings
   through the transaction Panel Studio's Apply uses (the thickness and a length
-  held to Panel Studio's Width and Height range, 48 to 4,096 pixels; the place
+  held to Panel Studio's Width and Height range, 48 to 4,096 pixels, the
+  thickness of a panel its decoration makes thicker being read as the one set
+  that comes out as dragged; the place
   along the edge only when the editing moved the panel along or across it (a
   centred panel's offset, which Plasma does not use, moves nothing), a spot at
   the start or end of the edge then taken as the panel's own Offset past Arch

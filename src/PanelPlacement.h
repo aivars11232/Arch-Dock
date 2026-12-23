@@ -110,6 +110,10 @@ struct NativePanelPlacement
     // limits (the length set for it, and the free room ahead of it) and
     // shows it as long as its icons need between them.
     bool growsWithContent = false;
+    // Whether its decoration needs it thicker is not known yet: a panel
+    // Plasma holds thicker than `thickness` is left so, a thinner one is
+    // given it.
+    bool thickerStays = false;
 };
 
 struct NativePanelPlacementRequest

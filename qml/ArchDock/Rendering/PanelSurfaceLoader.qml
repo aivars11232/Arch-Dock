@@ -156,6 +156,8 @@ Item {
     // On a Plasma-held edge panel, how thick the panel is across its edge,
     // which the decoration fits inside; 0 elsewhere.
     property real decorationPanelThickness: 0
+    // How thick that panel was set to be (PanelDecoration2D.setThickness).
+    property real decorationSetThickness: 0
     // How thick an edge panel is across its edge - a Plasma panel's or a
     // bar's own depth - which its 3D platform fills; 0 for a free panel.
     // This scene is deeper (room for magnification) and centred across it.
@@ -660,6 +662,7 @@ Item {
             edge: root.decorationEdge
             barWindow: root.decorationWindow
             panelThickness: root.decorationPanelThickness
+            setThickness: root.decorationSetThickness
             iconCentres: root.iconCentres
             layout: root.layout
             geometry: root.geometry

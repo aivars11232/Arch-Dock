@@ -89,6 +89,9 @@ private slots:
     void mapsGeometryModes();
     void fixedLengthUsesCustomBoundsDespiteContentLayout();
     void growingPanelIsAskedForItsTwoLimits();
+    void aThickerPanelStaysUntilItsDecorationIsKnown();
+    void aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet_data();
+    void aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet();
     void reportsUnsupportedAndRollsBack();
     void reportsReadbackMismatchAndRollsBack();
     void rollsBackWhenPersistenceFails();
@@ -361,6 +364,80 @@ void PlasmaPanelAdapterTest::growingPanelIsAskedForItsTwoLimits()
     QCOMPARE(requested.value(QStringLiteral("maximumLength")).toInt(), 784);
     QCOMPARE(requested.value(QStringLiteral("minimumLength")).toInt(), 600);
     QVERIFY(!requested.contains(QStringLiteral("fixedLength")));
+}
+
+// While it is not known how thick a panel's decoration needs it, a panel
+// Plasma holds thicker than the thickness set stays as thick, a thinner one
+// is given that thickness, and a placement that fails puts back only what it
+// changed.
+void PlasmaPanelAdapterTest::aThickerPanelStaysUntilItsDecorationIsKnown()
+{
+    using namespace ArchDock;
+    NativePanelPlacement placement;
+    placement.thickness = 76;
+    placement.thickerStays = true;
+    const auto applied = [&placement](FakePlasmaHost &host)
+    {
+        return fixtureAdapter(&host).applyPlacement(
+            42, QStringLiteral("panel-1"), QStringLiteral("owner-1"), placement);
+    };
+    FakePlasmaHost thicker;
+    thicker.values.insert(QStringLiteral("height"), 148);
+    QVERIFY(applied(thicker).success());
+    QCOMPARE(thicker.values.value(QStringLiteral("height")), 148);
+
+    FakePlasmaHost thinner;
+    thinner.values.insert(QStringLiteral("height"), 60);
+    QVERIFY(applied(thinner).success());
+    QCOMPARE(thinner.values.value(QStringLiteral("height")), 76);
+
+    for (const int held : {148, 60})
+    {
+        FakePlasmaHost failing;
+        failing.values.insert(QStringLiteral("height"), held);
+        failing.coerceFirstMutationProperty = QStringLiteral("minimumLength");
+        failing.coercedValue = placement.minimumLength + 1;
+        const PlasmaPanelPlacementApplyResult result = applied(failing);
+        QVERIFY(!result.success());
+        QVERIFY(result.rollbackSucceeded);
+        QCOMPARE(failing.values.value(QStringLiteral("height")), held);
+    }
+
+    // Known, the thickness asked for is given to a thicker panel too.
+    placement.thickerStays = false;
+    QVERIFY(applied(thicker).success());
+    QCOMPARE(thicker.values.value(QStringLiteral("height")), 76);
+}
+
+// A panel its decoration makes thicker than set, dragged in Plasma's edit
+// mode: the thickness set for it changes so that its icons, and with them
+// its decoration, grow or shrink by as much as the panel was dragged.
+void PlasmaPanelAdapterTest::aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet_data()
+{
+    QTest::addColumn<QVariantMap>("own");
+    QTest::addColumn<int>("shown");
+    QTest::addColumn<int>("dragged");
+    QTest::addColumn<int>("set");
+    const QVariantMap filling{{QStringLiteral("iconSize"), 52}};
+    const QVariantMap small{{QStringLiteral("iconSize"), 32}};
+    QTest::newRow("not moved") << filling << 148 << 148 << 76;
+    QTest::newRow("thicker, icons filling it") << filling << 148 << 185 << 89;
+    QTest::newRow("thinner, icons filling it") << filling << 148 << 100 << 59;
+    QTest::newRow("thicker, smaller icons") << small << 148 << 185 << 95;
+    QTest::newRow("no thicker than set") << filling << 76 << 90 << 90;
+    QTest::newRow("on a side edge") << QVariantMap{{QStringLiteral("edge"), QStringLiteral("left")},
+                                                    {QStringLiteral("width"), 76},
+                                                    {QStringLiteral("height"), 600},
+                                                    {QStringLiteral("iconSize"), 52}}
+                                    << 148 << 185 << 89;
+}
+
+void PlasmaPanelAdapterTest::aThicknessDraggedOnAGrownPanelIsReadAsTheOneSet()
+{
+    QFETCH(QVariantMap, own);
+    QFETCH(int, shown);
+    QFETCH(int, dragged);
+    QTEST(ArchDock::thicknessSetByDrag(panelOnTheBottom(own), shown, dragged), "set");
 }
 
 void PlasmaPanelAdapterTest::reportsUnsupportedAndRollsBack()
