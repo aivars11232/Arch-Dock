@@ -1382,7 +1382,14 @@ QVariantMap PanelWindow::removePanel(const QString &panelId)
 
     if (profileBusy())
         return refused(QStringLiteral("profile-recovery-or-apply-active"),
-                       tr("A profile is being applied. Remove the panel again when it has finished."));
+                       profileBusyMessage(tr("A profile is being applied. Remove the panel again when it has finished.")));
+
+    // A trial on the panel ends first, the panel put back as it was: a trial
+    // on a new panel, which has no record yet, goes with it here.
+    if (!endPresetTrialOf(panelId))
+        return refused(QStringLiteral("preset-audition-active"),
+                       tr("The preview running on this panel could not be ended, so the panel stays. "
+                          "Press Cancel in Panel Studio, then remove the panel again, or remove it in Plasma's edit mode."));
 
     if (!m_panelRegistry.panelIds().contains(panelId))
     {
@@ -1472,8 +1479,10 @@ QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QStri
         return ArchDock::Updates::UpdateHold::refusedChange();
     // A widget whose panel Arch Dock no longer has: there is nothing of
     // Arch Dock's to remove, and the widget itself goes in Plasma's edit
-    // mode, which the widget says.
-    if (!m_panelRegistry.panelIds().contains(panelId))
+    // mode, which the widget says. A new panel a preset is tried on has no
+    // record yet: removing it ends the trial.
+    if (!m_panelRegistry.panelIds().contains(panelId) &&
+        !(m_presetAudition && m_presetAudition->previewDefinition(panelId)))
     {
         qInfo() << "A widget asked to remove panel" << panelId << ", which Arch Dock no longer has.";
         return {{QStringLiteral("success"), false},
@@ -1543,7 +1552,7 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
     };
     if (profileBusy())
         return failed(QStringLiteral("profile-recovery-or-apply-active"),
-                      tr("A profile is being applied. Try again when it has finished."));
+                      profileBusyMessage(tr("A profile is being applied. Try again when it has finished.")));
 
     ArchDock::RemovedPanelStore store;
     const auto entry = store.entry(key);

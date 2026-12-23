@@ -407,6 +407,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L34"), QStringLiteral("Arch Dock could not check the release on this PC. Check that your home folder has free space, then try again.")},
         {QStringLiteral("L35"), QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.")},
         {QStringLiteral("L36"), QStringLiteral("Arch Dock is still finishing its update. Quit again in half a minute.")},
+        {QStringLiteral("L37"), QStringLiteral("An earlier profile change was interrupted. Open Profiles in Panel Studio and press Recover Interrupted Apply first.")},
     };
     if (fixed.contains(code))
         return fixed.value(code);
@@ -649,7 +650,7 @@ bool ArchDockUpdates::guardsAllow(QString *line) const
     }
     if (m_hooks.profileBusy && m_hooks.profileBusy())
     {
-        *line = QStringLiteral("L29");
+        *line = m_hooks.profileRecovery && m_hooks.profileRecovery() ? QStringLiteral("L37") : QStringLiteral("L29");
         return false;
     }
     return true;

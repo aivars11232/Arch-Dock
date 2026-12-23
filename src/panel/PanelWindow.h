@@ -341,8 +341,9 @@ public slots:
     bool seatPanelUrl(const QString &panelId, const QString &url);
     // How many icons a panel holds: side by side on its shape, or at most on
     // an edge panel (`capacity`, -1 for a shape that grows with its icons) and how many it has (`count`), with
-    // the least radius and the largest icon size its icons fit at, and how
-    // much of its track its icons get as drawn (`seen`).
+    // the least radius and the largest icon size its icons fit at, how
+    // much of its track its icons get as drawn (`seen`), and why none of its
+    // own icons can be changed now, if so (`changeRefusal`).
     [[nodiscard]] QVariantMap panelIconRoom(const QString &panelId) const;
     bool removePanelEntry(const QString &panelId, const QString &entryId);
     bool movePanelEntryBefore(const QString &panelId,
@@ -471,6 +472,12 @@ private Q_SLOTS:
 private:
     [[nodiscard]] ArchDock::ProfileApplyTransaction::Operations profileOperations();
     [[nodiscard]] bool profileBusy() const;
+    // An interrupted profile change waits for Recover Interrupted Apply on
+    // the Profiles page: no waiting ends it.
+    [[nodiscard]] bool profileRecoveryWaits() const;
+    // Why something is refused while profileBusy(): `applying` says what to do
+    // once a running change has finished.
+    [[nodiscard]] QString profileBusyMessage(const QString &applying) const;
     [[nodiscard]] ArchDock::PresetPreviewRecord profileHostRecord(
         const ArchDock::PanelDefinition &definition) const;
     [[nodiscard]] QUrl panelFolderUrl(const QString &panelId, const QString &appId) const;
@@ -626,7 +633,16 @@ private:
     bool removePresetPreviewHost(const ArchDock::PresetPreviewRecord &record, QString *errorCode,
         bool profileTransaction = false) const;
     bool recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &record, QString *errorCode);
+    // Whether Plasma, its layout loaded, no longer has the widget or the
+    // Plasma panel a trial ran on; false when it did not answer.
+    [[nodiscard]] bool presetPreviewHostGone(const ArchDock::PresetPreviewRecord &record) const;
+    // Ends a preset tried on this panel, or its 3D edit on the desktop, one
+    // cut short included; false while it could not be ended.
+    bool endPresetTrialOf(const QString &panelId);
     bool applyPresetDefaultsToNewPanel(const QString &panelId, QString *errorCode);
+    // Why the icons the panel's own settings hold cannot be changed now: a
+    // trial runs on the panel. Empty when they can.
+    [[nodiscard]] QString presetTrialRefusal(const QString &panelId) const;
     [[nodiscard]] QVariantMap commitIconOverrideTransaction(
         const QString &panelId,
         qulonglong expectedRevision,

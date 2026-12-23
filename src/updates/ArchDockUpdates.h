@@ -44,7 +44,7 @@ class ArchDockUpdates : public QObject
     // While updating: download, check, password, installing, restart.
     Q_PROPERTY(QString step READ step NOTIFY changed)
     Q_PROPERTY(QString line READ line NOTIFY changed)
-    // The line's code (L1-L36), which names its fixed text, or empty.
+    // The line's code (L1-L37), which names its fixed text, or empty.
     Q_PROPERTY(QString lineCode READ lineCode NOTIFY changed)
     Q_PROPERTY(QString details READ details NOTIFY changed)
     Q_PROPERTY(QString lastLooked READ lastLooked NOTIFY changed)
@@ -71,6 +71,9 @@ public:
     struct Hooks
     {
         std::function<bool()> profileBusy;
+        // What makes a profile busy is an interrupted change that waits for
+        // its recovery.
+        std::function<bool()> profileRecovery;
         std::function<bool()> previewActive;
         std::function<bool()> studioOpen;
         // Studio is open with changes not applied yet.

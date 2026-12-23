@@ -184,6 +184,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     // hooks, and nothing on the bus reaches it.
     ArchDock::Updates::ArchDockUpdates::Hooks updateHooks;
     updateHooks.profileBusy = [this] { return profileBusy(); };
+    updateHooks.profileRecovery = [this] { return profileRecoveryWaits(); };
     updateHooks.previewActive = [this] { return m_presetAudition && m_presetAudition->active(); };
     updateHooks.studioOpen = [this] { return m_settingsWindow && m_settingsWindow->isVisible(); };
     updateHooks.studioDraft = [this]
@@ -671,7 +672,7 @@ QVariantMap PanelWindow::quit()
         return {{QStringLiteral("success"), false},
                 {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")},
                 {QStringLiteral("message"),
-                 tr("A profile is being applied. Quit Arch Dock again when it has finished.")}};
+                 profileBusyMessage(tr("A profile is being applied. Quit Arch Dock again when it has finished."))}};
     }
     return stopIntentionally(QStringLiteral("quit"));
 }

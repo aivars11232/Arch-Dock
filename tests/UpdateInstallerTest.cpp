@@ -357,6 +357,7 @@ private:
     QStringList m_notices;
     QList<int> m_signals;
     bool m_profileBusy = false;
+    bool m_profileRecovery = false;
     bool m_previewActive = false;
     bool m_studioOpen = true;
     bool m_studioDraft = false;
@@ -461,6 +462,7 @@ private:
     {
         ArchDockUpdates::Hooks hooks;
         hooks.profileBusy = [this] { return m_profileBusy; };
+        hooks.profileRecovery = [this] { return m_profileRecovery; };
         hooks.previewActive = [this] { return m_previewActive; };
         hooks.studioOpen = [this] { return m_studioOpen; };
         hooks.studioDraft = [this] { return m_studioDraft; };
@@ -617,6 +619,7 @@ void UpdateInstallerTest::init()
     m_notices.clear();
     m_signals.clear();
     m_profileBusy = false;
+    m_profileRecovery = false;
     m_previewActive = false;
     m_studioOpen = true;
     m_studioDraft = false;
@@ -654,11 +657,17 @@ void UpdateInstallerTest::theGuardsComeBeforeTheNetwork()
     m_profileBusy = true;
     updates->update();
     QCOMPARE(updates->lineCode(), QStringLiteral("L29"));
+    // An interrupted profile change ends by its recovery, not by waiting.
+    m_profileRecovery = true;
+    updates->update();
+    QCOMPARE(updates->lineCode(), QStringLiteral("L37"));
+    QVERIFY2(updates->line().contains(QStringLiteral("press Recover Interrupted Apply")), qPrintable(updates->line()));
     QVERIFY(!UpdateHold::held());
     QTest::qWait(200);
     QCOMPARE(m_server.requests.size(), asked);
 
     m_profileBusy = false;
+    m_profileRecovery = false;
     m_server.latestStatus = "404 Not Found";
     m_server.latest.clear();
     updates->update();

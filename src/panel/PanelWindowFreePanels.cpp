@@ -546,6 +546,8 @@ void PanelWindow::checkRequestedRemovals()
             endRemovalReport(panelId);
             if (!free)
                 forgetPanelInteraction(panelId);
+            // The recovery leaves a panel with a trial alone.
+            endPresetTrialOf(panelId);
             changed = true;
             qInfo() << "Panel" << panelId
                     << "lost its widget while Plasma or Arch Dock was starting; it is put back.";
@@ -575,8 +577,9 @@ void PanelWindow::checkRequestedRemovals()
                 continue;
             }
             endRemovalReport(panelId);
-            // Its widget went with its Plasma panel.
+            // Its widget went with its Plasma panel, and so did a trial on it.
             forgetPanelInteraction(panelId);
+            endPresetTrialOf(panelId);
             changed = true;
             qInfo() << "Edge panel" << panelId << "is hidden: its Plasma panel was removed.";
             continue;
@@ -615,6 +618,7 @@ void PanelWindow::checkRequestedRemovals()
         if (removed)
         {
             endRemovalReport(panelId);
+            endPresetTrialOf(panelId);
             reportRemovedPanel(kept, cause);
         }
         else

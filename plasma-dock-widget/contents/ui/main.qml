@@ -925,7 +925,7 @@ PlasmoidItem {
             if (methodName === "togglePinnedDockEntry") {
                 const ownedId = FreeEntryPolicy.panelEntryId(root.entries, appId);
                 if (ownedId.length > 0)
-                    callDock("removePanelEntry", [panelId, ownedId], refresh);
+                    callDock("removePanelEntry", [panelId, ownedId], changeAnswered);
                 else
                     callDock("addPanelEntries", [panelId, [appId]], pinAnswered);
                 return;
@@ -941,6 +941,12 @@ PlasmoidItem {
     function pinAnswered(reply) {
         refresh();
         if (normalizeReply(reply) === false) explainRefusedDrop(1);
+    }
+
+    // An icon asked to leave the panel: one that stays says why.
+    function changeAnswered(reply) {
+        refresh();
+        if (normalizeReply(reply) === false) explainRefusedDrop(0);
     }
 
     // Activates an entry and reports what actually happened.
@@ -991,7 +997,14 @@ PlasmoidItem {
     // The icon sitting in the panel's decoration's launcher seat.
     function setDecorationSeat(appId) {
         if (dockService.registered)
-            callDock("setPanelDecorationSeat", [panelId, String(appId || "")], refresh);
+            callDock("setPanelDecorationSeat", [panelId, String(appId || "")], function(reply) {
+                seatAnswered(reply, 0);
+            });
+    }
+    // The seat is kept in the panel's own settings, whatever its icons are.
+    function seatAnswered(reply, added) {
+        refresh();
+        if (normalizeReply(reply) === false) explainRefusedDrop(added, true);
     }
 
     // A bar's edit mode is Arch Dock's own, with nothing of Plasma's over the
@@ -1020,7 +1033,10 @@ PlasmoidItem {
         }
         const accepted = dropBackend.moveEntry(panelId, movedId, beforeId);
         if (accepted) refresh();
-        else console.warn("Arch Dock reorder refused:", dropBackend.lastError);
+        else {
+            console.warn("Arch Dock reorder refused:", dropBackend.lastError);
+            explainRefusedDrop(0);
+        }
         return accepted;
     }
 
@@ -1043,14 +1059,21 @@ PlasmoidItem {
         return accepted;
     }
 
-    // Icons refused (`added` of them) because the panel holds as many as its
-    // shape has room for, or an edge panel as many as it may, say so on the
-    // panel for a few seconds.
+    // Icons refused (`added` of them, 0 for a change of those it has) because
+    // the panel holds as many as its shape has room for, or an edge panel as
+    // many as it may, say so on the panel for a few seconds. So does a change
+    // of the panel's own settings (`ownChange`: its own icons, or its seat)
+    // refused while a preview runs on the panel.
     property string fullNotice: ""
-    function explainRefusedDrop(added) {
+    function explainRefusedDrop(added, ownChange = ownsEntries) {
         callDock("panelIconRoom", [panelId], function(reply) {
             const room = normalizeReply(reply);
-            if (!room || room.success !== true || !(room.capacity >= 0) || room.count + added <= room.capacity) return;
+            if (!room || room.success !== true) return;
+            if (ownChange && String(room.changeRefusal || "").length > 0) {
+                showRefusal(String(room.changeRefusal));
+                return;
+            }
+            if (added < 1 || !(room.capacity >= 0) || room.count + added <= room.capacity) return;
             if (!root.freeSurface) {
                 fullNotice = qsTr("An edge panel holds at most %1 icons; this one has %2. Remove one to add another.")
                     .arg(room.capacity).arg(room.count);
@@ -1090,7 +1113,12 @@ PlasmoidItem {
     function setFolderView(appId, values) {
         if (!dockService.registered || panelId.length === 0)
             return;
-        callDock("setPanelFolderView", [panelId, String(appId), values], refreshEntries);
+        callDock("setPanelFolderView", [panelId, String(appId), values], function(reply) {
+            refreshEntries();
+            const result = normalizeReply(reply);
+            if (result && result.errorCode === "preset-audition-active")
+                showRefusal(String(result.errorMessage));
+        });
     }
     function openIconProperties(entry) {
         const candidate = entry || ({});
@@ -2107,7 +2135,9 @@ PlasmoidItem {
                                 root.setDecorationSeat(appId);
                                 drop.acceptProposedAction();
                             } else if (drop.hasUrls && drop.urls.length > 0 && dockService.registered) {
-                                root.callDock("seatPanelUrl", [root.panelId, String(drop.urls[0])], root.pinAnswered);
+                                root.callDock("seatPanelUrl", [root.panelId, String(drop.urls[0])], function(reply) {
+                                    root.seatAnswered(reply, 1);
+                                });
                                 drop.acceptProposedAction();
                             }
                         }
@@ -2732,14 +2762,16 @@ PlasmoidItem {
                                    [root.panelId, String(Plasmoid.configuration.ownerToken || "")], function(reply) {
             const result = root.normalizeReply(reply)
             if (result && result.success === false && String(result.message || "").length > 0)
-                root.showRemovalNotice(String(result.message))
+                root.showRefusal(String(result.message))
         }, function() {
-            root.showRemovalNotice(dockService.registered
+            root.showRefusal(dockService.registered
                 ? qsTr("Arch Dock did not answer, so the panel stays. Try again in a moment.")
                 : qsTr("Arch Dock is stopped, so the panel stays. Start it, then remove the panel."))
         })
     }
-    function showRemovalNotice(message) {
+    // Why something asked of the panel was not done, on the panel for a few
+    // seconds.
+    function showRefusal(message) {
         fullNotice = message
         fullNoticeTimer.interval = 8000
         fullNoticeTimer.restart()

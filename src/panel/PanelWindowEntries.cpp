@@ -478,6 +478,14 @@ QVariantMap PanelWindow::resetIconOverrideTransaction(
         true);
 }
 
+QString PanelWindow::presetTrialRefusal(const QString &panelId) const
+{
+    // The trial is kept, and taken back, only on the settings it began with.
+    return m_presetAudition && m_presetAudition->previewDefinition(panelId)
+        ? tr("A preview is running on this panel. Apply or cancel it in Panel Studio before you change the panel's icons.")
+        : QString{};
+}
+
 QVariantMap PanelWindow::commitIconOverrideTransaction(
     const QString &panelId,
     qulonglong expectedRevision,
@@ -488,6 +496,10 @@ QVariantMap PanelWindow::commitIconOverrideTransaction(
     if (profileBusy())
         return {{QStringLiteral("success"), false},
                 {QStringLiteral("errorCode"), QStringLiteral("profile-recovery-or-apply-active")}};
+    if (const QString refusal = presetTrialRefusal(panelId); !refusal.isEmpty())
+        return {{QStringLiteral("success"), false},
+                {QStringLiteral("errorCode"), QStringLiteral("preset-audition-active")},
+                {QStringLiteral("errorMessage"), refusal}};
 
     ArchDock::IconOverrideTransactionOutcome outcome;
     const std::optional<ArchDock::PanelDefinition> current =
@@ -864,7 +876,7 @@ bool PanelWindow::commitPanelContentTransaction(
     const QString &panelId,
     const ArchDock::PanelContentRequest &request)
 {
-    if (profileBusy()) return false;
+    if (profileBusy() || !presetTrialRefusal(panelId).isEmpty()) return false;
 
     const std::optional<ArchDock::PanelDefinition> current =
         m_panelRegistry.panelDefinition(panelId);
@@ -921,7 +933,8 @@ QVariantMap PanelWindow::panelIconRoom(const QString &panelId) const
             {QStringLiteral("count"), count},
             {QStringLiteral("seen"), seen},
             {QStringLiteral("minimumRadius"), radius ? *radius : -1},
-            {QStringLiteral("maximumIconSize"), size ? *size : -1}};
+            {QStringLiteral("maximumIconSize"), size ? *size : -1},
+            {QStringLiteral("changeRefusal"), presetTrialRefusal(panelId)}};
 }
 
 bool PanelWindow::addPanelEntries(const QString &panelId, const QStringList &entries)
@@ -977,7 +990,7 @@ bool PanelWindow::setPanelDecorationSeat(const QString &panelId, const QString &
     if (ArchDock::Updates::UpdateHold::held())
         return false;
     const auto definition = m_panelRegistry.panelDefinition(panelId);
-    if (!definition)
+    if (!definition || !presetTrialRefusal(panelId).isEmpty())
         return false;
     const QVariantMap result = applyPanelSettingsTransaction(panelId, definition->settingsRevision,
         {{QStringLiteral("panelDecorationSeat"), entryId.trimmed()}}, {});
@@ -988,7 +1001,7 @@ bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
 {
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     const QUrl parsed = QUrl::fromUserInput(url.trimmed());
-    if (!definition || !parsed.isValid() || parsed.isEmpty())
+    if (!definition || !parsed.isValid() || parsed.isEmpty() || !presetTrialRefusal(panelId).isEmpty())
         return false;
     // On the panel first (already there, it stays as it is), then in the
     // seat, by the id the panel knows it by.

@@ -401,6 +401,18 @@ bool PanelWindow::profileBusy() const
     return m_profileManager && m_profileManager->active();
 }
 
+bool PanelWindow::profileRecoveryWaits() const
+{
+    return m_profileManager && m_profileManager->status().value(QStringLiteral("recoveryRequired")).toBool();
+}
+
+QString PanelWindow::profileBusyMessage(const QString &applying) const
+{
+    return profileRecoveryWaits()
+        ? tr("An earlier profile change was interrupted. Open Profiles in Panel Studio and press Recover Interrupted Apply first.")
+        : applying;
+}
+
 ArchDock::PresetPreviewRecord PanelWindow::profileHostRecord(
     const ArchDock::PanelDefinition &definition) const
 {
@@ -1435,6 +1447,36 @@ print('ARCHDOCK_RESULT:' + String(count));
     return true;
 }
 
+bool PanelWindow::presetPreviewHostGone(const ArchDock::PresetPreviewRecord &record) const
+{
+    // Asked before the panel is looked for: a layout loaded between the two
+    // questions would make a panel not found yet look gone.
+    if (!plasmaDesktopsLoaded()) return false;
+    // Looked for by its mark: Plasma may have given its number to another
+    // panel since.
+    const QString &token = record.managedToken.isEmpty() ? record.previewToken : record.managedToken;
+    return record.hostKind == QStringLiteral("free-desktop")
+        ? discoverOwnedFreePanelHost(record.panelId, token).outcome ==
+            ArchDock::FreePanelHostDiscoveryOutcome::Missing
+        : discoverNativePanel(record.panelId, token, record.snapshot.content.type).status ==
+            NativePanelDiscoveryStatus::Missing;
+}
+
+bool PanelWindow::endPresetTrialOf(const QString &panelId)
+{
+    if (!m_presetAudition || m_presetAudition->state() == QStringLiteral("IDLE") ||
+        m_presetAudition->status().value(QStringLiteral("panelId")).toString() != panelId)
+    {
+        return true;
+    }
+    const auto ended = [](const QVariantMap &result) { return result.value(QStringLiteral("success")).toBool(); };
+    // The cancel puts the panel back as it was, and stops where the panel is
+    // no longer there or has changed; what is left then is recovered.
+    return ended(m_presetAudition->cancel()) ||
+        (m_presetAudition->state() == QStringLiteral("BLOCKED") &&
+         ended(m_presetAudition->recoverInterruptedPreview()));
+}
+
 bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &record,
     QString *errorCode)
 {
@@ -1442,9 +1484,14 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
         return true;
     const auto fail = [errorCode] { if (errorCode) *errorCode = QStringLiteral("preview-recovery-blocked"); return false; };
     const auto stored = m_panelRegistry.panelDefinition(record.panelId);
+    if (record.temporary && !stored) return removePresetPreviewHost(record, errorCode);
+    // A panel removed since, or one Plasma no longer has, leaves nothing to
+    // put back: a lost one is made again from its own settings. Settings that
+    // could not be read say nothing of the panel.
+    if (stored ? presetPreviewHostGone(record) : !m_panelRegistry.persistenceBlocked()) return true;
+    if (!stored) return fail();
     if (record.temporary)
     {
-        if (!stored) return removePresetPreviewHost(record, errorCode);
         if (record.managedToken.isEmpty() || stored->identity.builtIn || stored->settingsRevision < 1) return fail();
         // Adoption may have committed before the journal's COMMITTED write.
         // Preserve it only when both the durable association and host agree.
@@ -1457,7 +1504,6 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
             stored->host.nativeDockAppletId == record.appletId && nativePanelIsOwned(record.panelId, record.containmentId,
                 record.managedToken) ? true : fail();
     }
-    if (!stored) return fail();
     if (*stored == record.snapshot)
     {
         auto verified = record;
@@ -1465,26 +1511,40 @@ bool PanelWindow::recoverPresetPreviewHost(const ArchDock::PresetPreviewRecord &
             ? capturePresetPreviewHost(verified, errorCode)
             : restorePresetPreviewHost(record, errorCode);
     }
-    if (stored->host != record.snapshot.host) return fail();
+    if (stored->host.kind != record.snapshot.host.kind ||
+        ArchDock::ProfileApplyTransaction::hostToken(*stored) != record.previewToken) return fail();
     // A committed revision or another valid settings transaction is durable
-    // truth. Reapply that definition instead of an older snapshot.
+    // truth. Reapply that definition instead of an older snapshot, on the
+    // widget and the Plasma panel it has now (a lost widget may have been put
+    // back since).
     if (stored->host.kind == ArchDock::PanelHostKind::FreeDesktop)
-        return freePanelHostVerification(record.containmentId, record.appletId, record.panelId,
-            record.previewToken) == ArchDock::FreePanelHostVerificationOutcome::Owned ? true : fail();
+    {
+        if (freePanelHostVerification(stored->host.freeDesktopContainmentId, stored->host.freeDockAppletId,
+                record.panelId, record.previewToken) != ArchDock::FreePanelHostVerificationOutcome::Owned) return fail();
+        // The trial's look may have grown the widget. Where the panel's own
+        // place and size are still those the trial began with, the widget goes
+        // back to where it stood; a trial being kept leaves it as it is.
+        const bool keeping = record.phase == QStringLiteral("COMMITTING") || record.phase == QStringLiteral("COMMITTED");
+        if (keeping || stored->placement != record.snapshot.placement ||
+            record.hostState.keys() != QStringList{QStringLiteral("geometry")}) return true;
+        return setPresetFreeHostGeometry(*stored, record.hostState.value(QStringLiteral("geometry")).toMap(),
+            errorCode, false, ArchDock::FreePanelSize::Kept);
+    }
     const ArchDock::PlasmaPanelAdapter adapter([this](const QString &script) { return evaluatePlasmaScriptResultOptional(script); });
     const auto placement = normalizedNativePanelPlacement(*stored);
     if (!placement.isValid() || !placement.isSupported() || !placement.placement ||
-        !adapter.applyPlacement(record.containmentId, record.panelId, record.previewToken,
+        !adapter.applyPlacement(stored->host.nativePanelId, record.panelId, record.previewToken,
             onPlasmasScreen(*placement.placement, adapter)).success()) return fail();
-    if (record.appletId >= 0 && evaluatePlasmaScriptResult(QStringLiteral(
+    if (stored->host.nativeDockAppletId >= 0 && evaluatePlasmaScriptResult(QStringLiteral(
         "var result = (function() { var panel = panelById(%1); if (!panel) return 0; "
         "panel.currentConfigGroup = ['ArchDock']; if (String(panel.readConfig('ownerToken', '')) !== %2 || "
         "String(panel.readConfig('panelId', '')) !== %3) return 0; var dock = panel.widgetById(%4); "
         "if (!dock || dock.type !== 'org.archdock.dock') return 0; dock.currentConfigGroup = ['General']; "
         "if (String(dock.readConfig('panelId', '')) !== %3) return 0; dock.writeConfig('panelType', %5); "
         "dock.reloadConfig(); return String(dock.readConfig('panelType', '')) === %5 ? 1 : 0; })(); "
-        "print('ARCHDOCK_RESULT:' + String(result));").arg(record.containmentId).arg(plasmaScriptStringLiteral(record.previewToken))
-        .arg(plasmaScriptStringLiteral(record.panelId)).arg(record.appletId).arg(plasmaScriptStringLiteral(stored->content.type))) != 1) return fail();
+        "print('ARCHDOCK_RESULT:' + String(result));").arg(stored->host.nativePanelId).arg(plasmaScriptStringLiteral(record.previewToken))
+        .arg(plasmaScriptStringLiteral(record.panelId)).arg(stored->host.nativeDockAppletId)
+        .arg(plasmaScriptStringLiteral(stored->content.type))) != 1) return fail();
     return true;
 }
 

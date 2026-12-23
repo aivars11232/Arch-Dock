@@ -1110,6 +1110,11 @@ private slots:
     void aRemovalOutlivesAStopOfArchDock();
     void aFreePanelMovedByHandKeepsItsPlace();
     void aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion();
+    void anEdgePanelsTrialEndsWithThePanel_data();
+    void anEdgePanelsTrialEndsWithThePanel();
+    void aFreePanelsTrialEndsWithThePanel_data();
+    void aFreePanelsTrialEndsWithThePanel();
+    void aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood();
     void presentationStateAndRequestsAreObservableThroughTheBackend();
     void presentationProfileIsPublishedForLaterPresets();
     void freePanelContentFollowsItsRecordAndOrdersItsOwnEntries();
@@ -1246,6 +1251,7 @@ private slots:
     void studioAddsBars();
     void presetTrialsOnANewPanelAreBars();
     void presetTrialsLeaveAPanelOnItsEdge();
+    void aPanelsIconsStayAsTheyAreDuringATrial();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
     void studioWidgetsPageEditsTheBar();
@@ -5245,6 +5251,20 @@ void PanelWindowCapabilityTest::presetTrialsOnANewPanelAreBars()
     QCOMPARE(definition->host.nativePanelId, -1);
     QVERIFY(definition->host.nativeOwnershipToken.isEmpty());
     QCOMPARE(bars(), QStringList{kept});
+
+    // Remove Panel in the menu of a bar tried on takes it away with its
+    // trial: a new one, which has no record yet, and one that was there.
+    result = session->beginPreview(request);
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    const QString tried = session->status().value("panelId").toString();
+    QVERIFY(backend.removePanelOfWidget(tried, {}).value("success").toBool());
+    QCOMPARE(session->state(), QStringLiteral("IDLE"));
+    QCOMPARE(bars(), QStringList{kept});
+    result = session->beginPreview({{"kind", "panel"}, {"presetId", "obsidian-glass-dock"}, {"panelId", kept}});
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QVERIFY(backend.removePanelOfWidget(kept, {}).value("success").toBool());
+    QCOMPARE(session->state(), QStringLiteral("IDLE"));
+    QVERIFY(bars().isEmpty());
 }
 
 // A preset gives a panel that is on the desktop its look and leaves it on its
@@ -5322,6 +5342,71 @@ void PanelWindowCapabilityTest::presetTrialsLeaveAPanelOnItsEdge()
         QVERIFY(session->cancel().value("success").toBool());
         QVERIFY(*registry->panelDefinition(bar) == kept);
     }
+}
+
+// While a preset is tried on a panel, the icons its own settings hold are not
+// changed: the trial could then be neither kept nor taken back. The refusal
+// says so, other panels take changes, and the trial can be kept.
+void PanelWindowCapabilityTest::aPanelsIconsStayAsTheyAreDuringATrial()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QStringList urls;
+    for (const QString &name : {QStringLiteral("One"), QStringLiteral("Two"), QStringLiteral("Three")})
+    {
+        QVERIFY(QDir(files.path()).mkdir(name));
+        urls.append(QUrl::fromLocalFile(files.filePath(name)).toString());
+    }
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("empty"));
+    const QString other = backend.createBar(QStringLiteral("left"), QStringLiteral("empty"));
+    QVERIFY(!bar.isEmpty() && !other.isEmpty());
+    QVERIFY(backend.addPanelEntries(bar, urls.mid(0, 2)));
+    QVERIFY(backend.panelIconRoom(bar).value("changeRefusal").toString().isEmpty());
+    const QStringList order = backend.panelEntryOrder(bar);
+    QCOMPARE(order.size(), 2);
+    const QString identity = backend.dockEntriesForPanel(bar, QStringLiteral("empty")).first().toMap()
+        .value("stableIdentity").toString();
+    QVERIFY(!identity.isEmpty());
+
+    QVariantMap trial = session->beginPreview({{"kind", "panel"}, {"presetId", "obsidian-glass-dock"}, {"panelId", bar}});
+    QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+    const auto before = *registry->panelDefinition(bar);
+    QVERIFY(!backend.addPanelEntries(bar, urls.mid(2)));
+    QVERIFY(!backend.removePanelEntry(bar, order.first()));
+    QVERIFY(!backend.movePanelEntryBefore(bar, order.last(), order.first()));
+    QVERIFY(!backend.setPanelEntryOrder(bar, {order.last(), order.first()}));
+    QVERIFY(!backend.setPanelDecorationSeat(bar, order.first()));
+    QVERIFY(!backend.seatPanelUrl(bar, urls.last()));
+    const QVariantMap refused = backend.applyIconOverrideTransaction(
+        bar, before.settingsRevision, identity, {{"displayName", "Another name"}});
+    QVERIFY(!refused.value("success").toBool());
+    QCOMPARE(refused.value("errorCode").toString(), QStringLiteral("preset-audition-active"));
+    const QString why = backend.panelIconRoom(bar).value("changeRefusal").toString();
+    QVERIFY(!why.isEmpty());
+    QCOMPARE(refused.value("errorMessage").toString(), why);
+    QVERIFY(*registry->panelDefinition(bar) == before);
+    QVERIFY(backend.addPanelEntries(other, urls));
+    QVERIFY(backend.panelIconRoom(other).value("changeRefusal").toString().isEmpty());
+
+    trial = session->applyAsActive();
+    QVERIFY2(trial.value("success").toBool(), qPrintable(trial.value("errorCode").toString()));
+    QCOMPARE(backend.panelEntryOrder(bar), order);
+    QVERIFY(backend.removePanelEntry(bar, order.first()));
+    QCOMPARE(backend.panelEntryOrder(bar), order.mid(1));
+
+    // The panel shows the reason (a D-Bus answer the applet reads).
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
+    QVERIFY(applet.contains(QStringLiteral("showRefusal(String(room.changeRefusal))")));
 }
 
 // A preset tried on a new panel is tried on one of Arch Dock's bars, before
@@ -6528,6 +6613,9 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("draftsLeaveAFreePanelsOwnPlace"),
         QStringLiteral("aFreePanelMovedByHandKeepsItsPlace"),
         QStringLiteral("aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion"),
+        QStringLiteral("anEdgePanelsTrialEndsWithThePanel"),
+        QStringLiteral("aFreePanelsTrialEndsWithThePanel"),
+        QStringLiteral("aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood"),
     };
     if (qEnvironmentVariableIsSet("ARCHDOCK_TEST_PRIVATE_BUS") &&
         !privateBusTests.contains(QString::fromLatin1(QTest::currentTestFunction())))
@@ -16568,6 +16656,203 @@ void PanelWindowCapabilityTest::aRemovalOutlivesAStopOfArchDock()
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 
+// A preset tried on an edge panel Plasma holds ends when the panel is removed
+// from its own menu or in Plasma, and does not stay in the way of the next
+// trial, of Panel Studio or of the panel's recovery when Plasma lost the
+// panel meanwhile.
+void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWithThePanel_data()
+{
+    QTest::addColumn<QString>("way");
+    QTest::newRow("its menu's Remove Panel") << "menu";
+    QTest::newRow("removed in Plasma's edit mode") << "edit mode";
+    QTest::newRow("lost by Plasma, then Cancel") << "cancel";
+    QTest::newRow("lost by Plasma, then Plasma starts again") << "start";
+}
+
+void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWithThePanel()
+{
+    QFETCH(QString, way);
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    qputenv("ARCHDOCK_START_GRACE_MS", "1");
+    const auto startGrace = qScopeGuard([] { qunsetenv("ARCHDOCK_START_GRACE_MS"); });
+    // A trial left by a failed check would wait for the tests that follow.
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    bus.shell.host.playsPlasma = true;
+    bus.shell.desktopCount = 1;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    const QString bottom = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("height"), 60}}));
+    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+    bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+                                                    {QStringLiteral("panelId"), bottom}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+
+    if (way == QLatin1String("menu"))
+    {
+        // The panel is put back as it was, then goes.
+        const QVariantMap removed = window.removePanelOfWidget(bottom, {});
+        QVERIFY2(removed.value(QStringLiteral("success")).toBool(),
+                 qPrintable(removed.value(QStringLiteral("message")).toString()));
+        QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+        QCOMPARE(bus.shell.removals, 1);
+        QVERIFY(!bottomValue(*registry, QStringLiteral("visible")).toBool());
+    }
+    else if (way == QLatin1String("edit mode"))
+    {
+        window.panelRemovalReported(bottom, true, 42);
+        bus.shell.panelPresent = false;
+        bus.shell.dockPresent = false;
+        QTRY_VERIFY_WITH_TIMEOUT(!bottomValue(*registry, QStringLiteral("visible")).toBool(), 60000);
+    }
+    else
+    {
+        // The Cancel finds no panel to put back.
+        bus.shell.panelPresent = false;
+        bus.shell.dockPresent = false;
+        QVERIFY(!trials->cancel().value(QStringLiteral("success")).toBool());
+        QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
+        // While Plasma still loads its layout, a panel not found is not one
+        // gone.
+        bus.shell.desktopCount = 0;
+        QVERIFY(!trials->cancel().value(QStringLiteral("success")).toBool());
+        bus.shell.desktopCount = 1;
+        if (way == QLatin1String("cancel"))
+        {
+            QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+        }
+        else
+        {
+            // The panel lost is made again once the trial is out of the way.
+            QVERIFY(bus.plasmaLeaves());
+            QVERIFY(bus.plasmaReturns());
+            QTRY_COMPARE_WITH_TIMEOUT(bus.shell.madeOn, QStringList{bottom}, 15000);
+        }
+    }
+    QTRY_COMPARE(trials->state(), QStringLiteral("IDLE"));
+    QVERIFY(!QFile::exists(ArchDock::PresetPreviewRecovery::defaultPath()));
+    QVERIFY(panelPassesOver(window));
+}
+
+// The same for a free panel, whose record goes with it.
+void PanelWindowCapabilityTest::aFreePanelsTrialEndsWithThePanel_data()
+{
+    QTest::addColumn<bool>("inPlasma");
+    QTest::newRow("its menu's Remove Panel") << false;
+    QTest::newRow("removed in Plasma's edit mode") << true;
+}
+
+void PanelWindowCapabilityTest::aFreePanelsTrialEndsWithThePanel()
+{
+    QFETCH(bool, inPlasma);
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    qputenv("ARCHDOCK_START_GRACE_MS", "1");
+    const auto startGrace = qScopeGuard([] { qunsetenv("ARCHDOCK_START_GRACE_MS"); });
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    const auto dropMade = qScopeGuard(dropProfilesAndKeptPanels);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const QString panel = standFreePanel(*registry, bus.shell, QSize(500, 500), QPoint(240, 180));
+    QVERIFY(!panel.isEmpty());
+    const int widget = desktop.widgetOf(panel);
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("circular-blue-ring")},
+                                                    {QStringLiteral("panelId"), panel}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    if (inPlasma)
+    {
+        desktop.startRemoval(widget);
+        window.panelRemovalReported(panel, true, widget);
+        desktop.finishRemoval(widget);
+        QTRY_VERIFY_WITH_TIMEOUT(!registry->panelIds().contains(panel), 60000);
+    }
+    else
+    {
+        const QVariantMap removed =
+            window.removePanelOfWidget(panel, QStringLiteral("free-panel-test-") + panel);
+        QVERIFY2(removed.value(QStringLiteral("success")).toBool(),
+                 qPrintable(removed.value(QStringLiteral("message")).toString()));
+        QVERIFY(!registry->panelIds().contains(panel));
+    }
+    QCOMPARE(desktop.widgetOf(panel), -1);
+    QTRY_COMPARE(trials->state(), QStringLiteral("IDLE"));
+    QVERIFY(!QFile::exists(ArchDock::PresetPreviewRecovery::defaultPath()));
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// A trial whose panel's settings changed meanwhile cannot be taken back by the
+// first Cancel. The next one ends it and leaves the new settings, and the
+// panel stands where it did and as large as it was.
+void PanelWindowCapabilityTest::aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    QVERIFY(switchEdgePanelsOff(window, *registry));
+    const QSize look(500, 500);
+    const QPoint place(240, 180);
+    const QString panel = standFreePanel(*registry, bus.shell, look, place);
+    QVERIFY(!panel.isEmpty());
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("circular-blue-ring")},
+                                                    {QStringLiteral("panelId"), panel}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    desktop.move(panel, QPoint(20, 30));
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("opacity"), 0.5}}));
+
+    QVERIFY(!trials->cancel().value(QStringLiteral("success")).toBool());
+    QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
+    const QVariantMap ended = trials->cancel();
+    QVERIFY2(ended.value(QStringLiteral("success")).toBool(),
+             qPrintable(ended.value(QStringLiteral("errorCode")).toString()));
+    QCOMPARE(trials->state(), QStringLiteral("IDLE"));
+    QCOMPARE(desktop.place(panel), QRect(place, look));
+    QCOMPARE(registry->panelValue(panel, QStringLiteral("opacity")).toDouble(), 0.5);
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
 // A free panel moved on the desktop is saved where it then stands, so a
 // profile made afterwards puts it there. Panel Studio's draft and its way
 // back are not the owner's moves.
@@ -18765,6 +19050,15 @@ void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
     QVERIFY(!answer.value("success").toBool());
     QCOMPARE(answer.value("errorCode").toString(), QStringLiteral("profile-recovery-or-apply-active"));
     QVERIFY(!QFile::exists(ArchDock::IntentionalStop::statePath()));
+    // No profile is being applied, so none of the refusals says to wait: they
+    // name the button that ends the interrupted change.
+    for (const QVariantMap &refused : {answer, backend.removePanel(QStringLiteral("bottom")),
+                                       backend.bringBackRemovedPanel(QStringLiteral("none"))})
+    {
+        QCOMPARE(refused.value("errorCode").toString(), QStringLiteral("profile-recovery-or-apply-active"));
+        const QString message = refused.value("message").toString();
+        QVERIFY2(message.contains(QStringLiteral("press Recover Interrupted Apply")), qPrintable(message));
+    }
 }
 
 void PanelWindowCapabilityTest::quitDuringTheRestartSaysSo_data()
