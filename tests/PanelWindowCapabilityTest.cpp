@@ -16105,7 +16105,13 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("readonly property real barEdgeReach: barReach > 0 "
                             "? Math.ceil(activeDockRepresentation.glowPastEdgeSide || 0) : 0"),
              QStringLiteral("readonly property real glowPastEdgeSide: DockWindowPolicy.glowPastEdgeSide( "
-                            "root.drawnEdge, panelScene.edgeGlowBounds, panelScene.x, panelScene.y, width, height)"),
+                            "root.drawnEdge, panelScene.barGlowBounds, panelScene.x, panelScene.y, width, height)"),
+             // And as far as it shines past the bar's ends.
+             QStringLiteral("readonly property real barEndReach: barReach > 0 "
+                            "? Math.ceil(activeDockRepresentation.glowPastEnds || 0) : 0"),
+             QStringLiteral("readonly property real glowPastEnds: DockWindowPolicy.glowPastEnds( root.vertical, "
+                            "panelScene.barGlowBounds, -panelScene.surfaceSpanBefore, "
+                            "(root.vertical ? panelScene.height : panelScene.width) + panelScene.surfaceSpanAfter)"),
              QStringLiteral("roomPastPanel: root.freeSurface || (root.drawsBarSurface ? root.reachesPastPanel "
                             ": overflowHost.hosting)"),
              QStringLiteral("readonly property bool settingsAnswered: configuration.builtInDefaults !== true"),

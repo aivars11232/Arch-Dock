@@ -367,6 +367,7 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             connect(bar, &BarWindow::wantedLengthChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
+            connect(bar, &BarWindow::wantedEndReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::pointerInsideChanged, this, [this] { m_evaluateTimer.start(); });
         }
     }
@@ -494,18 +495,25 @@ void BarHost::layoutBars()
                 continue;
             // Edit mode: room for the bar's + outside it, past its end, or
             // past its start where the edge has none after it.
-            int roomBefore = 0, roomAfter = 0;
+            BarWindow::EndRoom ends;
             if (m_corona->isEditMode())
             {
                 const auto at = std::find(along.cbegin(), along.cend(), placement);
                 const int previousEnd = at == along.cbegin() ? 0 : std::prev(at)->start + std::prev(at)->length;
                 const int nextStart = std::next(at) == along.cend() ? edgeLength : std::next(at)->start;
                 if (nextStart - (placement.start + placement.length) >= EditRoom)
-                    roomAfter = EditRoom;
+                    ends.editAfter = EditRoom;
                 else if (placement.start - previousEnd >= EditRoom)
-                    roomBefore = EditRoom;
+                    ends.editBefore = EditRoom;
             }
             BarWindow *bar = m_bars.value(placement.id);
+            // Past its ends the bar's glow shines to the screen's end, over
+            // a bar beside it too.
+            const int start = freeStart + placement.start;
+            const int glowReach = placement.length > 0 ? bar->wantedEndReach() : 0;
+            ends.glowBefore = std::clamp(glowReach, 0, std::max(0, start));
+            ends.glowAfter = std::clamp(glowReach, 0,
+                                        std::max(0, (vertical ? area.height() : area.width()) - start - placement.length));
             const bool hides = ArchDock::panelVisibilityModeFromString((*record)->visibilityMode)
                 != ArchDock::PanelVisibilityMode::AlwaysVisible;
             // A bar that hides at times covers its own floating gap when
@@ -513,8 +521,7 @@ void BarHost::layoutBars()
             // covers as much of the gap as its glow shines into (BarWindow).
             const int margin = (*record)->floatingMargin;
             const bool coversGap = hides && beside == 0;
-            bar->place(edge.screen, edge.edge, freeStart + placement.start, placement.length, (*record)->thickness,
-                       margin + beside, roomBefore, roomAfter,
+            bar->place(edge.screen, edge.edge, start, placement.length, (*record)->thickness, margin + beside, ends,
                        coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
             if ((*record)->reservesSpace && placement.length > 0)

@@ -68,6 +68,16 @@ function glowPastEdgeSide(edge, glow, sceneX, sceneY, width, height) {
     return Math.max(0, past);
 }
 
+// How far a glow drawn over `glow` reaches past the ends of the bar, which
+// runs from `start` to `end` along the scene: at the end it reaches further.
+function glowPastEnds(vertical, glow, start, end) {
+    if (!glow || !(glow.width > 0 && glow.height > 0))
+        return 0;
+    const from = vertical ? glow.y : glow.x;
+    const to = from + (vertical ? glow.height : glow.width);
+    return Math.max(0, Number(start) - from, to - Number(end));
+}
+
 // How far an icon reaches past its panel's inner side when grown by the
 // magnification, swollen by its animation and moved by its hop, in pixels:
 // the panel's thickness centred on the icons' row. `cell` is an icon's cell

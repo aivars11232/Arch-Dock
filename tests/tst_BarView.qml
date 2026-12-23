@@ -18,6 +18,7 @@ TestCase {
         Item {
             property real wantedReach: 0
             property real wantedEdgeReach: 0
+            property real wantedEndReach: 0
             property var shownPastRects: []
             implicitWidth: 300
             implicitHeight: 60
@@ -168,5 +169,38 @@ TestCase {
         view.width = 330
         compareRect(view.containment, 30, 0, 300, 60, "edit mode's room before the bar, the reach below it")
         compareRect(inputShape(view).rects[0], 0, 0, 330, 60, "the bar's band takes the pointer, edit room included")
+    }
+
+    // A bar's glow shines past its ends: its window reaches as far there,
+    // the bar keeps its place and its length, and the pointer passes through
+    // to what lies beside the bar, but for the room edit mode's + stands in.
+    function test_theGlowPastTheEndsLetsThePointerThrough_data() {
+        return [ { tag: "top", edge: "top" }, { tag: "bottom", edge: "bottom" },
+                 { tag: "left", edge: "left" }, { tag: "right", edge: "right" } ]
+    }
+
+    function test_theGlowPastTheEndsLetsThePointerThrough(data) {
+        const vertical = data.edge === "left" || data.edge === "right"
+        const view = makeView(data.edge, 40, [Qt.rect(20, -10, 20, 5)])
+        compare(view.wantedEndReach, 0, "a bar that asks for no room past its ends")
+        view.containment.wantedEndReach = 49.2
+        compare(view.wantedEndReach, 50, "how far the glow shines past the ends is read from the bar")
+        view.glowRoomBefore = 50
+        view.glowRoomAfter = 20
+        if (vertical) view.height = 370; else view.width = 370
+        const x = data.edge === "right" ? 40 : 0, y = data.edge === "bottom" ? 40 : 0
+        compareRect(view.containment, vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 300, vertical ? 300 : 60,
+                    "the bar keeps its place and its length")
+        const shape = inputShape(view)
+        compareRect(shape.rects[0], vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 300, vertical ? 300 : 60,
+                    "the bar alone takes the pointer")
+        compareRect(shape.rects[1], view.containment.x + 20, view.containment.y - 10, 20, 5,
+                    "and what the dock shows past it, where it is shown")
+        view.editRoomAfter = 30
+        if (vertical) view.height = 380; else view.width = 380
+        compareRect(view.containment, vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 300, vertical ? 300 : 60,
+                    "with edit mode's room the bar still keeps its place")
+        compareRect(shape.rects[0], vertical ? x : 50, vertical ? 50 : y, vertical ? 60 : 330, vertical ? 330 : 60,
+                    "and the room of edit mode's + takes the pointer")
     }
 }

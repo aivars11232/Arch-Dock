@@ -1090,6 +1090,12 @@ Item {
         return side ? Qt.rect(middleX - across, middleY - along, 2 * across, 2 * along)
                     : Qt.rect(middleX - along, middleY - across, 2 * along, 2 * across)
     }
+    // The same for a bar's window, which reaches as far as its glow: in 3D
+    // all its view covers, the glow's room with it.
+    readonly property rect barGlowBounds: resolvedRendererTier === "true3d"
+        ? (panelGlows && surfaceLoader.true3DReady && surfaceLoader.true3DItem
+            ? surfaceLoader.true3DItem.drawnBounds : Qt.rect(0, 0, 0, 0))
+        : edgeGlowBounds
     // Where the panel is drawn, in its own coordinates: its box with the
     // effects' margins, as far as a 3D scene reaches out of the box -
     // scaled, tilted or moved, nothing of it is cut at the box - and, on an

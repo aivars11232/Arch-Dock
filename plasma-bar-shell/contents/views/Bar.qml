@@ -4,9 +4,9 @@ import QtQuick.Window
 import ArchDock.Input 1.0
 
 // What one Arch Dock bar's window shows: the bar's containment, filling the
-// window but for the room it may reach past the bar and the gap it may cover
-// at the screen's edge (below). The bar host reads how long the bar wants to
-// be along its edge, and that room.
+// window but for the room it may reach past the bar and its ends and the gap
+// it may cover at the screen's edge (below). The bar host reads how long the
+// bar wants to be along its edge, and that room.
 Item {
     id: root
 
@@ -17,6 +17,12 @@ Item {
     // set by the bar host. The bar's + stands there, outside the bar.
     property int editRoomBefore: 0
     property int editRoomAfter: 0
+    // How far the window reaches past the bar's start and end for its glow,
+    // set by the bar host. The pointer passes through there.
+    property int glowRoomBefore: 0
+    property int glowRoomAfter: 0
+    readonly property int roomBefore: Math.max(editRoomBefore, glowRoomBefore)
+    readonly property int roomAfter: Math.max(editRoomAfter, glowRoomAfter)
     // How deep the bar is across its edge, set by the bar host. With stands,
     // holograms or grown icons its window reaches past the bar's inner side,
     // as far as the bar asks: the containment keeps the bar's depth at the
@@ -37,6 +43,8 @@ Item {
         ? Math.max(0, Math.ceil(Number(containment.wantedReach))) : 0
     readonly property int wantedEdgeReach: containment && containment.wantedEdgeReach !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedEdgeReach))) : 0
+    readonly property int wantedEndReach: containment && containment.wantedEndReach !== undefined
+        ? Math.max(0, Math.ceil(Number(containment.wantedEndReach))) : 0
 
     onContainmentChanged: {
         if (!containment)
@@ -44,13 +52,13 @@ Item {
         containment.parent = root
         containment.visible = true
         containment.anchors.fill = root
-        containment.anchors.leftMargin = Qt.binding(() => (root.vertical ? 0 : root.editRoomBefore)
+        containment.anchors.leftMargin = Qt.binding(() => (root.vertical ? 0 : root.roomBefore)
             + (root.edge === "right" ? root.reachPast : 0) + (root.edge === "left" ? root.edgeGap : 0))
-        containment.anchors.rightMargin = Qt.binding(() => (root.vertical ? 0 : root.editRoomAfter)
+        containment.anchors.rightMargin = Qt.binding(() => (root.vertical ? 0 : root.roomAfter)
             + (root.edge === "left" ? root.reachPast : 0) + (root.edge === "right" ? root.edgeGap : 0))
-        containment.anchors.topMargin = Qt.binding(() => (root.vertical ? root.editRoomBefore : 0)
+        containment.anchors.topMargin = Qt.binding(() => (root.vertical ? root.roomBefore : 0)
             + (root.edge === "bottom" ? root.reachPast : 0) + (root.edge === "top" ? root.edgeGap : 0))
-        containment.anchors.bottomMargin = Qt.binding(() => (root.vertical ? root.editRoomAfter : 0)
+        containment.anchors.bottomMargin = Qt.binding(() => (root.vertical ? root.roomAfter : 0)
             + (root.edge === "top" ? root.reachPast : 0) + (root.edge === "bottom" ? root.edgeGap : 0))
     }
 
@@ -58,7 +66,8 @@ Item {
     // something (given in the containment's coordinates); everywhere else
     // there it passes through to what lies under it. The bar's own part
     // reaches the window's outer side, the edge gap with it where that takes
-    // the pointer. The outline is set even with nothing past the bar (then
+    // the pointer, and past its ends the room edit mode's + stands in. The
+    // outline is set even with nothing past the bar (then
     // the whole window): Plasma places the popups and tooltips of the bar's
     // widgets against its bounds, and without one it put them at the window's
     // corner, over a bar on the left edge.
@@ -66,13 +75,14 @@ Item {
         window: root.Window.window
         enabled: true
         rects: {
-            const along = root.vertical ? root.height : root.width
+            const start = root.roomBefore - root.editRoomBefore
+            const along = (root.vertical ? root.height : root.width) - start - (root.roomAfter - root.editRoomAfter)
             const gap = root.edgeGapTakesPointer ? 0 : root.edgeGap
             const across = (root.vertical ? root.width : root.height) - root.reachPast - gap
-            const bar = root.edge === "top" ? Qt.rect(0, gap, along, across)
-                : root.edge === "left" ? Qt.rect(gap, 0, across, along)
-                : root.edge === "right" ? Qt.rect(root.reachPast, 0, across, along)
-                : Qt.rect(0, root.reachPast, along, across)
+            const bar = root.edge === "top" ? Qt.rect(start, gap, along, across)
+                : root.edge === "left" ? Qt.rect(gap, start, across, along)
+                : root.edge === "right" ? Qt.rect(root.reachPast, start, across, along)
+                : Qt.rect(start, root.reachPast, along, across)
             if (!root.containment)
                 return [bar]
             const place = Qt.point(root.containment.x, root.containment.y)

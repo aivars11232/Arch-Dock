@@ -8,6 +8,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 
+#include <algorithm>
 #include <memory>
 
 class QScreen;
@@ -36,6 +37,19 @@ class BarWindow : public PlasmaQuick::ContainmentView
     Q_PROPERTY(bool concealed READ concealed NOTIFY concealedChanged)
 
 public:
+    // How far the bar's window reaches past the bar's start and end, in
+    // pixels: for edit mode's +, which stands outside the bar, and for its
+    // dock's glow, where the pointer passes through.
+    struct EndRoom
+    {
+        int editBefore = 0;
+        int editAfter = 0;
+        int glowBefore = 0;
+        int glowAfter = 0;
+        [[nodiscard]] int before() const { return std::max(editBefore, glowBefore); }
+        [[nodiscard]] int after() const { return std::max(editAfter, glowAfter); }
+    };
+
     BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, const QUrl &view);
     ~BarWindow() override;
 
@@ -51,15 +65,16 @@ public:
     // screen's edge: a bar standing off that edge has its window cover so
     // much of the gap, so that the glow is not cut there.
     [[nodiscard]] int wantedEdgeReach() const;
+    // How far its dock's glow reaches past the bar's ends.
+    [[nodiscard]] int wantedEndReach() const;
     // The bar on the screen: its window without the room past its inner side
-    // and the gap its window covers at the screen's edge.
+    // and its ends and the gap its window covers at the screen's edge.
     [[nodiscard]] QRect barGeometry() const;
     // Stands the bar on this screen against `edge`, `start` pixels along it
     // from the edge's start (its left, or its top on a side edge), `length`
     // long, `thickness` deep and `margin` pixels off the edge. Shown unless
-    // it has no length. Its window reaches `roomBefore` pixels past its start
-    // and `roomAfter` past its end, for edit mode's + to stand outside it,
-    // and the wanted reach past its inner side. Of the margin, `edgeGap`
+    // it has no length. Its window reaches as far past its ends as `ends`
+    // says and the wanted reach past its inner side. Of the margin, `edgeGap`
     // pixels next to the bar are covered by its window. A bar that hides at
     // times, with nothing between it and the screen's edge, covers its whole
     // floating gap and takes the pointer there (`gapTakesPointer`): KWin
@@ -67,7 +82,7 @@ public:
     // lies in the bar's window, so the bar knows when the pointer came and
     // went. A gap covered for the dock's glow alone lets the pointer through.
     void place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
-               int roomBefore = 0, int roomAfter = 0, int edgeGap = 0, bool gapTakesPointer = true);
+               const EndRoom &ends, int edgeGap, bool gapTakesPointer);
 
     // Whether the bar hides at times (it auto-hides or keeps out of windows'
     // way): it then has KWin's auto-hide edge along its screen edge, by which
@@ -91,6 +106,7 @@ Q_SIGNALS:
     void wantedLengthChanged();
     void wantedReachChanged();
     void wantedEdgeReachChanged();
+    void wantedEndReachChanged();
     void pointerInsideChanged();
     void concealedChanged();
 
@@ -104,10 +120,13 @@ private:
     LayerShellQt::Window *m_layer = nullptr;
     QPointer<QScreen> m_screen;
     QString m_edge;
-    // The room the window reaches past the bar's inner side, and the gap it
-    // covers between the screen's edge and the bar.
+    // The room the window reaches past the bar's inner side, the gap it
+    // covers between the screen's edge and the bar, and its room past the
+    // bar's start and end.
     int m_reach = 0;
     int m_gap = 0;
+    int m_before = 0;
+    int m_after = 0;
     QPointer<ScreenEdgeManager> m_edges;
     std::unique_ptr<AutoHideEdge> m_autoHide;
     QTimer m_concealTimer;

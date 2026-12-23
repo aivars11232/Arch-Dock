@@ -173,6 +173,9 @@ ContainmentItem {
     // edge: a bar standing off that edge has its window reach that far too.
     readonly property real wantedEdgeReach: dockApplet && dockApplet.barEdgeReach !== undefined
         ? Math.max(0, Number(dockApplet.barEdgeReach)) : 0
+    // How far it reaches past the bar's ends.
+    readonly property real wantedEndReach: dockApplet && dockApplet.barEndReach !== undefined
+        ? Math.max(0, Number(dockApplet.barEndReach)) : 0
     readonly property var shownPastRects: dockApplet && dockApplet.barShownRects ? dockApplet.barShownRects : []
     readonly property var launcherPlugins: ["org.kde.plasma.kickoff", "org.kde.plasma.kicker",
         "org.kde.plasma.kickerdash"]

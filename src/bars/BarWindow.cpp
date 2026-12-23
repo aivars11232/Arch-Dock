@@ -66,6 +66,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
         connect(root, SIGNAL(wantedLengthChanged()), this, SIGNAL(wantedLengthChanged()));
         connect(root, SIGNAL(wantedReachChanged()), this, SIGNAL(wantedReachChanged()));
         connect(root, SIGNAL(wantedEdgeReachChanged()), this, SIGNAL(wantedEdgeReachChanged()));
+        connect(root, SIGNAL(wantedEndReachChanged()), this, SIGNAL(wantedEndReachChanged()));
     }
 
     m_concealTimer.setSingleShot(true);
@@ -99,20 +100,26 @@ int BarWindow::wantedEdgeReach() const
     return root ? std::max(0, root->property("wantedEdgeReach").toInt()) : 0;
 }
 
+int BarWindow::wantedEndReach() const
+{
+    const QQuickItem *root = rootObject();
+    return root ? std::max(0, root->property("wantedEndReach").toInt()) : 0;
+}
+
 QRect BarWindow::barGeometry() const
 {
     const QRect window = geometry();
     if (m_edge == QStringLiteral("top"))
-        return window.adjusted(0, m_gap, 0, -m_reach);
+        return window.adjusted(m_before, m_gap, -m_after, -m_reach);
     if (m_edge == QStringLiteral("left"))
-        return window.adjusted(m_gap, 0, -m_reach, 0);
+        return window.adjusted(m_gap, m_before, -m_reach, -m_after);
     if (m_edge == QStringLiteral("right"))
-        return window.adjusted(m_reach, 0, -m_gap, 0);
-    return window.adjusted(0, m_reach, 0, -m_gap);
+        return window.adjusted(m_reach, m_before, -m_gap, -m_after);
+    return window.adjusted(m_before, m_reach, -m_after, -m_gap);
 }
 
 void BarWindow::place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
-                      int roomBefore, int roomAfter, int edgeGap, bool gapTakesPointer)
+                      const EndRoom &ends, int edgeGap, bool gapTakesPointer)
 {
     using LayerShellQt::Window;
     if (!screen || length <= 0 || thickness <= 0)
@@ -123,18 +130,22 @@ void BarWindow::place(QScreen *screen, const QString &edge, int start, int lengt
     const bool vertical = sideEdge(edge);
     m_reach = wantedReach();
     m_gap = std::clamp(edgeGap, 0, std::max(0, margin));
+    m_before = ends.before();
+    m_after = ends.after();
     if (QQuickItem *root = rootObject())
     {
         root->setProperty("vertical", vertical);
         root->setProperty("edge", edge);
-        root->setProperty("editRoomBefore", roomBefore);
-        root->setProperty("editRoomAfter", roomAfter);
+        root->setProperty("editRoomBefore", ends.editBefore);
+        root->setProperty("editRoomAfter", ends.editAfter);
+        root->setProperty("glowRoomBefore", ends.glowBefore);
+        root->setProperty("glowRoomAfter", ends.glowAfter);
         root->setProperty("barThickness", thickness);
         root->setProperty("edgeGap", m_gap);
         root->setProperty("edgeGapTakesPointer", gapTakesPointer);
     }
-    start -= roomBefore;
-    length += roomBefore + roomAfter;
+    start -= m_before;
+    length += m_before + m_after;
     margin -= m_gap;
     const int depth = thickness + m_reach + m_gap;
 
