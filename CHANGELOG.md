@@ -1,5 +1,15 @@
 # Changelog
 
+## Lighter Arch Dock after 0.1.1-56 — 2026-12-23
+
+- **The glow of 3D panels is lighter to draw.** The light that spreads
+  round glowing panels, stands and holograms was read 28 times for every
+  pixel of the picture. Its wide, soft part is now added up in small
+  pictures first, and parts past the chosen reach are not drawn at all. It
+  looks as before. A holographic ring at full Glow reach, which the
+  graphics card of a small PC drew 28 times a second, is drawn 60 times a
+  second.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 - **The Profiles page shows the profile its buttons act on.** After Apply

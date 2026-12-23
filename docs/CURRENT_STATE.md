@@ -1,5 +1,17 @@
 # Arch Dock current state
 
+## Lighter Arch Dock after 0.1.1-56 — 2026-12-23
+
+- Glow: `PanelGlow` (an `Effect` on a plain `SceneEnvironment`) in place of
+  `ExtendedSceneEnvironment`'s, after its method: the same Gaussian weights,
+  threshold and B-spline upscale. Only the halvings that Glow reach asks for
+  are drawn (3 to 7, two passes each); levels 4 and up are added up at a
+  quarter of the size, 2 and 3 and those at half of it, and the last pass
+  reads those two pictures. Per frame on a Radeon 610M: the ring with three
+  stands 17 -> 13.5 million cycles, a holographic ring at full reach
+  67 -> 24. Against the old glow at one moment of the clock, pictures differ
+  by a mean of at most 0.015 of 255 steps.
+
 ## Profile fixes after 0.1.1-56 — 2026-12-23
 
 The owner's four profile faults of 1 December. Piece 28: `ProfilePage.qml`'s
@@ -3125,8 +3137,9 @@ can practically be applied", lime that "should look like lime", metal's
   `containmentMask` and its DropArea let the pointer, wheel and drops reach
   what is drawn out there; the widget's own size stays the box's.
   `LivePanelPreview` fits the whole drawing.
-- Glow: `ExtendedSceneEnvironment` bloom only while something glows,
-  levels 1 to 3-7 by Glow reach, bicubic; glow shells (a stand's and a
+- Glow: a bloom only while something glows (since 2026-12-23 `PanelGlow`,
+  until then `ExtendedSceneEnvironment`'s), levels 1 to 3-7 by Glow reach,
+  bicubic; glow shells (a stand's and a
   tile's mesh a little larger seen from inside, the platform pushed out
   along its normals, an icon's picture behind it) in light brighter than
   white; flat items draw `GlowEffect` (MultiEffect shadow) as their layer.

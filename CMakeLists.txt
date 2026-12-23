@@ -311,7 +311,13 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/HologramLight.qml
     optional3d/hologram-light.frag
     optional3d/HologramOpening.qml
-    optional3d/hologram-opening.frag)
+    optional3d/hologram-opening.frag
+    optional3d/PanelGlow.qml
+    optional3d/glow-across.frag
+    optional3d/glow-down.frag
+    optional3d/glow-far.frag
+    optional3d/glow-near.frag
+    optional3d/glow-finish.frag)
 # These are owned build outputs. Remove stale optional files on ON -> OFF.
 foreach(rendering_file IN LISTS ARCHDOCK_OPTIONAL_RENDERING_FILES)
   if(NOT ARCHDOCK_QUICK3D_BUILT)

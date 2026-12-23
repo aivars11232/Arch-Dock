@@ -3026,24 +3026,25 @@ Item {
             antialiasingQuality: root.effectiveQuality === "high"
                 ? SceneEnvironment.VeryHigh : SceneEnvironment.High
         }
-        ExtendedSceneEnvironment {
+        SceneEnvironment {
             id: glowEnvironment
+            // Whether the light is spread (the plain one has no such thing).
+            readonly property bool glowEnabled: true
             backgroundMode: SceneEnvironment.Transparent
             antialiasingMode: plainEnvironment.antialiasingMode
             antialiasingQuality: plainEnvironment.antialiasingQuality
+            // The glow turns the light into the screen's colours itself.
+            tonemapMode: SceneEnvironment.TonemapModeNone
             // Every halving of the blur up to the reach (bloomLevels), each
             // scaled up again smoothly (bicubic): a round halo with a soft
             // edge at every quality - bilinear steps drew it square;
             // this strength and intensity are the chosen look.
-            glowEnabled: true
-            glowQualityHigh: root.effectiveQuality !== "low"
-            glowUseBicubicUpscale: true
-            glowStrength: 0.9
-            glowIntensity: 1.6
-            glowBloom: 0
-            glowHDRMinimumValue: 1
-            glowBlendMode: ExtendedSceneEnvironment.GlowBlendMode.Additive
-            glowLevel: (1 << root.bloomLevels) - 1
+            effects: PanelGlow {
+                levels: root.bloomLevels
+                fine: root.effectiveQuality !== "low"
+                strength: 0.9
+                intensity: 1.6
+            }
         }
         PrincipledMaterial {
             id: standGlowMaterial
