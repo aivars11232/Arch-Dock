@@ -452,19 +452,42 @@ ArchDock::EdgeEnd placedEnd(const ArchDock::NativePanelPlacement &placement)
 }
 }
 
-std::optional<int> PanelWindow::thicknessForDecoration(const QString &panelId, const QString &decoration,
-                                                       int acrossScreen) const
+QString PanelWindow::wornLook(const std::function<QVariant(const QString &)> &value)
 {
-    if (decoration.isEmpty())
+    QStringList worn;
+    const QString decoration = value(QStringLiteral("panelDecoration")).toString().trimmed();
+    if (!decoration.isEmpty())
+    {
+        worn.append(decoration);
+    }
+    // The theme as PanelRegistry reads it: a complete one before a panel's,
+    // and an imported package's own.
+    for (const QString &key : {QStringLiteral("completeThemeId"), QStringLiteral("panelThemeId"),
+                               QStringLiteral("themePackageId")})
+    {
+        const QString theme = value(key).toString().trimmed();
+        if (!theme.isEmpty())
+        {
+            worn.append(QStringLiteral("theme:") + theme);
+            break;
+        }
+    }
+    return worn.join(QLatin1Char('|'));
+}
+
+std::optional<int> PanelWindow::thicknessForLook(const QString &panelId, const QString &worn,
+                                                 int acrossScreen) const
+{
+    if (worn.isEmpty())
     {
         return 0;
     }
     const auto report = m_nativeHostReports.constFind(panelId);
-    if (report == m_nativeHostReports.cend() || report->thick < 0 || report->wearing != decoration)
+    if (report == m_nativeHostReports.cend() || report->thick < 0 || report->wearing != worn)
     {
         return std::nullopt;
     }
-    // At most half the screen; the decoration is drawn smaller to fit then.
+    // At most half the screen; what it wears is drawn to fit then.
     return acrossScreen > 0 ? std::min(report->thick, acrossScreen / 2) : report->thick;
 }
 
@@ -494,8 +517,7 @@ ArchDock::EdgePlanPanel PanelWindow::edgePlanPanel(const QString &panelId,
     if (!bar)
     {
         panel.depth = std::max(panel.depth,
-                               thicknessForDecoration(panelId, value(QStringLiteral("panelDecoration")).toString(),
-                                                      sideEdge ? screen.width() : screen.height())
+                               thicknessForLook(panelId, wornLook(value), sideEdge ? screen.width() : screen.height())
                                    .value_or(0));
     }
 
@@ -1269,7 +1291,7 @@ void PanelWindow::followPlasmaPanelEdit(
         if (const std::optional<int> side = screenLengthAlongEdge(
                 definition->host.screenId, definition->host.screenIndex, definition->placement.edge))
             own.insert(lengthKey, std::min(own.value(lengthKey).toInt(), *side));
-        // Where its decoration makes the panel thicker than set, both
+        // Where its decoration or skin makes the panel thicker than set, both
         // thicknesses are read as the thickness set for it.
         ArchDock::PlasmaPanelHostSettings from = *before;
         ArchDock::PlasmaPanelHostSettings to = *after;
@@ -1277,7 +1299,7 @@ void PanelWindow::followPlasmaPanelEdit(
                                                                                     : QStringLiteral("height"))
                             .toInt();
         if (from.thickness > set &&
-            thicknessForDecoration(panelId, own.value(QStringLiteral("panelDecoration")).toString(), 0)
+            thicknessForLook(panelId, wornLook([&own](const QString &key) { return own.value(key); }), 0)
                     .value_or(from.thickness) > set)
         {
             to.thickness = ArchDock::thicknessSetByDrag(own, from.thickness, to.thickness);
@@ -2085,17 +2107,17 @@ ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement
     }
     ArchDock::NativePanelPlacement &placement = *result.placement;
     // A decoration rising past its band (a launcher seat, spires, a crown)
-    // makes the panel as thick as holds it whole, never thinner than set.
-    // Until the dock has told how thick that is (Arch Dock or the dock just
-    // started, another decoration just chosen), a panel Plasma holds thicker
-    // stays so.
-    const std::optional<int> forDecoration = thicknessForDecoration(
-        panelId, value(QStringLiteral("panelDecoration")).toString(),
+    // makes the panel as thick as holds it whole, and a skin as thick as
+    // holds the icons at their size, never thinner than set. Until the dock
+    // has told how thick that is (Arch Dock or the dock just started, another
+    // decoration or theme just chosen), a panel Plasma holds thicker stays so.
+    const std::optional<int> forLook = thicknessForLook(
+        panelId, wornLook(value),
         screenLengthAlongEdge(request.screenStableId, request.screenFallbackIndex,
                               vertical ? QStringLiteral("top") : QStringLiteral("left"))
             .value_or(0));
-    placement.thickness = std::max(placement.thickness, forDecoration.value_or(0));
-    placement.thickerStays = !forDecoration.has_value();
+    placement.thickness = std::max(placement.thickness, forLook.value_or(0));
+    placement.thickerStays = !forLook.has_value();
     // On a screen Arch Dock knows, a panel Plasma holds stands where its
     // edge's plan puts it (ArchDock::planEdge). Set to a length, it grows
     // with its icons: Plasma gets the length set for it as the shorter

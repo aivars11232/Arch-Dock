@@ -800,7 +800,7 @@ TestCase {
         compare(scene.edgeLengthFit, 1)
     }
 
-    // A skin's ends stand outside its row and are as deep as the row: the
+    // A skin's ends stand outside its row and are as deep as the panel: the
     // whole skin is drawn to fit the panel's length, and the dock asks for
     // the whole skin at full size, whatever the length.
     function test_aSkinFitsItsPanelsLengthWithItsEnds() {
@@ -1291,6 +1291,8 @@ TestCase {
         fuzzyCompare(scene.barEndCaps.start, 152 * scale, 0.001)
         fuzzyCompare(scene.barEndCaps.end, 152 * scale, 0.001)
         fuzzyCompare(scene.barDockRoom.start, 168 * scale - 18, 0.001)
+        // Its own icons are told to be drawn as small as their places.
+        fuzzyCompare(scene.rowFit, (88 * scale - 4) / 52, 0.001)
         verify(scene.layoutGeometry.iconSize <= 88 * scale - 4 + 0.001,
                "an icon " + scene.layoutGeometry.iconSize + " px high in a content region "
                + 88 * scale + " px high")
@@ -1719,6 +1721,76 @@ TestCase {
         }
         const box = scene.contentBounds, room = scene.pedestalHeadroom
         within(box.y - room.top, box.y + box.height + room.bottom, "the stands' room round the icons")
+    }
+
+    function test_edgeSkinIsDrawnWholeAsThickAsItsPanel_data() {
+        return [
+            { tag: "bottom", edge: "bottom", thickness: 68 },
+            { tag: "top", edge: "top", thickness: 68 },
+            { tag: "grown", edge: "bottom", thickness: 117 }
+        ]
+    }
+
+    // A skin on a panel Plasma holds is drawn whole, exactly as thick as the
+    // panel, its end pieces not stretched; its icons stand in its middle,
+    // inside its rims and between its ends, drawn smaller until the panel is
+    // as thick as it asks to be (thicknessWanted), then at the size set.
+    function test_edgeSkinIsDrawnWholeAsThickAsItsPanel(data) {
+        const scene = skinnedEdgeScene(data.edge, { iconSize: 60, layoutPadding: 40 },
+            { panelThickness: data.thickness, setThickness: 68, entryDelegate: fitEntryComponent })
+        tryVerify(function() { return scene.effectiveRendererTier === "skinned2d" }, 3000)
+        verify(scene.skinFitsEdgePanel && !scene.skinSpansBar)
+        const scale = data.thickness / 160
+        fuzzyCompare(scene.height, data.thickness, 0.001)
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 3000)
+        fuzzyCompare(scene.visualPanel.height, data.thickness, 0.001)
+        fuzzyCompare(scene.visualPanel.fixedStartPixels, 152 * scale, 0.001)
+        fuzzyCompare(scene.visualPanel.fixedEndPixels, 152 * scale, 0.001)
+        compare(scene.thicknessWanted, 117)
+        const fit = data.thickness < 117 ? (88 * scale - 4) / 60 : 1
+        fuzzyCompare(scene.rowFit, fit, 0.001)
+        verify(scene.entryCount > 1)
+        for (let index = 0; index < scene.entryCount; ++index) {
+            const cell = scene.entryRects[index]
+            fuzzyCompare(cell.height, 60 * fit, 0.01)
+            fuzzyCompare(cell.y + cell.height / 2, 80 * scale, 0.6)
+            verify(cell.y >= 36 * scale - 0.5 && cell.y + cell.height <= 124 * scale + 0.5,
+                   "icon " + index + " inside the rims")
+            verify(cell.x >= 152 * scale && cell.x + cell.width <= scene.width - 152 * scale,
+                   "icon " + index + " between the ends")
+            tryVerify(function() { return findChild(scene, "fit-entry-" + index) !== null })
+            fuzzyCompare(findChild(scene, "fit-entry-" + index).handedFit, fit, 0.001)
+        }
+        // Drawn as far as its icons grow and hop, past the skin.
+        const drawn = scene.drawnBounds, room = scene.contentBounds
+        verify(room.y < 0 && drawn.y <= room.y + 0.5
+               && drawn.y + drawn.height >= room.y + room.height - 0.5)
+    }
+
+    function test_skinAsksForRoomForItsIcons_data() {
+        return [
+            { tag: "fits", icon: 36, set: 76, wanted: 0 },
+            { tag: "about-fits", icon: 60, set: 110, wanted: 0 },
+            { tag: "too-thin", icon: 60, set: 100, wanted: 117 },
+            { tag: "side", icon: 60, set: 68, wanted: 0, place: "side" },
+            { tag: "free", icon: 60, set: 68, wanted: 0, place: "free" },
+            { tag: "bar", icon: 60, set: 68, wanted: 0, place: "bar" }
+        ]
+    }
+
+    // A skin asks for a thicker panel where its icons would have to be drawn
+    // clearly smaller inside it: on a top or bottom panel Plasma holds only.
+    function test_skinAsksForRoomForItsIcons(data) {
+        const side = data.place === "side"
+        const scene = skinnedEdgeScene(side ? "left" : "bottom",
+            Object.assign({ iconSize: data.icon }, side ? { edge: "left", layout: "vertical" } : {}),
+            Object.assign({ panelThickness: data.set, setThickness: data.set },
+                data.place === "free" ? { entryDelegateContext: ({ hostKind: "free" }) } : {},
+                data.place === "bar" ? { panelThickness: 0, setThickness: 0, surfaceSpanBefore: 100,
+                                         surfaceSpanAfter: 400, surfaceSpanThickness: data.set } : {}))
+        verify(scene.entryCount > 0)
+        compare(scene.thicknessWanted, data.wanted)
+        compare(scene.skinFitsEdgePanel, data.place === undefined)
     }
 
     function test_iconRoomOnlyOnPlasmaHeldEdgePanels_data() {

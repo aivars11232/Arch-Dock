@@ -10610,7 +10610,7 @@ void PanelWindowCapabilityTest::switchedOffPanelsHoldNothingUp()
 // the panel's own. While that is not known (Arch Dock or the dock just
 // started, another decoration being made) the panel stays as thick as it is.
 // Dragged in Plasma's edit mode the thickness set follows, and without the
-// decoration the panel is as thick as set.
+// decoration the panel is as thick as set. A skin does the same.
 void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
 {
     CoverHidingBus bus;
@@ -10677,6 +10677,30 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
     // Without a decoration, as thick as set.
     QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelDecoration"), QString()}}));
     dockTells(0, QString());
+    QTRY_COMPARE(thickness(), 89);
+
+    // A skin in its place makes the panel as thick as its icons need inside
+    // it. The dock tells back what it was told it wears; what the panel wore
+    // before tells nothing of it.
+    const auto worn = [&window, &panel]
+    {
+        return window.panelRendererConfiguration(panel).value(QStringLiteral("wornLook")).toString();
+    };
+    QCOMPARE(worn(), QString());
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("rendererTier"), QStringLiteral("skinned2d")},
+                                                 {QStringLiteral("panelThemeId"), QStringLiteral("sci-fi-chassis-dark")}}));
+    QCOMPARE(worn(), QStringLiteral("theme:sci-fi-chassis-dark"));
+    dockTells(150, hull);
+    QVERIFY(settled());
+    QCOMPARE(thickness(), 89);
+    dockTells(150, worn());
+    QTRY_COMPARE(thickness(), 150);
+    QCOMPARE(edgePanelSettings(*registry, panel), QStringLiteral("bottom|center|none|400|89|false"));
+    // Another theme: as thick as it is until the dock has told of it.
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("panelThemeId"), QStringLiteral("energy-frame-cyan")}}));
+    QVERIFY(settled());
+    QCOMPARE(thickness(), 150);
+    dockTells(0, worn());
     QTRY_COMPARE(thickness(), 89);
     QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty());
 }
@@ -15662,8 +15686,7 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             ": overflowHost.hosting)"),
              QStringLiteral("readonly property bool settingsAnswered: configuration.builtInDefaults !== true"),
              QStringLiteral("readonly property bool pastPanelAllowed: settingsAnswered && !freeSurface "
-                            "&& (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== \"skinned2d\" "
-                            "&& effectiveRendererTier !== \"baked2.5d\" "
+                            "&& (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== \"baked2.5d\" "
                             "&& plasmaEdge === String(configuration.edge || \"bottom\")))"),
              QStringLiteral("readonly property bool growthReachesPast: pastPanelAllowed "
                             "&& DockWindowPolicy.iconReachPast(gateThickness, Math.max(baseCellSize, 2 * tileReach),"),
@@ -15683,12 +15706,13 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                             "&& (plasmaPanel !== null ? !dockReachesPastPanel : drawsBarSurface && !reachesPastPanel)"),
              QStringLiteral("growthRoom: root.growthKeptInPanel "
                             "? Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross) : 0"),
-             // A decoration rising past its band asks Arch Dock for a
-             // thicker panel, the band as wide as the thickness set holds
-             // it, and the row stands where its scene says.
+             // A decoration rising past its band, or a skin round icons too
+             // large for it, asks Arch Dock for a thicker panel, the band as
+             // wide as the thickness set holds it, and the row stands where
+             // its scene says.
              QStringLiteral("thick: DockWindowPolicy.thicknessAsked(settingsAnswered, "
                             "activeDockRepresentation.scene.thicknessWanted, plasmaMargin), "
-                            "wearing: String(activeDockRepresentation.scene.panelDecoration || \"\")"),
+                            "wearing: String(configuration.wornLook || \"\")"),
              QStringLiteral("setThickness: root.freeSurface || root.drawsBarSurface ? 0 : root.setCrossSize"),
              QStringLiteral("panelThickness: root.freeSurface ? 0 : root.bandCrossSize"),
              QStringLiteral(": Number(decorationAlongRoom.offsetX || 0) + rowShift.x + "),

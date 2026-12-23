@@ -602,6 +602,43 @@ TestCase {
         tryVerify(function() { return Math.abs(scene.width + scene.madeDecorationAlong - 720) < 1 }, 5000)
     }
 
+    // The chassis skin, as Arch Dock hands a theme to its scenes.
+    function chassisTheme() {
+        const whole = { x: 0, y: 0, width: 1200, height: 160 }
+        const surface = Qt.resolvedUrl("../assets/themes/sci-fi-chassis-dark/assets/surface.svg")
+        return { format: "org.archdock.theme", version: 2, id: "sci-fi-chassis-dark", valid: true, loadable: true,
+            assets: [{ id: "surface", naturalSize: { width: 1200, height: 160 } }],
+            assetPaths: { surface: String(surface) }, states: [{ id: "open", layers: [] }], layers: [],
+            slices: [{ id: "open-horizontal", asset: "surface", state: "open", orientation: "horizontal",
+                       sourceRect: whole, fixedStart: 152, fixedEnd: 152, centerMode: "stretch" }],
+            contentRegions: [{ id: "open-content", state: "open", orientation: "horizontal", shape: "rect",
+                               rect: { x: 168, y: 36, width: 864, height: 88 } }] }
+    }
+
+    // A panel wearing a skin is previewed as Plasma's panel stands: grown
+    // thicker for its icons, up to half its screen, the skin whole and as
+    // thick as it.
+    function test_skinnedEdgePanelPictureGrowsForItsIcons() {
+        failOnWarning(/Binding loop detected/)
+        for (const [screenHeight, thickness] of [[900, 117], [200, 100]]) {
+            const preview = createPreview({ width: 760, height: 150, contentMargin: 6, edgeHost: "plasma",
+                previewMode: "horizontal", useProvidedEntries: true, orderedEntries: edgeEntries,
+                hostCapabilities: capabilities({ requestedTier: "skinned2d", effectiveTier: "skinned2d" }),
+                themeDefinition: chassisTheme(),
+                panelDefinition: edgeDefinition("bottom", { rendererTier: "skinned2d",
+                    panelThemeId: "sci-fi-chassis-dark", screenWidth: 1600, screenHeight: screenHeight }) })
+            const scene = preview.panelSceneItem
+            verify(scene.skinFitsEdgePanel)
+            tryCompare(scene, "panelThickness", thickness)
+            compare(scene.setThickness, 76)
+            fuzzyCompare(scene.height, thickness, 0.001)
+            const fit = Math.min(1, (88 * thickness / 160 - 4) / 60)
+            fuzzyCompare(scene.rowFit, fit, 0.001)
+            tryVerify(function() { return iconAt(preview, 0) !== null })
+            fuzzyCompare(iconAt(preview, 0).logicalSize, 60 * fit, 0.01)
+        }
+    }
+
     // A free panel's icons on a decoration stand bare in its picture, as on
     // the desktop; a picked tile shows.
     function test_decoratedFreePanelPictureHasBareIcons() {

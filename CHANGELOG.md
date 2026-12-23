@@ -533,6 +533,19 @@
   is seen whole at every tilt, and its tall parts always rise into the screen.
   The icons and their stands keep their size.
 
+- **A frame theme on an edge panel is shown whole.** On a Bottom or Top panel
+  the Sci-Fi Chassis and Energy Frame themes were drawn far larger than the
+  panel, so only a slice of the frame was seen, with its rims cut off and its
+  ends stretched past the icons. The frame is now exactly as thick as the
+  panel, and the panel grows thicker where the icons need more room inside the
+  frame, so they keep their size. Magnified icons and the panel's glow may
+  reach past such a panel, as past any other.
+
+- **Icons in a frame theme on Arch Dock's own bars stand inside the frame.**
+  Their places were made small enough for the frame, but the icons were still
+  drawn at full size over one another. A bar does not grow, so its icons are
+  drawn as small as their places.
+
 ## 0.1.1-56 — 2026-11-30
 
 - **A free panel's Behavior page shows its settings.** An Empty free panel

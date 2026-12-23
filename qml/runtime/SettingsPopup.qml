@@ -1836,12 +1836,15 @@ Window {
         const edge = String(panelValue("edge", "bottom"));
         const lengthKey = edge === "left" || edge === "right" ? "height" : "width";
         const custom = String(panelValue("lengthMode", "fixed")) === "fixed";
-        const grows = plasmaHeldPanel() && String(panelValue("panelDecoration", "")).length > 0;
+        const skinned = lengthKey === "width" && String(panelValue("rendererTier", "")) === "skinned2d";
+        const grows = plasmaHeldPanel() && (skinned || String(panelValue("panelDecoration", "")).length > 0);
         return rows.filter(function(row) {
             if (row.key === "lengthMode")
                 row.description = qsTr("Fill runs the whole edge, Fit content is as long as what the panel holds, Custom is at least as long as set here, and longer when its icons need more room.");
             else if (grows && row.key !== lengthKey && (row.key === "width" || row.key === "height"))
-                row.description = qsTr("How thick the panel is. A decoration that rises past its band, such as one with a launcher seat or spires, makes it thicker.");
+                row.description = skinned
+                    ? qsTr("How thick the panel is. A theme drawn as a frame round the icons makes it thicker where they need more room inside it.")
+                    : qsTr("How thick the panel is. A decoration that rises past its band, such as one with a launcher seat or spires, makes it thicker.");
             return custom || row.key !== lengthKey;
         });
     }

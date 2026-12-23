@@ -414,6 +414,9 @@ QVariantMap PanelWindow::panelRendererConfiguration(const QString &panelId) cons
     configuration.insert(QStringLiteral("sceneEditActive"), sceneEditActive(panelId));
     // Panel Studio edits it on the desktop: a panel that hides stays shown.
     configuration.insert(QStringLiteral("studioHoldsShown"), studioHoldsShown(panelId));
+    // The dock tells it back with how thick it needs the panel to be.
+    const QVariantMap record = definition->toLegacyMap();
+    configuration.insert(QStringLiteral("wornLook"), wornLook([&record](const QString &key) { return record.value(key); }));
 
     const QVariantMap capabilityResolution =
         m_panelRegistry.resolvePanelCapabilities(*definition).toVariantMap();

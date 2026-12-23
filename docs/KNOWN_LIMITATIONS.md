@@ -48,8 +48,10 @@ offers "Make it an Arch Dock bar"), grows and moves its icons only as far as
 it holds them whole, and fades a flat glow out at its edge (a 3D glow stays
 cut there). A hiding set in Plasma's own panel settings is followed once
 the editing ends, when it becomes the panel's Visibility. A panel
-wearing a skin or baked artwork keeps grown icons and its glow inside it
-until those looks are fitted to the panel. In Plasma's edit mode the window
+wearing baked artwork keeps grown icons and its glow inside it, as that
+artwork is not fitted to the panel; the glow of one wearing a frame theme
+(a skin) is cut, not faded, at the edge of a panel that hides itself. In
+Plasma's edit mode the window
 keeps drawing and takes no pointer, so a top panel's hanging icons can
 cover Plasma's edit toolbar, which still takes the clicks. Two panels
 Plasma holds stand side by side on one edge only at the same corner and set
@@ -452,6 +454,10 @@ first. In 3D a decoration is never drawn smaller: the panel grows for it, a
 little even for a plain band at the default thickness, and one that would need
 more than half the screen runs past the panel. A free 3D panel's view does not
 measure its decoration, so a very tall one could be cut at the view's edge.
+A frame theme (a skin) on a Bottom or Top panel is as thick as the panel, which
+grows in the same way until the icons fit inside the frame at their size (76 px
+thick with 52 px icons becomes about 125 px); past half the screen, and on one
+of Arch Dock's own bars, the icons are drawn smaller instead.
 One of Arch Dock's own bars does not grow: there such a decoration
 shrinks to fit the bar's thickness, and its seat with it. A theme
 package may carry a decoration's contour, which is checked member by

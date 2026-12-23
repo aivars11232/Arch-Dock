@@ -185,11 +185,10 @@ PlasmoidItem {
     }
     // Whether grown icons and a glow may be drawn past the panel: once Arch
     // Dock has answered, on a bar, or on a Plasma panel standing where Arch
-    // Dock put it and wearing a look fitted to it (a skin or baked artwork
-    // keeps them inside the panel until it is fitted to the panel).
+    // Dock put it and wearing a look fitted to it (baked artwork keeps them
+    // inside the panel, as it is not fitted to one).
     readonly property bool pastPanelAllowed: settingsAnswered && !freeSurface
-        && (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== "skinned2d"
-                                && effectiveRendererTier !== "baked2.5d"
+        && (drawsBarSurface || (plasmaPanel !== null && effectiveRendererTier !== "baked2.5d"
                                 && plasmaEdge === String(configuration.edge || "bottom")))
     // How far an icon's tile reaches from its middle at rest, the widest of
     // the dock's (a round or hexagonal tile reaches past its cell): read live
@@ -239,13 +238,14 @@ PlasmoidItem {
         ? (vertical ? activeDockRepresentation.width : activeDockRepresentation.height) : 0
     // The margins Plasma keeps round the dock there, and how thick the dock
     // is in a panel of the thickness set: a decoration that rises past its
-    // band makes the panel thicker than that.
+    // band, or a skin round icons too large for it, makes the panel thicker
+    // than that.
     readonly property real plasmaMargin: plasmaPanel !== null && nativeHostWindow
         ? DockWindowPolicy.plasmaMargin(Number(nativeHostWindow.thickness) || 0, panelCrossSize) : 0
     readonly property real setCrossSize: plasmaPanel === null || !settingsAnswered ? 0
         : Math.max(0, Number(vertical ? configuration.width : configuration.height) - plasmaMargin || 0)
     // How thick the band the icons stand on is: the panel, but for what a
-    // decoration makes it thicker by.
+    // decoration or a skin makes it thicker by.
     readonly property real bandCrossSize: setCrossSize > 0 && activeDockRepresentation
         && activeDockRepresentation.scene.thicknessWanted > 0 ? Math.min(panelCrossSize, setCrossSize) : panelCrossSize
     // How far the row stands from the panel's middle, across it.
@@ -391,8 +391,9 @@ PlasmoidItem {
     // Where the panel's window is, how long the dock asks to be along the
     // panel (lengthAsked, for a panel set to a length) and how long it is:
     // Arch Dock gives a panel set to a length the room its icons need along
-    // its edge from these. And how thick the decoration it wears needs the
-    // panel to be (DockWindowPolicy.thicknessAsked), and which one that is.
+    // its edge from these. And how thick the decoration or skin it wears
+    // needs the panel to be (DockWindowPolicy.thicknessAsked), and what it
+    // wears, as Arch Dock's settings told it.
     readonly property var nativeHostBounds: nativeHostWindow ? ({
         x: nativeHostWindow.x, y: nativeHostWindow.y,
         width: nativeHostWindow.width, height: nativeHostWindow.height,
@@ -400,7 +401,7 @@ PlasmoidItem {
         slot: vertical ? activeDockRepresentation.height : activeDockRepresentation.width,
         thick: DockWindowPolicy.thicknessAsked(settingsAnswered, activeDockRepresentation.scene.thicknessWanted,
                                                plasmaMargin),
-        wearing: String(activeDockRepresentation.scene.panelDecoration || "")
+        wearing: String(configuration.wornLook || "")
     }) : ({})
     onNativeHostBoundsChanged: refreshNativeHostState()
     // How far along its edge the panel's window stands from where Qt has it:
@@ -2417,7 +2418,7 @@ PlasmoidItem {
                 parent.sceneEntry.iconOverrideResolution || ({})
             vertical: root.freeSurface ? false : root.vertical
             // Its cell as set, drawn smaller with its row where the row is
-            // drawn smaller to fit an edge panel's length.
+            // drawn smaller, to fit an edge panel's length or inside a skin.
             baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize * (Number(parent.sceneRowFit) || 1))
             entryGeometry: parent.sceneGeometry
             magnification: root.magnification

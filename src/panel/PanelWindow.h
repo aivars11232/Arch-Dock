@@ -724,12 +724,17 @@ private:
     // and its number in `found`; not known without screens.
     [[nodiscard]] std::optional<QRect> screenAreaFor(const QString &screenId, int screenIndex,
                                                      int *found = nullptr) const;
-    // How thick the panel has to be for `decoration` to be drawn whole on
-    // it, as its dock told, at most half of `acrossScreen` (the screen's
-    // size across the panel; 0: not known): 0 for no thicker than set, and
-    // nothing until the dock has told it of that decoration.
-    [[nodiscard]] std::optional<int> thicknessForDecoration(const QString &panelId, const QString &decoration,
-                                                            int acrossScreen) const;
+    // What an edge panel with the settings `value` gives wears that can ask
+    // for a thicker panel: its decoration and its theme, which may be a skin.
+    // Empty for neither. The dock is told it with its settings and tells it
+    // back with the thickness it needs (NativeHostReport::wearing).
+    [[nodiscard]] static QString wornLook(const std::function<QVariant(const QString &)> &value);
+    // How thick the panel has to be for what it wears (wornLook) to be drawn
+    // whole on it, as its dock told, at most half of `acrossScreen` (the
+    // screen's size across the panel; 0: not known): 0 for no thicker than
+    // set, and nothing until the dock has told it of that look.
+    [[nodiscard]] std::optional<int> thicknessForLook(const QString &panelId, const QString &worn,
+                                                      int acrossScreen) const;
     // An edge panel as its edge's plan counts it (ArchDock::EdgePlanPanel),
     // from `value` (its settings, or a draft over them), on `edge` of
     // `screen`, screen number `screenIndex`: where its dock and KWin last
@@ -1122,8 +1127,8 @@ private:
     // What the dock in each Plasma panel last told of its window: the KWin
     // window it is (empty where none matched), how long its row is against
     // the length it has now along the edge (0 where not told), and how thick
-    // the decoration it draws needs the panel to be (0: no thicker than set;
-    // -1: not told, or not known yet), with that decoration.
+    // what it wears needs the panel to be (0: no thicker than set; -1: not
+    // told, or not known yet), with that look (wornLook).
     struct NativeHostReport
     {
         QString windowId;

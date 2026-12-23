@@ -84,7 +84,7 @@ Piece 4 (faults 5, 7, 19, 29), one rule for what reaches past an edge panel
 (plasma-dock-widget main.qml): `reachesPastPanel = standsOrHolograms ||
 growthReachesPast || panelGlowsPast`, the last two under `pastPanelAllowed`
 (settings answered, a bar, or a Plasma panel on its saved edge per
-`Plasmoid.location` and not skinned2d/baked2.5d). `growthReachesPast` uses
+`Plasmoid.location` and not baked2.5d). `growthReachesPast` uses
 `DockWindowPolicy.iconReachPast` on `gateThickness` (held in Plasma's edit
 mode) with the widest tile (`tileReach` from the delegates' `restReach`),
 Magnification, `MotionChannels.maximumScale` x `maximumTurnReach` and the
@@ -1018,9 +1018,9 @@ band. DecorationJob tells the reach as designed (`DecorationBaker.designedOut`,
 (`setThickness`) holds it, 0 where it needs less than a tenth more than set, -1
 until the decoration is made, and `rowShift` stands the row off the panel's
 middle by what the higher side needs once the panel is thick enough. The dock
-reports it with Plasma's margins added as `thick`, and the decoration as
-`wearing` (`nativePanelHostState`; DockWindowPolicy `plasmaMargin`,
-`thicknessAsked`). `PanelWindow::thicknessForDecoration` caps it at half the
+reports it with Plasma's margins added as `thick`, and what the panel wears
+as `wearing` (`nativePanelHostState`; DockWindowPolicy `plasmaMargin`,
+`thicknessAsked`). `PanelWindow::thicknessForLook` caps it at half the
 screen; the placement asks for the larger of it and the thickness set, and
 `planEdgesAgain` asks again when it changes. While it is not known (a start,
 another decoration) `NativePanelPlacement::thickerStays` leaves a thicker panel
@@ -1050,6 +1050,26 @@ tst_PlatformGeometry `test_edgeFrameKeepsThePlateInItsPanel`,
 tst_DecorationScene `test_anEdgePanelHoldsWhatRises`, tst_PanelDecoration2D
 `test_aSolidTellsTheBoxItFills`, RendererCapabilityTest
 `edgeDecorationsKeepTheirSize` (in `decoration-3d-smoke`'s session).
+
+A skin on a top or bottom panel Plasma holds is exactly as thick as the panel
+(PanelScene `skinFitsEdgePanel`, `skinScale`; a bar's, `skinSpansBar`, uses the
+same scale), as long as its row and its ends. `skinSizeFor` takes its depth
+from the panel there, not from the row's box, which holds the icons' room to
+grow; that box stands centred on the content region and counts in
+`drawnBounds` (`edgeIconRoom`). `skinIconFit` draws the icons small enough for
+the content region less 2 px above and below, and `skinThicknessWanted` asks
+for the thickness at which they keep their size (`thicknessWanted`, by
+`DecorationScene.edgeThickness`), so the panel grows as for a decoration.
+`rowFit` (`edgeLengthFit` times `skinIconFit`) is what the icons are told
+(`sceneRowFit`) and what the room for stands and holograms counts with, in a
+bar too. What the panel wears is one string, made by `PanelWindow::wornLook`
+from its decoration and theme: the dock gets it with its settings
+(`wornLook`) and tells it back with the thickness it needs (`wearing`,
+`thicknessForLook`). Tests: tst_PanelScene
+`test_edgeSkinIsDrawnWholeAsThickAsItsPanel`,
+`test_skinAsksForRoomForItsIcons`, tst_LivePanelPreview
+`test_skinnedEdgePanelPictureGrowsForItsIcons`, `panel-grows-test`
+`aTallDecorationMakesItsPlasmaPanelThicker`.
 
 Plasma 6.8 lets one Always visible panel per edge keep room (the thickest; a
 tie goes by Plasma's own order) and asks a panel only 200 ms after that panel
@@ -2074,7 +2094,7 @@ Plasma widgets in bars.
   bar containment keeps widgets inside, puts the application menu and the
   tray's hidden-icons button on the ends and sets the widgets' text colour.
   A skin along a bar is drawn whole (`skinSpansBar`, icons fitted by
-  `barIconFit`); a decoration's lean comes from the baker (`reachIn`,
+  `skinIconFit`); a decoration's lean comes from the baker (`reachIn`,
   `reachOut`). Panel Studio's Widgets page (`StudioWidgetsPage.qml`, Panels
   tab 12, bars only). `moveEdgePanelIntoBar` makes an edge panel Plasma holds
   for Arch Dock a bar with its widgets and their settings

@@ -3,6 +3,7 @@ import QtQuick.Window
 import ArchDock.Rendering 1.0
 import "PlatformGeometry.js" as PlatformGeometry
 import "LayoutEngine.js" as LayoutEngine
+import "DecorationScene.js" as DecorationScene
 
 // The shared panel renderer. Given a panel's definition, its runtime state,
 // its entries and what the host and theme allow, it lays the entries out
@@ -453,7 +454,7 @@ Item {
     // room lies away from that edge: above a bottom panel's icons, below a
     // top panel's, inward of a side panel's.
     readonly property var pedestalHeadroom: {
-        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * edgeLengthFit
+        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * rowFit
         const none = ({ top: 0, bottom: 0, left: 0, right: 0 })
         if (effectiveRendererTier === "true3d")
             return none
@@ -851,8 +852,8 @@ Item {
         }))
     // A Plasma-held edge panel set to a length (Fit content off): its look
     // runs the panel's length, its row centred on it and drawn smaller where
-    // it would not fit (as a bar's skin draws its icons, barIconFit). 0: as
-    // long as its row.
+    // it would not fit (as a skin draws its icons, skinIconFit). 0: as long
+    // as its row.
     property real panelLength: 0
     readonly property bool edgeLengthSet: !freeHost && !inBar && panelThickness > 0 && panelLength > 0
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
@@ -863,7 +864,7 @@ Item {
     // The look's length along the panel, drawn `fit` times its size: its row
     // and, in a skin or on a baked platform, what is drawn round it.
     function edgeLookLengthAt(fit) {
-        const padding = Math.max(0, fitPadding), scale = layoutScale * barIconFit * fit
+        const padding = Math.max(0, fitPadding), scale = layoutScale * skinIconFit * fit
         const row = segmentedScene ? LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
             padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
@@ -897,7 +898,7 @@ Item {
         const growth = 2 * (whole - edgeLookLengthAt(0.5))
         if (!(growth > 0)) return 1
         // Never under the smallest scale LayoutEngine takes.
-        const least = Math.min(1, Math.max(0.05, 0.05 / (layoutScale * barIconFit)))
+        const least = Math.min(1, Math.max(0.05, 0.05 / (layoutScale * skinIconFit)))
         let fit = Math.max(least, Math.min(1, (panelLength - (whole - growth)) / growth))
         // A baked platform does not grow evenly with its icons: drawn
         // smaller until it fits.
@@ -908,6 +909,9 @@ Item {
         }
         return fit
     }
+    // How much smaller than set the row is drawn (1: as set): to fit an edge
+    // panel's length, and to stand inside a skin.
+    readonly property real rowFit: edgeLengthFit * skinIconFit
     // How much longer the look is at full size than as drawn to fit the
     // panel's length: with that much more room its icons keep their size,
     // so the dock asks its panel for it.
@@ -915,7 +919,7 @@ Item {
         ? Math.max(0, edgeLookLength - edgeLookLengthAt(edgeLengthFit)) : 0
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
-        layoutScale * barIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
+        layoutScale * skinIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces,
         edgeSmallestPlace(edgeLengthFit)) : null
     // A bar lays this scene's segments out among its widgets: where along
@@ -927,7 +931,7 @@ Item {
     // the flag changes first.
     readonly property var configuredLayoutGeometry: segmentLayout
         ? segmentLayout.geometry : LayoutEngine.metrics(
-        layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * barIconFit * edgeLengthFit,
+        layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * skinIconFit * edgeLengthFit,
         layoutRadius, layoutRows, layoutPadding, verticalLayout,
         layoutAngle, polygonSides, edgeSmallestPlace(edgeLengthFit))
     // While rotation is enabled the scene keeps the square every angle fits
@@ -1047,13 +1051,14 @@ Item {
     })
     // How far an edge panel's icons over their stands and its holograms are
     // drawn round the box its icons are laid out in (pedestalHeadroom: away
-    // from the screen's edge, a little toward it and to the sides). A flat
-    // look's margins hold this already; a skin's margins are only the skin's
-    // own. None on a free panel or in a bar, which keep their own room.
+    // from the screen's edge, a little toward it and to the sides), and that
+    // box itself, in which icons grow and hop. A flat look's margins hold
+    // this already; a skin's margins are only the skin's own. None on a free
+    // panel or in a bar, which keep their own room.
     readonly property var edgeIconRoom: {
         const room = pedestalHeadroom
         if (freeHost || inBar || !(panelThickness > 0)
-                || room.top + room.bottom + room.left + room.right <= 0)
+                || (room.top + room.bottom + room.left + room.right <= 0 && !skinFitsEdgePanel))
             return null
         const box = contentBounds
         return ({ x: box.x - room.left, y: box.y - room.top,
@@ -1266,7 +1271,7 @@ Item {
     // its own size, rather than with a copy of it moved further out (which
     // took clicks in an empty strip past the icon).
     readonly property var entryShownRects: {
-        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * edgeLengthFit
+        const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * rowFit
         const definition = panelDefinition || ({})
         const hologram = PlatformGeometry.hologramLayout(definition, size, pedestalOnPath, screenEdge)
         const stand = PlatformGeometry.pedestalLayout(definition, size, true)
@@ -1535,7 +1540,11 @@ Item {
             contentX: skin.startWidth
                 + (Number(content.x || 0) - sourceX - fixedStart)
                     * skin.centerScale,
-            contentY: (Number(content.y || 0) - sourceY) * verticalScale,
+            // The row's middle on the middle of the skin's inside. On a panel
+            // Plasma holds the row's box is deeper than that: it holds the
+            // room its icons grow and hop in.
+            contentY: (Number(content.y || 0) - sourceY) * verticalScale + (skinFitsEdgePanel
+                ? (Number(content.height || 0) * verticalScale - layoutGeometry.height) / 2 : 0),
             effectLeft: Math.max(0, Number(margins.left || 0))
                 * verticalScale,
             effectTop: Math.max(0, Number(margins.top || 0))
@@ -1549,14 +1558,15 @@ Item {
             handleExtent: skin.startWidth + skin.endWidth
         }
     }
-    // A skin round a row laid out as `geometry` says: its ends as deep as
-    // the row, its middle as long.
+    // A skin round a row laid out as `geometry` says: its middle as long as
+    // the row, and as deep as the panel Plasma holds along an edge, elsewhere
+    // as deep as the row.
     function skinSizeFor(geometry) {
         const source = activeThemeSlice.sourceRect
         const content = activeThemeContentRegion.rect
         const fixedStart = Number(activeThemeSlice.fixedStart || 0)
         const fixedEnd = Number(activeThemeSlice.fixedEnd || 0)
-        const verticalScale = geometry.height / Number(content.height || 1)
+        const verticalScale = skinFitsEdgePanel ? skinScale : geometry.height / Number(content.height || 1)
         const centerScale = geometry.width / Number(content.width || 1)
         const startWidth = fixedStart * verticalScale
         const endWidth = fixedEnd * verticalScale
@@ -1646,14 +1656,16 @@ Item {
     // deeper than the panel (room for magnification) and centred across it,
     // but for rowShift.
     property real panelThickness: 0
-    // How thick that panel was set to be, where its decoration has made it
-    // thicker since; 0: as thick as it is.
+    // How thick that panel was set to be, where its decoration or skin has
+    // made it thicker since; 0: as thick as it is.
     property real setThickness: 0
     readonly property bool inPlasmaPanel: !freeHost && !inBar && panelThickness > 0
     // How thick a Plasma-held panel has to be for the decoration it wears to
-    // be drawn whole, its band as wide as the thickness set holds it. 0:
-    // nothing asked; -1: not known yet, the decoration still being made.
+    // be drawn whole, its band as wide as the thickness set holds it, or for
+    // the skin it wears to hold its icons at the size set. 0: nothing asked;
+    // -1: not known yet, the decoration still being made.
     readonly property real thicknessWanted: {
+        if (skinFitsEdgePanel) return skinThicknessWanted
         if (!inPlasmaPanel || !panelDecoration.length) return 0
         if (decoratedScene) return Number(decoratedScene.thicknessWanted)
         // In 3D, whose scene is still on its way.
@@ -1743,7 +1755,7 @@ Item {
             return [{ id: "main", length: rectsExtent(entryRects, null) }]
         const packed = LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
-            layoutScale * barIconFit, layoutPadding, verticalLayout, layoutAngle,
+            layoutScale * skinIconFit, layoutPadding, verticalLayout, layoutAngle,
             pathOrientation, geometryCompatibilityProfile, placementEdge)
         return packed.segments.map(function(run) {
             return { id: run.id, length: rectsExtent(packed.entries.map(function(output) {
@@ -1790,11 +1802,32 @@ Item {
     // bar, its middle stretched between them; the icons stand in its content
     // region, drawn smaller where they would not fit it.
     readonly property bool skinSpansBar: inBar && surfaceSpanned && skinMetadataUsable
-    readonly property real barSkinScale: skinSpansBar
-        ? surfaceSpanThickness / Math.max(1, Number(activeThemeSlice.sourceRect.height || 0)) : 1
-    readonly property real barIconFit: {
-        if (!skinSpansBar) return 1
-        const inside = Number(activeThemeContentRegion.rect.height || 0) * barSkinScale - 4
+    // On a top or bottom panel Plasma holds a skin is as deep as the panel in
+    // the same way, round the panel's row; the panel grows thicker so that
+    // its icons keep their size in it (skinThicknessWanted).
+    readonly property bool skinFitsEdgePanel: inPlasmaPanel && themeOrientation === "horizontal" && skinMetadataUsable
+    // How large the skin is drawn there, to its artwork.
+    readonly property real skinScale: skinSpansBar || skinFitsEdgePanel
+        ? (skinSpansBar ? surfaceSpanThickness : panelThickness)
+            / Math.max(1, Number(activeThemeSlice.sourceRect.height || 0)) : 1
+    // The least room it keeps above and below its icons.
+    readonly property real skinIconMargin: 2
+    // How thick the panel has to be for them to keep their size (as
+    // DecorationScene.edgeThickness: 0 where the thickness set about does),
+    // by the open panel's artwork, so that closing changes nothing of it.
+    readonly property real skinThicknessWanted: {
+        if (!skinFitsEdgePanel) return 0
+        const slice = themeRecord(themeDefinition.slices, "open", themeOrientation) || activeThemeSlice
+        const region = themeRecord(themeDefinition.contentRegions, "open", themeOrientation) || activeThemeContentRegion
+        const inside = Number(((region || ({})).rect || ({})).height || 0)
+        const whole = Number(((slice || ({})).sourceRect || ({})).height || 0)
+        if (!(inside > 0) || !(whole > 0)) return 0
+        return DecorationScene.edgeThickness((iconSize * layoutScale + 2 * skinIconMargin) * whole / inside, 0, 0,
+                                             setThickness > 0 ? setThickness : panelThickness)
+    }
+    readonly property real skinIconFit: {
+        if (!skinSpansBar && !skinFitsEdgePanel) return 1
+        const inside = Number(activeThemeContentRegion.rect.height || 0) * skinScale - 2 * skinIconMargin
         const icon = iconSize * layoutScale
         return icon > 0 && inside > 0 ? Math.min(1, inside / icon) : 1
     }
@@ -1835,8 +1868,8 @@ Item {
             const contentX = Number(content.x || 0), contentY = Number(content.y || 0)
             const afterX = sourceX + Number(source.width || 0) - contentX - Number(content.width || 0)
             const afterY = sourceY + Number(source.height || 0) - contentY - Number(content.height || 0)
-            return ({ start: (contentX - sourceX) * barSkinScale, end: afterX * barSkinScale,
-                      sideStart: (contentY - sourceY) * barSkinScale, sideEnd: afterY * barSkinScale })
+            return ({ start: (contentX - sourceX) * skinScale, end: afterX * skinScale,
+                      sideStart: (contentY - sourceY) * skinScale, sideEnd: afterY * skinScale })
         }
         if (surfaceLoader.decorationActive) {
             const decoration = surfaceLoader.decorationItem
@@ -1882,8 +1915,8 @@ Item {
     readonly property var barEndCaps: {
         if (!inBar || !surfaceSpanned) return ({ start: 0, end: 0 })
         if (skinSpansBar)
-            return ({ start: Number(activeThemeSlice.fixedStart || 0) * barSkinScale,
-                      end: Number(activeThemeSlice.fixedEnd || 0) * barSkinScale })
+            return ({ start: Number(activeThemeSlice.fixedStart || 0) * skinScale,
+                      end: Number(activeThemeSlice.fixedEnd || 0) * skinScale })
         const end = surfaceLoader.decorationActive ? 2 * barWidgetRoom.start : surfaceBand
         return ({ start: end, end: end })
     }
@@ -3008,10 +3041,10 @@ Item {
                 // The screen edge an edge panel stands on: its stands stand
                 // at that side of their icons.
                 readonly property string sceneScreenEdge: root.screenEdge
-                // How much smaller than set the row is drawn to fit an edge
-                // panel's length (1: as set). The icons are drawn as much
-                // smaller as their places are, so they keep apart.
-                readonly property real sceneRowFit: root.edgeLengthFit
+                // How much smaller than set the row is drawn (rowFit). The
+                // icons are drawn as much smaller as their places are, so
+                // they keep apart.
+                readonly property real sceneRowFit: root.rowFit
                 // Whether the decoration has a launcher seat, and whether this
                 // entry sits in it.
                 readonly property bool sceneSeatAvailable: root.decorationSeatAvailable
