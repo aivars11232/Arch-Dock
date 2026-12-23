@@ -82,7 +82,8 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
                         spacingReference, travel, hiltRoom) {
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
     const safeIndex = clamp(Math.round(finite(index, 0)), 0, safeCount - 1);
-    const size = Math.max(1, finite(iconSize, 1));
+    // Below 1 where the track's length is counted as 1 (the star's).
+    const size = Math.max(1e-6, finite(iconSize, 1));
     const gap = Math.max(0, finite(spacing, 0));
     const reference = Math.max(0, finite(spacingReference, 0));
     const trackLength = Math.max(0, finite(length, 0));
@@ -124,8 +125,13 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
     const margin = (trackLength - (closed ? safeCount : capacity - 1) * pitch) / 2;
     if (closed) {
         const slot = wrapped(safeIndex + phase, safeCount);
+        // Past the last slot an entry crosses the whole gap to the first,
+        // which is wider than a slot where the entries are closed up.
+        const last = safeCount - 1;
+        const at = slot <= last ? margin + slot * pitch
+            : margin + last * pitch + (slot - last) * (trackLength - last * pitch);
         result.slot = slot;
-        result.progress = wrapped(margin + slot * pitch, trackLength) / trackLength;
+        result.progress = wrapped(at, trackLength) / trackLength;
         return result;
     }
     // How far past an end a leaving entry goes before it has faded: one
@@ -285,7 +291,9 @@ function pathWindow(layout, count, rawGeometry) {
         closed: track ? track.closed : false,
         windowed: placement ? placement.windowed : false,
         capacity: placement ? placement.capacity : entries,
-        loop: placement ? placement.loop : entries
+        // A Möbius strip has one face: only a second lap brings an entry
+        // back to the side of the band it started on (lobeTravel).
+        loop: placement ? placement.loop * (geometry.layout === "mobius" ? 2 : 1) : entries
     };
 }
 

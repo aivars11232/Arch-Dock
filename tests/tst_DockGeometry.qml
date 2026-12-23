@@ -41,7 +41,7 @@ TestCase {
     function test_aHiltPartsTheRow() {
         const size = 52, hilt = 190
         const lay = function(layout, count, room, travel) {
-            const box = LayoutEngine.metrics(layout, count, size, 8, 1, layout === "arc" ? 400 : 150, 1, 12, layout === "vertical", 0, 6, undefined, room)
+            const box = LayoutEngine.metrics(layout, count, size, 8, 1, layout === "arc" ? 400 : layout === "star" ? 190 : 150, 1, 12, layout === "vertical", 0, 6, undefined, room)
             const geometry = Object.assign({}, box, travel === undefined ? {} : { travel: travel })
             const middles = []
             for (let k = 0; k < count; ++k) {
@@ -81,6 +81,14 @@ TestCase {
                 }
                 compare(before, Math.ceil(count / 2), tag + ": as many on one side as on the other")
             }
+        }
+        // A star's hilt stands on the point its outline starts at.
+        for (const count of [2, 8, 12, 16]) {
+            compare(JSON.stringify(lay("star", count, 0)), JSON.stringify(lay("star", count, undefined)))
+            const parted = lay("star", count, hilt)
+            const tip = LayoutEngine.surface("star", parted.box, 0, 6).points[0]
+            for (const at of parted.middles)
+                verify(Math.hypot(at.x - tip.x, at.y - tip.y) >= hilt / 2 - 0.5, "star " + count + ": clear of the hilt")
         }
         // Travelled by a whole slot, the icons stand in each other's places.
         const places = function(travel) {
@@ -524,6 +532,16 @@ TestCase {
         const middle = { x: between.x + value.iconSize / 2, y: between.y + value.iconSize / 2 }
         verify(nearestOnBand(middle) < 2, "still on the band")
         verify(Math.hypot(middle.x - places[0].x, middle.y - places[0].y) > 1, "moved on")
+        // The band has one face: a lap on, an icon is back at its place on what
+        // looks like the other side; the loop brings it back to its own.
+        const face = function(travel) {
+            return LayoutEngine.entryGeometry("mobius", 0, count, Object.assign({}, value, { travel: travel }),
+                                              0, 6, "upright", "canonical").surfaceProgress
+        }
+        const loop = LayoutEngine.pathWindow("mobius", count, value).loop
+        fuzzy(face(count), face(0) + 1, "a lap on")
+        fuzzy(face(loop), face(0), "a whole loop on")
+        compare(loop, 2 * count)
     }
 
     function test_entryOrderAndPathDirectionAreDeterministic(data) {
@@ -1181,6 +1199,33 @@ TestCase {
             const middle = Qt.point(geometry.width / 2, geometry.height / 2)
             verify(Math.hypot(half.x - middle.x, half.y - middle.y) < geometry.radius - 5,
                    data.tag + " travels along its edges, not a circle")
+        }
+    }
+
+    // Icons closed up leave a gap in a closed track: one that travels goes
+    // over it too, from the last slot to the first, and never jumps.
+    function test_closedUpEntriesTravelOverTheGap() {
+        const count = 6, radius = 190
+        const longest = 2 * Math.PI * radius / 20
+        for (const layout of ["ring", "ellipse", "hexagon"]) {
+            for (const spacing of [0, 2, 8]) {
+                const tag = layout + " spacing " + spacing
+                const box = LayoutEngine.metrics(layout, count, 52, spacing, 1, radius, 1, 12, false, 0, 6)
+                const at = function(index, travel) {
+                    return LayoutEngine.entryGeometry(layout, index, count, Object.assign({}, box, { travel: travel }),
+                                                      0, 6, "upright", "canonical")
+                }
+                let before = at(0, 0)
+                for (let step = 1; step <= count * 20; ++step) {
+                    const now = at(0, step / 20)
+                    verify(Math.hypot(now.x - before.x, now.y - before.y) <= longest, tag + " at travel " + step / 20)
+                    before = now
+                }
+                for (let index = 0; index < count; ++index) {
+                    fuzzy(at(index, 1).x, at((index + 1) % count, 0).x, tag + ": one slot on")
+                    fuzzy(at(index, 1).y, at((index + 1) % count, 0).y, tag + ": one slot on")
+                }
+            }
         }
     }
 

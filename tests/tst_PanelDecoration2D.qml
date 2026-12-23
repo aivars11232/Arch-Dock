@@ -714,6 +714,36 @@ TestCase {
         compare(scene.rowEntryCount, 6)
     }
 
+    // An entry in the seat is not in the row that travels: the row's loop is
+    // one slot shorter, and what a slot is on screen is measured between two
+    // entries of the row, whichever sits in the seat.
+    function test_theRowTravelsWithoutTheSeatedEntry() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 40, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "free" },
+            panelDefinition: sceneDefinition({ layout: "ring", spacing: 8, panelDecoration: "raptor-hull",
+                                               panelDecorationSeat: "org.example.0" }) })
+        verify(scene)
+        tryVerify(function() { return scene.decorationSeat !== null }, 30000)
+        for (const seated of [0, 1, 4]) {
+            scene.panelDefinition = Object.assign({}, scene.panelDefinition, { panelDecorationSeat: "org.example." + seated })
+            tryCompare(scene, "seatedIndex", seated)
+            const loop = scene.trackWindow.loop
+            compare(loop, 5)
+            for (let index = 0; index < 6; ++index) {
+                const rest = scene.baseEntryGeometryAt(index, 0).entryBounds
+                const round = scene.baseEntryGeometryAt(index, loop).entryBounds
+                fuzzyCompare(round.x, rest.x, 0.01)
+                fuzzyCompare(round.y, rest.y, 0.01)
+            }
+            fuzzyCompare(scene.travelPitch.degrees, 72, 0.01)
+            fuzzyCompare(scene.travelPitch.pixels, 2 * 100 * Math.sin(Math.PI / 5), 0.01)
+            const before = scene.wheelTravel
+            scene.dragMotion(72)
+            fuzzyCompare(scene.wheelTravel - before, 1, 0.001)
+        }
+    }
+
     function test_aLightBrightensUnderThePointer() {
         const geometry = rowGeometry(4)
         const renderer = made({ decoration: "starship-red-core", geometry: geometry, animated: false,
@@ -735,6 +765,25 @@ TestCase {
         // Away from it, it fades back.
         mouseMove(window.contentItem, at.x, at.y + 200)
         tryCompare(first, "opacity", 0, 2000)
+    }
+
+    // The twin blade's hilt is drawn where the icons part round it, and left
+    // out on a grid, whose icons would stand on it.
+    function test_aGridWearsTheTwinBladeWithoutItsHilt() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 40, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "free" },
+            panelDefinition: sceneDefinition({ layout: "ring", panelDecoration: "twin-plasma-blade",
+                                               panelDecorationAnimation: false }) })
+        verify(scene)
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 30000)
+        verify(!scene.visualPanel.baker.decorationData)
+        verify(scene.hiltRoomAt(1) > 0)
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition, { layout: "grid" })
+        compare(scene.hiltRoomAt(1), 0)
+        compare(scene.visualPanel.baker.decorationData.contour.parts.length, 0)
+        tryVerify(function() { return scene.visualPanel.rendererReady }, 30000)
+        compare(scene.visualPanel.errorReason, "")
     }
 
     function test_unknownDecorationDrawsNothing() {

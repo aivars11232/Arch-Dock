@@ -246,6 +246,7 @@ Item {
         id: decorationBaker
         directory: Qt.resolvedUrl("..")
         decoration: root.entry ? root.decoration : ""
+        decorationData: DecorationScene.wornOn(root.entry, root.layout)
         path: root.decorationPath
         halfWidth: root.halfWidth
         iconPlaces: root.iconPlaces

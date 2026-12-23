@@ -811,6 +811,20 @@ function withoutRoundParts(decoration) {
         parts: contour.parts.filter(function(part) { return !round(part) }) }) })
 }
 
+// Whether the icons of a panel laid out so can stand clear of a hilt in the
+// middle of its line: a spiral, a grid and a floating panel have no path
+// that parts round it.
+function partsRoundHilt(layout) {
+    return ["spiral", "grid", "floating"].indexOf(String(layout || "")) < 0
+}
+
+// The decoration as a flat panel laid out so wears it, where that is not
+// whole (null: whole): without a hilt that would lie under its icons.
+function wornOn(decoration, layout) {
+    const hilt = decoration ? decoration.hilt : null
+    return hilt && hilt.at === "middle" && !partsRoundHilt(layout) ? withoutRoundParts(decoration) : null
+}
+
 // A band's centre line and its half width at each point, from its outline
 // as the decoration engine draws it: a closed band's outer and inner edges
 // (its two rings), an open one's outer edge and inner edge going back (one

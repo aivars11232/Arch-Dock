@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import ArchDock.Rendering 1.0
+import "../qml/ArchDock/Rendering/DecorationJob.js" as DecorationJob
 
 // The decoration scene builder (DecorationScene.js) in QML's own engine:
 // every decoration builds on a bar and on a ring, a moving one's loop meets
@@ -74,6 +75,25 @@ TestCase {
         }
         verify(without.includes("plasma-blade-red") && without.includes("raptor-hull"), without.join(", "))
         compare(DecorationScene.withoutRoundParts(null), null)
+    }
+
+    // A spiral, a grid and a floating panel cannot part their icons round a
+    // hilt in the middle: it is left out there, and nothing else is.
+    function test_aHiltIsLeftOutWhereIconsCannotPart() {
+        const twin = DecorationCatalogue.decoration("twin-plasma-blade")
+        for (const layout of ["spiral", "grid", "floating"]) {
+            verify(!DecorationScene.partsRoundHilt(layout), layout)
+            const worn = DecorationScene.wornOn(twin, layout)
+            const elements = DecorationScene.scene(worn, bar(), 26, [], { step: 4 }).elements
+            verify(elements.length > 0 && !elements.some(function(e) { return e.solid === "round" }), layout)
+            for (const id of ["plasma-blade-red", "raptor-hull"])
+                compare(DecorationScene.wornOn(DecorationCatalogue.decoration(id), layout), null, id + " on " + layout)
+        }
+        for (const layout of ["horizontal", "ring", "radial", "star", "arc"]) {
+            verify(DecorationScene.partsRoundHilt(layout), layout)
+            compare(DecorationScene.wornOn(twin, layout), null, layout)
+        }
+        compare(DecorationScene.wornOn(null, "grid"), null)
     }
 
     function test_motionLoopsMeetThemselves() {
@@ -184,6 +204,42 @@ TestCase {
         compare(two[1].x - two[1].length, 40 - 0.6 * 26)
         compare(JSON.stringify(DecorationScene.blades(twin, Object.assign(bar(), { middleAt: -1 }), 26)),
                 JSON.stringify(DecorationScene.blades(twin, bar(), 26)))
+    }
+
+    // Drawn as a radial panel wears it, its icons where the layout puts them.
+    function onRadial(id, radius, hiltRoom) {
+        const count = 8, size = 52
+        const box = LayoutEngine.metrics("radial", count, size, 8, 1, radius, 1, 12, false, 0, 6, undefined, hiltRoom)
+        const icons = []
+        for (let k = 0; k < count; ++k) {
+            const entry = LayoutEngine.entryGeometry("radial", k, count, box, 0, 6, "upright", "canonical", "")
+            icons.push({ x: entry.x + size / 2, y: entry.y + size / 2 })
+        }
+        const path = { points: LayoutEngine.surface("radial", box, 0, 6).points, closed: false }
+        const input = { decoration: id, path: path, slots: DecorationScene.slotsOnPath(path, icons), ends: 2.5, relief: true }
+        return { box: box, icons: icons, scene: JSON.parse(DecorationJob.sceneText(JSON.stringify(input), -1, size / 1.7)) }
+    }
+
+    // A radial panel's arc is nearly round: a small one's band is joined into
+    // a ring, a large one's keeps its ends. A hilt and a launcher's seat stand
+    // in the arc's middle on both, where the icons leave the hilt its room.
+    function test_aRadialPanelsMiddleStaysTheMiddle() {
+        const mouth = DecorationCatalogue.decoration("twin-plasma-blade").hilt.mouth * 52 / 1.7
+        for (const radius of [100, 150, 190]) {
+            const blade = onRadial("twin-plasma-blade", radius, 2 * mouth + 60)
+            compare(blade.scene.path.closed, radius < 190, "radius " + radius)
+            const hilt = blade.scene.elements.filter(function(e) { return e.solid === "round" })[0]
+            const xs = hilt.rings[0].map(function(p) { return p[0] }), ys = hilt.rings[0].map(function(p) { return p[1] })
+            const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2
+            for (let k = 0; k < blade.icons.length; ++k) {
+                const icon = blade.icons[k], point = blade.scene.iconPoints[k]
+                verify(Math.hypot(icon.x - x, icon.y - y) > mouth, "radius " + radius + ": icon " + k + " is clear of the hilt")
+                verify(Math.hypot(icon.x - point[0], icon.y - point[1]) < 1, "radius " + radius + ": icon " + k + " is on the band")
+            }
+            const seat = onRadial("raptor-hull", radius, 0)
+            fuzzyCompare(seat.scene.launcher.y, seat.box.height / 2, 0.5)
+            verify(seat.scene.launcher.x > seat.box.width / 2 + radius, "radius " + radius + ": " + seat.scene.launcher.x)
+        }
     }
 
     // The free place nearest the middle, clear of what stands there and kept

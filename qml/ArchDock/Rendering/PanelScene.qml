@@ -75,11 +75,13 @@ Item {
     // Icons stand on the light, never on the hilt it comes out of; a bar's
     // widgets may stand on it. A hilt at the band's start lies before the
     // first icon already, and a bar starts its icons after it (barHiltEnd).
-    // One in the middle parts the row there.
+    // One in the middle parts the row there, and is not drawn on a layout
+    // whose icons cannot part (DecorationScene.wornOn).
     readonly property var bladeHilt: panelDecoration.length
         && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
         ? (DecorationCatalogue.decoration(panelDecoration) || ({})).hilt || null : null
     readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
+        && DecorationScene.partsRoundHilt(layoutPath)
     // Half the hilt's length, with icons `icon` large: the band is as wide as
     // the renderers make it, no wider than an edge panel holds.
     function hiltHalfLength(icon) {
@@ -732,14 +734,15 @@ Item {
     property bool rotationDragActive: false
     readonly property bool rotationGeometryAvailable:
         freeHost && rotationCapabilityAvailable && rotationLayoutSupported
-    // The loop the entries travel round: whether they travel at all, how many
-    // of them stand on the path and after how many slots they are back.
+    // The loop the row's entries travel round: whether they travel at all,
+    // how many of them stand on the path and after how many slots they are
+    // back. One in a decoration's seat is not in the row.
     readonly property var trackWindow: bakedMetadataUsable && bakedTrackMetrics
         ? ({ travels: entryCount > 1, closed: bakedTrackMetrics.closed === true,
              windowed: bakedTrackMetrics.windowed === true,
              capacity: Number(bakedTrackMetrics.capacity || 0),
              loop: Number(bakedTrackMetrics.loop || entryCount) })
-        : LayoutEngine.pathWindow(layoutPath, entryCount, trackGeometry)
+        : LayoutEngine.pathWindow(layoutPath, rowEntryCount, trackGeometry)
     readonly property bool travelGeometryAvailable:
         freeHost && trackWindow.travels === true
     // A folder or menu holds the dock still; a hover preview does not, so a
@@ -787,14 +790,15 @@ Item {
     // How far the entries have travelled along their path, in entry slots.
     readonly property real entryTravel: travelGeometryAvailable
         ? wheelTravel + rotationController.travelOffset : 0
-    // The distance and the turn between two neighbouring entries at rest:
-    // what one slot of travel is on screen. Touchpad pixels and a drag's
-    // angle are counted in it.
+    // The distance and the turn between two neighbouring entries of the row
+    // at rest: what one slot of travel is on screen. Touchpad pixels and a
+    // drag's angle are counted in it.
     readonly property var travelPitch: {
-        if (!travelGeometryAvailable || entryCount < 2)
+        if (!travelGeometryAvailable || rowEntryCount < 2)
             return ({ pixels: 0, degrees: 0 })
         const centre = travelCentre()
-        const points = [0, 1].map(function(index) {
+        const neighbours = [0, 1, 2].filter(function(index) { return index !== seatedIndex }).slice(0, 2)
+        const points = neighbours.map(function(index) {
             const bounds = baseEntryGeometryAt(index, 0).entryBounds
             return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
         })

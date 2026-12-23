@@ -42,7 +42,9 @@ function decorationOf(input) {
 // nearly round), the band is joined instead: the gap is bridged by a curve
 // leaving the last point the way the path runs there and arriving at the
 // first the way it runs on from there (a cubic Hermite curve), and the band
-// goes round as one, its ends' own shapes left out.
+// goes round as one, its ends' own shapes left out. A closed band's middle
+// parts stand where it starts, so the joined one starts at the open path's
+// middle.
 function extended(path, slots, extra, halfWidth) {
     const points = path.points
     if (path.closed || !(extra > 0) || points.length < 2) return { path: path, slots: slots }
@@ -64,7 +66,22 @@ function extended(path, slots, extra, halfWidth) {
             bridge.push({ x: h00 * last.x + h10 * tail.x * gap + h01 * first.x - h11 * head.x * gap,
                           y: h00 * last.y + h10 * tail.y * gap + h01 * first.y - h11 * head.y * gap })
         }
-        return { path: Object.assign({}, path, { points: points.concat(bridge), closed: true }), slots: slots }
+        const lengths = [0]
+        for (let k = 1; k < points.length; ++k)
+            lengths.push(lengths[k - 1] + Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y))
+        const total = lengths[lengths.length - 1]
+        const middle = path.middleAt >= 0 ? Math.min(total, path.middleAt) : total / 2
+        const start = pointAlong(path, middle)
+        const joined = [{ x: start[0], y: start[1] }].concat(
+            points.filter(function(p, k) { return lengths[k] > middle + 1e-6 }), bridge,
+            points.filter(function(p, k) { return lengths[k] < middle - 1e-6 }))
+        let round = 0
+        joined.forEach(function(p, k) {
+            const next = joined[(k + 1) % joined.length]
+            round += Math.hypot(next.x - p.x, next.y - p.y)
+        })
+        return { path: Object.assign({}, path, { points: joined, closed: true }),
+                 slots: (slots || []).map(function(s) { return ((Number(s) - middle) % round + round) % round }) }
     }
     const longer = [{ x: first.x + head.x * extra, y: first.y + head.y * extra }].concat(points,
         [{ x: last.x + tail.x * extra, y: last.y + tail.y * extra }])
