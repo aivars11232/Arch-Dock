@@ -98,6 +98,92 @@ TestCase {
         compare(places(1), places(0))
     }
 
+    // A vertical curve too short for its row and the hilt grows with its
+    // icons; with room enough, or without a hilt, it is as it was.
+    function test_aFullVerticalCurveKeepsTheHiltClear() {
+        const size = 52, hilt = 190
+        const lay = function(count, room) {
+            const box = LayoutEngine.metrics("vertical-curve", count, size, 8, 1, 190, 1, 12, false, 0, 6, undefined, room)
+            const middles = []
+            for (let k = 0; k < count; ++k)
+                middles.push(LayoutEngine.entryGeometry("vertical-curve", k, count, box, 0, 6, "upright", "canonical", "").y + size / 2)
+            return { box: box, middles: middles }
+        }
+        for (const count of [2, 4, 5, 6, 9, 12]) {
+            const parted = lay(count, hilt)
+            compare(lay(count, 0).box.height, parted.box.width, count + " icons without a hilt")
+            compare(parted.box.height > parted.box.width, count > 4, count + " icons")
+            for (let k = 0; k < count; ++k) {
+                verify(Math.abs(parted.middles[k] - parted.box.height / 2) >= hilt / 2 - 0.6, count + " icons: " + k + " is clear")
+                verify(k === 0 || parted.middles[k] - parted.middles[k - 1] >= size, count + " icons: " + k + " is beside the last")
+            }
+            verify(parted.middles[0] >= 12 + size / 2 - 0.5
+                   && parted.middles[count - 1] <= parted.box.height - 12 - size / 2 + 0.5, count + " icons are inside")
+            // Turned by a layout angle as well.
+            for (const angle of [30, 45, 90, -120, 180]) {
+                const box = LayoutEngine.metrics("vertical-curve", count, size, 8, 1, 190, 1, 12, false, angle, 6, undefined, hilt)
+                for (let k = 0; k < count; ++k) {
+                    const place = LayoutEngine.entryGeometry("vertical-curve", k, count, box, angle, 6, "upright", "canonical", "")
+                    const tag = count + " icons turned by " + angle + ": " + k
+                    verify(Math.hypot(place.x + size / 2 - box.width / 2, place.y + size / 2 - box.height / 2)
+                           >= hilt / 2 - 0.6, tag + " is clear")
+                    verify(place.x >= -0.5 && place.y >= -0.5 && place.x + size <= box.width + 0.5
+                           && place.y + size <= box.height + 0.5, tag + " is inside")
+                }
+            }
+        }
+    }
+
+    // A Möbius strip's hilt lies where its loops cross. The icons beside it
+    // stand off it on a full strip too, the others of their loop closing up,
+    // and nothing moves where there is room, or no hilt.
+    function test_aFullMobiusStripKeepsTheHiltClear() {
+        const size = 52, half = 64, hilt = 2 * half + size + 8
+        const lay = function(count, radius, room, travel) {
+            const box = LayoutEngine.metrics("mobius", count, size, 8, 1, radius, 1, 12, false, 0, 6, undefined, room)
+            const geometry = Object.assign({}, box, { travel: travel || 0 }), places = []
+            for (let k = 0; k < count; ++k)
+                places.push(LayoutEngine.entryGeometry("mobius", k, count, geometry, 0, 6, "upright", "canonical", "").pathProgress)
+            return places
+        }
+        const perRadius = LayoutEngine.mobiusLength() * LayoutEngine.mobiusReach
+        for (let count = 6; count <= 14; ++count) {
+            // The smallest radius a panel with so many icons takes.
+            const radius = Math.ceil((count + 2) * (size + 16) / (0.95 * perRadius)), line = perRadius * radius
+            const places = lay(count, radius, hilt)
+            for (let k = 0; k < count; ++k) {
+                const off = Math.min(places[k], 1 - places[k]) * line
+                verify(off >= half + size / 2, count + " icons: " + k + " is " + off + " from the hilt's middle")
+                verify(k === 0 || (places[k] - places[k - 1]) * line >= size - 0.01, count + " icons: " + k + " is beside the last")
+            }
+            const slots = function(list) {
+                return list.map(function(at) { return Math.round(at * 1e6) }).sort().join(" ") }
+            compare(slots(lay(count, radius, hilt, 1)), slots(places), count + " icons, a slot on")
+            compare(JSON.stringify(lay(count, radius, 0)), JSON.stringify(lay(count, radius, undefined)))
+            compare(JSON.stringify(lay(count, 2 * radius, hilt)), JSON.stringify(lay(count, 2 * radius, 0)),
+                    count + " icons with room")
+        }
+    }
+
+    // A spiral is as long as its icons need, so it shows every one of them at
+    // every layout scale, however the length and the icons' size round.
+    function test_aSpiralShowsEveryIconAtEveryScale() {
+        const missing = []
+        for (const size of [16, 32, 52, 72]) {
+            for (let step = 10; step <= 50; ++step) {
+                const scale = step * 0.05
+                for (let count = 2; count <= 20; ++count) {
+                    const geometry = LayoutEngine.metrics("spiral", count, size, 8, scale, 150, 1, 12, false, 0, 6)
+                    const window = LayoutEngine.pathWindow("spiral", count, geometry)
+                    const last = LayoutEngine.entryGeometry("spiral", count - 1, count, geometry, 0, 6, "upright", "canonical", "")
+                    if (window.windowed || window.capacity !== count || !last.onTrack || last.trackVisibility !== 1)
+                        missing.push(count + " icons of " + size + " at " + scale.toFixed(2))
+                }
+            }
+        }
+        compare(missing.join(", "), "")
+    }
+
     // In a row of segments the hilt parts the one named, or the one the row's
     // middle lies in, and the row says where it is.
     function test_aHiltPartsOneSegment() {

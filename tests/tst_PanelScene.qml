@@ -735,6 +735,54 @@ TestCase {
         verify(turns <= 2, "closed up and parted " + turns + " times")
     }
 
+    // The icons a bar's hilt parts stand clear of it on both sides, one more
+    // before it than after with an odd number of them, and the bar's place
+    // for them holds the hilt too: a single icon has it after itself.
+    function test_aPartedGroupStandsClearOfTheHilt() {
+        const twin = { panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }
+        const start = 22
+        const check = function(bar, count, tag) {
+            tryVerify(function() { return bar.barHiltParts && bar.barHiltAt >= 0 }, 1000, tag + ": parted")
+            wait(200)
+            verify(bar.barHiltParts, tag + ": stays parted")
+            const half = bar.hiltHalfLength(bar.iconSize), from = bar.barHiltAt - half, to = bar.barHiltAt + half
+            const end = start + bar.barGroups[0].length
+            compare(bar.barHiltGroup, bar.barGroups[0].id)
+            let before = 0
+            for (let index = 0; index < count; ++index) {
+                const rect = bar.entryRects[index]
+                const near = bar.surfaceSpanBefore + rect.x, far = near + rect.width
+                verify(far <= from + 0.5 || near >= to - 0.5, tag + ": icon " + index + " at " + near + " to " + far
+                       + " is clear of the hilt at " + from + " to " + to)
+                verify(near >= start - 0.5 && far <= end + 0.5, tag + ": icon " + index + " is in its group's place")
+                if (far <= from + 0.5) ++before
+            }
+            compare(before, Math.ceil(count / 2), tag + ": icons before the hilt")
+            verify(from >= start && to <= end + 0.5, tag + ": the hilt is in its group's place")
+        }
+        const bar = createScene({ panelDefinition: definition(twin), orderedEntries: row(9),
+            surfaceSpanBefore: 10, surfaceSpanAfter: 10, surfaceSpanThickness: 76, segmentPlaces: { main: start } })
+        for (const count of [9, 8, 3, 1]) {
+            bar.orderedEntries = row(count)
+            check(bar, count, count + " icons")
+            // The scene also holds the empty place after an odd row: a bar
+            // ending with its icons is told how much that is.
+            fuzzyCompare(bar.barEmptyEnd, count === 9 || count === 3 ? 42 : 0, 1.01, count + " icons")
+        }
+
+        // In a group with a spacing of its own as well.
+        const members = row(4).map(function(entry, index) {
+            return Object.assign(entry, { segmentId: index < 3 ? "one" : "two" }) })
+        const split = createScene({
+            panelDefinition: definition(Object.assign({ segments: [
+                { id: "one", source: "inherited", order: 0, spacing: 20 },
+                { id: "two", source: "inherited", order: 1 }] }, twin)),
+            orderedEntries: members, surfaceSpanBefore: 10, surfaceSpanAfter: 10, surfaceSpanThickness: 76 })
+        split.segmentPlaces = Qt.binding(function() {
+            return { one: start, two: start + split.barGroups[0].length + 6 } })
+        check(split, 3, "a segment")
+    }
+
     Component {
         id: rowLayoutComponent
         Timer { interval: 30 }

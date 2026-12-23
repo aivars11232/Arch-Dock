@@ -1299,7 +1299,8 @@ PlasmoidItem {
             // in Panel Studio or with the 3D handles - and it stands too
             // close to another, it moves straight away from it, just far
             // enough. Starting up, a profile or a preview moves nothing.
-            // Where it comes to rest after a move on the desktop is saved.
+            // Where it comes to rest after a move on the desktop, or after
+            // moving away itself, is saved.
             property var reportedArea: null
             property double reportedSeen: 0
             property double reportedSince: 0
@@ -1402,7 +1403,7 @@ PlasmoidItem {
                         return
                     }
                     // Its place is saved with the report after this move.
-                    movingItself = true
+                    movingItself = placeToSave = true
                     container.x += move.x
                     container.y += move.y
                     container.layout.save()
@@ -2127,12 +2128,13 @@ PlasmoidItem {
                     // Along a bar holding other widgets, from where the bar
                     // starts to where it ends: the dock's surface spans the
                     // whole bar, its groups of icons keeping their room among
-                    // the bar's widgets.
+                    // the bar's widgets. The bar may end inside the empty
+                    // place at the dock's end (below 0 then).
                     surfaceSpanBefore: root.drawsBarSurface
                         ? Math.max(0, root.barSurfaceBefore + (root.vertical ? y : x)) : 0
                     surfaceSpanAfter: root.drawsBarSurface
-                        ? Math.max(0, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
-                                                                            : dockContent.width - x - width)) : 0
+                        ? Math.max(-barEmptyEnd, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
+                                                                                       : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     // A bar filling its edge is as long as the edge leaves it.
                     barSetLength: {

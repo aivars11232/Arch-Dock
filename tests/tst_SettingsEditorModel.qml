@@ -1024,5 +1024,30 @@ TestCase {
         compare(sent(kept), 52)
         compare(EditorModel.panelValue(kept, "iconSize", 0), 52)
         verify(!EditorModel.dirty(EditorModel.setPanelValue(kept, "height", 76)))
+
+        // Also when the panel's settings change outside meanwhile, whichever
+        // of the two was changed first.
+        const newer = Object.assign({}, source, { revision: 4,
+            panelValues: Object.assign({}, source.panelValues, { opacity: 0.4 }) })
+        let draft = EditorModel.setPanelValue(saved, "iconSize", 60)
+        draft = EditorModel.setPanelValue(draft, "height", 100)
+        draft = EditorModel.setPanelValue(draft, "iconSize", 52)
+        for (const session of [draft, kept]) {
+            const rebased = EditorModel.rebase(session, newer)
+            compare(EditorModel.panelValue(rebased, "opacity", 0), 0.4)
+            compare(EditorModel.panelValue(rebased, "height", 0), session === draft ? 100 : 120)
+            compare(sent(rebased), 52)
+        }
+        // An outside change of the thickness leaves nothing to keep it for.
+        const thinner = Object.assign({}, source, { revision: 4,
+            panelValues: Object.assign({}, source.panelValues, { height: 60 }) })
+        verify(!EditorModel.dirty(EditorModel.rebase(draft, thinner)))
+        // Nor does an outside change of the edge that takes the turned sizes
+        // along; an icon size of its own stays.
+        const moved = Object.assign({}, source, { revision: 4,
+            panelValues: Object.assign({}, source.panelValues, { edge: "top" }) })
+        const turned = EditorModel.setPanelEdge(saved, "left")
+        verify(!EditorModel.dirty(EditorModel.rebase(EditorModel.setPanelValue(turned, "iconSize", 52), moved)))
+        compare(sent(EditorModel.rebase(EditorModel.setPanelValue(turned, "iconSize", 60), moved)), 60)
     }
 }

@@ -107,7 +107,9 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
                              closed, size, gap, reference, hilt);
     if (spans <= 0 || trackLength <= 0)
         return result;
-    if (!closed && result.pitch < size) {
+    // A track exactly as long as its entries (the spiral's) holds them all,
+    // though its pitch worked out from the length may round to a hair less.
+    if (!closed && result.pitch < size * (1 - 1e-9)) {
         result.pitch = size + gap;
         result.capacity = Math.max(1, Math.min(
             safeCount - 1, Math.floor(trackLength / result.pitch) + 1));
@@ -429,6 +431,10 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
                 "star", "spiral", "vertical-curve"].includes(resolvedLayout)) {
         width = safeRadius * 2 + size + safePadding * 2;
         height = width;
+        // Its row would close up into a hilt's room in the middle: a full
+        // vertical curve grows with its icons, as a horizontal one does.
+        if (resolvedLayout === "vertical-curve" && hilt > 0)
+            height = Math.max(height, linearLength + safePadding * 2);
     } else if (resolvedLayout === "mobius") {
         const reach = safeRadius * mobiusReach;
         width = reach * 2 + size + safePadding * 2;
@@ -452,9 +458,12 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
     const radians = finite(angle, 0) * Math.PI / 180;
     const cosine = Math.abs(Math.cos(radians));
     const sine = Math.abs(Math.sin(radians));
+    // A turned vertical curve still runs its row over the box's height
+    // (entryGeometry), so with a hilt in it the box stays as high as the row.
+    const least = resolvedLayout === "vertical-curve" && hilt > 0 ? height : 1;
     return {
         width: Math.max(1, Math.ceil(width * cosine + height * sine)),
-        height: Math.max(1, Math.ceil(width * sine + height * cosine)),
+        height: Math.max(1, Math.ceil(least), Math.ceil(width * sine + height * cosine)),
         iconSize: size,
         spacing: gap,
         spacingReference: canonicalSpacing * safeScale,
@@ -659,12 +668,26 @@ function lobeProgress(slot, count) {
 // The same counted in laps and not wrapped: how far round the band an entry
 // has gone. A Möbius strip has one face: a lap on, an entry stands at the
 // same place on what looks like the other face, and two laps on it is back.
-function lobeTravel(slot, count) {
+// `hiltRoom` and `size` (shares of the line): a hilt lies where the band
+// starts. The entry next to it at either end stands half that room off, as
+// far as the others of its loop can close up to an entry's size apart; the
+// one at the loop's other end keeps its place.
+function lobeTravel(slot, count, hiltRoom, size) {
     const total = Math.max(1, Math.round(finite(count, 1)));
     const first = Math.ceil(total / 2), second = total - first;
+    const room = Math.max(0, finite(hiltRoom, 0)), least = Math.max(0, finite(size, 0));
+    // How far off the hilt the `step`th of a loop's `held` entries, counted
+    // from the hilt, is moved.
+    const aside = function(step, held) {
+        if (!(room > 0) || held < 2) return 0;
+        const even = 0.5 / (held + 1);
+        const near = Math.min(room / 2, 0.5 - even - (held - 1) * least);
+        return Math.max(0, near - even) * (held - step) / (held - 1);
+    };
     const at = function(index) {
-        return index < first ? (index + 1) * 0.5 / (first + 1)
-            : 0.5 + (index - first + 1) * 0.5 / (second + 1);
+        const step = index - first + 1;
+        return index < first ? (index + 1) * 0.5 / (first + 1) + aside(index + 1, first)
+            : 0.5 + step * 0.5 / (second + 1) - aside(second + 1 - step, second);
     };
     const place = finite(slot, 0);
     const whole = Math.floor(place), share = place - whole;
@@ -754,7 +777,9 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
         // Each loop holds half the entries, none where the loops cross; the
         // dock's turning carries them on through it, and round the band's
         // one face: `surfaceProgress` (0 to 2) is where on it an entry is.
-        const travelled = lobeTravel(safeIndex + finite(geometry.travel, 0), safeCount);
+        const line = mobiusLength() * geometry.radius * mobiusReach;
+        const travelled = lobeTravel(safeIndex + finite(geometry.travel, 0), safeCount,
+                                     geometry.hiltRoom / line, size / line);
         closedProgress = wrapped(travelled, 1);
         surfaceProgress = wrapped(travelled, 2);
         const local = mobiusPoint(closedProgress, geometry.radius * mobiusReach);

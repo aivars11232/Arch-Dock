@@ -645,7 +645,12 @@ function rebase(session, snapshot) {
         return session;
     const keep = function(changes, oldBaseline, baseline) {
         let kept = {};
-        for (const key of Object.keys(changes || {})) {
+        // The icon size last: the saved one is kept only beside a new width
+        // or height (changedValue).
+        const keys = Object.keys(changes || {}).filter(function(key) { return key !== "iconSize"; });
+        if (hasOwn(changes, "iconSize"))
+            keys.push("iconSize");
+        for (const key of keys) {
             if (hasOwn(baseline, key) && !equivalent(oldBaseline[key], baseline[key]))
                 continue;
             if (!hasOwn(baseline, key))
@@ -661,6 +666,9 @@ function rebase(session, snapshot) {
             && edgeTurnsAcross(String(session.panelBaseline.edge), String(session.panelChanges.edge))) {
         delete rebased.panelChanges.width;
         delete rebased.panelChanges.height;
+        if (hasOwn(rebased.panelChanges, "iconSize"))
+            rebased.panelChanges = changedValue(rebased.panelChanges, rebased.panelBaseline,
+                                                "iconSize", rebased.panelChanges.iconSize);
     }
     // One kept that turns the panel across: a size changed outside is, on
     // the drafted edge, the other one, and what it did not change stays as

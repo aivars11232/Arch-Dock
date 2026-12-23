@@ -76,12 +76,14 @@ Item {
     // widgets may stand on it. A hilt at the band's start lies before the
     // first icon already, and a bar starts its icons after it (barHiltEnd).
     // One in the middle parts the row there, and is not drawn on a layout
-    // whose icons cannot part (DecorationScene.wornOn).
+    // whose icons cannot part (DecorationScene.wornOn). A Möbius strip in 3D
+    // wears no decoration at all.
     readonly property var bladeHilt: panelDecoration.length
         && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
         ? (DecorationCatalogue.decoration(panelDecoration) || ({})).hilt || null : null
     readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
         && DecorationScene.partsRoundHilt(layoutPath)
+        && !(layoutPath === "mobius" && String(resolvedRendererTier) === "true3d")
     // Half the hilt's length, with icons `icon` large: the band is as wide as
     // the renderers make it, no wider than an edge panel holds.
     function hiltHalfLength(icon) {
@@ -166,7 +168,7 @@ Item {
         // for the hilt without that gap, the group closes up once for each
         // change and the bar is looked at again as it then stands.
         if (barHiltParts) {
-            const extra = Math.max(0, hiltRoomAt(layoutScale) - (iconSize + iconSpacing) * layoutScale)
+            const extra = barGroups.reduce(function(sum, group) { return sum + Number(group.hiltExtra || 0) }, 0)
             const whole = groups.reduce(function(sum, group) { return sum + group.to - group.from }, 0) - extra
             // A bar the gap made longer shrinks by it again.
             const length = Math.min(barLength, Math.max(barSetLength, barLength - extra))
@@ -190,7 +192,6 @@ Item {
         }
         if (!nearest) return
         barHiltGroup = nearest.id
-        barHiltAt = (nearest.from + nearest.to) / 2
         // A bar grown by the gap was tried at that length too, and is not
         // tried again for it.
         if (!barHiltParts) {
@@ -198,6 +199,9 @@ Item {
             barHiltPartedFor = barHiltContent
         }
         barHiltParts = true
+        // Read again: the group says where its icons part once they do.
+        const parted = barGroups.filter(function(group) { return group.hiltAt !== undefined })[0]
+        barHiltAt = parted ? nearest.from + parted.hiltAt : (nearest.from + nearest.to) / 2
     }
     // Where a hilt lies along the bar ([from, to]), null for none: read by the
     // bar, which starts its icons after one at its start and draws what
@@ -1942,16 +1946,35 @@ Item {
         if (orderedEntries.length === 0)
             return [{ id: "main", length: iconSize }]
         if (!segmentedScene)
-            return [{ id: "main", length: rectsExtent(entryRects, null) }]
+            return [barGroup("main", entryRects, null)]
         const packed = LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
             layoutScale * skinIconFit, layoutPadding, verticalLayout, layoutAngle,
             pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, undefined,
             segmentHiltAt(layoutScale * skinIconFit))
         return packed.segments.map(function(run) {
-            return { id: run.id, length: rectsExtent(packed.entries.map(function(output) {
-                return output ? output.entryBounds : null }), run.indices) }
+            return barGroup(run.id, packed.entries.map(function(output) {
+                return output ? output.entryBounds : null }), run.indices)
         })
+    }
+    // One of them, from its icons in `rects` (those at `indices`, or all).
+    // The one parted for a hilt also says where from its start the hilt's
+    // middle is (`hiltAt`): half way between the icons either side of it, of
+    // which an odd group has one more before it than after. And how much
+    // longer the hilt makes it (`hiltExtra`): one icon alone (`hiltAlone`)
+    // has the hilt's whole room after it.
+    function barGroup(id, rects, indices) {
+        const length = rectsExtent(rects, indices), scale = layoutScale * skinIconFit
+        const room = segmentedScene && id !== barHiltGroup ? 0 : hiltRoomAt(scale)
+        const own = (indices ? indices.map(function(index) { return rects[index] }) : rects)
+            .filter(function(rect) { return rect && rect.x > -1000 })
+        if (!(room > 0) || !own.length) return { id: id, length: length }
+        const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width"
+        const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
+        const last = own[Math.ceil(own.length / 2) - 1], next = own[Math.ceil(own.length / 2)]
+        const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
+        return { id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]), hiltAlone: !next,
+                 hiltExtra: next ? Math.max(0, room - (iconSize + iconSpacing) * scale) : room }
     }
     // How far the icons in `rects` (those at `indices`, or all) reach along
     // the bar, from the first to the end of the last.
@@ -1976,6 +1999,19 @@ Item {
             start = Math.min(start, Number(barVertical ? rect.y : rect.x))
         }
         return isFinite(start) ? start : layoutPadding
+    }
+    // An odd group parted for a hilt leaves its last place empty
+    // (LayoutEngine.rowAlong). Where it stands last this scene is that much
+    // longer than the bar's place for it, and the bar may end before it does.
+    // The room after one icon alone is the hilt's, not empty.
+    readonly property real barEmptyEnd: {
+        if (!inBar || !barHiltParts || barGroups.some(function(group) { return group.hiltAlone === true })) return 0
+        let end = -Infinity
+        for (const rect of entryRects) {
+            if (!rect || rect.x < -1000) continue
+            end = Math.max(end, Number(barVertical ? rect.y + rect.height : rect.x + rect.width))
+        }
+        return isFinite(end) ? Math.max(0, (barVertical ? height : width) - barGroupsStart - end) : 0
     }
     // How far a decoration reaches past the panel. A bar's panel spans the
     // whole bar and holds the decoration's ends: no reach adds to the scene

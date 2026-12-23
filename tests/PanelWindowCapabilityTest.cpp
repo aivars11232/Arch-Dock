@@ -17658,7 +17658,13 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // for is not its owner's.
              QStringLiteral("else if (settled && !movingItself) keepApartArmed = placeToSave = true"),
              QStringLiteral("keepApart(area, room) } else { savePlace() }"),
+             // Moving away by itself it stands elsewhere than Panel Studio
+             // asked: that place is saved too.
+             QStringLiteral("movingItself = placeToSave = true container.x += move.x container.y += move.y"),
              QStringLiteral("root.callDock(\"freePanelMoved\", [root.panelId])"),
+             // A bar's look ends at the bar's end, also inside the empty
+             // place an odd group parted for a hilt leaves at the dock's end.
+             QStringLiteral("? Math.max(-barEmptyEnd, root.barSurfaceAfter + "),
              // An icon let go finds the panel's other icons, each in a
              // place of its own in the scene, and the decoration's seat.
              QStringLiteral("const place = scene.entryItemAt(index) if (place && place.delegateItem) "
