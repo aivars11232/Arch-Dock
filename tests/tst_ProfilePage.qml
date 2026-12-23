@@ -77,6 +77,42 @@ TestCase {
         item.selectedId = "profile-first";
         compare(requests.count, 0);
     }
+    // The page reads the list again after every action. The box then still
+    // shows the profile the buttons act on, picked or not.
+    function test_theBoxShowsTheProfileTheButtonsActOn() {
+        const list = function(revision, names) {
+            return names.map(function(name) {
+                return {id: "profile-" + name.toLowerCase(), name: name, revision: revision, panelCount: 1};
+            });
+        };
+        const item = page({profiles: list(1, ["Circle", "Desk", "Work"])});
+        const requests = spy(item);
+        const box = findChild(item, "profile-selection");
+        const agrees = function(name, what) {
+            compare(box.currentText, name, what + ": shown");
+            mouseClick(button(item, "apply"));
+            compare(requests.signalArguments[requests.count - 1][1], "profile-" + name.toLowerCase(),
+                    what + ": acted on");
+        };
+        agrees("Circle", "at first");
+        box.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Down);
+        agrees("Work", "picked");
+        item.profiles = list(2, ["Circle", "Desk", "Work"]);
+        agrees("Work", "after an action on it");
+        item.profiles = list(3, ["Circle", "Work"]);
+        agrees("Work", "after another went");
+        // One just made is picked by Panel Studio, by its id.
+        item.profiles = list(4, ["Circle", "Mine", "Work"]);
+        item.selectedId = "profile-mine";
+        agrees("Mine", "just created");
+        item.profiles = list(5, ["Circle", "Mine", "Work"]);
+        agrees("Mine", "just created and applied");
+        // Deleted: the first one, in the box and for the buttons.
+        item.profiles = list(6, ["Circle", "Work"]);
+        agrees("Circle", "after it was deleted");
+    }
     function test_explicitButtonsCarryCurrentStableIdentity() {
         const item = page({profiles: [{id: "profile-first", name: "Desk", revision: 4, panelCount: 2}]});
         const requests = spy(item);

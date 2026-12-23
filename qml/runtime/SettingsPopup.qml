@@ -2778,6 +2778,9 @@ Window {
         else if (action === "shortcut-clear") result = profilesService.clearProfileShortcut(profileId);
         else return;
         profileNoticeIsError = !(result && result.success === true);
+        // The profile just made is the one the page then shows and acts on.
+        if (!profileNoticeIsError && ["create", "duplicate", "import"].includes(action))
+            profilePage.selectedId = String(result.profileId || "");
         if (profileNoticeIsError && result && result.errorCode === "profile-creates-too-many-free-panels")
             profileNotice = qsTr("Not applied: this profile would create %1 free panels on the desktop, and Apply Profile creates at most %2 at once. Put only the panels you want on the desktop, then use Save Current to Profile: the profile then holds those panels only.")
                 .arg(Number(result.freePanelsToCreate)).arg(Number(result.freePanelLimit));
@@ -3825,6 +3828,7 @@ Window {
             }
 
             ProfilePage {
+                id: profilePage
                 objectName: "panel-studio-profile-page"
                 visible: root.currentProfilePage && !root.newPanelPicked
                 Layout.fillWidth: true

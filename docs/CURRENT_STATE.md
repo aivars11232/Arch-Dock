@@ -1,5 +1,15 @@
 # Arch Dock current state
 
+## Profile fixes after 0.1.1-56 — 2026-12-23
+
+The owner's four profile faults of 1 December. Piece 28: `ProfilePage.qml`'s
+box follows `selectedIndex`; Qt's `ComboBox.setModel` sends the box to its
+first row after the page's own index binding has already run, so the binding
+is made again in `onModelChanged`. `SettingsPopup.performProfileAction` sets
+`profilePage.selectedId` to the profile a create, duplicate or import made.
+Tests: `tst_ProfilePage::test_theBoxShowsTheProfileTheButtonsActOn`,
+`PanelWindowCapabilityTest::studioPicksTheProfileJustMade`.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 The owner's list of 30 November: all 45 faults of

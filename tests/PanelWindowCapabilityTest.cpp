@@ -1131,6 +1131,7 @@ private slots:
     void studioPresetListsMatchTheSelectedPanel();
     void profileServicePersistsAndHonorsPanelGuards();
     void profilesWorkAfterABarIsRemovedInEditMode();
+    void studioPicksTheProfileJustMade();
     void presetAuditionGuardsAndInvalidRequestsLeaveNoWrites();
     void presetDefaultsDoNotRewriteExistingInstances();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
@@ -15019,6 +15020,61 @@ void PanelWindowCapabilityTest::profilesWorkAfterABarIsRemovedInEditMode()
              qPrintable(restored.value(QStringLiteral("errorCode")).toString()));
     QVERIFY(!window.panelInteractionGuards(bar).value(QStringLiteral("editMode")).toBool());
     QVERIFY(window.removePanel(bar).value(QStringLiteral("success")).toBool());
+}
+
+// A profile made on the Profiles page is the one the page then shows and its
+// buttons act on, also once the list is read again after an action.
+void PanelWindowCapabilityTest::studioPicksTheProfileJustMade()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow window(engine);
+    auto *profiles = qobject_cast<ArchDock::ProfileManager *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("profileManager")).value<QObject *>());
+    QVERIFY(profiles);
+    QVERIFY(profiles->listProfiles().isEmpty());
+    const auto dropMade = qScopeGuard([] {
+        for (const auto &profile : ArchDock::ProfileStore().profiles())
+            QVERIFY(ArchDock::ProfileStore().remove(profile.id, profile.revision));
+    });
+    const QString old = profiles->createProfile(QStringLiteral("Circle"))
+                            .value(QStringLiteral("profileId")).toString();
+    QVERIFY(!old.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"},
+        {"mainTabIndex", 5}, {"subTabIndex", 0}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    auto *page = popup->findChild<QObject *>(QStringLiteral("panel-studio-profile-page"));
+    QVERIFY(page);
+    auto *box = page->findChild<QObject *>(QStringLiteral("profile-selection"));
+    QVERIFY(box);
+    const auto act = [&](const QString &action, const QString &id, const QString &name) {
+        const auto stored = ArchDock::ProfileStore().load(id);
+        return QMetaObject::invokeMethod(popup.get(), "performProfileAction", Q_ARG(QVariant, action),
+            Q_ARG(QVariant, id), Q_ARG(QVariant, stored ? stored->revision : 0), Q_ARG(QVariant, name)) &&
+            !popup->property("profileNoticeIsError").toBool();
+    };
+    const auto picked = [page] {
+        return page->property("selected").toMap().value(QStringLiteral("name")).toString();
+    };
+    const auto shown = [box] { return box->property("currentText").toString(); };
+    QCOMPARE(picked(), QStringLiteral("Circle"));
+    QCOMPARE(shown(), QStringLiteral("Circle"));
+
+    QVERIFY(act(QStringLiteral("create"), QString(), QStringLiteral("Mine")));
+    QCOMPARE(picked(), QStringLiteral("Mine"));
+    QCOMPARE(shown(), QStringLiteral("Mine"));
+    const QString mine = page->property("selected").toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(act(QStringLiteral("save"), mine, QString()));
+    QCOMPARE(picked(), QStringLiteral("Mine"));
+    QCOMPARE(shown(), QStringLiteral("Mine"));
+    // The other one is as it was saved.
+    QCOMPARE(ArchDock::ProfileStore().load(old)->revision, 1);
+
+    QVERIFY(act(QStringLiteral("duplicate"), mine, QStringLiteral("Mine too")));
+    QCOMPARE(picked(), QStringLiteral("Mine too"));
+    QCOMPARE(shown(), QStringLiteral("Mine too"));
 }
 
 void PanelWindowCapabilityTest::studioPresetPagesBrowseWithoutChangingAnyPanel()

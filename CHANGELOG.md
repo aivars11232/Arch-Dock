@@ -1,5 +1,14 @@
 # Changelog
 
+## Profile fixes after 0.1.1-56 — 2026-12-23
+
+- **The Profiles page shows the profile its buttons act on.** After Apply
+  Profile, Save Current to Profile or a new profile, the box at the top went
+  back to the first profile in the list while the buttons still acted on the
+  one chosen before: a profile was applied, or saved over, under another
+  one's name. The box now stays on the chosen profile, and a profile just
+  created, duplicated or imported is the one chosen.
+
 ## Edge-panel fixes after 0.1.1-56 — 2026-11-30
 
 - **Edge panels react to the pointer along their whole length.** After

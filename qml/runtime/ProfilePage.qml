@@ -29,6 +29,11 @@ ColumnLayout {
             if (profile.id === selectedId) return profile;
         return profiles.length ? profiles[0] : null;
     }
+    readonly property int selectedIndex: {
+        for (let i = 0; i < profiles.length; ++i)
+            if (selected && profiles[i].id === selected.id) return i;
+        return -1;
+    }
     readonly property bool busy: ["IDLE", "APPLIED"].indexOf(String(applyStatus.state || "IDLE")) < 0
     readonly property bool canManage: !actionsBlocked && !busy
     readonly property var selectedBinding: {
@@ -84,11 +89,11 @@ ColumnLayout {
         Layout.fillWidth: true
         model: root.profiles
         textRole: "name"
-        currentIndex: {
-            for (let i = 0; i < root.profiles.length; ++i)
-                if (root.selected && root.profiles[i].id === root.selected.id) return i;
-            return -1;
-        }
+        currentIndex: root.selectedIndex
+        // The list is read again after every action, and a box given a new
+        // list goes to its first row by itself: it is put back on the
+        // profile the buttons below act on.
+        onModelChanged: currentIndex = Qt.binding(function() { return root.selectedIndex; })
         enabled: root.canManage
         onActivated: function(index) { root.selectedId = root.profiles[index].id; }
         Accessible.name: qsTr("Saved profile")
