@@ -1,6 +1,6 @@
 // A projector's light in a 3D scene: the flat panels' light
-// (shaders/hologram-beam.frag), on a strip facing the viewer whose v runs
-// up from the opening. See that shader for the light and its motion.
+// (shaders/hologram-beam.frag), on a strip facing the viewer, its foot at
+// the opening. See that shader for the light and its motion.
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453); }
 
 // The picture's main colour: its covered parts' average, as bright as light.
@@ -31,10 +31,9 @@ float streakLayer(float x, float count, float shift, float up, float phase)
 
 void MAIN()
 {
-    vec2 UV0Flip = vec2(pictureUv.x, 1.0 - pictureUv.y);
-    float up = 1.0 - UV0Flip.y;
+    float up = 1.0 - pictureUv.y;
     float half_ = mix(startHalf, endHalf, pow(up, 0.85));
-    float across = (UV0Flip.x - 0.5) / half_;
+    float across = (pictureUv.x - 0.5) / half_;
     float body = 1.0 - smoothstep(0.55, 1.0, abs(across));
     float fading = pow(1.0 - up, fade);
     float x = across * 0.5 + 0.5;

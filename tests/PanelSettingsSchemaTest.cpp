@@ -856,7 +856,7 @@ void PanelSettingsSchemaTest::pedestalParametersRoundTripAndRespectBounds()
     QCOMPARE(PanelSettingsSchema::panelDescriptor(QStringLiteral("folderPedestalOwnStyle"))->defaultValue.toBool(),
              false);
     QCOMPARE(PanelSettingsSchema::panelDescriptor(QStringLiteral("pedestalFacing"))->defaultValue.toString(),
-             QStringLiteral("panel"));
+             QStringLiteral("auto"));
     QCOMPARE(PanelSettingsSchema::panelDescriptor(QStringLiteral("pedestalViewAngle"))->defaultValue.toDouble(), 20.0);
     // A fresh panel persists no pedestal keys: the renderers apply the
     // schema's defaults themselves, like the other 3D parameters.
@@ -891,7 +891,9 @@ void PanelSettingsSchemaTest::pedestalParametersRoundTripAndRespectBounds()
     record.insert(QStringLiteral("pedestalAnimation"), QStringLiteral("dance"));
     record.insert(QStringLiteral("folderPedestalShape"), QStringLiteral("spaceship"));
     record.insert(QStringLiteral("folderPedestalSize"), 0.01);
-    record.insert(QStringLiteral("pedestalFacing"), QStringLiteral("upside-down"));
+    // Earlier versions' word for their default, lying on the panel: a panel
+    // saved with it takes today's default.
+    record.insert(QStringLiteral("pedestalFacing"), QStringLiteral("panel"));
     record.insert(QStringLiteral("pedestalViewAngle"), 120.0);
     const auto bounded = PanelDefinition::fromLegacyMap(record);
     QVERIFY(bounded.has_value());
@@ -949,7 +951,7 @@ void PanelSettingsSchemaTest::pedestalParametersRoundTripAndRespectBounds()
     QCOMPARE(result.value(QStringLiteral("pedestalTexture")).toString(), QStringLiteral("material"));
     QCOMPARE(result.value(QStringLiteral("pedestalColor")).toString(), QString{});
     QCOMPARE(result.value(QStringLiteral("pedestalAnimation")).toString(), QStringLiteral("none"));
-    QCOMPARE(result.value(QStringLiteral("pedestalFacing")).toString(), QStringLiteral("panel"));
+    QCOMPARE(result.value(QStringLiteral("pedestalFacing")).toString(), QStringLiteral("auto"));
     // Up to straight from above.
     QCOMPARE(result.value(QStringLiteral("pedestalViewAngle")).toDouble(), 90.0);
 }

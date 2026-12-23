@@ -12,7 +12,7 @@ void MAIN()
     worldNormal = normalize(NORMAL_MATRIX * NORMAL);
     // The object's own frame, its depth measured as its width is (as
     // hologram-solid.vert): the model stretches its depth alone.
-    // An edge panel's icon slides across the line of sight to be seen
+    // A 3D panel's icon slides across the line of sight to be seen
     // straight on (straightOnSlide, in the scene's frame; none elsewhere):
     // its frame is measured as it is before that slide.
     vec3 toViewer = -normalize(CAMERA_DIRECTION);

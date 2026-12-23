@@ -280,8 +280,8 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/IconSurface.qml
     optional3d/icon-surface.vert
     optional3d/icon-surface.frag
-    optional3d/EdgeIconSurface.qml
-    optional3d/edge-icon-surface.frag
+    optional3d/StraightOnSurface.qml
+    optional3d/straight-on-surface.frag
     optional3d/PictureRelief.qml
     optional3d/picture-relief.vert
     optional3d/picture-relief.frag

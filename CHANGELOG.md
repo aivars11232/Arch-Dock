@@ -1,5 +1,31 @@
 # Changelog
 
+## Icons stand upright and stands lie level on 3D panels — 2026-12-23
+
+- **Icons stay upright however a 3D panel is tilted.** 3D icons, holograms
+  and glass bubbles away from the panel's middle showed their sides and
+  looked as if they leaned outward. Every icon is now drawn as it is seen
+  straight on, wherever it stands round the panel; only its size follows
+  how far away it is.
+- **Stands lie level.** On a panel seen from well above they lay on it like
+  coins, seen from straight above. They now stay level under their icons,
+  seen a little from above, each as the next, and lie on the panel only when
+  it is tilted far back; on an edge panel they flatten with the panel's tilt
+  (Stand facing, Auto: the new default; panels keep a stand facing chosen as
+  Auto or Viewer). Pedestals > Stand facing > On
+  panel lays them on the panel at every tilt, as before.
+- **Nothing sinks into a panel or its decoration.** The upper half of an
+  icon could be hidden behind the edge of a tall decoration such as the
+  Collective Hull, and a level stand could cover a part of the icon beside
+  it.
+- **Finer looks.** The materials on 3D panels and stands, and the materials
+  of the panel decorations, are drawn from smaller versions of their
+  pictures where they are small, instead of picking single dots out of the
+  large one. Fine metal, stone and weave no longer turn into grain and
+  stripes, and icons on the far side of a panel are smooth.
+- **Holograms on 3D panels show their icon the right way up.** The outline
+  of a hologram was right, but the picture inside it stood upside down.
+
 ## A 3D panel no longer turns white by itself — 2026-12-23
 
 - **A glow switched on again glows as it should.** After a change of look

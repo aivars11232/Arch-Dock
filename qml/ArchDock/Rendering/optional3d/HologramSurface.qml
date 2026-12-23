@@ -7,6 +7,7 @@ import QtQuick3D
 // blinking now and then. A part with no picture (a stand, a platform) is
 // drawn in `ownColour`. The colours and `own` are HologramLook's.
 CustomMaterial {
+    // Taken from an item, as every icon's is (hologram-surface.vert).
     property TextureInput picture: TextureInput {}
     property real usePicture: 0
     property color ownColour: "#9fdcff"

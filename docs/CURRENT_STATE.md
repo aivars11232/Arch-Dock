@@ -179,10 +179,21 @@ from the screen edge (`edgeOnStand`, `edgeStandMiddle`, `edgeAway`,
 `PlatformGeometry.pedestalExtentsToward`), the lens as drawn
 (`edgeLensDrawn`, `edgeLensSeen`, `edgeOnSight` clamped by `edgeAhead`).
 Icon bodies sit in `mesh-icon-straight-on-N`/`-turn-N` (shear about
-`restSpot.z`, `PlatformGeometry.straightOnTurns`); `EdgeIconSurface`
-(optional3d, shaded CustomMaterial) replaces the bubble glass and
-`litMaterial` on edges; `straightOnSlide` undoes the shear's normals in it
-and in IconSurface/HologramSolid/HologramObject shaders. Hover: the seven
+`restSpot.z`, `PlatformGeometry.straightOnTurns`; free panels too since
+2026-12-23); `StraightOnSurface` (optional3d, shaded CustomMaterial) is the
+bubble glass and the 3D icon's `litMaterial`; `straightOnSlide` undoes the
+shear's normals in it and in IconSurface/HologramSolid/HologramObject
+shaders.
+Pictures in the scene's own materials (measured on OpenGL and Vulkan,
+2026-12-23): Qt Quick 3D turns a picture taken from an item the right way
+up, and divides its colours by its opacity, for its built-in materials
+alone, so our shaders do both themselves (`straight-on-surface.frag`,
+`hologram-surface.vert`, `hologram-solid.vert` with `fromItem`, false for a
+flat panel's saved picture). Smaller versions (mipmaps) of an item's picture
+exist only when the item makes them (`mipmap: true`; the Texture's
+`generateMipmaps` does nothing there), and custom materials read them only
+when the Texture says `generateMipmaps` and `mipFilter` too (`glyphTexture`).
+Test: `edgeIconMaterialsMatchTheBuiltInLook`. Hover: the seven
 `!edgePanel` gates of f2eeb96 lifted; `edgeAlongPadding` caps the glow room
 along long edge views at the texture limit. Tests: ctest
 `edge-panel-3d-smoke` (RendererCapabilityTest
@@ -3413,10 +3424,14 @@ through a see-through hover tile in a folder opening.
 - `PanelScene3D.qml`: the stand's foot's middle sits on the band at the
   icon's place; it is turned in the viewer's frame by `pedestalAxis`: the
   platform's normal as seen (lying on the panel, in step with its tilt and
-  turn) or level at the View angle, by Stand facing: Panel, the default
-  after the owner marked the stands lying on a ring tilted to 60° as the
-  only right ones and explained the alignment as if the stands were one
-  more layer on the panel, in pieces (an analogy, not a new panel): the
+  turn) or level at the View angle, by Stand facing. Auto, the default
+  since 2026-12-23 (before that lying, `panel`, a word no longer stored:
+  it reads as the default): level on a panel seen from 60° or more above its
+  plane, lying on one seen from 40° or less, blended between; on an edge
+  panel level at every tilt, its view from above times cos(Tilt), since the
+  near camera makes a tilted plate look far flatter than it is. On panel
+  (`on-panel`): always lying, as if the stands were one more layer on the
+  panel, in pieces: the
   stand is then a child of
   its entry in the platform's frame (`mesh-stand-panel-N`), lying on the
   platform's top, turned with the path at its place, so the panel's tilt,
@@ -3427,17 +3442,22 @@ through a see-through hover tile in a folder opening.
   its rim stays on the platform): the owner's arrows on the replica showed
   the camera's perspective making each stand round the ring look tilted a
   little differently; corrected, every stand shows the ring's own
-  orientation. Auto (lying where the viewer is 40° or less above the
-  panel's plane, level from 60°, blended between) and Viewer (level) use
-  the viewer-frame stand (`mesh-stand-frame-N`). A flat
-  panel in Panel draws the stand in its own plane (`pedestalLayout` tilt
-  90°); an opened folder's stands stand level (`pedestalFacing` viewer). `PlatformGeometry.pedestalExtents` gives the turned stand's
-  reach up the screen, its top's middle and how far it would reach below
-  the plane; the icon's body and input anchor float its Float height above
-  the stand's top, centred over it; stand and icon move straight toward
-  the viewer (`clearanceTravel`, which keeps them in place on the screen)
-  until nothing of them, the magnified icon included, is below the
-  platform's top. `standRise` takes off the platform only what a tall stand
+  orientation. A stand that is not lying (Auto on a panel seen from above,
+  Viewer) is the viewer-frame stand (`mesh-stand-frame-N`), turned to its
+  own line of sight the same way (`sightTurn`), so all lie equally level.
+  An opened folder's stands stand level (`pedestalFacing` viewer).
+  `PlatformGeometry.pedestalExtents` gives the turned stand's
+  reach up the screen and toward the viewer, its top's middle and how far it
+  would reach below the plane; the icon's body and input anchor float its
+  Float height above the stand's top, centred over it. Seen from above,
+  stand and icon move along the entry's line of sight (`clearPush` in
+  `depthPush`, which keeps their place and size on the screen) until nothing
+  of them, the magnified icon included, is below the platform's top or the
+  top of the decoration it wears (`clearTop`); the icon moves on as far as a
+  level stand reaches toward the viewer (`iconPush`,
+  `mesh-icon-in-front-N`), so no neighbour's stand covers it. Seen from the
+  platform's other side they move straight toward the viewer
+  (`clearanceTravel`). `standRise` takes off the platform only what a tall stand
   would push out of the panel. Thickness, texture, opacity, glow and the
   Sway, Wobble, Glow and Float motions. `entryPointBehindPlatform` lets the
   renderer test prove no glyph is ever hidden in the platform.

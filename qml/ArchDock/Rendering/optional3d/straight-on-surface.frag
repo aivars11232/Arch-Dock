@@ -1,8 +1,8 @@
-// An edge panel's glass bubble or 3D icon (EdgeIconSurface), drawn as the
-// built-in materials draw it elsewhere and lit with the normal it has
-// before PanelScene3D slid it to be seen straight on (straightOnSlide, in
-// the scene's frame): the glass in one colour, see-through; a 3D icon in
-// its picture's colours made linear as built-in materials make them, its
+// A 3D panel's glass bubble or 3D icon (StraightOnSurface), drawn as the
+// built-in materials draw such things and lit with the normal it has before
+// PanelScene3D slid it to be seen straight on (straightOnSlide, in the
+// scene's frame): the glass in one colour, see-through; a 3D icon in its
+// picture's colours made linear as built-in materials make them, its
 // see-through parts cut away, `own` of its colours shown besides the light.
 void MAIN()
 {
@@ -10,10 +10,13 @@ void MAIN()
     float alpha = surfaceColour.a * surfaceOpacity;
     vec3 glow = vec3(0.0);
     if (usePicture > 0.5) {
-        vec4 texel = texture(picture, UV0);
+        // The picture is an item's, its rows running from the top and its
+        // colours dimmed by its own opacity: Qt sets such a picture right
+        // for its own materials alone.
+        vec4 texel = texture(picture, vec2(UV0.x, 1.0 - UV0.y));
         if (texel.a < alphaCut)
             discard;
-        vec3 c = texel.rgb;
+        vec3 c = min(texel.rgb / max(texel.a, 1e-3), vec3(1.0));
         colour = c * (c * (c * 0.305306011 + vec3(0.682171111)) + vec3(0.012522878));
         alpha = 1.0;
         glow = colour * own;

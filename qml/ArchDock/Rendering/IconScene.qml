@@ -653,7 +653,9 @@ Item {
         live: root.meshVisualActive
         visible: false
         // Four times the icon's size: a glyph seen large on the near side
-        // of a tilted platform stays crisp.
+        // of a tilted platform stays crisp, and with its smaller versions one
+        // on the far side stays smooth.
+        mipmap: root.meshVisualActive
         textureSize: Qt.size(Math.min(1024, Math.max(1, root.logicalSize * 4)),
                              Math.min(1024, Math.max(1, root.logicalSize * 4)))
     }
@@ -663,6 +665,7 @@ Item {
         hideSource: root.meshVisualActive
         live: root.meshVisualActive
         visible: false
+        mipmap: root.meshVisualActive
         textureSize: glyphTexture.textureSize
     }
 

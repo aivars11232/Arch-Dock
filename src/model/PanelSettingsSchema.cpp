@@ -913,16 +913,17 @@ const QVector<Descriptor> &schemaFields()
               0.3, "surface.parameters3D.pedestalLift", 0.0, 2.0, {}, true, true,
               editor("pedestals", "Float height", "slider", {"studio"}, "pedestals",
                      {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
-        // How a stand turns on a 3D panel: Panel, the default, lies on the
-        // panel at every tilt; Auto lies on a panel tilted back and stays
-        // level, facing the viewer, on one seen face-on; Viewer always
-        // level. View angle is how far from above a level stand is seen (0
+        // How a stand turns on a 3D panel: Auto, the default, stays level,
+        // facing the viewer, on a panel seen face-on and lies on one tilted
+        // well back (on an edge panel it stays level and flattens with the
+        // tilt); Viewer always level; On panel lies on the panel at every
+        // tilt. View angle is how far from above a level stand is seen (0
         // side on, 90 straight from above); a flat panel's stands lie level
         // at their View angle, near horizontal by default, whatever their
         // facing.
         panel("pedestalFacing", Access::Editor, Type::String, Normalization::ChoiceLower,
-              QStringLiteral("panel"), "surface.parameters3D.pedestalFacing", {}, {},
-              {"panel", "auto", "viewer"},
+              QStringLiteral("auto"), "surface.parameters3D.pedestalFacing", {}, {},
+              {"auto", "viewer", "on-panel"},
               true, true, editor("pedestals", "Stand facing", "combo", {"studio"}, "pedestals")),
         panel("pedestalViewAngle", Access::Editor, Type::Real, Normalization::RealRange,
               20.0, "surface.parameters3D.pedestalViewAngle", 0.0, 90.0, {}, true, true,

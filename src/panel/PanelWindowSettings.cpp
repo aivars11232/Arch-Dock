@@ -1561,13 +1561,13 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             {
                 inactive = !drawn;
                 // View angle is a level stand's: every stand of a flat panel,
-                // a 3D panel's unless it lies on the panel (Stand facing:
-                // Panel), where it takes the panel's own view. Stand facing
+                // a 3D panel's unless it always lies on the panel (Stand facing:
+                // On panel), where it takes the panel's own view. Stand facing
                 // turns a 3D panel's stands only.
                 const bool solidPanel = tier == ArchDock::RendererTier::True3D;
                 if (key == QStringLiteral("pedestalViewAngle"))
                     inactive = inactive || (solidPanel && values.value(QStringLiteral("pedestalFacing"),
-                        QStringLiteral("panel")).toString() == QStringLiteral("panel"));
+                        QStringLiteral("auto")).toString() == QStringLiteral("on-panel"));
                 if (key == QStringLiteral("pedestalFacing"))
                     inactive = inactive || !solidPanel;
                 if (key == QStringLiteral("pedestalAnimationSpeed"))

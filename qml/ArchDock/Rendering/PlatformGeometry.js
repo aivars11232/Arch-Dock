@@ -740,7 +740,7 @@ function pedestalExtents(kind, stretch, axis, rightZ, upZ, forwardZ) {
         ? [[spec.star.outer, 0], [spec.star.outer, spec.height]]
         : spec.profile
     const stretchValue = Math.max(0.01, finite(stretch, 1))
-    let top = -Infinity, bottom = Infinity, lowest = Infinity
+    let top = -Infinity, bottom = Infinity, lowest = Infinity, nearest = -Infinity
     for (const point of points) {
         for (let step = 0; step < 16; ++step) {
             const turn = step / 16 * Math.PI * 2
@@ -752,11 +752,12 @@ function pedestalExtents(kind, stretch, axis, rightZ, upZ, forwardZ) {
                        a[2] * point[1] * stretchValue + across[2] * point[0]]
             top = Math.max(top, p[1])
             bottom = Math.min(bottom, p[1])
+            nearest = Math.max(nearest, p[2])
             lowest = Math.min(lowest, p[0] * finite(rightZ, 0) + p[1] * finite(upZ, 0) + p[2] * finite(forwardZ, 1))
         }
     }
     return { top: top, bottom: bottom, topX: a[0] * height * stretchValue,
-             topY: a[1] * height * stretchValue, lowest: lowest }
+             topY: a[1] * height * stretchValue, lowest: lowest, nearest: nearest }
 }
 
 // An icon seen away from the view's middle, drawn as it is seen straight

@@ -1610,11 +1610,13 @@ void PanelWindowCapabilityTest::hologramSettingsFollowEachPart()
     QVERIFY(shown("pedestalViewAngle"));
     QVERIFY(!shown("pedestalFacing"));
 
-    // On a 3D panel the icons turn; its stands lie on it, seen as it is,
-    // unless they face the viewer, at their own view angle.
+    // On a 3D panel the icons turn; its stands are seen at their own view
+    // angle unless they always lie on the panel, seen as it is.
     QVERIFY(apply({{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"}}));
     QVERIFY(shown("hologramIconTurning"));
     QVERIFY(shown("pedestalFacing"));
+    QVERIFY(shown("pedestalViewAngle"));
+    QVERIFY(apply({{"pedestalFacing", "on-panel"}}));
     QVERIFY(!shown("pedestalViewAngle"));
     QVERIFY(apply({{"pedestalFacing", "viewer"}}));
     QVERIFY(shown("pedestalViewAngle"));

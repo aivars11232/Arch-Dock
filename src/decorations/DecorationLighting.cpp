@@ -416,6 +416,18 @@ QImage materialPicture(const QString &directory, const QString &texture, bool he
     return image;
 }
 
+// A material's picture as it is drawn at `scale` times its size: drawn
+// smaller, each pixel is the mean of those it stands for. A painter's brush
+// reads at most four of them, so fine grain came out as speckles and bright
+// lines as rows of dots.
+QImage drawnAt(const QImage &picture, double scale)
+{
+    if (picture.isNull() || !(scale > 0) || scale >= 1) return picture;
+    return picture.scaled(std::max(1, int(std::lround(picture.width() * scale))),
+                          std::max(1, int(std::lround(picture.height() * scale))),
+                          Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
 // The band's path in the pictures' pixels: its points, the length along it
 // at each, and which way it mostly runs.
 struct BandPath
@@ -974,6 +986,9 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
     groupFor(QString());
     std::optional<Plane> film;
     const int pad = int(hw * 0.25f) + 2;
+    // The materials' pictures as small as the elements draw them (drawnAt),
+    // each made once.
+    QHash<QString, QImage> wornPictures;
 
     for (const QJsonValue &value : scene.value(QLatin1String("elements")).toArray())
     {
@@ -1027,9 +1042,20 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         float reliefScale = 0;
         if (!e.texture.isEmpty())
         {
-            const QImage picture = materialPicture(materialDirectory, e.texture, false);
-            const QImage heights = materialPicture(materialDirectory, e.texture, true);
             const bool alongBand = e.strip || (e.grain && e.role != QLatin1String("part"));
+            // Each as large as it is drawn (drawAlongBand's and tiled's scale).
+            const auto wornPicture = [&](bool relief) {
+                const QImage whole = materialPicture(materialDirectory, e.texture, relief);
+                if (whole.isNull()) return whole;
+                const double worn = alongBand && e.strip ? 2.7 * hw / whole.height()
+                    : e.fit && !alongBand ? std::max(double(w) / whole.width(), double(h) / whole.height())
+                    : 128.0 * (hw / 24.0) * e.textureScale / whole.width();
+                QImage &kept = wornPictures[QStringLiteral("%1|%2|%3").arg(e.texture).arg(relief).arg(worn)];
+                if (kept.isNull()) kept = drawnAt(whole, worn);
+                return kept;
+            };
+            const QImage picture = wornPicture(false);
+            const QImage heights = wornPicture(true);
             auto tiled = [&](const QImage &source) {
                 QBrush brush(source);
                 QTransform t;

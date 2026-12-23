@@ -18,7 +18,7 @@ void MAIN()
 {
     vec3 colour = pointColour;
     float lum = luminance(colour);
-    // An edge panel's icon slid to be seen straight on (straightOnSlide) is
+    // A 3D panel's icon slid to be seen straight on (straightOnSlide) is
     // outlined and lit as it is seen so: the way to the eye and its normal
     // as they are before that slide. Nothing changes elsewhere.
     vec3 toViewer = -normalize(CAMERA_DIRECTION);

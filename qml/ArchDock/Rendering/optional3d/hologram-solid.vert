@@ -8,13 +8,15 @@ VARYING vec3 shapePoint;
 
 void MAIN()
 {
-    pictureUv = UV0;
+    // An item's picture has its rows running from the top, a file's from the
+    // foot: Qt turns the first round for its own materials alone.
+    pictureUv = vec2(UV0.x, fromItem ? 1.0 - UV0.y : UV0.y);
     worldPoint = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     worldNormal = normalize(NORMAL_MATRIX * NORMAL);
     // The solid's own frame (its picture 100 across, up its picture's up,
     // toward the eye out of its front), its depth measured as its width is:
     // the model stretches its depth alone (Icon depth).
-    // An edge panel's icon slides across the line of sight to be seen
+    // A 3D panel's icon slides across the line of sight to be seen
     // straight on (straightOnSlide, in the scene's frame; none elsewhere):
     // its frame is measured as it is before that slide.
     vec3 toViewer = -normalize(CAMERA_DIRECTION);

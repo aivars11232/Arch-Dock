@@ -6,7 +6,9 @@ VARYING vec3 worldNormal;
 
 void MAIN()
 {
-    pictureUv = UV0;
+    // The picture is an item's, its rows running from the top: Qt turns such
+    // a picture round for its own materials alone.
+    pictureUv = vec2(UV0.x, 1.0 - UV0.y);
     worldPoint = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     worldNormal = normalize(NORMAL_MATRIX * NORMAL);
     POSITION = MODELVIEWPROJECTION_MATRIX * vec4(VERTEX, 1.0);
