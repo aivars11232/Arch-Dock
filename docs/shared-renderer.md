@@ -838,9 +838,12 @@ pixels for normal, hover, open, and collapsed states.
 ## Folder expansion — TASK-0038 Phase A
 
 `FolderContentModel` supplies a nonrecursive page of at most 48 immediate
-children, plus explicit empty/unavailable/truncated status. The legacy folder
+children, the first ones in the order the folder's icon asks for
+(`FolderOrder`), plus explicit empty/unavailable/truncated status. The legacy folder
 API and both panel hosts use this provider. Panel-scoped selection resolves the
-current entry and child again, blocks links/executables/special files, and opens
+current entry and child again, blocks links, programs and scripts (the
+executable bit alone does not make a file one), .desktop and .exe files and
+special files, and opens
 accepted documents through KIO with execution and execute-choice dialogs off.
 KIO job completion cannot stop the resident backend: its Qt quit-lock and
 last-window automatic exits are both disabled.

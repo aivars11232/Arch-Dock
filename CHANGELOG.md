@@ -70,6 +70,8 @@ what that brought up is corrected too.
 - When the saved panels cannot be read or saved at a start, Panel Studio says
   why and what to do; every panel was empty without a word.
 - A panel that dodges windows comes out while Show Desktop is on.
+- A panel keeps its Visibility when Plasma is too busy after a restart to take
+  it. It was saved as Always visible.
 - A free panel you move is remembered, and kept apart from the others, also
   after the computer's clock was set back.
 
@@ -154,6 +156,22 @@ what that brought up is corrected too.
 - Picking the Sort By or Icon Size already in use keeps its tick in the
   folder's menu.
 - Old folder previews are cleaned up; the newest 1,000 are kept.
+- **A folder with more than 48 items shows the first 48 in the order you
+  chose** under Sort By, so by date downwards you see the newest. It showed
+  any 48 of them, in that order. A folder opened on a free panel now also says
+  that it shows the first 48.
+- Documents and pictures on NTFS and exFAT drives open from a pinned folder
+  and get previews. Programs and scripts stay blocked.
+- With Show Previews on, an opened folder's icons stay where they are while
+  their thumbnails arrive, so a click begun meanwhile is not lost.
+- An icon let go over another panel's decoration no longer empties that
+  decoration's launcher seat. A panel that shows open applications only seats
+  one that is open, and says so; anything else was pinned there unseen.
+- **A network drive whose server is gone no longer stops the panels** and
+  Panel Studio. What is pinned from it is away until the drive answers, and
+  comes back by itself.
+- While Arch Dock is being updated, a panel says so when you drop, move or
+  remove an icon there or change how a folder shows its contents.
 
 **Looks and motion**
 
@@ -189,6 +207,10 @@ what that brought up is corrected too.
   not drawn there.
 - A decoration made larger on a free 3D panel with few icons is no longer cut
   off, and an opened folder keeps clear of a bent one where it really stands.
+- On a 3D panel tilted and enlarged so far that some icons pass behind the
+  viewer, the icons still in sight take clicks, and their folders open, where
+  they are drawn.
+- The glow of icon tiles costs a 3D panel nothing while no tile is shown.
 - Flat stands that are Same as the panel wear the panel's look in its own
   colour and on its own background, also in opened folders. Panel Studio
   offers a stand's look colour and background only where they change
@@ -240,6 +262,9 @@ what that brought up is corrected too.
   edge is shorter there.
 - A hidden bar brought back by dragging a file to the display's edge or by a
   finger hides again when you are done.
+- A bar set to Dodge windows no longer hides for a window that is out of sight,
+  such as a tool window of an application in the background, and does hide for
+  one that lies over it but stands mostly on the next display.
 - A bar's widget window opens on the display the bar is on, and removing the
   bar while it is open no longer leaves the other bars pushed aside.
 - When the saved panels cannot be read at a start, bars on the screen stay and
@@ -314,11 +339,13 @@ what that brought up is corrected too.
 - When a preset's trial or a 3D edit on the desktop ends by itself, or Apply
   cannot keep it, Panel Studio shows the panel's saved settings again and takes
   changes to them, and the next preset is tried on the panel it shows.
-- When the panel it shows is removed, Panel Studio goes on to the active one
-  instead of staying on empty pages.
+- When the panel it shows is removed, Panel Studio goes on to another one
+  instead of staying on empty pages, also after an imported profile was
+  applied.
 - On the Profiles page, Cancel no longer saves a panel's name that was typed
-  but not entered. A file chooser left open in Icon Properties closes when
-  another icon is opened there.
+  but not entered, and Edit, Remove and Hide work with the first click after
+  typing one. A file chooser left open in Icon Properties closes when another
+  icon is opened there.
 - A name too long for a profile or a preset is refused with a plain sentence.
 - A preset's card says when it is only tried, and that a new panel is not on
   the desktop yet. The Overview names the Panelpaper and the colour a 3D panel
@@ -339,7 +366,9 @@ what that brought up is corrected too.
 **Profiles, presets and backups**
 
 - **Removing a panel while a preset is tried on it ends the trial.** It used
-  to block every later trial, and Panel Studio with it, for good.
+  to block every later trial, and Panel Studio with it, for good. A display
+  plugged in or out that gives the panel's own display another number ends the
+  trial too, and the panel goes back to its own settings.
 - While a preset is tried on a panel, that panel's own icons, a bar's widgets
   and the decoration's seat stay as they are, and the panel says so; the trial
   can always be kept or cancelled. A cancelled one puts a free panel back to

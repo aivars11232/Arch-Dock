@@ -595,7 +595,8 @@ Browser fixtures use the actual client size and a queued GUI-thread
 The hotplug group verifies that the audition and managed panel request the
 output it actually removes. A connected scale change preserves the active
 audition; removal of its stable requested output reuses the existing journaled
-cancel/rollback path. The group checks deterministic fallback, retained stable
+cancel/rollback path. A trial also ends when its panel's screen, still there,
+gets another number. The group checks deterministic fallback, retained stable
 identity, re-enable, service crash/recovery, exact temporary-host removal and
 unchanged unrelated sentinels. The resources group performs eight create/cancel
 cycles with a bounded RSS-growth discriminator and tests reference-protected

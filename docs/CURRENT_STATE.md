@@ -1,6 +1,6 @@
 # Arch Dock current state
 
-## Bug scan: about 200 faults corrected — 2026-12-23
+## Bug scan: about 250 faults corrected — 2026-12-23
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
@@ -9,9 +9,12 @@ more), a fourth by the order of events, live changes of looks, installing and
 extreme numbers (19 more), a fifth by what the documents promise, the texts,
 rare pairs of settings, bad input and what is done around Arch Dock in Plasma
 (51 more), a sixth by the way from the released version, everyday use,
-running for weeks and what is done in two places (15 more), and a seventh by
+running for weeks and what is done in two places (15 more), a seventh by
 Panel Studio's states, bars, every layout's numbers, updating and what
-happens when a start or a change is cut short (27 more). The list with each
+happens when a start or a change is cut short (27 more), and an eighth by
+those last corrections, the first hour, hiding and displays, folders and
+drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
+that round's corrections alone, found 4. The list with each
 cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs
 to know:
 
@@ -61,7 +64,28 @@ to know:
 - Screens: windows and bars are matched by the screen's name
   (`WindowItem::outputName`, `WindowWatcher::screenIndexOfOutput`,
   `BarHost::screenIndexOf`), as Qt numbers the screens anew when one goes.
-  `handleScreensChanged` asks Plasma again which edges its own panels hold.
+  `handleScreensChanged` asks Plasma again which edges its own panels hold,
+  and ends a trial (`endPresetTrialOf`) when `synchronizeScreenAssignments`
+  changed the stored settings of the panel it runs on.
+- Folders: `FolderContentModel::snapshot` reads and sorts all names in the
+  order asked for (`FolderOrder`) and describes only the first 48;
+  `resolveChild` looks at the one child itself. `FolderExpansion` and
+  `FolderTrack` make their children from the list of ids, so new pictures
+  alone keep them. `FolderTrackHost.noticePlace` puts the line of a long
+  folder beside its contents, or leaves it out where there is no room.
+- Network drives: whatever asks the file system for an address the user chose
+  asks `NetworkDrives::answers` (or `pathExists`) first. A path on no network
+  drive is told by its text; a drive is asked in a thread of its own for about
+  a second, then counts as away until `answeredAgain`. After a late yes it is
+  asked once more: one that had to wake up is quick then and is back, one that
+  is slow each time stays away. A drive that stays away is asked again after
+  15 s, then half as often each time, down to once in 5 minutes.
+  The pictures of icons and panels are not asked this way yet.
+- When the active panel is gone, `PanelRegistry::fallbackActivePanelId` picks
+  Bottom if it is there, else the first panel shown, else the first there is.
+- An icon that reaches behind a 3D panel's camera has a rectangle without a
+  size, far from every point (`unseenEntryRect`, `entryBehindCamera`); the
+  others keep their places.
 - `PanelWindow::quit` takes the stop record back when a profile change makes
   it refuse, else Arch Dock would not start at the next login.
 - Sizes: a profile's pictures up to `ThemePackage::MaximumPackageAssetBytes`
@@ -860,10 +884,12 @@ hook. `reconcileNativePanelVisibility` resolves with `coverController` set
 `WindowWatcher` a cover panel is decided on the windows known and the saving
 Always-visible fallback is not taken for it; called with `followingWindows`
 (by `decideCoverPanelHiding`: a change of the windows, or a panel left
-alone), a failed apply is recorded and returns false instead of taking the
-saving fallback; recovery passes, `setPanelVisible`,
-`applyNativePanelVisibilityMode` and Panel Studio's visibility host step
-(`applyPanelSettingsHosts`) still take it. `nativePanelVisibilityStatus`
+alone; and by `synchronizeNativePanelVisibility` when it is given neither a
+mode nor values to save, as the recovery passes and `followSwitchedPanel`
+call it), a failed apply is recorded and returns false instead of taking the
+saving fallback; `setPanelVisible`, `applyNativePanelVisibilityMode` and
+Panel Studio's visibility host step (`applyPanelSettingsHosts`) still take
+it. `nativePanelVisibilityStatus`
 sets the live `watcherAvailable` on a recorded result,
 `WindowWatcher::availableChanged` bumps the revision Panel Studio reads, and
 `VisibilityStatus.waitsForWindows` makes the wait an orange line, and Panel
@@ -2545,7 +2571,9 @@ Plasma widgets in bars.
   takes the windows from the backend (`barHostWindowsJson`,
   `barHostWindowsChanged`, at most every 50 ms and only while there are
   bars) or `ARCHDOCK_BARS_WINDOWS_FILE`, gives each window the screen it
-  mostly lies on, and decides each bar after every change. The KWin script
+  mostly lies on (for Dodge windows one that lies over the bar counts on the
+  bar's own screen, `windowsDodgedByBar`), and decides each bar after every
+  change. `barHostWindowsJson` leaves out windows KWin keeps hidden. The KWin script
   reports `onCurrentDesktop` (virtual desktop and activity) and resends every
   window when either changes; `WindowItem::onCurrentDesktop`,
   `WindowModel::OnCurrentDesktopRole`. `WindowWatcher` keeps Arch Dock's own
@@ -8031,8 +8059,8 @@ The fresh ON Debug Make build is
 its log is `phase-a-build.log` in the parent directory. Initial focused results:
 
 - A1: `FolderContentModel` provides one nonrecursive Qt `QDirListing` snapshot
-  for both hosts. At most 48 rows and one truncation probe are inspected;
-  only that bounded page is sorted. Empty/unavailable/error states are
+  for both hosts. All names are read and sorted, and the first 48 are shown
+  (before 2026-12-24 only 48 rows were read). Empty/unavailable/error states are
   explicit. IDs encode each immediate child URL. Links, executable entries,
   special files and unavailable children are blocked from selection.
   `folder-content-model-test`: PASS, 1/1, 0.02 seconds.

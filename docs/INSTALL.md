@@ -751,7 +751,8 @@ Waiting for something else:
   panel change or the icon change first, then press Restart Arch Dock." The
   icon change is one in Icon Properties that is not applied yet.
 - "Arch Dock is being updated. Try again when it has finished." Settings
-  cannot be changed during an update.
+  cannot be changed during an update. A panel says the same when an icon is
+  dropped, moved or removed there, or a folder's view changed.
 - "Arch Dock is installing its update. Quit again when it has finished."
   Quit Arch Dock was chosen while the update installs; a notice says so,
   and Arch Dock quits when asked again after the update.
@@ -978,4 +979,5 @@ the same motion backwards. Reduced motion opens and closes folders at once.
 turned off, a child's name appears as a tooltip. **Expand folders on click**
 turned off makes a click open the folder itself; the icon's menu still offers
 **Show contents…**. Apply saves these for that panel; Cancel keeps the previous
-values. The existing bounded snapshot shows up to 48 children.
+values. An opened folder shows at most 48 items, the first ones in the order
+chosen under **Icons > Sort By**, and says so when there are more.
