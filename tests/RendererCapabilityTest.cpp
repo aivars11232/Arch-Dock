@@ -1924,6 +1924,131 @@ private slots:
         }
     }
 
+    // On a panel scaled up and tilted the near icons pass the camera. The
+    // others are still drawn, and their places for the pointer and for
+    // folders are where they are drawn; an icon behind the camera has no
+    // place, keeps nothing clear of itself, and is not what the panel is
+    // measured by.
+    void iconsBehindTheCameraLeaveTheOthersTheirPlaces()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        const QString glyphFixture = QFINDTESTDATA("fixtures/icon-style-v1/assets/base.svg");
+        QVERIFY(!glyphFixture.isEmpty());
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                required property string glyphFixture
+                property real zoom: 1
+                panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150,
+                                   scene3DQuality: "low", iconSize: 48, spacing: 8, layoutPadding: 10,
+                                   scene3DCameraPitch: 60, scene3DCameraYaw: 0, scene3DScale: zoom,
+                                   scene3DTransitions: false, scene3DFloat: false})
+                entryDelegateContext: ({hostKind: "free"})
+                hostCapabilities: ({rotation: {available: true}})
+                orderedEntries: [0, 1, 2, 3, 4, 5, 6, 7].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyphFixture}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/BehindCameraConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+            {QStringLiteral("glyphFixture"), QUrl::fromLocalFile(glyphFixture).toString()}}));
+        QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+        auto *scene = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(scene);
+        scene->setParentItem(window.contentItem());
+        window.resize(qCeil(scene->width()), qCeil(scene->height()));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(),
+                                 QStringLiteral("true3d"), 5000);
+        auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+        QVERIFY(renderer);
+        QObject *view = objectValue(renderer->property("viewport"));
+        QVERIFY(view);
+        const auto places = [&]() {
+            return plainValue(renderer->property("projectedEntryGeometry")).toList();
+        };
+        const auto width = [](const QVariant &place) {
+            return place.toMap().value(QStringLiteral("width")).toDouble();
+        };
+        const auto unseen = [&]() {
+            const QVariantList all = places();
+            return int(std::count_if(all.cbegin(), all.cend(), [&](const QVariant &place) { return !(width(place) > 0); }));
+        };
+        QTRY_COMPARE(places().size(), 8);
+        QCOMPARE(unseen(), 0);
+        QList<double> factors;
+        bool firstUnseen = false;
+        // The first icon at one end of the ring, then at the other: once
+        // before the camera and once behind it.
+        for (const double travel : {0.0, 4.0})
+        {
+            const QVariantList before = places();
+            scene->setProperty("zoom", 8.0);
+            scene->setProperty("wheelTravelTarget", travel);
+            scene->setProperty("wheelTravel", travel);
+            QTRY_VERIFY(places() != before);
+            QTest::qWait(200);
+            QTRY_VERIFY(!renderer->property("projectionStale").toBool());
+            const QVariantList now = places();
+            QCOMPARE(now.size(), 8);
+            const int behind = unseen();
+            QVERIFY2(behind > 0 && behind < 8, qPrintable(QStringLiteral("%1 icons behind the camera").arg(behind)));
+            firstUnseen = firstUnseen || !(width(now.first()) > 0);
+            const QVariantList anchors = plainValue(scene->property("popupAnchors")).toMap()
+                .value(QStringLiteral("entries")).toList();
+            QCOMPARE(anchors.size(), 8);
+            for (int index = 0; index < 8; ++index)
+            {
+                if (!(width(now.at(index)) > 0))
+                {
+                    // Its popup opens on the panel all the same.
+                    const QVariantMap anchor = anchors.at(index).toMap();
+                    const QPointF at(anchor.value(QStringLiteral("x")).toDouble(), anchor.value(QStringLiteral("y")).toDouble());
+                    QVERIFY(QRectF(0, 0, scene->width(), scene->height()).adjusted(-48, -48, 48, 48).contains(at));
+                    continue;
+                }
+                auto *node = renderer->findChild<QObject *>(QStringLiteral("mesh-entry-%1").arg(index));
+                QObject *anchor = node ? objectValue(node->property("inputAnchor")) : nullptr;
+                QVERIFY(anchor);
+                QVector3D drawn;
+                QVERIFY(projectScenePoint(view, anchor->property("scenePosition").value<QVector3D>(), drawn));
+                QVariant geometry;
+                QVERIFY(QMetaObject::invokeMethod(scene, "entryGeometryAt", Q_RETURN_ARG(QVariant, geometry),
+                                                  Q_ARG(QVariant, index)));
+                const QVariantMap position = plainValue(geometry).toMap().value(QStringLiteral("position")).toMap();
+                const double half = plainValue(scene->property("layoutGeometry")).toMap()
+                    .value(QStringLiteral("iconSize")).toDouble() / 2;
+                const QString where = QStringLiteral("icon %1 is drawn at %2 %3, its place is %4 %5").arg(index)
+                    .arg(drawn.x()).arg(drawn.y()).arg(position.value(QStringLiteral("x")).toDouble() + half)
+                    .arg(position.value(QStringLiteral("y")).toDouble() + half);
+                QVERIFY2(qAbs(position.value(QStringLiteral("x")).toDouble() + half - drawn.x()) < 1, qPrintable(where));
+                QVERIFY2(qAbs(position.value(QStringLiteral("y")).toDouble() + half - drawn.y()) < 1, qPrintable(where));
+            }
+            QVariant keep;
+            QVERIFY(QMetaObject::invokeMethod(scene, "folderKeepOut", Q_RETURN_ARG(QVariant, keep)));
+            const QVariantList rects = plainValue(keep).toMap().value(QStringLiteral("rects")).toList();
+            QCOMPARE(rects.size(), 8 - behind);
+            for (const QVariant &rect : rects)
+                QVERIFY(width(rect) > 0);
+            QVariant factor;
+            QVERIFY(QMetaObject::invokeMethod(scene, "seenTrackFactor", Q_RETURN_ARG(QVariant, factor),
+                                              Q_ARG(QVariant, 16), Q_ARG(QVariant, false)));
+            factors.append(factor.toDouble());
+        }
+        QVERIFY(firstUnseen);
+        QVERIFY2(qAbs(factors.at(0) - factors.at(1)) < 0.01 * factors.at(0),
+                 qPrintable(QStringLiteral("%1 %2").arg(factors.at(0)).arg(factors.at(1))));
+    }
+
     // Picking the Top or Side panel
     // while a 3D free panel was previewed killed Arch Dock (SIGSEGV in
     // QSGRhiLayer::grab, called from QQuick3DTexture's afterSynchronizing
@@ -4284,6 +4409,22 @@ void RendererCapabilityTest::tileBubblesPlacementAndOrbitRenderUnderRhi()
     QTRY_VERIFY(bubbleGlow->property("visible").toBool());
     auto *flatGlow = renderer->findChild<QObject *>("mesh-tile-glow-flat-0");
     QVERIFY(!flatGlow || !flatGlow->property("visible").toBool());
+    // With the tiles switched off the setting keeps its value, but the view
+    // takes no blur and no room for a light that is not there; both are back
+    // with the tiles.
+    QVERIFY(renderer->property("bloomWanted").toBool());
+    const double tileGlowRoom = renderer->property("glowRoom").toDouble();
+    QVERIFY(tileGlowRoom > 0);
+    QTRY_VERIFY(renderer->property("overflowX").toDouble() > tileGlowRoom / 2);
+    const double litMargin = renderer->property("overflowX").toDouble();
+    values.insert("iconTilesEnabled", false); scene->setProperty("tileValues", values);
+    QTRY_VERIFY(!renderer->property("bloomWanted").toBool());
+    QCOMPARE(renderer->property("glowRoom").toDouble(), 0.0);
+    QTRY_VERIFY(renderer->property("overflowX").toDouble() < litMargin);
+    values.remove("iconTilesEnabled"); scene->setProperty("tileValues", values);
+    QTRY_VERIFY(renderer->property("bloomWanted").toBool());
+    QCOMPARE(renderer->property("glowRoom").toDouble(), tileGlowRoom);
+    QTRY_VERIFY(bubbleGlow->property("visible").toBool());
     values.remove("iconTileGlow");
     // An icon is a flat icon, a 3D icon or a hologram of either, never a 3D
     // icon with a flat copy of its picture: a 3D icon's glows are shells of

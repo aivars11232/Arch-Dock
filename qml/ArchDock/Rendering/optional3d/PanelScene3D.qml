@@ -868,8 +868,14 @@ Item {
         || [0.66, 0.86, 1, 1]
     readonly property vector3d iconGlowLight: glowLight(iconGlowRgb, iconGlowAmount)
     readonly property real iconGlowSpread: 1.04 + 0.1 * iconGlowReach
-    // Light round each tile, from a shell of the tile.
-    readonly property real tileGlowAmount: bounded("iconTileGlow", 0, 0, 1)
+    // Light round each tile, from a shell of the tile: none while no icon
+    // shows a tile, whatever the setting kept, so that the view then takes
+    // no blur passes and no room for it.
+    readonly property bool tilesShown: entryVisuals.some(function(entry) {
+        const visual = entry ? entry.meshVisualItem : null
+        return Boolean(visual) && Boolean(visual.tileRenderingEnabled)
+    })
+    readonly property real tileGlowAmount: tilesShown ? bounded("iconTileGlow", 0, 0, 1) : 0
     readonly property real tileGlowReach: bounded("iconTileGlowReach", 0.75, 0, 1)
     readonly property var tileGlowRgb: PlatformGeometry.parseColour(String((sceneDefinition || ({})).iconTileGlowColor || ""))
         || [0.5, 0.83, 1, 1]
@@ -2192,8 +2198,10 @@ Item {
     // it, an open one's stay between its ends), for neighbours as far apart
     // as they would stand once it is full.
     function seenTrackFactor(gap, closed, asSeen) {
-        const node = worldEntries.count > 0 ? worldEntries.objectAt(0) : null
-        const drawn = projectedEntryGeometry[0]
+        // Measured on the first icon that is before the camera.
+        const measured = Math.max(0, projectedEntryGeometry.findIndex(function(rect) { return rect.height > 0 }))
+        const node = worldEntries.count > measured ? worldEntries.objectAt(measured) : null
+        const drawn = projectedEntryGeometry[measured]
         if (!rendererReady || !node || !node.inputAnchor || !drawn || !(drawn.height > 0)) return 1
         const size = Math.max(1, Number(node.size) || 1)
         const sx = Math.max(1e-6, shownScaleX), sy = Math.max(1e-6, shownScaleY)
@@ -2215,7 +2223,7 @@ Item {
         // platform's radius.
         const mobius = generatedPlatform !== null && generatedPlatform.shape === "mobius"
         const trackScale = mobius ? generatedPlatform.track * platformScale : radius
-        const ownLift = mobius ? PlatformGeometry.standLift("mobius", (entryGeometry[0] || ({})).progress) : 0
+        const ownLift = mobius ? PlatformGeometry.standLift("mobius", (entryGeometry[measured] || ({})).progress) : 0
         const raised = root.cameraMap(function(x, y) {
             return sceneContent.mapPositionFromScene(entryFrame.mapPositionToScene(Qt.vector3d(x, y, own.z + 1))).plus(lift)
         }).at(0, 0)
@@ -2476,8 +2484,10 @@ Item {
             for (const point of decorationPointsSeen())
                 if (Number.isFinite(point.x)) points.push(point)
         // An icon's square with its tile round it, and its stand down to the
-        // platform, as drawn.
-        const rects = (projectedEntryGeometry || []).map(function(rect) {
+        // platform, as drawn; none for an icon behind the camera.
+        const rects = (projectedEntryGeometry || []).filter(function(rect) {
+            return rect.width > 0
+        }).map(function(rect) {
             const footX = Number.isFinite(rect.footX) ? rect.footX : rect.x + rect.width / 2
             const footY = Number.isFinite(rect.footY) ? rect.footY : rect.y + rect.height
             const footHalf = Number(rect.footHalf) || 0
@@ -2545,7 +2555,12 @@ Item {
     // second all the same, should a change come without a signal.
     property bool projectionStale: true
     property double projectedAt: 0
-    // True once every icon was projected.
+    // Where an icon that reaches behind the camera stands for the pointer and
+    // for folders: nowhere. No size, and far from every point.
+    readonly property var unseenEntryRect: ({ x: -100000, y: -100000, width: 0, height: 0,
+        centerX: -100000, centerY: -100000, depth: 0, footX: -100000, footY: -100000, footHalf: 0 })
+    // True once every icon was looked at, one behind the camera too; false
+    // while the scene or an icon is not ready to be.
     function updateProjection() {
         if (!rendererReady || width <= 0 || height <= 0) return false
         const result = []
@@ -2558,7 +2573,12 @@ Item {
                 root.projectScenePoint(anchor.mapPositionToScene(Qt.vector3d(p[0], p[1], 0))))
             const left = Math.min(...points.map(p => p.x)), top = Math.min(...points.map(p => p.y))
             const right = Math.max(...points.map(p => p.x)), bottom = Math.max(...points.map(p => p.y))
-            if (![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) return false
+            // On a panel scaled up and tilted the near icons pass the camera;
+            // the others are still drawn, and stay where they are drawn.
+            if (![left, top, right, bottom].every(Number.isFinite) || right <= left || bottom <= top) {
+                result.push(unseenEntryRect)
+                continue
+            }
             const center = root.projectScenePoint(anchor.scenePosition)
             // Its stand as drawn: the foot on the platform and the stand's
             // reach there, so an opened folder keeps clear of the whole.

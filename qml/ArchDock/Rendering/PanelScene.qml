@@ -2419,6 +2419,13 @@ Item {
         return result
     }
 
+    // Whether an icon reaches behind a 3D panel's camera (its rectangle has
+    // no size then): it is not drawn whole and cannot be pressed.
+    function entryBehindCamera(index) {
+        const mesh = surfaceLoader.true3DReady ? surfaceLoader.true3DItem : null
+        const rect = mesh && mesh.projectedEntryGeometry ? mesh.projectedEntryGeometry[index] : null
+        return Boolean(rect) && !(rect.height > 0)
+    }
     function entryGeometryAt(index) {
         const base = baseEntryGeometryAt(index)
         const mesh = surfaceLoader.true3DReady ? surfaceLoader.true3DItem : null
@@ -2610,7 +2617,7 @@ Item {
     function folderObstacles(folderIndex) {
         const size = layoutGeometry.iconSize
         return popupAnchors.entries.filter(function(anchor) {
-            return anchor.index !== folderIndex
+            return anchor.index !== folderIndex && !root.entryBehindCamera(anchor.index)
         }).map(function(anchor) {
             return { x: anchor.x - anchor.outwardNormal.x * size / 2,
                      y: anchor.y - anchor.outwardNormal.y * size / 2 }
@@ -2633,9 +2640,10 @@ Item {
     // `span` radians around the folder at `folderIndex`. True 3D projects the
     // platform's own track; a baked or flat curve is the ellipse through the
     // folder with the drawn track's proportions. `scale` is the icons' drawn
-    // size there relative to a flat icon.
+    // size there relative to a flat icon. None for a folder behind the camera.
     function folderTrackSamples(folderIndex, outward, span, count) {
-        if (!freeHost || folderIndex < 0 || folderIndex >= entryCount || count < 2) return []
+        if (!freeHost || folderIndex < 0 || folderIndex >= entryCount || count < 2
+                || entryBehindCamera(folderIndex)) return []
         const output = entryGeometryAt(folderIndex)
         const folder = { x: output.position.x + layoutGeometry.iconSize / 2,
                          y: output.position.y + layoutGeometry.iconSize / 2 }
@@ -2673,9 +2681,9 @@ Item {
     // A 3D panel's plane round the folder at `folderIndex`, for a folder's
     // fan, arc, stack or ring to lie on (PanelScene3D.folderPlane), with a
     // child's scale relative to a flat icon, as along the dock. Null on any
-    // other panel.
+    // other panel, and for a folder behind the camera.
     function folderPlane(folderIndex) {
-        if (!freeHost || folderIndex < 0 || folderIndex >= entryCount) return null
+        if (!freeHost || folderIndex < 0 || folderIndex >= entryCount || entryBehindCamera(folderIndex)) return null
         const mesh = surfaceLoader.true3DReady ? surfaceLoader.true3DItem : null
         const plane = mesh && mesh.folderPlane ? mesh.folderPlane(folderIndex) : null
         if (!plane) return bakedFolderPlane(folderIndex)
@@ -2753,7 +2761,9 @@ Item {
         const anchors = []
         const centre = drawnCentre()
         for (let index = 0; index < entryCount; ++index) {
-            const output = entryGeometryAt(index)
+            // A popup of an icon behind the camera opens at the icon's place
+            // in the panel's own layout, on the panel.
+            const output = entryBehindCamera(index) ? baseEntryGeometryAt(index) : entryGeometryAt(index)
             let normal = output.outwardNormal
             if (centre) {
                 const dx = output.position.x + layoutGeometry.iconSize / 2 - centre.x

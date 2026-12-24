@@ -101,6 +101,60 @@ TestCase {
         compare(requests.signalArguments[0][4], "z");
     }
 
+    // A name typed and left by a click on a button of the list is saved, and
+    // that same click does what the button says: the list, read again with
+    // the new name, keeps its rows.
+    function test_aClickThatLeavesATypedNameCounts() {
+        const saved = {
+            "profile-first": [{id: "free-1", name: "Ring panel", edge: "free", builtIn: false, shown: true},
+                              {id: "free-2", name: "Second", edge: "free", builtIn: false, shown: true}],
+            "profile-other": [{id: "free-3", name: "Third", edge: "free", builtIn: false, shown: true},
+                              {id: "free-4", name: "Second", edge: "free", builtIn: false, shown: true}]
+        };
+        const list = function(revision) {
+            return [{id: "profile-first", name: "Desk", revision: revision, panelCount: 2},
+                    {id: "profile-other", name: "Work", revision: 1, panelCount: 2}];
+        };
+        const item = page({profiles: list(3), service: { profilePanels: function(id) {
+            return saved[id].map(function(panel) { return Object.assign({}, panel); }); } }});
+        const sent = [];
+        item.panelActionRequested.connect(function(action, profileId, revision, panelId, value) {
+            sent.push([action, profileId, revision, panelId, value]);
+            if (action !== "rename") return;
+            saved[profileId].find(function(panel) { return panel.id === panelId; }).name = value;
+            item.profiles = list(revision + 1);
+        });
+        const shown = testCase.Window.window;
+        shown.requestActivate();
+        tryVerify(function() { return shown.activeFocusItem !== null; });
+        const type = function(id, key) {
+            const box = findChild(item, "profile-panel-name-" + id);
+            box.forceActiveFocus();
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            keyClick(key);
+            return box;
+        };
+        type("free-1", Qt.Key_X);
+        mouseClick(findChild(item, "profile-panel-edit-free-1"));
+        compare(sent, [["rename", "profile-first", 3, "free-1", "x"], ["edit", "profile-first", 4, "free-1", ""]]);
+        compare(findChild(item, "profile-panel-name-free-1").text, "x");
+        // Another row's button as well.
+        type("free-1", Qt.Key_Y);
+        mouseClick(findChild(item, "profile-panel-edit-free-2"));
+        compare(sent.slice(2), [["rename", "profile-first", 4, "free-1", "y"], ["edit", "profile-first", 5, "free-2", ""]]);
+        // A name dropped goes back to the one saved last.
+        const box = type("free-1", Qt.Key_Z);
+        item.dropTypedText();
+        compare(box.text, "y");
+        // Another profile's rows show its own panels, a typed name gone.
+        type("free-2", Qt.Key_Z);
+        item.selectedId = "profile-other";
+        compare(findChild(item, "profile-panel-name-free-3").text, "Third");
+        compare(findChild(item, "profile-panel-name-free-4").text, "Second");
+        verify(findChild(item, "profile-panel-name-free-1") === null);
+        compare(sent.length, 4);
+    }
+
     function test_emptyStoreCannotApplyAndSelectionDoesNotApply() {
         const item = page();
         const requests = spy(item);

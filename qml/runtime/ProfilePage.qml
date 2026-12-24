@@ -173,52 +173,60 @@ ColumnLayout {
     }
     Repeater {
         id: panelRows
-        model: root.shortcutsOnly ? [] : root.selectedPanels
+        // The number of panels, not the list: a list read again (a name
+        // saved as its box is left by a click on a button here) keeps the
+        // rows, so the pressed button is still there for the release.
+        model: root.shortcutsOnly ? 0 : root.selectedPanels.length
         delegate: RowLayout {
             id: panelRow
-            required property var modelData
+            required property int index
+            readonly property var panel: root.selectedPanels[index] || ({})
+            readonly property string savedName: String(panel.name || "")
             Layout.fillWidth: true
             spacing: 8
-            function showSavedName() { nameBox.text = modelData.name; }
+            function showSavedName() { nameBox.text = String(panel.name || ""); }
+            // Typing ends the box's own binding, and the row may show another
+            // profile's panel next.
+            onPanelChanged: showSavedName()
 
             TextField {
                 id: nameBox
-                objectName: "profile-panel-name-" + panelRow.modelData.id
+                objectName: "profile-panel-name-" + panelRow.panel.id
                 Layout.fillWidth: true
-                text: panelRow.modelData.name
+                text: panelRow.savedName
                 maximumLength: 120
                 enabled: root.canManage
-                Accessible.name: qsTr("Name of %1 in this profile").arg(panelRow.modelData.name)
+                Accessible.name: qsTr("Name of %1 in this profile").arg(panelRow.savedName)
                 onEditingFinished: {
                     const name = text.trim();
-                    if (name.length > 0 && name !== panelRow.modelData.name)
-                        root.panelRequest("rename", panelRow.modelData.id, name);
+                    if (name.length > 0 && name !== panelRow.savedName)
+                        root.panelRequest("rename", panelRow.panel.id, name);
                     else
                         panelRow.showSavedName();
                 }
             }
             Label {
-                text: root.panelPlace(panelRow.modelData)
+                text: root.panelPlace(panelRow.panel)
                 color: root.theme.textSecondary
             }
             Button {
-                objectName: "profile-panel-edit-" + panelRow.modelData.id
+                objectName: "profile-panel-edit-" + panelRow.panel.id
                 text: qsTr("Edit…")
                 icon.name: "document-edit"
                 enabled: root.canManage
-                onClicked: root.panelRequest("edit", panelRow.modelData.id)
-                Accessible.name: qsTr("Edit %1 in this profile").arg(panelRow.modelData.name)
+                onClicked: root.panelRequest("edit", panelRow.panel.id)
+                Accessible.name: qsTr("Edit %1 in this profile").arg(panelRow.savedName)
             }
             Button {
-                objectName: "profile-panel-remove-" + panelRow.modelData.id
-                text: panelRow.modelData.builtIn ? qsTr("Hide") : qsTr("Remove")
+                objectName: "profile-panel-remove-" + panelRow.panel.id
+                text: panelRow.panel.builtIn ? qsTr("Hide") : qsTr("Remove")
                 icon.name: "list-remove"
                 enabled: root.canManage
                 onClicked: {
-                    removeQuestion.panel = panelRow.modelData;
+                    removeQuestion.panel = panelRow.panel;
                     removeQuestion.open();
                 }
-                Accessible.name: qsTr("%1 %2 in this profile").arg(text).arg(panelRow.modelData.name)
+                Accessible.name: qsTr("%1 %2 in this profile").arg(text).arg(panelRow.savedName)
             }
         }
     }
