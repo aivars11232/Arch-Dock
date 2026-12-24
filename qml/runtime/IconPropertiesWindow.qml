@@ -11,6 +11,8 @@ Window {
     property var editorSnapshot: ({})
     property var transactionController: panelController
     property bool editorRequestedClose: false
+    // As in Panel Studio's window: changes an update's restart would drop.
+    readonly property bool hasPendingChanges: editor.draftDirty
     readonly property string entryIdentity: String(
         editorSnapshot && editorSnapshot.entryIdentity
             ? editorSnapshot.entryIdentity : "")

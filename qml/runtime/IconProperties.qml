@@ -65,6 +65,8 @@ Item {
     signal closeRequested(string reason)
 
     function acceptSnapshot(snapshot) {
+        // An open image chooser answers for the icon it was opened on.
+        imageDialog.close()
         const values = IconPropertiesDraft.editorValues(snapshot)
         customGlyph = values.customGlyph
         customLabel = values.customLabel
@@ -126,9 +128,8 @@ Item {
             ? "conflict" : "failed"
         draftErrorCode = String(result && result.errorCode
                                 ? result.errorCode : "transaction-failed")
-        draftErrorMessage = String(result && result.errorMessage
-                                   ? result.errorMessage
-                                   : qsTr("The icon override could not be saved."))
+        draftErrorMessage = String(result && (result.errorMessage || result.message)
+                                   || qsTr("The icon override could not be saved."))
     }
 
     function applyDraft() {
@@ -439,6 +440,7 @@ Item {
 
     FileDialog {
         id: imageDialog
+        objectName: "iconImageDialog"
 
         title: qsTr("Choose custom icon")
         fileMode: FileDialog.OpenFile

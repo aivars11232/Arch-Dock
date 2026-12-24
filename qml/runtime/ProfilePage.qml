@@ -60,6 +60,14 @@ ColumnLayout {
         return Array.from(root.service.profilePanels(root.selected.id) || [])
             .filter(function(panel) { return panel.shown === true; });
     }
+    // Puts the saved names back in the boxes, so that a name typed there and
+    // not entered is not saved when its box is left.
+    function dropTypedText() {
+        for (let index = 0; index < panelRows.count; ++index) {
+            const row = panelRows.itemAt(index);
+            if (row) row.showSavedName();
+        }
+    }
     function panelPlace(panel) {
         const edge = String(panel.edge || "");
         return edge === "free" ? qsTr("Free panel")
@@ -164,14 +172,17 @@ ColumnLayout {
         font.weight: Font.DemiBold
     }
     Repeater {
+        id: panelRows
         model: root.shortcutsOnly ? [] : root.selectedPanels
         delegate: RowLayout {
             id: panelRow
             required property var modelData
             Layout.fillWidth: true
             spacing: 8
+            function showSavedName() { nameBox.text = modelData.name; }
 
             TextField {
+                id: nameBox
                 objectName: "profile-panel-name-" + panelRow.modelData.id
                 Layout.fillWidth: true
                 text: panelRow.modelData.name
@@ -183,7 +194,7 @@ ColumnLayout {
                     if (name.length > 0 && name !== panelRow.modelData.name)
                         root.panelRequest("rename", panelRow.modelData.id, name);
                     else
-                        text = panelRow.modelData.name;
+                        panelRow.showSavedName();
                 }
             }
             Label {

@@ -1366,6 +1366,7 @@ private slots:
     void savedPanelPresetsBringTheirIconsBack();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
     void closedStudioIsReleased();
+    void studioSaysWhyTheSavedPanelsAreNotShown();
     void studioArtworkPersistenceFailure_data();
     void studioArtworkPersistenceFailure();
     void studioEditsOnePanelAtATime();
@@ -1401,6 +1402,7 @@ private slots:
     void aPanelsIconsStayAsTheyAreDuringATrial();
     void studioSaysWhatATrialIsWhileItLasts();
     void aTrialOverGivesStudioTheSavedPanel();
+    void aRemovedPanelLeavesStudio();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
@@ -2903,6 +2905,42 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
     QCOMPARE(popup->property("mainTabIndex").toInt(), 5);
     QCOMPARE(popup->property("selectedPanelId").toString(), free);
     QVERIFY(!visibleItem(studio, QStringLiteral("studio-profile-edit")));
+
+    // The desktop panel of the same number removed meanwhile: the profile's
+    // own copy stays open with its change, and Back shows the active panel.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, opened),
+        Q_ARG(QVariant, id), Q_ARG(QVariant, free)));
+    QVERIFY(opened.toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "panelGlow"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.6)));
+    registry->removePanel(free);
+    QCoreApplication::processEvents();
+    QVERIFY(popup->property("profileMode").toBool());
+    QCOMPARE(popup->property("selectedPanelId").toString(), free);
+    QVERIFY(popup->property("hasPendingChanges").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "discardStudioChanges"));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "leaveProfileMode", Q_RETURN_ARG(QVariant, left)));
+    QVERIFY(left.toBool());
+    QCOMPARE(popup->property("selectedPanelId").toString(), registry->activePanelId());
+
+    // A name typed on the Profiles page and not entered goes with Cancel.
+    auto *page = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-profile-page"));
+    QVERIFY(page && page->setProperty("selectedId", id));
+    QTRY_VERIFY(visibleItem(studio, QStringLiteral("profile-panel-name-") + free));
+    QVERIFY(QQuickTest::qWaitForPolish(studio));
+    auto *name = visibleItem(studio, QStringLiteral("profile-panel-name-") + free);
+    auto *cancel = visibleItem(studio, QStringLiteral("studio-cancel"));
+    QVERIFY(name && cancel);
+    studio->requestActivate();
+    QTRY_VERIFY(studio->isActive());
+    name->forceActiveFocus();
+    QTRY_VERIFY(name->hasActiveFocus());
+    QTest::keyClick(studio, Qt::Key_X);
+    QVERIFY(name->property("text").toString() != QStringLiteral("Work dock"));
+    QTest::mouseClick(studio, Qt::LeftButton, {},
+        cancel->mapToScene(QPointF(cancel->width() / 2, cancel->height() / 2)).toPoint());
+    QTRY_VERIFY(!studio->isVisible());
+    QCOMPARE(storedProfilePanel(id, free)->toLegacyMap().value("name").toString(), QStringLiteral("Work dock"));
 }
 
 // A saved profile's edge panel or bar that is not on the desktop is offered
@@ -6014,6 +6052,94 @@ void PanelWindowCapabilityTest::aTrialOverGivesStudioTheSavedPanel()
     QVERIFY(store.forget(store.entries().first().key));
 }
 
+// A panel removed on the desktop while Panel Studio shows it, whether the
+// window follows the active panel or was given this one by a trial: the window
+// goes on to the active panel. Changes not applied go with the removed panel,
+// and so does an open question about them.
+void PanelWindowCapabilityTest::aRemovedPanelLeavesStudio()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const QString kept = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!kept.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    struct Case { bool follows; bool changed; bool asked; };
+    for (const Case &at : {Case{false, false, false}, Case{false, true, false}, Case{false, true, true},
+                           Case{true, false, false}, Case{true, true, false}, Case{true, true, true}})
+    {
+        const QByteArray which = QByteArray(at.follows ? "follows the active panel" : "after a trial")
+            + (at.changed ? ", changed" : "") + (at.asked ? ", asked" : "");
+        const QString removed = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+        QVERIFY(!removed.isEmpty());
+        QCOMPARE(registry->activePanelId(), removed);
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"mainTabIndex", 1}, {"subTabIndex", 6}}));
+        auto *window = qobject_cast<QQuickWindow *>(popup.get());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto showsSaved = [&](const QString &panel) {
+            return popup->property("selectedPanelId").toString() == panel
+                && QQmlExpression(qmlContext(popup.get()), popup.get(), QStringLiteral(
+                    "editorSession.loaded && editorSession.panelId === selectedPanelId && !hasPendingChanges"))
+                    .evaluate().toBool();
+        };
+        QTRY_VERIFY2(showsSaved(removed), which.constData());
+        if (!at.follows)
+        {
+            QVariant started;
+            QVERIFY(QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, started),
+                Q_ARG(QVariant, QStringLiteral("obsidian-glass-dock")), Q_ARG(QVariant, false)));
+            QVERIFY2(started.toBool(), qPrintable(popup->property("studioError").toString()));
+            QVERIFY(session->cancel().value("success").toBool());
+            QTRY_VERIFY2(!popup->property("auditionDraftLoaded").toBool(), which.constData());
+            QVERIFY2(showsSaved(removed), which.constData());
+            registry->setActivePanelId(kept);
+        }
+        auto *question = popup->findChild<QObject *>(QStringLiteral("unappliedChangesDialog"));
+        QVERIFY(question);
+        if (at.changed)
+        {
+            QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+                Q_ARG(QVariant, (QVariantMap{{"key", "name"}, {"scope", "panel"}})),
+                Q_ARG(QVariant, QStringLiteral("Never applied"))));
+            QVERIFY(popup->property("hasPendingChanges").toBool());
+        }
+        if (at.asked)
+        {
+            QVariant opened;
+            QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
+                Q_ARG(QVariant, QStringLiteral("free"))));
+            QVERIFY(!opened.toBool());
+            QTRY_VERIFY(question->property("visible").toBool());
+        }
+
+        registry->removePanel(removed);
+        const QString shown = at.follows ? QStringLiteral("bottom") : kept;
+        QCOMPARE(registry->activePanelId(), shown);
+        QTRY_VERIFY2(showsSaved(shown), which.constData());
+        QCoreApplication::processEvents();
+        QVERIFY2(showsSaved(shown), which.constData());
+        QCOMPARE(popup->property("studioError").toString(), QString());
+        QCOMPARE(popup->property("pendingSwitch").toString(), QString());
+        QTRY_VERIFY2(!question->property("visible").toBool(), which.constData());
+
+        // Asked for while a question is open and removed before the answer,
+        // a panel is not gone on to.
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "continueSwitch", Q_ARG(QVariant, removed)));
+        QVERIFY2(showsSaved(shown), which.constData());
+    }
+}
+
 // A widget removed with its own menu while a preset is tried on its bar is off
 // the bar at once and out of the bar's record once the trial is over: until
 // then the record stays as the trial began with it, so the trial can be kept,
@@ -6684,6 +6810,40 @@ void PanelWindowCapabilityTest::closedStudioIsReleased()
     QPointer<QWindow> reopened = findStudio();
     QVERIFY(reopened);
     QTRY_VERIFY(reopened->isVisible());
+}
+
+// While the saved panels cannot be read there are no panels: "Configure Arch
+// Dock…" still opens Panel Studio, which says why and what to do, once, and
+// adding a panel says the same.
+void PanelWindowCapabilityTest::studioSaysWhyTheSavedPanelsAreNotShown()
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/panels"), QByteArrayLiteral("{not-json"));
+    settings.sync();
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    backend.showPanelSettings(QStringLiteral("free-1"));
+    QQuickWindow *studio = nullptr;
+    for (QWindow *window : QGuiApplication::allWindows())
+        if (window->title() == QStringLiteral("Arch Dock Panel Studio")) studio = qobject_cast<QQuickWindow *>(window);
+    QVERIFY(studio);
+    QTRY_VERIFY(studio->isVisible());
+    const QString why = studio->property("savedPanelsProblem").toString();
+    QVERIFY2(why.startsWith(QStringLiteral("Your saved panels are damaged")), qPrintable(why));
+    QCOMPARE(studio->property("studioError").toString(), QString());
+    const auto message = [studio] {
+        QQuickItem *line = visibleItem(studio, QStringLiteral("studio-message"));
+        return line ? line->property("text").toString() : QString();
+    };
+    QTRY_COMPARE(message(), why);
+    QVERIFY(QMetaObject::invokeMethod(studio, "performStudioAction",
+        Q_ARG(QVariant, QStringLiteral("create-edge")), Q_ARG(QVariant, (QVariantMap{{"edge", "top"}}))));
+    QCOMPARE(studio->property("studioError").toString(), why);
+    QTRY_COMPARE(message(), why);
+    studio->close();
+    settings.sync();
+    QCOMPARE(settings.value(QStringLiteral("dock/panels")).toByteArray(), QByteArrayLiteral("{not-json"));
 }
 
 void PanelWindowCapabilityTest::groupedWindowsFollowLiveKWinUpdates()
@@ -9212,7 +9372,11 @@ void PanelWindowCapabilityTest::iconPropertiesPublicInteractionIsTransactional()
         QStringLiteral("applyButton"));
     QVERIFY(labelField);
     QVERIFY(applyButton);
+    // An update's restart waits for a change typed here, until it is applied
+    // or dropped.
+    QVERIFY(!window.changesNotApplied());
     QVERIFY(replaceText(labelField, QStringLiteral("Applied through live UI")));
+    QVERIFY(window.changesNotApplied());
     QVERIFY(waitUntil([&]
     {
         return applyButton->isEnabled();
@@ -9222,6 +9386,7 @@ void PanelWindowCapabilityTest::iconPropertiesPublicInteractionIsTransactional()
     {
         return !propertiesWindow->isVisible();
     }));
+    QVERIFY(!window.changesNotApplied());
 
     QVariantList entries = window.dockEntriesForPanel(
         QStringLiteral("bottom"), QStringLiteral("hybrid"));

@@ -13,6 +13,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <optional>
+#include <tuple>
+
 using ArchDock::Updates::CommandRunner;
 
 using Refusal = ArchDock::Updates::ManifestReading::Refusal;
@@ -37,6 +40,8 @@ public:
             result.output = QByteArray::number(order(arguments.at(0), arguments.at(1))) + '\n';
             return result;
         }
+        if (program == ToolFolder + QStringLiteral("/openssl") && opensslAnswer)
+            return *opensslAnswer;
         if (program == ToolFolder + QStringLiteral("/openssl"))
             return real.run(program, arguments, input);
         unexpected.append(program);
@@ -51,6 +56,8 @@ public:
         return false;
     }
 
+    // What openssl answers instead of running, if set.
+    std::optional<Result> opensslAnswer;
     QStringList calls;
     QStringList unexpected;
 
@@ -290,6 +297,29 @@ private Q_SLOTS:
             QVERIFY(!reading.manifest);
             QCOMPARE(reading.refusal, Refusal::CouldNotCheck);
             QVERIFY(runner.calls.isEmpty());
+        }
+        {
+            // openssl that did not run, or ended without judging the
+            // signature: refused, but not as a bad signature. Its own answers
+            // stay a bad signature unless it says "Verified OK".
+            const auto answered = [&](bool started, int exitCode, const QByteArray &output)
+            {
+                StandInRunner runner;
+                ArchDock::Updates::CommandRunner::Result answer;
+                answer.started = started;
+                answer.exitCode = exitCode;
+                answer.output = output;
+                runner.opensslAnswer = answer;
+                const auto reading = ArchDock::Updates::readVerifiedManifest(
+                    runner, ToolFolder, QStringLiteral("arch-dock-update-1"), m_firstKey, manifest, signature, false, work.path());
+                return std::make_tuple(reading.manifest.has_value(), reading.refusal, reading.problem.contains(QLatin1String("openssl")));
+            };
+            QVERIFY(answered(false, -1, {}) == std::make_tuple(false, Refusal::CouldNotCheck, true));
+            QVERIFY(answered(true, 127, {}) == std::make_tuple(false, Refusal::CouldNotCheck, true));
+            QVERIFY(answered(true, -1, {}) == std::make_tuple(false, Refusal::CouldNotCheck, true));
+            QVERIFY(answered(true, 127, "Verified OK\n") == std::make_tuple(false, Refusal::CouldNotCheck, true));
+            QVERIFY(answered(true, 1, "Verification failure\n") == std::make_tuple(false, Refusal::NotSigned, false));
+            QVERIFY(answered(true, 0, {}) == std::make_tuple(false, Refusal::NotSigned, false));
         }
         {
             // No key in this build: nothing is checked or read.

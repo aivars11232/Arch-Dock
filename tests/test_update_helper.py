@@ -356,6 +356,16 @@ exit 1
         self.assertCode(self.helper(stream=self.stream(self.manifest(key=self.other))), 16)
         self.assertFalse(any(c.startswith("pacman") for c in self.recorded()))
 
+    def test_an_openssl_that_cannot_run_is_no_bad_signature(self):
+        # Refused all the same, but not as signed with another key. The link
+        # goes first: writing through it would reach the real openssl.
+        (self.root / "tools/openssl").unlink()
+        self.tool("openssl", 'printf "error while loading shared libraries\\n" >&2\nexit 127\n')
+        result = self.helper(stream=self.stream())
+        self.assertCode(result, 19)
+        self.assertIn(b"openssl", result.stderr)
+        self.assertFalse(any("--noconfirm" in c for c in self.recorded()))
+
     def test_a_key_written_twice_is_a_failed_check(self):
         # Signed with the right key, but a key written twice: a reading rule
         # refuses it (12), not the signature (16).

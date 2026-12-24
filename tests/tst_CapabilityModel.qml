@@ -261,4 +261,32 @@ TestCase {
         compare(CapabilityModel.rendererLabel("baked2.5d"), "baked 2.5D")
         compare(CapabilityModel.rendererLabel("true3d"), "3D")
     }
+
+    // Every reason the panel registry gives for loading no panels is told in
+    // plain words with what to do, without its code.
+    function test_savedPanelsProblemSaysWhyAndWhatToDo() {
+        const recovery = "Configuration recovery in INSTALL.md"
+        const again = "quit Arch Dock and open it again"
+        const reasons = {
+            "unsupported-version: panel 0 has schema version 99": ["newer Arch Dock", recovery],
+            "invalid-json: stored panel registry is empty": ["damaged", recovery],
+            "invalid-root: not a list": ["damaged", recovery],
+            "invalid-record: compatibility migration failed: no id": ["damaged", recovery],
+            "backup-conflict: existing legacy panel backup does not match the source": ["older copy", recovery],
+            "backup-recovery-or-operation-active": ["another backup or restore", again],
+            "backup-file-limit": ["4096 files", again],
+            "backup-root-unwritable": ["free space", again],
+            "backup-symlink": ["symbolic links", again],
+            "theme-migration-copy-failed": ["artwork", again],
+            "migration-write-failed": ["could not be saved", again]
+        }
+        for (const diagnostic of Object.keys(reasons)) {
+            const text = CapabilityModel.savedPanelsProblem(diagnostic)
+            verify(text.indexOf(diagnostic.split(":")[0]) < 0, text)
+            for (const part of reasons[diagnostic])
+                verify(text.toLowerCase().indexOf(part.toLowerCase()) >= 0, diagnostic + ": " + text)
+        }
+        // One nobody has words for is told as it is.
+        verify(CapabilityModel.savedPanelsProblem("something-new: 7").indexOf("something-new: 7") >= 0)
+    }
 }

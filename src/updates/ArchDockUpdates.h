@@ -76,7 +76,7 @@ public:
         std::function<bool()> profileRecovery;
         std::function<bool()> previewActive;
         std::function<bool()> studioOpen;
-        // Studio is open with changes not applied yet.
+        // Studio or Icon Properties is open with changes not applied yet.
         std::function<bool()> studioDraft;
         // Plasma's edit mode or a panel's own Plasma settings are changing
         // one of Arch Dock's panels, or what they changed waits to be taken.

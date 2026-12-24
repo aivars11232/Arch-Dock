@@ -398,6 +398,12 @@ private Q_SLOTS:
         const LookResult result = judgeRelease(latest(QStringLiteral("0.1.1-56")), bytes, signature, runner, gone);
         QCOMPARE(result.outcome, LookResult::Outcome::Problem);
         QCOMPARE(result.line, QStringLiteral("L34"));
+        // Nor could openssl be run.
+        ReleaseSetup without = setup();
+        without.toolFolder = m_folder.filePath(QStringLiteral("no-tools"));
+        const LookResult unchecked = judgeRelease(latest(QStringLiteral("0.1.1-56")), bytes, signature, runner, without);
+        QCOMPARE(unchecked.outcome, LookResult::Outcome::Problem);
+        QCOMPARE(unchecked.line, QStringLiteral("L34"));
     }
 
     void filesThatDoNotArriveWholeSayTryAgain_data()

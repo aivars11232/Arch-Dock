@@ -130,6 +130,27 @@ TestCase {
         verify(editor.hasStoredOverride)
     }
 
+    // The image chooser is for the icon it was opened on: it closes when the
+    // window goes on to another icon, or the draft is dropped.
+    function test_theImageChooserClosesWithItsIcon() {
+        const editor = createEditor()
+        const chooser = findChild(editor, "iconImageDialog")
+        verify(chooser !== null)
+        chooser.open()
+        tryCompare(chooser, "visible", true)
+        const other = snapshot()
+        other.entryIdentity = "desktop.org.example.browser.desktop"
+        editor.editorSnapshot = other
+        tryCompare(chooser, "visible", false)
+        compare(editor.customGlyph, "")
+        verify(!editor.draftDirty)
+
+        chooser.open()
+        tryCompare(chooser, "visible", true)
+        verify(editor.discardDraft())
+        tryCompare(chooser, "visible", false)
+    }
+
     function test_applySubmitsOneAtomicStableIdentityTransaction() {
         const editor = createEditor({
             customLabel: "Old label",

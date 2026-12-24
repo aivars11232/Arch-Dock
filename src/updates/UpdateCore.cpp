@@ -370,10 +370,10 @@ ManifestReading readManifest(const QByteArray &bytes, bool testBuild, CommandRun
 
 bool signatureVerifies(CommandRunner &runner, const QString &toolFolder, const QByteArray &spki,
                        const QByteArray &manifest, const QByteArray &signature, const QString &workFolder,
-                       bool *couldNotCheck)
+                       QString *notChecked)
 {
-    if (couldNotCheck)
-        *couldNotCheck = false;
+    if (notChecked)
+        notChecked->clear();
     if (spki.isEmpty() || signature.isEmpty() || signature.size() > MaxSignatureBytes
         || manifest.size() > MaxManifestBytes)
         return false;
@@ -400,9 +400,16 @@ bool signatureVerifies(CommandRunner &runner, const QString &toolFolder, const Q
             {QStringLiteral("dgst"), QStringLiteral("-sha256"), QStringLiteral("-verify"), keyPath,
              QStringLiteral("-signature"), signaturePath, manifestPath});
         verified = result.started && result.exitCode == 0 && result.output == "Verified OK\n";
+        // openssl ends with 0 or 1 once it has judged the signature; anything
+        // else, such as the loader's 127, says nothing about it.
+        if (notChecked && !result.started)
+            *notChecked = QStringLiteral("openssl could not be started");
+        else if (notChecked && result.exitCode != 0 && result.exitCode != 1)
+            *notChecked = QStringLiteral("openssl did not check the signature (it ended with %1): %2")
+                              .arg(result.exitCode).arg(QString::fromUtf8(result.errors).trimmed());
     }
-    else if (couldNotCheck)
-        *couldNotCheck = true;
+    else if (notChecked)
+        *notChecked = QStringLiteral("the signature check's files could not be written in %1").arg(workFolder);
     QFile::remove(keyPath);
     QFile::remove(manifestPath);
     QFile::remove(signaturePath);
@@ -420,12 +427,12 @@ ManifestReading readVerifiedManifest(CommandRunner &runner, const QString &toolF
         reading.problem = QStringLiteral("this build trusts no update key");
         return reading;
     }
-    bool couldNotCheck = false;
-    if (!signatureVerifies(runner, toolFolder, spki, manifest, signature, workFolder, &couldNotCheck))
+    QString notChecked;
+    if (!signatureVerifies(runner, toolFolder, spki, manifest, signature, workFolder, &notChecked))
     {
-        reading.refusal = couldNotCheck ? ManifestReading::Refusal::CouldNotCheck : ManifestReading::Refusal::NotSigned;
-        reading.problem = couldNotCheck ? QStringLiteral("the signature check's files could not be written in %1").arg(workFolder)
-                                        : QStringLiteral("the release is not signed with the key %1").arg(keyId);
+        reading.refusal = notChecked.isEmpty() ? ManifestReading::Refusal::NotSigned : ManifestReading::Refusal::CouldNotCheck;
+        reading.problem = notChecked.isEmpty() ? QStringLiteral("the release is not signed with the key %1").arg(keyId)
+                                               : notChecked;
         return reading;
     }
     reading = readManifest(manifest, testBuild, runner, toolFolder);

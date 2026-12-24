@@ -192,10 +192,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     updateHooks.profileRecovery = [this] { return profileRecoveryWaits(); };
     updateHooks.previewActive = [this] { return m_presetAudition && m_presetAudition->active(); };
     updateHooks.studioOpen = [this] { return m_settingsWindow && m_settingsWindow->isVisible(); };
-    updateHooks.studioDraft = [this]
-    {
-        return m_settingsWindow && m_settingsWindow->isVisible() && m_settingsWindow->property("hasPendingChanges").toBool();
-    };
+    updateHooks.studioDraft = [this] { return changesNotApplied(); };
     updateHooks.plasmaEditing = [this] { return !m_plasmaPanelEdits.isEmpty(); };
     updateHooks.openStudioOnUpdates = [this] { showUpdatesPage(); };
     m_updates = new ArchDock::Updates::ArchDockUpdates(updateHooks, this);
@@ -865,6 +862,12 @@ void PanelWindow::showPanelSettings(const QString &panelId)
 {
     if (!m_panelRegistry.panelIds().contains(panelId))
     {
+        // While the saved panels cannot be read no panel is known. Panel
+        // Studio opens all the same, for it says why.
+        if (m_panelRegistry.persistenceBlocked())
+        {
+            presentUtilityWindow(settingsWindow(), panelId);
+        }
         return;
     }
 
@@ -891,6 +894,15 @@ void PanelWindow::showUpdatesPage()
         QMetaObject::invokeMethod(studio, "openUpdatesPage", Q_RETURN_ARG(QVariant, opened));
     }
     presentUtilityWindow(studio, m_panelRegistry.activePanelId());
+}
+
+bool PanelWindow::changesNotApplied() const
+{
+    const auto holdsChanges = [](const QWindow *window)
+    {
+        return window && window->isVisible() && window->property("hasPendingChanges").toBool();
+    };
+    return holdsChanges(m_settingsWindow) || holdsChanges(m_iconPropertiesWindow);
 }
 
 #ifdef ARCHDOCK_TESTING

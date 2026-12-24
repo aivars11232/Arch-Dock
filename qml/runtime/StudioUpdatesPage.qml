@@ -351,7 +351,7 @@ ColumnLayout {
                 Button {
                     objectName: "updates-see-on-github"
                     visible: root.state === "found" || (root.state === "problem" && root.updates
-                        && (root.updates.lineCode === "L4" || root.updates.lineCode === "L7"))
+                        && ["L4", "L7", "L13"].includes(root.updates.lineCode))
                     text: qsTr("See It on GitHub")
                     onClicked: Qt.openUrlExternally(root.updates.releasesPage)
                 }

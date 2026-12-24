@@ -85,7 +85,7 @@ struct ManifestReading
         None,
         NoKey,         // this build trusts no key
         NotSigned,     // the signature does not verify with the trusted key
-        CouldNotCheck, // the check's files could not be written on this PC
+        CouldNotCheck, // the signature could not be checked on this PC
         WrongKey,      // signed, but the manifest names another key
         OtherFormat,   // a format this Arch Dock cannot read
         Malformed,     // any other reading rule
@@ -126,11 +126,12 @@ ManifestReading readManifest(const QByteArray &bytes, bool testBuild, CommandRun
 // Whether openssl says `signature` over the exact bytes `manifest` verifies
 // with the public key `spki` (the DER of an ECDSA P-256 SubjectPublicKeyInfo).
 // The key, manifest and signature are written into `workFolder`, which must
-// be private to the caller. When they cannot be written, nothing is checked
-// and `couldNotCheck` (if given) is set.
+// be private to the caller. When they cannot be written, or openssl could not
+// run or gave no answer (it ends with 0 or 1 when it did), nothing is checked
+// and `notChecked` (if given) says why; it is empty after a check.
 bool signatureVerifies(CommandRunner &runner, const QString &toolFolder, const QByteArray &spki,
                        const QByteArray &manifest, const QByteArray &signature, const QString &workFolder,
-                       bool *couldNotCheck = nullptr);
+                       QString *notChecked = nullptr);
 
 // A release's manifest as the Update button and the helper use it: the
 // signature first, with the one key this build trusts (`keyId`, `spki`); only

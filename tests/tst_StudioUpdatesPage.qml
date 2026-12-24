@@ -146,6 +146,9 @@ TestCase {
               code: "L2", wanted: ["updates-try-again", "updates-copy-details", "updates-problem"] },
             { tag: "install by hand", state: "problem", step: "", code: "L7",
               line: "Arch Dock 0.1.1-60 has to be installed by hand once. The releases page says how.",
+              wanted: ["updates-see-on-github", "updates-try-again", "updates-copy-details", "updates-problem"] },
+            { tag: "settings not copied", state: "problem", step: "", code: "L13",
+              line: "Arch Dock could not save a copy of your settings first, so nothing was installed. Check that your home folder has free space, then try again. If it has enough, install the update by hand from the releases page.",
               wanted: ["updates-see-on-github", "updates-try-again", "updates-copy-details", "updates-problem"] }
         ]
     }

@@ -68,6 +68,39 @@ TestCase {
         verify(!findChild(item, "profile-panel-remove-free-1").enabled);
     }
 
+    // A name typed and dropped is not saved when its box is left.
+    function test_aDroppedPanelNameIsNotSaved() {
+        const item = page({profiles: [{id: "profile-first", name: "Desk", revision: 3, panelCount: 1}],
+            service: { profilePanels: function() {
+                return [{id: "free-1", name: "Ring panel", edge: "free", builtIn: false, shown: true}]; } }});
+        const requests = createTemporaryObject(spyComponent, testCase,
+            {target: item, signalName: "panelActionRequested"});
+        const shown = testCase.Window.window;
+        shown.requestActivate();
+        tryVerify(function() { return shown.activeFocusItem !== null; });
+        const name = findChild(item, "profile-panel-name-free-1");
+        const leave = function() {
+            findChild(item, "profile-name").forceActiveFocus();
+            verify(!name.activeFocus);
+        };
+        const type = function() {
+            name.forceActiveFocus();
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            keyClick(Qt.Key_Z);
+            compare(name.text, "z");
+        };
+        type();
+        item.dropTypedText();
+        compare(name.text, "Ring panel");
+        leave();
+        compare(requests.count, 0);
+        // Left with its text, the box saves it.
+        type();
+        leave();
+        compare(requests.count, 1);
+        compare(requests.signalArguments[0][4], "z");
+    }
+
     function test_emptyStoreCannotApplyAndSelectionDoesNotApply() {
         const item = page();
         const requests = spy(item);

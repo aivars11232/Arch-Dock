@@ -82,6 +82,10 @@ Window {
     property var colorField: null
     property string studioError: ""
     property string studioWarning: ""
+    // Why no panel is shown while the saved panels could not be read or first
+    // saved, and what to do; "" while they are.
+    readonly property string savedPanelsProblem: panelRegistry.persistenceBlocked
+        ? CapabilityModel.savedPanelsProblem(panelRegistry.migrationDiagnostic) : ""
     property bool internalPanelSelection: false
     // The preview follows the draft's Edge, so a panel moved to another kind
     // of edge in Panel Studio is drawn turned at once.
@@ -504,6 +508,11 @@ Window {
             // A hidden Studio reloads when it is shown; an audition owns the
             // draft, and loads the panel itself when it is over.
             if (root.auditionBusy || root.auditionDraftLoaded || !root.visible) return;
+            if (!root.profileMode && !root.panelExists(root.selectedPanelId)) {
+                root.dropRemovedPanelDraft();
+                root.showSavedPanel(root.selectedPanelId);
+                return;
+            }
             const snapshot = root.editorSnapshot(root.selectedPanelId);
             const text = JSON.stringify(snapshot);
             if (text === root.loadedSnapshotText && root.editorSession.loaded) return;
@@ -523,6 +532,20 @@ Window {
         });
     }
 
+    function panelExists(panelId) {
+        return Array.from(panelRegistry.panelIds).includes(String(panelId));
+    }
+    // The panel being edited was removed: its changes cannot be applied any
+    // more, so they go with it, and so does an open question about them.
+    function dropRemovedPanelDraft() {
+        if (hasPendingChanges || studioForm.holdsTypedText)
+            discardStudioChanges();
+        if (pendingSwitch.length > 0) {
+            pendingSwitch = "";
+            unappliedChangesDialog.close();
+        }
+    }
+
     function loadEditor(panelId, prefetched, prefetchedText) {
         auditionDraftLoaded = false;
         const normalizedPanelId = String(panelId || "");
@@ -538,7 +561,9 @@ Window {
         const loaded = EditorModel.load(snapshot);
         editorSession = loaded;
         if (!loaded.loaded) {
-            studioError = qsTr("Panel settings could not be loaded (%1).").arg(loaded.errorCode);
+            // With no saved panel read, the window's warning says it all.
+            studioError = savedPanelsProblem.length > 0 ? ""
+                : qsTr("Panel settings could not be loaded (%1).").arg(loaded.errorCode);
             return false;
         }
         resetRendererPreview(EditorModel.rendererCandidate(loaded));
@@ -663,6 +688,9 @@ Window {
             openNewPanelPage(place.slice(4));
         } else {
             leaveProfileMode();
+            // Removed while the question was open: the window stays here.
+            if (!panelExists(target))
+                return;
             if (selectPanel(target)) {
                 setMainTab(1);
                 setSubTab(0);
@@ -715,7 +743,7 @@ Window {
             return false;
         }
         dropChoosers();
-        const back = profileReturnPanelId.length > 0 && Array.from(panelRegistry.panelIds).includes(profileReturnPanelId)
+        const back = profileReturnPanelId.length > 0 && panelExists(profileReturnPanelId)
             ? profileReturnPanelId : panelRegistry.activePanelId;
         profileId = "";
         profileReturnPanelId = "";
@@ -2482,6 +2510,7 @@ Window {
 
     function discardStudioChanges() {
         studioForm.dropTypedText();
+        profilePage.dropTypedText();
         projectionTimer.stop();
         clearLivePreview();
         newPanelEdge = "";
@@ -2650,7 +2679,7 @@ Window {
                 if (String(result.message || "").length > 0)
                     studioWarning = String(result.message);
             } else {
-                studioError = String(result && result.message ? result.message
+                studioError = savedPanelsProblem || String(result && result.message ? result.message
                     : qsTr("The panel could not be brought back."));
             }
         } else if (action === "create-free") {
@@ -2660,7 +2689,8 @@ Window {
             if (result && result.success === true && String(result.panelId || "").length > 0) {
                 openPanelEditor(String(result.panelId));
             } else {
-                studioError = result && result.message ? String(result.message)
+                studioError = savedPanelsProblem ? savedPanelsProblem
+                    : result && result.message ? String(result.message)
                     : qsTr("Could not create the free panel (%1).").arg(String(result && result.errorCode ? result.errorCode : "unknown-error"));
             }
         } else if (action === "create-edge") {
@@ -2692,7 +2722,7 @@ Window {
             if (panelId.length > 0)
                 openPanelEditor(panelId);
             else
-                studioError = profileRefusal || qsTr("Could not add a panel on the screen's %1 edge.").arg(edge);
+                studioError = savedPanelsProblem || profileRefusal || qsTr("Could not add a panel on the screen's %1 edge.").arg(edge);
         } else if (action === "add-new-panel") {
             if (!newPanelPicked || hasPendingChanges || auditionBusy)
                 return;
@@ -2754,7 +2784,7 @@ Window {
     // After a trial the pages show a panel's saved settings: this one, or the
     // active one where it is gone.
     function showSavedPanel(panelId) {
-        const shown = profileMode || Array.from(panelRegistry.panelIds).includes(String(panelId))
+        const shown = profileMode || panelExists(panelId)
             ? String(panelId) : panelRegistry.activePanelId;
         if (shown !== selectedPanelId) {
             dropChoosers();
@@ -2981,6 +3011,8 @@ Window {
     onSelectedPanelIdChanged: {
         if (internalPanelSelection)
             return;
+        if (!auditionBusy && !profileMode && editorSession.loaded && !panelExists(editorSession.panelId))
+            dropRemovedPanelDraft();
         if (auditionBusy || (editorSession.loaded && editorSession.panelId !== selectedPanelId && hasPendingChanges)) {
             // Configure on another panel: this panel stays until its
             // changes are applied or dropped.
@@ -3264,6 +3296,8 @@ Window {
             width: 30
             height: 30
             icon.name: "window-close"
+            // As Cancel below: a click does not leave the box typed in.
+            focusPolicy: Qt.TabFocus
             Accessible.name: qsTr("Close Panel Studio")
             ToolTip.text: Accessible.name
             ToolTip.visible: hovered
@@ -4110,8 +4144,8 @@ Window {
             Layout.fillWidth: true
             Layout.maximumHeight: footer.height
             textFormat: Text.PlainText
-            text: [root.studioError, root.studioWarning].filter(function(message) {
-                return message.length > 0;
+            text: [root.studioError, root.studioWarning, root.savedPanelsProblem].filter(function(message, index, all) {
+                return message.length > 0 && all.indexOf(message) === index;
             }).join("  ·  ")
             color: root.studioError.length > 0 ? root.studioTheme.error : root.studioTheme.warning
             font.pixelSize: 11
@@ -4185,6 +4219,9 @@ Window {
             text: qsTr("Cancel")
             objectName: "studio-cancel"
             icon.name: "dialog-cancel"
+            // A click does not take the keyboard from a box being typed in:
+            // left that way, the box would save its text before it is dropped.
+            focusPolicy: Qt.TabFocus
             onClicked: root.cancelStudioChanges()
         }
     }

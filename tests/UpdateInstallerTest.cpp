@@ -248,6 +248,12 @@ public:
                 return result;
             }
         }
+        if (tool && name == QLatin1String("openssl") && opensslCannotRun)
+        {
+            result.exitCode = 127;
+            result.errors = "openssl: error while loading shared libraries";
+            return result;
+        }
         if (tool && (name == QLatin1String("vercmp") || name == QLatin1String("openssl")))
             return m_real.run(QStringLiteral("/usr/bin/") + name, arguments, input);
         result.started = false;
@@ -311,6 +317,7 @@ public:
     QStringList unmet;  // needs `pacman -T` reports
     QStringList absent; // names not installed at all
     int systemdRunExit = 0;
+    bool opensslCannotRun = false; // the loader ends it with 127
     std::function<void(const QStringList &arguments)> onSystemdRun;
     QStringList lastSession;
     QList<QStringList> calls;
@@ -615,6 +622,7 @@ void UpdateInstallerTest::init()
     m_runner.absent.clear();
     m_runner.lastSession.clear();
     m_runner.systemdRunExit = 0;
+    m_runner.opensslCannotRun = false;
     m_runner.onSystemdRun = {};
     m_runner.calls.clear();
     m_runner.unexpected.clear();
@@ -775,6 +783,11 @@ void UpdateInstallerTest::oneBackupPerVersion()
     updates->update();
     QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
     QCOMPARE(updates->lineCode(), QStringLiteral("L13"));
+    // Free space does not help every time: the other way is named, and its
+    // page is this release's.
+    QVERIFY2(updates->line().endsWith(QStringLiteral("install the update by hand from the releases page.")),
+             qPrintable(updates->line()));
+    QVERIFY2(updates->releasesPage().endsWith(QLatin1Char('v') + Newer), qPrintable(updates->releasesPage()));
     QCOMPARE(updates->details(), QStringLiteral("backup-recovery-or-operation-active"));
     QVERIFY(!pkexecRan());
     QVERIFY(!QFile::exists(markerPath()));
@@ -2101,6 +2114,20 @@ void UpdateInstallerTest::anAnsweredLookIsTheDaysLook()
     QVERIFY(waitFor([&] { return unreachable->state() == QLatin1String("problem"); }));
     QCOMPARE(unreachable->lineCode(), QStringLiteral("L1"));
     QVERIFY(unreachable->lastLooked().isEmpty());
+    unreachable.reset();
+
+    // A good release this PC could not check (L34): nothing is said against
+    // its signature, and the next hourly tick finds it.
+    publish(release(Newer));
+    m_runner.opensslCannotRun = true;
+    auto unchecked = updater();
+    unchecked->check();
+    QVERIFY(waitFor([&] { return unchecked->state() == QLatin1String("problem"); }));
+    QCOMPARE(unchecked->lineCode(), QStringLiteral("L34"));
+    QVERIFY(unchecked->lastLooked().isEmpty());
+    m_runner.opensslCannotRun = false;
+    QVERIFY(QMetaObject::invokeMethod(unchecked.get(), "dailyTick"));
+    QVERIFY(waitFor([&] { return found(*unchecked); }));
 }
 
 // Plasma's panels did not come back: the line shows as soon as the finisher

@@ -3874,7 +3874,12 @@ void PanelRegistry::load()
             const bool pruned = captured
                 && backup.prune(settings.value(QStringLiteral("backup/retentionCount"), 5).toInt(), &error);
             if (needsBackup && !pruned)
-            { m_persistenceBlocked = true; setMigrationDiagnostic(error); return; }
+            {
+                m_persistenceBlocked = true;
+                setMigrationDiagnostic(error);
+                qWarning().noquote() << "Panel registry load blocked:" << m_migrationDiagnostic;
+                return;
+            }
             if (!captured)
             {
                 // Only the light 3D defaults asked for it: the panels load as
@@ -3930,6 +3935,7 @@ void PanelRegistry::load()
             {
                 m_panels.clear(); m_persistenceBlocked = true;
                 setMigrationDiagnostic(migrationError);
+                qWarning().noquote() << "Panel registry load blocked:" << m_migrationDiagnostic;
                 return;
             }
 
@@ -4020,7 +4026,12 @@ void PanelRegistry::load()
     if (m_legacyRewritePending || compatibilityRewriteRequired)
     {
         migrationCommitted = saveChecked(true);
-        if (!migrationCommitted) { m_panels.clear(); m_persistenceBlocked = true; }
+        if (!migrationCommitted)
+        {
+            m_panels.clear();
+            m_persistenceBlocked = true;
+            qWarning().noquote() << "Panel registry load blocked:" << m_migrationDiagnostic;
+        }
     }
     else if (lightRewrite)
     {

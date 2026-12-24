@@ -392,7 +392,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L10"), QStringLiteral("The download stopped before it finished. Try again.")},
         {QStringLiteral("L11"), QStringLiteral("The downloaded file is not the one the signed update describes, so nothing was installed. Try again later.")},
         {QStringLiteral("L12"), QStringLiteral("There is not enough free disk space for the update.")},
-        {QStringLiteral("L13"), QStringLiteral("Arch Dock could not save a copy of your settings first, so nothing was installed. Check that your home folder has free space, then try again.")},
+        {QStringLiteral("L13"), QStringLiteral("Arch Dock could not save a copy of your settings first, so nothing was installed. Check that your home folder has free space, then try again. If it has enough, install the update by hand from the releases page.")},
         {QStringLiteral("L14"), QStringLiteral("Another program is installing software right now. When it has finished, press Try Again, then Update Now.")},
         {QStringLiteral("L15"), QStringLiteral("An earlier software install was cut off and left its lock behind, so nothing was installed. It also blocks your own system updates. Copy Details has the steps that clear it.")},
         {QStringLiteral("L16"), QStringLiteral("Nothing was installed: the password was not accepted. After three wrong tries your password is locked for 10 minutes (also for sudo and the lock screen). This also happens if you switch to another account during the update.")},
@@ -404,7 +404,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
         {QStringLiteral("L28"), QStringLiteral("Finish or cancel the preview on the desktop first.")},
         {QStringLiteral("L29"), QStringLiteral("A profile is being applied. Update when it has finished.")},
         {QStringLiteral("L32"), QStringLiteral("Arch Dock is installing its update. Quit again when it has finished.")},
-        {QStringLiteral("L34"), QStringLiteral("Arch Dock could not check the release on this PC. Check that your home folder has free space, then try again.")},
+        {QStringLiteral("L34"), QStringLiteral("Arch Dock could not check the release on this PC. Check that your home folder has free space and that no system update is running, then try again.")},
         {QStringLiteral("L35"), QStringLiteral("Arch Dock is restarting to finish its update. Quit again once it is back.")},
         {QStringLiteral("L36"), QStringLiteral("Arch Dock is still finishing its update. Quit again in half a minute.")},
         {QStringLiteral("L37"), QStringLiteral("An earlier profile change was interrupted. Open Profiles in Panel Studio and press Recover Interrupted Apply first.")},
@@ -442,7 +442,7 @@ QString ArchDockUpdates::lineText(const QString &code) const
     if (code == QLatin1String("L26"))
         return QStringLiteral("Arch Dock %1 is installed, but it did not start again. Open Arch Dock from the application menu. If it still does not start, log out and in.").arg(to);
     if (code == QLatin1String("L30"))
-        return QStringLiteral("Arch Dock %1 is installed. Finish the preview, the profile or the panel change first, then press Restart Arch Dock.").arg(to);
+        return QStringLiteral("Arch Dock %1 is installed. Finish the preview, the profile, the panel change or the icon change first, then press Restart Arch Dock.").arg(to);
     if (code == QLatin1String("L31"))
         return UpdateHold::refusal();
     return {};
@@ -520,10 +520,11 @@ void ArchDockUpdates::lookedAt(const LookResult &result)
         return;
     // A look GitHub answered is the day's look, whatever it found. One that
     // ended in L1 or L2 (GitHub could not be reached or gave no usable
-    // answer, or pacman or vercmp failed here) is tried again at the next
-    // hourly tick.
+    // answer, or pacman or vercmp failed here) or in L34 (the release could
+    // not be checked here) is tried again at the next hourly tick.
     if (result.outcome != LookResult::Outcome::Problem
-        || (result.line != QLatin1String("L1") && result.line != QLatin1String("L2")))
+        || (result.line != QLatin1String("L1") && result.line != QLatin1String("L2")
+            && result.line != QLatin1String("L34")))
     {
         m_lastAnswer = QDateTime::currentDateTimeUtc();
         QSettings().setValue(QStringLiteral("updates/lastAnswer"), m_lastAnswer);
@@ -1093,9 +1094,9 @@ void ArchDockUpdates::restartHeldBack(const QString &guardLine)
 
 void ArchDockUpdates::startFinisher(const QString &version)
 {
-    // The guards once more, with Studio's draft, Plasma's own settings at
-    // work on a panel and the changes still under way, which are waited
-    // for (up to 30 s). Until the restart has an answer it is under way.
+    // The guards once more, with Studio's or Icon Properties' draft, Plasma's
+    // own settings at work on a panel and the changes still under way, which
+    // are waited for (up to 30 s). Until the restart has an answer it is under way.
     m_restarting = true;
     constexpr int StepMs = 1000;
     // Each waiting step holds the attempt; the attempt only looks itself up,

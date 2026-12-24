@@ -126,6 +126,9 @@ public:
     // Opens Panel Studio on its Updates page (from an update's notice, or
     // after the restart). Not a slot, so nothing on the bus reaches it.
     void showUpdatesPage();
+    // Whether Panel Studio or Icon Properties is open with changes not
+    // applied yet. An update's restart waits for them.
+    [[nodiscard]] bool changesNotApplied() const;
 #ifdef ARCHDOCK_TESTING
     // Tests only: Studio's Updates page binds to this object instead of the
     // updater, and the bars' answer whether they can hide.

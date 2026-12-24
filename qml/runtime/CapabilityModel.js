@@ -205,6 +205,30 @@ function reasonLabel(code) {
                           : qsTr("no reason was reported")
 }
 
+// Why the saved panels are not shown, and what to do, from the panel
+// registry's migrationDiagnostic ("<code>: <details>").
+function savedPanelsProblem(diagnostic) {
+    const text = String(diagnostic || "")
+    const code = text.split(":")[0].trim()
+    if (code === "unsupported-version")
+        return qsTr("Your panels were saved by a newer Arch Dock and are left as they are. Install that version again, or restore a backup: see Configuration recovery in INSTALL.md.")
+    if (code.indexOf("invalid-") === 0)
+        return qsTr("Your saved panels are damaged and are left as they are. Restore a backup to get your panels back: see Configuration recovery in INSTALL.md.")
+    if (code === "backup-conflict")
+        return qsTr("Your saved panels could not be updated, because an older copy of them does not match; they are left as they are. Restore a backup: see Configuration recovery in INSTALL.md.")
+    if (code === "backup-recovery-or-operation-active" || code === "backup-operation-active")
+        return qsTr("Your saved panels are left as they are, because another backup or restore was not finished. Quit Arch Dock and open it again.")
+    if (code === "backup-size-limit" || code === "backup-file-limit")
+        return qsTr("Your saved panels are left as they are: Arch Dock copies your settings first, and its data folder holds more than 512 MiB or 4096 files. Move out what you do not need, then quit Arch Dock and open it again.")
+    if (code.indexOf("backup-") === 0)
+        return qsTr("Your saved panels are left as they are: Arch Dock could not copy your settings first. Check for free space, and that its settings and data folders are no symbolic links, then quit Arch Dock and open it again.")
+    if (code.indexOf("theme-migration-") === 0)
+        return qsTr("Your saved panels are left as they are: the artwork of one could not be copied. Check for free space, and that its picture can still be read, then quit Arch Dock and open it again.")
+    if (code.indexOf("migration-") === 0)
+        return qsTr("Your panels could not be saved, so none are shown. Check for free space, and that Arch Dock may write its settings file, then quit Arch Dock and open it again.")
+    return qsTr("Your saved panels could not be read and are left as they are (%1). Restore a backup: see Configuration recovery in INSTALL.md.").arg(text)
+}
+
 // A renderer tier as a person would name it.
 function rendererLabel(tier) {
     const labels = {

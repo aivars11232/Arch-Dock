@@ -35,6 +35,7 @@ class PanelRegistry final : public QObject
     Q_PROPERTY(QString activePanelId READ activePanelId WRITE setActivePanelId NOTIFY activePanelIdChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     Q_PROPERTY(QString migrationDiagnostic READ migrationDiagnostic NOTIFY migrationDiagnosticChanged)
+    Q_PROPERTY(bool persistenceBlocked READ persistenceBlocked NOTIFY migrationDiagnosticChanged)
 
 public:
     enum class FreeHostState
@@ -66,7 +67,8 @@ public:
     [[nodiscard]] int revision() const;
     [[nodiscard]] QString migrationDiagnostic() const;
     // The saved panels could not be read (a newer version's, or a migration
-    // refused): nothing of the configuration is written.
+    // refused): nothing of the configuration is written, there are no panels,
+    // and migrationDiagnostic says why.
     [[nodiscard]] bool persistenceBlocked() const { return m_persistenceBlocked; }
 
     Q_INVOKABLE QVariant panelValue(const QString &panelId, const QString &key) const;

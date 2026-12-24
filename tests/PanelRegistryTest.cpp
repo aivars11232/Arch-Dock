@@ -35,6 +35,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -493,6 +494,7 @@ private slots:
     void backsUpFlatRecordsBeforeStableMigration();
     void rejectsCorruptAndUnsupportedStoredRecords();
     void refusesMigrationWhenLegacyBackupConflicts();
+    void saysWhyWhenNoBackupCanBeTaken();
     void roundTripsFreeHostAssociation();
     void migratesLegacyThemeSource();
     void batchesNormalizedPanelUpdates();
@@ -1356,7 +1358,12 @@ void PanelRegistryTest::refusesMigrationWhenLegacyBackupConflicts()
         conflictingBackup);
     settings.sync();
 
+    // The log says why there are no panels, and so can Panel Studio.
+    const QRegularExpression logged(QStringLiteral("^Panel registry load blocked: backup-conflict:"));
+    QTest::ignoreMessage(QtWarningMsg, logged);
     PanelRegistry registry;
+    QVERIFY(registry.property("persistenceBlocked").toBool());
+    QVERIFY(registry.panelIds().isEmpty());
     QVERIFY2(
         registry.migrationDiagnostic().startsWith(QStringLiteral("backup-conflict:")),
         qPrintable(registry.migrationDiagnostic()));
@@ -1365,6 +1372,30 @@ void PanelRegistryTest::refusesMigrationWhenLegacyBackupConflicts()
     QCOMPARE(
         settings.value(QStringLiteral("dock/panelsLegacyV1Backup")).toByteArray(),
         conflictingBackup);
+}
+
+// No copy of the settings can be made before the saved panels are updated:
+// they are left as they are, and the log says why.
+void PanelRegistryTest::saysWhyWhenNoBackupCanBeTaken()
+{
+    const QByteArray legacySource = QByteArrayLiteral("[{\"id\":\"custom-native\",\"edge\":\"top\"}]");
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/panels"), legacySource);
+    settings.sync();
+    QTemporaryDir elsewhere;
+    const QString root = ArchDock::ConfigurationBackup::defaultRoot();
+    QVERIFY(QDir().mkpath(QFileInfo(root).absolutePath()));
+    QVERIFY(!QFileInfo::exists(root));
+    QVERIFY(QFile::link(elsewhere.path(), root));
+    const auto unlink = qScopeGuard([&root] { QFile::remove(root); });
+
+    QTest::ignoreMessage(QtWarningMsg, "Panel registry load blocked: backup-root-unwritable");
+    PanelRegistry registry;
+    QVERIFY(registry.persistenceBlocked());
+    QVERIFY(registry.panelIds().isEmpty());
+    QCOMPARE(registry.migrationDiagnostic(), QStringLiteral("backup-root-unwritable"));
+    settings.sync();
+    QCOMPARE(settings.value(QStringLiteral("dock/panels")).toByteArray(), legacySource);
 }
 
 void PanelRegistryTest::roundTripsFreeHostAssociation()
@@ -1478,6 +1509,7 @@ void PanelRegistryTest::migratesLegacyThemeSource()
     settings.sync(); sourceSettings.close();
     QVERIFY(sourceSettings.open(QIODevice::ReadOnly));
     const auto beforeCopyFailure = sourceSettings.readAll(); sourceSettings.close();
+    QTest::ignoreMessage(QtWarningMsg, "Panel registry load blocked: theme-migration-copy-failed");
     PanelRegistry copyFailure;
     QCOMPARE(copyFailure.migrationDiagnostic(), QStringLiteral("theme-migration-copy-failed"));
     QVERIFY(sourceSettings.open(QIODevice::ReadOnly));
