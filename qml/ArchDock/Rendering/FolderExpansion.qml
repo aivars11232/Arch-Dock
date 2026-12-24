@@ -58,6 +58,11 @@ QQC2.Pane {
                                                standLayout, Math.max(16, Math.min(128, childIconSize)))
         : ({ below: 0, across: 0 })
     readonly property var entries: (snapshot.entries || []).slice(0, 48)
+    // The children drawn, by their ids and order: contents asked for again
+    // keep them where only their pictures are new, so a press or a hover on
+    // one goes on.
+    readonly property string childKey: JSON.stringify(entries.map(function(entry) { return String(entry.id) }))
+    readonly property var childIds: JSON.parse(childKey || "[]")
     // The height the view may take: the popup's, less the line naming the
     // selected child (names off) and the notice of a long folder. Measured by
     // the font rather than by those lines, whose wrapping follows the view.
@@ -352,11 +357,11 @@ QQC2.Pane {
                 sensitivity: root.scrollSensitivity
             }
             Repeater {
-                model: root.entries
+                model: root.childIds
                 delegate: Item {
                     id: child
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: root.entries[index] || ({})
                     readonly property var point: root.geometry.followsPath
                         ? LayoutEngine.expansionPathPoint(root.geometry, root.path,
                                                           index, root.pathOffset)

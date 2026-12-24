@@ -27,6 +27,17 @@ TestCase {
         Item {}
     }
 
+    // Another panel's decoration seat on the same desktop window.
+    Component {
+        id: seatComponent
+
+        DropArea {
+            property int drops: 0
+            keys: ["application/x-archdock-app", "text/uri-list"]
+            onDropped: ++drops
+        }
+    }
+
     // Real pointer delivery needs a shown window, matching the existing
     // IconPropertiesInteractionHarness pattern.
     Component {
@@ -827,6 +838,39 @@ TestCase {
         wait(30)
         compare(JSON.stringify(calls), JSON.stringify(data.calls))
         compare(source.dragging, false)
+    }
+
+    // Let go far from its own panel's icons, over another panel's icon or
+    // seat on the same desktop, an icon stays where it is and the other panel
+    // is told nothing.
+    function test_iconLetGoOnAnotherPanelChangesNothing() {
+        const host = createTemporaryObject(hostWindowComponent, testCase, { width: 600 })
+        verify(host !== null)
+        verify(waitForRendering(host.contentItem))
+        const calls = []
+        const own = []
+        const reorder = function(from, before) { calls.push(from, before); return true }
+        const source = createEntry({ x: 20, y: 40, entry: entry({ appId: "source" }),
+            magnificationEnabled: false, reorder: reorder,
+            panelEntries: function() { return own } }, host.contentItem)
+        own.push(source)
+        createEntry({ x: 300, y: 40, entry: entry({ appId: "other" }),
+            magnificationEnabled: false, reorder: reorder }, host.contentItem)
+        const seat = createTemporaryObject(seatComponent, host.contentItem,
+                                           { x: 450, y: 40, width: 80, height: 80 })
+        verify(seat !== null)
+        wait(50)
+        for (const x of [310, 470]) {
+            mousePress(source, 20, 20)
+            mouseMove(source, 100, 20, 20)
+            mouseMove(source, x, 20, 20)
+            wait(30)
+            mouseRelease(source, x, 20)
+            wait(30)
+            compare(calls.length, 0)
+            compare(seat.drops, 0)
+            compare(source.dragging, false)
+        }
     }
 
     // Two icons in places of their own, as a panel holds them, and the one

@@ -520,6 +520,8 @@ qt_add_executable(
   src/DockModel.h
   src/DockModel.cpp
   src/model/FolderContentModel.cpp
+  src/model/NetworkDrives.h
+  src/model/NetworkDrives.cpp
   src/content/WindowPreviewModel.cpp
   src/DockSettings.h
   src/DockSettings.cpp
@@ -1512,6 +1514,8 @@ if(BUILD_TESTING)
     src/DockModel.h
     src/DockModel.cpp
     src/model/FolderContentModel.cpp
+    src/model/NetworkDrives.h
+    src/model/NetworkDrives.cpp
     src/content/WindowPreviewModel.cpp
     src/model/IconEntryIdentity.h
     src/model/IconEntryIdentity.cpp)
@@ -1538,10 +1542,12 @@ if(BUILD_TESTING)
 
   qt_add_executable(folder-content-model-test
     tests/FolderContentModelTest.cpp
-    src/model/FolderContentModel.cpp)
+    src/model/FolderContentModel.cpp
+    src/model/NetworkDrives.h
+    src/model/NetworkDrives.cpp)
   target_include_directories(folder-content-model-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(folder-content-model-test PRIVATE Qt6::Core Qt6::Test KF6::KIOCore)
+  target_link_libraries(folder-content-model-test PRIVATE Qt6::Core Qt6::Gui Qt6::Test KF6::KIOCore KF6::KIOGui)
   add_test(NAME folder-content-model-test COMMAND folder-content-model-test)
 
   qt_add_executable(window-preview-model-test
@@ -1560,6 +1566,8 @@ if(BUILD_TESTING)
     src/DockModel.h
     src/DockModel.cpp
     src/model/FolderContentModel.cpp
+    src/model/NetworkDrives.h
+    src/model/NetworkDrives.cpp
     src/content/WindowPreviewModel.cpp
     src/model/IconEntryIdentity.h
     src/model/IconEntryIdentity.cpp
@@ -1587,6 +1595,8 @@ if(BUILD_TESTING)
     src/DockModel.h
     src/DockModel.cpp
     src/model/FolderContentModel.cpp
+    src/model/NetworkDrives.h
+    src/model/NetworkDrives.cpp
     src/content/WindowPreviewModel.cpp
     src/DockSettings.h
     src/DockSettings.cpp

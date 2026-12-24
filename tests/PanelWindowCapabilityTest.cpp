@@ -1,4 +1,5 @@
 #include "model/IconEntryIdentity.h"
+#include "model/NetworkDrives.h"
 #include "model/PanelIconCapacity.h"
 #include "content/OverlayModel.h"
 #include "updates/ArchDockUpdates.h"
@@ -58,6 +59,7 @@
 #include <QScreen>
 #include <QScopeGuard>
 #include <QSaveFile>
+#include <QSemaphore>
 #include <QSGRendererInterface>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -1274,6 +1276,8 @@ private slots:
     void decorationSeatTakesAnIcon();
     void oldFolderPreviewsAreDropped();
     void anEmptyFolderPreviewIsNone();
+    void aLongFolderFollowsItsSortBy();
+    void iconsOnASilentNetworkDriveKeepTheirPlace();
     void panelsNobodyNamedFollowTheirShape();
     void studioDraftsShowOnTheDesktopAtOnce();
     void studioChangesShowOnTheDesktopAtOnce();
@@ -2226,6 +2230,14 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
     // Seated again, it is not added twice.
     QVERIFY(backend.seatPanelUrl(panel, url));
     QCOMPARE(backend.panelEntryOrder(panel).count(id), 1);
+    // An icon the panel does not have leaves the seat as it is.
+    for (const QString &foreign : {QStringLiteral("org.example.elsewhere.desktop"),
+                                   ArchDock::PanelContent::urlEntryId(QUrl::fromLocalFile(files.path()).toString())})
+    {
+        QVERIFY(!backend.setPanelDecorationSeat(panel, foreign));
+        QCOMPARE(registry->panelDefinition(panel)->toLegacyMap().value("panelDecorationSeat").toString(), id);
+    }
+    QVERIFY(backend.setPanelDecorationSeat(panel, id));
     QVERIFY(backend.setPanelDecorationSeat(panel, QString()));
     QCOMPARE(registry->panelDefinition(panel)->toLegacyMap().value("panelDecorationSeat").toString(), QString());
     QVERIFY(backend.panelEntryOrder(panel).contains(id));
@@ -2421,6 +2433,102 @@ void PanelWindowCapabilityTest::anEmptyFolderPreviewIsNone()
     QVERIFY(sourceText(QStringLiteral("src/panel/PanelWindowEntries.cpp")).simplified().contains(
         QStringLiteral("QSaveFile file(path); if (file.open(QIODevice::WriteOnly) && pixmap.save(&file, \"PNG\")) "
                        "file.commit();")));
+}
+
+// A folder longer than an opening shows the first children in the order its
+// icon asks for, out of all it holds: by date downwards, the newest files.
+void PanelWindowCapabilityTest::aLongFolderFollowsItsSortBy()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QDateTime now = QDateTime::currentDateTime();
+    const auto nameOf = [](int index) { return QStringLiteral("file-%1.txt").arg(index, 2, 10, QLatin1Char('0')); };
+    for (int index = 0; index < 60; ++index)
+    {
+        QFile file(files.filePath(nameOf(index)));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.setFileTime(now.addSecs(60 * (index - 60)), QFileDevice::FileModificationTime));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const QString url = QUrl::fromLocalFile(files.path()).toString();
+    QVERIFY(backend.addPanelEntries(panel, {url}));
+    const QString folder = ArchDock::PanelContent::urlEntryId(url);
+    const auto names = [&]
+    {
+        QStringList shown;
+        for (const QVariant &child : backend.panelFolderSnapshot(panel, folder).value(QStringLiteral("entries")).toList())
+            shown.append(child.toMap().value(QStringLiteral("name")).toString());
+        return shown;
+    };
+    QStringList first, newest;
+    for (int place = 0; place < 48; ++place)
+    {
+        first.append(nameOf(place));
+        newest.append(nameOf(59 - place));
+    }
+    QCOMPARE(names(), first);
+    QVERIFY(backend.setPanelFolderView(panel, folder, {{QStringLiteral("sort"), QStringLiteral("date")},
+                                                       {QStringLiteral("descending"), true}})
+                .value(QStringLiteral("success")).toBool());
+    QCOMPARE(names(), newest);
+    QVERIFY(backend.panelFolderSnapshot(panel, folder).value(QStringLiteral("truncated")).toBool());
+}
+
+// A network drive that does not answer holds no panel up: what is pinned from
+// it is not drawn, as from one that is not mounted, but keeps its place, and
+// comes back by itself when the drive answers.
+void PanelWindowCapabilityTest::iconsOnASilentNetworkDriveKeepTheirPlace()
+{
+    QTemporaryDir near, far;
+    QVERIFY(near.isValid() && far.isValid());
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const QString nearUrl = QUrl::fromLocalFile(near.path()).toString();
+    const QString farUrl = QUrl::fromLocalFile(far.path()).toString();
+    QVERIFY(backend.addPanelEntries(panel, {farUrl, nearUrl}));
+    const auto drawn = [&]
+    {
+        QStringList ids;
+        for (const QVariant &entry : backend.dockEntriesForPanel(panel, QStringLiteral("empty")))
+            ids.append(entry.toMap().value(QStringLiteral("appId")).toString());
+        return ids;
+    };
+    const QStringList both{ArchDock::PanelContent::urlEntryId(farUrl), ArchDock::PanelContent::urlEntryId(nearUrl)};
+    QCOMPARE(drawn(), both);
+
+    const auto answers = std::make_shared<QSemaphore>();
+    ArchDock::NetworkDriveSystem system;
+    system.mountTable = [line = "40 22 0:50 / " + QFile::encodeName(far.path()) + " rw - nfs4 box:/files rw\n"] { return line; };
+    system.responds = [answers](const QString &) { answers->acquire(); return true; };
+    system.patienceMs = 100;
+    auto &drives = ArchDock::NetworkDrives::instance();
+    drives.setSystem(system);
+    const auto restore = qScopeGuard([&]
+    {
+        drives.setSystem(ArchDock::NetworkDriveSystem::ofThisComputer());
+        answers->release(1000);
+    });
+    QCOMPARE(drawn(), both.mid(1));
+    QCOMPARE(backend.panelEntryOrder(panel), both);
+    QCOMPARE(backend.panelIconRoom(panel).value("count").toInt(), 2);
+    QVERIFY(QDir(far.path()).mkdir(QStringLiteral("more")));
+    const QString more = QUrl::fromLocalFile(far.filePath(QStringLiteral("more"))).toString();
+    QVERIFY(!backend.addPanelEntries(panel, {more}));
+
+    QSignalSpy told(&backend, &PanelWindow::dockRevisionChanged);
+    answers->release(1000);
+    QTRY_VERIFY(!told.isEmpty());
+    QCOMPARE(drawn(), both);
+    QVERIFY(backend.addPanelEntries(panel, {more}));
 }
 
 // A panel nobody named goes by what it is: given another shape it takes
@@ -15097,14 +15205,14 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     QVERIFY(explain.hasMatch());
     QQmlEngine engine;
     const QJSValue notice = engine.evaluate(QStringLiteral(
-        "(function(free, count, capacity, added) {"
-        "const root = { freeSurface: free }, panelId = \"panel\", ownsEntries = true;"
+        "(function(free, count, capacity, added, updating, shared) {"
+        "const root = { freeSurface: free }, panelId = \"panel\", ownsEntries = shared !== true;"
         "const fullNoticeTimer = { restart: function() {} };"
         "let fullNotice = \"\";"
         "function normalizeReply(reply) { return reply; }"
         "function showRefusal(message) { fullNotice = message; }"
         "function callDock(name, parameters, answered) {"
-        "    answered({ success: true, changeRefusal: \"\", count: count, capacity: capacity }); }\n")
+        "    answered({ success: true, changeRefusal: \"\", updateRefusal: updating || \"\", count: count, capacity: capacity }); }\n")
         + explain.captured(1) + QStringLiteral("\nexplainRefusedDrop(added); return fullNotice; })"));
     QVERIFY2(notice.isCallable(), qPrintable(notice.toString()));
     const auto said = [&notice](bool free, int count, int capacity, int added)
@@ -15118,6 +15226,12 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     QVERIFY(said(false, 20, 20, 3).startsWith(QStringLiteral("An edge panel holds at most 20 icons; this one has 20.")));
     // With room for all of them the refusal had another reason.
     QCOMPARE(said(true, 9, 12, 3), QString());
+    // While an update runs that is the reason, for a panel's own icons and
+    // for those the edge panels share, whatever was asked.
+    const QString updating = ArchDock::Updates::UpdateHold::refusal();
+    for (const bool shared : {false, true})
+        for (const int added : {0, 1})
+            QCOMPARE(notice.call({false, 9, 12, added, updating, shared}).toString(), updating);
 }
 
 // "Make it an Arch Dock bar" in a panel's menu: refused, or not answered, the
@@ -21100,6 +21214,9 @@ void PanelWindowCapabilityTest::updateGuardHoldsEveryChange()
     QVERIFY(refused(backend.applyPanelSettingsTransaction(panel, revision(), {{"panelGlow", 0.4}})));
     QVERIFY(refused(backend.createFreePanel()));
     QVERIFY(refused(backend.removePanel(panel)));
+    // The panel reads why its icons stay as they are, where they are shared too.
+    for (const QString &shown : {panel, QStringLiteral("bottom")})
+        QCOMPARE(backend.panelIconRoom(shown).value("updateRefusal").toString(), UpdateHold::refusal());
     QVERIFY(backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher")).isEmpty());
     QVERIFY(!backend.setDockStringConfiguration(panel, QStringLiteral("layout"), QStringLiteral("arc")));
     QVERIFY(!backend.setDockBooleanConfiguration(panel, QStringLiteral("magnification"), false));
@@ -21148,6 +21265,7 @@ void PanelWindowCapabilityTest::updateGuardHoldsEveryChange()
 
     // Released: the same change goes through.
     UpdateHold::release();
+    QVERIFY(backend.panelIconRoom(panel).value("updateRefusal").toString().isEmpty());
     QVERIFY(backend.applyPanelSettingsTransaction(panel, revision(), {{"panelGlow", 0.4}}).value("success").toBool());
 
     // Changes under way are counted while they live.
@@ -21346,8 +21464,9 @@ void PanelWindowCapabilityTest::quitRefusedForAProfileLeavesNothingBehind()
     // The panel shows the words also where a folder's view is chosen in its
     // icon's menu (a D-Bus answer the applet reads).
     const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")).simplified();
-    QVERIFY(applet.contains(QStringLiteral("[\"preset-audition-active\", \"profile-recovery-or-apply-active\"]"
-                                           ".includes(result.errorCode)) showRefusal(String(result.errorMessage))")));
+    QVERIFY(applet.contains(QStringLiteral("[\"preset-audition-active\", \"profile-recovery-or-apply-active\", "
+                                           "\"update-active\"] .includes(result.errorCode)) "
+                                           "showRefusal(String(result.errorMessage || result.message))")));
 
     // Panel Studio's settings pages, switched off meanwhile, say so and lead
     // to the Profiles page; what it still offers is refused in those words.

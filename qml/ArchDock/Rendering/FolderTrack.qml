@@ -78,6 +78,11 @@ Item {
     property bool outlineFilled: false
     property var outlineStyle: null
     property real outlineOpacity: 0.9
+    // The notice of a folder that holds more than its opening shows: its
+    // size as it is written, and where the host puts its corner, from the
+    // folder icon's middle; null where it has no place.
+    readonly property size noticeSize: Qt.size(pageNotice.implicitWidth, pageNotice.implicitHeight)
+    property var noticeCorner: null
     // Where the shape stands - apex, centre, radius - for diagnostics.
     property var shapeInfo: null
     // Steps per wheel notch, or per pitch of touchpad travel.
@@ -95,6 +100,11 @@ Item {
     // Where the pointer last moved over a child, in the window.
     property point pointerAt: Qt.point(-1, -1)
     readonly property var entries: (snapshot.entries || []).slice(0, 48)
+    // The children drawn, by their ids and order: contents asked for again
+    // keep them where only their pictures are new, so a press or a hover on
+    // one goes on.
+    readonly property string childKey: JSON.stringify(entries.map(function(entry) { return String(entry.id) }))
+    readonly property var childIds: JSON.parse(childKey || "[]")
     // The stands under the children reach above and below an icon's cell:
     // the icon floats over its stand (the Pedestals page), and its name
     // stays clear under the stand.
@@ -169,10 +179,11 @@ Item {
     // swings, grown with it; the children where the wheel has moved them
     // half a place; and the outline, which grows from the folder with them.
     // Null when nothing is drawn. The host makes its window this large, so
-    // nothing is cut off at the window's edge.
-    function drawnBounds() {
+    // nothing is cut off at the window's edge. `resting` leaves the motion
+    // out: the children at their places.
+    function drawnBounds(resting) {
         const progresses = [1]
-        if (!reducedMotion)
+        if (!reducedMotion && resting !== true)
             for (let step = 1; step <= 40; ++step)
                 progresses.push(MotionChannels.folderEasing(easing, step / 40))
         const farthest = Math.max.apply(null, progresses)
@@ -573,13 +584,23 @@ Item {
         text: root.snapshot.status === "empty" ? qsTr("This folder is empty.")
             : qsTr("This folder is unavailable.")
     }
+    DesktopLabel {
+        id: pageNotice
+        objectName: "folderTrackPageNotice"
+        x: root.noticeCorner ? Math.round(root.expansionOrigin.x + root.noticeCorner.x) : 0
+        y: root.noticeCorner ? Math.round(root.expansionOrigin.y + root.noticeCorner.y) : 0
+        wrapMode: Text.NoWrap
+        visible: root.snapshot.truncated === true && root.entries.length > 0 && root.noticeCorner !== null
+        opacity: Math.max(0, Math.min(1, root.openingProgress * 1.5))
+        text: qsTr("Showing the first 48 items.")
+    }
     Repeater {
         id: childRepeater
-        model: root.entries
+        model: root.childIds
         delegate: Item {
             id: child
-            required property var modelData
             required property int index
+            readonly property var modelData: root.entries[index] || ({})
             readonly property var placed: root.track.entries[index] || ({ x: 0, y: 0, scale: 1,
                 onTrack: false, visibility: 0 })
             readonly property real grownScale: root.grownScaleAt(root.openingProgress)

@@ -6,6 +6,7 @@
 #include "WindowModel.h"
 #include "content/WindowPreviewModel.h"
 #include "model/FolderContentModel.h"
+#include "model/NetworkDrives.h"
 #include "model/IconEntryIdentity.h"
 #include "model/PanelIconCapacity.h"
 
@@ -41,6 +42,10 @@ namespace
     // there is one: the same file its icon and name are read from.
     KService::Ptr launchableService(const QString &path)
     {
+        if (!ArchDock::NetworkDrives::instance().answers(path))
+        {
+            return {};
+        }
         const QFileInfo file(DockModel::withUsersCopy(path));
         if (!file.isFile() || !KDesktopFile::isDesktopFile(file.absoluteFilePath())
             || !KDesktopFile::isAuthorizedDesktopFile(file.absoluteFilePath()))
@@ -66,7 +71,7 @@ namespace
             return {};
         }
 
-        if (QFileInfo::exists(desktopFileName))
+        if (ArchDock::NetworkDrives::pathExists(desktopFileName))
         {
             return desktopFileName;
         }
@@ -514,7 +519,7 @@ bool DockModel::pinUrl(const QUrl &url)
     }
 
     const QFileInfo fileInfo(url.toLocalFile());
-    if (!fileInfo.exists())
+    if (!ArchDock::NetworkDrives::pathExists(fileInfo.filePath()))
     {
         return false;
     }
@@ -599,7 +604,7 @@ QString DockModel::applicationIdForUrl(const QUrl &url) const
         return {};
     }
     const QFileInfo fileInfo(url.toLocalFile());
-    if (!fileInfo.exists())
+    if (!ArchDock::NetworkDrives::pathExists(fileInfo.filePath()))
     {
         return {};
     }
@@ -672,7 +677,9 @@ QVariantList DockModel::folderEntries(int row) const
 
 bool DockModel::openUrl(const QUrl &url) const
 {
-    return url.isValid() && QDesktopServices::openUrl(url);
+    return url.isValid()
+        && (!url.isLocalFile() || ArchDock::NetworkDrives::instance().answers(url.toLocalFile()))
+        && QDesktopServices::openUrl(url);
 }
 
 bool DockModel::panelEntryMatches(int row, const QString &panelType) const
@@ -1118,7 +1125,7 @@ QString DockModel::folderPath(const DockApplication &application)
     }
 
     const QFileInfo fileInfo(application.appId.mid(prefix.size()));
-    if (!fileInfo.isDir())
+    if (!ArchDock::NetworkDrives::instance().answers(fileInfo.filePath()) || !fileInfo.isDir())
     {
         return {};
     }

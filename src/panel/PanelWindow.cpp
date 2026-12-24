@@ -11,6 +11,7 @@
 
 #include "../PanelVisibility.h"
 #include "../IntentionalStop.h"
+#include "../model/NetworkDrives.h"
 #include "../model/PanelEdgeSize.h"
 
 #include <QQmlApplicationEngine>
@@ -316,6 +317,9 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
                 if (std::any_of(panels.cbegin(), panels.cend(), &PanelWindow::holdsOwnDesktopFile))
                     notifyDockRevision();
             });
+    // The icons and folders on a network drive that did not answer are back.
+    connect(&ArchDock::NetworkDrives::instance(), &ArchDock::NetworkDrives::answeredAgain,
+            this, &PanelWindow::notifyDockAndEntriesRevision);
     connect(&m_panelRegistry, &PanelRegistry::revisionChanged, this, [this]
             {
                 notifyDockRevision();

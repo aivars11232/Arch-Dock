@@ -1,20 +1,82 @@
 #include "model/FolderContentModel.h"
+#include "model/NetworkDrives.h"
 
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QScopeGuard>
+#include <QSemaphore>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
 
 using ArchDock::FolderContentModel;
 
 namespace
 {
-bool writeFile(const QString &path)
+bool writeFile(const QString &path, const QByteArray &text = "test document\n")
 {
     QFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write("test document\n") > 0;
+    return file.open(QIODevice::WriteOnly) && file.write(text) > 0;
 }
+
+bool makeExecutable(const QString &path)
+{
+    return QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+}
+
+QStringList shownNames(const QUrl &folder, const ArchDock::FolderOrder &order = {})
+{
+    QStringList names;
+    for (const auto &value : FolderContentModel::snapshot(folder, order).value("entries").toList())
+        names.append(value.toMap().value("name").toString());
+    return names;
+}
+
+// A network drive played by the test: asked, it answers as often as the test
+// lets it, and holds the asking thread until then.
+struct PlayedDrive
+{
+    std::atomic<int> asked = 0;
+    std::atomic<bool> usable = true;
+    QSemaphore answers;
+    std::mutex mutex;
+    QByteArray table;
+
+    void setTable(const QByteArray &text)
+    {
+        const std::lock_guard<std::mutex> lock(mutex);
+        table = text;
+    }
+
+    static ArchDock::NetworkDriveSystem system(const std::shared_ptr<PlayedDrive> &drive)
+    {
+        ArchDock::NetworkDriveSystem system;
+        system.mountTable = [drive]
+        {
+            const std::lock_guard<std::mutex> lock(drive->mutex);
+            return drive->table;
+        };
+        system.responds = [drive](const QString &)
+        {
+            ++drive->asked;
+            drive->answers.acquire();
+            return drive->usable.load();
+        };
+        system.patienceMs = 200;
+        system.keptMs = 60000;
+        system.retryMs = 10;
+        return system;
+    }
+};
 }
 
 class FolderContentModelTest final : public QObject
@@ -88,11 +150,12 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const auto url = QUrl::fromLocalFile(directory.path());
-        const QString document = directory.filePath("document.txt");
-        QVERIFY(writeFile(document));
-        const QString id = FolderContentModel::snapshot(url).value("entries")
-                               .toList().first().toMap().value("id").toString();
-        QVERIFY(QFile::setPermissions(document, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QString document = directory.filePath("script");
+        QVERIFY(writeFile(document, "#!/bin/sh\nexit 0\n"));
+        const auto shown = FolderContentModel::snapshot(url).value("entries").toList().first().toMap();
+        QVERIFY(shown.value("selectable").toBool());
+        const QString id = shown.value("id").toString();
+        QVERIFY(makeExecutable(document));
         QString error;
         QVERIFY(FolderContentModel::resolveChild(url, id, &error).isEmpty());
         QCOMPARE(error, QStringLiteral("executable-entry"));
@@ -109,6 +172,219 @@ private slots:
         }
         QVERIFY(QDir(directory.path()).removeRecursively());
         QCOMPARE(FolderContentModel::snapshot(url).value("status").toString(), QStringLiteral("unavailable"));
+    }
+
+    // On an NTFS or exFAT drive every file carries the executable bit:
+    // documents open all the same, programs and scripts do not.
+    void documentsWithTheExecutableBitOpen()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto url = QUrl::fromLocalFile(directory.path());
+        QVERIFY(writeFile(directory.filePath("notes.txt")));
+        QVERIFY(writeFile(directory.filePath("paper.pdf"), "%PDF-1.4\n"));
+        QVERIFY(writeFile(directory.filePath("setup.exe"), "MZ"));
+        QVERIFY(writeFile(directory.filePath("start.sh"), "#!/bin/sh\nexit 0\n"));
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), directory.filePath("program")));
+        for (const auto &name : shownNames(url))
+            QVERIFY(makeExecutable(directory.filePath(name)));
+        const auto rows = FolderContentModel::snapshot(url).value("entries").toList();
+        QCOMPARE(rows.size(), 5);
+        for (const auto &value : rows)
+        {
+            const auto entry = value.toMap();
+            const QString name = entry.value("name").toString();
+            const bool document = name == "notes.txt" || name == "paper.pdf";
+            QVERIFY2(entry.value("selectable").toBool() == document, qPrintable(name));
+            QCOMPARE(entry.value("blockedReason").toString(), document ? QString() : QStringLiteral("executable-entry"));
+            QCOMPARE(!FolderContentModel::resolveChild(url, entry.value("id").toString()).isEmpty(), document);
+        }
+    }
+
+    // The 48 a long folder shows are the first in the order asked for, out of
+    // all it holds, and one that is not shown opens too: the folder may have
+    // changed since it was.
+    void aLongFolderShowsTheFirstInItsOrder()
+    {
+        using ArchDock::FolderOrder;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto url = QUrl::fromLocalFile(directory.path());
+        constexpr int count = FolderContentModel::EntryLimit + 40;
+        const QDateTime now = QDateTime::currentDateTime();
+        const auto nameOf = [](int index)
+        {
+            return QStringLiteral("file-%1.%2").arg(index, 3, 10, QLatin1Char('0'))
+                .arg(index % 2 ? QStringLiteral("aaa") : QStringLiteral("bbb"));
+        };
+        // The later a file's name, the newer and the smaller it is.
+        for (int step = 0; step < count; ++step)
+        {
+            const int index = (step * 37) % count;
+            QFile file(directory.filePath(nameOf(index)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write(QByteArray(1 + count - index, 'x')) > 0);
+            QVERIFY(file.flush());
+            QVERIFY(file.setFileTime(now.addSecs(60 * (index - count)), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(QDir(directory.path()).mkdir("zz folder"));
+
+        const auto expected = [&](const std::function<int(int)> &indexAt, int size)
+        {
+            QStringList names;
+            for (int place = 0; place < size; ++place)
+                names.append(nameOf(indexAt(place)));
+            return names;
+        };
+        constexpr int beside = FolderContentModel::EntryLimit - 1;
+        const QStringList folder{QStringLiteral("zz folder")};
+        const auto same = [](int place) { return place; };
+        const auto fromTheEnd = [](int place) { return count - 1 - place; };
+        QCOMPARE(shownNames(url), folder + expected(same, beside));
+        QCOMPARE(shownNames(url, {"name", true, true}), folder + expected(fromTheEnd, beside));
+        QCOMPARE(shownNames(url, {"name", false, false}), expected(same, FolderContentModel::EntryLimit));
+        QCOMPARE(shownNames(url, {"date", true, true}), folder + expected(fromTheEnd, beside));
+        QCOMPARE(shownNames(url, {"size", false, true}), folder + expected(fromTheEnd, beside));
+        const QStringList byType = shownNames(url, {"type", false, true});
+        QCOMPARE(byType.mid(1, count / 2), expected([](int place) { return 2 * place + 1; }, count / 2));
+        QCOMPARE(byType.mid(1 + count / 2), expected([](int place) { return 2 * place; }, beside - count / 2));
+
+        const QString last = nameOf(count - 1);
+        QVERIFY(!shownNames(url).contains(last));
+        const auto newest = FolderContentModel::snapshot(url, {"date", true, false}).value("entries").toList();
+        const auto child = std::find_if(newest.cbegin(), newest.cend(), [&last](const QVariant &value)
+                                        { return value.toMap().value("name").toString() == last; });
+        QVERIFY(child != newest.cend());
+        QString error;
+        QCOMPARE(FolderContentModel::resolveChild(url, child->toMap().value("id").toString(), &error),
+                 QUrl::fromLocalFile(directory.filePath(last)));
+        QVERIFY(error.isEmpty());
+
+        // Only a name listed directly in the folder is one of its children.
+        QVERIFY(writeFile(directory.filePath(".hidden")));
+        QVERIFY(writeFile(directory.filePath("zz folder/inside.txt")));
+        const QString address = QStringLiteral("folder-child:") + url.toString(QUrl::FullyEncoded);
+        for (const char *name : {"", "/", "/.", "/..", "/.hidden", "/zz%20folder/inside.txt", "/zz%20folder/../file-000.bbb"})
+        {
+            QVERIFY(FolderContentModel::resolveChild(url, address + QLatin1String(name), &error).isEmpty());
+            QCOMPARE(error, QStringLiteral("child-not-listed"));
+        }
+    }
+
+    // Which paths lie on a network drive is read from the mounts' text: only
+    // those are asked about.
+    void onlyNetworkDrivesAreAsked()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
+                        "40 22 0:50 / /srv/My\\040Files rw,relatime shared:9 master:3 - nfs4 box:/files rw\n"
+                        "41 40 8:17 / /srv/My\\040Files/stick rw - vfat /dev/sdb1 rw\n"
+                        "42 22 0:51 / /home/one/remote rw - fuse.sshfs one@box:/ rw\n"
+                        "43 22 0:52 / /srv/web rw - fuse https://box/dav rw\n"
+                        "44 22 0:53 / /srv/over rw - cifs //box/over rw\n"
+                        "45 44 8:33 / /srv/over rw - ext4 /dev/sdc1 rw\n"
+                        "46 22 0:54 / /srv/image rw - fuse.fuseiso fuseiso rw\n"
+                        "a line cut short\n");
+        drive->answers.release(100);
+        ArchDock::NetworkDrives drives(PlayedDrive::system(drive));
+        for (const char *path : {"/", "/etc/fstab", "/srv/My FilesToo/a", "/srv/My Files/stick/a.txt", "/srv/over/a",
+                                 "/srv/image/a", "/home/one/remotely", "relative/remote", ""})
+            QVERIFY(drives.answers(QString::fromLatin1(path)));
+        QCOMPARE(drive->asked.load(), 0);
+        int asked = 0;
+        for (const char *path : {"/srv/My Files", "/home/one/remote/deep/a.txt", "/srv/web/a"})
+        {
+            QVERIFY(drives.answers(QString::fromLatin1(path)));
+            QCOMPARE(drive->asked.load(), ++asked);
+        }
+        // An answer holds for a while: one question for a panel's entries.
+        QVERIFY(drives.answers(QStringLiteral("/srv/My Files/other/b.txt")));
+        QCOMPARE(drive->asked.load(), asked);
+    }
+
+    // A drive that does not answer is waited for once and counts as away
+    // until it does; then those who asked are told.
+    void aSilentDriveIsAwayUntilItAnswers()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("40 22 0:50 / /srv/files rw - nfs box:/files rw\n");
+        const QString path = QStringLiteral("/srv/files/a.txt");
+        ArchDock::NetworkDrives drives(PlayedDrive::system(drive));
+        QSignalSpy back(&drives, &ArchDock::NetworkDrives::answeredAgain);
+        QVERIFY(!drives.answers(path));
+        QElapsedTimer timer;
+        timer.start();
+        for (int again = 0; again < 20; ++again)
+            QVERIFY(!drives.answers(path));
+        QVERIFY2(timer.elapsed() < 200, "it is not waited for again");
+        QCOMPARE(drive->asked.load(), 1);
+        // It says no, and is asked on until it says yes.
+        drive->usable = false;
+        drive->answers.release(1);
+        QTRY_COMPARE(drive->asked.load(), 2);
+        QVERIFY(!drives.answers(path));
+        QCOMPARE(back.size(), 0);
+        drive->usable = true;
+        drive->answers.release(1);
+        QTRY_COMPARE(back.size(), 1);
+        drive->answers.release(1);
+        QVERIFY(drives.answers(path));
+        QCOMPARE(drive->asked.load(), 3);
+
+        // Taken off while it was away: told as well, and asked no more.
+        drives.setSystem(PlayedDrive::system(drive));
+        drive->usable = false;
+        QVERIFY(!drives.answers(path));
+        drive->setTable("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n");
+        drive->answers.release(1);
+        QTRY_COMPARE(back.size(), 2);
+        QCOMPARE(drive->asked.load(), 4);
+    }
+
+    // Arch Dock ends while a drive is still being asked: nothing waits for it.
+    void aSilentDriveHoldsUpNoEnd()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("40 22 0:50 / /srv/files rw - nfs box:/files rw\n");
+        {
+            ArchDock::NetworkDrives drives(PlayedDrive::system(drive));
+            QVERIFY(!drives.answers(QStringLiteral("/srv/files")));
+        }
+        QCOMPARE(drive->asked.load(), 1);
+        drive->answers.release(1);
+        QTest::qWait(50);
+        QCOMPARE(drive->asked.load(), 1);
+    }
+
+    // A folder on such a drive is one that cannot be read.
+    void aFolderOnASilentDriveIsUnavailable()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(writeFile(directory.filePath("a.txt")));
+        const auto url = QUrl::fromLocalFile(directory.path());
+        const QString child = FolderContentModel::snapshot(url).value("entries").toList().first()
+                                  .toMap().value("id").toString();
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("40 22 0:50 / " + QFile::encodeName(directory.path()) + " rw - nfs box:/files rw\n");
+        auto &drives = ArchDock::NetworkDrives::instance();
+        drives.setSystem(PlayedDrive::system(drive));
+        const auto restore = qScopeGuard([&]
+        {
+            drives.setSystem(ArchDock::NetworkDriveSystem::ofThisComputer());
+            drive->answers.release(100);
+        });
+        const auto snapshot = FolderContentModel::snapshot(url);
+        QCOMPARE(snapshot.value("status").toString(), QStringLiteral("unavailable"));
+        QCOMPARE(snapshot.value("errorCode").toString(), QStringLiteral("folder-unreadable"));
+        QVERIFY(snapshot.value("entries").toList().isEmpty());
+        QString error;
+        QVERIFY(FolderContentModel::resolveChild(url, child, &error).isEmpty());
+        QCOMPARE(error, QStringLiteral("folder-unreadable"));
+        QSignalSpy back(&drives, &ArchDock::NetworkDrives::answeredAgain);
+        drive->answers.release(100);
+        QTRY_COMPARE(back.size(), 1);
+        QCOMPARE(FolderContentModel::snapshot(url).value("entries").toList().size(), 1);
     }
 
     void boundsLargeFoldersAndReportsTruncation()

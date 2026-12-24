@@ -360,7 +360,8 @@ public slots:
     // an edge panel (`capacity`, -1 for a shape that grows with its icons) and how many it has (`count`), with
     // the least radius and the largest icon size its icons fit at, how
     // much of its track its icons get as drawn (`seen`), and why none of its
-    // own icons can be changed now, if so (`changeRefusal`).
+    // own icons can be changed now, if so (`changeRefusal`), nor any icon
+    // while Arch Dock is being updated (`updateRefusal`).
     [[nodiscard]] QVariantMap panelIconRoom(const QString &panelId) const;
     bool removePanelEntry(const QString &panelId, const QString &entryId);
     bool movePanelEntryBefore(const QString &panelId,

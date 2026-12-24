@@ -277,6 +277,35 @@ PlasmaCore.Dialog {
         const shape = build(origin, facing, atFolder)
         return shape && !shape.hidden ? shape : null
     }
+    // Where the notice of a long folder stands, on the screen: beside its
+    // contents at rest, on the side they open to, clear of the panels
+    // (`clear`, of a rectangle) where that can be. Null when there is no room
+    // beside them.
+    function noticePlace(centre, area, clear) {
+        const still = snapshot && snapshot.truncated === true ? content.drawnBounds(true) : null
+        if (!still) return null
+        const size = content.noticeSize, gap = 4
+        const box = { x: still.x + root.x, y: still.y + root.y, width: still.width, height: still.height }
+        const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        const at = function(x, y) {
+            return { x: Math.max(area.x, Math.min(x, area.x + area.width - size.width)), y: y,
+                     width: size.width, height: size.height }
+        }
+        const above = at(middle.x - size.width / 2, box.y - gap - size.height)
+        const below = at(middle.x - size.width / 2, box.y + box.height + gap)
+        const right = { x: box.x + box.width + gap, y: middle.y - size.height / 2, width: size.width, height: size.height }
+        const left = { x: box.x - gap - size.width, y: middle.y - size.height / 2, width: size.width, height: size.height }
+        const upwards = middle.y <= centre.y
+        const sideways = Math.abs(middle.x - centre.x) > Math.abs(middle.y - centre.y)
+        const outward = middle.x >= centre.x ? right : left, inward = middle.x >= centre.x ? left : right
+        const places = (sideways ? [upwards ? above : below, upwards ? below : above, outward, inward]
+                                 : [upwards ? above : below, outward, inward, upwards ? below : above])
+            .filter(function(place) {
+                return place.x >= area.x && place.x + place.width <= area.x + area.width
+                    && place.y >= area.y && place.y + place.height <= area.y + area.height
+            })
+        return places.find(clear) || places[0] || null
+    }
     function openFolder() {
         if (!interactionAllowed || !folderItem) return false
         // A folder opened while the last one is shown or closing keeps the
@@ -639,6 +668,11 @@ PlasmaCore.Dialog {
         const drawn = content.drawnBounds()
         if (drawn)
             rectangles.push({ x: drawn.x + root.x, y: drawn.y + root.y, width: drawn.width, height: drawn.height })
+        const notice = noticePlace(centre, area, function(place) {
+            return !overOther(place) && !LayoutEngine.rectTouchesKeepOut(place, keep, keepOutMargin)
+        })
+        content.noticeCorner = notice ? { x: notice.x - centre.x, y: notice.y - centre.y } : null
+        if (notice) rectangles.push(notice)
         const bounds = LayoutEngine.unitedBounds(rectangles)
         // The window stays on the screen, where Plasma puts it as asked: one
         // that reached past an edge would be moved, or flipped to the

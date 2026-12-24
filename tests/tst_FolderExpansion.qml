@@ -1198,6 +1198,47 @@ TestCase {
         verify(item.track.entries[47].onTrack)
         compare(selection.count, 0, "browsing never opens a child")
     }
+    function iconSceneOf(child) {
+        for (const part of child.children)
+            if (part.restingIconRect !== undefined) return part
+        return null
+    }
+    // The contents asked for again with the thumbnails made meanwhile: each
+    // child stays and takes its picture, so a press begun on one still opens
+    // it. Contents with other children are drawn anew.
+    function test_newPicturesKeepTheChildren_data() {
+        return [{ tag: "popup", along: false }, { tag: "along-the-dock", along: true }]
+    }
+    function test_newPicturesKeepTheChildren(data) {
+        const item = data.along ? track(5) : popup("grid", 5)
+        const count = 5, kept = []
+        for (let index = 0; index < count; ++index)
+            kept.push(findChild(item, "folder-child-" + index))
+        const pressed = kept[1]
+        const at = [pressed.width / 2, 24]
+        mousePress(pressed, at[0], at[1])
+        const made = rows(count)
+        made[1].iconName = "image-x-generic"
+        made[1].displayName = "A picture"
+        made[2].selectable = true
+        item.snapshot = { status: "ready", entries: made }
+        wait(20)
+        for (let index = 0; index < count; ++index)
+            verify(findChild(item, "folder-child-" + index) === kept[index], "child " + index + " stays")
+        compare(iconSceneOf(pressed).entry.iconName, "image-x-generic")
+        compare(iconSceneOf(kept[2]).disabled, false)
+        compare(findChild(pressed, "folder-name-1").text, "A picture")
+        mouseRelease(pressed, at[0], at[1])
+        compare(selection.count, 1, "the press begun before opens its child")
+        compare(selection.signalArguments[0][0], "child-1")
+        // Fewer children, and others.
+        const others = rows(2).map(function(row) { return Object.assign({}, row, { id: "other-" + row.id }) })
+        item.snapshot = { status: "ready", entries: others }
+        wait(20)
+        verify(findChild(item, "folder-child-0") !== kept[0], "another folder's child is a new one")
+        compare(findChild(item, "folder-child-2"), null)
+        compare(item.selectedChildId, "other-child-0")
+    }
     function test_trackUnfoldsFromTheFolder() {
         const item = track(3, false)
         const start = childCentre(item, 1)
@@ -1357,6 +1398,59 @@ TestCase {
                                          item.standLayout.above * child.drawnScale, size, size)],
                 ["name", name.mapToItem(item, (name.width - name.contentWidth) / 2, 0,
                                         name.contentWidth, name.contentHeight)]]
+    }
+    // A folder that holds more than its opening shows says so beside its
+    // contents: over no child or name, and whole inside its window.
+    function test_aLongFolderSaysSoBesideItsContents_data() {
+        return [{ tag: "along-the-dock", layout: "track" }, { tag: "fan", layout: "fan" }]
+    }
+    function test_aLongFolderSaysSoBesideItsContents(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = screen.width / 2 - icon.width / 2
+        icon.y = screen.height * 0.8 - icon.height / 2
+        // A dock below the folder, which opens upwards.
+        const centre = Qt.point(icon.x + icon.width / 2, icon.y + icon.height / 2 + 150)
+        const samples = []
+        for (let k = 0; k < 91; ++k) {
+            const a = -Math.PI / 2 - Math.PI / 6 + Math.PI / 3 * k / 90
+            samples.push({ x: centre.x + 214 * Math.cos(a), y: centre.y + 214 * Math.sin(a), scale: 1 })
+        }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 32, reducedMotion: true, showNames: true, folderLayout: data.layout,
+            trackSamples: function() { return samples },
+            snapshot: { status: "ready", entries: rows(48), truncated: true }
+        })
+        const content = host.mainItem
+        verify(host.openFolder())
+        tryCompare(host, "visible", true)
+        verify(waitForRendering(content))
+        const notice = findChild(content, "folderTrackPageNotice")
+        verify(notice !== null)
+        verify(notice.visible && notice.opacity === 1)
+        verify(notice.text.indexOf("48") >= 0)
+        verify(notice.x >= -0.5 && notice.y >= -0.5 && notice.x + notice.width <= content.width + 0.5
+               && notice.y + notice.height <= content.height + 0.5, "inside its window")
+        let shown = 0
+        for (let index = 0; index < 48; ++index) {
+            const child = findChild(content, "folder-child-" + index)
+            if (child.opacity < 0.05) continue
+            ++shown
+            for (const [part, rect] of drawnParts(content, child, index))
+                verify(rect.x >= notice.x + notice.width || rect.x + rect.width <= notice.x
+                       || rect.y >= notice.y + notice.height || rect.y + rect.height <= notice.y,
+                       "clear of child " + index + "'s " + part)
+        }
+        verify(shown > 0)
+        // A folder shown whole says nothing.
+        host.snapshot = { status: "ready", entries: rows(4), truncated: false }
+        verify(host.openFolder())
+        verify(!notice.visible)
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
     }
     // drawnBounds() holds everything the children draw over the whole
     // opening, every frame of it, as far past their places as the motion

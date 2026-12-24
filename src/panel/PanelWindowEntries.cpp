@@ -8,6 +8,7 @@
 
 #include "../model/IconEntryIdentity.h"
 #include "../model/FolderContentModel.h"
+#include "../model/NetworkDrives.h"
 #include "IconOverrideTransaction.h"
 
 #include <KDesktopFile>
@@ -139,7 +140,7 @@ bool PanelWindow::holdsOwnApplication(const ArchDock::PanelDefinition &definitio
             continue;
         }
         const QFileInfo info(url.toLocalFile());
-        if (info.isFile() && desktopEntryFile(info)
+        if (desktopEntryFile(info) && ArchDock::NetworkDrives::pathExists(info.filePath()) && info.isFile()
             && KDesktopFile(info.absoluteFilePath()).hasApplicationType())
         {
             return true;
@@ -182,7 +183,7 @@ QVariantList PanelWindow::freePanelEntries(
             if (ArchDock::PanelContent::isUrlEntryId(entryId))
             {
                 const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
-                if (!url.isLocalFile() || !QFileInfo::exists(url.toLocalFile()))
+                if (!url.isLocalFile() || !ArchDock::NetworkDrives::pathExists(url.toLocalFile()))
                 {
                     continue;
                 }
@@ -957,7 +958,9 @@ QVariantMap PanelWindow::panelIconRoom(const QString &panelId) const
             {QStringLiteral("seen"), seen},
             {QStringLiteral("minimumRadius"), radius ? *radius : -1},
             {QStringLiteral("maximumIconSize"), size ? *size : -1},
-            {QStringLiteral("changeRefusal"), profileBusy() ? profileRefusal() : presetTrialRefusal(panelId)}};
+            {QStringLiteral("changeRefusal"), profileBusy() ? profileRefusal() : presetTrialRefusal(panelId)},
+            {QStringLiteral("updateRefusal"), ArchDock::Updates::UpdateHold::held()
+                 ? ArchDock::Updates::UpdateHold::refusal() : QString{}}};
 }
 
 bool PanelWindow::addPanelEntries(const QString &panelId, const QStringList &entries)
@@ -1001,7 +1004,7 @@ bool PanelWindow::addOwnEntries(const QString &panelId, const QStringList &entri
             }
             url = QUrl::fromLocalFile(desktopFile);
         }
-        if (!url.isLocalFile() || !QFileInfo::exists(url.toLocalFile()))
+        if (!url.isLocalFile() || !ArchDock::NetworkDrives::pathExists(url.toLocalFile()))
         {
             continue;
         }
@@ -1021,7 +1024,17 @@ bool PanelWindow::setPanelDecorationSeat(const QString &panelId, const QString &
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition || !presetTrialRefusal(panelId).isEmpty())
         return false;
-    QVariantMap values{{QStringLiteral("panelDecorationSeat"), entryId.trimmed()}};
+    // Only an icon this panel shows can sit there: another's id would leave
+    // the seat empty.
+    const QString seated = entryId.trimmed();
+    if (!seated.isEmpty())
+    {
+        const QVariantList entries = contentEntries(*definition);
+        if (std::none_of(entries.cbegin(), entries.cend(), [&seated](const QVariant &value)
+                         { return value.toMap().value(QStringLiteral("appId")).toString() == seated; }))
+            return false;
+    }
+    QVariantMap values{{QStringLiteral("panelDecorationSeat"), seated}};
     // An icon leaving the seat goes back to the row: a full panel grows to
     // hold it there.
     ArchDock::PanelDefinition freed = *definition;
@@ -1179,11 +1192,13 @@ bool folderPreviewMade(const QString &path)
     return QFileInfo(path).size() > 0;
 }
 
-QString childSuffix(const QVariantMap &child)
+// The order the folder's icon asks for (Icons > Sort By), folders first
+// unless told otherwise.
+ArchDock::FolderOrder folderOrder(const QVariantMap &view)
 {
-    const QString name = child.value(QStringLiteral("name")).toString();
-    const int dot = name.lastIndexOf(QLatin1Char('.'));
-    return dot > 0 ? name.mid(dot + 1).toLower() : QString{};
+    return {view.value(QStringLiteral("sort"), QStringLiteral("name")).toString(),
+            view.value(QStringLiteral("descending")).toBool(),
+            view.value(QStringLiteral("foldersFirst"), true).toBool()};
 }
 }
 
@@ -1201,39 +1216,15 @@ QVariantMap PanelWindow::panelFolderEntry(const QString &panelId, const QString 
 QVariantMap PanelWindow::panelFolderSnapshot(const QString &panelId, const QString &appId) const
 {
     const QUrl folder = panelFolderUrl(panelId, appId);
-    QVariantMap result = ArchDock::FolderContentModel::snapshot(folder);
+    // In the order the folder's icon asks for, and with the children's
+    // thumbnails for pictures when it asks for previews and they are made
+    // already.
+    const QVariantMap view = panelFolderEntry(panelId, appId).value(QStringLiteral("folderView")).toMap();
+    QVariantMap result = ArchDock::FolderContentModel::snapshot(folder, folderOrder(view));
     if (folder.isEmpty())
         result[QStringLiteral("errorCode")] = QStringLiteral("folder-entry-unavailable");
-    // In the order the folder's icon asks for (Icons > Sort By), folders
-    // first unless told otherwise, and with the children's thumbnails for
-    // pictures when it asks for previews and they are made already.
-    const QVariantMap view = panelFolderEntry(panelId, appId).value(QStringLiteral("folderView")).toMap();
-    const QString sort = view.value(QStringLiteral("sort"), QStringLiteral("name")).toString();
-    const bool descending = view.value(QStringLiteral("descending")).toBool();
-    const bool foldersFirst = view.value(QStringLiteral("foldersFirst"), true).toBool();
     const bool previews = view.value(QStringLiteral("previews")).toBool();
     QVariantList entries = result.value(QStringLiteral("entries")).toList();
-    std::stable_sort(entries.begin(), entries.end(), [&](const QVariant &a, const QVariant &b)
-    {
-        const QVariantMap left = a.toMap(), right = b.toMap();
-        const bool leftFolder = left.value(QStringLiteral("isDirectory")).toBool();
-        const bool rightFolder = right.value(QStringLiteral("isDirectory")).toBool();
-        if (foldersFirst && leftFolder != rightFolder)
-            return leftFolder;
-        int order = 0;
-        if (sort == QStringLiteral("type"))
-            order = QString::compare(childSuffix(left), childSuffix(right));
-        else if (sort == QStringLiteral("date"))
-            order = left.value(QStringLiteral("modified")).toLongLong() < right.value(QStringLiteral("modified")).toLongLong() ? -1
-                : left.value(QStringLiteral("modified")).toLongLong() > right.value(QStringLiteral("modified")).toLongLong() ? 1 : 0;
-        else if (sort == QStringLiteral("size"))
-            order = left.value(QStringLiteral("size")).toLongLong() < right.value(QStringLiteral("size")).toLongLong() ? -1
-                : left.value(QStringLiteral("size")).toLongLong() > right.value(QStringLiteral("size")).toLongLong() ? 1 : 0;
-        if (order == 0)
-            order = left.value(QStringLiteral("name")).toString().toLower()
-                .localeAwareCompare(right.value(QStringLiteral("name")).toString().toLower());
-        return descending ? order > 0 : order < 0;
-    });
     int pending = 0;
     if (previews)
         for (QVariant &value : entries)
@@ -1289,7 +1280,10 @@ bool PanelWindow::requestFolderPreviews(const QString &panelId, const QString &a
         return false;
     QDir().mkpath(folderPreviewsFolder());
     dropOldFolderPreviews();
-    const QVariantList entries = ArchDock::FolderContentModel::snapshot(folder).value(QStringLiteral("entries")).toList();
+    // For the children the opening shows.
+    const QVariantMap view = panelFolderEntry(panelId, appId).value(QStringLiteral("folderView")).toMap();
+    const QVariantList entries = ArchDock::FolderContentModel::snapshot(folder, folderOrder(view))
+        .value(QStringLiteral("entries")).toList();
     KFileItemList items;
     QHash<QUrl, QString> paths;
     for (const QVariant &value : entries)

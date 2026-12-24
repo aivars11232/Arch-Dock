@@ -674,7 +674,10 @@ Item {
                 } else if (!entryHitMask.contains(Qt.point(mouse.x, mouse.y))) {
                     const target = root.nearestEntry(point);
                     if (!target) {
-                        dragProxy.Drag.drop();
+                        // Near none of this panel's icons and not on its
+                        // seat: only another panel on the desktop could take
+                        // it, and that one has no such icon.
+                        dragProxy.Drag.cancel();
                     } else if (target !== root) {
                         const appId = String(root.entry.appId);
                         // Taken out of the decoration's seat, it stands in

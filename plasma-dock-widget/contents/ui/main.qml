@@ -1077,12 +1077,17 @@ PlasmoidItem {
     // many as it may, say so on the panel for a few seconds. So does a change
     // of the panel's own settings (`ownChange`: its own icons, or its seat)
     // refused while a preview runs on the panel, or a profile change is
-    // under way or waits to be recovered.
+    // under way or waits to be recovered. While Arch Dock is being updated
+    // every change is refused, shared icons included.
     property string fullNotice: ""
     function explainRefusedDrop(added, ownChange = ownsEntries) {
         callDock("panelIconRoom", [panelId], function(reply) {
             const room = normalizeReply(reply);
             if (!room || room.success !== true) return;
+            if (String(room.updateRefusal || "").length > 0) {
+                showRefusal(String(room.updateRefusal));
+                return;
+            }
             if (ownChange && String(room.changeRefusal || "").length > 0) {
                 showRefusal(String(room.changeRefusal));
                 return;
@@ -1141,8 +1146,9 @@ PlasmoidItem {
         callDock("setPanelFolderView", [panelId, String(appId), values], function(reply) {
             refreshEntries();
             const result = normalizeReply(reply);
-            if (result && ["preset-audition-active", "profile-recovery-or-apply-active"].includes(result.errorCode))
-                showRefusal(String(result.errorMessage));
+            if (result && ["preset-audition-active", "profile-recovery-or-apply-active", "update-active"]
+                    .includes(result.errorCode))
+                showRefusal(String(result.errorMessage || result.message));
         });
     }
     function openIconProperties(entry) {
