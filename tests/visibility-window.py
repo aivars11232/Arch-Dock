@@ -4532,8 +4532,11 @@ def run_interaction_matrix(free_panel):
 
             outcome = panel_call("activateDockEntryOutcome", "(s)", (app_ids["bottom"],))
             assert outcome["outcome"] == "succeeded", outcome
+            # Both panels show the one outcome, for five seconds: seen on both
+            # before either is changed, which can take longer than that.
+            wait_for(lambda: all(overlay(panel).get("temporary") for panel in panels),
+                     "actual launch outcome rendered on both panels")
             for panel in panels:
-                wait_for(lambda: overlay(panel).get("temporary"), "actual launch outcome rendered")
                 preferences = {"showBadges": False, "showProgress": False, "showTemporaryStatus": False}
                 configure(panel, preferences)
                 wait_for(lambda: overlay(panel) and not any(overlay(panel).get(key)
