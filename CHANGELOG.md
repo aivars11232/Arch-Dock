@@ -85,7 +85,8 @@ what that brought up is corrected too.
   stands in the row again.
 - **Spacing only moves icons apart.** On edge panels and bars it also made
   them bigger or smaller, up to past the panel. A panel with a Spacing other
-  than 8 shows its icons at the size you set now.
+  than 8 shows its icons at the size you set now. On Star and Spiral panels,
+  where it moves no icon, Panel Studio does not show it.
 - The icon under the pointer stays magnified, and its window list open, when
   applications open or close beside it or the pointer moves on quickly. An
   icon drawn past the box of a free 3D panel counts as part of the panel.
@@ -176,7 +177,8 @@ what that brought up is corrected too.
   one that is open, and says so; anything else was pinned there unseen.
 - **A network drive whose server is gone no longer stops the panels** and
   Panel Studio. What is pinned from it is away until the drive answers, and
-  comes back by itself.
+  comes back by itself. The same holds for a drive mounted inside a folder you
+  open: it is shown there and cannot be opened until it answers.
 - While Arch Dock is being updated, a panel says so when you drop, move or
   remove an icon there or change how a folder shows its contents.
 

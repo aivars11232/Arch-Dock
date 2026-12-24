@@ -1,6 +1,6 @@
 # Arch Dock current state
 
-## Bug scan: about 250 faults corrected — 2026-12-23
+## Bug scan: about 260 faults corrected — 2026-12-24
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
@@ -14,8 +14,9 @@ Panel Studio's states, bars, every layout's numbers, updating and what
 happens when a start or a change is cut short (27 more), and an eighth by
 those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
-that round's corrections alone, found 4. The list with each
-cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs
+that round's corrections alone, found 4. Pictures of every shape in every look
+showed 4 more, and a tenth reading, of the last corrections, 5 rare ones. The
+list with each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs
 to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -80,6 +81,14 @@ to know:
   asked once more: one that had to wake up is quick then and is back, one that
   is slow each time stays away. A drive that stays away is asked again after
   15 s, then half as often each time, down to once in 5 minutes.
+  A drive mounted anew at the same place (another mount number) is asked
+  anew. Where one mount holds the shares of many servers (an indirect
+  automount, gvfs) each share is asked about by itself. An opened folder asks
+  for every entry before it reads anything of it (`NetworkDrives::entry`), all
+  its drives at once (`askInside`). An automount point is neither asked, which
+  would mount it, nor looked at, which waits for a mount under way, until it
+  is opened. While a drive in an open folder is away the opening asks for its
+  contents again for 15 s (`folderRefresh` in the applet).
   The pictures of icons and panels are not asked this way yet.
 - When the active panel is gone, `PanelRegistry::fallbackActivePanelId` picks
   Bottom if it is there, else the first panel shown, else the first there is.

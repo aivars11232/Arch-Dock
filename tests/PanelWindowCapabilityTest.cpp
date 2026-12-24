@@ -1321,6 +1321,7 @@ private slots:
     void studioPlainSurfaceOffers3DWhereItWorks();
     void studioPicturesComeAndGo();
     void wholePanelRotationFieldsAreGatedByTheResolver();
+    void spacingIsHiddenWhereItMovesNothing();
     void studioMotionAndDirectionRows();
     void studioPagePictures();
     void settingsAudit();
@@ -2550,7 +2551,7 @@ void PanelWindowCapabilityTest::iconsOnASilentNetworkDriveKeepTheirPlace()
     const auto answers = std::make_shared<QSemaphore>();
     ArchDock::NetworkDriveSystem system;
     system.mountTable = [line = "40 22 0:50 / " + QFile::encodeName(far.path()) + " rw - nfs4 box:/files rw\n"] { return line; };
-    system.responds = [answers](const QString &) { answers->acquire(); return true; };
+    system.responds = [answers](const QString &, bool) { answers->acquire(); return true; };
     system.patienceMs = 100;
     auto &drives = ArchDock::NetworkDrives::instance();
     drives.setSystem(system);
@@ -13871,6 +13872,41 @@ void PanelWindowCapabilityTest::freePanelContentFollowsItsRecordAndOrdersItsOwnE
 // the host can turn the scene. A native edge panel never sees them; a free
 // radial panel does, with the static angle carrying the resolved degree range
 // and the speed keeping its own schema bounds.
+// Spacing is shown where it moves an icon: not on a spiral or a star, whose
+// shape places them, unless a star's icons stand clear of a hilt.
+void PanelWindowCapabilityTest::spacingIsHiddenWhereItMovesNothing()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto shown = [&](const QString &panel) {
+        const QVariantMap snapshot = window.panelSettingsEditorSnapshot(panel, QStringLiteral("studio"));
+        for (const QVariant &value : snapshot.value(QStringLiteral("panelFields")).toList())
+            if (value.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("spacing"))
+                return !value.toMap().value(QStringLiteral("inactive")).toBool();
+        return false;
+    };
+    QVERIFY(shown(QStringLiteral("bottom")));
+    const QString free = registry->addFreePanel();
+    for (const char *layout : {"horizontal", "ring", "arc", "polygon", "mobius", "grid", "vertical-curve"})
+    {
+        QVERIFY(registry->updatePanelChecked(free, {{QStringLiteral("layout"), QString::fromLatin1(layout)}}));
+        QVERIFY2(shown(free), layout);
+    }
+    for (const char *layout : {"spiral", "star"})
+    {
+        QVERIFY(registry->updatePanelChecked(free, {{QStringLiteral("layout"), QString::fromLatin1(layout)}}));
+        QVERIFY2(!shown(free), layout);
+    }
+    QVERIFY(registry->updatePanelChecked(free, {{QStringLiteral("rendererTier"), QStringLiteral("procedural2d")},
+        {QStringLiteral("panelDecoration"), QStringLiteral("twin-plasma-blade")}}));
+    QVERIFY2(shown(free), "a star with a hilt");
+    QVERIFY(registry->updatePanelChecked(free, {{QStringLiteral("layout"), QStringLiteral("spiral")}}));
+    QVERIFY2(!shown(free), "a spiral wears the blade without its hilt");
+}
+
 void PanelWindowCapabilityTest::wholePanelRotationFieldsAreGatedByTheResolver()
 {
     QQmlApplicationEngine engine;

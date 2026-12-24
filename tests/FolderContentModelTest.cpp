@@ -66,7 +66,7 @@ struct PlayedDrive
             const std::lock_guard<std::mutex> lock(drive->mutex);
             return drive->table;
         };
-        system.responds = [drive](const QString &)
+        system.responds = [drive](const QString &, bool)
         {
             ++drive->asked;
             drive->answers.acquire();
@@ -352,7 +352,7 @@ private slots:
         const auto asked = std::make_shared<std::atomic<int>>(0);
         ArchDock::NetworkDriveSystem system;
         system.mountTable = [] { return QByteArray("40 22 0:50 / /srv/files rw - nfs box:/files rw\n"); };
-        system.responds = [waits, asked](const QString &)
+        system.responds = [waits, asked](const QString &, bool)
         {
             ++*asked;
             QThread::msleep(waits->load());
@@ -395,6 +395,78 @@ private slots:
             const int asked = drive->asked.load();
             QVERIFY2(asked >= 3 && asked <= 15, qPrintable(QString::number(asked)));
         }
+    }
+
+    // Taken off by force and mounted again at the same place, a drive is
+    // asked anew: the first question may wait for the old mount for good.
+    void aDriveMountedAnewIsAskedAgain()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("40 22 0:50 / /srv/files rw - nfs box:/files rw\n");
+        const QString path = QStringLiteral("/srv/files/a.txt");
+        const auto oldMount = std::make_shared<QSemaphore>();
+        auto system = PlayedDrive::system(drive);
+        system.responds = [drive, oldMount](const QString &, bool)
+        {
+            if (++drive->asked == 1)
+                oldMount->acquire();
+            return true;
+        };
+        const auto release = qScopeGuard([&] { oldMount->release(1); });
+        ArchDock::NetworkDrives drives(system);
+        QSignalSpy back(&drives, &ArchDock::NetworkDrives::answeredAgain);
+        QVERIFY(!drives.answers(path));
+        drive->setTable("57 22 0:61 / /srv/files rw - nfs box:/files rw\n");
+        // The table is read again after a second.
+        QTRY_VERIFY(drives.answers(path));
+        QCOMPARE(drive->asked.load(), 2);
+        QTRY_COMPARE(back.size(), 1);
+        // What the first question hears at last is no news.
+        oldMount->release(1);
+        QTest::qWait(50);
+        QCOMPARE(back.size(), 1);
+        const int asked = drive->asked.load();
+        QVERIFY(drives.answers(path));
+        QCOMPARE(drive->asked.load(), asked);
+    }
+
+    // One mount can hold the shares of many servers: each share is asked
+    // about by itself, with a slash at its end, which starts its mount.
+    void eachShareAnswersForItself()
+    {
+        const auto asked = std::make_shared<PlayedDrive>();
+        const auto questions = std::make_shared<QStringList>();
+        asked->setTable("50 22 0:60 / /net rw - autofs -hosts rw,fd=7,timeout=300,minproto=5,maxproto=5,indirect\n"
+                        "51 22 0:61 / /srv/direct rw - autofs systemd-1 rw,fd=8,direct\n"
+                        "52 22 0:62 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw\n");
+        const auto silent = std::make_shared<QSemaphore>();
+        auto system = PlayedDrive::system(asked);
+        system.responds = [asked, questions, silent](const QString &folder, bool missingAnswers)
+        {
+            {
+                const std::lock_guard<std::mutex> lock(asked->mutex);
+                questions->append(folder + (missingAnswers ? QStringLiteral(" or missing") : QString{}));
+            }
+            if (folder.contains(QLatin1String("dead")))
+                silent->acquire();
+            return true;
+        };
+        const auto release = qScopeGuard([&] { silent->release(100); });
+        ArchDock::NetworkDrives drives(system);
+        QVERIFY(drives.answers(QStringLiteral("/net")));
+        QVERIFY(drives.answers(QStringLiteral("/net/box/files/a.txt")));
+        QVERIFY(!drives.answers(QStringLiteral("/net/dead/files/a.txt")));
+        QVERIFY(drives.answers(QStringLiteral("/net/box")));
+        QVERIFY(drives.answers(QStringLiteral("/srv/direct/a.txt")));
+        QVERIFY(drives.answers(QStringLiteral("/run/user/1000/gvfs/smb-share:server=box/a.txt")));
+        QVERIFY(!drives.answers(QStringLiteral("/run/user/1000/gvfs/smb-share:server=dead/a.txt")));
+        QVERIFY(drives.answers(QStringLiteral("/run/user/1000/gvfs/smb-share:server=box/b.txt")));
+        const std::lock_guard<std::mutex> lock(asked->mutex);
+        QCOMPARE(*questions, (QStringList{
+            QStringLiteral("/net"), QStringLiteral("/net/box/"), QStringLiteral("/net/dead/"),
+            QStringLiteral("/srv/direct"),
+            QStringLiteral("/run/user/1000/gvfs/smb-share:server=box/ or missing"),
+            QStringLiteral("/run/user/1000/gvfs/smb-share:server=dead/ or missing")}));
     }
 
     // Arch Dock ends while a drive is still being asked: nothing waits for it.
@@ -441,6 +513,115 @@ private slots:
         drive->answers.release(100);
         QTRY_COMPARE(back.size(), 1);
         QCOMPARE(FolderContentModel::snapshot(url).value("entries").toList().size(), 1);
+    }
+
+    // A silent drive mounted inside a folder is one entry that cannot be
+    // opened: the folder's others are shown and nothing waits for it, for two
+    // of them no longer than for one. A drive that is only mounted when it is
+    // opened is neither looked at nor asked until then.
+    void silentDrivesInsideAFolderAreEntriesOfIt()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        for (const char *name : {"drive", "other drive", "later", ".hidden drive"})
+            QVERIFY(QDir(directory.path()).mkdir(name));
+        QFile icon(directory.filePath("later/.directory"));
+        QVERIFY(icon.open(QIODevice::WriteOnly));
+        QVERIFY(icon.write("[Desktop Entry]\nIcon=folder-documents\n") > 0);
+        icon.close();
+        QVERIFY(writeFile(directory.filePath("a.txt")));
+        const auto url = QUrl::fromLocalFile(directory.path());
+        const auto drive = std::make_shared<PlayedDrive>();
+        const QByteArray root = QFile::encodeName(directory.path());
+        drive->setTable("40 22 0:50 / " + root + "/drive rw - nfs box:/files rw\n"
+                        "41 22 0:51 / " + root + "/other\\040drive rw - cifs //box/other rw\n"
+                        "42 22 0:52 / " + root + "/later rw - autofs systemd-1 rw,direct\n"
+                        "43 22 0:53 / " + root + "/.hidden\\040drive rw - fuse.sshfs box:/ rw\n");
+        auto system = PlayedDrive::system(drive);
+        system.patienceMs = 1000;
+        auto &drives = ArchDock::NetworkDrives::instance();
+        drives.setSystem(system);
+        const auto restore = qScopeGuard([&]
+        {
+            drives.setSystem(ArchDock::NetworkDriveSystem::ofThisComputer());
+            drive->answers.release(100);
+        });
+        const auto entries = [&url](const QString &sort)
+        {
+            QHash<QString, QVariantMap> byName;
+            for (const auto &value : FolderContentModel::snapshot(url, {.sort = sort}).value("entries").toList())
+                byName.insert(value.toMap().value("name").toString(), value.toMap());
+            return byName;
+        };
+        QElapsedTimer timer;
+        timer.start();
+        for (const char *sort : {"name", "type", "date", "size"})
+        {
+            const auto shown = entries(QString::fromLatin1(sort));
+            QCOMPARE(shown.size(), 4);
+            QVERIFY(shown.value("a.txt").value("selectable").toBool());
+            QVERIFY(!shown.value("a.txt").value("isDirectory").toBool());
+            for (const char *name : {"drive", "other drive"})
+            {
+                const auto away = shown.value(QString::fromLatin1(name));
+                QVERIFY(away.value("isDirectory").toBool());
+                QVERIFY(away.value("driveAway").toBool());
+                QVERIFY(!away.value("selectable").toBool());
+                QCOMPARE(away.value("blockedReason").toString(), QStringLiteral("child-unavailable"));
+                QCOMPARE(away.value("modified").toLongLong(), 0);
+                QString error;
+                QVERIFY(FolderContentModel::resolveChild(url, away.value("id").toString(), &error).isEmpty());
+                QCOMPARE(error, QStringLiteral("child-unavailable"));
+            }
+            const auto later = shown.value("later");
+            QVERIFY(later.value("isDirectory").toBool());
+            QVERIFY(later.value("selectable").toBool());
+            QVERIFY(!later.value("driveAway").toBool());
+            QCOMPARE(later.value("iconName").toString(), QStringLiteral("folder"));
+            QCOMPARE(later.value("modified").toLongLong(), 0);
+        }
+        QVERIFY2(timer.elapsed() < 1900, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(drive->asked.load(), 2);
+        // Opened, it is asked, and counts as away when it does not answer.
+        QString error;
+        QVERIFY(FolderContentModel::resolveChild(url, entries("name").value("later").value("id").toString(), &error)
+                    .isEmpty());
+        QCOMPARE(error, QStringLiteral("child-unavailable"));
+        QCOMPARE(drive->asked.load(), 3);
+        QVERIFY(entries("name").value("later").value("driveAway").toBool());
+        QSignalSpy back(&drives, &ArchDock::NetworkDrives::answeredAgain);
+        drive->answers.release(100);
+        QTRY_COMPARE(back.size(), 3);
+        const auto shown = entries("name");
+        for (const auto &entry : shown)
+            QVERIFY(entry.value("selectable").toBool());
+    }
+
+    // A folder on a drive that is mounted as it is opened shows what is on it
+    // at once: the mounts are read again.
+    void anAutomountedFolderIsReadAsMounted()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(writeFile(directory.filePath("a.txt")));
+        const auto drive = std::make_shared<PlayedDrive>();
+        const QByteArray root = QFile::encodeName(directory.path());
+        const QByteArray point = "42 22 0:52 / " + root + " rw - autofs systemd-1 rw,direct\n";
+        drive->setTable(point);
+        auto system = PlayedDrive::system(drive);
+        system.responds = [drive, mounted = point + "43 42 0:53 / " + root + " rw - nfs box:/files rw\n"](const QString &, bool)
+        {
+            ++drive->asked;
+            drive->setTable(mounted);
+            return true;
+        };
+        auto &drives = ArchDock::NetworkDrives::instance();
+        drives.setSystem(system);
+        const auto restore = qScopeGuard([&] { drives.setSystem(ArchDock::NetworkDriveSystem::ofThisComputer()); });
+        const auto entries = FolderContentModel::snapshot(QUrl::fromLocalFile(directory.path())).value("entries").toList();
+        QCOMPARE(entries.size(), 1);
+        QVERIFY(!entries.first().toMap().value("isDirectory").toBool());
+        QVERIFY(entries.first().toMap().value("selectable").toBool());
     }
 
     void boundsLargeFoldersAndReportsTruncation()

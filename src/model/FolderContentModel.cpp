@@ -75,6 +75,30 @@ bool isProgram(const QFileInfo &file, const QMimeDatabase &mimeDatabase)
 
 QVariantMap childEntry(const QFileInfo &file, const QMimeDatabase &mimeDatabase)
 {
+    const QString path = file.absoluteFilePath();
+    const QString url = childAddress(path);
+    QVariantMap entry{
+        {QStringLiteral("id"), childPrefix + url},
+        {QStringLiteral("url"), url},
+        {QStringLiteral("name"), file.fileName()},
+        {QStringLiteral("displayName"), file.fileName()}};
+    // Another drive may be mounted there: reading anything of one that does
+    // not answer would hold up the panel as long as the drive does.
+    const NetworkDrives::Entry state = NetworkDrives::instance().entry(path);
+    if (state != NetworkDrives::Entry::Answers)
+    {
+        const bool away = state == NetworkDrives::Entry::Away;
+        entry.insert({
+            {QStringLiteral("isDirectory"), true},
+            {QStringLiteral("iconName"), QStringLiteral("folder")},
+            {QStringLiteral("selectable"), !away},
+            {QStringLiteral("blockedReason"), away ? QStringLiteral("child-unavailable") : QString{}},
+            {QStringLiteral("driveAway"), away},
+            {QStringLiteral("modified"), qint64(0)},
+            {QStringLiteral("size"), qint64(0)}});
+        return entry;
+    }
+
     QString blocked;
     if (file.isSymLink())
         blocked = QStringLiteral("symbolic-link");
@@ -85,21 +109,16 @@ QVariantMap childEntry(const QFileInfo &file, const QMimeDatabase &mimeDatabase)
     else if (file.isFile() && isProgram(file, mimeDatabase))
         blocked = QStringLiteral("executable-entry");
 
-    const QString url = childAddress(file.absoluteFilePath());
     const bool folder = file.isDir() && !file.isSymLink();
-    return {
-        {QStringLiteral("id"), childPrefix + url},
-        {QStringLiteral("url"), url},
-        {QStringLiteral("name"), file.fileName()},
-        {QStringLiteral("displayName"), file.fileName()},
+    entry.insert({
         {QStringLiteral("isDirectory"), folder},
-        {QStringLiteral("iconName"), folder
-            ? KFileItem(QUrl::fromLocalFile(file.absoluteFilePath())).iconName()
+        {QStringLiteral("iconName"), folder ? KFileItem(QUrl::fromLocalFile(path)).iconName()
             : mimeDatabase.mimeTypeForFile(file, QMimeDatabase::MatchExtension).iconName()},
         {QStringLiteral("selectable"), blocked.isEmpty()},
         {QStringLiteral("blockedReason"), blocked},
         {QStringLiteral("modified"), file.lastModified().toMSecsSinceEpoch()},
-        {QStringLiteral("size"), file.size()}};
+        {QStringLiteral("size"), file.size()}});
+    return entry;
 }
 
 // What the order needs to know of a child, and no more: a folder can hold
@@ -126,17 +145,18 @@ QStringList firstNames(const QString &root, const FolderOrder &order, int limit,
         ListedChild child;
         child.name = entry.fileName();
         child.foldedName = child.name.toLower();
-        child.folder = !entry.isSymLink() && entry.isDir();
+        const bool answers = NetworkDrives::instance().entry(entry.filePath()) == NetworkDrives::Entry::Answers;
+        child.folder = !answers || (!entry.isSymLink() && entry.isDir());
         if (byType)
         {
             const qsizetype dot = child.foldedName.lastIndexOf(QLatin1Char('.'));
             child.suffix = dot > 0 ? child.foldedName.mid(dot + 1) : QString{};
         }
-        else if (byDate)
+        else if (byDate && answers)
         {
             child.amount = entry.fileInfo().lastModified().toMSecsSinceEpoch();
         }
-        else if (bySize)
+        else if (bySize && answers)
         {
             child.amount = entry.size();
         }
@@ -178,6 +198,7 @@ QVariantMap FolderContentModel::snapshot(const QUrl &folderUrl, const FolderOrde
     if (!folder.errorCode.isEmpty())
         return result;
 
+    NetworkDrives::instance().askInside(folder.root);
     bool truncated = false;
     const QStringList names = firstNames(folder.root, order, EntryLimit, &truncated);
     const QDir root(folder.root);
@@ -213,8 +234,14 @@ QUrl FolderContentModel::resolveChild(const QUrl &folderUrl, const QString &chil
         // the names the folder lists, by the address the list gives it.
         const QUrl url = QUrl::fromEncoded(childId.mid(childPrefix.size()).toUtf8());
         const QFileInfo file(QDir(folder.root).filePath(QFileInfo(url.toLocalFile()).fileName()));
-        if (childId == childPrefix + childAddress(file.absoluteFilePath())
-            && !file.fileName().isEmpty() && !file.isHidden() && file.exists())
+        const bool asked = childId == childPrefix + childAddress(file.absoluteFilePath())
+            && !file.fileName().isEmpty();
+        // This mounts the drive of an automount point.
+        if (asked && !NetworkDrives::instance().answers(file.absoluteFilePath()))
+        {
+            error = QStringLiteral("child-unavailable");
+        }
+        else if (asked && !file.isHidden() && file.exists())
         {
             const QVariantMap entry = childEntry(file, QMimeDatabase{});
             error = entry.value(QStringLiteral("blockedReason")).toString();

@@ -1628,10 +1628,17 @@ PlasmoidItem {
             readonly property var folderView: folderEntry && folderEntry.folderView ? folderEntry.folderView : ({})
             readonly property int folderChildSize: ({ "tiny": 16, "very-small": 22, "small": 32, "small-medium": 48,
                 "medium": 64, "large": 96, "huge": 128 })[String(folderView.iconSize || "small-medium")] || 48
-            // Previews come as KIO makes them: the opening asks for its
-            // contents again a few times after it opened.
+            // Previews come as KIO makes them, and a network drive in the
+            // folder may only be waking up: the opening asks for its contents
+            // again a few times after it opened.
+            function folderDriveAway(snapshot) {
+                return (snapshot.entries || []).some(child => child.driveAway === true)
+            }
+            function folderChangesSoon(snapshot) {
+                return Number(snapshot.previewsPending || 0) > 0 || folderDriveAway(snapshot)
+            }
             Timer {
-                id: previewRefresh
+                id: folderRefresh
                 property int request: -1
                 property int left: 0
                 interval: 1500
@@ -1639,14 +1646,14 @@ PlasmoidItem {
                     if (request !== representation.folderRequest || representation.folderEntryIndex < 0)
                         return
                     root.callDock("panelFolderSnapshot", [root.panelId, representation.folderAppId], function(reply) {
-                        if (previewRefresh.request !== representation.folderRequest)
+                        if (folderRefresh.request !== representation.folderRequest)
                             return
                         const value = root.normalizeReply(reply)
                         const snapshot = Array.isArray(value) && value.length === 1 ? value[0] : value
                         const host = representation.folderOnPath && !folderExpansion.requested ? folderTrack : folderExpansion
                         host.snapshot = snapshot
-                        if (Number(snapshot.previewsPending || 0) > 0 && --previewRefresh.left > 0)
-                            previewRefresh.restart()
+                        if (representation.folderChangesSoon(snapshot) && --folderRefresh.left > 0)
+                            folderRefresh.restart()
                     })
                 }
             }
@@ -1674,11 +1681,12 @@ PlasmoidItem {
                         folderExpansion.openFolder()
                     }
                     representation.folderPending = false
-                    if (Number(snapshot.previewsPending || 0) > 0) {
+                    if (Number(snapshot.previewsPending || 0) > 0)
                         root.callDock("requestFolderPreviews", [root.panelId, representation.folderAppId])
-                        previewRefresh.request = request
-                        previewRefresh.left = 3
-                        previewRefresh.restart()
+                    if (representation.folderChangesSoon(snapshot)) {
+                        folderRefresh.request = request
+                        folderRefresh.left = representation.folderDriveAway(snapshot) ? 10 : 3
+                        folderRefresh.restart()
                     }
                 }
                 root.callDock("panelFolderSnapshot", [root.panelId, folderAppId], function(reply) {

@@ -1807,15 +1807,21 @@ TestCase {
 
     // A free panel's flat look alone, painted: moss, which has no plain spot,
     // where no other is asked for.
-    function paintedLook(layout, count, appearance) {
+    function paintedLook(layout, count, appearance, radius, iconSize) {
         const view = createTemporaryObject(flatLookComponent, testCase)
+        const canvas = findChild(view.look, "procedural-surface-canvas")
+        let begun = 0, done = 0
+        canvas.paint.connect(() => ++begun)
+        canvas.painted.connect(() => ++done)
         view.look.appearance = appearance || "organic"
         view.look.layout = layout
-        view.look.geometry = LayoutEngine.metrics(layout, count, 52, 8, 1, 120, 2, 18, false, 0, 4)
+        view.look.geometry = LayoutEngine.metrics(layout, count, iconSize || 52, 8, 1, radius || 120, 2, 18, false, 0, 4)
         tryCompare(view.look, "materialReady", true)
-        const at = view.look.surfacePath.points[0]
-        tryVerify(() => Math.abs(grabImage(view.contentItem).green(at.x, at.y) - 0x6f) > 12, 5000, "painted")
-        wait(100)
+        // Painted once more with the picture there.
+        const before = begun
+        canvas.requestPaint()
+        tryVerify(() => begun > before && done >= begun, 5000, "painted")
+        wait(50)
         return view
     }
 
@@ -1856,6 +1862,59 @@ TestCase {
                     greens.push(image.green(at.x + Math.cos(away + turn) * half * far, at.y + Math.sin(away + turn) * half * far))
             verify(Math.max(...greens) - Math.min(...greens) > 25, layout + ": " + greens.join(" "))
         }
+    }
+
+    // The texture runs from a shape's start half the way round and back,
+    // mirrored, so the corner halfway looks the same on both its sides, also
+    // where that corner's distance and the half differ by a rounding.
+    function test_theTextureGoesRoundTheCornerHalfway() {
+        const radii = { short: 0, long: 0 }
+        for (let radius = 90; radius <= 170; ++radius) {
+            const points = LayoutEngine.surface("square", LayoutEngine.metrics("square", 5, 52, 8, 1, radius, 2, 18, false, 0, 4), 0, 4).points
+            const sides = points.map((point, at) => {
+                const next = points[(at + 1) % points.length]
+                return Math.hypot(next.x - point.x, next.y - point.y)
+            })
+            const at = sides[0] + sides[1], half = (at + sides[2] + sides[3]) / 2
+            if (at < half) radii.short = radius
+            else if (at > half) radii.long = radius
+        }
+        for (const which of ["short", "long"]) {
+            verify(radii[which] > 0, which)
+            const view = paintedLook("square", 5, "organic", radii[which])
+            const image = grabImage(view.contentItem), points = view.look.surfacePath.points
+            const corner = points[2], middle = view.look.width / 2, wide = view.look.surfaceStyle.lineWidth / 2
+            fuzzyCompare(corner.x, middle, 0.5)
+            const inward = corner.y > middle ? -1 : 1
+            let uneven = 0, seen = 0
+            for (let down = 3; down < wide * 1.3; ++down)
+                for (let aside = 0; aside < Math.min(down, wide * 1.3 - down); ++aside, ++seen)
+                    uneven += Math.abs(image.green(corner.x - aside - 0.5, corner.y + inward * down)
+                                       - image.green(corner.x + aside + 0.5, corner.y + inward * down))
+            verify(uneven / seen < 8, which + ": " + uneven / seen)
+        }
+    }
+
+    function test_aTightCurveHasNoGapsInItsTexture_data() {
+        return [{ tag: "curve", layout: "horizontal-curve", icons: 2 },
+                { tag: "small ring", layout: "ring", icons: 3, radius: 96, size: 128 }]
+    }
+
+    // On a tight curve the pieces of the texture part on the bend's outer
+    // side: they overlap as far as that, also where the texture starts and
+    // turns back, so the plain colour under them shows in no wedges there.
+    function test_aTightCurveHasNoGapsInItsTexture(data) {
+        const view = paintedLook(data.layout, data.icons, "pedestal", data.radius, data.size)
+        const image = grabImage(view.contentItem)
+        // The colour as the look shades it, with itself.
+        const plain = Qt.color(view.look.surfaceStyle.stroke)
+        let bare = 0
+        for (let y = 0; y < view.look.height; ++y)
+            for (let x = 0; x < view.look.width; ++x)
+                if (Math.abs(image.red(x, y) - plain.r * plain.r * 255) < 2 && Math.abs(image.green(x, y) - plain.g * plain.g * 255) < 2
+                        && Math.abs(image.blue(x, y) - plain.b * plain.b * 255) < 2)
+                    ++bare
+        verify(bare < 5, "bare: " + bare)
     }
 
     function test_lightRunsSmoothlyAlongAFlatLook_data() {

@@ -17,9 +17,10 @@ struct NetworkDriveSystem
 {
     // The mounts, as /proc/self/mountinfo lists them.
     std::function<QByteArray()> mountTable;
-    // Whether the drive mounted at a folder can be used. May block for as
-    // long as the drive does.
-    std::function<bool(const QString &mountPoint)> responds;
+    // Whether the drive a folder lies on can be used, asked of that folder.
+    // `missingAnswers`: that there is no such folder is an answer too. May
+    // block for as long as the drive does.
+    std::function<bool(const QString &folder, bool missingAnswers)> responds;
     // How long an answer is waited for, and how long a yes holds.
     int patienceMs = 1000;
     int keptMs = 3000;
@@ -54,6 +55,15 @@ public:
     // waited for a moment; one that does not answer counts as away, without
     // another wait, until it answers quickly.
     [[nodiscard]] bool answers(const QString &path);
+    // An entry of a folder that answers: another drive may be mounted there.
+    // An automount point is not asked, as asking mounts its drive, and is not
+    // to be looked at: that waits for a mount under way.
+    enum class Entry { Answers, Away, Unmounted };
+    [[nodiscard]] Entry entry(const QString &path);
+    // Asks the drives mounted directly in a folder, all at once and before
+    // its entries are, so that several without an answer are waited for
+    // together.
+    void askInside(const QString &folder);
 
     // Whether there is a file or folder at `path`; none on a drive that does
     // not answer, as on one that is not mounted.
@@ -66,23 +76,50 @@ signals:
 
 private:
     struct Question;
+    struct Mount
+    {
+        bool network = false;
+        bool automount = false;
+        // Its folders are the shares of many servers, each with its own answer.
+        bool holdsShares = false;
+        // The mount's own number: another one means it was mounted anew.
+        QByteArray number;
+    };
+    // The drive a path lies on: where it is mounted, and the folder it is
+    // asked about, the share's own where one mount holds several.
+    struct Share
+    {
+        QString mountPoint;
+        QString folder;
+        Mount mount;
+    };
     struct Drive
     {
         std::shared_ptr<Question> question;
-        // Since when its answer is known.
+        QByteArray mountNumber;
+        QElapsedTimer asked;
+        // Its answer was waited for; since when it is known.
+        bool settled = false;
         QElapsedTimer known;
         bool away = false;
+        // It counted as away before it was mounted anew.
+        bool wasAway = false;
     };
 
-    [[nodiscard]] QString networkMountOf(const QString &path);
+    [[nodiscard]] static QHash<QString, Mount> readMounts(const QByteArray &table);
+    // Without a mount point for a path on no network drive.
+    [[nodiscard]] Share networkShareOf(const QString &path);
+    // Starts the question, unless it is open or its answer still counts.
+    void ask(const Share &share);
     void forgetDrives();
-    void cameBack(const QString &mountPoint, bool usable);
+    void cameBack(const QString &folder, bool usable);
 
     NetworkDriveSystem m_system;
-    // The mount points and whether each is a network drive, read again after
-    // a second: one panel's entries ask many times in a row.
-    QHash<QString, bool> m_mounts;
+    // The mount points, read again after a second: one panel's entries ask
+    // many times in a row.
+    QHash<QString, Mount> m_mounts;
     QElapsedTimer m_mountsRead;
+    // By the folder each is asked about.
     QHash<QString, Drive> m_drives;
 };
 }

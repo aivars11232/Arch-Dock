@@ -62,6 +62,10 @@ if(NOT preview_scene_host_count EQUAL 1)
   message(FATAL_ERROR
           "LivePanelPreview must host exactly one PanelScene")
 endif()
+# It lays nothing out itself. How large a dock's cell is, it takes from the
+# same function the dock does.
+string(REPLACE "LayoutEngine.edgeCellSize(" "(" preview_content
+       "${preview_content}")
 foreach(forbidden_preview_implementation
         "LayoutEngine"
         "PanelProcedural2D"

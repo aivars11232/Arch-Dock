@@ -1159,6 +1159,17 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (available && (key == QStringLiteral("animationTrigger") || key == QStringLiteral("animationSpeed")
                               || key == QStringLiteral("animationIntensity")))
                 inactive = candidate.motion.iconProfile == QStringLiteral("none");
+            // A spiral's icons and a star's stand where its shape puts them,
+            // unless a theme's own track holds them. Only beside a hilt on a
+            // star does the spacing keep them off it.
+            if (available && freeHost && !baked && key == QStringLiteral("spacing"))
+            {
+                const QString &path = candidate.layout.pathType;
+                const QString decoration = candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString();
+                inactive = path == QStringLiteral("spiral") || (path == QStringLiteral("star")
+                    && !(panelWearsDecoration(candidate, tier, generatedPlatform)
+                         && ArchDock::decorationHiltReach(decoration) > 0));
+            }
             const bool tileParameter = key == QStringLiteral("iconTileTexture")
                 || key == QStringLiteral("iconTileThickness") || key == QStringLiteral("iconTileIconOffsetX")
                 || key == QStringLiteral("iconTileIconOffsetY") || key == QStringLiteral("iconTileIconScale")

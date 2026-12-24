@@ -233,20 +233,24 @@ Item {
             trace(context)
             return
         }
-        // Pieces overlap so no hairline shows between them, and no more than
-        // that: a longer overlap sticks out past the bend as a small tooth.
-        // The run keeps `margin` texels inside the picture, so an overlap at
-        // either end never wraps round to its other edge.
-        const margin = 2
+        // Distances added up another way differ by less than this.
+        const hair = 0.001
         const half = closed ? total / 2 : total
-        const scaleX = half / (texture - margin * 2)
-        const scaleY = width / texture
         const bends = []
         for (let i = 0; i < count; ++i)
             bends.push(closed || (i > 0 && i < count - 1)
                 ? bend(points[(i + count - 1) % count], points[i], points[(i + 1) % count]) : 0)
         const curve = Math.max(0, ...bends.map(turn => Math.abs(turn)).filter(turn => turn < corner))
-        const overlap = Math.min(margin, Math.max(0.75, width / 2 * Math.tan(curve / 2)) / scaleX)
+        // Pieces overlap so far that no gap shows between them on the outer
+        // side of a bend, and no farther: a longer overlap sticks out past
+        // the bend as a small tooth. The run keeps `margin` texels inside the
+        // picture, at least as many as the overlap takes, so what is laid
+        // never wraps round to the picture's other edge.
+        const lap = Math.max(0.75, width / 2 * Math.tan(curve / 2))
+        const margin = Math.max(2, texture * lap / (half + 2 * lap))
+        const scaleX = half / (texture - margin * 2)
+        const scaleY = width / texture
+        const overlap = lap / scaleX
         const pattern = context.createPattern(String(materialSource), "repeat")
         // One stretch of the path [from, to] of the piece that starts at
         // `start`: the texture runs on with the distance travelled, or back
@@ -255,7 +259,7 @@ Item {
         // there is none: it is cut along the middle of a corner on its inner
         // side, as a picture frame is.
         function paintStretch(a, angle, start, from, to, mirrored, turnedIn, turnsOut) {
-            if (!(to > from)) return
+            if (!(to - from > hair)) return
             context.save()
             context.translate(a.x, a.y)
             context.rotate(angle)
@@ -344,9 +348,9 @@ Item {
             if (!(end > start)) continue
             const angle = Math.atan2(b.y - a.y, b.x - a.x)
             const turnedIn = mitre(i - 1), turnsOut = mitre(i % count)
-            paintStretch(a, angle, start, start, Math.min(end, half), false, turnedIn, end <= half ? turnsOut : 0)
+            paintStretch(a, angle, start, start, Math.min(end, half), false, turnedIn, end <= half + hair ? turnsOut : 0)
             if (closed)
-                paintStretch(a, angle, start, Math.max(start, half), end, true, start >= half ? turnedIn : 0, turnsOut)
+                paintStretch(a, angle, start, Math.max(start, half), end, true, start >= half - hair ? turnedIn : 0, turnsOut)
         }
         // As above: the passes after this one stroke the line.
         trace(context)

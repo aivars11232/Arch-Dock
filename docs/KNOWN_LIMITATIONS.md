@@ -623,9 +623,13 @@ The same holds for a network drive that does not answer: Arch Dock waits for
 it for about a second, then treats it as not mounted, and its icons come back
 by themselves when it answers, after a long absence within five minutes. A
 drive that needs more than a second for every answer stays away. Launchers
-that the edge panels share stay drawn meanwhile. A link on another drive that
-leads into such a drive is not recognised, nor is a picture chosen for an icon
-or a panel that lies on one; both can still hold Arch Dock up.
+that the edge panels share stay drawn meanwhile. A drive mounted inside an
+opened folder is shown there and cannot be opened until it answers; a folder
+that is still open after fifteen seconds has to be opened again to see it back.
+A link on
+another drive that leads into such a drive is not recognised, nor is a picture
+chosen for an icon or a panel that lies on one; both can still hold Arch Dock
+up.
 
 On a free panel that shows open applications beside its own launchers, a
 window whose name fits two installed applications joins the launcher only when

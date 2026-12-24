@@ -396,7 +396,7 @@
     "pathSides": {"probe": "frame"},
     "bakedTilt": {"probe": "frame"},
     "iconSize": {"probe": "frame", "value": 72, "alternate": 40},
-    "spacing": {"probe": "frame", "value": 24, "alternate": 4},
+    "spacing": {"probe": "frame", "value": 4, "alternate": 24},
     "iconStyle": {"probe": "frame", "value": "metallic-blue", "alternate": "neon-green"},
     "showReflections": {
       "probe": "runtime",

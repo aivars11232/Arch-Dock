@@ -8,8 +8,10 @@
 #include <QFileInfo>
 #include <QList>
 #include <QMetaObject>
+#include <QStringList>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <iterator>
@@ -59,12 +61,12 @@ QByteArray withoutEscapes(const QByteArray &field)
     }
     return text;
 }
+}
 
-// Each mount point and whether a network drive is mounted there; of two
-// mounted at one point, the later lies on top.
-QHash<QString, bool> readMounts(const QByteArray &table)
+// Of two mounted at one point, the later lies on top.
+QHash<QString, NetworkDrives::Mount> NetworkDrives::readMounts(const QByteArray &table)
 {
-    QHash<QString, bool> mounts;
+    QHash<QString, Mount> mounts;
     const QList<QByteArray> lines = table.split('\n');
     for (const QByteArray &line : lines)
     {
@@ -72,11 +74,18 @@ QHash<QString, bool> readMounts(const QByteArray &table)
         const qsizetype separator = fields.indexOf(QByteArray("-"), 6);
         if (separator < 0 || separator + 1 >= fields.size())
             continue;
-        mounts.insert(QFile::decodeName(withoutEscapes(fields.at(4))),
-                      isNetworkType(fields.at(separator + 1), fields.value(separator + 2)));
+        const QByteArray &type = fields.at(separator + 1);
+        Mount mount;
+        mount.network = isNetworkType(type, fields.value(separator + 2));
+        mount.automount = type == "autofs";
+        // An automounter's map of many servers (/net), and GNOME's folder of
+        // everything it has open. The folder itself always answers.
+        mount.holdsShares = type == "fuse.gvfsd-fuse"
+            || (mount.automount && fields.value(separator + 3).split(',').contains("indirect"));
+        mount.number = fields.at(0);
+        mounts.insert(QFile::decodeName(withoutEscapes(fields.at(4))), mount);
     }
     return mounts;
-}
 }
 
 NetworkDriveSystem NetworkDriveSystem::ofThisComputer()
@@ -87,15 +96,16 @@ NetworkDriveSystem NetworkDriveSystem::ofThisComputer()
         QFile table(QStringLiteral("/proc/self/mountinfo"));
         return table.open(QIODevice::ReadOnly) ? table.readAll() : QByteArray{};
     };
-    system.responds = [](const QString &mountPoint)
+    system.responds = [](const QString &folder, bool missingAnswers)
     {
         // Asked of the server itself: what is remembered of the drive can be
         // read long after its server is gone. All the usual facts are asked
         // for: NFS gives a folder's type alone from memory, whatever the
         // flags say.
         struct statx found;
-        return ::statx(AT_FDCWD, QFile::encodeName(mountPoint).constData(), AT_STATX_FORCE_SYNC,
-                       STATX_BASIC_STATS, &found) == 0;
+        return ::statx(AT_FDCWD, QFile::encodeName(folder).constData(), AT_STATX_FORCE_SYNC,
+                       STATX_BASIC_STATS, &found) == 0
+            || (missingAnswers && errno == ENOENT);
     };
     return system;
 }
@@ -150,20 +160,32 @@ void NetworkDrives::forgetDrives()
     m_drives.clear();
 }
 
-QString NetworkDrives::networkMountOf(const QString &path)
+NetworkDrives::Share NetworkDrives::networkShareOf(const QString &path)
 {
+    if (!path.startsWith(QLatin1Char('/')))
+        return {};
     if (!m_mountsRead.isValid() || m_mountsRead.hasExpired(1000))
     {
         m_mounts = readMounts(m_system.mountTable());
         m_mountsRead.start();
     }
     // The nearest mount point above the path is the one it lies on.
-    QString folder = QDir::cleanPath(path);
+    const QString whole = QDir::cleanPath(path);
+    QString folder = whole;
     while (true)
     {
         const auto mount = m_mounts.constFind(folder);
         if (mount != m_mounts.cend())
-            return *mount ? folder : QString{};
+        {
+            if (!mount->network)
+                return {};
+            if (!mount->holdsShares || whole == folder)
+                return {folder, folder, *mount};
+            // With a slash at its end the question starts an automount.
+            const qsizetype name = folder.size() + 1;
+            const qsizetype end = whole.indexOf(QLatin1Char('/'), name);
+            return {folder, whole.left(end < 0 ? whole.size() : end) + QLatin1Char('/'), *mount};
+        }
         const qsizetype slash = folder.lastIndexOf(QLatin1Char('/'));
         if (slash < 0 || folder.size() == 1)
             return {};
@@ -171,37 +193,83 @@ QString NetworkDrives::networkMountOf(const QString &path)
     }
 }
 
-bool NetworkDrives::answers(const QString &path)
+NetworkDrives::Entry NetworkDrives::entry(const QString &path)
 {
-    if (!path.startsWith(QLatin1Char('/')))
-        return true;
-    const QString mountPoint = networkMountOf(path);
-    if (mountPoint.isEmpty())
-        return true;
-    const auto known = m_drives.constFind(mountPoint);
-    if (known != m_drives.cend() && (known->away || !known->known.hasExpired(m_system.keptMs)))
-        return !known->away;
+    const Share share = networkShareOf(path);
+    if (share.mountPoint.isEmpty())
+        return Entry::Answers;
+    if (share.mount.automount)
+        return m_drives.value(share.folder).away ? Entry::Away : Entry::Unmounted;
+    return answers(path) ? Entry::Answers : Entry::Away;
+}
+
+void NetworkDrives::askInside(const QString &folder)
+{
+    // As it reads the table.
+    static_cast<void>(networkShareOf(folder));
+    const QString inside = folder.endsWith(QLatin1Char('/')) ? folder : folder + QLatin1Char('/');
+    QStringList points;
+    for (auto mount = m_mounts.cbegin(); mount != m_mounts.cend(); ++mount)
+    {
+        const QString &point = mount.key();
+        // A folder's hidden entries are not shown.
+        if (mount->network && !mount->automount && point.size() > inside.size() && point.startsWith(inside)
+            && point.at(inside.size()) != QLatin1Char('.') && point.indexOf(QLatin1Char('/'), inside.size()) < 0)
+        {
+            ask({point, point, *mount});
+            points.append(point);
+        }
+    }
+    // An answer nobody waited for would count as new whenever it is wanted.
+    for (const QString &point : std::as_const(points))
+        static_cast<void>(answers(point));
+}
+
+void NetworkDrives::ask(const Share &share)
+{
+    const auto known = m_drives.find(share.folder);
+    bool wasAway = false;
+    if (known != m_drives.end())
+    {
+        if (known->mountNumber == share.mount.number
+            && (!known->settled || known->away || !known->known.hasExpired(m_system.keptMs)))
+            return;
+        // Mounted anew, or asked long ago. The old question may wait for the
+        // old mount without end.
+        wasAway = known->away;
+        {
+            const std::lock_guard<std::mutex> lock(known->question->mutex);
+            known->question->asker = nullptr;
+        }
+        m_drives.erase(known);
+    }
 
     Drive drive;
     drive.question = std::make_shared<Question>();
     drive.question->asker = this;
-    std::thread([question = drive.question, system = m_system, mountPoint]
+    drive.mountNumber = share.mount.number;
+    drive.wasAway = wasAway;
+    drive.asked.start();
+    std::thread([question = drive.question, system = m_system, share]
     {
+        // The program behind GNOME's folder has replied when it knows of no
+        // such share; an automounter says the same when a mount failed.
+        const bool missingAnswers = share.mount.holdsShares && !share.mount.automount;
         for (int pauseMs = system.retryMs; true; pauseMs = std::min(pauseMs * 2, system.longestRetryMs))
         {
             QElapsedTimer asked;
             asked.start();
-            bool usable = system.responds(mountPoint);
+            bool usable = system.responds(share.folder, missingAnswers);
             if (usable && asked.hasExpired(system.patienceMs))
             {
                 // Late: a drive that only had to wake up is quick now. One
                 // that is slow each time stays away, as the panels would wait
                 // that long for every file on it.
                 asked.restart();
-                usable = system.responds(mountPoint) && !asked.hasExpired(system.patienceMs / 2);
+                usable = system.responds(share.folder, missingAnswers) && !asked.hasExpired(system.patienceMs / 2);
             }
             // Taken off meanwhile, there is nothing left to wait for.
-            const bool over = usable || !readMounts(system.mountTable()).value(mountPoint);
+            const bool over = usable || !readMounts(system.mountTable()).value(share.mountPoint).network;
             {
                 const std::lock_guard<std::mutex> lock(question->mutex);
                 question->answer = usable;
@@ -209,7 +277,7 @@ bool NetworkDrives::answers(const QString &path)
                 question->news.notify_all();
                 NetworkDrives *asker = question->asker;
                 if (over && asker && question->givenUp)
-                    QMetaObject::invokeMethod(asker, [asker, mountPoint, usable] { asker->cameBack(mountPoint, usable); },
+                    QMetaObject::invokeMethod(asker, [asker, folder = share.folder, usable] { asker->cameBack(folder, usable); },
                                               Qt::QueuedConnection);
                 if (over || !asker)
                     return;
@@ -217,25 +285,49 @@ bool NetworkDrives::answers(const QString &path)
             std::this_thread::sleep_for(std::chrono::milliseconds(pauseMs));
         }
     }).detach();
-    {
-        Question &question = *drive.question;
-        std::unique_lock<std::mutex> lock(question.mutex);
-        question.news.wait_for(lock, std::chrono::milliseconds(m_system.patienceMs),
-                               [&question] { return question.answer.has_value(); });
-        drive.away = !question.answer.value_or(false);
-        // Just taken off: nothing to remember.
-        if (drive.away && question.over)
-            return false;
-        question.givenUp = drive.away;
-    }
-    drive.known.start();
-    m_drives.insert(mountPoint, drive);
-    return !drive.away;
+    m_drives.insert(share.folder, drive);
 }
 
-void NetworkDrives::cameBack(const QString &mountPoint, bool usable)
+bool NetworkDrives::answers(const QString &path)
 {
-    const auto drive = m_drives.find(mountPoint);
+    const Share share = networkShareOf(path);
+    if (share.mountPoint.isEmpty())
+        return true;
+    ask(share);
+    const auto drive = m_drives.find(share.folder);
+    if (drive->settled)
+        return !drive->away;
+
+    bool takenOff = false;
+    {
+        Question &question = *drive->question;
+        std::unique_lock<std::mutex> lock(question.mutex);
+        const qint64 left = std::max<qint64>(0, m_system.patienceMs - drive->asked.elapsed());
+        question.news.wait_for(lock, std::chrono::milliseconds(left),
+                               [&question] { return question.answer.has_value(); });
+        drive->away = !question.answer.value_or(false);
+        takenOff = drive->away && question.over;
+        question.givenUp = drive->away && !takenOff;
+    }
+    drive->settled = true;
+    drive->known.start();
+    const bool usable = !drive->away;
+    // The panels that counted it as away are told, as after its own answer.
+    if (drive->wasAway && (usable || takenOff))
+        QMetaObject::invokeMethod(this, &NetworkDrives::answeredAgain, Qt::QueuedConnection);
+    // The question may have mounted an automount point's drive.
+    if (usable && share.mount.automount)
+        m_mountsRead.invalidate();
+    // Just taken off: nothing to remember.
+    if (takenOff)
+        m_drives.erase(drive);
+    return usable;
+}
+
+void NetworkDrives::cameBack(const QString &folder, bool usable)
+{
+    m_mountsRead.invalidate();
+    const auto drive = m_drives.find(folder);
     if (drive != m_drives.end() && usable)
     {
         // This is the answer: those told now need not ask, and wait, again.
