@@ -20,6 +20,9 @@
 #include <QDBusVariant>
 #include <QGuiApplication>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScreen>
 #include <QSet>
 
@@ -32,6 +35,18 @@ using PanelWindowHelpers::panelTypeNeedsDockApplet;
 
 namespace
 {
+// Nested maps cross to QML, and between programs, much more slowly than the
+// same settings as text.
+QString jsonText(const QVariantMap &values)
+{
+    return QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(values)).toJson(QJsonDocument::Compact));
+}
+
+QString jsonText(const QVariantList &values)
+{
+    return QString::fromUtf8(QJsonDocument(QJsonArray::fromVariantList(values)).toJson(QJsonDocument::Compact));
+}
+
 // A stored code word as a list shows it: "counter-clockwise" as
 // "Counter clockwise".
 QString readableChoice(const QString &choice)
@@ -563,6 +578,16 @@ QVariantMap PanelWindow::panelRendererConfiguration(const QString &panelId) cons
     return configuration;
 }
 
+QString PanelWindow::panelRendererConfigurationText(const QString &panelId) const
+{
+    return jsonText(panelRendererConfiguration(panelId));
+}
+
+QString PanelWindow::dockEntriesForPanelText(const QString &panelId, const QString &panelType) const
+{
+    return jsonText(dockEntriesForPanel(panelId, panelType));
+}
+
 std::optional<ArchDock::PanelDefinition>
 PanelWindow::capabilityCandidateDefinition(
     const QString &panelId,
@@ -649,9 +674,36 @@ QVariantList PanelWindow::resolvedThemeDefinitions(
     return current ? resolvedThemeDefinitionsOn(*current, candidateValues) : QVariantList{};
 }
 
+QString PanelWindow::resolvedThemeDefinitionsText(const QString &panelId, const QVariantMap &candidateValues) const
+{
+    return jsonText(resolvedThemeDefinitions(panelId, candidateValues));
+}
+
+void PanelWindow::holdThemes(QVariantMap &answer, ThemesHeld themes, const ArchDock::PanelDefinition &current,
+                             const QVariantMap &candidateValues) const
+{
+    if (themes == ThemesHeld::Every)
+    {
+        answer.insert(QStringLiteral("themes"), resolvedThemeDefinitionsOn(current, candidateValues));
+        return;
+    }
+    const QVariantMap values = answer.value(QStringLiteral("panelValues")).toMap();
+    QString worn = values.value(QStringLiteral("panelThemeId")).toString();
+    if (worn.isEmpty())
+    {
+        worn = values.value(QStringLiteral("completeThemeId")).toString();
+    }
+    const QString described = answer.value(QStringLiteral("themeDefinition")).toMap()
+        .value(QStringLiteral("id")).toString();
+    answer.insert(QStringLiteral("themesOnRequest"), true);
+    answer.insert(QStringLiteral("themes"), worn.isEmpty() || worn == described
+        ? QVariantList{} : resolvedThemeDefinitionsOn(current, candidateValues, worn));
+}
+
 QVariantList PanelWindow::resolvedThemeDefinitionsOn(
     const ArchDock::PanelDefinition &current,
-    const QVariantMap &candidateValues) const
+    const QVariantMap &candidateValues,
+    const QString &onlyTheme) const
 {
     const std::optional<ArchDock::PanelDefinition> candidate =
         capabilityCandidateDefinitionOn(current, candidateValues);
@@ -666,6 +718,10 @@ QVariantList PanelWindow::resolvedThemeDefinitionsOn(
     for (const QVariant &value : themes)
     {
         const QVariantMap catalogTheme = value.toMap();
+        if (!onlyTheme.isEmpty() && catalogTheme.value(QStringLiteral("id")).toString() != onlyTheme)
+        {
+            continue;
+        }
         QVariantMap theme = catalogTheme;
         if (theme.contains(QStringLiteral("packageManifest")))
         {
@@ -2886,10 +2942,18 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshot(
     return panelSettingsEditorSnapshotOf(*definition, consumer);
 }
 
+QString PanelWindow::panelSettingsEditorSnapshotText(const QString &panelId, const QString &consumer) const
+{
+    const std::optional<ArchDock::PanelDefinition> definition = m_panelRegistry.panelDefinition(panelId);
+    return jsonText(definition ? panelSettingsEditorSnapshotOf(*definition, consumer, nullptr, ThemesHeld::Worn)
+                               : panelSettingsEditorSnapshot(panelId, consumer));
+}
+
 QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
     const ArchDock::PanelDefinition &panel,
     const QString &consumer,
-    const ProfilePanelContext *inProfile) const
+    const ProfilePanelContext *inProfile,
+    ThemesHeld themes) const
 {
     const QString panelId = panel.identity.id;
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
@@ -2958,8 +3022,8 @@ QVariantMap PanelWindow::panelSettingsEditorSnapshotOf(
         {QStringLiteral("iconStyles"), m_panelRegistry.iconStyleDefinitions()},
         {QStringLiteral("animationProfiles"),
          m_panelRegistry.animationProfileDefinitions()},
-        {QStringLiteral("themes"), resolvedThemeDefinitionsOn(panel)},
     };
+    holdThemes(snapshot, themes, panel, {});
     addStudioPreviewEntries(snapshot, panel, panelFields, normalizedConsumer);
     return snapshot;
 }
@@ -2991,7 +3055,8 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
     qulonglong expectedRevision,
     const QVariantMap &panelValues,
     const QString &consumer,
-    const ProfilePanelContext *inProfile) const
+    const ProfilePanelContext *inProfile,
+    ThemesHeld themes) const
 {
     const QString panelId = draft.candidatePanel.identity.id;
     const QString normalizedConsumer = consumer.trimmed().toLower() ==
@@ -3062,9 +3127,8 @@ QVariantMap PanelWindow::panelSettingsEditorProjection(
         {QStringLiteral("iconStyles"), m_panelRegistry.iconStyleDefinitions()},
         {QStringLiteral("animationProfiles"),
          m_panelRegistry.animationProfileDefinitions()},
-        {QStringLiteral("themes"),
-         resolvedThemeDefinitionsOn(draft.previousPanel, panelValues)},
     };
+    holdThemes(projection, themes, draft.previousPanel, panelValues);
     addStudioPreviewEntries(projection, draft.candidatePanel, panelFields, normalizedConsumer);
     return projection;
 }
@@ -3094,6 +3158,17 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
     const QVariantMap &globalValues,
     const QString &consumer)
 {
+    return showStudioDraft(panelId, expectedRevision, panelValues, globalValues, consumer, ThemesHeld::Every);
+}
+
+QVariantMap PanelWindow::showStudioDraft(
+    const QString &panelId,
+    qulonglong expectedRevision,
+    const QVariantMap &panelValues,
+    const QVariantMap &globalValues,
+    const QString &consumer,
+    ThemesHeld themes)
+{
     ArchDock::PanelSettingsTransactionOutcome outcome;
     const std::optional<ArchDock::PanelSettingsTransactionDraft> draft =
         preparePanelSettingsDraft(panelId, expectedRevision, panelValues, globalValues, &outcome);
@@ -3101,7 +3176,8 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
     {
         return outcome.toVariantMap();
     }
-    QVariantMap projection = panelSettingsEditorProjection(*draft, expectedRevision, panelValues, consumer);
+    QVariantMap projection = panelSettingsEditorProjection(*draft, expectedRevision, panelValues, consumer,
+                                                           nullptr, themes);
     // A desktop preview or a profile already shows this panel its own way;
     // Panel Studio leaves it to them.
     const bool previewed = profileBusy() ||
@@ -3169,6 +3245,16 @@ QVariantMap PanelWindow::previewPanelSettingsEditorDraft(
     projection.insert(QStringLiteral("previewShown"), m_studioDraft.has_value() &&
         m_studioDraft->panel.identity.id == panelId && !refusal);
     return projection;
+}
+
+QString PanelWindow::previewPanelSettingsEditorDraftText(
+    const QString &panelId,
+    qulonglong expectedRevision,
+    const QVariantMap &panelValues,
+    const QVariantMap &globalValues,
+    const QString &consumer)
+{
+    return jsonText(showStudioDraft(panelId, expectedRevision, panelValues, globalValues, consumer, ThemesHeld::Worn));
 }
 
 void PanelWindow::clearPanelSettingsPreview()

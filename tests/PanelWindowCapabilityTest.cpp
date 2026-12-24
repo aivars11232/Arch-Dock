@@ -1346,6 +1346,8 @@ private slots:
     void studioEdgePagePictures();
     void studioPreviewDrawsEdgePanelsAsTheyAre();
     void studioPreviewFollowsTheDraftedEdge();
+    void studioShowsAChangeOnceWhole();
+    void textAnswersLeaveNothingEmpty();
     void studioPreviewDrawsProfileAndTrialPanelsOnTheirEdges();
     void studioEdge3DPreviewStandsOnItsOwnEdge();
     void studioEdgePreviewPictures();
@@ -5221,6 +5223,20 @@ void PanelWindowCapabilityTest::themeCardsResolveEachThemesOwnRenderer()
                 QVERIFY2(iconPixels >= 24, qPrintable(id + ": " + QString::number(iconPixels)));
         }
         QVERIFY(!popup->property("hasPendingChanges").toBool());
+
+        // A change on the page keeps the cards as they are: made again, each
+        // time all of them, they held the window for a second.
+        const QString shown = QStringLiteral("theme-live-preview-ring-platform-blue");
+        showLook(QStringLiteral("ring-platform-blue"));
+        QPointer<QQuickItem> card;
+        QTRY_VERIFY((card = visibleItem(window, shown)) != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "opacity"}, {"scope", "panel"}})), Q_ARG(QVariant, 0.5)));
+        QVERIFY(popup->property("hasPendingChanges").toBool());
+        // The panel's settings are checked again a moment after the change.
+        QTest::qWait(500);
+        QVERIFY(card);
+        QCOMPARE(visibleItem(window, shown), card.data());
     }
 
     // Loading a theme with no tier of its own replaces the platform's tier.
@@ -6207,7 +6223,7 @@ void PanelWindowCapabilityTest::aTrialOverGivesStudioTheSavedPanel()
     const auto showsSaved = [&](const QString &panel) {
         return popup->property("selectedPanelId").toString() == panel
             && QQmlExpression(qmlContext(popup.get()), popup.get(), QStringLiteral(
-                "(function() { const saved = editorSnapshot(selectedPanelId);"
+                "(function() { const saved = JSON.parse(editorSnapshotText(selectedPanelId));"
                 " return editorSession.loaded && editorSession.panelId === selectedPanelId"
                 " && Number(editorSession.revision) === Number(saved.revision) && !hasPendingChanges"
                 " && JSON.stringify(editorSession.panelBaseline) === JSON.stringify(saved.panelValues); })()"))
@@ -16937,6 +16953,116 @@ void PanelWindowCapabilityTest::studioPreviewFollowsTheDraftedEdge()
     QTRY_COMPARE(popup->property("previewMode").toString(), QStringLiteral("horizontal"));
     QTRY_COMPARE(scene->property("screenEdge").toString(), QStringLiteral("top"));
     QTRY_COMPARE(card->height(), 210.0);
+}
+
+// A change in Panel Studio goes through several steps: the setting, what goes
+// with it, Arch Dock's answer. The window shows them once, when the change is
+// whole, since each showing works out all it shows again; Apply shows the
+// saved panel once. The picture in the window follows.
+void PanelWindowCapabilityTest::studioShowsAChangeOnceWhole()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup = openStudio(component, panel);
+    QVERIFY(popup);
+    auto *preview = popup->findChild<QQuickItem *>(QStringLiteral("panel-studio-live-renderer-preview"));
+    QVERIFY(preview);
+    const auto change = [&](const QString &key, const QVariant &value) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value));
+    };
+    const auto drafted = [&](const QString &key) {
+        return popup->property("selectedRendererCandidate").value<QJSValue>().toVariant().toMap().value(key);
+    };
+    const auto pictured = [&](const QString &key) {
+        return jsMap(preview->property("panelDefinition")).value(key);
+    };
+    QSignalSpy shown(popup.get(), SIGNAL(editorSessionChanged()));
+    QVERIFY(shown.isValid());
+    QVERIFY(change(QStringLiteral("iconSize"), 40));
+    QCOMPARE(shown.count(), 1);
+    QCOMPARE(drafted(QStringLiteral("iconSize")).toInt(), 40);
+    QTRY_COMPARE(pictured(QStringLiteral("iconSize")).toInt(), 40);
+    // Holographic stands on a panel without stands give them a shape too.
+    QCOMPARE(drafted(QStringLiteral("pedestalShape")).toString(), QStringLiteral("none"));
+    shown.clear();
+    QVERIFY(change(QStringLiteral("hologramPedestals"), true));
+    QCOMPARE(shown.count(), 1);
+    QCOMPARE(drafted(QStringLiteral("pedestalShape")).toString(), QStringLiteral("projector"));
+    QVERIFY(drafted(QStringLiteral("hologramPedestals")).toBool());
+    QTRY_COMPARE(pictured(QStringLiteral("pedestalShape")).toString(), QStringLiteral("projector"));
+    shown.clear();
+    QVariant applied;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(shown.count(), 1);
+    QVERIFY(!popup->property("hasSettingsChanges").toBool());
+    QCOMPARE(registry->panelDefinition(panel)->toLegacyMap().value("iconSize").toInt(), 40);
+    // What the change tells the window afterwards is what it shows already.
+    QTest::qWait(300);
+    QCOMPARE(shown.count(), 1);
+    // Applied again with nothing changed, nothing is read or shown again.
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY(applied.toBool());
+    QCOMPARE(shown.count(), 1);
+}
+
+// Panel Studio and the docks read their settings as JSON text. A value left
+// empty in the maps is undefined in QML, but null in text, which the settings
+// take for a value: there is none.
+void PanelWindowCapabilityTest::textAnswersLeaveNothingEmpty()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QCOMPARE(pinPreviewApplications(backend, files).size(), 2);
+    const QString free = registry->addFreePanel();
+    std::function<QString(const QJsonValue &, const QString &)> emptyIn = [&](const QJsonValue &value, const QString &at) {
+        if (value.isNull())
+            return at;
+        QStringList found;
+        if (value.isObject()) {
+            const QJsonObject object = value.toObject();
+            for (auto it = object.begin(); it != object.end(); ++it)
+                found.append(emptyIn(it.value(), at + QLatin1Char('/') + it.key()));
+        } else if (value.isArray()) {
+            for (const QJsonValue &item : value.toArray())
+                found.append(emptyIn(item, at + QStringLiteral("/[]")));
+        }
+        found.removeAll(QString{});
+        found.removeDuplicates();
+        return found.join(QLatin1Char(' '));
+    };
+    for (const QString &id : {QStringLiteral("bottom"), free})
+    {
+        const auto written = [](const QString &text) { return QJsonDocument::fromJson(text.toUtf8()); };
+        const QJsonObject snapshot = written(backend.panelSettingsEditorSnapshotText(id, QStringLiteral("studio"))).object();
+        QCOMPARE(snapshot.value("panelId").toString(), id);
+        QCOMPARE(emptyIn(snapshot, id), QString{});
+        const QJsonObject draft = written(backend.previewPanelSettingsEditorDraftText(id,
+            registry->panelDefinition(id)->settingsRevision, {{"iconSize", 40}}, {}, QStringLiteral("studio"))).object();
+        QVERIFY(draft.value("success").toBool());
+        QCOMPARE(emptyIn(draft, id), QString{});
+        const QJsonObject configuration = written(backend.panelRendererConfigurationText(id)).object();
+        QCOMPARE(configuration.value("iconSize").toInt(), 40);
+        QCOMPARE(emptyIn(configuration, id), QString{});
+        const QJsonArray entries = written(backend.dockEntriesForPanelText(id, registry->panelDefinition(id)->content.type)).array();
+        QCOMPARE(emptyIn(entries, id), QString{});
+        backend.clearPanelSettingsPreview();
+    }
 }
 
 // A saved profile's bar and a preset tried on a new panel (always a bar)

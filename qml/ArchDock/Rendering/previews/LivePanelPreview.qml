@@ -127,6 +127,8 @@ Item {
     // such a panel bare: laid out over a few empty places, with no icon in
     // them.
     property bool showBarePanel: false
+    // Out of sight, as a card scrolled off its page: its motion rests.
+    property bool resting: false
     readonly property var barePanelEntries: [
         { id: "bare-place-1", placeholder: true },
         { id: "bare-place-2", placeholder: true },
@@ -253,10 +255,14 @@ Item {
         }
     ]
 
+    function listLike(value) {
+        return Array.isArray(value) || (value !== null && typeof value === "object"
+            && Number.isInteger(value.length) && value.length >= 0
+            && typeof value.slice === "function")
+    }
+
     function copied(value) {
-        if (Array.isArray(value) || (value !== null && typeof value === "object"
-                && Number.isInteger(value.length) && value.length >= 0
-                && typeof value.slice === "function")) {
+        if (listLike(value)) {
             const result = []
             for (let index = 0; index < value.length; ++index)
                 result.push(copied(value[index]))
@@ -312,7 +318,12 @@ Item {
     }
 
     function definitionForMode(definition, mode) {
-        const result = copied(definition || {})
+        const result = Object.assign({}, definition || {})
+        // Qt's own lists, which are not JavaScript arrays, are made into
+        // them. The parts changed below are copied as they are changed.
+        for (const key of Object.keys(result))
+            if (listLike(result[key]) && !Array.isArray(result[key]))
+                result[key] = copied(result[key])
         // The desktop's shared switch, where a saved profile's copy has none.
         const reflections = (drawnGlobals || ({})).showReflections
         if (result.showReflections === undefined && reflections !== undefined)
@@ -361,7 +372,7 @@ Item {
         if (style[key] !== undefined && style[key] !== null)
             return style[key]
         return definitionValue(
-            resolvedPanelDefinition, "iconStyle", key, flatKey, fallback)
+            panelScene.settings, "iconStyle", key, flatKey, fallback)
     }
 
     function animationValue(key, flatKey, fallback) {
@@ -369,7 +380,7 @@ Item {
         if (profiles[key] !== undefined && profiles[key] !== null)
             return profiles[key]
         return definitionValue(
-            resolvedPanelDefinition, "animation", key, flatKey, fallback)
+            panelScene.settings, "animation", key, flatKey, fallback)
     }
 
     function stateEnabled(state, index) {
@@ -404,6 +415,7 @@ Item {
             animationProfiles: root.animationProfiles
             entryDelegate: previewIconDelegate
             entryInteractionEnabled: false
+            sceneResting: root.resting
             geometryCompatibilityProfile: "canonical"
             rotationAnimationEnabled: root.animateRotation
             // A panel along an edge as thick as the dock widget gives it: a
@@ -434,11 +446,10 @@ Item {
             readonly property int previewIndex: parent.sceneIndex
 
             anchors.fill: parent
-            visible: !Boolean(previewEntry.placeholder)
             entry: previewEntry
             iconStyleDefinition: root.iconStyleDefinition
             logicalSize: Number(parent.sceneGeometry.iconSize || width)
-            tileSettings: root.resolvedPanelDefinition
+            tileSettings: panelScene.settings
             pedestalOnPath: panelScene.pedestalOnPath
             standPiece: panelScene.standPiece
             // Icons on a decoration stand bare, as on the desktop.

@@ -685,6 +685,28 @@ TestCase {
         tryVerify(function() { return iconAt(preview, 0).tileRenderingEnabled })
     }
 
+    // A bare panel's places hold no icon, not even one that is not seen:
+    // those of the theme cards ran their motion without end.
+    function test_barePanelHasNoIconsToDraw() {
+        const preview = createPreview({ previewMode: "horizontal", panelDefinition: definition({ edge: "bottom" }),
+            showBarePanel: true })
+        const icons = preview.panelSceneItem.iconDelegates
+        tryCompare(icons, "count", 3)
+        for (let index = 0; index < icons.count; ++index)
+            compare(icons.itemAt(index).delegateItem, null)
+        preview.showBarePanel = false
+        tryVerify(function() { return icons.count > 0 && icons.itemAt(0).delegateItem !== null })
+    }
+
+    // Out of sight the picture stays drawn and its motion rests.
+    function test_previewOutOfSightRests() {
+        const preview = createPreview({ previewMode: "horizontal", panelDefinition: definition({ edge: "bottom" }) })
+        tryVerify(function() { return preview.panelSceneItem.entriesAnimatable })
+        preview.resting = true
+        verify(!preview.panelSceneItem.entriesAnimatable)
+        verify(preview.panelSceneItem.sceneShown)
+    }
+
     function test_segmentedEdgePanelPreviewDrawsAsTheDesktop_data() {
         const rows = []
         for (const edge of ["bottom", "top", "left", "right"])

@@ -57,13 +57,8 @@ Item {
         pedestalOnPath || standsOnPanel)
     readonly property real standFit: panelThickness > 0 && madeStandLayout.drawn
         ? Math.max(0.05, Math.min(1, panelThickness * 0.86 / Math.max(1, madeStandLayout.height))) : 1
-    // The settings the stand and its hologram are drawn with: the stand's
-    // size scaled to fit.
-    readonly property var standSettings: standFit < 0.999
-        ? Object.assign({}, tileSettings, { pedestalSize: tileValue("pedestalSize", 1, 0.2, 4) * standFit })
-        : tileSettings
     readonly property var pedestalLayout: standFit < 0.999
-        ? PlatformGeometry.pedestalLayout(standSettings, logicalSize, pedestalOnPath || standsOnPanel)
+        ? PlatformGeometry.pedestalLayout(tileSettings, logicalSize, pedestalOnPath || standsOnPanel, standFit)
         : madeStandLayout
     readonly property string pedestalShape: pedestalLayout.shape
     readonly property string pedestalKind: pedestalLayout.kind === "none" ? "column" : pedestalLayout.kind
@@ -108,7 +103,7 @@ Item {
     readonly property bool hologramDrawn: hologram.on && !meshVisualActive
     readonly property var hologramColours: HologramLook.colours(tileSettings, "Icon")
     readonly property var hologramLayout: hologramDrawn
-        ? PlatformGeometry.hologramLayout(standSettings, logicalSize, pedestalOnPath, screenEdge) : ({ on: false })
+        ? PlatformGeometry.hologramLayout(tileSettings, logicalSize, pedestalOnPath, screenEdge, standFit) : ({ on: false })
     readonly property bool hologramLight: hologramDrawn && hologramLayout.on === true
     readonly property var standHologram: HologramLook.settings(tileSettings, "Pedestal")
     readonly property bool standHologramDrawn: standHologram.on && pedestalDrawn
@@ -277,7 +272,7 @@ Item {
             minimized: minimized,
             running: running
         },
-        resolverEntry(), styleSettings(), logicalSize)
+        resolverEntry(), tileSettings, logicalSize, tileShape)
     readonly property string visualState: resolvedIconStyle.stateId
     readonly property var styleState: resolvedIconStyle.state || ({})
     readonly property var styleInset:
@@ -424,13 +419,6 @@ Item {
 
     function alphaColor(color, alpha) {
         return Qt.rgba(color.r, color.g, color.b, alpha)
-    }
-
-    function styleSettings() {
-        const values = IconStyleResolver.copyMap(tileSettings)
-        if (values.iconShape === undefined)
-            values.iconShape = tileShape
-        return values
     }
 
     function tileValue(key, fallback, minimum, maximum) {
@@ -1460,7 +1448,8 @@ Item {
                     styleDefinition: root.effectiveIconStyleDefinition
                     resolvedStyle: root.resolvedIconStyle
                     role: "base"
-                    tileSettings: Object.assign({}, root.tileSettings, {
+                    tileSettings: ({
+                        iconTileTexture: root.tileSettings.iconTileTexture,
                         iconTileThickness: root.meshVisualActive ? 0 : root.tileValue("iconTileThickness", 0, 0, 24),
                         iconTileBevel: 0
                     })

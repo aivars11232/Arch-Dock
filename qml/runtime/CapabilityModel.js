@@ -28,6 +28,13 @@ function normalized(value) {
     return value
 }
 
+// One part of a theme. A theme as a whole can hold the meshes of its 3D
+// platform, thousands of numbers that need not be gone through to read what
+// it supports.
+function themePart(theme, key) {
+    return normalized((theme || ({}))[key])
+}
+
 function unavailableDecision(id) {
     return {
         id: String(id || ""),
@@ -54,9 +61,7 @@ function rendererChoice(resolution, tier) {
 }
 
 function scene3DOffTier(resolution, theme) {
-    const selected = normalized(theme)
-    const tiers = selected && selected.capabilities
-        ? selected.capabilities.rendererTiers || [] : []
+    const tiers = (themePart(theme, "capabilities") || {}).rendererTiers || []
     if (!Array.isArray(tiers))
         return ""
     for (const tier of ["baked2.5d", "skinned2d", "procedural2d"]) {
@@ -68,8 +73,7 @@ function scene3DOffTier(resolution, theme) {
 
 function scenePresentationMechanisms(resolution, theme, effectiveTier) {
     const resolved = normalized(resolution) || {}
-    const selected = normalized(theme) || {}
-    const parts = (selected.scene3D || {}).parts || []
+    const parts = (themePart(theme, "scene3D") || {}).parts || []
     const meshMechanisms = (Array.isArray(parts) ? parts : [])
         .map(function(part) { return String((part || {}).mechanism || "") })
     return availableItems(resolved.presentationMechanisms)
@@ -79,18 +83,18 @@ function scenePresentationMechanisms(resolution, theme, effectiveTier) {
 }
 
 function scene3DControlsAvailable(resolution, theme, consumer) {
-    const selected = normalized(theme)
+    const selected = theme || ({})
     const runtime = normalized(consumer)
+    const tiers = (themePart(theme, "capabilities") || {}).rendererTiers
     return rendererChoice(resolution, "true3d").available === true
         && runtime && runtime.rendererAvailable === true
-        && selected && selected.valid === true
+        && selected.valid === true
         && selected.scene3D && selected.scene3DResources
         // A theme's own meshes, or a platform the renderer generates.
         && ((selected.scene3DResources.mesh && selected.scene3DResources.iconMesh)
             || Boolean(selected.scene3D.generated))
         && selected.scene3DResources.material
-        && selected.capabilities && Array.isArray(selected.capabilities.rendererTiers)
-        && selected.capabilities.rendererTiers.includes("true3d")
+        && Array.isArray(tiers) && tiers.includes("true3d")
 }
 
 // Layouts a generated 3D platform follows exactly (PlatformGeometry.js).
@@ -104,21 +108,21 @@ var exact3DLayouts = ["circular", "ring", "ellipse", "radial", "polygon", "trian
 // layout, importedArtwork.
 function scene3DBlocker(resolution, theme, consumer, facts) {
     const known = facts || ({})
-    const selected = normalized(theme)
+    const selected = theme || ({})
     const runtime = normalized(consumer)
-    const scene = selected && selected.scene3D ? selected.scene3D : null
+    const scene = selected.scene3D ? selected.scene3D : null
     if (known.nativePanel === true)
         return { code: "host", text: qsTr("3D is available for free panels. Edge panels stay flat.") }
     if (!runtime || runtime.rendererAvailable !== true)
         return { code: "renderer", text: qsTr("3D rendering is unavailable in this session because %1. The 2D renderer remains available.")
             .arg(reasonLabel(runtime && runtime.reasonCode ? runtime.reasonCode : "renderer-scene-unavailable")) }
-    if (!selected || selected.valid !== true)
+    if (selected.valid !== true)
         return { code: "look", text: qsTr("This look could not be loaded, so it has no 3D form.") }
     if (!scene) {
         if (known.importedArtwork === true)
             return { code: "look", text: qsTr("This look is imported artwork, which has no 3D form. Built-in and procedural looks can be drawn in 3D.") }
-        const layouts = selected.capabilities && Array.isArray(selected.capabilities.layouts)
-            ? selected.capabilities.layouts : []
+        const declared = (themePart(theme, "capabilities") || {}).layouts
+        const layouts = Array.isArray(declared) ? declared : []
         if (layouts.length > 0 && !layouts.some(function(layout) { return exact3DLayouts.includes(layout) }))
             return { code: "look", text: qsTr("This look is a flat skin made for straight panels; it has no 3D form.") }
         if (!exact3DLayouts.includes(String(known.layout || "")))

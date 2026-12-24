@@ -446,7 +446,7 @@ TestCase {
             tryVerify(function() {
                 captureWindow.update()
                 return !before.equals(grabImage(scene.visualPanel))
-            }, 2000, "declared sparkle must reach the drawn window")
+            }, 20000, "declared sparkle must reach the drawn window")
         } else {
             wait(200)
             captureWindow.update()

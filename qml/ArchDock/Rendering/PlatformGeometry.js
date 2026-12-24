@@ -592,7 +592,7 @@ function pedestalMotionReach(animation, layout, size) {
 // bottom. `values` are the panel's (or a folder's) pedestal settings; an
 // icon style's own pedestal keeps Auto.
 var pedestalTilt2D = 20
-function pedestalLayout(values, size, onPath) {
+function pedestalLayout(values, size, onPath, fit) {
     const v = values || ({})
     const icon = Math.max(1, finite(size, 52))
     const shape = String(v.pedestalShape || "none").toLowerCase()
@@ -601,7 +601,8 @@ function pedestalLayout(values, size, onPath) {
     const number = function(key, fallback, minimum, maximum) {
         return clamp(finite(v[key], fallback), minimum, maximum)
     }
-    const scale = number("pedestalSize", 1, 0.2, 4)
+    // `fit`, where given, draws the stand that much smaller than set.
+    const scale = number("pedestalSize", 1, 0.2, 4) * finite(fit, 1)
     const thickness = number("pedestalThickness", 1, 0.2, 4)
     const lift = number("pedestalLift", 0.3, 0, 2)
     // A flat panel's stand lies level, seen View angle degrees from above:
@@ -673,7 +674,7 @@ var hologramOpeningView = 28
 // rises from its cell's middle. Its stand stands on the panel at the icon's
 // place, its middle on the cell's. `above`, `below` and `across` are how
 // far the whole reaches past the cell, glow and float included.
-function hologramLayout(values, size, onPath, edge) {
+function hologramLayout(values, size, onPath, edge, fit) {
     const v = values || ({})
     const icon = Math.max(1, finite(size, 52))
     const direction = standDirection(edge, onPath)
@@ -681,7 +682,7 @@ function hologramLayout(values, size, onPath, edge) {
         return { on: false, direction: direction }
     const height = clamp(finite(v.hologramBeamHeight, 1), 0.2, 2)
     const lift = icon * height * 0.95
-    const stand = pedestalLayout(v, icon, onPath === true)
+    const stand = pedestalLayout(v, icon, onPath === true, fit)
     let standTop = 0, opening = 0, rx = 0, ry = 0, hole = false, nearEnd = 0
     if (stand.drawn) {
         const spot = pedestalOpening(stand.kind)

@@ -13,6 +13,8 @@ Rectangle {
 
     required property var studio
     required property var theme
+    // Scrolled off the page.
+    property bool outOfSight: false
 
     readonly property var rendererCandidate: studio.themeRendererCandidate(theme)
     readonly property var previewConfiguration: theme.previewConfiguration || ({})
@@ -71,6 +73,7 @@ Rectangle {
                     ? 1 : root.previewConfiguration.stateEntry)
                 iconState: String(root.previewConfiguration.iconState || "hover")
                 showBarePanel: true
+                resting: root.outOfSight
                 contentMargin: 4
             }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ArchDock.Rendering 1.0
+import ArchDock.Input 1.0
 import "PlatformGeometry.js" as PlatformGeometry
 import "LayoutEngine.js" as LayoutEngine
 import "DecorationScene.js" as DecorationScene
@@ -23,6 +24,15 @@ Item {
     property var themeDefinition: ({})
     property var iconStyleDefinition: ({})
     property var animationProfiles: ({})
+    // The definition's settings and the icons' motion, each of which tells of
+    // its own change: what is drawn from one is worked out again when that
+    // one changes, not with every new definition. The records are asked for
+    // their source first: while the scene is being made, that is what hands
+    // it to them, before anything is worked out from them.
+    SettingsRecord { id: settingsRecord; source: root.panelDefinition }
+    SettingsRecord { id: motionRecord; source: root.animationProfiles }
+    readonly property QtObject settings: { settingsRecord.source; return settingsRecord.values }
+    readonly property QtObject motionSettings: { motionRecord.source; return motionRecord.values }
     property var screenBounds: ({ x: 0, y: 0, width: 0, height: 0 })
     property var availableBounds: ({ x: 0, y: 0, width: 0, height: 0 })
     property Component entryDelegate: null
@@ -263,23 +273,23 @@ Item {
     }
     readonly property var motionCatalog: {
         const result = ({})
-        const list = animationProfiles.animationProfiles || panelDefinition.animationProfiles || []
+        const list = motionSettings.animationProfiles || settings.animationProfiles || []
         for (let index = 0; index < list.length; ++index)
             result[list[index].id] = list[index]
         return result
     }
     readonly property var defaultIconProfiles: {
         const context = motionContextKey
-        const selected = animationProfiles.animationProfile || panelDefinition.animationProfile
-            || motionCatalog[String(animationProfiles.iconAnimation
+        const selected = motionSettings.animationProfile || settings.animationProfile
+            || motionCatalog[String(motionSettings.iconAnimation
                 || definitionValue("motion", "iconProfile", "iconAnimation", "none"))]
         if (!selected) return []
         // Idle rotate is a 3D panel's turn of each icon over its stand; a
         // flat panel does not spin its icons flat.
         if (selected.id === "idle-rotate" && effectiveRendererTier !== "true3d") return []
         const copy = Object.assign({}, selected)
-        const trigger = AnimationProfileRuntime.normalizeTrigger(animationProfiles.animationTrigger
-            || panelDefinition.animationTrigger || selected.trigger)
+        const trigger = AnimationProfileRuntime.normalizeTrigger(motionSettings.animationTrigger
+            || settings.animationTrigger || selected.trigger)
         if (trigger) copy.trigger = trigger
         return [copy]
     }
@@ -380,7 +390,7 @@ Item {
     // it (the dock widget lays every edge panel's row out as a bottom or a
     // left one).
     readonly property string screenEdge: {
-        const edge = String((panelDefinition || ({})).screenEdge || "")
+        const edge = String(settings.screenEdge || "")
         return ["top", "bottom", "left", "right"].indexOf(edge) >= 0 ? edge : placementEdge
     }
     // The edge an entry's outward side is taken from: an edge panel's real
@@ -398,12 +408,12 @@ Item {
     readonly property string picture: String(definitionValue(
         "surface", "picture", "panelPicture", ""))
     readonly property real pictureDepth: {
-        const value = Number((panelDefinition || ({})).panelPictureDepth)
+        const value = Number(settings.panelPictureDepth)
         return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.8
     }
-    readonly property bool pictureRaisesDark: String((panelDefinition || ({})).panelPictureRise || "light") === "dark"
+    readonly property bool pictureRaisesDark: String(settings.panelPictureRise || "light") === "dark"
     function pictureNumber(key, fallback) {
-        const value = Number((panelDefinition || ({}))[key])
+        const value = Number(settings[key])
         return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback
     }
     readonly property real pictureLevel: pictureNumber("panelPictureLevel", 0.38)
@@ -418,9 +428,9 @@ Item {
     // rests on, as how far a bar's surface reaches follows from the row,
     // which follows from this).
     readonly property string panelDecoration: segmentedScene && !inBar && !edgePanelBand
-        ? "" : String((panelDefinition || ({})).panelDecoration || "")
+        ? "" : String(settings.panelDecoration || "")
     readonly property var decorationChoices: {
-        const definition = panelDefinition || ({})
+        const definition = settings
         const choices = ({})
         // Each as designed until chosen: no colour, a solid finish, the
         // designed metal, no change to a picture.
@@ -446,7 +456,7 @@ Item {
         }
         return choices
     }
-    readonly property bool decorationAnimated: (panelDefinition || ({})).panelDecorationAnimation !== false
+    readonly property bool decorationAnimated: settings.panelDecorationAnimation !== false
     // Whether stands whose settings are `values` are drawn in the panel's
     // look: Look and Texture Same as the panel (or Picture with no
     // picture), not a stand made for a hologram, which wears its own finish.
@@ -463,10 +473,10 @@ Item {
     // A flat panel wearing a decoration: its stands in the panel's look
     // wear a piece of it (StandPiece2D), lit once for them all, its lights
     // following the panel's.
-    readonly property var flatStandLayout: PlatformGeometry.pedestalLayout(panelDefinition,
+    readonly property var flatStandLayout: PlatformGeometry.pedestalLayout(settings,
         Number(layoutGeometry.iconSize || iconSize), true)
     readonly property bool flatStandsWearDecoration: surfaceLoader.decorationActive
-        && standsWearPanelLook(panelDefinition)
+        && standsWearPanelLook(settings)
     readonly property QtObject standPiece: flatStandsWearDecoration ? flatStandPiece : null
     StandPiece2D {
         id: flatStandPiece
@@ -504,7 +514,7 @@ Item {
         return Boolean(decoration && decoration.contour && decoration.contour.launcher) && surfaceLoader.decorationActive
     }
     readonly property string seatedEntryId: decorationSeatAvailable
-        ? String((panelDefinition || ({})).panelDecorationSeat || "") : ""
+        ? String(settings.panelDecorationSeat || "") : ""
     readonly property int seatedIndex: {
         if (!seatedEntryId.length) return -1
         const list = orderedEntries || []
@@ -541,13 +551,13 @@ Item {
         }
     }
     readonly property real decorationSpeed: {
-        const value = Number((panelDefinition || ({})).panelDecorationSpeed)
+        const value = Number(settings.panelDecorationSpeed)
         return Number.isFinite(value) && value > 0 ? Math.max(0.1, Math.min(3, value)) : 1
     }
     readonly property real panelOpacity: Number(definitionValue(
         "surface", "opacity", "opacity", 0.9))
-    readonly property real sparkleIntensity: Number(panelDefinition.sparkleIntensity !== undefined
-        ? panelDefinition.sparkleIntensity
+    readonly property real sparkleIntensity: Number(settings.sparkleIntensity !== undefined
+        ? settings.sparkleIntensity
         : definitionValue("surface", "parameters2D", "surface2D", ({})).sparkleIntensity || 0)
     readonly property real glowIntensity: {
         const candidate = Number(definitionValue(
@@ -557,7 +567,7 @@ Item {
     // Whether the panel's looks take a glow at all (LayoutEngine.glowFitsLook):
     // a 3D panel's material and texture, a flat panel's look.
     readonly property bool glowFitsPanel: {
-        const definition = root.panelDefinition || ({})
+        const definition = root.settings
         const looks = resolvedRendererTier === "true3d"
             ? [String(definition.scene3DMaterial || "theme"), String(definition.scene3DTexture || "theme")]
             : [String(definition.appearance || "glass")]
@@ -572,7 +582,7 @@ Item {
         if (segmentedScene && !lookAlongPanel) return false
         const hologram = surfaceLoader.panelHologram
         if (hologram.on) return hologram.glow > 0
-        const d = panelDefinition || ({})
+        const d = settings
         if (!(Number(d.panelGlow || 0) > 0)) return false
         const theme3D = (themeDefinition || ({})).scene3D || ({})
         const decorated = panelDecoration.length > 0 && Boolean(DecorationCatalogue.decoration(panelDecoration))
@@ -635,7 +645,7 @@ Item {
     // 3D icons on a flat panel (Icons > 3D): each icon's own picture stands
     // as a solid in its place, as on a 3D panel, which draws its own.
     function iconSolidValue(name, fallback) {
-        const definition = root.panelDefinition || ({})
+        const definition = root.settings
         const parameters = (definition.surface || {}).parameters3D || definition.surface3D || ({})
         const own = definition["scene3D" + name.charAt(0).toUpperCase() + name.slice(1)]
         const value = own !== undefined ? own : parameters[name]
@@ -652,9 +662,9 @@ Item {
     readonly property string flatIconRelief: ["auto", "rounded", "block", "modelled"].includes(String(iconSolidValue("iconRelief", "auto")))
         ? String(iconSolidValue("iconRelief", "auto")) : "auto"
     readonly property bool reducedMotion:
-        animationProfiles
-            && animationProfiles.reducedMotion !== undefined
-        ? Boolean(animationProfiles.reducedMotion)
+        motionSettings
+            && motionSettings.reducedMotion !== undefined
+        ? Boolean(motionSettings.reducedMotion)
         : Boolean(definitionValue(
             "motion", "reducedMotion", "reducedMotion", false))
     readonly property string themeOrientation:
@@ -676,8 +686,8 @@ Item {
         const none = ({ top: 0, bottom: 0, left: 0, right: 0 })
         if (effectiveRendererTier === "true3d")
             return none
-        const hologram = PlatformGeometry.hologramLayout(panelDefinition, size, pedestalOnPath, screenEdge)
-        const layout = PlatformGeometry.pedestalLayout(panelDefinition, size, true)
+        const hologram = PlatformGeometry.hologramLayout(settings, size, pedestalOnPath, screenEdge)
+        const layout = PlatformGeometry.pedestalLayout(settings, size, true)
         // How far it reaches past the cells toward the icons' side, toward
         // the stands' side, and to either side across.
         let ahead = 0, behind = 0, across = 0
@@ -691,7 +701,7 @@ Item {
             across = Math.max(0, layout.width / 2 - size / 2)
         }
         // A hologram icon without its light still glows round itself.
-        if ((panelDefinition || ({})).hologramIcons === true) {
+        if (settings.hologramIcons === true) {
             ahead = Math.max(ahead, size * 0.3)
             behind = Math.max(behind, size * 0.3)
             across = Math.max(across, size * 0.3)
@@ -1066,7 +1076,7 @@ Item {
         Boolean(runtimeState ? runtimeState.dragInProgress : false)
     readonly property bool editModeActive:
         Boolean(runtimeState ? runtimeState.editMode : false)
-    readonly property var segmentDefinitions: panelDefinition.segments || []
+    readonly property var segmentDefinitions: settings.segments || []
     readonly property bool segmentedScene:
         resolvedRendererTier === "procedural2d"
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
@@ -1205,7 +1215,7 @@ Item {
         // definitionValue() deliberately refuses object values on the flat
         // form, because every flat key is a scalar. The 2.5D parameter map is
         // the exception, so it is read directly from both shapes.
-        const definition = panelDefinition || ({})
+        const definition = settings
         if (definition.bakedTilt !== undefined)
             return Number(definition.bakedTilt)
         const section = definition.surface
@@ -1513,7 +1523,7 @@ Item {
     // took clicks in an empty strip past the icon).
     readonly property var entryShownRects: {
         const size = (Number(definitionValue("iconStyle", "size", "iconSize", 52)) || 52) * rowFit
-        const definition = panelDefinition || ({})
+        const definition = settings
         const hologram = PlatformGeometry.hologramLayout(definition, size, pedestalOnPath, screenEdge)
         const stand = PlatformGeometry.pedestalLayout(definition, size, true)
         const raise = hologram.on ? hologram.raise : stand.drawn ? stand.raise : 0
@@ -1588,7 +1598,7 @@ Item {
     }
 
     function definitionValue(sectionName, key, flatKey, fallback) {
-        const definition = panelDefinition || ({})
+        const definition = settings
         const section = definition[sectionName]
         if (section && typeof section === "object"
                 && section[key] !== undefined && section[key] !== null)
@@ -2964,7 +2974,7 @@ Item {
         height: root.surfaceBox.height
         visible: !root.segmentedScene || root.lookAlongPanel
         requestedRendererTier: root.resolvedRendererTier
-        builtInLook: root.panelDefinition.builtInDefaults === true
+        builtInLook: root.settings.builtInDefaults === true
         // Set only on an edge panel's own box (not along a bar), where the
         // loader's pixels are the scene's.
         glowFade: root.edgeGlowFade
@@ -2980,15 +2990,15 @@ Item {
         glowIntensity: root.glowIntensity
         // Light round the panel's shape, in its own colour or its look's;
         // none round a look that takes no glow.
-        panelGlow: root.glowFitsPanel ? Math.max(0, Math.min(1, Number(root.panelDefinition.panelGlow || 0))) : 0
-        panelGlowReach: Math.max(0, Math.min(1, Number(root.panelDefinition.panelGlowReach === undefined
-            ? 0.75 : root.panelDefinition.panelGlowReach)))
-        panelGlowColour: String(root.panelDefinition.panelGlowColor || "").length
-            ? String(root.panelDefinition.panelGlowColor) : String(root.rendererStyle.stroke || "#a8dcff")
-        lightningBackground: Math.max(0, Math.min(1, Number(root.panelDefinition.panelLookBackground === undefined
-            ? 0.5 : root.panelDefinition.panelLookBackground)))
-        lookMotionSpeed: Math.max(0.1, Math.min(3, Number(root.panelDefinition.lookMotionSpeed || 1)))
-        lookPalette: String(root.panelDefinition.panelLookColour || "")
+        panelGlow: root.glowFitsPanel ? Math.max(0, Math.min(1, Number(root.settings.panelGlow || 0))) : 0
+        panelGlowReach: Math.max(0, Math.min(1, Number(root.settings.panelGlowReach === undefined
+            ? 0.75 : root.settings.panelGlowReach)))
+        panelGlowColour: String(root.settings.panelGlowColor || "").length
+            ? String(root.settings.panelGlowColor) : String(root.rendererStyle.stroke || "#a8dcff")
+        lightningBackground: Math.max(0, Math.min(1, Number(root.settings.panelLookBackground === undefined
+            ? 0.5 : root.settings.panelLookBackground)))
+        lookMotionSpeed: Math.max(0.1, Math.min(3, Number(root.settings.lookMotionSpeed || 1)))
+        lookPalette: String(root.settings.panelLookColour || "")
         reducedMotion: root.reducedMotion
         decoration: root.panelDecoration
         decorationChoices: root.decorationChoices
@@ -3027,17 +3037,17 @@ Item {
         sceneEditMode: root.sceneEditActive
         onSceneTransformEdited: function(values) { root.sceneTransformEdited(values) }
         sceneQuality: String(root.definitionValue("surface", "parameters3D", "surface3D", ({})).quality
-            || root.panelDefinition.scene3DQuality
+            || root.settings.scene3DQuality
             || (root.themeDefinition.scene3D || ({})).defaultQuality || "medium")
         cameraPitch: {
-            const definition = root.panelDefinition || ({})
+            const definition = root.settings
             const parameters = (definition.surface || {}).parameters3D || definition.surface3D || ({})
             return Number(definition.scene3DCameraPitch !== undefined
                 ? definition.scene3DCameraPitch : parameters.cameraPitch !== undefined
                     ? parameters.cameraPitch : NaN)
         }
         sceneParameters: {
-            const definition = root.panelDefinition || ({})
+            const definition = root.settings
             const parameters = Object.assign({}, (definition.surface || {}).parameters3D || definition.surface3D || ({}))
             for (const [key, parameter] of [["scene3DCameraYaw", "cameraYaw"],
                     ["scene3DThickness", "thickness"], ["scene3DIconElevation", "iconElevation"],
@@ -3254,7 +3264,7 @@ Item {
                 root.entriesAnimatable && segmentOpen && onTrack
             readonly property var sceneGeometry: geometryOutput
             readonly property var sceneRuntimeState: root.runtimeState
-            readonly property var scenePanelDefinition: root.panelDefinition
+            readonly property var scenePanelDefinition: root.settings
             readonly property var sceneHostCapabilities: root.hostCapabilities
             readonly property var sceneIconStyleDefinition:
                 root.iconStyleDefinition
@@ -3320,11 +3330,11 @@ Item {
                         entryIndex: parent.sceneIndex
                         reducedMotion: root.reducedMotion
                         sceneVisible: root.entriesAnimatable
-                        intensity: Number(root.animationProfiles.animationIntensity
-                            || root.panelDefinition.animationIntensity || 1)
+                        intensity: Number(root.motionSettings.animationIntensity
+                            || root.settings.animationIntensity || 1)
                         speed: 170 / Math.max(80, Math.min(1200,
-                            Number(root.animationProfiles.animationDuration || root.panelDefinition.animationDuration || 170)
-                            / Math.max(0.2, Number(root.animationProfiles.animationSpeed || root.panelDefinition.animationSpeed || 1))))
+                            Number(root.motionSettings.animationDuration || root.settings.animationDuration || 170)
+                            / Math.max(0.2, Number(root.motionSettings.animationSpeed || root.settings.animationSpeed || 1))))
                         hovered: Boolean(parent.visual && parent.visual.hovered)
                         pressed: Boolean(parent.visual && parent.visual.pressed)
                         running: Boolean(parent.visual && parent.visual.running)
@@ -3401,6 +3411,9 @@ Item {
                 readonly property var sceneIndicatorMotion: entryItem.indicatorMotion
 
                 anchors.fill: parent
+                // A place kept free (a bare panel's) has no icon to draw, nor
+                // one's motion to run.
+                active: sceneEntry.placeholder !== true
                 sourceComponent: root.entryDelegate || defaultEntryDelegate
             }
         }
@@ -3417,7 +3430,7 @@ Item {
             anchors.fill: parent
             entry: parent.sceneEntry
             iconStyleDefinition: parent.sceneIconStyleDefinition
-            tileSettings: root.panelDefinition
+            tileSettings: root.settings
             pedestalOnPath: root.pedestalOnPath
             standsOnPanel: true
             screenEdge: parent.sceneScreenEdge

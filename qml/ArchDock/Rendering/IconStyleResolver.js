@@ -327,17 +327,16 @@ function hasRenderableLayers(styleDefinition) {
     return false;
 }
 
-function iconShape(styleDefinition, settings) {
+function iconShape(styleDefinition, selected) {
     const shapes = ["rounded", "square", "squircle", "circle", "hexagon", "diamond"];
     const parameters = objectValue(objectValue(objectValue(styleDefinition).extensions)
         ["org.archdock.iconParameters"]);
     const signature = String(parameters.defaultShape || "rounded");
-    const selected = String(objectValue(settings).iconShape || "style-default");
     return shapes.includes(selected) ? selected
         : shapes.includes(signature) ? signature : "rounded";
 }
 
-function parameterizedDefinition(styleDefinition, settings, shape, logicalSize) {
+function parameterizedDefinition(styleDefinition, settings, shape, selectedShape, logicalSize) {
     // Transform declared layers, never branch on a built-in ID.
     // Copy before changing a layer: manifests are shared by panel previews,
     // live hosts and per-entry overrides.
@@ -359,7 +358,7 @@ function parameterizedDefinition(styleDefinition, settings, shape, logicalSize) 
                 continue;
             if (declared.option === "shape-override"
                     && !["rounded", "square", "squircle", "circle", "hexagon", "diamond"]
-                        .includes(String(values.iconShape || "style-default")))
+                        .includes(selectedShape))
                 continue;
             const layer = copyMap(declared);
             layer.inset = (1 - (1 - 2 * bounded(layer.inset, 0, 0.45, 0)) * diameter) / 2;
@@ -428,7 +427,8 @@ function glyphInterior(styleDefinition, settings, shape, logicalSize) {
     return Math.max(0.05, (1 - 2 * inset) * diameter * shapeFactor - 2 * border);
 }
 
-function resolve(styleDefinition, flags, entry, tileSettings, logicalSize) {
+// `defaultShape` is the icon shape of settings that name none.
+function resolve(styleDefinition, flags, entry, tileSettings, logicalSize, defaultShape) {
     const entryStyle = entryStyleDefinition(entry);
     const hasEntryStyle = Object.keys(entryStyle).length > 0;
     const entryStyleUsable = usableDefinition(entryStyle);
@@ -437,8 +437,9 @@ function resolve(styleDefinition, flags, entry, tileSettings, logicalSize) {
     const sourceStyle = entryStyleUsable ? entryStyle
         : panelStyleUsable ? styleDefinition : {};
     const tiles = objectValue(tileSettings);
-    const shape = iconShape(sourceStyle, tiles);
-    const style = parameterizedDefinition(sourceStyle, tiles, shape, logicalSize);
+    const selectedShape = String((tiles.iconShape === undefined ? defaultShape : tiles.iconShape) || "style-default");
+    const shape = iconShape(sourceStyle, selectedShape);
+    const style = parameterizedDefinition(sourceStyle, tiles, shape, selectedShape, logicalSize);
     const requestedState = stateId(flags);
     const state = usable ? normalizedState(style, requestedState) : fallbackState(requestedState);
     if (tiles.iconOutlineColor)

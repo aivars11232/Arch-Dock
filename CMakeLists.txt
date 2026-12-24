@@ -393,7 +393,7 @@ install(FILES ${ARCHDOCK_RENDERING_SHADER_PACKS}
 qt_add_qml_module(archdock-input SHARED
   URI ArchDock.Input VERSION 1.0
   OUTPUT_DIRECTORY "${ARCHDOCK_RENDERING_IMPORT_ROOT}/ArchDock/Input"
-  SOURCES src/inputs/WheelSource.h src/inputs/WindowInputShape.h)
+  SOURCES src/inputs/SettingsRecord.h src/inputs/WheelSource.h src/inputs/WindowInputShape.h)
 target_link_libraries(archdock-input PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
 target_include_directories(archdock-input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/inputs")
 set_target_properties(archdock-input archdock-inputplugin
@@ -2032,6 +2032,15 @@ if(BUILD_TESTING)
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_PanelMotionTracks.qml)
   set_tests_properties(
     panel-motion-tracks-test
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  add_test(
+    NAME settings-record-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_SettingsRecord.qml)
+  set_tests_properties(
+    settings-record-test
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_test(

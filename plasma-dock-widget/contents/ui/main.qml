@@ -471,36 +471,44 @@ PlasmoidItem {
         return null
     }
 
-    // The built-in settings the widget starts with, until Arch Dock answers.
-    property var configuration: ({
-        builtInDefaults: true,
-        iconSize: 52,
-        spacing: 8,
-        opacity: 0.9,
-        color: "",
-        iconShape: "rounded",
-        appearance: "glass",
-        themeAsset: "",
-        themeFit: "cover",
-        themeStatus: "",
-        iconStyleDefinition: ({}),
-        iconAnimation: "scale",
-        animationTrigger: "hover",
-        animationSpeed: 1,
-        animationIntensity: 1,
-        acceptDrops: true,
-        magnification: 1.65,
-        magnificationEnabled: true,
-        magnificationRadius: 1.0,
-        magnificationFalloff: "linear",
-        showReflections: false,
-        showIndicators: true,
-        showTooltips: true,
-        animationDuration: 170,
-        reducedMotion: false,
-        animationProfile: ({}),
-        animationProfiles: []
-    })
+    // The panel's settings as Arch Dock sends them, each telling of its own
+    // change, so a new icon size works out again only what the size decides.
+    // Until Arch Dock answers, the built-in settings the widget starts with.
+    // The record is asked for its source first: while the widget is being
+    // made, that is what hands it those.
+    readonly property QtObject configuration: { configurationRecord.source; return configurationRecord.values }
+    SettingsRecord {
+        id: configurationRecord
+        source: ({
+            builtInDefaults: true,
+            iconSize: 52,
+            spacing: 8,
+            opacity: 0.9,
+            color: "",
+            iconShape: "rounded",
+            appearance: "glass",
+            themeAsset: "",
+            themeFit: "cover",
+            themeStatus: "",
+            iconStyleDefinition: ({}),
+            iconAnimation: "scale",
+            animationTrigger: "hover",
+            animationSpeed: 1,
+            animationIntensity: 1,
+            acceptDrops: true,
+            magnification: 1.65,
+            magnificationEnabled: true,
+            magnificationRadius: 1.0,
+            magnificationFalloff: "linear",
+            showReflections: false,
+            showIndicators: true,
+            showTooltips: true,
+            animationDuration: 170,
+            reducedMotion: false,
+            animationProfile: ({}),
+            animationProfiles: []
+        })
+    }
     property int hoveredIndex: -1
     property bool requestFailed: false
     property bool bootstrapRequested: false
@@ -725,15 +733,33 @@ PlasmoidItem {
         return reply;
     }
 
-    // Arch Dock tells every panel of every change, so most answers say what
-    // the panel already shows. Only a different one is taken over: a new
-    // object has everything drawn from it worked out again.
-    function sameAnswer(held, answer) {
-        return JSON.stringify(held) === JSON.stringify(answer);
+    // Asks for an answer written out as text (JSON), which is read many times
+    // faster than the bus's own nested maps. Arch Dock tells every panel of
+    // every change, so most answers say what the panel already shows: one that
+    // is the same text as `held` comes back as undefined, unread. An Arch Dock
+    // too old to write its answers out is asked for the maps.
+    function callDockForText(methodName, parameters, held, onResolved, onRejected) {
+        callDock(methodName + "Text", parameters, function(text) {
+            const answer = String(normalizeReply(text));
+            onResolved(answer === held ? undefined : JSON.parse(answer), answer);
+        }, function(error) {
+            if (String(error.name) === "org.freedesktop.DBus.Error.UnknownMethod")
+                callDock(methodName, parameters, function(reply) { onResolved(normalizeReply(reply), ""); }, onRejected);
+            else if (onRejected)
+                onRejected(error);
+            else
+                console.warn("Arch Dock D-Bus call failed:", methodName, error.name, error.message);
+        });
     }
+    // The answers the panel shows, as they were sent; empty once the panel
+    // has changed what it holds itself.
+    property string configurationText: ""
+    property string entriesText: ""
+    onEntriesChanged: if (!takingEntries) entriesText = ""
+    property bool takingEntries: false
 
     function buildScenePanelDefinition() {
-        return SceneDefinition.build(configuration, {
+        return SceneDefinition.build(configurationRecord.source, {
             freeSurface: freeSurface,
             vertical: vertical,
             screenEdge: drawnEdge,
@@ -753,15 +779,16 @@ PlasmoidItem {
             requestFailed = false;
             return;
         }
-        callDock("panelRendererConfiguration", [panelId], function(reply) {
-            const value = normalizeReply(reply);
+        callDockForText("panelRendererConfiguration", [panelId], configurationText, function(value, text) {
             // A panel the backend no longer knows (just removed, its bar or
             // Plasma panel about to go) keeps the look it has until then.
-            if (value && typeof value === "object" && Object.keys(value).length > 0) {
-                if (!sameAnswer(configuration, value))
-                    configuration = value;
-                if (typeof onUpdated === "function") onUpdated();
+            if (value !== undefined && !(value && typeof value === "object" && Object.keys(value).length > 0))
+                return;
+            if (value !== undefined) {
+                configurationText = text;
+                configurationRecord.source = value;
             }
+            if (typeof onUpdated === "function") onUpdated();
         });
     }
 
@@ -867,11 +894,13 @@ PlasmoidItem {
             requestFailed = false;
             return;
         }
-        callDock("dockEntriesForPanel", [panelId, panelType], function(reply) {
-            const reported = normalizeReply(reply);
-            const value = Array.isArray(reported) ? reported : [];
-            if (!sameAnswer(entries, value))
-                entries = value;
+        callDockForText("dockEntriesForPanel", [panelId, panelType], entriesText, function(value, text) {
+            if (value !== undefined) {
+                takingEntries = true;
+                entries = Array.isArray(value) ? value : [];
+                takingEntries = false;
+                entriesText = text;
+            }
             entriesAnswered = true;
             requestFailed = false;
         }, function() {
@@ -2785,8 +2814,10 @@ PlasmoidItem {
             // A backend that has stopped edits nothing: a panel its Panel
             // Studio held shown is let go, and stays let go when Arch Dock
             // comes back, until it says otherwise.
-            if (!registered && root.configuration.studioHoldsShown === true)
-                root.configuration = Object.assign({}, root.configuration, { studioHoldsShown: false });
+            if (!registered && root.configuration.studioHoldsShown === true) {
+                root.configurationText = "";
+                configurationRecord.source = Object.assign({}, configurationRecord.source, { studioHoldsShown: false });
+            }
             root.bootstrapFreeDock();
             root.refresh();
             root.publishGuards();

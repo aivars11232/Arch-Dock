@@ -1,5 +1,44 @@
 # Arch Dock current state
 
+## A changed setting is shown at once — 2026-12-24 (after 0.1.1-57)
+
+One change in Panel Studio held its window for 0.35 to 0.9 s and a bar for as
+long again; Apply took up to 1.5 s. Measured in Release builds on a private
+desktop with one bar, before and now:
+
+| | 0.1.1-57 | now |
+| --- | --- | --- |
+| Opacity on Panels > Appearance, Studio held | 0.90 s | 0.05-0.10 s |
+| Apply there | 1.5 s | 0.13 s |
+| Panels > Appearance opened | 1.1-1.35 s | 0.6 s |
+| Icon size, one click, Studio held | 0.34 s | 0.18-0.20 s |
+| Icon size, the bar's processor time | 1.05 s | 0.21 s |
+| Studio with Appearance open and nothing done | 30-40 % of a core | 2 % |
+
+- `SettingsRecord` (module ArchDock.Input) keeps a panel's settings so that
+  each tells of its own change. `PanelScene`, the dock widget and Studio's
+  picture read through it, so one new value works out again only what is drawn
+  from it. The settings stand in a QML object with a property for each name
+  (`SettingsKeeper`), which Qt finds at once; a `QQmlPropertyMap` goes through
+  all of its names at every read. When more than 12 settings change together,
+  the whole object is replaced and every reader is asked once.
+- Studio's answers came with all 16 themes and their meshes, 1.35 of 1.4 MB.
+  The text answers (`panelSettingsEditorSnapshotText`,
+  `previewPanelSettingsEditorDraftText`) hold the worn theme alone
+  (`themesOnRequest`); the sample cards ask for the rest once
+  (`resolvedThemeDefinitionsText`) and are kept while the page is open.
+- Studio stores one session for one change. The desktop panel gets it first;
+  the picture in the window follows after 40 ms (`picture`, `drawPicture`).
+- What Studio's windows mark `asynchronous` is made between frames now: the
+  engine had no incubation controller, so all of it was made at once.
+- A bare panel's places hold no icon item. The theme cards had three unseen
+  icons each, whose hover motion never stopped. A card out of sight rests
+  (`LivePanelPreview.resting`).
+
+Tests: `settings-record-test`, `studioShowsAChangeOnceWhole`,
+`textAnswersLeaveNothingEmpty`, `themeCardsResolveEachThemesOwnRenderer`,
+`test_barePanelHasNoIconsToDraw`, `test_previewOutOfSightRests`.
+
 ## A blade of light rests as its hilt; bars feel the pointer on their icons — 2026-12-24 (after 0.1.1-57)
 
 - Bars lost the pointer over their icons (since 0.1.1-54): the empty place an

@@ -17,6 +17,8 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlIncubationController>
+#include <QQuickWindow>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusServiceWatcher>
@@ -1037,6 +1039,12 @@ QWindow *PanelWindow::createUtilityWindow(const QUrl &source)
     auto *window = qobject_cast<QWindow *>(rootObject);
     if (window)
     {
+        // What a window marks to be made in the background is made between its
+        // frames; without this the engine makes all of it at once.
+        if (auto *drawn = qobject_cast<QQuickWindow *>(window); drawn && !m_engine.incubationController())
+        {
+            m_engine.setIncubationController(drawn->incubationController());
+        }
         return window;
     }
 

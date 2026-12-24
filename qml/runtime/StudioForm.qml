@@ -245,27 +245,34 @@ ScrollView {
                     }
 
                     Repeater {
-                        model: rowDelegate.kind === "themeSamples" ? (rowDelegate.modelData.themes || []) : []
+                        // By their number: the cards stay while the rows are
+                        // handed over again with the same themes.
+                        model: rowDelegate.kind === "themeSamples" ? (rowDelegate.modelData.themes || []).length : 0
 
                         delegate: Loader {
                             id: cardSlot
-                            required property var modelData
-                            objectName: "studio-decoration-" + String(modelData.id || "")
+                            required property int index
+                            readonly property string themeId:
+                                String(((rowDelegate.modelData.themes || [])[index] || {}).id || "")
+                            readonly property int cardsMade: Number(rowDelegate.modelData.cardsMade || 0)
+                            objectName: "studio-decoration-" + themeId
+                            // Drawn after the page, a card at a time.
+                            asynchronous: true
                             Layout.fillWidth: true
                             Layout.preferredHeight: 188
-                            active: {
-                                // Read so that a scroll or a move of the row
-                                // decides again: near the window's visible
-                                // part, within a window's height or two.
+                            // Where it stands in the window, read again with a
+                            // scroll or a move of the row.
+                            readonly property real windowY: {
                                 const scrolled = root.pageScroll ? root.pageScroll.contentY : 0;
-                                const own = cardSlot.y;
-                                const top = cardSlot.mapToItem(null, 0, 0).y;
-                                const span = Math.max(300, cardSlot.Window.height);
-                                return top > -span * 1.5 && top < span * 2.5;
+                                const moved = y + parent.y + rowDelegate.y;
+                                return mapToItem(null, 0, 0).y;
                             }
+                            readonly property real windowSpan: Math.max(300, Window.height)
+                            active: windowY > -windowSpan * 1.5 && windowY < windowSpan * 2.5
                             sourceComponent: ThemeSampleCard {
                                 studio: root.studio
-                                theme: cardSlot.modelData
+                                outOfSight: cardSlot.windowY < -cardSlot.height || cardSlot.windowY > cardSlot.windowSpan
+                                theme: cardSlot.cardsMade >= 0 ? root.studio.themeCard(cardSlot.themeId) : ({})
                             }
                         }
                     }

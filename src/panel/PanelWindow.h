@@ -250,6 +250,11 @@ public slots:
     bool setNativePanelType(const QString &panelId, const QString &type);
     QVariantMap dockConfiguration(const QString &panelId) const;
     QVariantMap panelRendererConfiguration(const QString &panelId) const;
+    // The two answers every panel asks for at every change, written out as
+    // JSON: one text goes over the bus and is read by the dock many times
+    // faster than nested maps.
+    QString panelRendererConfigurationText(const QString &panelId) const;
+    QString dockEntriesForPanelText(const QString &panelId, const QString &panelType) const;
     // Desktop 3D editing: the panel's gizmo reports a finished drag here. The
     // values join the active scene edit's draft; nothing is saved until the
     // edit is applied, and nothing is accepted outside such an edit.
@@ -264,6 +269,13 @@ public slots:
     QVariantList iconStyleDefinitions() const;
     QVariantMap panelSettingsEditorSnapshot(const QString &panelId,
                                             const QString &consumer) const;
+    // The same answer written out as JSON text, for Panel Studio. Of the
+    // themes, which with their 3D meshes are ten times all the rest, it holds
+    // none but the one the panel wears, where themeDefinition does not
+    // describe that ("themesOnRequest"); Panel Studio asks for them where it
+    // shows them.
+    QString panelSettingsEditorSnapshotText(const QString &panelId, const QString &consumer) const;
+    QString resolvedThemeDefinitionsText(const QString &panelId, const QVariantMap &candidateValues) const;
     QVariantMap resolvePanelSettingsEditorDraft(
         const QString &panelId,
         qulonglong expectedRevision,
@@ -278,6 +290,13 @@ public slots:
     // panel again, where it stood. A change Apply would refuse is not shown;
     // the answer says why ("previewRefusal").
     QVariantMap previewPanelSettingsEditorDraft(
+        const QString &panelId,
+        qulonglong expectedRevision,
+        const QVariantMap &panelValues,
+        const QVariantMap &globalValues,
+        const QString &consumer);
+    // The same, answered as panelSettingsEditorSnapshotText() is.
+    QString previewPanelSettingsEditorDraftText(
         const QString &panelId,
         qulonglong expectedRevision,
         const QVariantMap &panelValues,
@@ -596,19 +615,28 @@ private:
         bool pastUpdateHold = false,
         bool sizesForNewEdge = false,
         const ProfilePanelContext *inProfile = nullptr) const;
+    // Which themes an answer to Panel Studio holds: every one, or none but
+    // the one the panel wears.
+    enum class ThemesHeld { Every, Worn };
     [[nodiscard]] QVariantMap panelSettingsEditorSnapshotOf(
         const ArchDock::PanelDefinition &panel, const QString &consumer,
-        const ProfilePanelContext *inProfile = nullptr) const;
+        const ProfilePanelContext *inProfile = nullptr, ThemesHeld themes = ThemesHeld::Every) const;
     [[nodiscard]] std::optional<ArchDock::PanelDefinition> capabilityCandidateDefinitionOn(
         const ArchDock::PanelDefinition &current, const QVariantMap &candidateValues) const;
     [[nodiscard]] QVariantList resolvedThemeDefinitionsOn(
-        const ArchDock::PanelDefinition &current, const QVariantMap &candidateValues = {}) const;
+        const ArchDock::PanelDefinition &current, const QVariantMap &candidateValues = {},
+        const QString &onlyTheme = {}) const;
+    void holdThemes(QVariantMap &answer, ThemesHeld themes, const ArchDock::PanelDefinition &current,
+                    const QVariantMap &candidateValues) const;
     [[nodiscard]] QVariantMap panelSettingsEditorProjection(
         const ArchDock::PanelSettingsTransactionDraft &draft,
         qulonglong expectedRevision,
         const QVariantMap &panelValues,
         const QString &consumer,
-        const ProfilePanelContext *inProfile = nullptr) const;
+        const ProfilePanelContext *inProfile = nullptr,
+        ThemesHeld themes = ThemesHeld::Every) const;
+    [[nodiscard]] QVariantMap showStudioDraft(const QString &panelId, qulonglong expectedRevision,
+        const QVariantMap &panelValues, const QVariantMap &globalValues, const QString &consumer, ThemesHeld themes);
     // Whether a change leaves the panel's icons less room than they need,
     // measured against the panel as it is drawn now.
     [[nodiscard]] std::optional<QString> draftIconRoomRefusal(

@@ -5,6 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
+import ArchDock.Input 1.0
 import ArchDock.Rendering 1.0
 import org.kde.kirigami as Kirigami
 import "CapabilityModel.js" as CapabilityModel
@@ -76,7 +77,38 @@ Window {
     property int mainTabIndex: 0
     property int subTabIndex: 0
     property var subTabMemory: [0, 0, 0, 0, 0, 0, 0, 0]
+    // The settings being edited, as the window shows them: setting this works
+    // out again everything the window shows.
     property var editorSession: EditorModel.emptySession("", "")
+    // One change goes through several steps: the setting, what goes with it,
+    // Arch Dock's answer. They are made on the session in hand, and the
+    // window shows them once, when the change is whole.
+    readonly property var hand: ({ session: null, changes: 0 })
+    function currentSession() {
+        const shown = editorSession;
+        return hand.changes > 0 ? hand.session : shown;
+    }
+    function stageSession(next) {
+        if (hand.changes > 0)
+            hand.session = next;
+        else
+            editorSession = next;
+    }
+    function changeWhole(change) {
+        if (hand.changes === 0)
+            hand.session = editorSession;
+        ++hand.changes;
+        try {
+            return change();
+        } finally {
+            if (--hand.changes === 0) {
+                const made = hand.session;
+                hand.session = null;
+                if (made !== editorSession)
+                    editorSession = made;
+            }
+        }
+    }
     property var artifactDraft: ({})
     property string themeTargetPanelId: ""
     property var colorField: null
@@ -309,9 +341,64 @@ Window {
     readonly property bool hasArtifactChanges: String(artifactDraft.action || "").length > 0
     readonly property bool hasPendingChanges: hasSettingsChanges || hasArtifactChanges
     readonly property var selectedCapabilityResolution: editorSession.capabilityResolution || ({})
-    readonly property var selectedResolvedThemes: editorSession.themes || []
+    // Every theme the edited panel can wear, as it would, and the settings their
+    // sample cards are drawn over. Both are asked for when the page showing
+    // the cards opens, and kept while the panel is edited there: a change is
+    // seen on the desktop, and drawing every card again for each one held the
+    // window for a second. Another place or layout, which decides what themes
+    // fit the panel, makes them again.
+    readonly property var themeCards: ({ made: 0, madeFor: "", session: null, themes: [] })
+    function resolvedThemes() {
+        const session = editorSession;
+        const madeFor = JSON.stringify([session.loaded, profileId, session.panelId].concat(
+            ["edge", "type", "layout", "rendererTier"].map(function(key) { return root.panelValue(key, ""); })));
+        if (themeCards.madeFor !== madeFor) {
+            themeCards.themes = CapabilityModel.availableItems(session.themesOnRequest !== true ? session.themes
+                : JSON.parse(panelController.resolvedThemeDefinitionsText(session.panelId,
+                                                                          EditorModel.transactionPanelCandidate(session))));
+            themeCards.session = session;
+            themeCards.madeFor = madeFor;
+            ++themeCards.made;
+        }
+        return themeCards.themes;
+    }
+    function themeCard(themeId) {
+        return themeCards.themes.find(function(theme) { return String(theme.id || "") === themeId; }) || ({});
+    }
     readonly property var selectedRendererCandidate:
         EditorModel.rendererCandidate(editorSession)
+    // The picture of the panel in the window: the parts it is drawn from, of
+    // which only those that changed are drawn again. A change is shown on the
+    // desktop panel first and in the picture a moment later, so that drawing
+    // the picture does not keep the desktop panel waiting for its settings.
+    readonly property SettingsRecord picture: SettingsRecord {
+        source: ({ panel: {}, entries: [], entriesGiven: false, bare: false, capabilities: {}, theme: {},
+                   iconStyle: {}, indicator: {}, mode: "horizontal" })
+    }
+    onEditorSessionChanged: {
+        Qt.callLater(root.ensureOfferedSubtab);
+        if (!livePreviewShown)
+            drawPicture();
+        else if (!pictureTimer.running)
+            pictureTimer.start();
+    }
+    readonly property Timer pictureTimer: Timer {
+        interval: 40
+        onTriggered: root.drawPicture()
+    }
+    // Worked out from the session itself: drawn at once, what is bound to the
+    // session may not have been worked out again yet.
+    function drawPicture() {
+        pictureTimer.stop();
+        const panel = EditorModel.rendererCandidate(editorSession);
+        const theme = rendererPreviewTheme(panel);
+        const mode = rendererPreviewMode(panel);
+        const entries = panel.segmentEntries;
+        picture.source = { panel: panel, entries: entries || [], entriesGiven: entries !== undefined,
+            bare: mode !== "free" && entries !== undefined && entries.length === 0,
+            capabilities: editorSession.capabilityResolution || {}, theme: theme,
+            iconStyle: panel.iconStyleDefinition || {}, indicator: theme.indicatorStyle || {}, mode: mode };
+    }
     // The Studio edits one panel: the one whose "Configure Arch Dock…" opened
     // it, as Plasma's own panel settings do. Its "Add panel…" opens the new
     // panel page instead: a free panel, or one on any screen edge, as many on
@@ -471,10 +558,10 @@ Window {
         const activeTheme = editorSession.themeDefinition || {};
         if (themeId.length === 0 || String(activeTheme.id || "") === themeId)
             return activeTheme;
-        const themes = CapabilityModel.normalized(selectedResolvedThemes);
+        const themes = editorSession.themes || [];
         for (let index = 0; index < themes.length; ++index) {
             if (String(themes[index].id || "") === themeId)
-                return themes[index];
+                return CapabilityModel.normalized(themes[index]);
         }
         if (String(activeTheme.id || "") === themeId)
             return activeTheme;
@@ -482,7 +569,7 @@ Window {
     }
 
     function themeRendererCandidate(theme) {
-        return EditorModel.rendererThemeCandidate(editorSession, theme);
+        return EditorModel.rendererThemeCandidate(themeCards.session || editorSession, theme);
     }
 
     function resetRendererPreview(candidate) {
@@ -513,18 +600,20 @@ Window {
                 root.showSavedPanel(root.selectedPanelId);
                 return;
             }
-            const snapshot = root.editorSnapshot(root.selectedPanelId);
-            const text = JSON.stringify(snapshot);
+            const text = root.editorSnapshotText(root.selectedPanelId);
             if (text === root.loadedSnapshotText && root.editorSession.loaded) return;
-            if (!root.hasPendingChanges) root.loadEditor(root.selectedPanelId, snapshot, text);
+            const snapshot = JSON.parse(text);
+            if (!root.hasPendingChanges) root.loadEditor(root.selectedPanelId, text);
             else if (snapshot && snapshot.success === true && root.editorSession.loaded
                      && Number(snapshot.revision) !== Number(root.editorSession.revision)) {
                 // The panel's settings changed outside Panel Studio while
                 // its changes were not applied: they are kept on the new
                 // settings, and the desktop shows them so.
                 root.loadedSnapshotText = text;
-                root.editorSession = EditorModel.rebase(root.editorSession, snapshot);
-                root.refreshProjection();
+                root.changeWhole(function() {
+                    root.stageSession(EditorModel.rebase(root.currentSession(), snapshot));
+                    root.refreshProjection();
+                });
             } else {
                 root.loadedSnapshotText = text;
                 root.editorSession = EditorModel.withContentFeedback(root.editorSession, snapshot);
@@ -546,20 +635,19 @@ Window {
         }
     }
 
-    function loadEditor(panelId, prefetched, prefetchedText) {
+    function loadEditor(panelId, prefetchedText) {
         auditionDraftLoaded = false;
         const normalizedPanelId = String(panelId || "");
         if (normalizedPanelId.length === 0) {
-            editorSession = EditorModel.emptySession("panel-not-found", qsTr("No panel is selected."));
+            stageSession(EditorModel.emptySession("panel-not-found", qsTr("No panel is selected.")));
             loadedSnapshotText = "";
             return false;
         }
         projectionTimer.stop();
         livePreviewShown = false;
-        const snapshot = prefetched || editorSnapshot(normalizedPanelId);
-        loadedSnapshotText = prefetchedText || JSON.stringify(snapshot);
-        const loaded = EditorModel.load(snapshot);
-        editorSession = loaded;
+        loadedSnapshotText = prefetchedText || editorSnapshotText(normalizedPanelId);
+        const loaded = EditorModel.load(JSON.parse(loadedSnapshotText));
+        stageSession(loaded);
         if (!loaded.loaded) {
             // With no saved panel read, the window's warning says it all.
             studioError = savedPanelsProblem.length > 0 ? ""
@@ -881,7 +969,6 @@ Window {
             }
         }
     }
-    onEditorSessionChanged: Qt.callLater(root.ensureOfferedSubtab)
     onMainTabIndexChanged: {
         // A new panel is picked in Panels and left there.
         if (mainTabIndex !== 1)
@@ -907,11 +994,11 @@ Window {
     }
 
     function panelValue(key, fallback) {
-        return EditorModel.panelValue(editorSession, key, fallback);
+        return EditorModel.panelValue(currentSession(), key, fallback);
     }
 
     function globalValue(key, fallback) {
-        return EditorModel.globalValue(editorSession, key, fallback);
+        return EditorModel.globalValue(currentSession(), key, fallback);
     }
 
     function isNativePanel() {
@@ -943,15 +1030,16 @@ Window {
 
     function refreshProjection() {
         projectionTimer.stop();
-        if (!editorSession.loaded)
+        const draft = currentSession();
+        if (!draft.loaded)
             return false;
         if (auditionBusy) {
-            if (!auditionActive || Object.keys(editorSession.globalChanges || {}).length > 0) {
+            if (!auditionActive || Object.keys(draft.globalChanges || {}).length > 0) {
                 studioError = qsTr("Global settings are unavailable during desktop audition.");
                 return false;
             }
             const changes = EditorModel.copyValue(auditionCustomizations);
-            const edits = EditorModel.copyValue(editorSession.panelChanges || {});
+            const edits = EditorModel.copyValue(draft.panelChanges || {});
             for (const key of Object.keys(edits)) changes[key] = edits[key];
             const result = auditionService.updateDraft(changes);
             if (!auditionSucceeded(result)) return false;
@@ -960,15 +1048,15 @@ Window {
         }
         // Each change is shown on the desktop panel as it is made; Apply or
         // OK keeps it and Cancel drops it.
-        const panelValues = EditorModel.transactionPanelCandidate(editorSession);
-        const globalValues = EditorModel.globalCandidate(editorSession);
+        const panelValues = EditorModel.transactionPanelCandidate(draft);
+        const globalValues = EditorModel.globalCandidate(draft);
         const projected = profileMode
-            ? panelController.resolveProfilePanelEditorDraft(profileId, editorSession.panelId, editorSession.revision,
+            ? panelController.resolveProfilePanelEditorDraft(profileId, draft.panelId, draft.revision,
                 panelValues, "studio")
             : livePreviewAvailable
-            ? panelController.previewPanelSettingsEditorDraft(editorSession.panelId, editorSession.revision,
-                panelValues, globalValues, "studio")
-            : panelController.resolvePanelSettingsEditorDraft(editorSession.panelId, editorSession.revision,
+            ? JSON.parse(panelController.previewPanelSettingsEditorDraftText(draft.panelId, draft.revision,
+                panelValues, globalValues, "studio"))
+            : panelController.resolvePanelSettingsEditorDraft(draft.panelId, draft.revision,
                 panelValues, globalValues, "studio");
         if (!projected || projected.success !== true) {
             // A change to a setting the panel does not offer any more (a flat
@@ -978,20 +1066,22 @@ Window {
             // change, so the tries end.
             const refused = String(projected && projected.errorCode === "unavailable-panel-field"
                 && projected.errorField || "");
-            if (editorSession.panelChanges[refused] !== undefined) {
-                const kept = EditorModel.setPanelValue(editorSession, refused, editorSession.panelBaseline[refused]);
+            if (draft.panelChanges[refused] !== undefined) {
+                const kept = EditorModel.setPanelValue(draft, refused, draft.panelBaseline[refused]);
                 if (kept.panelChanges[refused] === undefined) {
-                    editorSession = kept;
+                    stageSession(kept);
                     return refreshProjection();
                 }
             }
-            editorSession = EditorModel.retainFailure(editorSession, projected);
+            stageSession(EditorModel.retainFailure(draft, projected));
             studioError = qsTr("Draft validation failed: %1 (%2)").arg(String(projected && projected.status ? projected.status : "failed")).arg(String(projected && (projected.errorMessage || projected.errorCode) ? (projected.errorMessage || projected.errorCode) : qsTr("No details were returned.")));
             return false;
         }
-        editorSession = EditorModel.withProjection(editorSession, projected);
+        const shown = EditorModel.withProjection(draft, projected);
         studioError = "";
         livePreviewShown = projected.previewShown === true;
+        desktopSession = livePreviewShown ? shown : null;
+        stageSession(shown);
         // Apply would refuse this change, so the desktop keeps the last one
         // it can show.
         studioWarning = String(projected.previewRefusal || "").length > 0
@@ -999,15 +1089,20 @@ Window {
         return true;
     }
     readonly property bool livePreviewAvailable: !profileMode
-        && typeof panelController.previewPanelSettingsEditorDraft === "function"
-    function editorSnapshot(panelId) {
-        return profileMode ? panelController.profilePanelEditorSnapshot(profileId, panelId, "studio")
-            : panelController.panelSettingsEditorSnapshot(panelId, "studio");
+        && typeof panelController.previewPanelSettingsEditorDraftText === "function"
+    // A panel's settings, their choices and what they may be now, written out
+    // as text: read much faster than nested maps, and two of them compared
+    // without being read.
+    function editorSnapshotText(panelId) {
+        return profileMode ? JSON.stringify(panelController.profilePanelEditorSnapshot(profileId, panelId, "studio"))
+            : panelController.panelSettingsEditorSnapshotText(panelId, "studio");
     }
-    // Whether the desktop shows the draft now.
+    // Whether the desktop shows the draft now, and which it shows.
     property bool livePreviewShown: false
+    property var desktopSession: null
     function clearLivePreview() {
         livePreviewShown = false;
+        desktopSession = null;
         if (livePreviewAvailable)
             panelController.clearPanelSettingsPreview();
     }
@@ -1038,13 +1133,16 @@ Window {
     }
 
     function setFieldValue(field, value) {
+        changeWhole(function() { root.changeField(field, value); });
+    }
+    function changeField(field, value) {
         // Holographic stands asked for while the stands have no shape: they
         // get the projector, the stand a hologram rises from.
         if (String(field.key) === "hologramPedestals" && value === true
                 && String(panelValue("pedestalShape", "none")) === "none") {
             const shape = fieldDescriptor("pedestalShape", "panel");
             if (shape)
-                setFieldValue(shape, "projector");
+                changeField(shape, "projector");
         }
         if (field.paletteIndex !== undefined) {
             // One colour of a palette: the palette with it changed.
@@ -1052,7 +1150,7 @@ Window {
             colours[field.paletteIndex] = String(value);
             const whole = Object.assign({}, field);
             delete whole.paletteIndex;
-            setFieldValue(whole, colours.join(","));
+            changeField(whole, colours.join(","));
             return;
         }
         if (field.segmentIndex !== undefined) {
@@ -1068,23 +1166,23 @@ Window {
                 if (field.segmentKey === "source") segment.entryIds = [];
                 if (field.segmentKey === "background" && value !== "solid") segment.corners = "inherited";
             }
-            editorSession = EditorModel.setPanelValue(editorSession, "segments", segments);
+            stageSession(EditorModel.setPanelValue(currentSession(), "segments", segments));
             refreshProjection();
             return;
         }
         if (field.platformToggle === true) {
             if (!value) {
-                editorSession = EditorModel.platformOff(editorSession);
+                stageSession(EditorModel.platformOff(currentSession()));
                 refreshProjection();
                 return;
             }
-            editorSession = EditorModel.rememberFlatLook(editorSession);
+            stageSession(EditorModel.rememberFlatLook(currentSession()));
             value = "true3d";
         }
         if (field.rendererToggle === true) {
             value = value ? "true3d" : scene3DOffTier;
             if (!EditorModel.platformTier(value)) {
-                editorSession = EditorModel.platformOff(editorSession);
+                stageSession(EditorModel.platformOff(currentSession()));
                 refreshProjection();
                 return;
             }
@@ -1093,13 +1191,13 @@ Window {
             // A volumetric ring needs a closed path. Keep this change in the
             // draft so Cancel still restores the saved artwork and layout.
             if (value === "true3d" && ["arc", "semicircle"].includes(panelValue("layout", "")))
-                editorSession = EditorModel.setPanelValue(editorSession, "layout", "circular");
+                stageSession(EditorModel.setPanelValue(currentSession(), "layout", "circular"));
             else if (value === "baked2.5d" && panelValue("layout", "") === "circular"
                 && (selectedPreviewTheme.tracks || []).some(track => track.shape === "arc"))
-                editorSession = EditorModel.setPanelValue(editorSession, "layout", "arc");
+                stageSession(EditorModel.setPanelValue(currentSession(), "layout", "arc"));
         }
         if (field.scope === "settings") {
-            editorSession = EditorModel.setGlobalValue(editorSession, field.key, value);
+            stageSession(EditorModel.setGlobalValue(currentSession(), field.key, value));
         } else {
             const previous = String(panelValue(field.key, ""));
             // The Look worn before the picture comes back with its removal.
@@ -1107,14 +1205,14 @@ Window {
                 lookBeforePicture[lookBeforeKey(field.key)] = previous;
             // Moved across (a top or bottom edge to a side edge, or back),
             // the panel keeps its thickness: the draft turns its sizes.
-            editorSession = String(field.key) === "edge" ? EditorModel.setPanelEdge(editorSession, value)
-                : EditorModel.setPanelValue(editorSession, field.key, value);
+            stageSession(String(field.key) === "edge" ? EditorModel.setPanelEdge(currentSession(), value)
+                : EditorModel.setPanelValue(currentSession(), field.key, value));
             const pair = lookPairs[field.key];
             if (pair !== undefined)
-                editorSession = EditorModel.setPanelValue(editorSession, pair.key, pair.value(value));
+                stageSession(EditorModel.setPanelValue(currentSession(), pair.key, pair.value(value)));
             // The length choice and the Fit content switch say one thing.
             if (field.key === "lengthMode")
-                editorSession = EditorModel.setPanelValue(editorSession, "dynamic", value === "fit");
+                stageSession(EditorModel.setPanelValue(currentSession(), "dynamic", value === "fit"));
             // Imported picture chosen with no picture imported yet: the
             // chooser opens at once; cancelled, the previous choice comes back.
             if (value === "picture" && pictureFor[field.key] !== undefined
@@ -1128,10 +1226,10 @@ Window {
                     const mechanism = scenePresentationMechanisms.includes(preferred) ? preferred
                         : scenePresentationMechanisms.find(function(id) { return id !== "open"; });
                     if (mechanism) {
-                        editorSession = EditorModel.setPanelValue(editorSession, "collapseMechanism", mechanism);
+                        stageSession(EditorModel.setPanelValue(currentSession(), "collapseMechanism", mechanism));
                         if (["collapse-horizontal", "collapse-vertical"].includes(mechanism))
-                            editorSession = EditorModel.setPanelValue(editorSession, "collapseAxis",
-                                mechanism === "collapse-vertical" ? "vertical" : "horizontal");
+                            stageSession(EditorModel.setPanelValue(currentSession(), "collapseAxis",
+                                mechanism === "collapse-vertical" ? "vertical" : "horizontal"));
                     }
                 }
                 // Resting collapsed, the panel is seen while no window is
@@ -1142,15 +1240,15 @@ Window {
                             return row.key === "visibilityMode"
                                 && (row.options || []).some(function(option) { return option.value === "dodge"; });
                         }))
-                    editorSession = EditorModel.setPanelValue(editorSession, "visibilityMode", "dodge");
+                    stageSession(EditorModel.setPanelValue(currentSession(), "visibilityMode", "dodge"));
                 previewPresentationState = value;
             } else if (field.key === "collapseMechanism") {
                 if (value === "open") {
-                    editorSession = EditorModel.setPanelValue(editorSession, "presentationMode", "open");
+                    stageSession(EditorModel.setPanelValue(currentSession(), "presentationMode", "open"));
                     previewPresentationState = "open";
                 } else if (["collapse-horizontal", "collapse-vertical"].includes(value)) {
-                    editorSession = EditorModel.setPanelValue(editorSession, "collapseAxis",
-                        value === "collapse-vertical" ? "vertical" : "horizontal");
+                    stageSession(EditorModel.setPanelValue(currentSession(), "collapseAxis",
+                        value === "collapse-vertical" ? "vertical" : "horizontal"));
                 }
             }
         }
@@ -1216,7 +1314,8 @@ Window {
     }
 
     function fieldDescriptor(key, scope) {
-        const fields = scope === "settings" ? editorSession.globalFields : editorSession.panelFields;
+        const session = currentSession();
+        const fields = scope === "settings" ? session.globalFields : session.panelFields;
         for (let index = 0; index < fields.length; ++index) {
             if (String(fields[index].key) === key)
                 return fields[index];
@@ -1829,14 +1928,20 @@ Window {
     // The neutral transform: no roll, centred, full size, and the look's own
     // viewing angle.
     function reset3DTransform() {
-        for (const key of ["scene3DCameraPitch", "scene3DCameraYaw", "scene3DRoll",
-                           "scene3DPositionX", "scene3DPositionY", "scene3DPositionZ", "scene3DScale",
-                           "scene3DScaleX", "scene3DScaleY"]) {
-            const descriptor = fieldDescriptor(key, "panel");
-            if (descriptor)
-                editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
-        }
-        refreshProjection();
+        resetSettings(["scene3DCameraPitch", "scene3DCameraYaw", "scene3DRoll",
+                       "scene3DPositionX", "scene3DPositionY", "scene3DPositionZ", "scene3DScale",
+                       "scene3DScaleX", "scene3DScaleY"]);
+    }
+    // Those of these settings that the panel is offered, as they were made.
+    function resetSettings(keys) {
+        changeWhole(function() {
+            for (const key of keys) {
+                const descriptor = root.fieldDescriptor(key, "panel");
+                if (descriptor)
+                    root.stageSession(EditorModel.setPanelValue(root.currentSession(), key, descriptor.defaultValue));
+            }
+            root.refreshProjection();
+        });
     }
 
     // Panel themes and skins are their own resource type, separate from
@@ -1856,8 +1961,7 @@ Window {
             || orientations.some(function(orientation) { return wanted.includes(orientation); });
     }
     function panelThemeRows() {
-        const available = CapabilityModel.availableItems(selectedResolvedThemes)
-            .filter(themeFitsSelectedPanel);
+        const available = resolvedThemes().filter(themeFitsSelectedPanel);
         const platform = function(theme) {
             return EditorModel.platformTier((theme.panelStyle || {}).rendererTier
                 || (theme.capabilities || {}).preferredRendererTier);
@@ -1867,12 +1971,14 @@ Window {
                 kind: "themeSamples",
                 label: qsTr("Flat decorations"),
                 description: qsTr("Flat skins and procedural materials."),
+                cardsMade: themeCards.made,
                 themes: available.filter(theme => !platform(theme))
             },
             {
                 kind: "themeSamples",
                 label: qsTr("Platform decorations"),
                 description: qsTr("Perspective and true 3D platforms. Load turns Platform presentation on and remembers your flat panelpaper."),
+                cardsMade: themeCards.made,
                 themes: available.filter(platform)
             },
             {
@@ -2289,6 +2395,8 @@ Window {
     }
 
     function rowsForCurrentPage() {
+        if (mainTabIndex !== 1 || subTabIndex !== 2)
+            themeCards.madeFor = "";
         // A preset page is a browser, and UI Themes and a bar's Widgets
         // pages of their own, not settings forms.
         if (currentPresetPage || currentThemesPage || currentWidgetsPage || currentUpdatesPage)
@@ -2389,10 +2497,10 @@ Window {
     }
     // A Look and the setting paired with it, as choosing it in its list sets them.
     function setLook(key, value) {
-        editorSession = EditorModel.setPanelValue(editorSession, key, value);
+        stageSession(EditorModel.setPanelValue(currentSession(), key, value));
         const pair = lookPairs[key];
         if (pair !== undefined)
-            editorSession = EditorModel.setPanelValue(editorSession, pair.key, pair.value(value));
+            stageSession(EditorModel.setPanelValue(currentSession(), pair.key, pair.value(value)));
     }
     function putOnPicture(key) {
         const before = String(panelValue(key, ""));
@@ -2435,8 +2543,10 @@ Window {
         pictureFallback = null;
         if (!fallback || String(panelValue(pictureFor[fallback.key] || "", "")).length)
             return;
-        setLook(fallback.key, fallback.value);
-        refreshProjection();
+        changeWhole(function() {
+            root.setLook(fallback.key, fallback.value);
+            root.refreshProjection();
+        });
     }
     // Arch Dock copies the chosen picture and the draft wears the copy; the
     // part it is for shows at once: a stand gets a shape, tiles turn on.
@@ -2452,15 +2562,18 @@ Window {
             return;
         }
         studioError = "";
-        editorSession = EditorModel.setPanelValue(editorSession, row.key, String(imported.url));
         pictureFallback = null;
+        changeWhole(function() { root.wearPicture(row, String(imported.url)); });
+    }
+    function wearPicture(row, url) {
+        stageSession(EditorModel.setPanelValue(currentSession(), row.key, url));
         // The part is shown first, so that its Look is offered: a stand
         // gets a shape, folder item stands their own settings. Then it wears
         // the picture.
         if (row.key === "pedestalPicture" && String(panelValue("pedestalShape", "none")) === "none")
-            editorSession = EditorModel.setPanelValue(editorSession, "pedestalShape", "disc");
+            stageSession(EditorModel.setPanelValue(currentSession(), "pedestalShape", "disc"));
         if (row.key === "folderPedestalPicture")
-            editorSession = EditorModel.setPanelValue(editorSession, "folderPedestalOwnStyle", true);
+            stageSession(EditorModel.setPanelValue(currentSession(), "folderPedestalOwnStyle", true));
         const trying = auditionBusy;
         refreshProjection();
         // A trial that ended here took the picture with it.
@@ -2472,11 +2585,13 @@ Window {
         refreshProjection();
     }
     function removePicture(row) {
-        editorSession = EditorModel.setPanelValue(editorSession, row.key, "");
-        for (const look of pictureLooks[row.key] || [])
-            if (fieldOffered(look.key))
-                takeOffPicture(look.key, look.off);
-        refreshProjection();
+        changeWhole(function() {
+            root.stageSession(EditorModel.setPanelValue(root.currentSession(), row.key, ""));
+            for (const look of root.pictureLooks[row.key] || [])
+                if (root.fieldOffered(look.key))
+                    root.takeOffPicture(look.key, look.off);
+            root.refreshProjection();
+        });
     }
 
     function stageArtifact(action, sourceUrl) {
@@ -2533,50 +2648,62 @@ Window {
     }
 
     function applyStudioChanges() {
+        return changeWhole(applyChanges);
+    }
+    function applyChanges() {
         // The draft the desktop shows is exactly the one Apply saves.
-        if (livePreviewAvailable && hasSettingsChanges && !auditionBusy)
-            refreshProjection();
-        else
+        if (livePreviewAvailable && EditorModel.dirty(currentSession()) && !auditionBusy) {
+            if (projectionTimer.running || desktopSession !== currentSession())
+                refreshProjection();
+        } else {
             flushProjection();
+        }
         if (auditionBusy) {
             studioError = qsTr("Use Apply as Active or Cancel for the desktop preview.");
             return false;
         }
         studioError = "";
         studioWarning = "";
-        let settingsCommitted = false;
-        if (!editorSession.loaded)
+        const draft = currentSession();
+        if (!draft.loaded)
             return false;
 
-        if (hasSettingsChanges) {
+        const settingsCommitted = EditorModel.dirty(draft);
+        if (settingsCommitted) {
+            const panelValues = EditorModel.transactionPanelCandidate(draft);
             const result = profileMode
-                ? panelController.applyProfilePanelSettings(profileId, editorSession.panelId, editorSession.revision,
-                    EditorModel.transactionPanelCandidate(editorSession))
-                : panelController.applyPanelSettingsTransaction(editorSession.panelId, editorSession.revision, EditorModel.transactionPanelCandidate(editorSession), EditorModel.globalCandidate(editorSession));
+                ? panelController.applyProfilePanelSettings(profileId, draft.panelId, draft.revision, panelValues)
+                : panelController.applyPanelSettingsTransaction(draft.panelId, draft.revision, panelValues,
+                                                                EditorModel.globalCandidate(draft));
             if (!EditorModel.transactionSucceeded(result)) {
-                editorSession = EditorModel.retainFailure(editorSession, result);
+                stageSession(EditorModel.retainFailure(draft, result));
                 studioError = EditorModel.transactionConflict(result) ? qsTr("This panel changed outside Panel Studio. Cancel and reopen it before applying.") : qsTr("Settings transaction failed: %1 (%2)").arg(String(result && result.status ? result.status : "failed")).arg(String(result && (result.errorMessage || result.errorCode) ? (result.errorMessage || result.errorCode) : qsTr("No details were returned.")));
                 return false;
             }
-
-            const refreshed = editorSnapshot(editorSession.panelId);
-            editorSession = EditorModel.adoptResult(editorSession, result, refreshed);
-            if (!editorSession.loaded || EditorModel.dirty(editorSession)) {
-                studioError = qsTr("The transaction succeeded, but its saved revision could not be reloaded.");
-                return false;
-            }
-            settingsCommitted = true;
         }
 
+        const artwork = String(artifactDraft.action || "").length > 0;
         if (!applyArtifact()) {
             const detail = String(panelRegistry.panelValue(selectedPanelId, "themeStatus") || qsTr("No details were returned."));
+            if (settingsCommitted)
+                loadEditor(draft.panelId);
             studioError = settingsCommitted
                 ? qsTr("The settings transaction completed, but the separate artwork operation failed: %1").arg(detail)
                 : qsTr("Artwork operation failed: %1").arg(detail);
             return false;
         }
         artifactDraft = {};
-        return loadEditor(selectedPanelId);
+        if (!settingsCommitted && !artwork)
+            return true;
+        // The saved settings, read once.
+        if (!loadEditor(draft.panelId)) {
+            if (settingsCommitted) {
+                stageSession(EditorModel.retainFailure(draft, { errorCode: "refresh-failed" }));
+                studioError = qsTr("The transaction succeeded, but its saved revision could not be reloaded.");
+            }
+            return false;
+        }
+        return true;
     }
 
     function acceptStudioChanges() {
@@ -2599,25 +2726,15 @@ Window {
             return;
         }
         if (action === "reset-icon-tile-options") {
-            for (const key of ["iconTileTexture", "iconTileThickness", "iconTileIconOffsetX",
-                              "iconTileIconOffsetY", "iconTileIconScale", "iconTileBevel",
-                              "iconTileMaterial", "iconTileElevation"]) {
-                const descriptor = fieldDescriptor(key, "panel");
-                if (descriptor)
-                    editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
-            }
-            refreshProjection();
+            resetSettings(["iconTileTexture", "iconTileThickness", "iconTileIconOffsetX",
+                           "iconTileIconOffsetY", "iconTileIconScale", "iconTileBevel",
+                           "iconTileMaterial", "iconTileElevation"]);
             return;
         }
         if (action === "reset-icon-style-options") {
-            for (const key of ["iconDiameter", "iconLogoSize", "iconOutlineWidth", "iconBodyColor",
-                              "iconOutlineColor", "iconGlowColor", "iconPedestalEnabled",
-                              "iconPedestalHeight", "iconPedestalColor"]) {
-                const descriptor = fieldDescriptor(key, "panel");
-                if (descriptor)
-                    editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
-            }
-            refreshProjection();
+            resetSettings(["iconDiameter", "iconLogoSize", "iconOutlineWidth", "iconBodyColor",
+                           "iconOutlineColor", "iconGlowColor", "iconPedestalEnabled",
+                           "iconPedestalHeight", "iconPedestalColor"]);
             return;
         }
         if (action === "open-3d-page") {
@@ -2629,14 +2746,8 @@ Window {
             return;
         }
         if (action === "reset-3d-material") {
-            // Only the settings this panel is offered: an edge panel's 3D
-            // plate has none of these.
-            for (const key of ["scene3DColor", "scene3DMaterial", "scene3DTexture"]) {
-                const descriptor = fieldDescriptor(key, "panel");
-                if (descriptor)
-                    editorSession = EditorModel.setPanelValue(editorSession, key, descriptor.defaultValue);
-            }
-            refreshProjection();
+            // An edge panel's 3D plate is offered none of these.
+            resetSettings(["scene3DColor", "scene3DMaterial", "scene3DTexture"]);
             return;
         }
         if (action === "edit-3d-on-desktop") {
@@ -2674,8 +2785,10 @@ Window {
                 segments.splice(target, 0, moved);
             } else return;
             segments.forEach(function(segment, at) { segment.order = at; });
-            editorSession = EditorModel.setPanelValue(editorSession, "segments", segments);
-            refreshProjection();
+            changeWhole(function() {
+                root.stageSession(EditorModel.setPanelValue(root.currentSession(), "segments", segments));
+                root.refreshProjection();
+            });
             return;
         }
         if (action === "bring-back-panel") {
@@ -2746,8 +2859,10 @@ Window {
                     .arg(CapabilityModel.reasonLabel(candidate ? candidate.errorCode : ""));
                 return;
             }
-            editorSession = EditorModel.stageThemeLook(editorSession, candidate);
-            refreshProjection();
+            changeWhole(function() {
+                root.stageSession(EditorModel.stageThemeLook(root.currentSession(), candidate));
+                root.refreshProjection();
+            });
         } else if (action === "import-theme") {
             themeTargetPanelId = selectedPanelId;
             themeDialog.open();
@@ -2785,7 +2900,7 @@ Window {
             return false;
         }
         auditionDraftLoaded = true;
-        editorSession = loaded;
+        stageSession(loaded);
         resetRendererPreview(EditorModel.rendererCandidate(loaded));
         return true;
     }
@@ -3092,7 +3207,10 @@ Window {
         onTriggered: {
             if (root.auditionBusy || !root.visible || !root.editorSession.loaded || root.hasPendingChanges)
                 return
-            const next = EditorModel.withLiveEntries(root.editorSession, root.editorSnapshot(root.selectedPanelId))
+            const text = root.editorSnapshotText(root.selectedPanelId)
+            if (text === root.loadedSnapshotText)
+                return
+            const next = EditorModel.withLiveEntries(root.editorSession, JSON.parse(text))
             if (EditorModel.drawnEntriesKey(next) !== EditorModel.drawnEntriesKey(root.editorSession))
                 root.editorSession = next
         }
@@ -3163,6 +3281,8 @@ Window {
             if (!auditionBusy && !hasPendingChanges)
                 loadEditor(selectedPanelId);
             requestActivate();
+        } else {
+            themeCards.madeFor = "";
         }
     }
     onClosing: function(event) {
@@ -3692,26 +3812,21 @@ Window {
                         visible: !root.presetPreviewActive && !root.newPanelPicked
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        panelDefinition: root.selectedRendererCandidate
+                        panelDefinition: root.picture.values.panel
                         // Status pills with their readings while the Studio
                         // shows them.
-                        orderedEntries: EditorModel.withStatusReadings(
-                            root.selectedRendererCandidate.segmentEntries || [], root.statusReadings)
-                        useProvidedEntries: root.selectedRendererCandidate.segmentEntries !== undefined
-                        showBarePanel: root.previewShowsBarePanel
-                        hostCapabilities:
-                            root.selectedCapabilityResolution
-                        themeDefinition: root.selectedPreviewTheme
-                        iconStyleDefinition:
-                            root.selectedRendererCandidate
-                                .iconStyleDefinition || ({})
-                        indicatorStyleDefinition:
-                            root.selectedPreviewTheme.indicatorStyle || ({})
-                        animationProfiles:
-                            root.selectedRendererCandidate
-                        previewMode: root.previewMode
+                        orderedEntries: EditorModel.withStatusReadings(root.picture.values.entries,
+                                                                       root.statusReadings)
+                        useProvidedEntries: root.picture.values.entriesGiven
+                        showBarePanel: root.picture.values.bare
+                        hostCapabilities: root.picture.values.capabilities
+                        themeDefinition: root.picture.values.theme
+                        iconStyleDefinition: root.picture.values.iconStyle
+                        indicatorStyleDefinition: root.picture.values.indicator
+                        animationProfiles: root.picture.values.panel
+                        previewMode: root.picture.values.mode
                         // A panel along an edge, drawn as its host draws it.
-                        edgeHost: root.previewMode === "free" ? "" : root.editedPanelHost
+                        edgeHost: root.picture.values.mode === "free" ? "" : root.editedPanelHost
                         drawnGlobals: root.desktopDrawnGlobals
                         presentationState:
                             root.previewPresentationState

@@ -27,9 +27,10 @@ foreach(required_studio_contract
         "selectedRendererCandidate:"
         "EditorModel.rendererCandidate(editorSession)"
         "LivePanelPreview {"
-        "panelDefinition: root.selectedRendererCandidate"
-        "hostCapabilities:"
-        "root.selectedCapabilityResolution"
+        "const panel = EditorModel.rendererCandidate(editorSession)"
+        "capabilities: editorSession.capabilityResolution"
+        "panelDefinition: root.picture.values.panel"
+        "hostCapabilities: root.picture.values.capabilities"
         ".iconStyleDefinition || ({})"
         "Draft only — desktop unchanged"
         "applyPanelSettingsTransaction")

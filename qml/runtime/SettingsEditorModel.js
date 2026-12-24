@@ -161,6 +161,7 @@ function emptySession(errorCode, errorMessage) {
         panelPresentedKeys: [],
         globalPresentedKeys: [],
         themes: [],
+        themesOnRequest: false,
         themeDefinition: {},
         themeProjectionStatus: "unavailable",
         themeProjectionError: "",
@@ -200,7 +201,10 @@ function load(snapshot) {
         globalFields: (snapshot.globalFields || []).slice(),
         panelPresentedKeys: fieldKeys(snapshot.panelFields),
         globalPresentedKeys: fieldKeys(snapshot.globalFields),
+        // Every theme as this panel would wear it, or, themesOnRequest, the
+        // worn one alone where themeDefinition does not describe it.
         themes: (snapshot.themes || []).slice(),
+        themesOnRequest: snapshot.themesOnRequest === true,
         themeDefinition: copyValue(snapshot.themeDefinition || {}),
         themeProjectionStatus: String(
             snapshot.themeProjectionStatus || "unavailable"),
@@ -588,6 +592,7 @@ function withProjection(session, projection) {
     result.panelPresentedKeys = fieldKeys(result.panelFields);
     result.globalPresentedKeys = fieldKeys(result.globalFields);
     result.themes = (projection.themes || []).slice();
+    result.themesOnRequest = projection.themesOnRequest === true;
     result.themeDefinition = copyValue(projection.themeDefinition || {});
     result.themeProjectionStatus = String(
         projection.themeProjectionStatus || "unavailable");
