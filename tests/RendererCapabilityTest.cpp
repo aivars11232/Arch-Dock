@@ -4212,6 +4212,60 @@ private slots:
         QCOMPARE(model->property("rimCount").toInt(), 3);
     }
 
+    // A Möbius strip carries its icons on the band itself. Changing it to
+    // another shape takes the band away while the icons are still there; none
+    // of them may look for it then.
+    void aMobiusStripChangesItsShapeQuietly()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError")));
+        const QString glyphFixture = QFINDTESTDATA("fixtures/icon-style-v1/assets/base.svg");
+        QVERIFY(!glyphFixture.isEmpty());
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                required property string glyphFixture
+                property string shape: "mobius"
+                panelDefinition: ({rendererTier: "true3d", layout: shape, layoutRadius: 150,
+                                   scene3DQuality: "low", iconSize: 48, spacing: 8, layoutPadding: 10,
+                                   scene3DTransitions: false, scene3DFloat: false})
+                entryDelegateContext: ({hostKind: "free"})
+                orderedEntries: [0, 1, 2, 3, 4, 5].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyphFixture}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/ShapeChangeConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+            {QStringLiteral("glyphFixture"), QUrl::fromLocalFile(glyphFixture).toString()}}));
+        QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+        auto *scene = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(scene);
+        scene->setParentItem(window.contentItem());
+        window.resize(700, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // An open shape has no body of its own and is drawn flat; a closed one
+        // has, and the strip comes back under its icons too.
+        const auto tier = [&]() { return scene->property("effectiveRendererTier").toString(); };
+        QTRY_COMPARE_WITH_TIMEOUT(tier(), QStringLiteral("true3d"), 5000);
+        const std::pair<const char *, const char *> steps[]{{"grid", "procedural2d"}, {"mobius", "true3d"},
+            {"ring", "true3d"}, {"mobius", "true3d"}, {"spiral", "procedural2d"}};
+        for (const auto &[shape, drawn] : steps)
+        {
+            QTest::qWait(100);
+            scene->setProperty("shape", QString::fromLatin1(shape));
+            QTRY_COMPARE_WITH_TIMEOUT(tier(), QString::fromLatin1(drawn), 5000);
+        }
+    }
+
     void consumerFactsAndSafeFallback()
     {
         const bool missing = qEnvironmentVariableIsSet("ARCHDOCK_TEST_MISSING_3D");
@@ -4664,6 +4718,8 @@ void RendererCapabilityTest::decorationsStandAsSolids()
 
     // Across the band between every two icons (out from the ring's middle
     // through the middle of the two), something is drawn, not the window.
+    // The icons stand upright on the band, so in front it lies further out
+    // than they do.
     QList<QPointF> icons;
     QPointF middle;
     for (const QVariant &value : plainValue(renderer->property("projectedEntryGeometry")).toList())
@@ -4680,7 +4736,7 @@ void RendererCapabilityTest::decorationsStandAsSolids()
         QPointF out = between - middle;
         out /= std::max(1.0, std::hypot(out.x(), out.y()));
         int drawn = 0;
-        for (int step = -30; step <= 30; ++step)
+        for (int step = -30; step <= 80; ++step)
         {
             const QPoint at = ((between + out * step) * scale).toPoint();
             if (!frame.rect().contains(at)) continue;

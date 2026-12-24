@@ -3727,7 +3727,10 @@ Item {
                 // and nothing of the band cuts through them. The stand lies on
                 // the face, on the right side of the band already.
                 readonly property real depthPush: {
-                    if (!riding) return root.edgePanel ? edgePush : clearPush
+                    // While the panel changes to another shape the band can be
+                    // gone a moment before `riding` says so.
+                    const platform = root.generatedPlatform
+                    if (!riding || !platform) return root.edgePanel ? edgePush : clearPush
                     const camera = root.cameraInEntries, ahead = root.iconForward
                     const right = root.iconRight, upward = root.iconUp
                     const rest = position
@@ -3777,7 +3780,6 @@ Item {
                     // platform builds it, a cross-section every sixth of an
                     // icon: its two faces and its two edges, with the shell of
                     // its glow round it, which is drawn as part of it.
-                    const platform = root.generatedPlatform
                     const trackReach = platform.track * LayoutEngine.mobiusReach
                     const glowShell = root.panelGlowAmount > 0 ? 0.02 + 0.04 * root.panelGlowReach : 0
                     const half = Math.min(PlatformGeometry.maximumBand, Math.max(PlatformGeometry.minimumBand,
