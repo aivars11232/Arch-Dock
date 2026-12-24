@@ -14,9 +14,11 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -199,7 +201,11 @@ NetworkDrives::Entry NetworkDrives::entry(const QString &path)
     if (share.mountPoint.isEmpty())
         return Entry::Answers;
     if (share.mount.automount)
-        return m_drives.value(share.folder).away ? Entry::Away : Entry::Unmounted;
+    {
+        // What was mounted there and taken off again says nothing about it.
+        const Drive known = m_drives.value(share.folder);
+        return known.away && known.mountNumber == share.mount.number ? Entry::Away : Entry::Unmounted;
+    }
     return answers(path) ? Entry::Answers : Entry::Away;
 }
 
@@ -218,6 +224,22 @@ void NetworkDrives::askInside(const QString &folder)
         {
             ask({point, point, *mount});
             points.append(point);
+        }
+    }
+    // Where the folder is one mount with many servers' shares in it, the
+    // shares, by their names alone: all else about one waits for its server.
+    const Share whole = networkShareOf(folder);
+    if (whole.mount.holdsShares && !whole.mount.automount && whole.folder == whole.mountPoint)
+    {
+        std::error_code error;
+        std::filesystem::directory_iterator entry(QFile::encodeName(inside).toStdString(), error);
+        for (; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+        {
+            const QString name = QFile::decodeName(entry->path().filename().c_str());
+            if (name.startsWith(QLatin1Char('.')))
+                continue;
+            ask(networkShareOf(inside + name));
+            points.append(inside + name);
         }
     }
     // An answer nobody waited for would count as new whenever it is wanted.

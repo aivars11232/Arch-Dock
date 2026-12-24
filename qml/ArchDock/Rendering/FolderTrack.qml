@@ -74,6 +74,9 @@ Item {
     // its icon on the path, its stand below; between, the standing point
     // glides from the one to the other across the dock's height.
     property real dockMiddleY: NaN
+    // The middle, up the screen, of a ring with two circles lying on a 3D
+    // panel's plane; none on a flat one.
+    property real ringMiddleY: NaN
     property real dockHalfHeight: 0
     property bool outlineFilled: false
     property var outlineStyle: null
@@ -111,6 +114,8 @@ Item {
     readonly property var standLayout: PlatformGeometry.pedestalLayout(pedestalSettings, iconSize)
     readonly property real cellWidth: Math.max(showNames ? 108 : iconSize, standLayout.width)
     readonly property real cellHeight: iconSize + standLayout.above + standLayout.below + nameHeight
+    // The icon with its stand, without its name.
+    readonly property real bodyWidth: Math.max(iconSize, standLayout.width)
     // Two lines of a name and its gap from the body; nothing without names.
     readonly property real nameHeight: showNames ? nameMetrics.height * 2 + 4 : 0
     // The stand's base below the cell's top: on a free panel's path the
@@ -163,8 +168,11 @@ Item {
             ? Math.max(0, Math.min(1, (dockMiddleY - centreY) / dockHalfHeight * 0.5 + 0.5)) : 1
     }
     // A child on the far side of a tilted ring carries its name above its
-    // icon, away from the ring.
-    function nameAboveAt(centreY) {
+    // icon, away from the ring; so does one behind the middle on the second
+    // circle of a tilted ring.
+    function nameAboveAt(centreY, placed) {
+        if (isFinite(ringMiddleY) && placed && placed.circle !== undefined)
+            return LayoutEngine.ringNameAbove(placed.circle, placed.y, ringMiddleY)
         return isFinite(dockMiddleY) && centreY < dockMiddleY
     }
     // The top of a child's cell, hung from its standing point: the icon's
@@ -213,11 +221,10 @@ Item {
             // The name keeps a cell's width and grows with the child, from
             // its top, or from its bottom above the icon.
             const height = tallestName
-            const above = nameAboveAt(centre.y)
-            // Above its icon it keeps clear of the icon as drawn, which keeps
-            // its size round the middle of a smaller cell.
-            const iconTop = top + standLayout.above * scale + iconSize * scale / 2
-                + (child ? child.iconRise : -iconSize / 2)
+            const above = nameAboveAt(centre.y, placed)
+            // Above its icon it keeps clear of the icon as drawn, whose tile
+            // may reach past its square.
+            const iconTop = top + (standLayout.above + iconSize / 2 + (child ? child.iconRise : -iconSize / 2)) * scale
             const nameTop = above ? Math.min(top - height - 4, iconTop - height - 4)
                 : top + Math.max((iconSize + standLayout.above + standLayout.below) * scale,
                                  standLayout.above * scale + standBottom) + 4
@@ -614,7 +621,7 @@ Item {
             // The icon's drawn size: its depth on a tilted or projected
             // panel, and the growth.
             readonly property real drawnScale: Math.max(0.35, Number(placed.scale) || 1) * grownScale
-            readonly property bool nameAbove: root.nameAboveAt(centreY)
+            readonly property bool nameAbove: root.nameAboveAt(centreY, placed)
             readonly property real standShare: root.standShareAt(centreY)
             objectName: "folder-child-" + index
             readonly property point centre: root.centreAt(placed, root.openingProgress)
@@ -624,9 +631,7 @@ Item {
             // square its stand is drawn, for drawnBounds().
             readonly property real nameDrawnHeight: nameLabel.implicitHeight
             // How far up from its icon square's middle its icon at rest
-            // reaches as drawn, its tile included: as large wherever the
-            // child stands, so on a child drawn smaller (farther away) it
-            // reaches past its cell.
+            // reaches, its tile included, at the icon's own size.
             readonly property real iconRise: iconView.restingIconRect.y - iconView.restingReach
             readonly property real standBottomShare: iconView.height > 0
                 ? iconView.standDrawnBottom / iconView.height : 1
@@ -648,10 +653,15 @@ Item {
             }
             IconScene {
                 id: iconView
+                // The icon with its tile and stand, drawn at its own size and
+                // made smaller as a whole with its distance (and with the
+                // opening's growth) about the middle of its square.
+                readonly property real middleY: (root.standLayout.above + root.iconSize / 2) * child.drawnScale
                 x: (parent.width - width) / 2
-                y: root.standLayout.above * child.drawnScale
-                width: root.iconSize * child.drawnScale
-                height: width
+                y: middleY - height / 2
+                width: root.iconSize
+                height: root.iconSize
+                scale: child.drawnScale
                 entry: child.modelData
                 logicalSize: root.iconSize
                 iconStyleDefinition: root.iconStyleDefinition
@@ -680,9 +690,10 @@ Item {
                 // the far side of a tilted ring, away from the ring, clear of
                 // the icon as drawn.
                 y: Math.round(child.y + (child.nameAbove
-                    ? Math.min(-(height + 4), iconView.y + iconView.height / 2 + child.iconRise - height - 4)
+                    ? Math.min(-(height + 4), iconView.middleY + child.iconRise * child.drawnScale - height - 4)
                     : Math.max((root.iconSize + root.standLayout.above + root.standLayout.below) * child.drawnScale,
-                               iconView.y + iconView.standDrawnBottom) + 4)) - child.y
+                               iconView.middleY + (iconView.standDrawnBottom - iconView.height / 2) * child.drawnScale)
+                        + 4)) - child.y
                 width: root.cellWidth
                 visible: root.showNames
                 text: String(child.modelData.displayName || child.modelData.name || "")

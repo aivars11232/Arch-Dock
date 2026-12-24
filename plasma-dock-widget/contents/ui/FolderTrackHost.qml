@@ -206,7 +206,8 @@ PlasmaCore.Dialog {
             const options = {
                 folder: from, outward: way, fromEdge: true,
                 iconSize: iconSize, cellWidth: content.cellWidth, cellHeight: content.cellHeight,
-                standFoot: content.standFoot,
+                standFoot: content.standFoot, bodyWidth: content.bodyWidth, nameHeight: content.nameHeight,
+                bodyRise: iconSize / 2 + content.standLayout.above,
                 gap: 6, count: content.entries.length, fanOpening: fanOpening,
                 ringSize: ringSize, panelRadius: plane.radius,
                 obstacles: others, planeObstacles: plane.icons || [], obstacleSize: iconSize,
@@ -362,7 +363,9 @@ PlasmaCore.Dialog {
             const nameHeight = Number(content.nameHeight) || 0
             trackStandsOnPath = hugging
             if (typeof trackSamples !== "function") return false
-            // The dock's own pitch, not the one a shape opened with before.
+            // The dock's own pitch, not the one a shape or another folder
+            // opened with before.
+            trackPitch = 0
             screenShape = null
             screenOutline = null
             const others = typeof obstacles === "function" ? obstacles().map(function(point) {
@@ -472,23 +475,43 @@ PlasmaCore.Dialog {
                 const point = toScreen(sample.x, sample.y)
                 return { x: point.x, y: point.y, scale: sample.scale }
             }
+            // Side by side the children stand a name's width apart. Where the
+            // curve runs up or down the screen a name may still reach the
+            // next child's icon: there they part further, up to a child's
+            // whole diagonal, which is enough whichever way it runs.
+            const drawnChild = { bodyWidth: content.bodyWidth, bodyHeight: bodyHeight, rise: iconUp,
+                                 nameWidth: content.cellWidth, nameHeight: nameHeight }
+            const farthestPitch = Math.max(content.pitch, LayoutEngine.folderCurvePitch(
+                iconSize, content.cellWidth, content.cellHeight, 6))
+            const layAlong = function(curve, least) {
+                for (let pitch = least; ; pitch = Math.min(farthestPitch, pitch + 8)) {
+                    const laid = LayoutEngine.folderTrackLayout(curve, content.entries.length, pitch, 0)
+                    if (pitch >= farthestPitch || LayoutEngine.allChildrenApart(laid.entries.filter(function(placed) {
+                        return placed.onTrack
+                    }).map(function(placed) {
+                        const scale = Math.max(0.35, Number(placed.scale) || 1)
+                        return { x: placed.x, y: placed.y - (anchorOf(placed) - iconUp) * scale, scale: scale,
+                                 nameAbove: screenDockMiddle !== null && placed.y < screenDockMiddle.y }
+                    }), drawnChild)) return { layout: laid, pitch: pitch }
+                }
+            }
             // The children along a curve: with a reach chosen they spread
             // from one end of it to the other; more than fit keep their
             // spacing and the rest scroll in.
             const settle = function(curve) {
-                let pitch = content.pitch
+                let least = content.pitch
                 if (chosenSpan && content.entries.length > 1) {
                     let length = 0
                     for (let index = 1; index < curve.length; ++index)
                         length += LayoutEngine.trackRun(curve[index - 1], curve[index], false)
-                    pitch = Math.max(content.pitch, length / (content.entries.length - 1))
+                    least = Math.max(content.pitch, length / (content.entries.length - 1))
                 }
-                const laid = LayoutEngine.folderTrackLayout(curve, content.entries.length, pitch, 0)
+                const along = layAlong(curve, least), laid = along.layout, pitch = along.pitch
                 const half = LayoutEngine.folderTrackLayout(curve, content.entries.length, pitch, 0.5)
                 const places = laid.entries.concat(half.entries).filter(function(placed) {
                     return placed.visibility > 0
                 })
-                return { samples: curve, layout: laid, pitch: chosenSpan ? pitch : 0, places: places }
+                return { samples: curve, layout: laid, pitch: pitch, places: places }
             }
             // The dock's curve with each point stepped out until its child
             // clears, the steps evened out along the curve as drawn.
@@ -629,7 +652,8 @@ PlasmaCore.Dialog {
                     return LayoutEngine.folderShape(folderLayout, {
                         folder: from, outward: way || facing, fromEdge: fromEdge,
                         iconSize: iconSize, cellWidth: content.cellWidth, cellHeight: content.cellHeight,
-                        standFoot: content.standFoot,
+                        standFoot: content.standFoot, bodyWidth: content.bodyWidth, nameHeight: content.nameHeight,
+                        bodyRise: iconSize / 2 + content.standLayout.above,
                         gap: 6, count: content.entries.length, fanOpening: fanOpening,
                         ringSize: ringSize, panelRadius: panelRadius,
                         obstacles: others, obstacleSize: iconSize, avoid: avoid, screen: area, screenMargin: margin,
@@ -749,6 +773,9 @@ PlasmaCore.Dialog {
         // inside the screen, and the contents still stand where they belong.
         dockMiddleY: root.screenDockMiddle ? root.local(root.screenDockMiddle).y : NaN
         dockHalfHeight: root.screenDockHalf
+        // The middle of a ring with two circles on a 3D panel's plane.
+        ringMiddleY: root.screenShape !== null && root.screenShape.projected === true && root.screenShape.rings
+            ? root.local(root.screenShape.centre).y : NaN
         samples: root.screenSamples.map(function(sample) {
             const point = root.local(sample)
             return { x: point.x, y: point.y, scale: sample.scale }

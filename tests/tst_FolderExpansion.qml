@@ -1050,6 +1050,36 @@ TestCase {
         const child = findChild(item, "folder-child-" + index)
         return Qt.point(child.x + child.width / 2, child.y + item.iconSize * child.drawnScale / 2)
     }
+    // By how much two things the opening draws cover each other at most: an
+    // icon, its stand or a name of one child with those of another, in
+    // `item`'s pixels. Icons' corners are round: a little less than a quarter
+    // of an icon at a corner is nothing covered.
+    function mostCovered(item) {
+        const bodies = [], names = []
+        for (let index = 0; index < item.entries.length; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            if (!child || child.opacity < 0.99) continue
+            const scene = iconSceneOf(child), name = findChild(child, "folder-name-" + index)
+            const icon = scene.mapToItem(item, 0, 0, scene.width, scene.height)
+            const reach = Math.max(icon.width, item.standLayout.width * child.drawnScale) / 2
+            const middle = icon.x + icon.width / 2, foot = scene.mapToItem(item, 0, scene.standDrawnBottom).y
+            bodies.push({ index: index, left: middle - reach, right: middle + reach, top: icon.y, bottom: foot })
+            if (!item.showNames) continue
+            const words = name.mapToItem(item, (name.width - name.contentWidth) / 2, 0, name.contentWidth, name.contentHeight)
+            names.push({ index: index, left: words.x, right: words.x + words.width, top: words.y,
+                         bottom: words.y + words.height })
+        }
+        const covered = function(a, b) {
+            return Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left),
+                            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        }
+        let most = 0, shown = bodies.length
+        for (const a of bodies) for (const b of bodies)
+            if (a.index < b.index) most = Math.max(most, covered(a, b) - 0.13 * item.iconSize)
+        for (const a of names) for (const b of bodies.concat(names))
+            if (a.index !== b.index) most = Math.max(most, covered(a, b))
+        return { most: most, shown: shown }
+    }
     // Everything that draws letters under `item`.
     function wordsUnder(item, found) {
         found = found || []
@@ -1102,6 +1132,9 @@ TestCase {
             const child = findChild(item, "folder-child-" + index)
             verify(child.nameAbove, "child " + index + " carries its name above its icon")
             verify(child.drawnScale < 0.7, "child " + index + " is drawn smaller, far away")
+            const drawn = iconSceneOf(child).mapToItem(item, 0, 0, item.iconSize, item.iconSize)
+            fuzzyCompare(drawn.width, item.iconSize * child.drawnScale, 0.1, "its icon too")
+            fuzzyCompare(drawn.x + drawn.width / 2, child.x + child.width / 2, 0.1, "about its middle")
             const name = findChild(child, "folder-name-" + index)
             const visual = findChild(child, "icon-visual-layer")
             const tile = findChild(child, "icon-custom-tile")
@@ -1288,6 +1321,49 @@ TestCase {
         const folder = icon.mapToGlobal(icon.width / 2, icon.height / 2)
         fuzzyCompare(host.mainItem.expansionOrigin.x + host.x, folder.x, 1)
         fuzzyCompare(host.mainItem.expansionOrigin.y + host.y, folder.y, 1)
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
+    // Along the dock the children stand a name's width apart, and further
+    // only where a name would reach the next child's icon: where the dock's
+    // curve runs up or down the screen.
+    function test_alongTheDockNamesKeepOffTheIcons_data() {
+        return [{ tag: "beside a round dock", size: 80, steep: true, stand: "none" },
+                { tag: "beside it, on stands", size: 64, steep: true, stand: "disc" },
+                { tag: "along a level dock", size: 64, steep: false, stand: "none" }]
+    }
+    function test_alongTheDockNamesKeepOffTheIcons(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor")
+        const screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        icon.x = screen.width / 2 - icon.width / 2
+        icon.y = screen.height / 2 - icon.height / 2
+        const samples = []
+        for (let k = 0; k < 91; ++k) {
+            const a = -Math.PI / 2 + Math.PI * k / 90
+            samples.push(data.steep ? { x: icon.x - 180 + 260 * Math.cos(a), y: icon.y + 28 + 260 * Math.sin(a), scale: 1 }
+                                    : { x: icon.x + 28 + 3.6 * (k - 45), y: icon.y - 90, scale: 1 })
+        }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: data.size, reducedMotion: true, showNames: true,
+            pedestalSettings: { pedestalShape: data.stand },
+            trackSamples: function() { return samples },
+            snapshot: { status: "ready", entries: rows(9).map(function(row, index) {
+                return Object.assign(row, { displayName: "A document with a long name " + index })
+            }) }
+        })
+        verify(host.openFolder())
+        const content = host.mainItem
+        tryVerify(function() { return host.visible && content.openingProgress === 1 }, 3000)
+        const seen = mostCovered(content)
+        verify(seen.shown >= 3, seen.shown + " are shown")
+        verify(seen.most <= 1.5, seen.most.toFixed(1) + " px covered")
+        if (!data.steep)
+            compare(content.pitch, content.cellWidth + 6, "side by side, a name's width apart")
+        else
+            verify(content.pitch > content.cellWidth + 6, "further apart beside the dock: " + content.pitch)
         host.mainItem.dismissRequested()
         tryCompare(host, "visible", false)
     }
@@ -1711,6 +1787,13 @@ TestCase {
             : LayoutEngine.folderTrackLayout(shape.samples, data.kind === "ring" ? 6 : 8, shape.pitch, 0,
                 { closed: shape.closed === true, start: shape.start, capacity: shape.capacity || 0, unscaled: true })
         compare(laid.capacity, data.kind === "ring" ? 6 : data.kind === "grid" ? 2 : 3)
+        if (data.kind === "arc") {
+            compare(shape.outline.closed, false, "a band under the items, open at its ends")
+            compare(shape.outline.points.length, shape.samples.length)
+            shape.outline.points.forEach(function(point, index) {
+                fuzzyCompare(Math.hypot(point.x - shape.samples[index].x, point.y - shape.samples[index].y), 0, 1e-6)
+            })
+        }
         if (data.kind === "grid") {
             // Two rows of three on the plane, rows running out from the folder
             // and their columns along the rim; neighbours a pitch apart as
@@ -1891,7 +1974,7 @@ TestCase {
         verify(few.entries.every(function(entry) { return entry.onTrack && entry.visibility === 1 }))
     }
     // A small ring at its smallest holds six named children; a folder with
-    // more has a second circle round it, a child's cell further out, for the
+    // more has a second circle round it, a child further out, for the
     // rest - drawn too, and taken into the room the shape needs.
     function test_ringGrowsASecondCircle() {
         const one = shapeOf("ring", { x: 0, y: -1 }, 5, true)
@@ -1902,7 +1985,8 @@ TestCase {
         compare(two.outline.loops.length, 1)
         compare(two.ringCapacities[0], 6)
         verify(two.ringCapacities[1] >= 11, "the second circle holds more: " + two.ringCapacities[1])
-        fuzzyCompare(two.outerRadius - two.radius, 108 + 6, 0.01, "a child's cell further out")
+        fuzzyCompare(two.outerRadius - two.radius, Math.hypot((108 + 48) / 2, 82) + 6, 0.01,
+                     "so far out that a name beside the next child's icon keeps clear of it")
         for (const point of two.rings[0])
             fuzzyCompare(Math.hypot(point.x - two.centre.x, point.y - two.centre.y), two.outerRadius, 0.01)
         for (const point of two.rings[0])
@@ -1981,6 +2065,61 @@ TestCase {
         const one = LayoutEngine.folderShape("ring", Object.assign({}, options, { count: 5 }))
         verify(!one.rings)
         fuzzyCompare(axis(one.samples, one.centre), 0, 2.5, "one circle keeps the plane's tilt")
+    }
+    // No child of an opened shape covers another's icon, stand or name, on a
+    // flat panel or on a tilted one, whose far children are drawn smaller and
+    // closer together while their names keep their size.
+    function test_openedChildrenKeepClearOfEachOther_data() {
+        const rows = []
+        for (const kind of ["arc", "ring", "grid", "mobius"])
+            for (const flat of [1, 0.7, 0.5])
+                for (const size of [48, 80])
+                    for (const stand of ["none", "disc"])
+                        rows.push({ tag: kind + "/" + flat + "/" + size + "/" + stand, kind: kind, flat: flat,
+                                    size: size, stand: stand })
+        rows.push({ tag: "ring/icons alone", kind: "ring", flat: 0.7, size: 96, stand: "none", nameless: true })
+        return rows
+    }
+    function test_openedChildrenKeepClearOfEachOther(data) {
+        const item = createTemporaryObject(trackComponent, testCase, {
+            width: 3000, height: 3000, iconSize: data.size, reducedMotion: true, showNames: data.nameless !== true,
+            pedestalSettings: { pedestalShape: data.stand }, shape: data.kind, expansionOrigin: Qt.point(1500, 1500),
+            snapshot: { status: "ready", entries: rows(17).map(function(row, index) {
+                return Object.assign(row, { displayName: "A document with a long name " + index })
+            }) }
+        })
+        item.opened = true
+        // Seen `flat` times as deep as it is wide, smaller with the distance.
+        const project = data.flat === 1 ? undefined : function(point) {
+            const near = 1400 / (1400 - (point.y - 1500) * Math.sqrt(1 - data.flat * data.flat))
+            return { x: 1500 + (point.x - 1500) * near, y: 1500 + (point.y - 1500) * data.flat * near, scale: near }
+        }
+        for (let degrees = 0; degrees < 360; degrees += 90) {
+            const turn = (degrees + 20) * Math.PI / 180
+            const shape = LayoutEngine.folderShape(data.kind, {
+                folder: { x: 1500, y: 1500 }, outward: { x: Math.cos(turn), y: Math.sin(turn) }, iconSize: data.size,
+                cellWidth: item.cellWidth, cellHeight: item.cellHeight, bodyWidth: item.bodyWidth,
+                nameHeight: item.nameHeight, bodyRise: data.size / 2 + item.standLayout.above, standFoot: item.standFoot,
+                gap: 6, count: 17, ringSize: "small", panelRadius: 150, obstacles: [], obstacleSize: data.size,
+                screen: { x: 0, y: 0, width: 3000, height: 3000 }, outlineMargin: 8, largestScale: project ? 1 : 0,
+                standsOnPath: data.kind === "arc" || data.kind === "ring", project: project })
+            verify(!shape.crowded, data.tag + " at " + degrees)
+            item.closedPath = shape.closed === true
+            item.startAtFolder = shape.start === "start"
+            item.pathCapacity = shape.capacity || 0
+            item.pathPitch = shape.pitch
+            item.measureAsDrawn = shape.projected === true
+            item.standsOnPath = shape.standsOnPath
+            item.ringLimits = shape.ringCapacities || []
+            item.lobedPath = shape.lobes === true
+            item.ringMiddleY = shape.projected && shape.rings ? shape.centre.y : NaN
+            item.rings = shape.rings || []
+            item.gridCells = shape.grid || null
+            item.samples = shape.samples
+            const seen = mostCovered(item)
+            verify(seen.shown >= (data.kind === "arc" ? 3 : 6), seen.shown + " are shown")
+            verify(seen.most <= 2.5, data.tag + " at " + degrees + " degrees: " + seen.most.toFixed(1) + " px covered")
+        }
     }
     // A Möbius strip, as its pictures show it: one band along an ∞ beside
     // the folder, unbroken and seamless, its two loops crossing in the

@@ -84,6 +84,9 @@ a picture no longer stops the button.
   present name and picture, and what KDE's menu editor changed.
 - **Large folders open quickly.** A folder with more than 48 items shows the
   first 48 in the order you chose.
+- **Opened folders keep their items apart.** On free panels no icon or name
+  covers another any more, most of all in a Ring on a tilted 3D panel, and
+  items farther away are drawn smaller.
 - **Documents on NTFS and exFAT drives open** from a pinned folder, and a
   network drive that does not answer no longer stops the panels.
 - **Dropped icons land where you drop them**, and a panel that is full or
@@ -294,6 +297,21 @@ what that brought up is corrected too.
   Panel Studio. What is pinned from it is away until the drive answers, and
   comes back by itself. The same holds for a drive mounted inside a folder you
   open: it is shown there and cannot be opened until it answers.
+- **The items of an opened folder no longer cover each other.** On free
+  panels the two circles of a Ring lay so close that icons and names of the
+  one covered those of the other, on a tilted 3D panel by up to half an icon,
+  and with large icons on a flat one too. The Möbius band, a steeply tilted
+  Arc and Along the dock with large icons had names over icons. Each opening
+  is now as large as its items need.
+- A folder opened as an Arc on a free panel has a band under its items, as
+  the Fan, Ring and Möbius openings have.
+- Items on the far side of a folder opened on a tilted 3D panel are drawn
+  smaller, as the panel's own icons are. Only the room between them shrank.
+- In an Arc or Ring without names on an edge panel, large icons' tiles no
+  longer touch at their corners.
+- Several network shares without an answer in the folder where GNOME keeps
+  them in are waited for together, and one taken off its automount folder can
+  be opened again.
 - While Arch Dock is being updated, a panel says so when you drop, move or
   remove an icon there or change how a folder shows its contents.
 

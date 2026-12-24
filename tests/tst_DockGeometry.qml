@@ -1597,7 +1597,7 @@ TestCase {
             rows.push({ tag: layout + "/names", layout: layout,
                         labelWidth: 108, labelHeight: 36.65625, capacity: 4 })
             rows.push({ tag: layout + "/icons", layout: layout,
-                        labelWidth: 0, labelHeight: 0, capacity: 9 })
+                        labelWidth: 0, labelHeight: 0, capacity: 8 })
         }
         return rows
     }
@@ -2006,7 +2006,7 @@ TestCase {
         const roomy = ring(12, 48, Object.assign({}, named, { maximumWidth: 2000, maximumHeight: 2000 }))
         compare(roomy.ring.rings.length, 1, "with room, a second circle round the first")
         compare(roomy.ring.slots, 12)
-        fuzzyCompare(roomy.ring.outerRadius - roomy.ring.radius, 108 + 6, 0.01)
+        fuzzyCompare(roomy.ring.outerRadius - roomy.ring.radius, Math.hypot((108 + 48) / 2, 84.65625) + 6, 0.01)
         const lower = ring(6, 48, Object.assign({}, named, { roomHeight: 360 }))
         verify(lower.height <= 360, "a lower room: " + lower.height)
         compare(lower.ring.slots, 4)

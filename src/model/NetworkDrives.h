@@ -60,9 +60,9 @@ public:
     // to be looked at: that waits for a mount under way.
     enum class Entry { Answers, Away, Unmounted };
     [[nodiscard]] Entry entry(const QString &path);
-    // Asks the drives mounted directly in a folder, all at once and before
-    // its entries are, so that several without an answer are waited for
-    // together.
+    // Asks the drives mounted directly in a folder, and the shares of one
+    // mount that holds many, all at once and before its entries are, so that
+    // several without an answer are waited for together.
     void askInside(const QString &folder);
 
     // Whether there is a file or folder at `path`; none on a drive that does

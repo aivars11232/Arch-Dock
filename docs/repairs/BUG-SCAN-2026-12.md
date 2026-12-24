@@ -25,12 +25,14 @@ light. They do not.
 | 9 | The corrections of the eighth round | 4 |
 | Pictures | Every flat and 3D shape next to 0.1.1-56 | 6 |
 | 10 | The corrections since the ninth reading, twice | 5 |
+| 11 | The last corrections once more, and every folder opening as drawn | 7 |
 
-The numbers are those of the entries below, 278 in all. No serious fault
-turned up after the third reading, none of medium weight after the ninth,
-and none of either kind is known to be left.
+The numbers are those of the entries below, 285 in all. No serious fault
+turned up after the third reading. The last ones a user is likely to have
+met, in opened folders, were found by measuring them as drawn and not by
+reading; none is known to be left.
 
-The whole test set ran on the final program (commit e2f4a52) on 24
+The whole test set ran on the program before the last seven (e2f4a52) on 24
 December, shared between three test machines that draw in software: all 167
 tests passed at the first try, 32 of them on a private desktop of their
 own. The 3D checks also ran on the owner's graphics card while the looks
@@ -6108,6 +6110,106 @@ a small ring with large icons those two places had kept a gap.
 
 Checks: tests/tst_PanelScene.qml, test_aTightCurveHasNoGapsInItsTexture (a
 curve and a small ring).
+
+# The last look: opened folders and network drives
+
+The corrections of the tenth reading were read again: nothing in the
+drawing, two small points about network drives. The owner then asked whether
+opened folders had been looked at as the panels had been. They had been read
+but not measured: every layout was now laid out with 17 named items, flat and
+at two tilts, with icons of 48 to 96 pixels, with and without stands, and the
+parts really drawn were compared with each other.
+
+### Folder openings
+
+#### The two circles of a Ring opening covered each other
+
+What happened: The room between the circles was a cell's room along the
+path, though the items of the two circles can also stand above each other.
+On a 3D panel's plane the cells were made smaller with their distance, but
+the names under them keep their size and the icons kept theirs too. On a
+panel tilted by about 45 degrees icons covered each other by up to 39 pixels
+and names by up to 34; flat, 96 pixel icons were covered by names by 15. In
+0.1.1-56 as well.
+
+Correction: `folderCircleGap` gives the circles the distance two cells need
+in every direction. On a plane the ring is sized by the items as drawn, at
+the place where it ends up, and grows until none covers another
+(`childrenApart`, `grow`). Behind the middle the second circle's names stand
+above their icons, out of the first circle's way (`ringNameAbove`).
+
+Checks: tests/tst_FolderExpansion.qml,
+test_openedChildrenKeepClearOfEachOther (49 cases; 21 fail on the earlier
+program) and tests/tst_DockGeometry.qml, test_edgeRingKeepsToItsPopupsRoom.
+
+#### Names on the Möbius band and on a steep Arc ran over icons
+
+What happened: The band was as long as its items need in a straight line;
+round the ends of its loops, and where the plane is seen flat, they stand
+closer. An Arc at a steep tilt did the same.
+
+Correction: Both grow on the plane until the items as drawn keep clear, and
+hold as many as then fit.
+
+Checks: the same test, its mobius and arc cases.
+
+#### Along the dock, names ran over the next icon with large icons
+
+What happened: The spacing allowed for a name beside a name. Beside a round
+dock a name comes to stand beside the next icon; with 64 pixel icons it
+covered it by up to 21 pixels, with 96 by 34. The spacing of a folder opened
+before was kept, too.
+
+Correction: The spacing starts anew for each folder and widens in small
+steps, only while two items cover each other.
+
+Checks: tests/tst_FolderExpansion.qml,
+test_alongTheDockNamesKeepOffTheIcons.
+
+#### Items at the far side of a tilted opening were drawn full size
+
+What happened: The item's cell got smaller with its distance, the icon, tile
+and stand in it did not: they are drawn at the panel's icon size.
+
+Correction: They are drawn at that size and made smaller as a whole, about
+the middle of the icon.
+
+Checks: tests/tst_FolderExpansion.qml,
+test_trackWordsAreTheDesktopsAndClearTheirIcons.
+
+#### Tiles touched at the corners in an edge panel's Arc without names
+
+What happened: On a curve two square tiles turn their corners to each other.
+The spacing without names allowed 6 pixels between them whatever their size.
+
+Correction: Above 48 pixels the spacing grows with the icon
+(`folderCurvePitch`), for edge panels as for free ones.
+
+Checks: tests/tst_DockGeometry.qml,
+test_folderContentsFollowAnExactHalfCircle.
+
+### Network drives
+
+#### A silent drive taken off its automount folder left the folder closed
+
+What happened: `NetworkDrives::entry` told an automount folder by the last
+answer known for it. After a drive without an answer was taken off, that
+was still the drive's, and the folder could not be opened to mount it anew.
+
+Correction: The answer counts only for the mount it was given for.
+
+Checks: tests/FolderContentModelTest.cpp,
+aDriveTakenOffItsAutomountPointCanBeOpened.
+
+#### Silent shares in GNOME's folder were waited for one after another
+
+What happened: `askInside` asked the drives mounted in a folder together,
+but not the shares inside one mount that holds many.
+
+Correction: It asks those together as well, by their names alone.
+
+Checks: tests/FolderContentModelTest.cpp,
+silentSharesOfOneMountAreWaitedForTogether.
 
 # Seen and left as they are
 

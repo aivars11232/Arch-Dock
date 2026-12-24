@@ -430,6 +430,53 @@ private slots:
         QCOMPARE(drive->asked.load(), asked);
     }
 
+    // A silent drive taken off its automount point leaves the point as one
+    // that can be opened, which mounts it anew.
+    void aDriveTakenOffItsAutomountPointCanBeOpened()
+    {
+        using Entry = ArchDock::NetworkDrives::Entry;
+        const auto drive = std::make_shared<PlayedDrive>();
+        const QByteArray point = "42 22 0:52 / /srv/files rw - autofs systemd-1 rw,direct\n";
+        drive->setTable(point + "57 42 0:61 / /srv/files rw - nfs box:/files rw\n");
+        auto system = PlayedDrive::system(drive);
+        const auto release = qScopeGuard([&] { drive->answers.release(100); });
+        ArchDock::NetworkDrives drives(system);
+        const QString path = QStringLiteral("/srv/files");
+        QVERIFY(!drives.answers(path));
+        QCOMPARE(drives.entry(path), Entry::Away);
+        drive->setTable(point);
+        // The table is read again after a second.
+        QTRY_COMPARE(drives.entry(path), Entry::Unmounted);
+    }
+
+    // The silent shares in GNOME's folder are waited for together, as drives
+    // mounted in any other folder are.
+    void silentSharesOfOneMountAreWaitedForTogether()
+    {
+        using Entry = ArchDock::NetworkDrives::Entry;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QStringList shares{QStringLiteral("smb-share:server=one"), QStringLiteral("smb-share:server=two"),
+                                 QStringLiteral("smb-share:server=three")};
+        for (const QString &name : shares)
+            QVERIFY(QDir(directory.path()).mkdir(name));
+        QVERIFY(QDir(directory.path()).mkdir(QStringLiteral(".hidden")));
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("52 22 0:62 / " + QFile::encodeName(directory.path())
+                        + " rw - fuse.gvfsd-fuse gvfsd-fuse rw\n");
+        auto system = PlayedDrive::system(drive);
+        system.patienceMs = 600;
+        const auto release = qScopeGuard([&] { drive->answers.release(100); });
+        ArchDock::NetworkDrives drives(system);
+        QElapsedTimer timer;
+        timer.start();
+        drives.askInside(directory.path());
+        for (const QString &name : shares)
+            QCOMPARE(drives.entry(directory.filePath(name)), Entry::Away);
+        QVERIFY2(timer.elapsed() < 1100, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(drive->asked.load(), 3);
+    }
+
     // One mount can hold the shares of many servers: each share is asked
     // about by itself, with a slash at its end, which starts its mount.
     void eachShareAnswersForItself()

@@ -15,10 +15,14 @@ happens when a start or a change is cut short (27 more), and an eighth by
 those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
 that round's corrections alone, found 4. Pictures of every shape in every look
-showed 4 more, and a tenth reading, of the last corrections, 5 rare ones. The
-list with each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
-whole test set, 167 tests, passed on the final program (e2f4a52) at the first
-try, on three machines that draw in software. What later work needs to know:
+showed 4 more, and a tenth reading, of the last corrections, 5 rare ones.
+Looking at opened folders with every layout then showed 5 more, some of them
+seen in everyday use, and the reading before them 2 rare ones. The list with
+each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
+whole test set, 167 tests, passed on the program before those last seven
+(e2f4a52) at the first try, on three machines that draw in software; the
+tests of folders, layouts and network drives passed with them. What later
+work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
   its token (`candidate-rollback-failed`), and the next pass finds it by that
@@ -75,6 +79,18 @@ try, on three machines that draw in software. What later work needs to know:
   `FolderTrack` make their children from the list of ids, so new pictures
   alone keep them. `FolderTrackHost.noticePlace` puts the line of a long
   folder beside its contents, or leaves it out where there is no room.
+- Folder openings are measured as they are drawn, not by a cell shrunk with
+  its distance: on a 3D panel's plane an item's icon, tile and stand get
+  smaller farther away (the child's `IconScene` is scaled as a whole), its
+  name does not. `childrenApart` says whether two items cover each other,
+  `restingPlaces` where they rest; `folderShapePlanned` sizes the arc, the
+  Möbius band and the ring by them at the place where the shape ends up
+  (`grow`, `besideFolder`). `folderCircleGap` is the distance of a ring's two
+  circles. Behind the middle of a tilted ring the second circle's names stand
+  above their icons (`ringNameAbove`, `ringMiddleY`). Along the dock the
+  spacing starts anew for each folder and widens only while items cover each
+  other (`FolderTrackHost.layAlong`). An arc has a band too (`outline`, open),
+  on the owner's wish; the grid and Along the dock have none.
 - Network drives: whatever asks the file system for an address the user chose
   asks `NetworkDrives::answers` (or `pathExists`) first. A path on no network
   drive is told by its text; a drive is asked in a thread of its own for about
@@ -82,11 +98,12 @@ try, on three machines that draw in software. What later work needs to know:
   asked once more: one that had to wake up is quick then and is back, one that
   is slow each time stays away. A drive that stays away is asked again after
   15 s, then half as often each time, down to once in 5 minutes.
-  A drive mounted anew at the same place (another mount number) is asked
-  anew. Where one mount holds the shares of many servers (an indirect
-  automount, gvfs) each share is asked about by itself. An opened folder asks
-  for every entry before it reads anything of it (`NetworkDrives::entry`), all
-  its drives at once (`askInside`). An automount point is neither asked, which
+  A drive mounted anew at the same place is asked anew at once where the
+  mount has another number, else at the thread's next try. Where one mount
+  holds the shares of many servers (an indirect automount, gvfs) each share is
+  asked about by itself. An opened folder asks for every entry before it reads
+  anything of it (`NetworkDrives::entry`), all its drives and gvfs shares at
+  once (`askInside`). An automount point is neither asked, which
   would mount it, nor looked at, which waits for a mount under way, until it
   is opened. While a drive in an open folder is away the opening asks for its
   contents again for 15 s (`folderRefresh` in the applet).
@@ -1807,7 +1824,7 @@ window (FolderTrack: rounded with
 hint: a whole-pixel width). IconScene `restingReach` (half the icon's square,
 or of its tile or style tile where larger); FolderTrack's child `iconRise`
 (`restingIconRect.y - restingReach`) puts a name above its icon at
-`min(-(h + 4), iconView.y + iconView.height / 2 + iconRise - h - 4)`, and
+`min(-(h + 4), iconView.middleY + iconRise * drawnScale - h - 4)`, and
 `drawnBounds()` the same. FolderTrackHost's planner (`boxes()`) still allows
 for a name above at the cell's top. Tests:
 `tst_FolderExpansion::test_trackWordsAreTheDesktopsAndClearTheirIcons`,
@@ -3438,8 +3455,9 @@ any more ("My current plasma layout don't touch, work only with Arch Dock").
   border (the owner: "don't box it in") and moves a row at a time
   (`gridTrackLayout`). A ring with more children has a second circle
   (`ringedTrackLayout`), the two leaning 10 degrees opposite ways with 16
-  pixels between their lines as drawn; where the screen is short its first
-  circle holds four, then three, before it does without the second.
+  pixels between their lines as drawn, and as far apart as their items and
+  names need; where the screen is short its first circle holds four, then
+  three, before it does without the second.
 - Keyboard selection in an open folder holds while the pointer rests over
   it: Qt Quick delivers hover again when items move under a pointer that
   does not move, which handed the selection back to the item under the
