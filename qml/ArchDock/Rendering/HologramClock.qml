@@ -40,10 +40,21 @@ QtObject {
         holders = Math.max(0, holders - 1)
     }
 
+    // While motions that never end run too, their clock (MotionClock) carries
+    // this one: it moves on with a step of theirs, so that a panel with both
+    // is drawn once for the two, not once for each.
+    property bool carried: false
+    function carry() {
+        // A step that comes a little early is this one's all the same.
+        const since = now() - time
+        if (holders > 0 && (since < 0 || since * 1000 >= ticker.interval - 8))
+            time = now()
+    }
+
     property Timer ticker: Timer {
         interval: clock.pointedAt > 0 ? 33 : 66
         repeat: true
-        running: clock.holders > 0
+        running: clock.holders > 0 && !clock.carried
         onTriggered: clock.time = clock.now()
     }
 }

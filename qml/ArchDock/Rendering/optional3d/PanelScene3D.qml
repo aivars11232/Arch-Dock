@@ -343,8 +343,8 @@ Item {
     // place along the band - or flickers faintly between strikes. Off under
     // reduced motion and while the panel is hidden.
     readonly property bool lightningInScene: [panelLookSeen ? effectiveMaterialLook : "",
-        panelLookSeen ? textureMaterial : "", pedestalDrawn ? pedestalMaterialLook : "",
-        pedestalDrawn ? pedestalTextureLook : ""].includes("lightning")
+        panelLookSeen ? textureMaterial : "", pedestalDrawn && entriesSeen ? pedestalMaterialLook : "",
+        pedestalDrawn && entriesSeen ? pedestalTextureLook : ""].includes("lightning")
     readonly property bool lightningActive: lightningInScene && motionAllowed && visible
         && !sceneConcealed && !reducedMotion
     property real lightningFlash: 0
@@ -868,6 +868,12 @@ Item {
         || [0.66, 0.86, 1, 1]
     readonly property vector3d iconGlowLight: glowLight(iconGlowRgb, iconGlowAmount)
     readonly property real iconGlowSpread: 1.04 + 0.1 * iconGlowReach
+    // Whether there is any icon at all, and so any stand: a panel with none
+    // (new, or only bare places on it) has nothing of theirs to move, and is
+    // not drawn again and again for it.
+    readonly property bool entriesSeen: entryVisuals.some(function(entry) {
+        return Boolean(entry) && Boolean(entry.meshVisualItem)
+    })
     // Light round each tile, from a shell of the tile: none while no icon
     // shows a tile, whatever the setting kept, so that the view then takes
     // no blur passes and no room for it.
@@ -977,7 +983,7 @@ Item {
         : themeNormalTexture
     // The pedestals' motion: one phase for the scene, each entry a little
     // behind the one before it.
-    readonly property bool pedestalMotionActive: pedestalDrawn && pedestalAnimation !== "none"
+    readonly property bool pedestalMotionActive: pedestalDrawn && entriesSeen && pedestalAnimation !== "none"
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
     // One loop of the motion is one step of its phase; Float's quarter turn a
     // loop runs on over four loops, so that it ends in a whole turn and never
@@ -1006,11 +1012,11 @@ Item {
     readonly property var panelHologramColours: HologramLook.colours(sceneDefinition, "Panel")
     readonly property var standHologram: HologramLook.settings(sceneDefinition, "Pedestal")
     readonly property var standHologramColours: HologramLook.colours(sceneDefinition, "Pedestal")
-    readonly property bool standHologramShown: standHologram.on && pedestalDrawn
+    readonly property bool standHologramShown: standHologram.on && pedestalDrawn && entriesSeen
     // The panel's hologram: its platform, or the decoration standing in its
     // place, drawn as light.
     readonly property bool panelHologramShown: panelHologram.on
-    readonly property bool hologramShown: iconHologram.on || panelHologramShown || standHologramShown
+    readonly property bool hologramShown: (iconHologram.on && entriesSeen) || panelHologramShown || standHologramShown
     // Still while the panel is not seen: concealed, or its window hidden or
     // minimised.
     readonly property bool hologramMoving: hologramShown && motionAllowed && visible && !sceneConcealed
@@ -4862,9 +4868,6 @@ Item {
                                     / Math.max(0.05, glowRgb[0], glowRgb[1], glowRgb[2])
                                 pickable: false
                                 visible: solidModel.asLight && root.iconHologram.glow > 0
-                                // Behind the dark inside, a flat hologram's thin card
-                                // too, which grows hardly thicker with it.
-                                position: Qt.vector3d(0, 0, -entryNode.size * 0.02 / Math.max(1e-6, solidModel.scale.z))
                                 scale: Qt.vector3d(spread, spread, spread)
                                 geometry: solidModel.geometry
                                 materials: HologramHalo {
@@ -4873,6 +4876,11 @@ Item {
                                                        parent.glowRgb[1] * parent.strength,
                                                        parent.glowRgb[2] * parent.strength)
                                     gathering: 0
+                                    // Behind the dark inside however the icon is
+                                    // turned, a flat hologram's thin card too, which
+                                    // grows hardly thicker with it.
+                                    behind: 0.02 * entryNode.size * Math.abs(sceneContent.scale.x)
+                                        / Math.max(1, root.cameraDistance)
                                 }
                             }
                         }

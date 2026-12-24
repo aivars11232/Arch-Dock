@@ -1,6 +1,7 @@
 #include "DecorationBaker.h"
 
 #include "DecorationWorker.h"
+#include "LightMesh.h"
 
 #include <QCoreApplication>
 #include <QHash>
@@ -14,6 +15,7 @@
 #include <QPointF>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <tuple>
@@ -132,6 +134,75 @@ std::pair<qreal, qreal> reliefLevels(const ArchDock::DecorationSurface &surface)
     return { bestCount > 0 ? bestKey / 10.0 / scale : 0.0, top / scale };
 }
 
+// The solid and its tubes with no more triangles than can be told apart
+// (lighten), after picking the points that say where the decoration is.
+void makeLighter(ArchDock::ReliefMesh &solid, ArchDock::DecorationTubes &tubes, const ArchDock::DecorationSurface &surface,
+                 const QVariantList &blades)
+{
+    static_assert(ArchDock::ReliefMesh::stride == ArchDock::TubeMesh::stride, "one vertex layout for both");
+    constexpr std::size_t stride = ArchDock::ReliefMesh::stride, most = 2400;
+    const std::array<const std::vector<float> *, 3> parts{&solid.vertices, &tubes.mesh.vertices, &tubes.plasma.vertices};
+    std::size_t count = 0;
+    for (const auto *part : parts) count += part->size() / stride;
+    const std::size_t step = std::max<std::size_t>(1, count / most);
+    for (const auto *part : parts)
+        for (std::size_t at = 0; at + stride <= part->size(); at += step * stride)
+            solid.places.emplace_back((*part)[at], (*part)[at + 1], (*part)[at + 2]);
+    // One of the maps' pixels, which are half the size of the screen's: no
+    // point moves further than that.
+    const float pixel = 1.0f / std::max(0.01f, float(surface.scale));
+    // The vertex shaders move points: the far half (y above 0) folds up, and
+    // blades slide back into their hilt. No triangle may span either line,
+    // nor a long stretch of a blade, whose picture slides along with it.
+    struct Mouth { float wayX, wayY, at; };
+    std::vector<Mouth> mouths;
+    for (const QVariant &each : blades)
+    {
+        const QVariantMap blade = each.toMap();
+        const auto number = [&blade](const char *name) { return blade.value(QLatin1String(name)).toFloat(); };
+        const float wayX = number("dx"), wayY = -number("dy");
+        mouths.push_back({wayX, wayY, number("x") * wayX - number("y") * wayY});
+    }
+    const float stretch = std::max(4 * pixel, float(surface.halfWidth));
+    const auto lines = [&](const float *vertex) {
+        std::array<float, 3> line{std::max(0.0f, vertex[1]), 0.0f, 0.0f};
+        for (const Mouth &mouth : mouths)
+            line[1] += std::max(0.0f, vertex[0] * mouth.wayX + vertex[1] * mouth.wayY - mouth.at);
+        // Up and down evenly, turning after every stretch: straight, and so
+        // free to be one triangle, only as far as that.
+        const float place = line[1] / stretch;
+        line[2] = std::abs(place - 2 * std::round(place / 2)) * stretch;
+        return line;
+    };
+    // A vertex's own seven values, a normal, a place on a picture and two
+    // more, and those lines.
+    const auto lighter = [&](std::vector<float> &vertices, std::vector<quint32> &indices, const std::array<float, 7> &own,
+                             const std::vector<quint32> &outline = {}) {
+        std::vector<float> values;
+        values.reserve(vertices.size());
+        for (std::size_t at = 0; at + stride <= vertices.size(); at += stride)
+        {
+            values.insert(values.end(), &vertices[at] + 3, &vertices[at] + stride);
+            const std::array<float, 3> line = lines(&vertices[at]);
+            values.insert(values.end(), line.begin(), line.end());
+        }
+        std::vector<float> weights(own.begin(), own.end());
+        weights.insert(weights.end(), {1.0f, 1.0f, 1.0f});
+        ArchDock::lighten(vertices, indices, values, weights, pixel, outline);
+    };
+    // A normal's turn as far as it would shift what is mirrored there, a
+    // place on a picture as far as it would shift the picture.
+    const float turn = 8 * pixel;
+    lighter(solid.vertices, solid.indices, {turn, turn, turn, float(surface.size.width()) * pixel,
+                                            float(surface.size.height()) * pixel, 4 * pixel, 4 * pixel}, solid.outline);
+    std::vector<quint32>().swap(solid.outline);
+    lighter(tubes.mesh.vertices, tubes.mesh.indices, {turn, turn, turn, 40 * pixel, 40 * pixel, 4 * pixel, 40 * pixel});
+    // Plasma's threads are drawn inside its column, where every value shifts
+    // them by its share of the column's radius.
+    const float radius = std::max(pixel, tubes.plasmaRadius);
+    lighter(tubes.plasma.vertices, tubes.plasma.indices, {radius, radius, radius, radius, radius, radius, radius});
+}
+
 // On the worker's thread: the decoration worked out as one still scene and
 // made a solid with its surface maps, for a 3D scene.
 void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, const std::function<bool()> &cancelled)
@@ -167,6 +238,8 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
     ArchDock::addPlasma(*tubes, scene.value(QLatin1String("plasma")).toObject());
     if (cancelled()) return;
     if (solid->indices.empty() && tubes->mesh.indices.empty() && tubes->plasma.indices.empty()) return fail(QStringLiteral("empty-solid"));
+    makeLighter(*solid, *tubes, *surface, scene.value(QLatin1String("blades")).toArray().toVariantList());
+    if (cancelled()) return;
     QVariantList heights;
     for (const QJsonValue &point : scene.value(QLatin1String("iconPoints")).toArray())
     {
@@ -702,18 +775,11 @@ QVariantMap DecorationBaker::plasma() const
 QVariantList DecorationBaker::solidPoints(int most) const
 {
     QVariantList points;
-    const std::vector<float> *solid = m_solid ? &m_solid->vertices : nullptr;
-    const std::vector<float> *bark = m_tubes ? &m_tubes->mesh.vertices : nullptr;
-    const std::vector<float> *plasma = m_tubes ? &m_tubes->plasma.vertices : nullptr;
-    static_assert(ArchDock::ReliefMesh::stride == ArchDock::TubeMesh::stride, "one vertex layout for both");
-    constexpr std::size_t stride = ArchDock::ReliefMesh::stride;
-    std::size_t count = 0;
-    for (const auto *each : {solid, bark, plasma})
-        if (each) count += each->size() / stride;
-    const std::size_t step = std::max<std::size_t>(1, count / std::size_t(std::max(1, most)));
-    for (const auto *each : {solid, bark, plasma})
-        for (std::size_t at = 0; each && at + stride <= each->size(); at += step * stride)
-            for (std::size_t axis = 0; axis < 3; ++axis) points.append(qreal((*each)[at + axis]));
+    if (!m_solid) return points;
+    const std::vector<QVector3D> &places = m_solid->places;
+    const std::size_t step = std::max<std::size_t>(1, places.size() / std::size_t(std::max(1, most)));
+    for (std::size_t at = 0; at < places.size(); at += step)
+        for (int axis = 0; axis < 3; ++axis) points.append(qreal(places[at][axis]));
     return points;
 }
 

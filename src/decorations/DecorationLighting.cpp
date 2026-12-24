@@ -111,64 +111,118 @@ Rgb hsvToRgb(const Rgb &hsv)
 // The app's rainbow: a bright spectral colour round the wheel.
 Rgb spectrum(float hue) { return hsvToRgb({hue - std::floor(hue), 0.85f, 1.0f}); }
 
-// One line of a separable filter, read and written with a stride.
-void convolveLine(const float *in, float *out, int n, int stride, const std::vector<float> &kernel)
+// The rows of a plane being filtered from the top down in place: the last
+// `reach` rows as they were before, those below as they still are.
+class RowsBefore
 {
-    const int r = int(kernel.size() / 2);
-    for (int i = 0; i < n; ++i)
+public:
+    RowsBefore(std::vector<float> &plane, std::size_t row, int count, int reach)
+        : m_plane(plane), m_row(row), m_count(count), m_kept(reach + 1), m_rows(row * std::size_t(reach + 1)) {}
+    // To be called for each row in turn, before anything is written there.
+    void keep(int y)
     {
-        float sum = 0;
-        for (int k = -r; k <= r; ++k)
+        m_last = y;
+        std::copy_n(&m_plane[std::size_t(y) * m_row], m_row, &m_rows[std::size_t(y % m_kept) * m_row]);
+    }
+    // The plane's ends are held.
+    const float *at(int y) const
+    {
+        y = std::clamp(y, 0, m_count - 1);
+        return y > m_last ? &m_plane[std::size_t(y) * m_row] : &m_rows[std::size_t(y % m_kept) * m_row];
+    }
+
+private:
+    std::vector<float> &m_plane;
+    std::size_t m_row;
+    int m_count, m_kept, m_last = -1;
+    std::vector<float> m_rows;
+};
+
+// Both filters below go along the rows and then down the columns, a whole
+// row at a time and every channel at once, so that the processor takes many
+// values in one step and memory in its own order.
+void convolve(Plane &plane, const std::vector<float> &kernel)
+{
+    const int w = plane.width, h = plane.height, r = int(kernel.size() / 2);
+    const std::size_t c = std::size_t(plane.channels), row = std::size_t(w) * c;
+    std::vector<float> held((std::size_t(w) + 2 * std::size_t(r)) * c), sum(row);
+    const auto add = [&sum, row](const float *in, float share) {
+        float *to = sum.data();
+        for (std::size_t i = 0; i < row; ++i) to[i] += in[i] * share;
+    };
+    for (int y = 0; y < h; ++y)
+    {
+        float *line = &plane.data[std::size_t(y) * row];
+        std::copy_n(line, row, &held[std::size_t(r) * c]);
+        for (std::size_t k = 0; k < std::size_t(r); ++k)
         {
-            const int j = std::clamp(i + k, 0, n - 1);
-            sum += in[std::size_t(j) * stride] * kernel[std::size_t(k + r)];
+            std::copy_n(line, c, &held[k * c]);
+            std::copy_n(line + row - c, c, &held[(std::size_t(r) + std::size_t(w) + k) * c]);
         }
-        out[std::size_t(i) * stride] = sum;
+        std::fill(sum.begin(), sum.end(), 0.0f);
+        for (std::size_t k = 0; k < kernel.size(); ++k) add(&held[k * c], kernel[k]);
+        std::copy(sum.begin(), sum.end(), line);
+    }
+    RowsBefore before(plane.data, row, h, r);
+    for (int y = 0; y < h; ++y)
+    {
+        before.keep(y);
+        std::fill(sum.begin(), sum.end(), 0.0f);
+        for (int k = -r; k <= r; ++k) add(before.at(y + k), kernel[std::size_t(k + r)]);
+        std::copy(sum.begin(), sum.end(), &plane.data[std::size_t(y) * row]);
     }
 }
 
-void boxLine(const float *in, float *out, int n, int stride, int radius)
+// The mean over [i - radius, i + radius] both ways, a running sum.
+void boxFilter(Plane &plane, int radius)
 {
-    // A running sum over [i - radius, i + radius], the ends held.
+    const int w = plane.width, h = plane.height;
+    const std::size_t c = std::size_t(plane.channels), row = std::size_t(w) * c;
     const float scale = 1.0f / float(2 * radius + 1);
-    double sum = 0;
-    for (int k = -radius; k <= radius; ++k) sum += in[std::size_t(std::clamp(k, 0, n - 1)) * stride];
-    for (int i = 0; i < n; ++i)
+    std::vector<float> line(row);
+    std::vector<double> sum(row);
+    const auto pixel = [c, w](int x) { return std::size_t(std::clamp(x, 0, w - 1)) * c; };
+    for (int y = 0; y < h; ++y)
     {
-        out[std::size_t(i) * stride] = float(sum) * scale;
-        const int add = std::clamp(i + radius + 1, 0, n - 1), drop = std::clamp(i - radius, 0, n - 1);
-        sum += in[std::size_t(add) * stride] - in[std::size_t(drop) * stride];
+        float *out = &plane.data[std::size_t(y) * row];
+        std::copy_n(out, row, line.data());
+        std::fill_n(sum.begin(), c, 0.0);
+        for (int k = -radius; k <= radius; ++k)
+            for (std::size_t ch = 0; ch < c; ++ch) sum[ch] += line[pixel(k) + ch];
+        for (int x = 0; x < w; ++x, out += c)
+        {
+            const float *add = &line[pixel(x + radius + 1)], *drop = &line[pixel(x - radius)];
+            for (std::size_t ch = 0; ch < c; ++ch)
+            {
+                out[ch] = float(sum[ch]) * scale;
+                sum[ch] += add[ch] - drop[ch];
+            }
+        }
+    }
+    RowsBefore before(plane.data, row, h, radius);
+    std::fill(sum.begin(), sum.end(), 0.0);
+    for (int k = -radius; k <= radius; ++k)
+    {
+        const float *in = before.at(k);
+        for (std::size_t i = 0; i < row; ++i) sum[i] += in[i];
+    }
+    for (int y = 0; y < h; ++y)
+    {
+        before.keep(y);
+        const float *add = before.at(y + radius + 1), *drop = before.at(y - radius);
+        float *out = &plane.data[std::size_t(y) * row];
+        for (std::size_t i = 0; i < row; ++i)
+        {
+            out[i] = float(sum[i]) * scale;
+            sum[i] += add[i] - drop[i];
+        }
     }
 }
 
 // A Gaussian blur of every channel, sigma in pixels.
-Plane gaussian(const Plane &source, float sigma)
+Plane gaussian(Plane result, float sigma)
 {
-    Plane result = source;
-    if (sigma < 0.25f || source.width == 0 || source.height == 0) return result;
-    const int w = source.width, h = source.height, c = source.channels;
-    const std::size_t longest = std::size_t(std::max(w, h));
-    std::vector<float> line(longest);
-    std::vector<float> line2(longest);
-    auto passes = [&](auto &&filterLine) {
-        for (int ch = 0; ch < c; ++ch)
-        {
-            for (int y = 0; y < h; ++y)
-            {
-                float *row = &result.data[(std::size_t(y) * w) * c + ch];
-                for (int x = 0; x < w; ++x) line[std::size_t(x)] = row[std::size_t(x) * c];
-                filterLine(line.data(), line2.data(), w);
-                for (int x = 0; x < w; ++x) row[std::size_t(x) * c] = line2[std::size_t(x)];
-            }
-            for (int x = 0; x < w; ++x)
-            {
-                float *column = &result.data[std::size_t(x) * c + ch];
-                for (int y = 0; y < h; ++y) line[std::size_t(y)] = column[std::size_t(y) * w * c];
-                filterLine(line.data(), line2.data(), h);
-                for (int y = 0; y < h; ++y) column[std::size_t(y) * w * c] = line2[std::size_t(y)];
-            }
-        }
-    };
+    if (sigma < 0.25f || result.width == 0 || result.height == 0) return result;
     if (sigma <= 2.0f)
     {
         const int r = int(std::ceil(sigma * 3.0f));
@@ -181,7 +235,7 @@ Plane gaussian(const Plane &source, float sigma)
             sum += v;
         }
         for (float &v : kernel) v /= sum;
-        passes([&](const float *in, float *out, int n) { convolveLine(in, out, n, 1, kernel); });
+        convolve(result, kernel);
         return result;
     }
     // Three box passes whose widths average to the Gaussian's variance.
@@ -192,67 +246,77 @@ Plane gaussian(const Plane &source, float sigma)
     const int upper = lower + 2;
     const int m = int(std::lround((12.0f * sigma * sigma - n * lower * lower - 4.0f * n * lower - 3.0f * n)
                                   / (-4.0f * lower - 4.0f)));
-    for (int pass = 0; pass < n; ++pass)
-    {
-        const int radius = ((pass < m ? lower : upper) - 1) / 2;
-        passes([&](const float *in, float *out, int count) { boxLine(in, out, count, 1, radius); });
-    }
+    for (int pass = 0; pass < n; ++pass) boxFilter(result, ((pass < m ? lower : upper) - 1) / 2);
     return result;
 }
 
 // The exact distance from every pixel inside a mask to the nearest pixel
-// outside it (0 outside).
+// outside it (0 outside): how far away the nearest one in each column is,
+// then along each row the lowest of the parabolas those stand for
+// (Felzenszwalb and Huttenlocher, "Distance Transforms of Sampled
+// Functions", 2012). Nothing past a pixel outside is nearer than that pixel,
+// so each run of pixels inside is worked out by itself.
 std::vector<float> distanceInside(const std::vector<uint8_t> &inside, int w, int h)
 {
-    const double big = 1e20;
-    std::vector<double> f(std::size_t(w) * h);
-    for (std::size_t i = 0; i < f.size(); ++i) f[i] = inside[i] ? big : 0;
-    const std::size_t n = std::size_t(std::max(w, h));
-    std::vector<double> line(n), out(n), z(n + 1);
-    std::vector<int> v(n);
-    auto envelope = [&](int count) {
-        int k = 0;
-        v[0] = 0;
-        z[0] = -big;
-        z[1] = big;
-        for (int q = 1; q < count; ++q)
-        {
-            double s = ((line[std::size_t(q)] + double(q) * q) - (line[std::size_t(v[k])] + double(v[k]) * v[k]))
-                       / (2.0 * q - 2.0 * v[k]);
-            while (k > 0 && s <= z[std::size_t(k)])
-            {
-                --k;
-                s = ((line[std::size_t(q)] + double(q) * q) - (line[std::size_t(v[k])] + double(v[k]) * v[k]))
-                    / (2.0 * q - 2.0 * v[k]);
-            }
-            ++k;
-            v[std::size_t(k)] = q;
-            z[std::size_t(k)] = s;
-            z[std::size_t(k) + 1] = big;
-        }
-        k = 0;
-        for (int q = 0; q < count; ++q)
-        {
-            while (z[std::size_t(k) + 1] < q) ++k;
-            const double d = double(q - v[std::size_t(k)]);
-            out[std::size_t(q)] = d * d + line[std::size_t(v[std::size_t(k)])];
-        }
-    };
-    for (int x = 0; x < w; ++x)
-    {
-        for (int y = 0; y < h; ++y) line[std::size_t(y)] = f[std::size_t(y) * w + x];
-        envelope(h);
-        for (int y = 0; y < h; ++y) f[std::size_t(y) * w + x] = out[std::size_t(y)];
-    }
+    const std::size_t row = std::size_t(w), count = row * std::size_t(h);
+    // Further than any pixel; its square is exact.
+    constexpr float far = 1e6f;
+    std::vector<float> away(count);
     for (int y = 0; y < h; ++y)
     {
-        for (int x = 0; x < w; ++x) line[std::size_t(x)] = f[std::size_t(y) * w + x];
-        envelope(w);
-        for (int x = 0; x < w; ++x) f[std::size_t(y) * w + x] = out[std::size_t(x)];
+        const uint8_t *in = &inside[std::size_t(y) * row];
+        const float *above = y > 0 ? &away[(std::size_t(y) - 1) * row] : nullptr;
+        float *to = &away[std::size_t(y) * row];
+        for (std::size_t x = 0; x < row; ++x) to[x] = in[x] ? (above ? std::min(far, above[x] + 1) : far) : 0;
     }
-    std::vector<float> result(f.size());
-    for (std::size_t i = 0; i < f.size(); ++i) result[i] = float(std::sqrt(std::min(f[i], 1e12)));
-    return result;
+    for (int y = h - 2; y >= 0; --y)
+    {
+        const float *below = &away[(std::size_t(y) + 1) * row];
+        float *to = &away[std::size_t(y) * row];
+        for (std::size_t x = 0; x < row; ++x) to[x] = std::min(to[x], below[x] + 1);
+    }
+    std::vector<double> height(row), from(row + 1);
+    std::vector<int> foot(row);
+    for (int y = 0; y < h; ++y)
+    {
+        float *line = &away[std::size_t(y) * row];
+        for (int start = 0; start < w;)
+        {
+            if (line[start] == 0) { ++start; continue; }
+            int end = start;
+            while (end < w && line[end] != 0) ++end;
+            // The parabolas from the pixel outside before the run to that
+            // after it, none for a column with nothing outside.
+            int k = -1;
+            for (int q = std::max(0, start - 1); q < std::min(w, end + 1); ++q)
+            {
+                if (line[q] >= far) continue;
+                height[std::size_t(q)] = double(line[q]) * line[q];
+                double s = 0;
+                while (k >= 0)
+                {
+                    const int v = foot[std::size_t(k)];
+                    s = ((height[std::size_t(q)] + double(q) * q) - (height[std::size_t(v)] + double(v) * v)) / (2.0 * q - 2.0 * v);
+                    if (s > from[std::size_t(k)]) break;
+                    --k;
+                }
+                ++k;
+                foot[std::size_t(k)] = q;
+                from[std::size_t(k)] = k > 0 ? s : -1e20;
+            }
+            const int most = k;
+            k = 0;
+            for (int q = start; q < end; ++q)
+            {
+                if (most < 0) { line[q] = far; continue; }
+                while (k < most && from[std::size_t(k) + 1] < q) ++k;
+                const double d = double(q - foot[std::size_t(k)]);
+                line[q] = float(std::sqrt(d * d + height[std::size_t(foot[std::size_t(k)])]));
+            }
+            start = end;
+        }
+    }
+    return away;
 }
 
 // The largest value in a square window of `size` pixels round each pixel.
@@ -1474,7 +1538,8 @@ void smoothNotches(Field &f, float radius)
             for (int k = 0; k < maps; ++k) weighted.at(x, y, k) = values[k] * c;
         }
     const float sigma = std::max(1.0f, radius * 0.6f);
-    const Plane spread = gaussian(weighted, sigma), spreadWeight = gaussian(weight, sigma), outline = gaussian(closed, sigma);
+    const Plane spread = gaussian(std::move(weighted), sigma), spreadWeight = gaussian(std::move(weight), sigma);
+    const Plane outline = gaussian(std::move(closed), sigma);
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x)
         {
@@ -1889,6 +1954,8 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
     auto *finish = reinterpret_cast<uchar *>(surface.finish.data());
     auto *shape = reinterpret_cast<qfloat16 *>(surface.shape.data());
     const auto byte = [](float v) { return uchar(std::lround(clamp01(v) * 255)); };
+    // A row at a time: the processor turns many into half floats at once.
+    std::vector<float> shapes(std::size_t(W) * 4);
     for (int y = 0; y < H; ++y)
     {
         if (cancelled && cancelled())
@@ -1907,11 +1974,12 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
             finish[i * 4 + 1] = byte(field.ROUGH.at(x, y));
             finish[i * 4 + 2] = byte(field.COAT.at(x, y));
             finish[i * 4 + 3] = byte(field.GLEAM.at(x, y) / 3);
-            shape[i * 4 + 0] = qfloat16(smooth.at(x, y));
-            shape[i * 4 + 1] = qfloat16(field.LIGHT.at(x, y));
-            shape[i * 4 + 2] = qfloat16(around.at(x, y));
-            shape[i * 4 + 3] = qfloat16(field.OWN.at(x, y));
+            shapes[std::size_t(x) * 4 + 0] = smooth.at(x, y);
+            shapes[std::size_t(x) * 4 + 1] = field.LIGHT.at(x, y);
+            shapes[std::size_t(x) * 4 + 2] = around.at(x, y);
+            shapes[std::size_t(x) * 4 + 3] = field.OWN.at(x, y);
         }
+        qFloatToFloat16(shape + std::size_t(y) * W * 4, shapes.data(), qsizetype(shapes.size()));
     }
     // Each group's own light, as bright as the flat lighting has it before
     // it is held to what a picture can show (a 3D scene's bloom spreads what
@@ -1927,18 +1995,18 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
         light.data.resize(qsizetype(rect.width()) * rect.height() * 4 * qsizetype(sizeof(qfloat16)));
         auto *out = reinterpret_cast<qfloat16 *>(light.data.data());
         bool lit = false;
+        std::vector<float> row(std::size_t(rect.width()) * 4, 1.0f);
         for (int y = rect.top(); y <= rect.bottom(); ++y)
+        {
             for (int x = rect.left(); x <= rect.right(); ++x)
-            {
-                const std::size_t o = (std::size_t(y - rect.top()) * rect.width() + (x - rect.left())) * 4;
                 for (int k = 0; k < 3; ++k)
                 {
                     const float v = (g->emission.at(x, y, k) * 1.4f + g->glow.at(x, y, k) * 0.35f) * (1 - field.INK.at(x, y, k));
-                    out[o + k] = qfloat16(v);
+                    row[std::size_t(x - rect.left()) * 4 + std::size_t(k)] = v;
                     if (v > 0.002f) lit = true;
                 }
-                out[o + 3] = qfloat16(1.0f);
-            }
+            qFloatToFloat16(out + std::size_t(y - rect.top()) * row.size(), row.data(), qsizetype(row.size()));
+        }
         if (!lit) continue;
         auto existing = surface.lights.find(name);
         if (existing == surface.lights.end())

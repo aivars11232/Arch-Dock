@@ -274,6 +274,7 @@ Node {
         arcsLevel: root.level("arcs")
         mapTexel: Qt.vector2d(1 / root.mapSize.width, 1 / root.mapSize.height)
         halfWidthPixels: Math.max(1, decorationBaker.mapHalfWidth)
+        reliefTop: decorationBaker.reliefTop * decorationBaker.mapSize.width / Math.max(1, decorationBaker.bounds.width) + 0.5
         // Followed as the platform turns.
         lightInSolid: {
             solid.sceneRotation

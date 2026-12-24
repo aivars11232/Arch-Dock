@@ -302,6 +302,7 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/PlasmaColumn.qml
     optional3d/plasma-column.vert
     optional3d/plasma-column.frag
+    optional3d/plasma-noise.png
     optional3d/PlasmaStand.qml
     optional3d/plasma-stand.vert
     optional3d/plasma-stand.frag
@@ -317,6 +318,7 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/hologram-object.frag
     optional3d/HologramHalo.qml
     optional3d/hologram-halo.frag
+    optional3d/hologram-halo.vert
     optional3d/HologramInside.qml
     optional3d/hologram-inside.vert
     optional3d/hologram-inside.frag
@@ -413,6 +415,7 @@ add_dependencies(archdock-rendering-module archdock-inputplugin)
 # (which makes them) and the tests.
 add_library(archdock-iconobject STATIC
   src/decorations/IconObject.h src/decorations/IconObject.cpp
+  src/decorations/LightMesh.h src/decorations/LightMesh.cpp
   thirdparty/pymcubes/marchingcubes.h thirdparty/pymcubes/marchingcubes.cpp
   thirdparty/meshoptimizer/meshoptimizer.h thirdparty/meshoptimizer/simplifier.cpp
   thirdparty/meshoptimizer/allocator.cpp)
@@ -800,8 +803,13 @@ if(BUILD_TESTING)
   qt_add_executable(decoration-lighting-test tests/DecorationLightingTest.cpp
     src/decorations/DecorationLighting.h src/decorations/DecorationLighting.cpp
     src/decorations/DecorationRelief.h src/decorations/DecorationRelief.cpp
-    src/decorations/DecorationTubes.h src/decorations/DecorationTubes.cpp)
+    src/decorations/DecorationTubes.h src/decorations/DecorationTubes.cpp
+    src/decorations/LightMesh.h src/decorations/LightMesh.cpp
+    thirdparty/meshoptimizer/meshoptimizer.h thirdparty/meshoptimizer/simplifier.cpp
+    thirdparty/meshoptimizer/allocator.cpp)
   target_include_directories(decoration-lighting-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)
+  target_include_directories(decoration-lighting-test SYSTEM PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/meshoptimizer")
   target_link_libraries(decoration-lighting-test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
   target_compile_definitions(decoration-lighting-test PRIVATE
     ARCHDOCK_DECORATION_MATERIALS="${CMAKE_CURRENT_SOURCE_DIR}/qml/ArchDock/Rendering/materials")

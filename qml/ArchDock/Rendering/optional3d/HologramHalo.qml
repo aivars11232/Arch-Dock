@@ -13,12 +13,14 @@ CustomMaterial {
     property real strength: 1
     property vector3d light: Qt.vector3d(1, 1, 1)
     property real gathering: 2.5
+    // How far behind its place it is drawn, as a share of its way to the eye.
+    property real behind: 0
 
     shadingMode: CustomMaterial.Unshaded
     depthDrawMode: Material.NeverDepthDraw
     cullMode: Material.FrontFaceCulling
     sourceBlend: CustomMaterial.One
     destinationBlend: CustomMaterial.One
-    vertexShader: "hologram-surface.vert"
+    vertexShader: "hologram-halo.vert"
     fragmentShader: "hologram-halo.frag"
 }

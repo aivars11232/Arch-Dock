@@ -83,6 +83,32 @@ TestCase {
     }
     Component { id: steadyPhase; SteadyPhase {} }
 
+    // Beside such motions the holograms move on with a step of theirs, so what
+    // shows both is drawn once for the two; by themselves again once those
+    // rest.
+    function test_hologramsStepWithTheEndlessMotions() {
+        compare(MotionClock.holders, 0)
+        HologramClock.hold()
+        verify(HologramClock.ticker.running)
+        const motion = createTemporaryObject(steadyPhase, testCase, { duration: 400, running: true })
+        verify(!HologramClock.ticker.running, "carried by the motions' clock")
+        const times = []
+        const count = function() { times.push(HologramClock.time) }
+        HologramClock.timeChanged.connect(count)
+        const started = Date.now()
+        wait(600)
+        const seconds = (Date.now() - started) / 1000
+        verify(times.length > 3, "they move on: " + times.length)
+        verify(times.length < seconds * 18, "no more than fifteen steps a second: " + times.length)
+        motion.running = false
+        verify(HologramClock.ticker.running)
+        const before = times.length
+        tryVerify(function() { return times.length > before })
+        HologramClock.timeChanged.disconnect(count)
+        HologramClock.release()
+        verify(!HologramClock.ticker.running)
+    }
+
     // An icon in a window not shown yet, as a dock moving into its window
     // over an edge panel is, with 3D icons on a flat panel.
     Component {

@@ -402,7 +402,9 @@ private:
             const quint32 am = turnsBack ? wallMiddle[a.key] : ab, bm = turnsBack ? wallMiddle[b.key] : bb;
             triangle(at, bt, bm, outward);
             triangle(at, bm, am, outward);
+            mesh.outline.insert(mesh.outline.end(), {at, bt, ab, bb});
             if (!turnsBack) continue;
+            mesh.outline.insert(mesh.outline.end(), {am, bm});
             triangle(am, bm, bb, outward);
             triangle(am, bb, ab, outward);
         }
@@ -611,6 +613,13 @@ private:
         {
             up.push_back(vertexOf(p, true));
             down.push_back(vertexOf(p, false));
+        }
+        // Line 0 is the outline.
+        for (std::size_t k = 0; k < polygon.size(); ++k)
+        {
+            const std::size_t next = (k + 1) % polygon.size();
+            if (polygon[k].turn == 0 && polygon[next].turn == 0)
+                mesh.outline.insert(mesh.outline.end(), {up[k], up[next], down[k], down[next]});
         }
         for (std::size_t k = 1; k + 1 < polygon.size(); ++k)
         {

@@ -144,6 +144,7 @@ Node {
         arcsLevel: root.level("arcs")
         mapTexel: Qt.vector2d(1 / root.mapSize.width, 1 / root.mapSize.height)
         halfWidthPixels: Math.max(1, baker.mapHalfWidth)
+        reliefTop: baker.reliefTop * baker.mapSize.width / Math.max(1, baker.bounds.width) + 0.5
         viewMatrix: root.cameraTransform.inverted()
         emissionScale: root.emissionScale
         wallLights: 0

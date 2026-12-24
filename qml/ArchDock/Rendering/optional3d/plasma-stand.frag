@@ -4,24 +4,13 @@
 VARYING vec2 place;
 VARYING float ownTime;
 
-vec2 hash22(vec2 p)
-{
-    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.xx + q.yz) * q.zy);
-}
-
 // Two smooth random values from -1 to 1.
 vec2 noise(float x, float t, float seed)
 {
     vec2 at = floor(vec2(x, t));
     vec2 f = vec2(x, t) - at;
     f = f * f * (3.0 - 2.0 * f);
-    vec4 lattice = vec4(at.x, at.x + 1.0, at.y, at.y + 1.0) - vec4(0.0, 0.0, 64.0 * floor((at.yy + vec2(0.5, 1.5)) / 64.0))
-                 + seed * 71.0;
-    vec2 a = mix(hash22(lattice.xz), hash22(lattice.yz), f.x);
-    vec2 b = mix(hash22(lattice.xw), hash22(lattice.yw), f.x);
-    return mix(a, b, f.y) * 2.0 - 1.0;
+    return textureLod(noiseMap, (at + seed * 71.0 + 0.5 + f) / vec2(256.0, 64.0), 0.0).rg * 2.0 - 1.0;
 }
 
 void MAIN()

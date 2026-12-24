@@ -169,8 +169,8 @@ def instrument_interaction_stage(stage):
                     property int pendingTicks: 0
                     onTriggered: {
                         if (!representation.authoritativeHost) return;
-                        if (root.configuration !== lastConfiguration) {
-                            lastConfiguration = root.configuration;
+                        if (configurationRecord.source !== lastConfiguration) {
+                            lastConfiguration = configurationRecord.source;
                             ++configurationSerial;
                         }
                         if (presentationController.surfaceState !== lastSurfaceState) {

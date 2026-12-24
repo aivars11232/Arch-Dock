@@ -1,5 +1,54 @@
 # Arch Dock current state
 
+## The 3D looks, animations and holograms cost less — 2026-12-24 (after 0.1.1-57)
+
+A free 3D panel with a decoration slowed the whole desktop: every drawing of
+it, 15 to 45 a second, held the graphics card for tens of milliseconds, and
+KWin had to wait for it. Measured on a Radeon 610M in Release builds on a
+private desktop, 0.1.1-57 and now; a window beside the panel draws 60 pictures
+a second:
+
+| | 0.1.1-57 | now |
+| --- | --- | --- |
+| Collective hull ring, card kept at 200 MHz: longest gap of that window | 50 ms | 18 ms (one picture) |
+| Hull ring with holographic icons on holographic, turning stands: card busy | 47 % | 26 % |
+| The same: processor | 26 % of a core | 18 % |
+| The same: drawings a second | 45 | 30 |
+| One drawing: hull / nebula / dragon scale | 8.5 / 6.8 / 7.7 ms | 4.2 / 3.5 / 4.6 ms |
+| One drawing at High quality: hull / plasma blade / holographic panel | 12.8 / 12.8 / 11.8 ms | 7.0 / 6.1 / 8.0 ms |
+| A collective hull made / a starship hull made | 1.9 / 0.4 s | 1.0 / 0.25 s |
+
+- A decoration's solid had a triangle or more for every pixel it covers
+  (100,000), and a card colours each triangle in blocks of two by two pixels.
+  `lighten` (LightMesh.h, meshoptimizer) leaves 4,000 to 19,000:
+  `DecorationBaker` `makeLighter`, no point further off than half a screen
+  pixel, its outline kept within an eighth of that. The fold line and a
+  blade's way into its hilt are kept as lines no triangle spans.
+  `solidPoints` come from the solid as it was worked out (`ReliefMesh.places`).
+- `decoration-surface.frag`: the shadow's steps end above the highest point
+  (`reliefTop`), a wall's colours are read every second step.
+- `PanelGlow`: each halving adds itself and all wider ones to the one before
+  it, so the last pass reads one picture. An effect's pass may name only
+  pictures declared before it: Qt 6.12 keeps the empty name of a buffer that
+  has none yet, and the glow then has no halo.
+- `plasma-column.frag` and `plasma-stand.frag` read their random numbers from
+  `plasma-noise.png` instead of working out each.
+- `HologramClock` moves on with a step of `MotionClock` while that runs
+  (`carried`, `carry`): a panel with holograms and endless motions is drawn
+  once for both. A panel without icons no longer ticks for icons' or stands'
+  motions (`PanelScene3D.entriesSeen`).
+- Making a decoration: the blurs and the distance transform in
+  DecorationLighting.cpp go through memory a row at a time (`convolve`,
+  `boxFilter`, `distanceInside`), to the bit the same as before.
+- Fault, since holograms' solids glow: an icon drawn as a hologram burned
+  white while its back was turned. Its glow's shell stood a little behind it in
+  the icon's own frame, so in front of it once turned round. `HologramHalo`
+  moves it along the line of sight now (`behind`, hologram-halo.vert), which
+  also lays the glow evenly round the icon.
+
+Tests: `lighterSolidLooksTheSame`, `test_hologramsStepWithTheEndlessMotions`,
+`hologramGlowRisesWithItsSetting` (icons turned round, light past the icon).
+
 ## A changed setting is shown at once — 2026-12-24 (after 0.1.1-57)
 
 One change in Panel Studio held its window for 0.35 to 0.9 s and a bar for as
@@ -415,9 +464,9 @@ can be pressed for a moment where the new platform's front then covers it
 - Glow: `PanelGlow` (an `Effect` on a plain `SceneEnvironment`) in place of
   `ExtendedSceneEnvironment`'s, after its method: the same Gaussian weights,
   threshold and B-spline upscale. Only the halvings that Glow reach asks for
-  are drawn (3 to 7, two passes each); levels 4 and up are added up at a
-  quarter of the size, 2 and 3 and those at half of it, and the last pass
-  reads those two pictures. Per frame on a Radeon 610M: the ring with three
+  are drawn (3 to 7, two passes each); they are added up from the widest down
+  (since 2026-12-24), and the last pass reads one picture. Per frame on a
+  Radeon 610M: the ring with three
   stands 17 -> 13.5 million cycles, a holographic ring at full reach
   67 -> 24. Against the old glow at one moment of the clock, pictures differ
   by a mean of at most 0.015 of 255 steps.

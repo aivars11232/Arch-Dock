@@ -36,6 +36,8 @@ CustomMaterial {
     // width in their pixels.
     property vector2d mapTexel: Qt.vector2d(0.001, 0.001)
     property real halfWidthPixels: 24
+    // The highest any of it stands, in their pixels too.
+    property real reliefTop: 1e6
     // The way toward the key light in the solid's own frame, for its
     // shadows; the scene seen from the camera (its transform inverted), for
     // the studio's reflections.

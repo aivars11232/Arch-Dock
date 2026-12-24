@@ -27,6 +27,15 @@ CustomMaterial {
     property vector4d bladeWay: Qt.vector4d(1, 0, 0, 0)
     property real bladesBack: 0
 
+    // The random numbers its threads wander by (plasma-column.frag).
+    property TextureInput noiseMap: TextureInput {
+        texture: Texture {
+            source: "plasma-noise.png"
+            generateMipmaps: false
+            mipFilter: Texture.None
+        }
+    }
+
     shadingMode: CustomMaterial.Unshaded
     depthDrawMode: Material.NeverDepthDraw
     cullMode: Material.BackFaceCulling

@@ -7,6 +7,7 @@
 #include "DecorationLighting.h"
 #include "DecorationRelief.h"
 #include "DecorationTubes.h"
+#include "LightMesh.h"
 
 #include <QColor>
 #include <QElapsedTimer>
@@ -20,6 +21,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <optional>
 
 using namespace ArchDock;
 
@@ -642,6 +644,84 @@ private slots:
         QVERIFY(coarse.indices.size() / 3 <= 8000);
         QVERIFY(coarse.step > fine.step);
         QVERIFY(fine.step >= 1);
+    }
+
+    // Made lighter, a solid keeps its outline and its heights while most of
+    // its triangles go.
+    void lighterSolidLooksTheSame()
+    {
+        // A bevelled plate with a round hole and a sharp notch.
+        QJsonObject body{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("evenodd"), true},
+                         {QStringLiteral("profile"), QStringLiteral("bevel")}, {QStringLiteral("height"), 0.5}};
+        QList<QPointF> hole;
+        for (int k = 0; k < 64; ++k)
+            hole.append(QPointF(120 + 25 * std::cos(k * 2 * M_PI / 64), 100 + 25 * std::sin(k * 2 * M_PI / 64)));
+        body.insert(QStringLiteral("rings"), QJsonArray{
+            ring({{40, 40}, {200, 40}, {215, 90}, {230, 40}, {340, 40}, {340, 160}, {40, 160}}), ring(hole)});
+        DecorationSurface surface = decorationSurface(sceneOf({body}, QRect(0, 0, 380, 200)), materials(), 1);
+        fillSurfaceMargins(surface);
+        const ReliefMesh whole = reliefMesh(surface, 6);
+        QVERIFY(!whole.outline.empty());
+        ReliefMesh light = whole;
+        constexpr std::size_t stride = ReliefMesh::stride;
+        std::vector<float> normals;
+        for (std::size_t at = 0; at < light.vertices.size(); at += stride)
+            normals.insert(normals.end(), &light.vertices[at] + 3, &light.vertices[at] + 6);
+        const float most = 1;
+        lighten(light.vertices, light.indices, normals, {8, 8, 8}, most, light.outline);
+        QVERIFY(!light.indices.empty());
+        QVERIFY2(light.indices.size() * 4 < whole.indices.size(), qPrintable(QStringLiteral("%1 triangles left of %2")
+            .arg(light.indices.size() / 3).arg(whole.indices.size() / 3)));
+        for (const quint32 index : light.indices) QVERIFY(std::size_t(index) * stride < light.vertices.size());
+        // How high the upper surface stands at a point, looked down on; none
+        // where there is none.
+        const auto heightAt = [](const ReliefMesh &mesh, float x, float y) -> std::optional<float> {
+            for (std::size_t t = 0; t < mesh.indices.size(); t += 3)
+            {
+                const float *p[3];
+                for (int k = 0; k < 3; ++k) p[k] = &mesh.vertices[std::size_t(mesh.indices[t + k]) * stride];
+                if (p[0][8] + p[1][8] + p[2][8] < 2.5f) continue;
+                const float area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+                if (std::abs(area) < 1e-6f) continue;
+                const float b = ((x - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (y - p[0][1])) / area;
+                const float c = ((p[1][0] - p[0][0]) * (y - p[0][1]) - (x - p[0][0]) * (p[1][1] - p[0][1])) / area;
+                if (b >= -1e-4f && c >= -1e-4f && b + c <= 1.0001f)
+                    return p[0][2] + (p[1][2] - p[0][2]) * b + (p[2][2] - p[0][2]) * c;
+            }
+            return std::nullopt;
+        };
+        int points = 0, edge = 0;
+        for (float y = -164.3f; y < -36; y += 3.1f)
+            for (float x = 36.7f; x < 344; x += 3.7f)
+            {
+                const std::optional<float> was = heightAt(whole, x, y), is = heightAt(light, x, y);
+                ++points;
+                if (was.has_value() != is.has_value())
+                {
+                    ++edge;
+                    // Only right on the outline: it moved by a hair.
+                    const auto other = [&](float dx, float dy) {
+                        return heightAt(whole, x + dx, y + dy).has_value() != was.has_value(); };
+                    const float hair = most / 4;
+                    QVERIFY2(other(hair, 0) || other(-hair, 0) || other(0, hair) || other(0, -hair),
+                             qPrintable(QStringLiteral("the outline moved at %1, %2").arg(x).arg(y)));
+                    continue;
+                }
+                if (!was) continue;
+                // As high as the whole one somewhere within reach of there: on
+                // a steep bevel a little aside is much higher or lower.
+                const float reach = 2 * most;
+                float least = *was, greatest = *was;
+                for (const QPointF aside : {QPointF(-reach, 0), QPointF(reach, 0), QPointF(0, -reach), QPointF(0, reach)})
+                    if (const auto beside = heightAt(whole, x + float(aside.x()), y + float(aside.y())))
+                    {
+                        least = std::min(least, *beside);
+                        greatest = std::max(greatest, *beside);
+                    }
+                QVERIFY2(*is > least - reach && *is < greatest + reach, qPrintable(QStringLiteral(
+                    "%1 instead of %2 high at %3, %4").arg(*is).arg(*was).arg(x).arg(y)));
+            }
+        QVERIFY(points > 3000 && edge < 20);
     }
 };
 

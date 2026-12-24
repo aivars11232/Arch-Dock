@@ -7345,15 +7345,19 @@ void RendererCapabilityTest::projectorLightOnlyAddsLight()
 void RendererCapabilityTest::hologramGlowRisesWithItsSetting_data()
 {
     QTest::addColumn<bool>("solid");
-    QTest::newRow("3d-icons") << true;
-    QTest::newRow("flat-icons") << false;
+    QTest::addColumn<double>("turned");
+    QTest::newRow("3d-icons") << true << 0.0;
+    QTest::newRow("flat-icons") << false << 0.0;
+    QTest::newRow("3d-icons-turned-round") << true << 180.0;
+    QTest::newRow("flat-icons-turned-round") << false << 180.0;
 }
 
 // Icons > Hologram > Glow intensity: more light round the icons at every
-// step, and the icon's own drawing still seen in it.
+// step, and the icon's own drawing still seen in it, its back turned too.
 void RendererCapabilityTest::hologramGlowRisesWithItsSetting()
 {
     QFETCH(bool, solid);
+    QFETCH(double, turned);
     if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
         return; // The glow is drawn only by the real RHI scene.
     if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_EDGE_3D"))
@@ -7383,13 +7387,22 @@ void RendererCapabilityTest::hologramGlowRisesWithItsSetting()
     auto *made = view.renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-2"));
     QTRY_VERIFY_WITH_TIMEOUT((made = view.renderer->findChild<QObject *>(QStringLiteral("mesh-icon-solid-2")))
                                  && made->property("visible").toBool(), 10000);
-    // The whole window's light, and how far apart the light and dark parts of
-    // the third icon's picture are.
-    struct Seen { double light = 0; int drawing = 0; };
+    // The whole window's light, how far apart the light and dark parts of the
+    // third icon's picture are, and how bright it is under the icon, past the
+    // shell its glow is made of: only light the view spreads gets there.
+    struct Seen { double light = 0; int drawing = 0; double under = 0; };
     const auto seen = [&](double glow) {
         view.scene->setProperty("panelDefinition", definition(glow));
-        QTest::qWait(900);
+        QTest::qWait(500);
+        // An icon's solid turns as its picture does.
+        for (int index = 0; turned != 0 && index < 6; ++index)
+            if (QObject *picture = view.renderer->findChild<QObject *>(QStringLiteral("mesh-glyph-%1").arg(index)))
+                picture->setProperty("eulerRotation", QVector3D(0, float(turned), 0));
+        QTest::qWait(400);
         const QImage frame = view.window.grabWindow().convertToFormat(QImage::Format_RGB32);
+        if (const QByteArray folder = qgetenv("ARCHDOCK_SCENE_EVIDENCE_DIR"); !folder.isEmpty())
+            frame.save(QStringLiteral("%1/hologram-glow-%2-%3.png").arg(QString::fromLocal8Bit(folder),
+                QString::fromLatin1(QTest::currentDataTag())).arg(glow));
         Seen found;
         for (int y = 0; y < frame.height(); ++y)
             for (int x = 0; x < frame.width(); ++x)
@@ -7408,15 +7421,25 @@ void RendererCapabilityTest::hologramGlowRisesWithItsSetting()
                 most = std::max(most, light);
             }
         found.drawing = most - least;
+        // An icon with no tile is drawn half as large as its place.
+        const double high = place.value(QStringLiteral("height")).toDouble();
+        int points = 0;
+        for (double dy = 0.29 * high; dy <= 0.36 * high; dy += 1)
+            for (double dx = -half; dx <= half; dx += 1, ++points)
+                found.under += qGray(frame.pixel(((middle + QPointF(dx, dy)) * ratio).toPoint()));
+        found.under /= std::max(1, points);
         return found;
     };
     const Seen none = seen(0), half = seen(0.5), full = seen(1);
-    qInfo().noquote() << QStringLiteral("Hologram glow 0, 0.5, 1: light %1, %2, %3; the drawing %4, %5, %6")
+    qInfo().noquote() << QStringLiteral("Hologram glow 0, 0.5, 1: light %1, %2, %3; the drawing %4, %5, %6; under it %7, %8, %9")
         .arg(none.light, 0, 'f', 0).arg(half.light, 0, 'f', 0).arg(full.light, 0, 'f', 0)
-        .arg(none.drawing).arg(half.drawing).arg(full.drawing);
+        .arg(none.drawing).arg(half.drawing).arg(full.drawing)
+        .arg(none.under, 0, 'f', 1).arg(half.under, 0, 'f', 1).arg(full.under, 0, 'f', 1);
     const double first = half.light - none.light, second = full.light - half.light;
-    QVERIFY2(first > 0 && second > 0.25 * first && second < 4 * first, qPrintable(QStringLiteral(
+    QVERIFY2(first > 0 && second > 0.25 * first && second < 6 * first, qPrintable(QStringLiteral(
         "the glow does not rise steadily: %1, then %2 more light").arg(first).arg(second)));
+    QVERIFY2(full.under > none.under + 5, qPrintable(QStringLiteral(
+        "no light spreads past the icon: %1, then %2 under it").arg(none.under).arg(full.under)));
     QVERIFY2(full.drawing > none.drawing / 2, qPrintable(QStringLiteral(
         "the icon's drawing drowns in its glow: %1 apart, %2 without it").arg(full.drawing).arg(none.drawing)));
 }

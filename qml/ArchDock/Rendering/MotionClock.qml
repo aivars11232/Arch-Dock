@@ -30,7 +30,10 @@ QtObject {
         const seconds = Math.max(0, Math.min(0.25, (now - lastStep) / 1000))
         lastStep = now
         stepped(seconds)
+        HologramClock.carry()
     }
+    readonly property bool running: holders > 0
+    onRunningChanged: HologramClock.carried = running
     property FrameAnimation everyFrame: FrameAnimation {
         running: clock.holders > 0 && clock.pointedAt
         onTriggered: clock.step()

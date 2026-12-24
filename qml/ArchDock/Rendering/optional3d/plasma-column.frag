@@ -11,7 +11,6 @@
 // near it comes to every thread, so nothing has to be stepped through. A
 // thread is a line whose place in the column's round section changes along it
 // and in time by smooth noise, finer bends on wider ones.
-// The numbers behind the noise: Dave Hoskins, "Hash without Sine" (MIT).
 VARYING vec3 worldPoint;
 VARYING float along;
 VARYING vec3 columnWay;
@@ -19,30 +18,31 @@ VARYING vec3 columnSide;
 VARYING vec3 columnUp;
 VARYING vec3 columnOut;
 
-vec2 hash22(vec2 p)
-{
-    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.xx + q.yz) * q.zy);
-}
-
 // A whole number taken round at `cells`. (mod() may leave it at `cells`
 // itself, where a graphics card divides a little short.)
 float wrapped(float at, float cells) { return at - cells * floor((at + 0.5) / cells); }
 
 // Two smooth random values from -1 to 1 at a place x along the column and a
 // time t. Round a closed column (`cells` steps long) it meets itself, and
-// after 64 steps of time it begins again.
+// after 64 steps of time it begins again. The random numbers lie in a picture
+// (plasma-noise.png, 256 of them along by 64 in time, the same again past its
+// edges): read between two of them, a texture's own filter mixes them, so the
+// smoothstep of the way from one to the next is all there is to work out. A
+// hash of the place worked out here for each of the four numbers would take
+// the graphics card seven times as long.
 vec2 noise(float x, float cells, float t, float seed)
 {
     vec2 at = floor(vec2(x, t));
     vec2 f = vec2(x, t) - at;
     f = f * f * (3.0 - 2.0 * f);
-    vec4 lattice = vec4(wrapped(at.x, cells), wrapped(at.x + 1.0, cells), wrapped(at.y, 64.0), wrapped(at.y + 1.0, 64.0))
-                 + seed * 71.0;
-    vec2 a = mix(hash22(lattice.xz), hash22(lattice.yz), f.x);
-    vec2 b = mix(hash22(lattice.xw), hash22(lattice.yw), f.x);
-    return mix(a, b, f.y) * 2.0 - 1.0;
+    float step_ = wrapped(at.x, cells);
+    vec2 place = vec2(step_, at.y) + seed * 71.0 + 0.5;
+    vec2 v = textureLod(noiseMap, (place + f) / vec2(256.0, 64.0), 0.0).rg;
+    // From a closed column's last step on to its first.
+    if (step_ > cells - 1.5)
+        v = mix(textureLod(noiseMap, (place + vec2(0.0, f.y)) / vec2(256.0, 64.0), 0.0).rg,
+                textureLod(noiseMap, (place + vec2(-step_, f.y)) / vec2(256.0, 64.0), 0.0).rg, f.x);
+    return v * 2.0 - 1.0;
 }
 
 // Where thread `k` crosses the column's round section (its radius 1) at a

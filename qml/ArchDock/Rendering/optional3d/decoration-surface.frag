@@ -105,14 +105,17 @@ void MAIN()
         float coveredAlong = 0.0;
         for (int k = -6; k <= 6; ++k) {
             vec2 at = uv + along * float(k);
-            albedoAlong += textureGrad(albedoMap, at, slopeX, slopeY);
-            finishAlong += textureGrad(finishMap, at, slopeX, slopeY);
+            // (Their level's pixels are wider than two of these steps.)
+            if ((k & 1) == 0) {
+                albedoAlong += textureGrad(albedoMap, at, slopeX, slopeY);
+                finishAlong += textureGrad(finishMap, at, slopeX, slopeY);
+            }
             // (How much is covered read sharp: a blurrier level's squares
             // would bring the outline's steps back.)
             coveredAlong += textureGrad(shapeMap, at, baseX, baseY).b;
         }
-        albedo = mix(albedo, albedoAlong / 13.0, wall);
-        finish = mix(finish, finishAlong / 13.0, wall);
+        albedo = mix(albedo, albedoAlong / 7.0, wall);
+        finish = mix(finish, finishAlong / 7.0, wall);
         covered = mix(covered, coveredAlong / 13.0, wall);
     }
     float held = mix(1.0, clamp(covered, 0.0, 1.0), edgeOn);
@@ -140,9 +143,16 @@ void MAIN()
             float soft = max(1.0, halfWidthPixels * 0.06);
             float here = shape.r;
             float blocked = 0.0;
+            // Read at the level of the map its slopes here ask for: worked
+            // out once, as neighbouring pixels leave the loop at different
+            // steps. The way to the light soon runs higher than anything on
+            // the decoration stands, and past that nothing can be in it.
+            vec2 pixelX = baseX / mapTexel, pixelY = baseY / mapTexel;
+            float level = 0.5 * log2(max(max(dot(pixelX, pixelX), dot(pixelY, pixelY)), 1e-6));
             for (int k = 1; k <= 24; ++k) {
                 float d = float(k) * stride;
-                blocked = max(blocked, (heightAt(uv + way * d * mapTexel) - here - d * rise) / soft);
+                if (here + d * rise >= reliefTop || blocked >= 1.0) break;
+                blocked = max(blocked, (textureLod(shapeMap, uv + way * d * mapTexel, level).r - here - d * rise) / soft);
             }
             lit = 1.0 - clamp(blocked, 0.0, 1.0) * 0.75;
         }

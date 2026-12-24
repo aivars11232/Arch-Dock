@@ -30,6 +30,14 @@ struct ReliefMesh
     std::vector<quint32> indices;
     QVector3D minimum;
     QVector3D maximum;
+    // The edges its outline is made of, two vertices each: the top's and the
+    // underside's rim along the walls, or where a rounded solid's two halves
+    // meet. (Of the mesh as it was worked out; none once it is made lighter.)
+    std::vector<quint32> outline;
+    // Points of the whole decoration's skin, its tubes' and its plasma's too
+    // (DecorationBaker::solidPoints), picked evenly from the solid as it was
+    // worked out: once it is made lighter its own points no longer lie evenly.
+    std::vector<QVector3D> places;
     // The maps' pixels between two points of its grid.
     float step = 0;
 };

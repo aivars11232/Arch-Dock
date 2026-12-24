@@ -24,6 +24,15 @@ CustomMaterial {
     // Whether it mirrors the lamps (Icons > Appearance > Reflections), 1 or 0.
     property real reflections: 1
 
+    // The random numbers its threads wander by (plasma-column.frag).
+    property TextureInput noiseMap: TextureInput {
+        texture: Texture {
+            source: "plasma-noise.png"
+            generateMipmaps: false
+            mipFilter: Texture.None
+        }
+    }
+
     shadingMode: CustomMaterial.Shaded
     cullMode: Material.BackFaceCulling
     vertexShader: "plasma-stand.vert"

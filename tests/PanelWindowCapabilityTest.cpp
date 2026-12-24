@@ -20579,7 +20579,7 @@ void PanelWindowCapabilityTest::studioTruthMatrixHarnessIsTheApplet()
     QVERIFY(mirrored > 60);
     for (const QString &source : {harness, applet})
         QVERIFY(source.contains(QStringLiteral("SceneDefinition.js\" as SceneDefinition")));
-    QVERIFY(applet.contains(QStringLiteral("return SceneDefinition.build(configuration, {")));
+    QVERIFY(applet.contains(QStringLiteral("return SceneDefinition.build(configurationRecord.source, {")));
 }
 
 void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
