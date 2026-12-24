@@ -1,5 +1,120 @@
 # Changelog
 
+## 0.1.1-57 — 2026-12-24
+
+The largest update so far: edge panels and bars that keep room for their
+icons, real plasma and textured decorations in 3D, a lighter program, and more
+than 270 faults corrected after every part of Arch Dock was read for them. The
+changelog tells each change in full, in the sections under this version's.
+
+**If the Update button says that Arch Dock could not save a copy of your
+settings first** although there is free space, download this version's package
+from its page on GitHub and install it by hand once, as the installation guide
+says under "From 0.1.1-54 or older". Version 0.1.1-56 stops there when a
+picture you imported is marked as a program, as files from exFAT and NTFS
+drives often are. Your settings stay as they are, and from this version on such
+a picture no longer stops the button.
+
+**Edge panels and bars**
+
+- **Panels grow with their icons** into the free room on their edge, and move
+  themselves back where they need to. Only where that room is too short are
+  the icons drawn smaller, and none is cut off.
+- **At most 20 icons on an edge panel.** Widgets are not counted, and a panel
+  that has more pinned icons already keeps them.
+- **Length and place as you set them.** Fill, Fit content and Custom length, an
+  exact Offset, and very wide screens used whole. The edge, thickness, length,
+  place and hiding you set in Plasma's own edit mode stay.
+- **Decorations and frame themes fit.** An edge panel in Plasma grows thick and
+  long enough for its decoration, flat and in 3D, and for a frame theme. A bar
+  keeps its thickness and fits the decoration to it.
+- **Panels no longer share a place.** No panel can be put on an edge where one
+  of Plasma's own stands. Two panels at one end of an edge stand side by side.
+- **Nothing is cut off on bars and always shown panels.** Grown icons, glows,
+  stands and holograms are drawn whole. A panel in Plasma that hides still cuts
+  what reaches past it; Panel Studio says so and offers to make it a bar.
+- **The whole panel answers the pointer.** Names stand beside the panel, and
+  folders open on their folder in every shape.
+
+**What you will notice at the first start**
+
+- **Removed edge panels are really gone.** An edge panel you had switched off,
+  or Bottom, Top or Side you had removed, goes from Plasma too, with the Plasma
+  widgets it held. Arch Dock keeps the panel's settings and makes it again when
+  you switch it on.
+- **Icons stand bare on a decoration**, unless you picked a tile for them.
+- **Stands lie level on 3D panels.** They used to lie flat on a tilted panel;
+  on a free panel tilted far back they still do. Pedestals > Stand facing > On
+  panel brings the old look back.
+- **Icons have the size you set.** On edge panels and bars Spacing no longer
+  changes it, so icons may look a little larger or smaller than before.
+- **Bars are flat.** 3D is for free panels and the edge panels Plasma holds. A
+  bar on the left or right edge stops at the bars and panels along the top and
+  bottom instead of covering their corners.
+
+**Looks**
+
+- **Plasma that looks like plasma.** On 3D panels the five plasma blades are a
+  see-through gas with bright threads wandering through it. Panels >
+  Appearance > Glow intensity turns it into a brighter light.
+- **Blades open like a lightsaber.** A hidden panel with a plasma blade shows
+  its hilt first, then the blade shoots out with the icons on it.
+- **3D decorations are whole.** Their texture runs on over the edges and down
+  the sides, and eleven of them have parts back that were missing in 3D.
+- **Icons stand upright**, however a 3D panel is tilted, and fine materials no
+  longer turn into grain and stripes.
+- **3D holograms glow.** Their icons stand the right way up, and Glow
+  intensity works steadily.
+- **Flat looks are smooth.** Spiral panels have no corners, a look's texture
+  turns every corner, and the light on Magma and River panels no longer looks
+  like beads.
+- **Reflections is one switch**, on or off, for everything a panel draws.
+- **3D panels keep their colours.** A panel no longer turns white by itself, and
+  white clouds round icons on some graphics cards are gone.
+
+**Free panels**
+
+- **Icons stand evenly along an Ellipse.** Vertical curve and Spiral panels
+  grow with their icons, and Grid and Floating panels keep no empty rows.
+- **A panel is remembered where you leave it**, also by profiles.
+
+**Icons and folders**
+
+- **Pinned applications stay current.** An icon follows its application: its
+  present name and picture, and what KDE's menu editor changed.
+- **Large folders open quickly.** A folder with more than 48 items shows the
+  first 48 in the order you chose.
+- **Documents on NTFS and exFAT drives open** from a pinned folder, and a
+  network drive that does not answer no longer stops the panels.
+- **Dropped icons land where you drop them**, and a panel that is full or
+  cannot be changed at the moment says so.
+
+**Panel Studio, profiles and updates**
+
+- **A truer preview.** It draws an edge panel as it is, with icons in their
+  colours. A panel that hides stays in view while you edit it, and settings
+  that change nothing are not shown.
+- **Presets can be tried safely.** A preset leaves the panel on its edge, works
+  on bars too, and can always be kept or cancelled.
+- **Profiles bring everything back.** A profile makes a removed free panel
+  again and carries its imported pictures, and the Profiles page always shows
+  the profile its buttons act on.
+- **Problems are told in plain words** when something cannot be saved, read or
+  updated.
+
+**Lighter**
+
+- **Less work for the graphics card.** Glowing 3D panels take less of it, a
+  holographic one with a wide glow less than half. Moving looks take half as
+  much while the pointer is elsewhere, and a decorated 3D panel rests when
+  nothing on it moves.
+- **Plasma waits less.** Changing a look or turning 3D on holds it up for much
+  less time, and it keeps about a quarter less memory with a holographic 3D
+  ring.
+- **Removing an edge panel no longer crashes Plasma.**
+
+What Arch Dock still cannot do is listed in the known limitations.
+
 ## Plasma blades look like plasma in 3D — 2026-12-23
 
 - **The light of the five plasma blades is a gas with currents in it.** On a
