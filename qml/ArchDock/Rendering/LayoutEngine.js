@@ -1544,6 +1544,10 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
         // the drawn line and travels along it. A geometry
         // that does not say how many entries it holds keeps the older figure.
         const span = Math.max(1, geometry.count - 1);
+        // As fine a line as a ring's however often it goes round: no piece
+        // turns by more than 5 degrees.
+        if (geometry.count > 0)
+            samples = Math.max(samples, Math.ceil(span * spiralTurn * 36 / Math.PI) + 1);
         for (let index = 0; index < samples; ++index) {
             const progress = index / (samples - 1);
             const radians = geometry.count > 0

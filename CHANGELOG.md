@@ -121,6 +121,13 @@ what that brought up is corrected too.
 - **Vertical curve and Spiral panels grow with their icons.** From about eight
   icons on a Vertical curve, and twelve on a Spiral, the icons lay over each
   other.
+- **Flat panels are drawn cleaner.** A Spiral's band is smooth; with many
+  icons it looked cut from straight strips, with small teeth along its edge.
+  On Square, Triangle, Hexagon, Star and Grid panels a look's texture turns
+  the corners as a picture frame does, and goes round the ends of an Arc or a
+  curve; the outer corners were plain spots, bright ones on Crystal. The
+  light sliding along a Magma or River panel no longer looks like a row of
+  beads, and Aurora on a curve no longer has fine stripes across it.
 - A Grid or Floating panel is as high as the rows its icons fill, without
   empty rows below them.
 - Icon size in Panel Studio stops at the largest size that fits; on small

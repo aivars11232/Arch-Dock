@@ -4414,7 +4414,11 @@ work comes with ADREP-TASK-005.
 - A whole flat panel that turns no longer shows its outline behind its icons
   (it was painted again 74 to 143 ms after the wheel event): the outline is
   painted at its resting angle and turned as one picture. The spiral's line is
-  drawn where its icons stand.
+  drawn where its icons stand, as finely as a ring's however often it goes
+  round (`LayoutEngine.surface`). `PanelProcedural2D.paintWrappedMaterial`
+  cuts a look's texture along the middle of a corner and turns it round the
+  outside; the light on magma and rivers (`paintFlowingLight`) is drawn in
+  passes, the widest first, each in place of what it covers.
 - New session test `path-travel-smoke`: real wheel input on twelve layouts,
   every resting state captured and every frame recorded.
 - Complete suite: 116 of 116 in one serial run on the final source (1430 s).

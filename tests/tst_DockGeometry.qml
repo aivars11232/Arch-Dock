@@ -305,6 +305,22 @@ TestCase {
         compare(missing.join(", "), "")
     }
 
+    // However many times a spiral goes round, its line is as fine as a
+    // ring's, whose pieces turn by 5 degrees (a little more near its middle,
+    // where it winds outwards fastest).
+    function test_aSpiralsLineIsAsFineAsARings() {
+        for (const count of [1, 2, 6, 16, 40]) {
+            const points = LayoutEngine.surface("spiral", LayoutEngine.metrics("spiral", count, 52, 8, 1, 150, 1, 12, false, 0, 6), 0, 6).points
+            let sharpest = 0
+            for (let i = 1; i < points.length - 1; ++i) {
+                const before = Math.atan2(points[i].y - points[i - 1].y, points[i].x - points[i - 1].x)
+                const after = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x)
+                sharpest = Math.max(sharpest, Math.abs(Math.atan2(Math.sin(after - before), Math.cos(after - before))))
+            }
+            verify(sharpest * 180 / Math.PI <= 6, count + " icons: " + sharpest * 180 / Math.PI)
+        }
+    }
+
     // A spiral grows until its two nearest icons stand an icon apart, moving
     // along it too; one with room enough keeps the radius it is set to.
     function test_aFullSpiralGrowsWithItsIcons() {

@@ -233,39 +233,132 @@ Item {
             trace(context)
             return
         }
-        // Pieces overlap by `margin` texels so no hairline shows between
-        // them; the run keeps that far inside the picture, so an overlap at
+        // Pieces overlap so no hairline shows between them, and no more than
+        // that: a longer overlap sticks out past the bend as a small tooth.
+        // The run keeps `margin` texels inside the picture, so an overlap at
         // either end never wraps round to its other edge.
         const margin = 2
         const half = closed ? total / 2 : total
         const scaleX = half / (texture - margin * 2)
         const scaleY = width / texture
+        const bends = []
+        for (let i = 0; i < count; ++i)
+            bends.push(closed || (i > 0 && i < count - 1)
+                ? bend(points[(i + count - 1) % count], points[i], points[(i + 1) % count]) : 0)
+        const curve = Math.max(0, ...bends.map(turn => Math.abs(turn)).filter(turn => turn < corner))
+        const overlap = Math.min(margin, Math.max(0.75, width / 2 * Math.tan(curve / 2)) / scaleX)
         const pattern = context.createPattern(String(materialSource), "repeat")
         // One stretch of the path [from, to] of the piece that starts at
         // `start`: the texture runs on with the distance travelled, or back
         // from the far end when mirrored.
-        function paintStretch(a, angle, start, from, to, mirrored) {
+        // `turnedIn` and `turnsOut` are the corners it runs between, 0 where
+        // there is none: it is cut along the middle of a corner on its inner
+        // side, as a picture frame is.
+        function paintStretch(a, angle, start, from, to, mirrored, turnedIn, turnsOut) {
             if (!(to > from)) return
             context.save()
             context.translate(a.x, a.y)
             context.rotate(angle)
+            const mitred = turnedIn !== 0 || turnsOut !== 0
+            if (mitred) {
+                const near = from - start - 0.5, far = to - start + 0.5, middle = (near + far) / 2
+                const cut = function(turn, side) {
+                    return turn * side > 0 ? width / 2 * Math.tan(Math.min(2.8, Math.abs(turn)) / 2) : 0
+                }
+                context.beginPath()
+                context.moveTo(near, 0)
+                context.lineTo(Math.min(middle, near + cut(turnedIn, -1)), -width / 2)
+                context.lineTo(Math.max(middle, far - cut(turnsOut, -1)), -width / 2)
+                context.lineTo(far, 0)
+                context.lineTo(Math.max(middle, far - cut(turnsOut, 1)), width / 2)
+                context.lineTo(Math.min(middle, near + cut(turnedIn, 1)), width / 2)
+                context.closePath()
+            }
             context.translate(mirrored ? total - start + margin * scaleX : -start - margin * scaleX,
                               -width / 2)
             context.scale(mirrored ? -scaleX : scaleX, scaleY)
             context.fillStyle = pattern
-            const near = (mirrored ? total - to : from) / scaleX
-            context.fillRect(near, 0, (to - from) / scaleX + margin * 2, texture)
+            const near = (mirrored ? total - to : from) / scaleX + margin - overlap
+            if (mitred)
+                context.fill()
+            else
+                context.fillRect(near, 0, (to - from) / scaleX + overlap * 2, texture)
             context.restore()
+        }
+        // No straight piece reaches the outer round of a corner or of an open
+        // line's ends. Near an end of the picture the texture taken there is
+        // moved inside it.
+        function placeTexture(point, angle, at, reach) {
+            const mirrored = at > half
+            const room = margin + reach / scaleX
+            const texel = Math.max(room, Math.min(texture - room, (mirrored ? total - at : at) / scaleX + margin))
+            context.translate(point.x, point.y)
+            context.rotate(angle)
+            context.scale(mirrored ? -scaleX : scaleX, scaleY)
+            context.translate(-texel, -texture / 2)
+            context.fillStyle = pattern
+            return texel
+        }
+        // At an end the texture runs straight on.
+        function paintEnd(point, angle, at) {
+            context.save()
+            context.save()
+            context.translate(point.x, point.y)
+            context.rotate(angle)
+            context.beginPath()
+            context.arc(0, 0, width / 2, (at > 0 ? -0.5 : 0.5) * Math.PI, (at > 0 ? 0.5 : 1.5) * Math.PI, false)
+            context.closePath()
+            context.restore()
+            placeTexture(point, angle, at, width / 2)
+            context.fill()
+            context.restore()
+        }
+        // Round a corner it turns with the line, in steps as fine as a ring's
+        // pieces.
+        function paintCorner(point, angle, at, turn) {
+            const steps = Math.ceil(Math.abs(turn) * 36 / Math.PI)
+            const reach = width / 2 * Math.tan(Math.abs(turn) / steps / 2) + 0.5
+            for (let step = 0; step < steps; ++step) {
+                context.save()
+                const texel = placeTexture(point, angle + turn * (step + 0.5) / steps, at, reach)
+                context.fillRect(texel - reach / scaleX, turn > 0 ? 0 : texture / 2, 2 * reach / scaleX, texture / 2)
+                context.restore()
+            }
+        }
+        if (!closed) {
+            const before = points[count - 2]
+            paintEnd(first, Math.atan2(points[1].y - first.y, points[1].x - first.x), 0)
+            paintEnd(end, Math.atan2(end.y - before.y, end.x - before.x), total)
+        }
+        for (let i = 1; i <= last; ++i) {
+            const turn = bends[i % count], a = points[i - 1], b = points[i % count]
+            if (Math.abs(turn) >= corner)
+                paintCorner(b, Math.atan2(b.y - a.y, b.x - a.x), lengths[i], turn)
+        }
+        function mitre(index) {
+            return Math.abs(bends[index]) >= corner ? bends[index] : 0
         }
         for (let i = 1; i <= last; ++i) {
             const a = points[i - 1], b = points[i % count]
             const start = lengths[i - 1], end = lengths[i]
             if (!(end > start)) continue
             const angle = Math.atan2(b.y - a.y, b.x - a.x)
-            paintStretch(a, angle, start, start, Math.min(end, half), false)
+            const turnedIn = mitre(i - 1), turnsOut = mitre(i % count)
+            paintStretch(a, angle, start, start, Math.min(end, half), false, turnedIn, end <= half ? turnsOut : 0)
             if (closed)
-                paintStretch(a, angle, start, Math.max(start, half), end, true)
+                paintStretch(a, angle, start, Math.max(start, half), end, true, start >= half ? turnedIn : 0, turnsOut)
         }
+        // As above: the passes after this one stroke the line.
+        trace(context)
+    }
+
+    // How far a line turns at a point, in radians, clockwise above 0, and from
+    // where on a turn is a corner (a square's, a star's) and no part of a
+    // curve.
+    readonly property real corner: 0.35
+    function bend(before, at, after) {
+        const x = at.x - before.x, y = at.y - before.y, toX = after.x - at.x, toY = after.y - at.y
+        return Math.atan2(x * toY - y * toX, x * toX + y * toY)
     }
 
     // A picture fills the panel's own shape once, scaled to cover the whole
@@ -420,32 +513,82 @@ Item {
     // light to the crust. Each is a soft stretch of light that laps the
     // band a whole number of times per round of the phase, so nothing
     // jumps when the phase wraps.
+    //
+    // A gleam is brightest along its middle, as if the track were rubbed with
+    // a round brush, one stroke a piece: `strokes` is how many of them lie
+    // over each other so far from the middle. Drawn so, every stroke's round
+    // end showed. All gleams together are drawn in passes instead, the widest
+    // first, each pass in place of what it covers.
     function paintFlowingLight(context, track) {
         const lava = surfaceStyle.lava
+        const pieces = track.length - 1
+        if (pieces < 1) return
+        const width = surfaceStyle.lineWidth
+        let length = 0
+        for (let i = 1; i <= pieces; ++i)
+            length += Math.hypot(track[i].x - track[i - 1].x, track[i].y - track[i - 1].y)
+        const piece = Math.max(0.5, length / pieces)
+        const gleams = []
+        for (let band = 0; band < (lava ? 2 : 3); ++band) {
+            const spread = lava ? 0.2 + band * 0.08 : 0.09 + band * 0.03
+            const peak = lava ? 0.3 - band * 0.08 : 0.28 - band * 0.05
+            const light = []
+            for (let i = 0; i <= pieces; ++i) {
+                let place = (track[i].at - (energyPhase * (band + 1) + band * 0.37)) % 1
+                if (place < 0) place += 1
+                const near = Math.min(place, 1 - place) / spread
+                light.push(Math.exp(-near * near) * peak)
+            }
+            gleams.push({ reach: Math.max(1, width * (lava ? 0.8 - band * 0.25 : 0.5 - band * 0.12)) / 2, light: light })
+        }
+        const reaches = []
+        for (const gleam of gleams)
+            for (const share of [1, 0.85, 0.5])
+                reaches.push(gleam.reach * share)
+        reaches.sort((a, b) => b - a)
+        context.globalCompositeOperation = "copy"
         context.lineCap = "round"
         context.lineJoin = "round"
-        if (lava) context.globalCompositeOperation = "lighter"
-        const width = surfaceStyle.lineWidth
-        const bands = lava ? 2 : 3
-        for (let band = 0; band < bands; ++band) {
-            const speed = band + 1
-            const spread = lava ? 0.2 + band * 0.08 : 0.09 + band * 0.03
-            const offset = band * 0.37
-            const peak = lava ? 0.3 - band * 0.08 : 0.28 - band * 0.05
-            context.lineWidth = Math.max(1, width * (lava ? 0.8 - band * 0.25 : 0.5 - band * 0.12))
-            for (let i = 1; i < track.length; ++i) {
-                let place = (track[i].at - (energyPhase * speed + offset)) % 1
-                if (place < 0) place += 1
-                const near = Math.min(place, 1 - place)
-                const light = Math.exp(-(near / spread) * (near / spread)) * peak
-                if (light < 0.01) continue
-                context.strokeStyle = (lava ? "rgba(255,170,60," : "rgba(220,240,255,") + light.toFixed(3) + ")"
+        for (let pass = 0; pass < reaches.length; ++pass) {
+            const across = (reaches[pass] + (pass + 1 < reaches.length ? reaches[pass + 1] : 0)) / 2
+            const strokes = gleams.map(gleam => gleam.reach < reaches[pass] ? 0
+                : 1 + 2 * Math.sqrt(Math.max(0, gleam.reach * gleam.reach - across * across)) / piece)
+            const bright = []
+            for (let i = 0; i <= pieces; ++i) {
+                let sum = 0, dark = 1
+                for (let band = 0; band < gleams.length; ++band) {
+                    sum += gleams[band].light[i] * strokes[band]
+                    dark *= Math.pow(1 - gleams[band].light[i], strokes[band])
+                }
+                bright.push(lava ? sum : 1 - dark)
+            }
+            context.lineWidth = reaches[pass] * 2
+            // A few pieces at a stroke, its colour running from end to end.
+            for (let from = 0, to = 0; from < pieces; from = to) {
+                to = Math.min(pieces, from + 6)
+                let brightest = 0
+                for (let i = from; i <= to; ++i) brightest = Math.max(brightest, bright[i])
+                if (brightest < 0.01) continue
+                const a = track[from], b = track[to]
+                const along = context.createLinearGradient(a.x, a.y, b.x, b.y)
                 context.beginPath()
-                context.moveTo(track[i - 1].x, track[i - 1].y)
-                context.lineTo(track[i].x, track[i].y)
+                context.moveTo(a.x, a.y)
+                for (let i = from; i <= to; ++i) {
+                    along.addColorStop((i - from) / (to - from), flowingColour(lava, bright[i]))
+                    if (i > from) context.lineTo(track[i].x, track[i].y)
+                }
+                context.strokeStyle = along
                 context.stroke()
             }
         }
+        context.globalCompositeOperation = "source-over"
+    }
+
+    // Lava brighter than its own colour turns yellow, then white.
+    function flowingColour(lava, bright) {
+        const hot = Math.max(1, bright)
+        return lava ? Qt.rgba(1, Math.min(1, 170 / 255 * hot), Math.min(1, 60 / 255 * hot), Math.min(1, bright))
+                    : Qt.rgba(220 / 255, 240 / 255, 1, bright)
     }
 
     // The picture's own size, for fitting it.
@@ -646,15 +789,22 @@ Item {
             }
             root.trace(context)
             if (root.surfaceStyle.clearGround) {
-                // Lightning, aurora: their dark sky as strong as chosen, then
-                // their light over it as it is, neither tinted nor edged.
+                // Lightning, aurora: their light as it is, neither tinted nor
+                // edged, then their dark sky behind it as strong as chosen.
+                // The light is clear in places: where two pieces of it
+                // overlap one takes the other's place, as both would show as
+                // a brighter stripe.
                 context.shadowBlur = 0
                 context.shadowColor = "transparent"
+                if (materialLoaded) {
+                    context.globalCompositeOperation = "copy"
+                    root.paintWrappedMaterial(context)
+                }
+                context.globalCompositeOperation = "destination-over"
                 context.strokeStyle = "rgba(" + root.surfaceStyle.skyColour + ", "
                     + Math.max(0, Math.min(1, root.lightningBackground)) + ")"
                 context.stroke()
-                if (materialLoaded)
-                    root.paintWrappedMaterial(context)
+                context.globalCompositeOperation = "source-over"
                 return
             }
             // Keep the cast shadow separate from the textured, tinted body.

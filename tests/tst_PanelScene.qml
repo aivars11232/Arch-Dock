@@ -1794,6 +1794,108 @@ TestCase {
         verify(!(Number(free.visualPanel.geometry.bandWidth || 0) > 0), data.look + ": a free panel's look is no band")
     }
 
+    Component {
+        id: flatLookComponent
+        Window {
+            property alias look: look
+            width: 700; height: 700
+            visible: true
+            color: "#5a6f92"
+            PanelProcedural2D { id: look; appearance: "organic"; panelOpacity: 1 }
+        }
+    }
+
+    // A free panel's flat look alone, painted: moss, which has no plain spot,
+    // where no other is asked for.
+    function paintedLook(layout, count, appearance) {
+        const view = createTemporaryObject(flatLookComponent, testCase)
+        view.look.appearance = appearance || "organic"
+        view.look.layout = layout
+        view.look.geometry = LayoutEngine.metrics(layout, count, 52, 8, 1, 120, 2, 18, false, 0, 4)
+        tryCompare(view.look, "materialReady", true)
+        const at = view.look.surfacePath.points[0]
+        tryVerify(() => Math.abs(grabImage(view.contentItem).green(at.x, at.y) - 0x6f) > 12, 5000, "painted")
+        wait(100)
+        return view
+    }
+
+    // A spiral's texture ends where its line does: no piece of it sticks out
+    // past the bend.
+    function test_aSpiralsTextureStaysInsideItsLine() {
+        const view = paintedLook("spiral", 16)
+        const image = grabImage(view.contentItem), points = view.look.surfacePath.points
+        const reach = view.look.surfaceStyle.lineWidth / 2 + 1.6, outside = []
+        for (let i = 1; i < points.length - 1; ++i) {
+            const along = Math.atan2(points[i + 1].y - points[i - 1].y, points[i + 1].x - points[i - 1].x)
+            for (const side of [-1, 1]) {
+                for (const on of [-6, -3, 0, 3, 6]) {
+                    const x = points[i].x + Math.cos(along) * on - Math.sin(along) * reach * side
+                    const y = points[i].y + Math.sin(along) * on + Math.cos(along) * reach * side
+                    if (Math.abs(image.green(x, y) - 0x6f) > 12) outside.push(i + ":" + side)
+                }
+            }
+        }
+        compare(outside.join(", "), "")
+    }
+
+    // The texture goes round a corner and an open line's end too, where no
+    // straight piece of it reaches.
+    function test_theTextureGoesRoundCornersAndEnds() {
+        for (const layout of ["square", "arc"]) {
+            const view = paintedLook(layout, 5)
+            const image = grabImage(view.contentItem), points = view.look.surfacePath.points
+            const half = view.look.surfaceStyle.lineWidth / 2
+            // The square's lowest corner, and past the arc's end.
+            const last = points.length - 1
+            const at = layout === "square" ? points.reduce((low, point) => point.y > low.y ? point : low) : points[last]
+            const away = layout === "square" ? Math.PI / 2
+                : Math.atan2(at.y - points[last - 1].y, at.x - points[last - 1].x)
+            const greens = []
+            for (let turn = -0.4; turn <= 0.41; turn += 0.1)
+                for (const far of [0.5, 0.65, 0.8])
+                    greens.push(image.green(at.x + Math.cos(away + turn) * half * far, at.y + Math.sin(away + turn) * half * far))
+            verify(Math.max(...greens) - Math.min(...greens) > 25, layout + ": " + greens.join(" "))
+        }
+    }
+
+    function test_lightRunsSmoothlyAlongAFlatLook_data() {
+        // An aurora's own curtains are uneven.
+        return [{ tag: "magma", most: 1 }, { tag: "river", most: 1 }, { tag: "aurora", most: 6 }]
+    }
+
+    // The light sliding along a magma or a river, and an aurora's own light,
+    // run on evenly round a ring: where two pieces of it meet they show
+    // neither as beads nor as stripes.
+    function test_lightRunsSmoothlyAlongAFlatLook(data) {
+        const view = paintedLook("ring", 8, data.tag)
+        const gleams = findChild(view.look, "procedural-material-energy")
+        if (data.tag === "aurora") gleams.visible = false
+        else findChild(view.look, "procedural-surface-canvas").visible = false
+        const middle = view.look.width / 2, radius = view.look.geometry.radius, half = view.look.surfaceStyle.lineWidth / 2
+        function greenAt(image, radians, across) {
+            return image.green(middle + Math.cos(radians) * (radius + across), middle + Math.sin(radians) * (radius + across))
+        }
+        // The brightest line round the ring.
+        let image = null, along = 0, best = 0
+        tryVerify(() => {
+            image = grabImage(view.contentItem)
+            for (let across = -half * 0.7; across <= half * 0.7; across += 1)
+                for (let turn = 0; turn < 24; ++turn) {
+                    const light = Math.abs(greenAt(image, turn * Math.PI / 12, across) - 0x6f)
+                    if (light > best) { best = light; along = across }
+                }
+            return best > 20
+        }, 5000, "lit")
+        // Away from it, across the round ends of the pieces.
+        const greens = []
+        for (let step = 0; step < 720; ++step)
+            greens.push([-2, -1, 0, 1, 2].reduce((sum, side) => sum + greenAt(image, step * Math.PI / 360, along + side), 0) / 5)
+        let ripple = 0
+        for (let step = 0; step < 720; ++step)
+            ripple += Math.abs(greens[(step + 5) % 720] - (greens[step] + greens[(step + 10) % 720]) / 2) / 720
+        verify(ripple < data.most, data.tag + ": " + ripple)
+    }
+
     function test_edgeGlowIsDrawnPastThePanel_data() {
         return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" },
                 { tag: "left", edge: "left" }, { tag: "right", edge: "right" },
