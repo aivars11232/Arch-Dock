@@ -1787,13 +1787,6 @@ TestCase {
             : LayoutEngine.folderTrackLayout(shape.samples, data.kind === "ring" ? 6 : 8, shape.pitch, 0,
                 { closed: shape.closed === true, start: shape.start, capacity: shape.capacity || 0, unscaled: true })
         compare(laid.capacity, data.kind === "ring" ? 6 : data.kind === "grid" ? 2 : 3)
-        if (data.kind === "arc") {
-            compare(shape.outline.closed, false, "a band under the items, open at its ends")
-            compare(shape.outline.points.length, shape.samples.length)
-            shape.outline.points.forEach(function(point, index) {
-                fuzzyCompare(Math.hypot(point.x - shape.samples[index].x, point.y - shape.samples[index].y), 0, 1e-6)
-            })
-        }
         if (data.kind === "grid") {
             // Two rows of three on the plane, rows running out from the folder
             // and their columns along the rim; neighbours a pitch apart as
@@ -2071,14 +2064,42 @@ TestCase {
     // closer together while their names keep their size.
     function test_openedChildrenKeepClearOfEachOther_data() {
         const rows = []
-        for (const kind of ["arc", "ring", "grid", "mobius"])
+        for (const kind of ["ring", "grid", "mobius"])
             for (const flat of [1, 0.7, 0.5])
                 for (const size of [48, 80])
                     for (const stand of ["none", "disc"])
                         rows.push({ tag: kind + "/" + flat + "/" + size + "/" + stand, kind: kind, flat: flat,
                                     size: size, stand: stand })
         rows.push({ tag: "ring/icons alone", kind: "ring", flat: 0.7, size: 96, stand: "none", nameless: true })
+        rows.push({ tag: "grid/steep", kind: "grid", flat: 0.35, size: 32, stand: "disc" })
+        rows.push({ tag: "grid/steep and near", kind: "grid", flat: 0.5, size: 48, stand: "none", near: 660 })
+        rows.push({ tag: "ring/steep and near", kind: "ring", flat: 0.6, size: 48, stand: "disc", near: 660 })
         return rows
+    }
+    // The way a plane at (1500, 1500) tilted back is seen from `distance`:
+    // `flat` times as deep as it is wide, smaller with the distance.
+    function tiltedView(flat, distance) {
+        return function(point) {
+            const depth = distance - (point.y - 1500) * Math.sqrt(1 - flat * flat)
+            if (depth < 1) return null
+            const near = distance / depth
+            return { x: 1500 + (point.x - 1500) * near, y: 1500 + (point.y - 1500) * flat * near, scale: near }
+        }
+    }
+    // `item` laid out as `shape`, as its host does it.
+    function openAs(item, shape) {
+        item.closedPath = shape.closed === true
+        item.startAtFolder = shape.start === "start"
+        item.pathCapacity = shape.capacity || 0
+        item.pathPitch = shape.pitch
+        item.measureAsDrawn = shape.projected === true
+        item.standsOnPath = shape.standsOnPath
+        item.ringLimits = shape.ringCapacities || []
+        item.lobedPath = shape.lobes === true
+        item.ringMiddleY = shape.projected && shape.rings ? shape.centre.y : NaN
+        item.rings = shape.rings || []
+        item.gridCells = shape.grid || null
+        item.samples = shape.samples
     }
     function test_openedChildrenKeepClearOfEachOther(data) {
         const item = createTemporaryObject(trackComponent, testCase, {
@@ -2089,11 +2110,7 @@ TestCase {
             }) }
         })
         item.opened = true
-        // Seen `flat` times as deep as it is wide, smaller with the distance.
-        const project = data.flat === 1 ? undefined : function(point) {
-            const near = 1400 / (1400 - (point.y - 1500) * Math.sqrt(1 - data.flat * data.flat))
-            return { x: 1500 + (point.x - 1500) * near, y: 1500 + (point.y - 1500) * data.flat * near, scale: near }
-        }
+        const project = data.flat === 1 ? undefined : tiltedView(data.flat, data.near || 1400)
         for (let degrees = 0; degrees < 360; degrees += 90) {
             const turn = (degrees + 20) * Math.PI / 180
             const shape = LayoutEngine.folderShape(data.kind, {
@@ -2102,24 +2119,83 @@ TestCase {
                 nameHeight: item.nameHeight, bodyRise: data.size / 2 + item.standLayout.above, standFoot: item.standFoot,
                 gap: 6, count: 17, ringSize: "small", panelRadius: 150, obstacles: [], obstacleSize: data.size,
                 screen: { x: 0, y: 0, width: 3000, height: 3000 }, outlineMargin: 8, largestScale: project ? 1 : 0,
-                standsOnPath: data.kind === "arc" || data.kind === "ring", project: project })
+                standsOnPath: data.kind === "ring", project: project })
             verify(!shape.crowded, data.tag + " at " + degrees)
-            item.closedPath = shape.closed === true
-            item.startAtFolder = shape.start === "start"
-            item.pathCapacity = shape.capacity || 0
-            item.pathPitch = shape.pitch
-            item.measureAsDrawn = shape.projected === true
-            item.standsOnPath = shape.standsOnPath
-            item.ringLimits = shape.ringCapacities || []
-            item.lobedPath = shape.lobes === true
-            item.ringMiddleY = shape.projected && shape.rings ? shape.centre.y : NaN
-            item.rings = shape.rings || []
-            item.gridCells = shape.grid || null
-            item.samples = shape.samples
+            openAs(item, shape)
             const seen = mostCovered(item)
-            verify(seen.shown >= (data.kind === "arc" ? 3 : 6), seen.shown + " are shown")
+            verify(seen.shown >= 6, seen.shown + " are shown")
             verify(seen.most <= 2.5, data.tag + " at " + degrees + " degrees: " + seen.most.toFixed(1) + " px covered")
         }
+    }
+    // On a tilted ring's second circle the far names stand over their icons: a
+    // press on such a name opens that child, it does not close the folder.
+    function test_aNameOverItsIconIsPressed() {
+        const item = createTemporaryObject(trackComponent, testCase, {
+            x: -1200, y: -1200, width: 3000, height: 3000, iconSize: 48, reducedMotion: true, showNames: true,
+            shape: "ring", expansionOrigin: Qt.point(1500, 1500), snapshot: { status: "ready", entries: rows(17) } })
+        item.opened = true
+        openAs(item, LayoutEngine.folderShape("ring", {
+            folder: { x: 1500, y: 1500 }, outward: { x: 0, y: 1 }, iconSize: 48, cellWidth: item.cellWidth,
+            cellHeight: item.cellHeight, bodyWidth: item.bodyWidth, nameHeight: item.nameHeight, bodyRise: 24,
+            standFoot: item.standFoot, gap: 6, count: 17, ringSize: "small", panelRadius: 150, obstacles: [],
+            screen: { x: 0, y: 0, width: 3000, height: 3000 }, outlineMargin: 8, largestScale: 1,
+            standsOnPath: true, project: tiltedView(0.7, 1400) }))
+        verify(waitForRendering(item))
+        selection.target = item; selection.clear()
+        dismissal.target = item; dismissal.clear()
+        let pressed = 0
+        for (let index = 0; index < 17; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            if (!child.nameAbove || !child.placed.onTrack || !item.entries[index].selectable) continue
+            const name = findChild(child, "folder-name-" + index)
+            const at = name.mapToItem(testCase, name.width / 2, name.height / 2)
+            if (at.x < 1 || at.y < 1 || at.x > testCase.width - 1 || at.y > testCase.height - 1) continue
+            mouseClick(testCase, at.x, at.y)
+            compare(dismissal.count, 0, "the folder stays open")
+            compare(selection.count, ++pressed)
+            compare(selection.signalArguments[pressed - 1][0], "child-" + index)
+        }
+        verify(pressed >= 3, pressed + " names over their icons were pressed")
+    }
+    // On a plane a ring that fits in no direction is given up soon in each:
+    // the desktop waits for the answer while the folder opens.
+    function test_aRingWithoutRoomIsGivenUpSoon() {
+        let looks = 0
+        const view = tiltedView(0.35, 900)
+        const shape = LayoutEngine.folderShape("ring", {
+            folder: { x: 1500, y: 1500 }, outward: { x: 1, y: 0 }, fromEdge: true, iconSize: 96, cellWidth: 108,
+            cellHeight: 134, bodyWidth: 96, nameHeight: 38, bodyRise: 48, standFoot: 48, gap: 6, count: 17,
+            ringSize: "small", panelRadius: 250, obstacles: [], largestScale: 1, outlineMargin: 8, standsOnPath: true,
+            keepOut: { rects: [], hull: [{ x: 960, y: 1420 }, { x: 1500, y: 1420 }, { x: 1500, y: 1580 },
+                                         { x: 960, y: 1580 }] },
+            screen: { x: 800, y: 1100, width: 1500, height: 800 },
+            project: function(point) { ++looks; return view(point) } })
+        verify(shape && !shape.hidden)
+        verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
+        verify(looks < 100000, looks + " points were looked up")
+    }
+    // Where a flat ring's second circle has no room at its full distance, it
+    // comes nearer, as long as no child covers another there.
+    function test_aFlatRingsSecondCircleComesNearer() {
+        const item = createTemporaryObject(trackComponent, testCase, {
+            width: 1366, height: 768, iconSize: 48, reducedMotion: true, showNames: true,
+            pedestalSettings: { pedestalShape: "disc" }, shape: "ring", expansionOrigin: Qt.point(683, 384),
+            snapshot: { status: "ready", entries: rows(17).map(function(row, index) {
+                return Object.assign(row, { displayName: "A document with a long name " + index })
+            }) } })
+        item.opened = true
+        const shape = LayoutEngine.folderShape("ring", {
+            folder: { x: 683, y: 384 }, outward: { x: 0, y: -1 }, iconSize: 48, cellWidth: item.cellWidth,
+            cellHeight: item.cellHeight, bodyWidth: item.bodyWidth, nameHeight: item.nameHeight,
+            bodyRise: 24 + item.standLayout.above, standFoot: item.standFoot, gap: 6, count: 17, ringSize: "small",
+            panelRadius: 150, obstacles: [], obstacleSize: 48, screen: { x: 0, y: 0, width: 1366, height: 768 },
+            outlineMargin: 8, standsOnPath: true })
+        verify(shape.overflow <= 0.5)
+        compare((shape.rings || []).length, 1, "both circles")
+        openAs(item, shape)
+        const seen = mostCovered(item)
+        verify(seen.shown >= 14, seen.shown + " are shown")
+        verify(seen.most <= 2.5, seen.most.toFixed(1) + " px covered")
     }
     // A Möbius strip, as its pictures show it: one band along an ∞ beside
     // the folder, unbroken and seamless, its two loops crossing in the

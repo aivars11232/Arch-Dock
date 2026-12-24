@@ -16,10 +16,10 @@ those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
 that round's corrections alone, found 4. Pictures of every shape in every look
 showed 4 more, and a tenth reading, of the last corrections, 5 rare ones.
-Looking at opened folders with every layout then showed 5 more, some of them
+Looking at opened folders with every layout then showed 7 more, some of them
 seen in everyday use, and the reading before them 2 rare ones. The list with
 each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
-whole test set, 167 tests, passed on the program before those last seven
+whole test set, 167 tests, passed on the program before those last nine
 (e2f4a52) at the first try, on three machines that draw in software; the
 tests of folders, layouts and network drives passed with them. What later
 work needs to know:
@@ -83,14 +83,21 @@ work needs to know:
   its distance: on a 3D panel's plane an item's icon, tile and stand get
   smaller farther away (the child's `IconScene` is scaled as a whole), its
   name does not. `childrenApart` says whether two items cover each other,
-  `restingPlaces` where they rest; `folderShapePlanned` sizes the arc, the
-  Möbius band and the ring by them at the place where the shape ends up
-  (`grow`, `besideFolder`). `folderCircleGap` is the distance of a ring's two
-  circles. Behind the middle of a tilted ring the second circle's names stand
-  above their icons (`ringNameAbove`, `ringMiddleY`). Along the dock the
-  spacing starts anew for each folder and widens only while items cover each
-  other (`FolderTrackHost.layAlong`). An arc has a band too (`outline`, open),
-  on the owner's wish; the grid and Along the dock have none.
+  `restingPlaces` where they rest; `folderShapePlanned` sizes the Möbius band,
+  the ring (`grow`, `besideFolder`) and the grid (`gridAt`) by them at the
+  place where the shape ends up. `folderCircleGap` is the distance of a ring's
+  two circles; a flat ring short of room, and an edge panel's, bring the
+  second one as near as the items allow (`nearerCircle`). Behind the middle of
+  a tilted ring the second circle's names stand above their icons
+  (`ringNameAbove`, `ringMiddleY`), and the pointer's area reaches up to them.
+  Along the dock the spacing starts anew for each folder and widens only while
+  items cover each other (`FolderTrackHost.layAlong`).
+- On a plane the search for a way out of the folder runs twice (`haste` in
+  `folderShapePlanned`): first each way is given up as soon as it cannot fit
+  the screen, and only if none fits is every way worked out to its end. The
+  desktop waits for this, so the 3D view is asked as little as possible.
+  Panel Studio does not offer the layout `arc`: a saved one opens Along the
+  dock on a free panel with a curve, else as a fan.
 - Network drives: whatever asks the file system for an address the user chose
   asks `NetworkDrives::answers` (or `pathExists`) first. A path on no network
   drive is told by its text; a drive is asked in a thread of its own for about

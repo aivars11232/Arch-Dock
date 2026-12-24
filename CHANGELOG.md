@@ -300,14 +300,14 @@ what that brought up is corrected too.
 - **The items of an opened folder no longer cover each other.** On free
   panels the two circles of a Ring lay so close that icons and names of the
   one covered those of the other, on a tilted 3D panel by up to half an icon,
-  and with large icons on a flat one too. The Möbius band, a steeply tilted
-  Arc and Along the dock with large icons had names over icons. Each opening
-  is now as large as its items need.
-- A folder opened as an Arc on a free panel has a band under its items, as
-  the Fan, Ring and Möbius openings have.
+  and with large icons on a flat one too. The Möbius band, a Grid on a
+  steeply tilted panel and Along the dock with large icons had names over
+  icons. Each opening is now as large as its items need.
+- On a tilted 3D panel a click on a name that stands above its icon in an
+  opened folder opens that item. It used to close the folder.
 - Items on the far side of a folder opened on a tilted 3D panel are drawn
   smaller, as the panel's own icons are. Only the room between them shrank.
-- In an Arc or Ring without names on an edge panel, large icons' tiles no
+- In a Fan or Ring without names on an edge panel, large icons' tiles no
   longer touch at their corners.
 - Several network shares without an answer in the folder where GNOME keeps
   them in are waited for together, and one taken off its automount folder can

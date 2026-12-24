@@ -707,7 +707,13 @@ Item {
             }
             MouseArea {
                 id: pointer
+                // The child from its icon to its name, also where the name
+                // stands over the icon.
                 anchors.fill: parent
+                anchors.topMargin: root.showNames && child.nameAbove ? nameLabel.y : 0
+                anchors.bottomMargin: root.showNames && child.nameAbove
+                    ? child.height - (root.iconSize + root.standLayout.above + root.standLayout.below) * child.drawnScale
+                    : 0
                 enabled: root.opened && !root.openingInProgress && child.placed.onTrack === true
                 hoverEnabled: true
                 onEntered: if (!root.keyboardSelection) root.selectedChildId = String(child.modelData.id)

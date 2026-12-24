@@ -1869,29 +1869,43 @@ function folderCircleGap(size, bodyWidth, cellWidth, cellHeight, gap) {
 // or over the body, `nameWidth` wide, which keeps its size near or far. An
 // icon's corners are round, so two may stand corner to corner.
 function childrenApart(a, b, child) {
-    const namesGap = 4, slack = 0.5;
-    function parts(at) {
-        const scale = Math.max(0.35, finite(at.scale, 1));
-        const top = at.y - child.rise * scale, bottom = top + child.bodyHeight * scale;
-        const named = child.nameHeight > namesGap;
-        return { half: child.bodyWidth * scale / 2, top: top, bottom: bottom, named: named,
-                 nameTop: at.nameAbove ? top - child.nameHeight : bottom + namesGap,
-                 nameBottom: at.nameAbove ? top - namesGap : bottom + child.nameHeight };
+    return partsApart(childParts(a, child), childParts(b, child));
+}
+
+// What a child at `at` is drawn as: its body and its name, on the screen.
+function childParts(at, child) {
+    const namesGap = 4;
+    const scale = Math.max(0.35, finite(at.scale, 1));
+    const top = at.y - child.rise * scale, bottom = top + child.bodyHeight * scale;
+    return { x: at.x, half: child.bodyWidth * scale / 2, top: top, bottom: bottom,
+             named: child.nameHeight > namesGap, halfName: child.nameWidth / 2,
+             nameTop: at.nameAbove ? top - child.nameHeight : bottom + namesGap,
+             nameBottom: at.nameAbove ? top - namesGap : bottom + child.nameHeight };
+}
+
+function partsApart(one, two) {
+    const slack = 0.5;
+    const across = Math.abs(one.x - two.x);
+    const bodies = one.half + two.half;
+    if (one.named) {
+        if (across >= Math.max(one.halfName, one.half) + Math.max(two.halfName, two.half))
+            return true;
+        if (across < one.halfName + two.halfName - slack
+                && one.nameTop < two.nameBottom - slack && two.nameTop < one.nameBottom - slack)
+            return false;
+        if (across < one.halfName + two.half - slack
+                && one.nameTop < two.bottom - slack && two.top < one.nameBottom - slack)
+            return false;
+        if (across < two.halfName + one.half - slack
+                && two.nameTop < one.bottom - slack && one.top < two.nameBottom - slack)
+            return false;
     }
-    const one = parts(a), two = parts(b);
-    const across = Math.abs(a.x - b.x);
-    const halfName = child.nameWidth / 2;
-    function meet(reach, topA, bottomA, topB, bottomB) {
-        return across < reach - slack && topA < bottomB - slack && topB < bottomA - slack;
-    }
+    if (across >= bodies)
+        return true;
     const round = 0.44 * Math.min(one.half, two.half);
-    const beside = Math.max(0, across - one.half - two.half + 2 * round);
+    const beside = Math.max(0, across - bodies + 2 * round);
     const over = Math.max(0, Math.max(two.top - one.bottom, one.top - two.bottom) + 2 * round);
-    if (Math.hypot(beside, over) < 2 * round - slack)
-        return false;
-    return !(one.named && (meet(2 * halfName, one.nameTop, one.nameBottom, two.nameTop, two.nameBottom)
-                           || meet(halfName + two.half, one.nameTop, one.nameBottom, two.top, two.bottom)
-                           || meet(halfName + one.half, two.nameTop, two.nameBottom, one.top, one.bottom)));
+    return Math.hypot(beside, over) >= 2 * round - slack;
 }
 
 // Whether a child of a tilted ring with a second circle has its name over its
@@ -1903,26 +1917,73 @@ function ringNameAbove(circle, y, middleY) {
 
 // Whether all of `places` keep clear of each other (childrenApart()).
 function allChildrenApart(places, child) {
-    for (let a = 0; a < places.length; ++a)
-        for (let b = a + 1; b < places.length; ++b)
-            if (!childrenApart(places[a], places[b], child))
+    const parts = places.map(function(place) { return childParts(place, child); });
+    for (let a = 0; a < parts.length; ++a)
+        for (let b = a + 1; b < parts.length; ++b)
+            if (!partsApart(parts[a], parts[b]))
                 return false;
     return true;
+}
+
+// The least size from `from` up to `limit`, to 2 pixels, at which
+// `fits(size)` holds, for a test that keeps holding once it does:
+// doubling steps, then halving between the last miss and the first fit.
+// `limit` when nothing up to it fits.
+function leastSize(from, limit, fits) {
+    if (from >= limit || fits(from))
+        return Math.min(from, limit);
+    let miss = from, hit = -1;
+    for (let step = 8; ; step *= 2) {
+        const size = Math.min(limit, from + step);
+        if (fits(size)) {
+            hit = size;
+            break;
+        }
+        miss = size;
+        if (size >= limit)
+            return limit;
+    }
+    while (hit - miss > 2) {
+        const middle = (hit + miss) / 2;
+        if (fits(middle))
+            hit = middle;
+        else
+            miss = middle;
+    }
+    return hit;
+}
+
+// How far out of a ring's centre its second circle stands where there is no
+// room for folderCircleGap(): as near as the children keep clear of each
+// other at rest, which is where the wheel's whole steps leave them too.
+// `samplesAt(radius)` are a circle's points, `child` as for childrenApart().
+function nearerCircle(count, radius, gap, farthest, pitch, samplesAt, child) {
+    const first = samplesAt(radius), held = ringChordFit(pitch, radius);
+    return leastSize(radius + Math.max(child.nameWidth, child.bodyHeight + child.nameHeight) + gap, farthest,
+                     function(around) {
+        return allChildrenApart(folderTrackLayout(first, count, pitch, 0, {
+            closed: true, capacity: held, rings: [samplesAt(around)], ringLimits: [held, ringChordFit(pitch, around)]
+        }).entries.filter(function(entry) { return entry.onTrack; }), child);
+    });
 }
 
 // The sizes a small ring tries, largest first. At its smallest it holds six
 // children; a folder with more has a second circle round it, a child further
 // out, for the rest (with `second`: only the ring does). Where the
 // screen is short the first circle holds four, then three, still inside a
-// second one; then the ring does without the second circle and holds six,
-// four, then three; the others come round with the wheel.
-function smallRingSteps(count, second) {
+// second one - with `nearer` each time also with the second circle as near as
+// it can be (nearerCircle()) - then the ring does without the second circle
+// and holds six, four, then three; the others come round with the wheel.
+function smallRingSteps(count, second, nearer) {
     const steps = [];
     const inner = Math.min(count, 6);
     if (second && count > inner)
         for (const shown of [inner, 4, 3])
-            if (shown <= inner && !steps.some(function(step) { return step.shown === shown; }))
+            if (shown <= inner && !steps.some(function(step) { return step.shown === shown; })) {
                 steps.push({ shown: shown, second: true });
+                if (nearer)
+                    steps.push({ shown: shown, second: true, near: true });
+            }
     for (const shown of [inner, 4, 3]) {
         const held = Math.max(Math.min(count, 3), Math.min(inner, shown));
         if (!steps.some(function(step) { return !step.second && step.shown === held; }))
@@ -1953,7 +2014,7 @@ function ringChordFit(pitch, around) {
 // `samples` are a child's cell top-left with its icon's middle on the circle,
 // about the circle's centre, from the point nearest the folder (straight
 // back against `out`), clockwise on the screen, as a free ring's are.
-function expansionRing(count, size, bodyWidth, cellWidth, cellHeight, gap, out, room) {
+function expansionRing(count, size, bodyWidth, cellWidth, cellHeight, nameHeight, gap, out, room) {
     const pitch = folderCurvePitch(size, cellWidth, cellHeight, gap);
     const back = { x: -out.x, y: -out.y };
     function circle(around) {
@@ -1972,9 +2033,13 @@ function expansionRing(count, size, bodyWidth, cellWidth, cellHeight, gap, out, 
             && Math.ceil(2 * reach + cellHeight - 1e-6) <= room.height;
     }
     let radius = 0, outerRadius = 0, fitted = false;
-    for (const step of smallRingSteps(count, true)) {
+    const child = { bodyWidth: bodyWidth, bodyHeight: cellHeight - nameHeight, rise: 0,
+                    nameWidth: cellWidth, nameHeight: nameHeight };
+    for (const step of smallRingSteps(count, true, true)) {
         radius = Math.min(320, smallRingRadius(step.shown, pitch, size));
         outerRadius = step.second ? radius + folderCircleGap(size, bodyWidth, cellWidth, cellHeight, gap) : 0;
+        if (step.near)
+            outerRadius = nearerCircle(count, radius, gap, outerRadius, pitch, circle, child);
         if (fits(Math.max(radius, outerRadius))) {
             fitted = true;
             break;
@@ -2099,7 +2164,8 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
     // A ring at rest: its children spread round its circles from the point
     // nearest the folder; those beyond what the circles hold wait there.
     const ring = resolved === "ring" && safeCount > 0
-        ? expansionRing(safeCount, size, Math.max(size, standWidth), cellWidth, cellHeight, gap, frame.out, {
+        ? expansionRing(safeCount, size, Math.max(size, standWidth), cellWidth, cellHeight,
+                        clamp(finite(presentation.labelHeight, 0), 0, 128), gap, frame.out, {
               width: bounded ? availableWidth : Infinity,
               height: finite(presentation.roomHeight, 0) > 0 ? finite(presentation.roomHeight, 0)
                     : heightLimit > 0 ? heightLimit : Infinity })
@@ -2908,7 +2974,7 @@ function folderShapePlanned(shape, options) {
     // folder's own icon (`largestScale`); one farther away, smaller.
     const largestScale = finite(value.largestScale, 0) > 0.35 ? finite(value.largestScale, 0) : Infinity;
     // How far each circle of a two-circle ring leans on a plane.
-    const gimbalLean = 10 * Math.PI / 180;
+    const leanCos = Math.cos(10 * Math.PI / 180), leanSin = Math.sin(10 * Math.PI / 180);
     // Where a point is seen on the screen, and how large a child is drawn
     // there; a flat shape is its own picture, at size 1.
     function seen(point) {
@@ -2923,11 +2989,14 @@ function folderShapePlanned(shape, options) {
         // middle, and cross like the rings of a gimbal. Behind the middle the
         // second circle's names stand on its outside, over their icons.
         if (point.lean && point.about) {
-            const middle = project(point.about);
+            // The middle is looked up once for all points of its circle.
+            const about = point.about;
+            if (about.view === undefined)
+                about.view = project(about) || null;
+            const middle = about.view;
             if (!middle || !isFinite(middle.x) || !isFinite(middle.y))
                 return null;
-            const turn = point.lean * gimbalLean;
-            const c = Math.cos(turn), s = Math.sin(turn);
+            const c = leanCos, s = (point.lean > 0 ? 1 : -1) * leanSin;
             const dx = at.x - middle.x, dy = at.y - middle.y;
             at.x = middle.x + dx * c - dy * s;
             at.y = middle.y + dx * s + dy * c;
@@ -2967,21 +3036,17 @@ function folderShapePlanned(shape, options) {
     }
     // Whether a child standing at `point` keeps clear of every dock icon.
     function clear(point) {
+        const child = cell(point);
+        if (!child || overOther(child))
+            return false;
         if (project) {
-            if (!seen(point))
-                return false;
-            if (overOther(cell(point)))
-                return false;
             if (keepOut)
-                return !rectTouchesKeepOut(cell(point), keepOut, keepOutMargin);
+                return !rectTouchesKeepOut(child, keepOut, keepOutMargin);
             for (const icon of footprints)
                 if (Math.hypot(point.x - icon.x, point.y - icon.y) < footprintReach)
                     return false;
             return true;
         }
-        const child = cell(point);
-        if (!child || overOther(child))
-            return false;
         const reach = obstacleSize / 2 + 4;
         for (const obstacle of obstacles) {
             if (child.x < obstacle.x + reach && child.x + child.width > obstacle.x - reach
@@ -3060,62 +3125,80 @@ function folderShapePlanned(shape, options) {
             --shown;
         return Math.max(1, shown);
     }
-    // Whether children standing at `points` are all on the screen.
-    function placesOnScreen(points) {
-        return !screen || points.every(function(point) {
-            const place = cell(point);
-            return place && place.x >= screen.x && place.x + place.width <= screen.x + screen.width
-                && place.y >= screen.y && place.y + place.height <= screen.y + screen.height;
-        });
+    // Whether children standing at `points` are all on the screen; `every`
+    // looks at one point in so many.
+    function placesOnScreen(points, every) {
+        if (!screen)
+            return true;
+        for (let index = 0; index < points.length; index += every || 1) {
+            const place = cell(points[index]);
+            if (!place || place.x < screen.x - 0.01 || place.x + place.width > screen.x + screen.width + 0.01
+                    || place.y < screen.y - 0.01 || place.y + place.height > screen.y + screen.height + 0.01)
+                return false;
+        }
+        return true;
+    }
+    // On a plane most ways out of a folder have no room for a shape, and most
+    // of the work would go into those. So it is looked for in haste first: a
+    // way is given up (`hidden`) as soon as it cannot fit any more. Only where
+    // no way fits is the one that leaves the screen least looked for, each
+    // way to its end.
+    let haste = Boolean(project && screen) && (ringLike || kind === "grid");
+    // How far out is of use: a way that needs more than another did is not
+    // chosen.
+    let farthestOut = Infinity;
+    // Whether a child has left the screen for good on the way out: it stands
+    // past an edge and was no farther past it a step nearer.
+    function leaving(points, nearer) {
+        for (let index = 0; index < points.length; index += Math.max(1, Math.floor(points.length / 12))) {
+            const now = cell(points[index]), before = cell(nearer[index]);
+            if (!now || !before)
+                return true;
+            const right = now.x + now.width, bottom = now.y + now.height;
+            if ((now.x < screen.x && now.x <= before.x) || (now.y < screen.y && now.y <= before.y)
+                    || (right > screen.x + screen.width && right >= before.x + before.width)
+                    || (bottom > screen.y + screen.height && bottom >= before.y + before.height))
+                return true;
+        }
+        return false;
     }
     // How far out a shape is looked for at most.
     const largest = 640;
-    // The least distance out, to 2 pixels, at which `fits(distance)` holds:
-    // coarse steps, then halving between the last miss and the first fit.
-    // `largest` when nothing up to it fits.
-    function leastOut(fits) {
-        if (fits(0))
+    // The least distance out, to 2 pixels, at which the children at
+    // `pointsAt(distance)` all keep clear: coarse steps, then halving between
+    // the last miss and the first fit. `largest` when nothing up to it fits;
+    // -1 in haste when this way is given up.
+    function leastOut(pointsAt, inHaste) {
+        // The child in the way at one distance is most likely in the way at
+        // the next: it is looked at first.
+        let inTheWay = 0;
+        function allClear(points) {
+            if (inTheWay < points.length && !clear(points[inTheWay]))
+                return false;
+            const found = points.findIndex(function(point) { return !clear(point); });
+            inTheWay = Math.max(0, found);
+            return found < 0;
+        }
+        let nearer = pointsAt(0);
+        if (allClear(nearer))
             return 0;
         let miss = 0, hit = -1;
         for (let out = 16; out <= largest; out += 16) {
-            if (fits(out)) {
+            const points = pointsAt(out);
+            if (allClear(points)) {
                 hit = out;
                 break;
             }
+            if (inHaste && (out >= farthestOut || leaving(points, nearer)))
+                return -1;
+            nearer = points;
             miss = out;
         }
         if (hit < 0)
-            return largest;
+            return inHaste ? -1 : largest;
         while (hit - miss > 2) {
             const middle = (hit + miss) / 2;
-            if (fits(middle))
-                hit = middle;
-            else
-                miss = middle;
-        }
-        return hit;
-    }
-    // The least size from `from` up to `limit`, to 2 pixels, at which
-    // `fits(size)` holds, for a test that keeps holding once it does:
-    // doubling steps, then halving between the last miss and the first fit.
-    // `limit` when nothing up to it fits.
-    function leastSize(from, limit, fits) {
-        if (from >= limit || fits(from))
-            return Math.min(from, limit);
-        let miss = from, hit = -1;
-        for (let step = 8; ; step *= 2) {
-            const size = Math.min(limit, from + step);
-            if (fits(size)) {
-                hit = size;
-                break;
-            }
-            miss = size;
-            if (size >= limit)
-                return limit;
-        }
-        while (hit - miss > 2) {
-            const middle = (hit + miss) / 2;
-            if (fits(middle))
+            if (allClear(pointsAt(middle)))
                 hit = middle;
             else
                 miss = middle;
@@ -3124,11 +3207,11 @@ function folderShapePlanned(shape, options) {
     }
     // A ring's circles are worked out once for each number of children it
     // holds; on a plane they grow from there as each way out needs.
-    const ringSizes = {};
+    let ringSizes = {};
     // A small ring tries its sizes in turn (smallRingSteps()); a Möbius band
     // has no second circle. A ring the size of the panel keeps its radius
     // and one circle.
-    const ringSteps = ringLike && !panelSized ? smallRingSteps(count, kind === "ring") : [];
+    const ringSteps = ringLike && !panelSized ? smallRingSteps(count, kind === "ring", !project) : [];
     if (ringSteps.length === 0)
         ringSteps.push({ shown: count, second: false });
 
@@ -3163,8 +3246,8 @@ function folderShapePlanned(shape, options) {
                 const needed = [];
                 for (let index = -half; index <= half; ++index)
                     needed.push(leastOut(function(distance) {
-                        return clear(pointAt(middle + index * grid, distance));
-                    }));
+                        return [pointAt(middle + index * grid, distance)];
+                    }, false));
                 const smooth = needed.map(function(value, index) {
                     let most = value;
                     for (let near = Math.max(0, index - 2); near <= Math.min(needed.length - 1, index + 2); ++near)
@@ -3219,8 +3302,8 @@ function folderShapePlanned(shape, options) {
                 if (project)
                     radius = leastSize(radius, largest, function(around) { return roomy(apex, around); });
                 const out = project ? leastOut(function(distance) {
-                    return allClear(arcSamples(along(apex, direction, distance), direction, radius, opening, 32));
-                }) : 0;
+                    return arcSamples(along(apex, direction, distance), direction, radius, opening, 32);
+                }, false) : 0;
                 const apexAt = along(apex, direction, out);
                 result.out = out;
                 while (radius < largest && (!allClear(arcSamples(apexAt, direction, radius, opening, 32))
@@ -3241,26 +3324,21 @@ function folderShapePlanned(shape, options) {
             const shown = Math.max(2, Math.min(count, 3) - fewer);
             let radius = Math.max(1.6 * size, (shown - 1) * curvePitch / span);
             const roomy = function(centre, around) {
-                if (!project)
-                    return true;
-                const points = arcSamples(centre, direction, around, span, 48);
-                return drawnLength(points) >= (shown - 1) * curvePitch - 0.5 && restApart(points, shown);
+                return !project
+                    || drawnLength(arcSamples(centre, direction, around, span, 48)) >= (shown - 1) * curvePitch - 0.5;
             };
             if (project)
                 radius = leastSize(radius, largest, function(around) { return roomy(folder, around); });
             // On a tilted plane the arc moves out first, at its own size.
             const out = project ? leastOut(function(distance) {
-                return allClear(arcSamples(along(folder, direction, distance), direction, radius, span, 32));
-            }) : 0;
+                return arcSamples(along(folder, direction, distance), direction, radius, span, 32);
+            }, false) : 0;
             const centreAt = along(folder, direction, out);
             result.out = out;
             while (radius < largest && (!allClear(arcSamples(centreAt, direction, radius, span, 32))
                                         || !roomy(centreAt, radius)))
                 radius += 4;
             result.samples = arcSamples(centreAt, direction, radius, span, 48);
-            if (project)
-                result.capacity = mostApart(result.samples);
-            result.outline = { closed: false, points: result.samples };
             result.centre = centreAt;
             result.radius = radius;
             result.span = 150;
@@ -3274,6 +3352,14 @@ function folderShapePlanned(shape, options) {
             const rows = Math.max(1, Math.min(fitted.rows, Math.ceil(count / columns)));
             // Rows run out from the folder, its columns along the panel's rim.
             const across = turned(direction, Math.PI / 2);
+            // The cells children rest in, row by row.
+            const resting = function(grid) {
+                const points = [];
+                for (let row = 1; row <= rows; ++row)
+                    for (const point of grid.cells[row])
+                        points.push(point);
+                return points;
+            };
             // The grid with its first row `from` out: neighbours in a row and
             // between rows a pitch apart, on a plane at the size each is drawn
             // there; with a row more on either side, where a row coming in or
@@ -3300,27 +3386,37 @@ function folderShapePlanned(shape, options) {
                     if (isFinite(nearestOut) && nearestOut > 1e-6)
                         rowStep *= curvePitch / nearestOut;
                 }
-                const cells = [];
-                for (let row = -1; row <= rows; ++row) {
-                    const line = [];
-                    for (let column = 0; column < columns; ++column)
-                        line.push(place(row, column));
-                    cells.push(line);
+                const cellsAt = function() {
+                    const cells = [];
+                    for (let row = -1; row <= rows; ++row) {
+                        const line = [];
+                        for (let column = 0; column < columns; ++column)
+                            line.push(place(row, column));
+                        cells.push(line);
+                    }
+                    return cells;
+                };
+                // Far away on a steep plane the names, which keep their size,
+                // need more than that.
+                let cells = cellsAt();
+                for (let round = 0; project && round < 24; ++round) {
+                    const drawn = resting({ cells: cells }).map(seen);
+                    if (!drawn.every(Boolean) || allChildrenApart(drawn, drawnChild))
+                        break;
+                    columnStep *= 1.06;
+                    rowStep *= 1.06;
+                    cells = cellsAt();
                 }
                 return { cells: cells, columnStep: columnStep, rowStep: rowStep };
             }
-            // The cells children rest in, row by row.
-            const resting = function(grid) {
-                const points = [];
-                for (let row = 1; row <= rows; ++row)
-                    for (const point of grid.cells[row])
-                        points.push(point);
-                return points;
-            };
             // It moves out only as far as keeps every child clear of the panel.
             const from = fromEdge ? 0 : squareReach(size, direction) + gap;
-            const out = leastOut(function(distance) { return allClear(resting(gridAt(from + distance))); });
+            const out = leastOut(function(distance) { return resting(gridAt(from + distance)); }, haste);
+            if (out < 0)
+                return { hidden: true };
             const grid = gridAt(from + out);
+            if (haste && !placesOnScreen(resting(grid)))
+                return { hidden: true };
             result.out = out;
             result.samples = resting(grid);
             result.start = "start";
@@ -3369,24 +3465,29 @@ function folderShapePlanned(shape, options) {
                             return false;
                 return !project || seenApart(around, distance);
             };
+            // A child's cell is wider than six of the band's steps, so on a
+            // plane, where each point is looked up in the view, every sixth
+            // tells whether it keeps clear.
+            const sixth = unit.filter(function(at, index) { return index % 6 === 0; });
+            const thinned = function(distance, around) {
+                const centre = along(folder, direction, distance);
+                return sixth.map(function(at) { return placeLocal(centre, at.x * around, at.y * around); });
+            };
             const beside = squareReach(size, direction) + gap;
             const known = ringSizes[fewer];
             let reach = known ? known.radius
                 : leastSize(Math.max(1.2 * size, slots * curvePitch / mobiusLength()), largest / 2,
-                            function(around) { return bandFits(around, beside + around); });
+                            function(around) {
+                                return (haste && !placesOnScreen(thinned(beside + around, around), 4))
+                                    || bandFits(around, beside + around);
+                            });
             ringSizes[fewer] = { radius: reach, outerRadius: 0 };
-            // A child's cell is wider than six of the band's steps, so on a
-            // plane, where each point is looked up in the view, every sixth
-            // tells whether it keeps clear.
-            const thinned = function(points) {
-                return project ? points.filter(function(point, index) { return index % 6 === 0; }) : points;
-            };
             const besideFolder = function() {
                 let distance = beside + reach;
-                if (project)
-                    return distance + leastOut(function(out) {
-                        return allClear(thinned(band(along(folder, direction, beside + reach + out), reach)));
-                    });
+                if (project) {
+                    const out = leastOut(function(out) { return thinned(beside + reach + out, reach); }, haste);
+                    return out < 0 ? -1 : distance + out;
+                }
                 while (distance < largest + reach && !allClear(band(along(folder, direction, distance), reach)))
                     distance += 4;
                 return distance;
@@ -3395,15 +3496,21 @@ function folderShapePlanned(shape, options) {
             // It grows where it stands, as a ring does, until its children keep
             // clear as seen there.
             result.crowded = Boolean(project);
-            for (let again = 0; result.crowded && again < 4
-                    && placesOnScreen(thinned(band(along(folder, direction, distance), reach))); ++again) {
+            for (let again = 0; result.crowded && distance >= 0 && again < 4
+                    && placesOnScreen(thinned(distance, reach)); ++again) {
                 result.crowded = !seenApart(reach, distance);
                 if (!result.crowded)
                     break;
                 const before = reach, from = distance;
-                reach = leastSize(reach, largest, function(around) { return seenApart(around, from + around - before); });
+                // Past the screen's edge it grows no further.
+                reach = leastSize(reach, largest, function(around) {
+                    const at = from + around - before;
+                    return (haste && !placesOnScreen(thinned(at, around), 4)) || seenApart(around, at);
+                });
                 distance = besideFolder();
             }
+            if (haste && (result.crowded || distance < 0))
+                return { hidden: true };
             result.out = distance - beside - reach;
             const centre = along(folder, direction, distance);
             result.samples = band(centre, reach);
@@ -3485,11 +3592,13 @@ function folderShapePlanned(shape, options) {
                 ? Math.max(1.2 * size, panelRadius) : fitting);
             // A circle of `around` from its point nearest the folder,
             // clockwise, in `steps` points (96).
+            const back = { x: -direction.x, y: -direction.y }, ways = [];
+            for (let index = 0; index < 96; ++index)
+                ways.push(turned(back, 2 * Math.PI * index / 96));
             function circle(centre, around, steps) {
-                const back = { x: -direction.x, y: -direction.y };
-                const points = [], total = steps || 96;
-                for (let index = 0; index < total; ++index)
-                    points.push(along(centre, turned(back, 2 * Math.PI * index / total), around));
+                const points = [];
+                for (let index = 0; index < 96; index += 96 / (steps || 96))
+                    points.push(along(centre, ways[index], around));
                 return points;
             }
             // On a plane the two circles of a ring lean opposite ways.
@@ -3503,8 +3612,13 @@ function folderShapePlanned(shape, options) {
             const known = ringSizes[fewer];
             if (known)
                 radius = known.radius;
-            let outerRadius = known ? known.outerRadius
+            let outerRadius = known && !step.near ? known.outerRadius
                 : step.second ? radius + folderCircleGap(size, drawnChild.bodyWidth, cellWidth, cellHeight, gap) : 0;
+            // Flat, where the screen is too short for that room, the second
+            // circle comes as near as the children at rest allow.
+            if (step.near)
+                outerRadius = nearerCircle(count, radius, gap, outerRadius, curvePitch,
+                                           function(around) { return circle(folder, around); }, drawnChild);
             // The first circle stays inside the second with a clear gap all
             // round, as drawn: 16 pixels between the two circles' lines.
             // Leaning opposite ways would otherwise bring the ends of the
@@ -3553,13 +3667,27 @@ function folderShapePlanned(shape, options) {
             }
             function secondFits(middle, around) {
                 const inner = leaning(circle(middle, radius, 48), middle, -1);
-                const first = inner.map(seen), second = leaning(circle(middle, around), middle, 1).map(seen);
+                const first = inner.map(seen), second = leaning(circle(middle, around, 48), middle, 1).map(seen);
                 if (!first.every(Boolean) || !second.every(Boolean))
                     return false;
-                const children = restingPlaces(inner, first, step.shown, { closed: true });
-                return second.every(function(point) {
-                    return children.every(function(child) { return childrenApart(child, point, drawnChild); });
-                }) && nested(first, second);
+                const children = restingPlaces(inner, first, step.shown, { closed: true }).map(function(child) {
+                    return childParts(child, drawnChild);
+                });
+                function apartAt(point) {
+                    const there = childParts(point, drawnChild);
+                    return children.every(function(child) { return partsApart(child, there); });
+                }
+                // Also half way between the points looked up.
+                return second.every(function(point, index) {
+                    const next = second[(index + 1) % second.length];
+                    return apartAt(point) && apartAt({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2,
+                                                       scale: (point.scale + next.scale) / 2,
+                                                       nameAbove: point.nameAbove });
+                }) && nested(first.filter(function(point, index) { return index % 2 === 0; }), second);
+            }
+            // In haste circles past the screen's edge grow no further.
+            function offScreen(middle, around, lean) {
+                return haste && !placesOnScreen(leaning(circle(middle, around, 8), middle, lean));
             }
             function fits(middle) {
                 return firstFits(middle, radius) && (!step.second || secondFits(middle, outerRadius));
@@ -3571,25 +3699,27 @@ function folderShapePlanned(shape, options) {
                 const middleAt = function(grown) { return along(folder, direction, distance + grown); };
                 const before = radius;
                 radius = leastSize(radius, largest / 2, function(around) {
-                    return firstFits(middleAt(around - before), around);
+                    const middle = middleAt(around - before);
+                    return offScreen(middle, around, -1) || firstFits(middle, around);
                 });
                 if (step.second)
                     outerRadius = leastSize(outerRadius + radius - before, largest, function(around) {
-                        return secondFits(middleAt(around - reach), around);
+                        const middle = middleAt(around - reach);
+                        return offScreen(middle, around, 1) || secondFits(middle, around);
                     });
             }
-            function rings(distance) {
+            // The circles with their middle `distance` out, in `steps` points.
+            function rings(distance, steps) {
                 const centre = along(folder, direction, distance);
-                return { centre: centre, points: leaning(circle(centre, radius), centre, -1),
-                         outer: step.second ? leaning(circle(centre, outerRadius), centre, 1) : null };
+                return { centre: centre, points: leaning(circle(centre, radius, steps), centre, -1),
+                         outer: step.second ? leaning(circle(centre, outerRadius, steps), centre, 1) : null };
             }
-            // A child's cell is wider than a third of the circle's steps, so
-            // every third point tells whether the circles keep clear.
-            const thinned = function(points) {
-                return project ? points.filter(function(point, index) { return index % 3 === 0; }) : points;
-            };
-            const clearRings = function(set) {
-                return allClear(thinned(set.points)) && (!set.outer || allClear(thinned(set.outer)));
+            // Where children stand on them. A child's cell is wider than a
+            // third of the circle's steps, so on a plane every third point
+            // tells whether the circles keep clear.
+            const standing = function(distance) {
+                const set = rings(distance, project ? 32 : 96);
+                return set.outer ? set.outer.concat(set.points) : set.points;
             };
             // The circles beside the folder, moved out only as far as keeps
             // every child clear.
@@ -3598,9 +3728,12 @@ function folderShapePlanned(shape, options) {
                 const nearest = squareReach(size, direction) + gap + reach;
                 let distance = nearest;
                 if (project) {
-                    distance += leastOut(function(out) { return clearRings(rings(nearest + out)); });
+                    const out = leastOut(function(out) { return standing(nearest + out); }, haste);
+                    if (out < 0)
+                        return null;
+                    distance += out;
                 } else {
-                    while (distance < largest + reach && !clearRings(rings(distance)))
+                    while (distance < largest + reach && !allClear(standing(distance)))
                         distance += 4;
                 }
                 result.out = distance - nearest;
@@ -3619,14 +3752,18 @@ function folderShapePlanned(shape, options) {
                 // Circles already past the screen's edge need no more: another
                 // way out is tried.
                 result.crowded = true;
-                for (let again = 0; again < 4 && placesOnScreen(thinned(ring.outer || ring.points)); ++again) {
+                for (let again = 0; ring && again < 4 && placesOnScreen(ring.outer || ring.points, 3); ++again) {
                     result.crowded = !fits(ring.centre);
                     if (!result.crowded)
                         break;
                     grow(Math.hypot(ring.centre.x - folder.x, ring.centre.y - folder.y));
                     ring = besideFolder();
                 }
+                if (haste && result.crowded)
+                    return { hidden: true };
             }
+            if (!ring)
+                return { hidden: true };
             result.samples = ring.points;
             result.closed = true;
             // As many children at once as keep a chord of a pitch apart.
@@ -3778,7 +3915,6 @@ function folderShapePlanned(shape, options) {
         : ringSteps.length - 1;
     for (let fewer = 1; fewer <= fewest; ++fewer)
         shrinks.push(fewer);
-    let best = null;
     // On a plane a shape never opens back across the panel: it stays on the
     // folder's side, turned at most a right angle, where it is drawn the
     // size its own place gives it.
@@ -3786,12 +3922,56 @@ function folderShapePlanned(shape, options) {
     // A fan hugging the rim follows the panel and does not turn.
     const turns = follows ? [0]
         : [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90].concat(project ? [] : [180]);
-    // A ring with a second circle first turns towards a side where both
-    // circles fit, then makes its first circle smaller; only then does it
-    // do without the second circle, or open the other way.
-    if (kind === "ring" && ringSteps[0].second) {
-        for (let fewer = 0; fewer < ringSteps.length && ringSteps[fewer].second; ++fewer) {
-            for (const degrees of turns.filter(function(turn) { return Math.abs(turn) <= 90; })) {
+    // The first way out that fits, else the one that leaves the screen least.
+    function firstFitting() {
+        let best = null;
+        // A ring with a second circle first turns towards a side where both
+        // circles fit, then makes its first circle smaller; only then does it
+        // do without the second circle, or open the other way.
+        const twoCircles = kind === "ring" && ringSteps[0].second;
+        if (twoCircles && (haste || !project)) {
+            for (let fewer = 0; fewer < ringSteps.length && ringSteps[fewer].second; ++fewer) {
+                for (const degrees of turns.filter(function(turn) { return Math.abs(turn) <= 90; })) {
+                    const candidate = placed(degrees, fewer);
+                    if (candidate.overflow <= 0.5)
+                        return candidate;
+                    if (!best || candidate.overflow < best.overflow - 0.5)
+                        best = candidate;
+                }
+            }
+        }
+        // On a plane a fan, an arc or a grid holds the children its smallest
+        // size shows at once, and stands as close to the panel as it can: of
+        // every way it fits the screen, the one that moved out least (then the
+        // one turned least). It holds fewer only where none fits.
+        if (project && !ringLike) {
+            for (const fewer of shrinks) {
+                let closest = null;
+                for (const degrees of turns) {
+                    farthestOut = closest ? closest.out : Infinity;
+                    const candidate = placed(degrees, fewer);
+                    if (!best || candidate.overflow < best.overflow - 0.5)
+                        best = candidate;
+                    if (candidate.overflow > 0.5)
+                        continue;
+                    const out = finite(candidate.out, 0);
+                    if (!closest || out < closest.out - 0.5)
+                        closest = { candidate: candidate, out: out };
+                    // Turned no more than needed: nothing stands nearer than
+                    // right at the rim.
+                    if (out <= 0.5)
+                        break;
+                }
+                if (closest)
+                    return closest.candidate;
+            }
+            return best;
+        }
+        for (const degrees of turns) {
+            for (const fewer of shrinks) {
+                // Those were tried above.
+                if (twoCircles && ringSteps[fewer].second && Math.abs(degrees) <= 90)
+                    continue;
                 const candidate = placed(degrees, fewer);
                 if (candidate.overflow <= 0.5)
                     return candidate;
@@ -3799,43 +3979,14 @@ function folderShapePlanned(shape, options) {
                     best = candidate;
             }
         }
-    }
-    // On a plane a fan or an arc holds the children its smallest
-    // size shows at once, and stands as close to the panel as it can: of
-    // every way it fits the screen, the one that moved out least (then the
-    // one turned least). It holds fewer only where none fits.
-    if (project && !ringLike) {
-        for (const fewer of shrinks) {
-            let closest = null;
-            for (const degrees of turns) {
-                const candidate = placed(degrees, fewer);
-                if (!best || candidate.overflow < best.overflow - 0.5)
-                    best = candidate;
-                if (candidate.overflow > 0.5)
-                    continue;
-                const out = finite(candidate.out, 0);
-                if (!closest || out < closest.out - 0.5)
-                    closest = { candidate: candidate, out: out };
-                // Turned no more than needed: nothing stands nearer than
-                // right at the rim.
-                if (out <= 0.5)
-                    break;
-            }
-            if (closest)
-                return closest.candidate;
-        }
         return best;
     }
-    for (const degrees of turns) {
-        for (const fewer of shrinks) {
-            const candidate = placed(degrees, fewer);
-            if (candidate.overflow <= 0.5)
-                return candidate;
-            if (!best || candidate.overflow < best.overflow - 0.5)
-                best = candidate;
-        }
-    }
-    return best;
+    const found = firstFitting();
+    if (!haste || found && found.overflow <= 0.5)
+        return found;
+    haste = false;
+    ringSizes = {};
+    return firstFitting();
 }
 
 // Length of the half ellipse x = radiusX cos(t), y = radiusY sin(t) between

@@ -25,14 +25,14 @@ light. They do not.
 | 9 | The corrections of the eighth round | 4 |
 | Pictures | Every flat and 3D shape next to 0.1.1-56 | 6 |
 | 10 | The corrections since the ninth reading, twice | 5 |
-| 11 | The last corrections once more, and every folder opening as drawn | 7 |
+| 11 | The last corrections once more, and every folder opening as drawn | 9 |
 
-The numbers are those of the entries below, 285 in all. No serious fault
+The numbers are those of the entries below, 287 in all. No serious fault
 turned up after the third reading. The last ones a user is likely to have
 met, in opened folders, were found by measuring them as drawn and not by
 reading; none is known to be left.
 
-The whole test set ran on the program before the last seven (e2f4a52) on 24
+The whole test set ran on the program before the last nine (e2f4a52) on 24
 December, shared between three test machines that draw in software: all 167
 tests passed at the first try, 32 of them on a private desktop of their
 own. The 3D checks also ran on the owner's graphics card while the looks
@@ -6136,22 +6136,49 @@ Correction: `folderCircleGap` gives the circles the distance two cells need
 in every direction. On a plane the ring is sized by the items as drawn, at
 the place where it ends up, and grows until none covers another
 (`childrenApart`, `grow`). Behind the middle the second circle's names stand
-above their icons, out of the first circle's way (`ringNameAbove`).
+above their icons, out of the first circle's way (`ringNameAbove`). The
+first version of this took up to two seconds to find a place on steeply
+tilted panels with large icons: a direction is now given up as soon as the
+ring cannot fit there, which takes no more work than in 0.1.1-56. Where a
+flat panel's screen is short, the second circle comes nearer again as far as
+the items allow (`nearerCircle`).
 
 Checks: tests/tst_FolderExpansion.qml,
-test_openedChildrenKeepClearOfEachOther (49 cases; 21 fail on the earlier
-program) and tests/tst_DockGeometry.qml, test_edgeRingKeepsToItsPopupsRoom.
+test_openedChildrenKeepClearOfEachOther (40 cases),
+test_aRingWithoutRoomIsGivenUpSoon and
+test_aFlatRingsSecondCircleComesNearer, and tests/tst_DockGeometry.qml,
+test_edgeRingKeepsToItsPopupsRoom.
 
-#### Names on the Möbius band and on a steep Arc ran over icons
+#### Names on the Möbius band ran over icons
 
 What happened: The band was as long as its items need in a straight line;
 round the ends of its loops, and where the plane is seen flat, they stand
-closer. An Arc at a steep tilt did the same.
+closer.
 
-Correction: Both grow on the plane until the items as drawn keep clear, and
-hold as many as then fit.
+Correction: It grows on the plane until the items as drawn keep clear, and
+holds as many as then fit.
 
-Checks: the same test, its mobius and arc cases.
+Checks: the same test, its mobius cases.
+
+#### On a steeply tilted panel the names of a Grid covered each other
+
+What happened: The rows and columns were spaced by the size the items are
+drawn at, but names keep their size: far away on a steep plane one ran into
+the next, by up to 20 pixels.
+
+Correction: The grid widens until the items as drawn keep clear.
+
+Checks: the same test, its steep grid cases.
+
+#### A click on a name above its icon closed the folder
+
+What happened: On a tilted panel the names on the far side stand above their
+icons, but only the icon and the room below it answered the pointer. A click
+on the name went to the desktop behind and closed the folder.
+
+Correction: The area that answers reaches from the icon to its name.
+
+Checks: tests/tst_FolderExpansion.qml, test_aNameOverItsIconIsPressed.
 
 #### Along the dock, names ran over the next icon with large icons
 
@@ -6177,7 +6204,7 @@ the middle of the icon.
 Checks: tests/tst_FolderExpansion.qml,
 test_trackWordsAreTheDesktopsAndClearTheirIcons.
 
-#### Tiles touched at the corners in an edge panel's Arc without names
+#### Tiles touched at the corners in an edge panel's Fan without names
 
 What happened: On a curve two square tiles turn their corners to each other.
 The spacing without names allowed 6 pixels between them whatever their size.

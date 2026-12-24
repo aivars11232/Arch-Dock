@@ -738,6 +738,8 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   second circle round the first for more. On a 3D panel drawn large there
   may be no room on the screen for that: a shape then holds fewer at once,
   and a ring's first circle holds four or three before it keeps one circle.
+  A ring of two circles on a tilted 3D panel opens wide, as its names keep
+  their size however far away they stand.
 - On a 3D panel a folder opening lies on the panel's own plane and keeps
   clear of the panel as drawn (its outline and icons, 4 pixels apart); a
   fan's band starts at the rim beside the folder. Its children are drawn no
@@ -785,11 +787,12 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
 - Whether the pointer at the screen edge reveals an auto-hidden edge panel
   could not be verified in private sessions: KWin's edge trigger ignores the
   harness's virtual pointer. Always keeps a panel in view.
-- A free panel's folder Fan and Ring are drawn in the panel's flat look: its
-  appearance's colour, line width and glow, or its custom colour. On a baked
-  or 3D look they use that look's flat colours, not its artwork; a look whose
-  flat surface draws no line (Plate, Pedestal) draws no fan or ring outline.
-- Along the dock, Fan, Arc and Ring scroll with the wheel, the touchpad
+- A free panel's folder Fan, Ring and Möbius Strip are drawn in the
+  panel's flat look: its appearance's colour, line width and glow, or its
+  custom colour. On a baked or 3D look they use that look's flat colours, not
+  its artwork; a look whose flat surface draws no line (Plate, Pedestal)
+  draws none under them.
+- Along the dock, Fan, Ring and Möbius Strip scroll with the wheel, the touchpad
   and the keys; they have no drag scrolling. Their window covers the shape's
   whole box, so a press there beside the children and the drawn fan or ring
   closes the folder rather than reaching the dock underneath.
