@@ -1072,6 +1072,18 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         if (first !== second) return first < second ? -1 : 1;
         return Number(a.order || 0) - Number(b.order || 0);
     });
+    const members = records.map(function(segment) {
+        const indices = [];
+        for (let i = 0; i < entries.length; ++i)
+            if (i !== skip && String(entries[i].segmentId || "main") === String(segment.id))
+                indices.push(i);
+        return indices;
+    });
+    // A bar gives a segment with no entries no place, so it is laid out with
+    // no length there. With no entry in any of them they keep theirs: the
+    // room is where the sign inviting drops stands.
+    const onlyFilled = records.some(function(segment) { return isFinite(placeOf(segment)); })
+        && members.some(function(indices) { return indices.length > 0; });
     const runs = [];
     const outputs = [];
     let extent = 0;
@@ -1079,16 +1091,19 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
     const gap = Math.max(0, finite(spacing, 8));
     let base = Infinity;
     let baseInner = 0;
-    for (const segment of records) {
-        const indices = [];
-        for (let i = 0; i < entries.length; ++i)
-            if (i !== skip && String(entries[i].segmentId || "main") === String(segment.id))
-                indices.push(i);
+    for (let number = 0; number < records.length; ++number) {
+        const segment = records[number], indices = members[number];
         const local = metrics(layout, indices.length, size,
             Number(segment.spacing) >= 0 ? segment.spacing : spacing, scale,
             0, 1, Number(segment.padding) >= 0 ? segment.padding : padding,
             vertical, angle, 6, smallest,
             hiltRoom > 0 && String(segment.id) === String(hilt.segment) ? hiltRoom : 0);
+        if (onlyFilled && indices.length === 0) {
+            runs.push({ id: String(segment.id), definition: segment, geometry: local,
+                indices: indices, x: vertical ? 0 : extent, y: vertical ? extent : 0,
+                width: vertical ? local.width : 0, height: vertical ? 0 : local.height });
+            continue;
+        }
         // Where its first icon stands inside it.
         const lead = indices.length > 0
             ? entryGeometry(layout, 0, indices.length, local, angle, 6, orientation, profile, edge) : null;

@@ -197,13 +197,14 @@ ContainmentItem {
         return found
     }
     // The application menu on the look's start: a launcher first in the
-    // bar's order. Moved further along the bar, it is one of its widgets.
+    // bar's order that takes any room. Moved further along the bar, it is one
+    // of its widgets.
     readonly property Item launcherSlot: {
         if (endCaps.start <= 0)
             return null
         let first = null
         for (const child of row.children)
-            if (child.token && (!first || child.place < first.place))
+            if (child.token && !child.takesNoRoom && (!first || child.place < first.place))
                 first = child
         return first && first.plasmaApplet && launcherPlugins.includes(String(first.plasmaApplet.pluginName)) ? first : null
     }
@@ -256,11 +257,11 @@ ContainmentItem {
     }
     readonly property Item traySlot: endCaps.end > 0 ? slotWith(["org.kde.plasma.systemtray"]) : null
     // The first and last widgets along the row; the menu on the look's
-    // start is out of it.
+    // start is out of it, and what takes no room there is no end of it.
     function endSlot(last) {
         let found = null
         for (const child of row.children)
-            if (child.place !== undefined && child !== launcherSlot
+            if (child.place !== undefined && !child.takesNoRoom && child !== launcherSlot
                     && (!found || (last ? child.place > found.place : child.place < found.place)))
                 found = child
         return found
@@ -437,6 +438,31 @@ ContainmentItem {
         onYChanged: root.queueWidgetPlaces()
         onWidthChanged: root.queueWidgetPlaces()
         onHeightChanged: root.queueWidgetPlaces()
+        // Out of edit mode the menu is dragged like any widget too, its click
+        // staying its own. The drop may take it off the start piece, so the
+        // drag keeps hold of the place it began with.
+        DragHandler {
+            target: null
+            enabled: !root.editing && root.launcherSlot !== null
+            acceptedButtons: Qt.LeftButton
+            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+            property Item dragged: null
+            function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
+            onActiveChanged: {
+                if (active) {
+                    dragged = root.launcherSlot
+                    root.beginMove(dragged, point(centroid.scenePressPosition))
+                } else if (dragged) {
+                    root.endMove(dragged, point(centroid.scenePosition))
+                } else {
+                    root.cancelMove()
+                }
+            }
+            onCentroidChanged: {
+                if (active && dragged)
+                    root.dragMove(dragged, point(centroid.scenePosition))
+            }
+        }
         // Edit mode: the menu is dragged along the bar like any widget.
         MouseArea {
             anchors.fill: parent
@@ -624,6 +650,8 @@ ContainmentItem {
             readonly property bool group: groupId.length > 0
             readonly property real groupLength: group ? Number(root.groupLengths[groupId] || 0) : 0
             property bool dying: false
+            // A group with no icons, and a place about to go, take no room.
+            readonly property bool takesNoRoom: dying || (group && !(groupLength > 0))
             // On a blade's hilt, dark metal, a widget is drawn light.
             readonly property bool onHilt: !group && root.hiltSpan !== null
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
@@ -811,7 +839,7 @@ ContainmentItem {
             Layout.row: root.vertical ? place : 0
             // The application menu on the look's start is out of the row, and
             // so is a group with no icons.
-            visible: !dying && root.launcherSlot !== slot && (!group || groupLength > 0)
+            visible: !takesNoRoom && root.launcherSlot !== slot
             onVisibleChanged: {
                 root.seat(slot)
                 root.queueWidgetPlaces()
@@ -930,8 +958,10 @@ ContainmentItem {
         item.anchors.fill = slot
         item.visible = true
         root.seat(slot)
-        if (root.droppedAt && String(applet.pluginName) === root.droppedAt.plugin)
+        if (root.droppedAt && String(applet.pluginName) === root.droppedAt.plugin) {
+            dropForgotten.stop()
             droppedSettle.restart()
+        }
     }
 
     // The bar's widget window: Plasma's own widget explorer, opened for this
@@ -1185,6 +1215,14 @@ ContainmentItem {
     // A widget dropped from Plasma's widget window stands where it was let
     // go, once Arch Dock has added it to the bar.
     property var droppedAt: null
+    // Arch Dock may refuse the widget, which the bar is not told: a place
+    // nothing came for in good time is let go, or the next widget of the
+    // same kind would take it.
+    Timer {
+        id: dropForgotten
+        interval: 10000
+        onTriggered: root.droppedAt = null
+    }
     Timer {
         id: droppedSettle
         interval: 600
@@ -1254,6 +1292,7 @@ ContainmentItem {
             if (!plugin.length || !Plasmoid.corona || typeof Plasmoid.corona.dropWidget !== "function")
                 return
             root.droppedAt = { plugin: plugin, along: root.vertical ? drop.y : drop.x, arrivals: root.arrivals }
+            dropForgotten.restart()
             Plasmoid.corona.dropWidget(Plasmoid, plugin, root.dropPlace(Qt.point(drop.x, drop.y)).index)
             drop.acceptProposedAction()
         }

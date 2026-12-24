@@ -36,6 +36,39 @@ TestCase {
         }
     }
 
+    // A bar gives a segment that holds no icon no place among its widgets: it
+    // has no length in the bar's scene either, wherever it comes among the
+    // segments and however deep it would be. Elsewhere, and in a bar whose
+    // segments are all empty, it keeps one icon's room.
+    function test_aBarsEmptySegmentHasNoLength() {
+        const main = { id: "main", order: 1 }
+        const entries = [{ segmentId: "main" }, { segmentId: "main" }, { segmentId: "main" }]
+        for (const vertical of [false, true]) {
+            const axis = vertical ? "y" : "x", along = vertical ? "height" : "width"
+            const lay = function(definitions, list, places) {
+                return LayoutEngine.segmentGeometry(definitions, list, vertical ? "vertical" : "horizontal", 48, 8, 1, 20,
+                                                    vertical, 0, "upright", "canonical", "bottom", places)
+            }
+            const alone = lay([main], entries, { main: 30 })
+            compare(alone.geometry[along], 200)
+            for (const order of [0, 2]) {
+                const tag = (vertical ? "vertical" : "horizontal") + ", order " + order
+                const split = lay([main, { id: "added", order: order, padding: 60 }], entries, { main: 30 })
+                compare(split.geometry.width, alone.geometry.width, tag)
+                compare(split.geometry.height, alone.geometry.height, tag)
+                compare(JSON.stringify(split.entries), JSON.stringify(alone.entries), tag)
+                compare(split.segments.length, 2, tag)
+                const added = split.segments.filter(function(run) { return run.id === "added" })[0]
+                compare(added.indices.length, 0, tag)
+                compare(added[along], 0, tag)
+            }
+            const added = { id: "added", order: 2 }
+            compare(lay([main, added], entries, {}).geometry[along], 296, "a row of its own")
+            compare(lay([main, added], entries).segments[1][axis], 208)
+            compare(lay([main, added], [], { main: 0 }).segments[0][along], 88, "a bar with no icon at all")
+        }
+    }
+
     // An entry that stands elsewhere has no place in its segment: the row is
     // laid out as it is without that entry, and the others keep their numbers.
     function test_segmentGeometryLeavesOutAnEntryStandingElsewhere() {

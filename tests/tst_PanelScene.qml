@@ -1386,6 +1386,13 @@ TestCase {
         verify(!bar.segmentSurfaces.itemAt(0).visible, "a bar's Inherited segment shows nothing of its own")
         verify(bar.segmentSurfaces.itemAt(1).visible)
         verify(bar.panelGlows)
+        // The Solid one empties: the bar gives it no place, and no box in its
+        // colour is left behind.
+        bar.segmentPlaces = { main: 100 }
+        bar.orderedEntries = segmentedEntries().slice(0, 2)
+        compare(bar.segmentLayout.segments[1].id, "files")
+        verify(!bar.segmentSurfaces.itemAt(1).visible, "an empty segment draws nothing in a bar")
+        compare(bar.segmentLayout.geometry.width, bar.segmentLayout.segments[0].width)
     }
 
     // A free row's segments draw the panel's look as the whole panel would:

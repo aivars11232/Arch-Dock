@@ -549,15 +549,73 @@ if (!panel) {
         if (!kept.isEmpty())
             settings.insert(key, kept);
     }
-    const QStringList entries = ArchDock::Bars::barWidgetEntries(ArchDock::Bars::normalizedBarWidgets(widgets));
+    QStringList entries = ArchDock::Bars::barWidgetEntries(ArchDock::Bars::normalizedBarWidgets(widgets));
 
-    // The Plasma panel goes first: a bar has none to remove.
-    if (!removeNativeKdePanel(panelId))
+    // A preset tried on the panel ends first, the panel put back as it was:
+    // the trial is taken back only on the settings it began with, and the bar
+    // would not show while it runs.
+    if (!endPresetTrialOf(panelId))
+    {
+        qWarning() << "The preset tried on" << panelId << "could not be ended; the panel is not made a bar";
         return false;
+    }
+
+    // The widgets are in the record before the Plasma panel goes: should Arch
+    // Dock or Plasma stop on the way, a later try finds them there. Until the
+    // panel is a bar nothing else reads them. Under the dock's key, which has
+    // no settings of its own, stands which Plasma panel they came from, by
+    // its ownership mark.
+    const QString dockKey = ArchDock::Bars::BarWidget::dockKey();
+    const QString cameFrom = QStringLiteral("nativeOwnershipToken");
+    const QString mark = nativeOwnershipToken(panelId);
+    settings.insert(dockKey, QVariantMap{{cameFrom, mark}});
+    const QVariantMap savedSettings =
+        m_panelRegistry.panelValue(panelId, QStringLiteral("barWidgetSettings")).toMap();
+    const QString savedMark = savedSettings.value(dockKey).toMap().value(cameFrom).toString();
+    // A panel made anew in place of one an earlier try removed holds the dock
+    // alone, and what that one held comes along. In the very panel they came
+    // from, their user took them out since.
+    const bool fromEarlierTry = entries == QStringList{dockKey} && !savedMark.isEmpty() && savedMark != mark;
+    if (fromEarlierTry)
+    {
+        entries = m_panelRegistry.panelValue(panelId, QStringLiteral("barWidgets")).toStringList();
+        settings = savedSettings;
+    }
+    if (!m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("barWidgets"), entries},
+                                                      {QStringLiteral("barWidgetSettings"), settings}}))
+    {
+        qWarning() << "The widgets of the Plasma panel of" << panelId << "could not be saved; it stays as it is";
+        return false;
+    }
+
+    // A bar has no Plasma panel. Plasma may remove it and then not answer
+    // whether it is gone, so that is asked once more.
+    if (!removeNativeKdePanel(panelId))
+    {
+        const std::optional<bool> exists = nativePanelExistence(containmentId);
+        if (exists.has_value() && *exists)
+        {
+            // It stays, with its widgets: what was saved of them goes again,
+            // or a later try could bring back one taken out by then.
+            if (!fromEarlierTry
+                && !m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("barWidgets"), QStringList{}},
+                                                                 {QStringLiteral("barWidgetSettings"), QVariantMap{}}}))
+                qWarning() << "The widgets saved of the Plasma panel of" << panelId << "stay in its settings";
+            return false;
+        }
+        // Not known, or not found by a Plasma that has yet to load its
+        // panels: the widgets stay saved.
+        if (!exists.has_value() || !plasmaDesktopsLoaded())
+            return false;
+    }
+    settings.remove(dockKey);
     if (!m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("edgeHost"), QStringLiteral("bar")},
-                                                      {QStringLiteral("barWidgets"), entries},
                                                       {QStringLiteral("barWidgetSettings"), settings},
-                                                      {QStringLiteral("kdeWidgets"), QStringList{}}}))
+                                                      {QStringLiteral("kdeWidgets"), QStringList{}},
+                                                      {QStringLiteral("nativePanelId"), -1},
+                                                      {QStringLiteral("nativeControlAppletId"), -1},
+                                                      {QStringLiteral("nativeDockAppletId"), -1},
+                                                      {QStringLiteral("nativeOwnershipToken"), QString{}}}))
     {
         qWarning() << "The Plasma panel of" << panelId << "was removed but the bar could not be made";
         return false;

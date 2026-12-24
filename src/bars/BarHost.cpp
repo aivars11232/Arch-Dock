@@ -58,6 +58,13 @@ int screenIndexOf(const QRect &window, const QList<QScreen *> &screens)
     }
     return screen;
 }
+
+// A menu's edit mode entry says which way it goes, as Plasma's do.
+void nameEditModeEntry(QAction *entry, bool editing)
+{
+    if (entry)
+        entry->setText(editing ? BarHost::tr("Exit Edit Mode") : BarHost::tr("Enter Edit Mode"));
+}
 }
 
 BarHost::BarHost(BarCorona *corona, const QUrl &barView, QObject *parent)
@@ -179,15 +186,11 @@ void BarHost::start()
         remove << barId << key;
         QDBusConnection::sessionBus().asyncCall(remove);
     });
-    // The menus' edit mode entries say which way they go, as Plasma's do.
     connect(m_corona, &Plasma::Corona::editModeChanged, this, [this](bool editing)
     {
-        const QString text = editing ? tr("Exit Edit Mode") : tr("Enter Edit Mode");
-        if (QAction *action = m_corona->action(QStringLiteral("edit mode")))
-            action->setText(text);
+        nameEditModeEntry(m_corona->action(QStringLiteral("edit mode")), editing);
         for (Plasma::Containment *bar : m_corona->barContainments())
-            if (QAction *configure = bar->internalAction(QStringLiteral("configure")))
-                configure->setText(text);
+            nameEditModeEntry(bar->internalAction(QStringLiteral("configure")), editing);
         scheduleLayout();
     });
     connect(m_corona, &BarCorona::widgetWindowChanged, this, [this](const QRect &area)
@@ -417,6 +420,10 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedEndReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::pointerInsideChanged, this, [this] { m_evaluateTimer.start(); });
+            // Made in edit mode, which all bars share, it is in it from the
+            // start: its entry leaves it.
+            if (m_corona->isEditMode())
+                nameEditModeEntry(containment->internalAction(QStringLiteral("configure")), true);
         }
     }
 

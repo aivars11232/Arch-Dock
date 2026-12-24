@@ -3122,8 +3122,9 @@ Item {
             // than the panel's window holds it.
             acrossRoom: root.segmentAcrossRoom
             // Under the look drawn along a bar, a segment shows a band of its
-            // own only where it was given a background of its own.
-            visible: root.collapseProgress < 1 && (!root.surfaceSpanned
+            // own only where it was given a background of its own; holding no
+            // icon among others that do, it has no length there and shows none.
+            visible: root.collapseProgress < 1 && run.width > 0 && run.height > 0 && (!root.surfaceSpanned
                 || ![undefined, "inherited"].includes(run.definition.background))
             opacity: 1 - root.collapseProgress
         }
