@@ -36,8 +36,11 @@ private slots:
     void desktopEntriesAreReadWithDesktopEntryRules();
     void capitalLettersInADesktopFileNameKeepTheApplication();
     void windowClassFindsTheDesktopFileAnUnknownAppIdHides();
+    void aPinnedApplicationTakesTheWindowsOfItsClass();
     void windowIdsNeverLookLikeReadings();
     void openApplicationsStandInTheOrderTheyWereOpened();
+    void pinnedIconsFollowTheirDesktopFiles();
+    void aPinnedApplicationShowsWhatTheMenuEditorChanged();
 
 private:
     QString writeDesktopEntry(const QString &fileName,
@@ -696,6 +699,81 @@ void DockModelTest::windowClassFindsTheDesktopFileAnUnknownAppIdHides()
     QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Later"));
 }
 
+// Several installed files may name one window class: the pinned one is the
+// application then, else one the menus show.
+void DockModelTest::aPinnedApplicationTakesTheWindowsOfItsClass()
+{
+    QTemporaryDir own;
+    QTemporaryDir shared;
+    QVERIFY(own.isValid() && QDir(own.path()).mkpath(QStringLiteral("applications")));
+    QVERIFY(shared.isValid() && QDir(shared.path()).mkpath(QStringLiteral("applications")));
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+    const auto restore = qScopeGuard([&]
+    {
+        for (const auto &[name, value] : {std::pair{"XDG_DATA_HOME", dataHome}, std::pair{"XDG_DATA_DIRS", dataDirs}})
+        {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        }
+    });
+    qputenv("XDG_DATA_HOME", own.path().toUtf8());
+    qputenv("XDG_DATA_DIRS", shared.path().toUtf8() + ':'
+                                 + (dataDirs.isEmpty() ? QByteArray("/usr/local/share:/usr/share") : dataDirs));
+    const auto install = [&](const QTemporaryDir &data, const QString &fileName, const QByteArray &more)
+    {
+        const QString made = writeDesktopEntry(fileName, fileName, QStringLiteral("applications-system"));
+        const QString path = data.filePath(QStringLiteral("applications/") + fileName);
+        QFile file(path);
+        if (made.isEmpty() || !QFile::rename(made, path) || !file.open(QIODevice::Append))
+            return QString{};
+        file.write(more);
+        return path;
+    };
+    const auto windowOf = [](const QString &resourceClass)
+    {
+        WindowItem window;
+        window.internalId = resourceClass;
+        window.resourceClass = resourceClass;
+        return window;
+    };
+    const QStringList versions{
+        install(own, QStringLiteral("archdocktest-version1.desktop"), "StartupWMClass=ArchDockTestVersions\n"),
+        install(own, QStringLiteral("archdocktest-version2.desktop"), "StartupWMClass=ArchDockTestVersions\n")};
+    // The user's own folder is searched first.
+    const QString handler = install(own, QStringLiteral("archdocktest-handler.desktop"),
+                                    "StartupWMClass=ArchDockTestHandled\nNoDisplay=true\n");
+    const QString shown = install(shared, QStringLiteral("archdocktest-shown.desktop"),
+                                  "StartupWMClass=ArchDockTestHandled\n");
+    const QString lone = install(own, QStringLiteral("archdocktest-lone.desktop"),
+                                 "StartupWMClass=ArchDockTestLone\nNoDisplay=true\n");
+    QVERIFY(!versions.contains(QString{}) && !handler.isEmpty() && !shown.isEmpty() && !lone.isEmpty());
+
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    windowModel.setWindows({windowOf(QStringLiteral("archdocktestversions")),
+                            windowOf(QStringLiteral("archdocktesthandled")),
+                            windowOf(QStringLiteral("archdocktestlone"))});
+    const auto running = [&model](const QString &path)
+    {
+        return model.applicationEntry(QFileInfo(path).fileName()).value(QStringLiteral("running")).toBool();
+    };
+    QVERIFY(running(shown));
+    QVERIFY(model.applicationEntry(QFileInfo(handler).fileName()).isEmpty());
+    QVERIFY(running(lone));
+
+    // Whichever of the two is found first, the pinned one has the window.
+    for (const QString &version : versions)
+    {
+        QVERIFY(model.pinUrl(QUrl::fromLocalFile(version)));
+        QVERIFY2(running(version), qPrintable(version));
+        QCOMPARE(model.panelEntries(QStringLiteral("hybrid")).size(), 3);
+        model.removePinnedApplications({QFileInfo(version).fileName()});
+    }
+}
+
 // Ids that begin with "status:" are Arch Dock's own readings; a window that
 // calls itself so gets another one.
 void DockModelTest::windowIdsNeverLookLikeReadings()
@@ -746,6 +824,121 @@ void DockModelTest::openApplicationsStandInTheOrderTheyWereOpened()
         }
         QCOMPARE(shown, opened);
     }
+}
+
+// A pinned application shows the icon its desktop file names now; the one it
+// was pinned with stands in for a file that is gone or names none, and an
+// icon chosen by hand stays.
+void DockModelTest::pinnedIconsFollowTheirDesktopFiles()
+{
+    const QStringList names{QStringLiteral("changed"), QStringLiteral("gone"),
+                            QStringLiteral("bare"), QStringLiteral("chosen")};
+    const auto fileName = [](const QString &name) { return QStringLiteral("org.example.icon-%1.desktop").arg(name); };
+    QSettings settings;
+    settings.setValue(QStringLiteral("dock/customIcons"),
+                      QJsonDocument(QJsonObject{{fileName(QStringLiteral("chosen")), QStringLiteral("by-hand")}})
+                          .toJson(QJsonDocument::Compact));
+    settings.sync();
+
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    QHash<QString, QString> paths;
+    for (const QString &name : names)
+    {
+        const QString path = writeDesktopEntry(fileName(name), name, QStringLiteral("icon-one"));
+        QVERIFY(!path.isEmpty());
+        QVERIFY(model.pinUrl(QUrl::fromLocalFile(path)));
+        paths.insert(name, path);
+    }
+    const auto iconOf = [&](const QString &name)
+    { return model.applicationEntry(fileName(name)).value(QStringLiteral("iconName")).toString(); };
+    QCOMPARE(iconOf(QStringLiteral("changed")), QStringLiteral("icon-one"));
+    QCOMPARE(iconOf(QStringLiteral("chosen")), QStringLiteral("by-hand"));
+
+    // Applications installed that no panel shows are no news to the panels.
+    QSignalSpy counts(&model, &DockModel::countChanged);
+    emit KSycoca::self()->databaseChanged();
+    QTest::qWait(500);
+    QCOMPARE(counts.count(), 0);
+
+    for (const QString &name : {QStringLiteral("changed"), QStringLiteral("chosen")})
+        QVERIFY(!writeDesktopEntry(fileName(name), name, QStringLiteral("icon-number-two")).isEmpty());
+    QVERIFY(!writeDesktopEntry(fileName(QStringLiteral("bare")), QStringLiteral("bare"), QString{}).isEmpty());
+    QVERIFY(QFile::remove(paths.value(QStringLiteral("gone"))));
+    // One installation can cause several signals.
+    for (int sent = 0; sent < 3; ++sent)
+        emit KSycoca::self()->databaseChanged();
+    QTRY_COMPARE(counts.count(), 1);
+    QTest::qWait(500);
+    QCOMPARE(counts.count(), 1);
+    QCOMPARE(iconOf(QStringLiteral("changed")), QStringLiteral("icon-number-two"));
+    QCOMPARE(iconOf(QStringLiteral("gone")), QStringLiteral("icon-one"));
+    QCOMPARE(iconOf(QStringLiteral("bare")), QStringLiteral("icon-one"));
+    QCOMPARE(iconOf(QStringLiteral("chosen")), QStringLiteral("by-hand"));
+
+    // Open, it shows the same icon.
+    WindowItem window;
+    window.internalId = QStringLiteral("changed-window");
+    window.desktopFileName = paths.value(QStringLiteral("changed"));
+    window.iconName = QStringLiteral("icon-one");
+    windowModel.setWindows({window});
+    QVERIFY(model.applicationEntry(fileName(QStringLiteral("changed"))).value(QStringLiteral("running")).toBool());
+    QCOMPARE(iconOf(QStringLiteral("changed")), QStringLiteral("icon-number-two"));
+}
+
+// KDE's menu editor writes a changed copy of an installed desktop file into
+// the user's own folder: an application pinned by the installed file shows
+// the copy's icon and name, closed and open.
+void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
+{
+    QTemporaryDir own;
+    QTemporaryDir shared;
+    QVERIFY(own.isValid() && QDir(own.path()).mkpath(QStringLiteral("applications")));
+    QVERIFY(shared.isValid() && QDir(shared.path()).mkpath(QStringLiteral("applications")));
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+    const auto restore = qScopeGuard([&]
+    {
+        for (const auto &[name, value] : {std::pair{"XDG_DATA_HOME", dataHome}, std::pair{"XDG_DATA_DIRS", dataDirs}})
+        {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        }
+    });
+    qputenv("XDG_DATA_HOME", own.path().toUtf8());
+    qputenv("XDG_DATA_DIRS", shared.path().toUtf8() + ':'
+                                 + (dataDirs.isEmpty() ? QByteArray("/usr/local/share:/usr/share") : dataDirs));
+    const QString fileName = QStringLiteral("archdocktest-edited.desktop");
+    const auto install = [&](const QTemporaryDir &data, const QString &name, const QString &icon)
+    {
+        const QString made = writeDesktopEntry(fileName, name, icon);
+        const QString path = data.filePath(QStringLiteral("applications/") + fileName);
+        return !made.isEmpty() && QFile::rename(made, path) ? path : QString{};
+    };
+    const QString installed = install(shared, QStringLiteral("Installed"), QStringLiteral("icon-one"));
+    QVERIFY(!installed.isEmpty());
+
+    WindowModel windowModel;
+    DockModel model(windowModel);
+    QVERIFY(model.pinUrl(QUrl::fromLocalFile(installed)));
+    const auto shown = [&](const QString &field)
+    { return model.applicationEntry(fileName).value(field).toString(); };
+    QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
+
+    QVERIFY(!install(own, QStringLiteral("Edited"), QStringLiteral("icon-edited")).isEmpty());
+    emit KSycoca::self()->databaseChanged();
+    QTRY_COMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-edited"));
+    QCOMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Edited"));
+
+    WindowItem window;
+    window.internalId = QStringLiteral("edited-window");
+    window.desktopFileName = QStringLiteral("archdocktest-edited");
+    window.iconName = QStringLiteral("icon-edited");
+    windowModel.setWindows({window});
+    QVERIFY(model.applicationEntry(fileName).value(QStringLiteral("running")).toBool());
+    QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-edited"));
 }
 
 QString DockModelTest::writeDesktopEntry(const QString &fileName,

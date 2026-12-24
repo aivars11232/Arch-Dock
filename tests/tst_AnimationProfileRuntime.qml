@@ -364,6 +364,20 @@ TestCase {
         tryVerify(function() { return !last.isPulseLive("click") }, 3000, "and rests again")
     }
 
+    // The computer's clock set back while an event plays leaves its end hours
+    // ahead: it ends all the same, so the next one plays again.
+    function test_aPulseEndsAlsoAfterTheClockWasSetBack() {
+        const controller = createController({
+            profiles: [profile({ id: "tap", trigger: "click", totalDuration: 200,
+                                 tracks: [track({ id: "dip", property: "scale", from: 1, to: 0.9 })] })]
+        })
+        controller.pulseDeadlines = ({ "click": Date.now() + 3600000 })
+        verify(controller.isPulseLive("click"))
+        verify(controller.dispatch("launch-succeeded"))
+        tryVerify(function() { return !controller.isPulseLive("launch-succeeded") }, 3000)
+        verify(!controller.isPulseLive("click"))
+    }
+
     function test_controllerRunsTracksAndPublishesComposedChannels() {
         const controller = createController({
             hovered: true,

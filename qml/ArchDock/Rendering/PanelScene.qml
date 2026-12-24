@@ -916,9 +916,11 @@ Item {
         advanceSteps()
     }
 
-    // Ease out (cubic) by the time since the step began.
+    // Ease out (cubic) by the time since the step began. One whose start lies
+    // ahead (the computer's clock was set back meanwhile) arrives at once.
     function stepShare(started) {
-        const share = Math.max(0, Math.min(1, (Date.now() - started) / stepDuration))
+        const since = Date.now() - started
+        const share = since < 0 ? 1 : Math.min(1, since / stepDuration)
         return { done: share >= 1, eased: 1 - Math.pow(1 - share, 3) }
     }
 

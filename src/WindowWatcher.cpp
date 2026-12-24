@@ -3,6 +3,7 @@
 #include "WindowModel.h"
 
 #include <KDesktopFile>
+#include <KSycoca>
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -80,11 +81,18 @@ namespace
 
     // KWin reports a window on every change, a dragged one on every frame.
     // The icon depends only on the window's desktop file name and class, so
-    // it is looked up (a file search and parse) once per pair.
+    // it is looked up (a file search and parse) once per pair, and again
+    // after the installed applications change.
+    QHash<QString, QString> &knownIconNames()
+    {
+        static QHash<QString, QString> iconNames;
+        return iconNames;
+    }
+
     QString resolveIconName(const QString &desktopFileName,
                             const QString &resourceClass)
     {
-        static QHash<QString, QString> iconNames;
+        QHash<QString, QString> &iconNames = knownIconNames();
         const QString key = desktopFileName + QChar(0x1f) + resourceClass;
         const auto cached = iconNames.constFind(key);
         if (cached != iconNames.cend())
@@ -183,6 +191,8 @@ WindowWatcher::WindowWatcher(WindowModel &windowModel,
                              QObject *parent)
     : QObject(parent), m_windowModel(windowModel)
 {
+    connect(KSycoca::self(), &KSycoca::databaseChanged, this, [] { knownIconNames().clear(); });
+
     auto sessionBus = QDBusConnection::sessionBus();
 
     const bool objectRegistered = sessionBus.registerObject(

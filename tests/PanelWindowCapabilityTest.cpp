@@ -25,8 +25,10 @@
 
 #include <limits>
 #include <KPluginMetaData>
+#include <KSycoca>
 
 #include <QAccessible>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QDBusConnection>
@@ -1138,6 +1140,7 @@ private slots:
     void nativePanelObservationsRequireUniqueFrame();
     void windowsOffTheTaskListStillCoverBars();
     void aWindowNamedAfterItAppearedIsShown();
+    void windowIconsFollowTheInstalledApplications();
     void windowsCoverPanels();
     void showDesktopUncoversPanels();
     void managedVersionTwoCapabilitiesDriveFallbackAndEditorVisibility();
@@ -1219,6 +1222,7 @@ private slots:
     void panelGlowIsOfferedWhereItIsDrawn();
     void decorationSeatTakesAnIcon();
     void oldFolderPreviewsAreDropped();
+    void anEmptyFolderPreviewIsNone();
     void panelsNobodyNamedFollowTheirShape();
     void studioDraftsShowOnTheDesktopAtOnce();
     void studioChangesShowOnTheDesktopAtOnce();
@@ -2257,6 +2261,62 @@ void PanelWindowCapabilityTest::oldFolderPreviewsAreDropped()
     QCOMPARE(kept.entryList({QStringLiteral("*.png")}, QDir::Files).size(), 1000);
     QVERIFY(kept.exists(QStringLiteral("age-999.png")));
     QVERIFY(!kept.exists(QStringLiteral("age-1000.png")));
+}
+
+// An empty picture file, as a full disk leaves one, is no preview: the file's
+// own icon is shown and the preview counts as still to be made.
+void PanelWindowCapabilityTest::anEmptyFolderPreviewIsNone()
+{
+    QDir kept(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/folder-previews"));
+    kept.removeRecursively();
+    QVERIFY(kept.mkpath(QStringLiteral(".")));
+    const auto dropMade = qScopeGuard([&kept] { kept.removeRecursively(); });
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QImage picture(16, 16, QImage::Format_ARGB32);
+    picture.fill(Qt::red);
+    QVERIFY(picture.save(files.filePath(QStringLiteral("picture.png"))));
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const QString url = QUrl::fromLocalFile(files.path()).toString();
+    QVERIFY(backend.addPanelEntries(panel, {url}));
+    const QString folder = ArchDock::PanelContent::urlEntryId(url);
+    QVERIFY(backend.setPanelFolderView(panel, folder, {{QStringLiteral("previews"), true}})
+                .value(QStringLiteral("success")).toBool());
+    const auto child = [&]
+    { return backend.panelFolderSnapshot(panel, folder).value(QStringLiteral("entries")).toList().value(0).toMap(); };
+    const auto pending = [&]
+    { return backend.panelFolderSnapshot(panel, folder).value(QStringLiteral("previewsPending")).toInt(); };
+    QCOMPARE(pending(), 1);
+    const QString ownIcon = child().value(QStringLiteral("iconName")).toString();
+
+    // Kept by the file's address, date and size.
+    const QByteArray key = QStringLiteral("%1|%2|%3").arg(
+        child().value(QStringLiteral("url")).toString(),
+        QString::number(child().value(QStringLiteral("modified")).toLongLong()),
+        QString::number(child().value(QStringLiteral("size")).toLongLong())).toUtf8();
+    const QString path = kept.filePath(QString::fromLatin1(
+        QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex()) + QStringLiteral(".png"));
+    QFile made(path);
+    QVERIFY(made.open(QIODevice::WriteOnly));
+    made.close();
+    QCOMPARE(pending(), 1);
+    QVERIFY(!child().value(QStringLiteral("preview")).toBool());
+    QCOMPARE(child().value(QStringLiteral("iconName")).toString(), ownIcon);
+
+    QVERIFY(picture.save(path));
+    QCOMPARE(pending(), 0);
+    QVERIFY(child().value(QStringLiteral("preview")).toBool());
+    QCOMPARE(child().value(QStringLiteral("iconName")).toString(), path);
+
+    // Written whole or not at all.
+    QVERIFY(sourceText(QStringLiteral("src/panel/PanelWindowEntries.cpp")).simplified().contains(
+        QStringLiteral("QSaveFile file(path); if (file.open(QIODevice::WriteOnly) && pixmap.save(&file, \"PNG\")) "
+                       "file.commit();")));
 }
 
 // A panel nobody named goes by what it is: given another shape it takes
@@ -5278,6 +5338,11 @@ void PanelWindowCapabilityTest::barsFollowTheirRecords()
     QVERIFY(!unknown.value("success").toBool());
     QCOMPARE(unknown.value("errorCode").toString(), QStringLiteral("panel-not-found"));
     QVERIFY(!unknown.value("message").toString().isEmpty());
+    // A copy Plasma's Clone Panel made before the panel was a bar is a widget
+    // in a Plasma panel: the bar stays.
+    const QVariantMap copy = backend.removePanelOfWidget(again, QString{}, 99);
+    QCOMPARE(copy.value("errorCode").toString(), QStringLiteral("not-this-panels-widget"));
+    QVERIFY(registry->panelIds().contains(again));
     QVERIFY(backend.removePanelOfWidget(again, QString{}).value("success").toBool());
     QVERIFY(!registry->panelIds().contains(again));
 }
@@ -8178,6 +8243,36 @@ void PanelWindowCapabilityTest::aWindowNamedAfterItAppearedIsShown()
     // KWin's script reports the class as it changes.
     QVERIFY(sourceText(QStringLiteral("kwin-script/contents/code/main.js"))
                 .contains(QStringLiteral("window.windowClassChanged.connect(")));
+}
+
+// A window's icon is looked up once and kept, also "none"; once the installed
+// applications change it is looked up again.
+void PanelWindowCapabilityTest::windowIconsFollowTheInstalledApplications()
+{
+    QTemporaryDir applications;
+    QVERIFY(applications.isValid());
+    const QString path = applications.filePath(QStringLiteral("org.example.window-icon.desktop"));
+    const auto install = [&path](const QString &icon)
+    {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly)
+            && file.write("[Desktop Entry]\nType=Application\nName=Icon\nExec=/bin/true\nIcon="
+                          + icon.toUtf8() + "\n") > 0;
+    };
+    WindowModel model;
+    WindowWatcher watcher(model);
+    const auto iconOfNewWindow = [&](const QString &id)
+    {
+        watcher.windowAdded(id, path, "org.example.window-icon", "window-icon", "Icon", false, false, {});
+        return model.windows().last().iconName;
+    };
+    QCOMPARE(iconOfNewWindow(QStringLiteral("none")), QString{});
+    for (const QString &icon : {QStringLiteral("icon-one"), QStringLiteral("icon-two")})
+    {
+        QVERIFY(install(icon));
+        emit KSycoca::self()->databaseChanged();
+        QCOMPARE(iconOfNewWindow(icon), icon);
+    }
 }
 
 void PanelWindowCapabilityTest::windowsCoverPanels()
@@ -19229,6 +19324,11 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // after any push away from another one; a move Arch Dock asked
              // for is not its owner's.
              QStringLiteral("else if (settled && !movingItself) keepApartArmed = placeToSave = true"),
+             // It counts as moved by its owner a few seconds after its first
+             // report, whatever the computer's clock is set to meanwhile.
+             QStringLiteral("const settled = settledSinceStart"),
+             QStringLiteral("interval: 3000 onTriggered: representation.settledSinceStart = true"),
+             QStringLiteral("if (reportedArea === null) settleTimer.start()"),
              QStringLiteral("keepApart(area, room) } else { savePlace() }"),
              // Moving away by itself it stands elsewhere than Panel Studio
              // asked: that place is saved too.
@@ -19238,7 +19338,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // same panel id: the menu names the widget it was opened on.
              QStringLiteral("root.callDock(\"moveEdgePanelIntoBar\", [root.panelId, Number(Plasmoid.id)]"),
              QStringLiteral("root.callDock(\"removePanelOfWidget\", [root.panelId, "
-                            "String(Plasmoid.configuration.ownerToken || \"\"), Number(Plasmoid.id)]"),
+                            "String(Plasmoid.configuration.ownerToken || \"\"), "
+                            "root.drawsBarSurface ? -1 : Number(Plasmoid.id)]"),
              // A bar's look ends at the bar's end, also inside the empty
              // place an odd group parted for a hilt leaves at the dock's end.
              QStringLiteral("? Math.max(-barEmptyEnd, root.barSurfaceAfter + "),

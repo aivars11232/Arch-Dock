@@ -263,7 +263,10 @@ Item {
             for (const name in deadlines) {
                 if (!deadlines.hasOwnProperty(name))
                     continue
-                if (deadlines[name] > now)
+                // One further off than its event lasts was set before the
+                // computer's clock was set back: it is over too.
+                const left = deadlines[name] - now
+                if (left > 0 && left <= root.pulseLifetime(name))
                     next[name] = deadlines[name]
                 else
                     changed = true

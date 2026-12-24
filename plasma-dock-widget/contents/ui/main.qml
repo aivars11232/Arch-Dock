@@ -1367,7 +1367,7 @@ PlasmoidItem {
             // moving away itself, is saved.
             property var reportedArea: null
             property double reportedSeen: 0
-            property double reportedSince: 0
+            property bool settledSinceStart: false
             property bool keepApartArmed: false
             property bool placeToSave: false
             property bool movingItself: false
@@ -1388,10 +1388,17 @@ PlasmoidItem {
                     container = container.parent
                 return container
             }
+            // Started by its first report. A timer, not the time of day: the
+            // computer's clock may be set back.
+            Timer {
+                id: settleTimer
+                interval: 3000
+                onTriggered: representation.settledSinceStart = true
+            }
             // A change of place: one its owner made arms the distance check,
             // once the panel has stood still a few seconds after starting.
             function placeChanged() {
-                const settled = reportedArea !== null && Date.now() - reportedSince > 3000
+                const settled = settledSinceStart
                 if (root.commandedMove)
                     keepApartArmed = keepApartArmed || (settled && root.commandedMoveKeepsApart)
                 else if (settled && !movingItself)
@@ -1432,7 +1439,7 @@ PlasmoidItem {
                     reportedSeen = seen
                     root.callDock("reportPanelSeenRoom", [root.panelId, seen])
                 }
-                if (reportedArea === null) reportedSince = Date.now()
+                if (reportedArea === null) settleTimer.start()
                 reportedArea = area
                 movingItself = false
                 root.commandedMove = false
@@ -2811,10 +2818,12 @@ PlasmoidItem {
         icon.name: "delete"
         visible: root.panelId.length > 0
         // When the panel stays (Plasma refused or did not answer, or Arch
-        // Dock itself did not), the panel says why for a few seconds.
+        // Dock itself did not), the panel says why for a few seconds. The
+        // widget's number tells a copy Plasma's Clone Panel made from the
+        // panel itself; a bar's own dock is in no Plasma panel and sends none.
         onTriggered: root.callDock("removePanelOfWidget",
                                    [root.panelId, String(Plasmoid.configuration.ownerToken || ""),
-                                    Number(Plasmoid.id)], function(reply) {
+                                    root.drawsBarSurface ? -1 : Number(Plasmoid.id)], function(reply) {
             const result = root.normalizeReply(reply)
             if (result && result.success === false && String(result.message || "").length > 0)
                 root.showRefusal(String(result.message))

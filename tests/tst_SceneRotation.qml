@@ -721,6 +721,18 @@ TestCase {
         verify(total <= 250, "the step took " + total + " ms")
     }
 
+    // The computer's clock set back during a step leaves the step's start
+    // ahead: the step ends, not hours later.
+    function test_aStepEndsAlsoAfterTheClockWasSetBack() {
+        const scene = travelScene()
+        const point = entryCentres(scene)[0]
+        mouseWheel(scene, point.x, point.y, 0, 120)
+        verify(scene.travelStepping)
+        scene.travelStepStarted = Date.now() + 3600000
+        tryVerify(function() { return !scene.travelStepping }, 1000)
+        compare(scene.wheelTravel, scene.wheelTravelTarget)
+    }
+
     // Criterion: spinning the wheel builds no backlog. Steps that arrive
     // while one runs retarget it, and the entries rest one step's time after
     // the last notch.

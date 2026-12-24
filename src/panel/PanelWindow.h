@@ -392,8 +392,9 @@ public slots:
     QVariantMap removePanel(const QString &panelId);
     // Remove Panel from a panel's own widget, which names its owner token:
     // a leftover widget carrying the number of a newer panel is refused. An
-    // edge panel's widget names its own number (appletId): one in a copy of
-    // the panel, made with Plasma's Clone Panel, is refused.
+    // edge panel's widget names its own number (appletId), a bar's own dock
+    // none (-1): one in a copy of the panel, made with Plasma's Clone Panel,
+    // is refused.
     QVariantMap removePanelOfWidget(const QString &panelId, const QString &ownerToken, int appletId = -1);
     // Panels removed earlier whose settings are kept, newest first, for
     // Panel Studio: { key, name, kind ("free", "bar" or "edge"), edge,
@@ -870,9 +871,9 @@ private:
     int nativePanelId(const QString &panelId) const;
     int nativeControlAppletId(const QString &panelId) const;
     int nativeDockAppletId(const QString &panelId) const;
-    // Whether this widget (its number in Plasma) names an edge panel that is
-    // no bar without being its widget: Plasma's Clone Panel copies the widget
-    // with its settings, and a copy stays when the panel is switched off.
+    // Whether this widget (its number in Plasma) names an edge panel without
+    // being its widget: Plasma's Clone Panel copies the widget with its
+    // settings, and a copy stays when the panel is switched off or made a bar.
     [[nodiscard]] bool isWidgetOfPanelCopy(const QString &panelId, int appletId) const;
     [[nodiscard]] QString nativeOwnershipToken(const QString &panelId) const;
     int nativePanelOffset(const QString &panelId) const;

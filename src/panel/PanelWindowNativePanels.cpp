@@ -193,14 +193,15 @@ int PanelWindow::nativeDockAppletId(const QString &panelId) const
 
 bool PanelWindow::isWidgetOfPanelCopy(const QString &panelId, int appletId) const
 {
-    if (appletId < 0 || !m_panelRegistry.panelIds().contains(panelId) || barHosted(panelId) ||
+    if (appletId < 0 || !m_panelRegistry.panelIds().contains(panelId) ||
         !isNativeDockPanelEdge(m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString()))
     {
         return false;
     }
-    // A panel switched off has no Plasma panel, so none of the widgets that
-    // name it is its own.
-    if (switchedOffWithoutHost(panelId))
+    // A bar or a panel switched off has no Plasma panel, so none of the
+    // widgets in one that name it is its own. (A bar's own dock sends no
+    // number.)
+    if (barHosted(panelId) || switchedOffWithoutHost(panelId))
     {
         return true;
     }

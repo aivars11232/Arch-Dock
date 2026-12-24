@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QFile>
 #include <QPixmap>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QDebug>
 #include <QFileInfo>
@@ -1149,6 +1150,13 @@ QString folderPreviewPath(const QVariantMap &child)
     return folderPreviewsFolder() + QLatin1Char('/') + QString::fromLatin1(key) + QStringLiteral(".png");
 }
 
+// Whether the thumbnail is there. An empty file, as a full disk leaves one,
+// is none.
+bool folderPreviewMade(const QString &path)
+{
+    return QFileInfo(path).size() > 0;
+}
+
 QString childSuffix(const QVariantMap &child)
 {
     const QString name = child.value(QStringLiteral("name")).toString();
@@ -1212,7 +1220,7 @@ QVariantMap PanelWindow::panelFolderSnapshot(const QString &panelId, const QStri
             if (child.value(QStringLiteral("isDirectory")).toBool() || !child.value(QStringLiteral("selectable")).toBool())
                 continue;
             const QString path = folderPreviewPath(child);
-            if (QFileInfo::exists(path))
+            if (folderPreviewMade(path))
             {
                 child.insert(QStringLiteral("iconName"), path);
                 child.insert(QStringLiteral("preview"), true);
@@ -1268,7 +1276,7 @@ bool PanelWindow::requestFolderPreviews(const QString &panelId, const QString &a
         if (child.value(QStringLiteral("isDirectory")).toBool() || !child.value(QStringLiteral("selectable")).toBool())
             continue;
         const QString path = folderPreviewPath(child);
-        if (QFileInfo::exists(path))
+        if (folderPreviewMade(path))
             continue;
         const QUrl url(child.value(QStringLiteral("url")).toString());
         items.append(KFileItem(url));
@@ -1282,8 +1290,13 @@ bool PanelWindow::requestFolderPreviews(const QString &panelId, const QString &a
     connect(job, &KIO::PreviewJob::gotPreview, this, [paths](const KFileItem &item, const QPixmap &pixmap)
     {
         const QString path = paths.value(item.url());
-        if (!path.isEmpty())
-            pixmap.save(path, "PNG");
+        if (path.isEmpty())
+            return;
+        // Written whole or not at all: a full disk leaves no picture cut
+        // short, which would be shown for good.
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && pixmap.save(&file, "PNG"))
+            file.commit();
     });
     job->start();
     return true;

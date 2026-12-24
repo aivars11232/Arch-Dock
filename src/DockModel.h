@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -152,10 +153,12 @@ private:
 
     QString applicationIdForWindow(const WindowItem &window);
     static QString normalizedDesktopId(const QString &identifier);
-    // The desktop file whose StartupWMClass names this window class.
+    // The installed desktop file whose StartupWMClass names this window
+    // class, one the menus show before others.
     QString desktopFileForResourceClass(const QString &resourceClass);
     // The desktop file a window names; where neither a file nor a pinned
-    // application has that name, the one its window class leads to.
+    // application has that name, the one its window class leads to, a pinned
+    // application's first.
     QString desktopFileNamedByWindow(const WindowItem &window);
     // The desktop file of a window's application, `pinnedFileName` where the
     // application is pinned.
@@ -165,7 +168,9 @@ private:
 
     void loadPinnedApplications();
     void savePinnedApplications() const;
-    void rebuild();
+    // `onlyIfChanged`: panels are told nothing when no application, icon or
+    // name is another one. (What windows change reports itself.)
+    void rebuild(bool onlyIfChanged = false);
     void requestAction(const QString &internalId, const QString &action);
     int preferredWindowIndex(const DockApplication &application);
     int indexForApplication(const QString &appId) const;
@@ -181,4 +186,5 @@ private:
     // Answers of desktopFileForResourceClass(), empty ones too, kept until
     // the installed applications change.
     QHash<QString, QString> m_desktopFileByResourceClass;
+    QTimer m_applicationsTimer;
 };

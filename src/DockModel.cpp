@@ -74,6 +74,24 @@ namespace
             QStringLiteral("applications/") + desktopFileName);
     }
 
+    // KDE's menu editor leaves an installed desktop file as it is and writes a
+    // changed copy into the user's own folder, which stands in for it.
+    QString withUsersCopy(const QString &path)
+    {
+        const QStringList folders = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+        for (const QString &folder : folders)
+        {
+            const QString applications = folder + QStringLiteral("/applications/");
+            if (path.startsWith(applications))
+            {
+                const QString copy = folders.constFirst() + QStringLiteral("/applications/")
+                    + path.mid(applications.size());
+                return QFileInfo::exists(copy) ? copy : path;
+            }
+        }
+        return path;
+    }
+
     // KWin names a window's desktop file without its ending, in the case the
     // file has.
     QString withDesktopEnding(const QString &identifier)
@@ -102,6 +120,7 @@ namespace
         QString name;
         QString icon;
         QString exec;
+        QString windowClass;
     };
 
     DesktopEntryFields desktopEntryFields(const QString &path)
@@ -120,7 +139,8 @@ namespace
         }
         const KDesktopFile file(path);
         return cache.insert(path, {info.lastModified(), info.size(), file.readName(), file.readIcon(),
-                                   file.desktopGroup().readEntry("Exec", QString{})}).value();
+                                   file.desktopGroup().readEntry("Exec", QString{}),
+                                   file.desktopGroup().readEntry("StartupWMClass", QString{}).trimmed()}).value();
     }
 
 }
@@ -153,8 +173,17 @@ DockModel::DockModel(WindowModel &windowModel, QObject *parent)
                 if (shown)
                     rebuild();
             });
+    // An application installed, removed or given another name or icon: the
+    // panels follow, once for the several signals one installation can cause.
+    m_applicationsTimer.setSingleShot(true);
+    m_applicationsTimer.setInterval(200);
+    connect(&m_applicationsTimer, &QTimer::timeout, this, [this] { rebuild(true); });
     connect(KSycoca::self(), &KSycoca::databaseChanged, this,
-            [this] { m_desktopFileByResourceClass.clear(); });
+            [this]
+            {
+                m_desktopFileByResourceClass.clear();
+                m_applicationsTimer.start();
+            });
 
     rebuild();
 }
@@ -1028,6 +1057,18 @@ QString DockModel::desktopFileNamedByWindow(const WindowItem &window)
             return ownName;
         }
     }
+    // Several installed files may name one class (two versions of a program):
+    // the one the user pinned is the application then.
+    const QString windowClass = window.resourceClass.trimmed();
+    for (const PinnedApplication &pinned : std::as_const(m_pinnedApplications))
+    {
+        const QString path = windowClass.isEmpty() ? QString{} : desktopFilePath(pinned.desktopFileName);
+        if (!path.isEmpty() &&
+            desktopEntryFields(path).windowClass.compare(windowClass, Qt::CaseInsensitive) == 0)
+        {
+            return pinned.desktopFileName;
+        }
+    }
     const QString classFile = desktopFileForResourceClass(window.resourceClass);
     return classFile.isEmpty() ? ownName : classFile;
 }
@@ -1110,6 +1151,10 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
         QStandardPaths::GenericDataLocation,
         QStringLiteral("applications"),
         QStandardPaths::LocateDirectory);
+    // A file kept out of the menus (a handler beside the application's own)
+    // names the window only where no shown one does. One of the same name in
+    // a later folder is the file it stands in for, not another one.
+    QString hiddenFile;
     for (const QString &applicationDirectory : applicationDirectories)
     {
         QDirIterator entries(
@@ -1124,10 +1169,19 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
             desktopEntry.beginGroup(QStringLiteral("Desktop Entry"));
             const QString startupWmClass = desktopEntry.value(
                 QStringLiteral("StartupWMClass")).toString().trimmed().toLower();
+            const bool hidden = desktopEntry.value(QStringLiteral("NoDisplay")).toBool();
             desktopEntry.endGroup();
 
             if (startupWmClass != normalizedResourceClass)
             {
+                continue;
+            }
+            if (hidden || normalizedDesktopId(desktopFilePath) == normalizedDesktopId(hiddenFile))
+            {
+                if (hiddenFile.isEmpty())
+                {
+                    hiddenFile = desktopFilePath;
+                }
                 continue;
             }
 
@@ -1136,8 +1190,8 @@ QString DockModel::desktopFileForResourceClass(const QString &resourceClass)
         }
     }
 
-    m_desktopFileByResourceClass.insert(normalizedResourceClass, {});
-    return {};
+    m_desktopFileByResourceClass.insert(normalizedResourceClass, hiddenFile);
+    return hiddenFile;
 }
 
 void DockModel::hydrateDesktopEntry(DockApplication &application)
@@ -1154,18 +1208,17 @@ void DockModel::hydrateDesktopEntry(DockApplication &application)
         return;
     }
 
-    const DesktopEntryFields desktopEntry = desktopEntryFields(path);
+    const DesktopEntryFields desktopEntry = desktopEntryFields(withUsersCopy(path));
     if (!desktopEntry.name.isEmpty())
     {
         application.displayName = desktopEntry.name;
     }
-    if (application.defaultIconName.isEmpty())
+    // The icon it was pinned with, or its window's, stands in only where the
+    // file names none: an update of the application may name another one.
+    if (!desktopEntry.icon.isEmpty())
     {
         application.defaultIconName = desktopEntry.icon;
-    }
-    if (application.iconName.isEmpty())
-    {
-        application.iconName = application.defaultIconName;
+        application.iconName = desktopEntry.icon;
     }
     if (application.launchCommand.isEmpty())
     {
@@ -1240,7 +1293,7 @@ void DockModel::savePinnedApplications() const
     settings.sync();
 }
 
-void DockModel::rebuild()
+void DockModel::rebuild(bool onlyIfChanged)
 {
     QHash<QString, DockApplication> applications;
     // The open applications in the order their windows came: the hash's own
@@ -1322,6 +1375,23 @@ void DockModel::rebuild()
         {
             items.append(iterator.value());
         }
+    }
+
+    if (onlyIfChanged &&
+        std::equal(items.cbegin(), items.cend(), m_items.cbegin(), m_items.cend(),
+                   [](const DockApplication &now, const DockApplication &before)
+                   {
+                       return now.appId == before.appId && now.desktopFileName == before.desktopFileName
+                           && now.iconName == before.iconName && now.displayName == before.displayName
+                           && now.defaultIconName == before.defaultIconName
+                           && now.launchCommand == before.launchCommand && now.pinned == before.pinned
+                           && std::equal(now.windows.cbegin(), now.windows.cend(),
+                                         before.windows.cbegin(), before.windows.cend(),
+                                         [](const WindowItem &one, const WindowItem &other)
+                                         { return one.internalId == other.internalId; });
+                   }))
+    {
+        return;
     }
 
     beginResetModel();
