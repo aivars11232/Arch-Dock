@@ -120,10 +120,30 @@ ContainmentItem {
         return places
     }
     function pushWidgetPlaces() {
+        const places = root.widgetPlaces()
+        root.widgetOpen = places.some(place => place.expanded)
         if (root.dockApplet)
-            root.dockApplet.barWidgetPlaces = root.widgetPlaces()
+            root.dockApplet.barWidgetPlaces = places
     }
     function queueWidgetPlaces() { Qt.callLater(root.pushWidgetPlaces) }
+    // A bar that rests collapsed opens where the pointer touches it and stays
+    // open while the pointer is on any part of it or one of its widgets is
+    // open: the dock, under the widgets, feels neither on its own.
+    readonly property bool wantsEdgePointer: dockApplet !== null && dockApplet.barOpensToPointer === true
+    readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
+    property bool widgetOpen: false
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barPointerInside !== undefined
+        target: root.dockApplet
+        property: "barPointerInside"
+        value: root.pointerOnBar
+    }
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barWidgetOpen !== undefined
+        target: root.dockApplet
+        property: "barWidgetOpen"
+        value: root.widgetOpen
+    }
     onLauncherSlotChanged: queueWidgetPlaces()
     onWidthChanged: queueWidgetPlaces()
     onHeightChanged: queueWidgetPlaces()
@@ -643,7 +663,11 @@ ContainmentItem {
 
             property var plasmaApplet: null
             property Item applet: null
-            opacity: root.lightReach(root.vertical ? y : x, root.vertical ? height : width)
+            readonly property real lit: root.lightReach(root.vertical ? y : x, root.vertical ? height : width)
+            opacity: lit
+            // Where the light is not yet, nothing is there to click: the
+            // click goes to the dock under it.
+            enabled: lit > 0
             // A group of the dock's icons: the dock draws them in this place
             // along the bar; the place itself shows nothing.
             property string groupId: ""
@@ -675,7 +699,10 @@ ContainmentItem {
                 restoreMode: Binding.RestoreBindingOrValue
             }
             readonly property bool hovered: slotHover.hovered
-            HoverHandler { id: slotHover }
+            // A group's place stands over the icons the dock draws under it,
+            // and an item that feels the pointer keeps it from what lies
+            // under it: the icons would not be pointed at.
+            HoverHandler { id: slotHover; enabled: !slot.group }
             onHoveredChanged: root.queueWidgetPlaces()
             onXChanged: root.queueWidgetPlaces()
             onYChanged: root.queueWidgetPlaces()

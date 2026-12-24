@@ -50,7 +50,10 @@ protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
 
 private:
+    // The picture is another one, or this one was drawn anew.
+    void pictureMade();
     void refresh();
+    void updateShadowEnds(QSGNode *parent, const QVariantList &blades, QPointF corner, qreal sx, qreal sy);
 
     QPointer<DecorationBaker> m_baker;
     QString m_picture = QStringLiteral("base");
@@ -60,4 +63,5 @@ private:
     QRectF m_rect;
     QList<qint64> m_keys;
     bool m_present = false;
+    bool m_hiltChanged = false;
 };

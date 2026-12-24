@@ -114,6 +114,9 @@ struct ThemeCapabilityProfile
     QVector<RendererTier> fallbackRendererTiers;
     RotationCapability rotation;
     QVector<PanelPresentationMechanism> scene3DMechanisms;
+    // What the decoration the panel wears closes by itself, flat or on a
+    // generated 3D platform: a blade of light going back into its hilt.
+    QVector<PanelPresentationMechanism> decorationMechanisms;
 
     bool operator==(const ThemeCapabilityProfile &) const = default;
 };

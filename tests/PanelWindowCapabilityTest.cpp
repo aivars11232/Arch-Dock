@@ -1286,6 +1286,7 @@ private slots:
     void profilePanelsAreOfferedTheRoomOfTheirProfile();
     void studioEditsAProfilesPanel();
     void profilePanelsOfferTheirOwnVisibilityModes();
+    void aPanelRestingCollapsedIsSeenAtRest();
     void studioPageWheelInput();
     void studioPanelMotionControls();
     void tiltEditorsFollowTheSelectedRenderer();
@@ -2288,6 +2289,21 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
         QCOMPARE(ArchDock::decorationHasSeat(decoration.section(QLatin1Char(' '), 0, 0)),
                  decoration.endsWith(QStringLiteral(" seat")));
 
+    // So are the blades of light, which close into their hilt.
+    const QJSValue blades = engine.evaluate(QStringLiteral("(function() {\n")
+        + sourceText(QStringLiteral("qml/ArchDock/Rendering/DecorationCatalogue.js"))
+              .replace(QStringLiteral(".pragma library"), QString())
+        + QStringLiteral("\nreturn decorations.filter(function(one) { return one.hilt })"
+                         ".map(function(one) { return one.id }).join(';')\n})()"));
+    QVERIFY2(!blades.isError(), qPrintable(blades.toString()));
+    const QStringList hilted = blades.toString().split(QLatin1Char(';'));
+    QVERIFY(hilted.contains(QStringLiteral("plasma-blade-blue")));
+    for (const QString &decoration : decorations)
+    {
+        const QString id = decoration.section(QLatin1Char(' '), 0, 0);
+        QCOMPARE(ArchDock::decorationHasHilt(id), hilted.contains(id));
+    }
+
     // The hilt in the middle of a blade is as long as the catalogue says, and
     // an open path holds as many icons beside it as the layout shows there.
     const QJSValue hilts = engine.evaluate(QStringLiteral("(function() {\n")
@@ -3092,6 +3108,72 @@ void PanelWindowCapabilityTest::studioEditsAProfilesPanel()
         cancel->mapToScene(QPointF(cancel->width() / 2, cancel->height() / 2)).toPoint());
     QTRY_VERIFY(!studio->isVisible());
     QCOMPARE(storedProfilePanel(id, free)->toLegacyMap().value("name").toString(), QStringLiteral("Work dock"));
+}
+
+// A panel or bar resting collapsed shows its handle while no window is over
+// it: it does not hide on its own, only from windows, whichever of the two
+// settings came last. A blade of light rests as its hilt, flat and in 3D, and
+// has no other way of closing to choose.
+void PanelWindowCapabilityTest::aPanelRestingCollapsedIsSeenAtRest()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const auto field = [&](const QString &id, const char *key) {
+        return fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList(),
+                          QString::fromLatin1(key));
+    };
+    const auto shown = [&](const QString &id, const char *key) {
+        const QVariantMap row = field(id, key);
+        return !row.isEmpty() && !row.value("inactive").toBool();
+    };
+    const auto mode = [&](const QString &id) { return registry->panelDefinition(id)->visibility.hostMode; };
+    const QString panel = registry->addPanel(QStringLiteral("left"), QStringLiteral("launcher"));
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!panel.isEmpty() && !bar.isEmpty());
+    for (const QString &id : {panel, bar})
+    {
+        const QString closes = id == panel ? QStringLiteral("collapse-vertical") : QStringLiteral("collapse-horizontal");
+        QVERIFY(apply(id, {{"visibilityMode", "auto-hide"}}).value("success").toBool());
+        QCOMPARE(mode(id), QStringLiteral("auto-hide"));
+        QVERIFY(field(id, "visibilityMode").value("choices").toStringList().contains("auto-hide"));
+        QVERIFY(apply(id, {{"collapseMechanism", closes}, {"presentationMode", "collapsed"}}).value("success").toBool());
+        QCOMPARE(mode(id), QStringLiteral("dodge"));
+        const QStringList ways = field(id, "visibilityMode").value("choices").toStringList();
+        QVERIFY2(!ways.contains("auto-hide") && ways.contains("dodge") && ways.contains("always"),
+                 qPrintable(ways.join(' ')));
+        QVERIFY(apply(id, {{"visibilityMode", "auto-hide"}}).value("success").toBool());
+        QCOMPARE(mode(id), QStringLiteral("dodge"));
+        QVERIFY(apply(id, {{"visibilityMode", "always"}}).value("success").toBool());
+        QCOMPARE(mode(id), QStringLiteral("always"));
+        QVERIFY(shown(id, "collapseMechanism"));
+        QVERIFY(shown(id, "revealHandle"));
+
+        QVERIFY(apply(id, {{"rendererTier", "procedural2d"}, {"panelDecoration", "plasma-blade-blue"}})
+                    .value("success").toBool());
+        QVERIFY(!shown(id, "collapseMechanism"));
+        QVERIFY(!shown(id, "revealHandle"));
+        QCOMPARE(registry->panelDefinition(id)->presentation.mode, QStringLiteral("collapsed"));
+        // Open at rest again, it may hide on its own.
+        QVERIFY(apply(id, {{"presentationMode", "open"}, {"visibilityMode", "auto-hide"}}).value("success").toBool());
+        QCOMPARE(mode(id), QStringLiteral("auto-hide"));
+    }
+    QVERIFY(apply(panel, {{"visibilityMode", "always"}, {"presentationMode", "collapsed"}}).value("success").toBool());
+    const QVariantMap solid = apply(panel, {{"rendererTier", "true3d"}});
+    if (ARCHDOCK_QUICK3D_BUILT != 0 && ARCHDOCK_SCENE3D_BUILT != 0)
+    {
+        QVERIFY2(solid.value("success").toBool(), qPrintable(QStringList(solid.keys()).join(' ')));
+        QCOMPARE(registry->panelDefinition(panel)->presentation.mode, QStringLiteral("collapsed"));
+        QVERIFY2(!apply(panel, {{"panelDecoration", ""}}).value("success").toBool()
+                     || registry->panelDefinition(panel)->presentation.mode == QStringLiteral("open"),
+                 "a plain platform in 3D has no way to close");
+    }
 }
 
 // A saved profile's edge panel or bar that is not on the desktop is offered

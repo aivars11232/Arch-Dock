@@ -153,6 +153,14 @@ bool decorationFits(const std::optional<ArchDock::RendererTier> &tier, bool gene
         || (tier == ArchDock::RendererTier::True3D && generatedPlatform);
 }
 
+// Whether a panel at rest is meant to be seen: one that rests collapsed shows
+// its handle while no window is over it, so instead of hiding on its own it
+// hides from windows, where its host can (`modes`).
+bool restsInSight(const QString &presentationMode, const QStringList &modes)
+{
+    return presentationMode == QStringLiteral("collapsed") && modes.contains(QStringLiteral("dodge"));
+}
+
 // Whether the panel is drawn as segments of their own, each a strip on its
 // background (PanelScene.segmentedScene).
 bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
@@ -1347,6 +1355,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             {
                 inactive = true;
             }
+            // A blade of light closes into its hilt whatever the mechanism,
+            // and the hilt is what is left to open it by.
+            if (available && (key == QStringLiteral("collapseMechanism") || key == QStringLiteral("collapseAxis")
+                              || key == QStringLiteral("revealHandle"))
+                && panelWearsDecoration(candidate, tier, generatedPlatform)
+                && ArchDock::decorationHasHilt(
+                    candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()))
+            {
+                inactive = true;
+            }
             if (available && key == QStringLiteral("collapseMechanism"))
             {
                 field.insert(QStringLiteral("choices"), mechanisms);
@@ -2187,6 +2205,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 }
             }
             choices = supportedChoices;
+            // A panel that rests collapsed is there to be seen at rest: it
+            // hides from windows only (restsInSight).
+            if (restsInSight(candidate.presentation.mode, choices))
+            {
+                choices.removeAll(QStringLiteral("auto-hide"));
+            }
             field.insert(QStringLiteral("choices"), choices);
         }
 
@@ -2632,6 +2656,17 @@ PanelWindow::preparePanelSettingsDraftOn(
                          std::max(24, std::min(128, newThickness - 8)));
         request.panelValues.insert(QStringLiteral("iconSize"), newIconSize);
     }
+    // A panel resting collapsed shows its handle whenever no window is over
+    // it, so hiding on its own ends with that rest, and the rest with it.
+    const auto changed = [&](const char *key) {
+        const QString name = QString::fromLatin1(key);
+        return ArchDock::PanelSettingsSchema::normalizePanelValue(
+            name, request.panelValues.value(name, stored.value(name))).toString();
+    };
+    if (edge != QStringLiteral("free") && changed("visibilityMode") == QStringLiteral("auto-hide")
+        && restsInSight(changed("presentationMode"),
+                        ArchDock::supportedNativeVisibilityModes(nativeVisibilityCapabilities(currentPanel))))
+        request.panelValues.insert(QStringLiteral("visibilityMode"), QStringLiteral("dodge"));
     if (request.panelValues.contains(QStringLiteral("segments")))
         request.panelValues.insert(QStringLiteral("segments"),
             decodedSegmentValue(request.panelValues.value(QStringLiteral("segments"))));

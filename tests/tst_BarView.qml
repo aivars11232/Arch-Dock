@@ -20,9 +20,25 @@ TestCase {
             property real wantedEdgeReach: 0
             property real wantedEndReach: 0
             property var shownPastRects: []
+            property bool wantsEdgePointer: false
+            readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
+            property alias widgetPointed: widgetHover.hovered
             implicitWidth: 300
             implicitHeight: 60
+            // One of its widgets, which feels the pointer itself.
+            Item {
+                x: 100
+                width: 100
+                height: parent.height
+                HoverHandler { id: widgetHover }
+            }
         }
+    }
+
+    // A window it is pointed at in (a TestCase itself is not shown).
+    Component {
+        id: windowComponent
+        Window { width: 400; height: 400; visible: true }
     }
 
     function makeView(edge, reach, shown, gap) {
@@ -131,6 +147,30 @@ TestCase {
         compare(view.wantedEdgeReach, 0, "a bar that asks for no room at the edge")
         view.containment.wantedEdgeReach = 20.4
         compare(view.wantedEdgeReach, 21, "how far the glow shines toward the edge is read from the bar")
+    }
+
+    // The bar knows the pointer is on it wherever that is: on its look, on a
+    // widget that feels it itself, or in the gap at the screen's edge.
+    function test_theBarFeelsThePointerOnItsWidgetsAndInItsGap() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const view = makeView("bottom", 0, [], 8)
+        view.parent = window.contentItem
+        verify(waitForRendering(window.contentItem))
+        compare(view.wantsEdgePointer, false)
+        view.containment.wantsEdgePointer = true
+        compare(view.wantsEdgePointer, true, "read from the bar")
+        mouseMove(window.contentItem, 390, 390)
+        tryCompare(view.containment, "pointerOnBar", false)
+        mouseMove(view, 20, 30)
+        tryCompare(view.containment, "pointerOnBar", true)
+        mouseMove(view, 150, 30)
+        tryCompare(view.containment, "widgetPointed", true)
+        compare(view.containment.pointerOnBar, true, "on a widget")
+        mouseMove(view, 20, 65)
+        tryCompare(view.containment, "widgetPointed", false)
+        compare(view.containment.pointerOnBar, true, "in the gap at the edge")
+        mouseMove(window.contentItem, 390, 390)
+        tryCompare(view.containment, "pointerOnBar", false)
     }
 
     // With nothing past the bar the whole window is its outline: Plasma

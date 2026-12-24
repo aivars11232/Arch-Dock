@@ -67,6 +67,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
         connect(root, SIGNAL(wantedReachChanged()), this, SIGNAL(wantedReachChanged()));
         connect(root, SIGNAL(wantedEdgeReachChanged()), this, SIGNAL(wantedEdgeReachChanged()));
         connect(root, SIGNAL(wantedEndReachChanged()), this, SIGNAL(wantedEndReachChanged()));
+        connect(root, SIGNAL(wantsEdgePointerChanged()), this, SIGNAL(wantsEdgePointerChanged()));
     }
 
     m_concealTimer.setSingleShot(true);
@@ -98,6 +99,12 @@ int BarWindow::wantedEdgeReach() const
 {
     const QQuickItem *root = rootObject();
     return root ? std::max(0, root->property("wantedEdgeReach").toInt()) : 0;
+}
+
+bool BarWindow::wantsEdgePointer() const
+{
+    const QQuickItem *root = rootObject();
+    return root && root->property("wantsEdgePointer").toBool();
 }
 
 int BarWindow::wantedEndReach() const

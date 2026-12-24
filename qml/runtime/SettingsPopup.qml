@@ -1134,6 +1134,15 @@ Window {
                                 mechanism === "collapse-vertical" ? "vertical" : "horizontal");
                     }
                 }
+                // Resting collapsed, the panel is seen while no window is
+                // over it: hiding on its own becomes hiding from windows, as
+                // Apply saves it.
+                if (value === "collapsed" && panelValue("visibilityMode", "always") === "auto-hide"
+                        && fieldsForSection("panels-behavior").some(function(row) {
+                            return row.key === "visibilityMode"
+                                && (row.options || []).some(function(option) { return option.value === "dodge"; });
+                        }))
+                    editorSession = EditorModel.setPanelValue(editorSession, "visibilityMode", "dodge");
                 previewPresentationState = value;
             } else if (field.key === "collapseMechanism") {
                 if (value === "open") {

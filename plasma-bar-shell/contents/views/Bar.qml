@@ -46,6 +46,13 @@ Item {
         ? Math.max(0, Math.ceil(Number(containment.wantedEdgeReach))) : 0
     readonly property int wantedEndReach: containment && containment.wantedEndReach !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedEndReach))) : 0
+    // A bar that opens where the pointer touches it takes the pointer at the
+    // screen's edge too, off which it stands.
+    readonly property bool wantsEdgePointer: containment !== null && containment.wantsEdgePointer === true
+    // Whether the pointer is on the bar or anywhere its window takes it.
+    // Whatever it points at in the bar, the item round it all feels it.
+    readonly property bool pointerOnBar: barHover.hovered
+    HoverHandler { id: barHover }
 
     onContainmentChanged: {
         if (!containment)

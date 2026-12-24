@@ -509,7 +509,22 @@ PlasmoidItem {
     // reported by the delegates, keyed by entry so two open menus cannot
     // cancel each other out; panel-wide guards come from the representation.
     property var entryGuardFlags: ({})
-    property bool panelPointerInside: false
+    // The pointer on the dock itself, between it and the screen's edge in a
+    // floating Plasma panel, or anywhere on the Arch Dock bar it fills.
+    property bool dockPointerInside: false
+    property bool edgeGapPointerInside: false
+    readonly property bool panelPointerInside: dockPointerInside || edgeGapPointerInside
+        || (drawsBarSurface && barPointerInside)
+    // Set by the bar: the pointer is on it, one of its widgets is open.
+    property bool barPointerInside: false
+    property bool barWidgetOpen: false
+    // Read by the bar: the pointer opens this dock where it touches the bar.
+    readonly property bool barOpensToPointer: drawsBarSurface && opensOnHover
+        && String(configuration.presentationMode || "open") === "collapsed"
+    // How long the pointer may be away before a panel that rests collapsed
+    // closes, with no Closing delay set: crossing from the panel to a folder
+    // it opened, or slipping off its rim for a moment, is not leaving it.
+    readonly property int closeGrace: 300
     property bool panelKeyboardFocus: false
     property bool panelDropActive: false
 
@@ -1181,11 +1196,11 @@ PlasmoidItem {
 
         restingState: String(root.configuration.presentationMode || "open")
         openDelay: Number(root.configuration.openDelay || 0)
-        closeDelay: Number(root.configuration.closeDelay || 0)
+        closeDelay: Number(root.configuration.closeDelay || 0) || root.closeGrace
         transitionDuration: root.motionDuration
         reducedMotion: Boolean(root.configuration.reducedMotion)
 
-        popupOpen: root.entryMenuOpen
+        popupOpen: root.entryMenuOpen || (root.drawsBarSurface && root.barWidgetOpen)
         dragActive: root.entryDragActive || root.panelDropActive
         pointerInside: root.panelPointerInside
         keyboardFocus: root.panelKeyboardFocus
@@ -2004,9 +2019,26 @@ PlasmoidItem {
 
             onActiveFocusChanged: root.panelKeyboardFocus = activeFocus
             Component.onDestruction: {
-                root.panelPointerInside = false;
+                root.dockPointerInside = false;
+                root.edgeGapPointerInside = false;
                 root.panelKeyboardFocus = false;
                 root.panelDropActive = false;
+            }
+
+            // A floating Plasma panel's window reaches the screen's edge, and
+            // the dock stands off it: the pointer thrown against the edge is
+            // in that window beside the dock, and is on the panel all the same.
+            HoverHandler {
+                id: edgeGapHover
+
+                readonly property point at: representation.mapFromItem(parent, point.position.x, point.position.y)
+                readonly property bool beside: hovered && root.plasmaPanel !== null
+                    && (root.vertical ? at.y >= 0 && at.y <= representation.height
+                                      : at.x >= 0 && at.x <= representation.width)
+                parent: root.plasmaPanel !== null && representation.Window.window
+                    ? representation.Window.window.contentItem : representation
+                enabled: root.plasmaPanel !== null
+                onBesideChanged: root.edgeGapPointerInside = beside
             }
 
             // The dock as it is drawn and handled: in the panel, or, on an edge
@@ -2044,7 +2076,7 @@ PlasmoidItem {
                 HoverHandler {
                     id: panelHover
 
-                    onHoveredChanged: root.panelPointerInside = hovered
+                    onHoveredChanged: root.dockPointerInside = hovered
                 }
 
                 // In Arch Dock's window over the panel, a right-click on the

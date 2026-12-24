@@ -48,19 +48,41 @@ Item {
     // the panel stands ready with the hilt alone.
     readonly property bool bladeOpens: !freeHost && decorationAnimated && !reducedMotion
         && Boolean((DecorationCatalogue.decoration(panelDecoration) || ({})).hilt)
+    // A panel that rests collapsed and wears a blade of light rests as its
+    // hilt alone, whole and where it stands on the open panel; nothing is
+    // squeezed. It opens as the light shoots out of the hilt with the icons
+    // on it, and closes as the light goes back in.
+    readonly property bool bladeCollapses: collapseMechanism !== "open" && surfaceLoader.decorationBlades.length > 0
+    readonly property bool bladeClosed: bladeCollapses && presentationState === "collapsed"
     property real bladesOut: 1
     onBladesOutChanged: if (bladesOut >= 1 && surfaceToneAwaitsBlade) surfaceToneTimer.restart()
-    onHiddenAwayChanged: openBlades()
+    onHiddenAwayChanged: {
+        if (!hiddenAway) hiltShownAt = Date.now()
+        openBlades()
+    }
     onBladeOpensChanged: openBlades()
+    onBladeClosedChanged: openBlades()
+    // How long the hilt is seen before its light, and since when it is.
+    readonly property int hiltFirst: 160
+    property double hiltShownAt: 0
     function openBlades() {
         bladeOpening.stop()
-        if (!bladeOpens) bladesOut = 1
-        else if (hiddenAway) bladesOut = 0
-        else if (bladesOut < 1) bladeOpening.start()
+        bladeClosing.stop()
+        if (hiddenAway && bladeOpens) {
+            bladesOut = 0
+        } else if (bladeClosed) {
+            if (reducedMotion || !sceneShown) bladesOut = 0
+            else if (bladesOut > 0) bladeClosing.start()
+        } else if (reducedMotion || !(bladeOpens || bladeCollapses)) {
+            bladesOut = 1
+        } else if (bladesOut < 1) {
+            hiltPause.duration = Math.max(0, Math.min(hiltFirst, hiltShownAt + hiltFirst - Date.now()))
+            bladeOpening.start()
+        }
     }
     SequentialAnimation {
         id: bladeOpening
-        PauseAnimation { duration: 160 }
+        PauseAnimation { id: hiltPause; duration: root.hiltFirst }
         NumberAnimation {
             target: root
             property: "bladesOut"
@@ -68,6 +90,14 @@ Item {
             duration: 380
             easing.type: Easing.OutCubic
         }
+    }
+    NumberAnimation {
+        id: bladeClosing
+        target: root
+        property: "bladesOut"
+        to: 0
+        duration: 260
+        easing.type: Easing.InCubic
     }
     readonly property var noBladeRide: ({ x: 0, y: 0, share: 1 })
 
@@ -1384,11 +1414,11 @@ Item {
     readonly property real collapseProgress: motionController.collapseProgress
     // Where entries may still be drawn. While the panel is open this is the
     // whole scene box, so magnification and motion headroom are untouched.
-    readonly property var entryClipRect: collapseProgress > 0
+    readonly property var entryClipRect: entryClipActive
         ? motionController.contentClip
         : ({ x: 0, y: 0, width: surfaceMetrics.width,
              height: surfaceMetrics.height })
-    readonly property bool entryClipActive: collapseProgress > 0
+    readonly property bool entryClipActive: collapseProgress > 0 && !bladeCollapses
 
     readonly property var revealHandle: buildRevealHandle()
     readonly property var popupAnchors: buildPopupAnchors()
@@ -2910,7 +2940,8 @@ Item {
         surfaceHeight: root.surfaceMetrics.height
         handleExtent: Number(root.surfaceMetrics.handleExtent || 0)
         contentBounds: root.contentBounds
-        mechanism: root.collapseMechanism
+        // Closing into its hilt, a blade leaves everything where it stands.
+        mechanism: root.bladeCollapses ? "open" : root.collapseMechanism
         axis: root.collapseAxis
         availableMechanisms: root.availablePresentationMechanisms
         surfaceState: root.presentationState
@@ -2941,9 +2972,9 @@ Item {
         themeSource: root.themeSource
         themeDefinition: root.themeDefinition
         layout: root.layoutPath
-        presentationState: root.presentationState
-        transitionState: root.transitionState
-        presentationProgress: root.presentationProgress
+        presentationState: root.bladeCollapses ? "open" : root.presentationState
+        transitionState: root.bladeCollapses ? "idle" : root.transitionState
+        presentationProgress: root.bladeCollapses ? -1 : root.presentationProgress
         hovered: root.panelHovered
         tintColor: root.tintColor
         glowIntensity: root.glowIntensity
@@ -2989,7 +3020,7 @@ Item {
         panelOpacity: root.panelOpacity
         sparkleIntensity: root.sparkleIntensity
         motionTracks: root.spannedMotionTracks
-        collapseProgress: root.collapseProgress
+        collapseProgress: root.bladeCollapses ? 0 : root.collapseProgress
         mechanism: root.collapseMechanism
         trackMetrics: root.bakedTrackMetrics || ({})
         true3DCapability: root.true3DCapability

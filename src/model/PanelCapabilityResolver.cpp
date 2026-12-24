@@ -1048,6 +1048,15 @@ CapabilityResolution PanelCapabilityResolver::resolve(
             decision.reason = CapabilityReasonCode::PresentationMechanismUnavailable;
             decision.blockedBy = QStringLiteral("scene3d-parts");
         }
+        const bool wearsDecoration = meshSelected
+            || result.renderer.effectiveTier == RendererTier::Procedural2D;
+        if (wearsDecoration && contains(host.presentationMechanisms, mechanism)
+            && contains(theme.decorationMechanisms, mechanism))
+        {
+            decision = {};
+            decision.id = panelPresentationMechanismName(mechanism);
+            decision.available = true;
+        }
         result.presentationMechanisms.append(decision);
     }
     for (int value = 0; value < static_cast<int>(RendererTier::Count); ++value)
@@ -1058,13 +1067,15 @@ CapabilityResolution PanelCapabilityResolver::resolve(
             renderers,
             platform));
     }
-    // A 3D panel opens and closes only by its theme's own 3D parts, and a
-    // generated platform has none: an edge panel set to open and close any
-    // other way is not offered 3D (a free panel always stands open).
+    // A 3D panel opens and closes only by its theme's own 3D parts or the
+    // decoration on it, and a generated platform has none: an edge panel set
+    // to open and close any other way is not offered 3D (a free panel always
+    // stands open).
     const std::optional<PanelPresentationMechanism> closing =
         requestedPresentation(definition.presentation);
     if (closing.has_value() && *closing != PanelPresentationMechanism::Open
-        && !contains(theme.scene3DMechanisms, *closing))
+        && !contains(theme.scene3DMechanisms, *closing)
+        && !contains(theme.decorationMechanisms, *closing))
     {
         for (RendererCandidateDecision &choice : result.rendererChoices)
         {

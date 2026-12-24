@@ -6,6 +6,7 @@
 #include "DockSettings.h"
 #include "model/PanelDefinition.h"
 #include "model/PanelEdgeSize.h"
+#include "model/PanelIconCapacity.h"
 #include "model/PanelNaming.h"
 #include "model/IconEntryIdentity.h"
 #include "model/PanelSettingsSchema.h"
@@ -996,6 +997,14 @@ PanelRegistry::themeCapabilityProfile(
         profile->rendererTiers.contains(ArchDock::RendererTier::True3D))
     {
         return profile;
+    }
+    if (ArchDock::decorationHasHilt(
+            definition.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()))
+    {
+        profile->decorationMechanisms = {
+            ArchDock::PanelPresentationMechanism::CollapseHorizontal,
+            ArchDock::PanelPresentationMechanism::CollapseVertical,
+        };
     }
     const bool generic =
         genericScene3D(definition, catalogTheme(themeIdFor(definition)), {}).has_value();

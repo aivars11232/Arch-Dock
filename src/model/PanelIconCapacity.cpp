@@ -302,6 +302,15 @@ bool decorationHasSeat(const QString &decoration)
     return decoration.trimmed() == QStringLiteral("raptor-hull");
 }
 
+bool decorationHasHilt(const QString &decoration)
+{
+    static const QStringList blades{
+        QStringLiteral("plasma-blade-blue"), QStringLiteral("plasma-blade-green"),
+        QStringLiteral("plasma-blade-red"), QStringLiteral("plasma-blade-violet"),
+        QStringLiteral("twin-plasma-blade")};
+    return blades.contains(decoration.trimmed());
+}
+
 double decorationHiltReach(const QString &decoration)
 {
     return decoration.trimmed() == QStringLiteral("twin-plasma-blade") ? 2.1 : 0.0;

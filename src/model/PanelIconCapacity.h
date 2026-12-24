@@ -52,6 +52,9 @@ inline constexpr int edgePanelIconLimit = 20;
 // Whether a panel decoration has a launcher seat, which one icon can sit in
 // instead of in the row (`launcher` in DecorationCatalogue.js).
 [[nodiscard]] bool decorationHasSeat(const QString &decoration);
+// Whether a decoration is a blade of light coming out of a hilt (`hilt` in
+// DecorationCatalogue.js): a panel wearing it closes into that hilt.
+[[nodiscard]] bool decorationHasHilt(const QString &decoration);
 // How far a blade's hilt in the middle of the panel reaches either way, in
 // half-widths of the band; 0 for a decoration with none there (`hilt` in
 // DecorationCatalogue.js, at "middle": its `mouth`).

@@ -463,6 +463,129 @@ TestCase {
         compare(free.bladesOut, 1)
     }
 
+    // An edge panel that rests collapsed in a blade of light rests as its
+    // whole hilt, where it stands on the open panel, with no light and no
+    // icon out of it; it opens as the light comes out with the icons on it,
+    // and closes the way it opened. Nothing is squeezed or cut on the way.
+    function test_aRestingBladePanelIsItsWholeHilt_data() {
+        return [
+            { tag: "edge", look: "plasma-blade-blue", host: "plasma", mechanism: "collapse-horizontal" },
+            { tag: "twin", look: "twin-plasma-blade", host: "plasma", mechanism: "collapse-horizontal" },
+            { tag: "thickness", look: "plasma-blade-blue", host: "plasma", mechanism: "collapse-vertical" }
+        ]
+    }
+
+    function test_aRestingBladePanelIsItsWholeHilt(data) {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 240, y: 140, panelDefinition: sceneDefinition({ panelDecoration: data.look,
+                collapseMechanism: data.mechanism, presentationMode: "collapsed" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: data.host },
+            runtimeState: { presentationState: "open", transitionState: "idle" } })
+        verify(scene)
+        let surface = null
+        tryVerify(function() {
+            surface = scene.visualPanel
+            return surface && surface.objectName === "panel-decoration" && surface.rendererReady
+                && surface.blades.length > 0
+        }, 10000, "drawn, with a hilt")
+        const blades = surface.blades
+        compare(blades.length, data.tag === "twin" ? 2 : 1)
+        const lit = function(blade, share) {
+            const picture = grabImage(window.contentItem)
+            const place = surface.mapToItem(null, blade.x + blade.dx * blade.length * share, blade.y)
+            const colour = picture.pixel(Math.round(place.x), Math.round(place.y))
+            return colour.r + colour.g + colour.b > 1.2
+        }
+        // The hilt's own pixels, well behind the light's mouth.
+        const hiltAt = function() {
+            const picture = grabImage(window.contentItem)
+            const back = blades.length === 2 ? Math.abs(blades[0].x - blades[1].x) / 2 : 40
+            const place = surface.mapToItem(null, blades[0].x - blades[0].dx * back, blades[0].y)
+            const seen = []
+            for (let across = -12; across <= 12; across += 4)
+                seen.push(picture.pixel(Math.round(place.x), Math.round(place.y + across)))
+            return seen
+        }
+        const alike = function(some, others, by) {
+            return some.every(function(colour, index) {
+                const other = others[index]
+                return Math.abs(colour.r - other.r) + Math.abs(colour.g - other.g) + Math.abs(colour.b - other.b) < by
+            })
+        }
+        tryVerify(function() { return lit(blades[0], 0.2) && lit(blades[0], 0.8) }, 5000, "open")
+        const hiltOpen = hiltAt()
+        const nothing = Qt.color("#1b2333")
+        verify(!alike(hiltOpen, hiltOpen.map(function() { return nothing }), 0.1), "the hilt is drawn there")
+        const icon = findChild(scene, "panel-entry-2")
+        verify(icon && !scene.entryClipActive)
+
+        scene.runtimeState = { presentationState: "collapsed", transitionState: "idle" }
+        tryCompare(scene, "bladesOut", 0, 3000)
+        for (const blade of blades)
+            tryVerify(function() { return !lit(blade, 0.2) && !lit(blade, 0.8) }, 3000, "no light at rest")
+        tryVerify(function() { return alike(hiltAt(), hiltOpen, 0.15) }, 3000,
+                  "the whole hilt, where it stands on the open panel")
+        // Its shadow, cut from the open panel's picture at the light's mouth,
+        // ends softly there: just past the mouth it is about as dark as
+        // just before it, and it is gone a little further on.
+        for (const blade of blades) {
+            const darkness = function(picture, along, across) {
+                const place = surface.mapToItem(null, blade.x + blade.dx * along, blade.y + across)
+                const colour = picture.pixel(Math.round(place.x), Math.round(place.y))
+                return nothing.r + nothing.g + nothing.b - colour.r - colour.g - colour.b
+            }
+            const picture = grabImage(window.contentItem)
+            let deepest = 0, across = 0
+            for (let down = 10; down <= 40; ++down) {
+                if (darkness(picture, -5, down) > deepest && darkness(picture, -5, down) < 0.4) {
+                    deepest = darkness(picture, -5, down)
+                    across = down
+                }
+            }
+            verify(deepest > 0.05, "the hilt casts a shadow")
+            verify(Math.abs(darkness(picture, 1, across) - deepest) < 0.3 * deepest + 0.02,
+                   "past the mouth " + darkness(picture, 1, across) + ", before it " + deepest)
+            verify(darkness(picture, 40, across) < 0.02, "gone further on")
+        }
+        const track = scene.motionTracks.surface
+        compare([track.scaleX, track.scaleY, track.offsetX, track.offsetY, track.opacity], [1, 1, 0, 0, 1])
+        verify(!scene.entryClipActive, "nothing is cut")
+        for (let index = 0; index < sceneEntries().length; ++index)
+            compare(findChild(scene, "panel-entry-" + index).bladeRide.share, 0, "no icon out of the hilt")
+
+        scene.runtimeState = { presentationState: "open", transitionState: "opening", presentationProgress: 0.1 }
+        tryVerify(function() { return scene.bladesOut > 0 && scene.bladesOut < 1 }, 2000, "the light on its way")
+        verify(!scene.entryClipActive)
+        tryCompare(scene, "bladesOut", 1, 3000)
+        compare(icon.bladeRide.share, 1)
+        // With reduced motion it is out and in at once.
+        scene.runtimeState = { presentationState: "collapsed", transitionState: "idle" }
+        tryCompare(scene, "bladesOut", 0, 3000)
+        const still = sceneDefinition({ panelDecoration: data.look, collapseMechanism: data.mechanism,
+                                        presentationMode: "collapsed", reducedMotion: true })
+        scene.panelDefinition = still
+        tryVerify(function() { return scene.bladeCollapses }, 5000)
+        scene.runtimeState = { presentationState: "open", transitionState: "idle" }
+        compare(scene.bladesOut, 1)
+        scene.runtimeState = { presentationState: "collapsed", transitionState: "idle" }
+        compare(scene.bladesOut, 0)
+    }
+
+    // Any other look closes as before: onto what is kept of its own shape.
+    function test_aLookWithNoHiltClosesOnItsHandle() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 140, panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull",
+                collapseMechanism: "collapse-horizontal", presentationMode: "collapsed" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "plasma" },
+            runtimeState: { presentationState: "collapsed", transitionState: "idle" } })
+        verify(scene && !scene.bladeCollapses)
+        compare(scene.bladesOut, 1)
+        verify(scene.entryClipActive)
+        verify(scene.motionTracks.surface.scaleX < 0.5)
+    }
+
     // A piece of a decoration for stands drawn flat: lit once, cut to the
     // stand's top - the band past it gone - its lights as bright as the
     // panel's.

@@ -1,5 +1,34 @@
 # Arch Dock current state
 
+## A blade of light rests as its hilt; bars feel the pointer on their icons — 2026-12-24 (after 0.1.1-57)
+
+- Bars lost the pointer over their icons (since 0.1.1-54): the empty place an
+  icon group has in the bar (`org.archdock.bar` main.qml, `slotHover`) had its
+  own HoverHandler, and Qt gives hover to the topmost item with one and its
+  ancestors only, never to an item lying under it. A bar resting collapsed
+  closed as soon as the pointer reached an icon, and icons did not grow or show
+  their names. The handler is off on groups; the bar tells the dock
+  `barPointerInside` (Bar.qml `barHover`, round everything it holds) and
+  `barWidgetOpen`. `tst_BarView` `test_theBarFeelsThePointerOnItsWidgetsAndInItsGap`.
+- A panel that opens at a touch takes the pointer between it and the screen's
+  edge too: a bar through its window (`wantsEdgePointer`, BarHost
+  `coversGap`), a floating Plasma panel through `edgeGapHover`. With no Closing
+  delay set, a panel that rests collapsed closes 300 ms after the pointer left
+  (`closeGrace`).
+- A decoration with a hilt (`hilt` in DecorationCatalogue.js, C++
+  `decorationHasHilt`) closes into it: `PanelScene.bladeCollapses` keeps the
+  surface's own motion open and draws the blade back (`bladeClosed`,
+  `openBlades`), so at rest the hilt is seen whole, where it stands on the open
+  panel, with the widgets and start menu that stand on it. The light comes out
+  once the hilt has been seen for 160 ms. This is offered in 3D as well:
+  `ThemeCapabilityProfile::decorationMechanisms`. The choice of a mechanism, an
+  axis and a reveal handle is not shown for these decorations.
+- `DecorationLayer` ends the hilt's shadow softly at the mouth while the blade
+  is in (`shadowEndOf`); it was cut there with the picture.
+- A panel resting collapsed is seen while no window is over it: Auto-hide is
+  not offered beside it, and becomes Dodge windows on Apply (`restsInSight`).
+  `aPanelRestingCollapsedIsSeenAtRest`.
+
 ## Bug scan: more than 270 faults corrected — 2026-12-24
 
 Every area of the program was read for faults and each finding proved in the

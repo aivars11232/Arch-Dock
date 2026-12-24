@@ -794,6 +794,26 @@ void PanelCapabilityResolverTest::trueThreeDIsAvailableOnEdgePanels()
     QVERIFY(!closingChoice->available);
     if (built)
         QCOMPARE(closingChoice->reason, CapabilityReasonCode::PresentationMechanismUnavailable);
+
+    // A blade of light on it closes into its own hilt, flat and in 3D alike;
+    // nothing else on the platform closes.
+    theme.decorationMechanisms = {PanelPresentationMechanism::CollapseHorizontal,
+                                  PanelPresentationMechanism::CollapseVertical};
+    for (const char *tier : {"procedural2d", "true3d"})
+    {
+        closing.surface.rendererTier = QString::fromLatin1(tier);
+        const CapabilityResolution blade = PanelCapabilityResolver::resolve(
+            closing,
+            PanelCapabilityResolver::productionHostProfile(PanelHostKind::NativeEdge),
+            theme,
+            PanelCapabilityResolver::productionRenderers(),
+            PanelCapabilityResolver::productionPlatform());
+        QVERIFY2(blade.available, tier);
+        QCOMPARE(rendererChoiceByTier(blade.rendererChoices, RendererTier::True3D)->available, built);
+        for (const char *way : {"collapse-horizontal", "collapse-vertical"})
+            QVERIFY2(decisionById(blade.presentationMechanisms, QString::fromLatin1(way))->available, way);
+        QVERIFY2(!decisionById(blade.presentationMechanisms, QStringLiteral("collapse-radial"))->available, tier);
+    }
 }
 
 void PanelCapabilityResolverTest::trueThreeDReportsNotInstalled()

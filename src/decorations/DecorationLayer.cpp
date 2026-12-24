@@ -20,6 +20,10 @@ public:
     ~LayerNode() override { qDeleteAll(textures); }
     QHash<qint64, QSGTexture *> textures;
     QList<QSGSimpleTextureNode *> blades;
+    // The end of the hilt's shadow past each mouth (ShadowEnd), under the
+    // blades; made once, as the hilt stands still through the whole loop.
+    QSGOpacityNode *shadowEnds = nullptr;
+    bool shadowEndsMade = false;
 };
 
 // A piece of the layer's picture and how far it is drawn from its place, in
@@ -29,6 +33,62 @@ struct Piece
     QRectF from;
     QPointF moved;
 };
+
+// The hilt's soft shadow is cut with the picture at the blade's mouth. While
+// the blade is in, this is its end past the mouth: it fades out along the
+// blade's way as it does to the hilt's two sides. `place` is in the bounds'
+// pixels; no picture where the hilt casts no shadow.
+struct ShadowEnd
+{
+    QImage picture;
+    QRectF place;
+};
+
+ShadowEnd shadowEndOf(const QImage &source, const QRectF &whole, const QVariantMap &blade, QPointF corner)
+{
+    const auto number = [&blade](const char *name) { return blade.value(QLatin1String(name)).toDouble(); };
+    const QPointF way(number("dx"), number("dy"));
+    const bool down = std::abs(way.y()) > std::abs(way.x());
+    const bool forward = (down ? way.y() : way.x()) > 0;
+    const int along = down ? source.height() : source.width();
+    const int across = down ? source.width() : source.height();
+    const qreal scale = along / std::max(qreal(1), down ? whole.height() : whole.width());
+    const qreal mouth = ((down ? number("y") - corner.y() - whole.y() : number("x") - corner.x() - whole.x())) * scale;
+    // Just inside the mouth, past the smoothed edge of the hilt's end.
+    const int inside = qRound(mouth) + (forward ? -3 : 2);
+    if (inside < 0 || inside >= along || across < 8) return {};
+    const auto alphaAt = [&](int at) {
+        return at < 0 || at >= across ? 0
+            : qAlpha(down ? source.pixel(at, inside) : source.pixel(inside, at));
+    };
+    int first = 0, last = across - 1;
+    while (first < across && alphaAt(first) < 216) ++first;
+    while (last > first && alphaAt(last) < 216) --last;
+    // The shadow's strength at the hilt's two sides, past their own edges.
+    first -= 2;
+    last += 2;
+    const int above = alphaAt(first), below = alphaAt(last);
+    if (first >= last || above + below < 6) return {};
+    const auto side = [&](int away) { return (alphaAt(first - away) + alphaAt(last + away)) / qreal(above + below); };
+    int reach = 1;
+    while (reach < across && side(reach) > 0.01) ++reach;
+
+    QImage end(down ? across : reach, down ? reach : across, QImage::Format_ARGB32_Premultiplied);
+    end.fill(Qt::transparent);
+    for (int at = 0; at < across; ++at)
+    {
+        const qreal strength = at <= first || at >= last ? alphaAt(at)
+            : above + (below - above) * (at - first) / qreal(last - first);
+        for (int away = 0; away < reach; ++away)
+        {
+            const int step = forward ? away : reach - 1 - away;
+            end.setPixel(down ? at : step, down ? step : at, qRgba(0, 0, 0, qRound(strength * side(away))));
+        }
+    }
+    const qreal start = mouth / scale - (forward ? 0 : reach / scale);
+    return {end, down ? QRectF(whole.x(), whole.y() + start, whole.width(), reach / scale)
+                      : QRectF(whole.x() + start, whole.y(), reach / scale, whole.height())};
+}
 
 // The picture (`whole`, its place in the bounds) in pieces: the hilt with all
 // that is not a blade, then each blade slid back into it by what is not out.
@@ -86,9 +146,9 @@ void DecorationLayer::setBaker(DecorationBaker *baker)
     if (m_baker == baker) return;
     if (m_baker) disconnect(m_baker, nullptr, this, nullptr);
     m_baker = baker;
-    if (m_baker) connect(m_baker, &DecorationBaker::baked, this, &DecorationLayer::refresh);
+    if (m_baker) connect(m_baker, &DecorationBaker::baked, this, &DecorationLayer::pictureMade);
     emit bakerChanged();
-    refresh();
+    pictureMade();
 }
 
 void DecorationLayer::setPicture(const QString &picture)
@@ -96,7 +156,7 @@ void DecorationLayer::setPicture(const QString &picture)
     if (m_picture == picture) return;
     m_picture = picture;
     emit pictureChanged();
-    refresh();
+    pictureMade();
 }
 
 void DecorationLayer::setFrame(int frame)
@@ -116,6 +176,12 @@ void DecorationLayer::setBladesOut(qreal share)
     update();
 }
 
+void DecorationLayer::pictureMade()
+{
+    m_hiltChanged = true;
+    refresh();
+}
+
 void DecorationLayer::refresh()
 {
     m_image = m_baker ? m_baker->layerImage(m_picture, m_frame) : QImage();
@@ -128,6 +194,43 @@ void DecorationLayer::refresh()
         emit presentChanged();
     }
     update();
+}
+
+// The light a blade gives out as it comes takes the place of these ends.
+void DecorationLayer::updateShadowEnds(QSGNode *parent, const QVariantList &blades, QPointF corner, qreal sx, qreal sy)
+{
+    auto *node = static_cast<LayerNode *>(parent);
+    const qreal strength = m_picture == QLatin1String("base") && !blades.isEmpty()
+        ? std::max(qreal(0), 1 - 4 * m_bladesOut) : 0;
+    if (strength <= 0 || m_hiltChanged)
+    {
+        delete node->shadowEnds;
+        node->shadowEnds = nullptr;
+        node->shadowEndsMade = false;
+        m_hiltChanged = false;
+    }
+    if (strength <= 0) return;
+    if (!node->shadowEndsMade)
+    {
+        node->shadowEndsMade = true;
+        for (const QVariant &blade : blades)
+        {
+            const ShadowEnd end = shadowEndOf(m_image, m_rect, blade.toMap(), corner);
+            if (end.picture.isNull()) continue;
+            if (!node->shadowEnds)
+            {
+                node->shadowEnds = new QSGOpacityNode();
+                node->prependChildNode(node->shadowEnds);
+            }
+            auto *each = new QSGSimpleTextureNode();
+            each->setTexture(window()->createTextureFromImage(end.picture, QQuickWindow::TextureHasAlphaChannel));
+            each->setOwnsTexture(true);
+            each->setFiltering(QSGTexture::Linear);
+            each->setRect(QRectF(end.place.x() * sx, end.place.y() * sy, end.place.width() * sx, end.place.height() * sy));
+            node->shadowEnds->appendChildNode(each);
+        }
+    }
+    if (node->shadowEnds) node->shadowEnds->setOpacity(strength);
 }
 
 QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
@@ -160,6 +263,7 @@ QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
     const QVariantList blades = m_bladesOut < 1 ? m_baker->blades() : QVariantList();
     const QList<Piece> pieces = blades.isEmpty() ? QList<Piece>{{m_rect, {}}}
                                                  : piecesOf(m_rect, blades, bounds.topLeft(), m_bladesOut);
+    updateShadowEnds(node, blades, bounds.topLeft(), sx, sy);
     while (node->blades.size() >= pieces.size()) delete node->blades.takeLast();
     while (node->blades.size() < pieces.size() - 1)
     {

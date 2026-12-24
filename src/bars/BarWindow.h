@@ -66,6 +66,9 @@ public:
     // screen's edge: a bar standing off that edge has its window cover so
     // much of the gap, so that the glow is not cut there.
     [[nodiscard]] int wantedEdgeReach() const;
+    // Whether the pointer thrown against the screen's edge is meant for the
+    // bar standing off it: one that rests collapsed opens at a touch.
+    [[nodiscard]] bool wantsEdgePointer() const;
     // How far its dock's glow reaches past the bar's ends.
     [[nodiscard]] int wantedEndReach() const;
     // The bar on the screen: its window without the room past its inner side
@@ -81,7 +84,8 @@ public:
     // floating gap and takes the pointer there (`gapTakesPointer`): KWin
     // shows such a bar when the pointer hits the screen's edge, which then
     // lies in the bar's window, so the bar knows when the pointer came and
-    // went. A gap covered for the dock's glow alone lets the pointer through.
+    // went. So does a bar that opens at a touch (`wantsEdgePointer`). A gap
+    // covered for the dock's glow alone lets the pointer through.
     void place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
                const EndRoom &ends, int edgeGap, bool gapTakesPointer);
 
@@ -108,6 +112,7 @@ Q_SIGNALS:
     void wantedLengthChanged();
     void wantedReachChanged();
     void wantedEdgeReachChanged();
+    void wantsEdgePointerChanged();
     void wantedEndReachChanged();
     void pointerInsideChanged();
     void concealedChanged();
