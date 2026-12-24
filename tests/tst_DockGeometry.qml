@@ -124,6 +124,31 @@ TestCase {
         compare(places(1), places(0))
     }
 
+    // Beside a hilt an open path's icons close up until they touch before any
+    // is hidden, and none stands on the hilt, on a path too short for it either.
+    function test_iconsBesideAHiltCloseUpBeforeAnyIsHidden() {
+        const half = 2.1 * 52 / 1.7, hilt = 2 * half + 52 + 8
+        const shown = function(layout, radius, count) {
+            const box = LayoutEngine.metrics(layout, count, 52, 8, 1, radius, 1, 18, false, 0, 6, undefined, hilt)
+            const track = LayoutEngine.pathSweeps[layout].sweep * Math.PI / 180 * radius, places = []
+            for (let k = 0; k < count; ++k) {
+                const entry = LayoutEngine.entryGeometry(layout, k, count, box, 0, 6, "upright", "canonical", "")
+                if (entry.onTrack && entry.trackVisibility === 1) places.push(entry.pathProgress * track)
+            }
+            places.forEach(function(at, k) {
+                const tag = layout + " " + radius + ", " + count + " icons: " + k
+                verify(Math.abs(at - track / 2) >= Math.min(hilt, track) / 2 - 0.01, tag + " is off the hilt")
+                verify(k === 0 || at - places[k - 1] >= 52 - 0.01, tag + " is beside the last")
+            })
+            compare(LayoutEngine.pathWindow(layout, count, box).windowed, places.length < count)
+            return places.length
+        }
+        for (const row of [["fan", 150, 4], ["arc", 150, 4], ["semicircle", 150, 6], ["radial", 150, 12], ["fan", 60, 2]]) {
+            for (let count = 1; count <= row[2] + 4; ++count)
+                compare(shown(row[0], row[1], count), Math.min(count, row[2]), row[0] + " " + row[1] + ", " + count + " icons")
+        }
+    }
+
     // A row turned by a layout angle turns about its middle: it stays in its
     // box and on the line drawn under it, whatever the layout.
     function test_aTurnedRowStaysInItsBox() {
@@ -157,8 +182,8 @@ TestCase {
         }
     }
 
-    // A vertical curve too short for its row and the hilt grows with its
-    // icons; with room enough, or without a hilt, it is as it was.
+    // A vertical curve too short for its row, with a hilt in it or without,
+    // grows with its icons; with room enough it is as high as it is wide.
     function test_aFullVerticalCurveKeepsTheHiltClear() {
         const size = 52, hilt = 190
         const lay = function(count, room) {
@@ -170,7 +195,11 @@ TestCase {
         }
         for (const count of [2, 4, 5, 6, 9, 12]) {
             const parted = lay(count, hilt)
-            compare(lay(count, 0).box.height, parted.box.width, count + " icons without a hilt")
+            const plain = lay(count, 0)
+            compare(plain.box.height, Math.max(plain.box.width, count * 60 - 8 + 24), count + " icons without a hilt")
+            for (let k = 1; k < count; ++k)
+                verify(plain.middles[k] - plain.middles[k - 1] >= 60 - 0.5, count + " icons without a hilt: " + k + " is beside the last")
+            verify(plain.middles[count - 1] <= plain.box.height - 12 - size / 2 + 0.5, count + " icons without a hilt are inside")
             compare(parted.box.height > parted.box.width, count > 4, count + " icons")
             for (let k = 0; k < count; ++k) {
                 verify(Math.abs(parted.middles[k] - parted.box.height / 2) >= hilt / 2 - 0.6, count + " icons: " + k + " is clear")
@@ -241,6 +270,59 @@ TestCase {
             }
         }
         compare(missing.join(", "), "")
+    }
+
+    // A spiral grows until its two nearest icons stand an icon apart, moving
+    // along it too; one with room enough keeps the radius it is set to.
+    function test_aFullSpiralGrowsWithItsIcons() {
+        for (const size of [32, 52]) {
+            for (const scale of [0.5, 1]) {
+                for (const count of [1, 2, 8, 11, 12, 16, 20, 30]) {
+                    const box = LayoutEngine.metrics("spiral", count, size, 8, scale, 150, 1, 12, false, 0, 6)
+                    const icon = size * scale, tag = count + " icons of " + size + " at " + scale
+                    for (const travel of [0, 0.5]) {
+                        const geometry = Object.assign({}, box, { travel: travel }), middles = []
+                        for (let k = 0; k < count; ++k) {
+                            const entry = LayoutEngine.entryGeometry("spiral", k, count, geometry, 0, 6, "upright", "canonical", "")
+                            if (entry.onTrack) middles.push({ x: entry.x + icon / 2, y: entry.y + icon / 2 })
+                            verify(!entry.onTrack || (entry.x >= -0.5 && entry.y >= -0.5 && entry.x + icon <= box.width + 0.5
+                                                      && entry.y + icon <= box.height + 0.5), tag + ": icon " + k + " is inside")
+                        }
+                        let nearest = Infinity
+                        for (let a = 0; a < middles.length; ++a)
+                            for (let b = a + 1; b < middles.length; ++b)
+                                nearest = Math.min(nearest, Math.hypot(middles[a].x - middles[b].x, middles[a].y - middles[b].y))
+                        verify(nearest >= icon - 0.01, tag + ": " + nearest + " px apart")
+                        if (box.radius > 150 * scale && travel === 0)
+                            fuzzyCompare(nearest, icon, 0.01, tag + ": no larger than it needs")
+                    }
+                    if (count <= 11) compare(box.radius, 150 * scale, tag)
+                    if (size === 52 && count >= 12) verify(box.radius > 150 * scale, tag)
+                    compare(box.width, Math.ceil(2 * box.radius + icon + 24), tag)
+                }
+            }
+        }
+    }
+
+    // A grid is as high as the rows its icons fill, however many are set.
+    function test_aGridIsAsHighAsItsFilledRows() {
+        for (const layout of ["grid", "floating"]) {
+            for (const row of [[1, 2, 1], [4, 3, 2], [5, 4, 3], [6, 4, 3], [6, 8, 6], [3, 8, 3], [6, 2, 2], [9, 3, 3], [0, 2, 1]]) {
+                const count = row[0], tag = layout + ", " + count + " icons, " + row[1] + " rows"
+                const box = LayoutEngine.metrics(layout, count, 52, 8, 1, 150, row[1], 18, false, 0, 6)
+                compare(box.height, row[2] * 60 - 8 + 36, tag)
+                // Where a Floating panel's icons stand before they are shifted
+                // a little out of line.
+                const places = Object.assign({}, box, { layout: "grid" })
+                let lowest = 0
+                for (let k = 0; k < count; ++k) {
+                    const entry = LayoutEngine.entryGeometry("grid", k, count, places, 0, 6, "upright", "canonical", "")
+                    verify(entry.x >= 18 && entry.x + 52 <= box.width - 18, tag + ": " + k)
+                    lowest = Math.max(lowest, entry.y + 52)
+                }
+                if (count > 0) compare(lowest, box.height - 18, tag + ": no empty row below")
+            }
+        }
     }
 
     // In a row of segments the hilt parts the one named, or the one the row's

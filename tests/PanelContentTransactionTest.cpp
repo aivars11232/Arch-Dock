@@ -86,6 +86,7 @@ private slots:
     void contentOperationsPreserveSegmentOwnership();
     void capacityFollowsTheShapeAndTheIconSize();
     void addStopsWhenTheShapeIsFull();
+    void aHiltTakesItsRoomOffAnOpenPath();
 };
 
 // A shape holds its length in slots of an icon and a 16 pixel gap; bigger
@@ -137,6 +138,19 @@ void PanelContentTransactionTest::capacityFollowsTheShapeAndTheIconSize()
     QCOMPARE(panelIconCapacity(QStringLiteral("circular"), 140, 52, 6), std::optional<int>(12));
     QCOMPARE(ArchDock::panelMaximumIconSize(QStringLiteral("circular"), 13, 150, 6), std::optional<int>(56));
     QCOMPARE(panelIconCapacity(QStringLiteral("circular"), 150, 57, 6), std::optional<int>(12));
+    // On a small panel very large icons fit again, as the outline grows with
+    // them; the largest size is the one before the first that does not fit.
+    const struct { const char *layout; int radius; int count; int size; } small[] = {
+        {"square", 64, 4, 74}, {"square", 48, 4, 51}, {"hexagon", 64, 4, 80}, {"star", 64, 5, 72},
+        {"ring", 48, 4, 59}, {"semicircle", 60, 3, 78}};
+    for (const auto &panel : small)
+    {
+        const QString layout = QString::fromLatin1(panel.layout);
+        QCOMPARE(ArchDock::panelMaximumIconSize(layout, panel.count, panel.radius, 6), std::optional<int>(panel.size));
+        QVERIFY(panelIconCapacity(layout, panel.radius, panel.size, 6).value() >= panel.count);
+        QVERIFY(panelIconCapacity(layout, panel.radius, panel.size + 1, 6).value() < panel.count);
+        QVERIFY(panelIconCapacity(layout, panel.radius, 512, 6).value() >= panel.count);
+    }
     QCOMPARE(ArchDock::panelMinimumRadius(QStringLiteral("arc"), 6, 52, 6), std::optional<int>(150));
     QVERIFY(!ArchDock::panelMinimumRadius(QStringLiteral("horizontal"), 40, 52, 6).has_value());
 }
@@ -270,6 +284,102 @@ void PanelContentTransactionTest::addStopsWhenTheShapeIsFull()
     smaller.iconStyle.size = 32;
     ArchDock::growPanelToFitIcons(*filled, smaller);
     QCOMPARE(smaller.layout.radius, 60);
+}
+
+// A blade's hilt in the middle of an open path leaves its icons the path either
+// side of it: the panel takes no more than stand there, and Panel Studio's
+// limits follow.
+void PanelContentTransactionTest::aHiltTakesItsRoomOffAnOpenPath()
+{
+    PanelDefinition fan = freePanel();
+    fan.layout.pathType = QStringLiteral("fan");
+    fan.layout.radius = 150;
+    fan.iconStyle.size = 52;
+    fan.iconStyle.spacing = 8;
+    const auto blade = [](PanelDefinition panel) {
+        panel.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QStringLiteral("twin-plasma-blade"));
+        return panel;
+    };
+    const auto capacity = [&](const char *layout, int radius, int size) {
+        PanelDefinition panel = fan;
+        panel.layout.pathType = QString::fromLatin1(layout);
+        panel.layout.radius = radius;
+        panel.iconStyle.size = size;
+        return std::pair(ArchDock::panelIconCapacity(panel).value(), ArchDock::panelIconCapacity(blade(panel)).value());
+    };
+    QCOMPARE(capacity("fan", 150, 52), std::pair(5, 4));
+    QCOMPARE(capacity("fan", 190, 48), std::pair(7, 6));
+    QCOMPARE(capacity("arc", 150, 52), std::pair(6, 4));
+    QCOMPARE(capacity("semicircle", 150, 52), std::pair(7, 6));
+    QCOMPARE(capacity("radial", 150, 52), std::pair(12, 12));
+    QCOMPARE(capacity("ring", 150, 52), std::pair(13, 13));
+    // Too short for the hilt itself, it holds none.
+    QCOMPARE(capacity("fan", 93, 52), std::pair(3, 0));
+    QCOMPARE(capacity("fan", 94, 52), std::pair(3, 2));
+    // A skin wears no decoration.
+    PanelDefinition skin = blade(fan);
+    skin.surface.rendererTier = QStringLiteral("skinned2d");
+    QCOMPARE(ArchDock::panelIconCapacity(skin), std::optional<int>(5));
+
+    PanelContentRequest request;
+    request.operation = PanelContentOperation::Add;
+    request.urls = {QStringLiteral("file:///tmp/b.desktop")};
+    PanelContentOutcome outcome;
+    const auto four = PanelContentTransaction::prepare(blade(fan), request, &outcome);
+    QVERIFY2(four.has_value(), qPrintable(outcome.errorMessage));
+    QCOMPARE(ArchDock::panelMinimumRadius(*four), std::optional<int>(145));
+    QCOMPARE(ArchDock::panelMaximumIconSize(*four), std::optional<int>(54));
+    request.urls = {QStringLiteral("file:///tmp/c.desktop")};
+    QVERIFY(!PanelContentTransaction::prepare(*four, request, &outcome).has_value());
+    QCOMPARE(outcome.errorCode, QStringLiteral("panel-full"));
+
+    // Five fill it without the hilt: the decoration is refused, or a look
+    // that brings it makes the panel larger.
+    request.urls = {QStringLiteral("file:///tmp/b.desktop"), QStringLiteral("file:///tmp/c.desktop")};
+    const auto five = PanelContentTransaction::prepare(fan, request, &outcome);
+    QVERIFY2(five.has_value(), qPrintable(outcome.errorMessage));
+    PanelDefinition crowded = blade(*five);
+    const auto refusal = ArchDock::panelIconRoomRefusal(*five, crowded);
+    QVERIFY(refusal.has_value());
+    QVERIFY2(refusal->contains(QStringLiteral("its 5 icons fit only 4 here")), qPrintable(*refusal));
+    // One that wears it already keeps them, and may be made larger.
+    QVERIFY(!ArchDock::panelIconRoomRefusal(crowded, crowded).has_value());
+    PanelDefinition larger = crowded;
+    larger.layout.radius = 170;
+    QVERIFY(!ArchDock::panelIconRoomRefusal(crowded, larger).has_value());
+    ArchDock::growPanelToFitIcons(*five, crowded);
+    QCOMPARE(crowded.layout.radius, 196);
+    QVERIFY(ArchDock::panelIconCapacity(crowded).value() >= 5);
+    // Nor is it taken where it costs a single place.
+    PanelDefinition half = fan;
+    half.layout.pathType = QStringLiteral("semicircle");
+    half.layout.radius = 190;
+    QCOMPARE(ArchDock::panelIconCapacity(half), std::optional<int>(9));
+    QCOMPARE(ArchDock::panelIconCapacity(blade(half)), std::optional<int>(8));
+    request.urls.clear();
+    for (int index = 0; index < 6; ++index)
+        request.urls.append(QStringLiteral("file:///tmp/n%1.desktop").arg(index));
+    const auto nine = PanelContentTransaction::prepare(half, request, &outcome);
+    QVERIFY2(nine.has_value(), qPrintable(outcome.errorMessage));
+    QCOMPARE(ArchDock::panelIconCount(*nine), 9);
+    QVERIFY(ArchDock::panelIconRoomRefusal(*nine, blade(*nine)).has_value());
+
+    // A 3D panel's stretch takes the hilt with it and leaves the icons their
+    // size: a small one still holds icons, and a long one no more than its
+    // layout, which is not stretched, shows.
+    const auto stretched = [&](double stretch) {
+        PanelDefinition solid = blade(fan);
+        solid.surface.rendererTier = QStringLiteral("true3d");
+        solid.layout.pathType = QStringLiteral("radial");
+        solid.layout.radius = 100;
+        solid.surface.parameters3D.insert(QStringLiteral("scaleX"), stretch);
+        solid.surface.parameters3D.insert(QStringLiteral("scaleY"), stretch);
+        return ArchDock::panelIconCapacity(solid).value();
+    };
+    QCOMPARE(stretched(1), 8);
+    QCOMPARE(stretched(0.4), 4);
+    QCOMPARE(stretched(0.3), 2);
+    QCOMPARE(stretched(2), 8);
 }
 
 void PanelContentTransactionTest::canonicalOrderCoversEveryEntryExactlyOnce()

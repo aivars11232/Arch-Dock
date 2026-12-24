@@ -1105,7 +1105,8 @@ PlasmoidItem {
                 return;
             }
             const ways = qsTr("Make it larger or its icons smaller in Panel Studio.");
-            fullNotice = (room.count > room.capacity
+            fullNotice = (room.capacity === 0 ? qsTr("No icon fits on this panel as it is now.")
+                : room.count > room.capacity
                 ? qsTr("This panel is full: it holds %1 icons, more than the %2 that fit as it is now.")
                     .arg(room.count).arg(room.capacity)
                 : qsTr("This panel is full: %1 icons fit as it is now.").arg(room.capacity)) + " " + ways;

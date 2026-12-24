@@ -77,7 +77,9 @@ var diagonalStep = Math.hypot(0.78, 0.34);
 // `hiltRoom` (a decoration's hilt stands on the track: at the middle of an
 // open one, where a closed one starts) keeps that much of the track, from one
 // neighbour's middle to the other's, free of entries: they share out the
-// rest, and one that travels passes over the hilt between two slots.
+// rest, closing up until they touch before an open track hides any, and one
+// that travels passes over the hilt between two slots. PanelIconCapacity.cpp
+// counts the places beside a hilt the same way.
 function trackPlacement(index, count, length, closed, iconSize, spacing,
                         spacingReference, travel, hiltRoom) {
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
@@ -102,7 +104,7 @@ function trackPlacement(index, count, length, closed, iconSize, spacing,
         endProgress: 1
     };
     const hilt = Math.max(0, finite(hiltRoom, 0));
-    if (trackLength > 0 && hilt > 0 && (closed || trackLength > hilt))
+    if (trackLength > 0 && hilt > 0)
         return hiltPlacement(result, safeIndex + phase, safeCount, trackLength,
                              closed, size, gap, reference, hilt);
     if (spans <= 0 || trackLength <= 0)
@@ -198,21 +200,19 @@ function hiltPlacement(result, travelled, count, length, closed, size, gap, refe
         result.progress = wrapped(at, length) / length;
         return result;
     }
-    let capacity = count + count % 2;
-    let pitch = capacity > 2 ? (length - hilt) / (capacity - 2) : size + gap;
-    if (capacity > 2 && pitch < size) {
-        pitch = size + gap;
-        capacity = Math.min(capacity, 2 * Math.max(1, Math.floor((length - hilt) / 2 / pitch) + 1));
-        result.windowed = capacity < count;
-    } else if (capacity > 2) {
-        pitch = pitchFor(pitch);
-    }
-    const margin = (length - hilt - (capacity - 2) * pitch) / 2;
+    // On a track shorter than the hilt's room they stand at its two ends, as
+    // far off the hilt as it goes.
+    const room = Math.min(hilt, length);
+    const capacity = Math.min(count + count % 2,
+                              2 * (Math.floor((length - room) / 2 / size + 1e-9) + 1));
+    const pitch = capacity > 2 ? pitchFor((length - room) / (capacity - 2)) : size + gap;
+    result.windowed = capacity < count;
+    const margin = (length - room - (capacity - 2) * pitch) / 2;
     const along = function(slot) {
         const half = capacity / 2;
         return margin + (slot <= half - 1 ? slot * pitch
-            : slot < half ? (half - 1) * pitch + (slot - half + 1) * hilt
-            : (slot - 1) * pitch + hilt);
+            : slot < half ? (half - 1) * pitch + (slot - half + 1) * room
+            : (slot - 1) * pitch + room);
     };
     const reach = Math.min(1, size / pitch);
     const loop = Math.max(count, capacity + 1);
@@ -399,6 +399,30 @@ function hostEdgeNormalAngle(edge, resolvedLayout) {
     return null;
 }
 
+// A spiral's slots stand a fixed turn apart, in radians, and go outwards from
+// a quarter of its radius: how far out, as a share of the radius, is the place
+// `progress` (0 to 1) of the way along it.
+var spiralTurn = 1.25;
+function spiralReach(progress) {
+    return 0.26 + 0.74 * progress;
+}
+var spiralNearestKept = {};
+// How far apart the two nearest of `count` entries stand on a spiral of
+// radius 1. Two entries stand nearer the further in they are, so the nearest
+// pair holds the innermost one. Kept for each count: metrics() asks often.
+function spiralNearest(count) {
+    if (spiralNearestKept[count] === undefined) {
+        let nearest = Infinity;
+        for (let index = 1; index < count; ++index) {
+            const inner = spiralReach(0), outer = spiralReach(index / (count - 1));
+            nearest = Math.min(nearest, Math.hypot(outer * Math.cos(index * spiralTurn) - inner,
+                                                   outer * Math.sin(index * spiralTurn)));
+        }
+        spiralNearestKept[count] = nearest;
+    }
+    return spiralNearestKept[count];
+}
+
 // The cell an edge panel's or a bar's icon stands in: the icon with 4 px on
 // each side, which its tile fills. Icons > Size stops at the panel's
 // thickness less those 8 (PanelWindow's settings), so a cell never passes the
@@ -420,7 +444,10 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
     const size = Math.max(finiteAtLeast(smallest, 1, 16), finiteAtLeast(iconSize, 1, 52) * safeScale);
     const gap = Math.max(0, finite(spacing, 0) * safeScale);
     const safePadding = Math.max(0, finite(padding, 0));
-    const safeRadius = Math.max(size * 0.75, finite(radius, 0) * safeScale);
+    let safeRadius = Math.max(size * 0.75, finite(radius, 0) * safeScale);
+    // A spiral grows until its two nearest icons stand an icon apart.
+    if (resolvedLayout === "spiral")
+        safeRadius = Math.max(safeRadius, size / spiralNearest(safeCount));
     const safeRows = clamp(Math.round(finite(rows, 1)), 1, 8);
     const slot = size + gap;
     const hilt = Math.max(0, finite(hiltRoom, 0));
@@ -443,9 +470,9 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
                 "star", "spiral", "vertical-curve"].includes(resolvedLayout)) {
         width = safeRadius * 2 + size + safePadding * 2;
         height = width;
-        // Its row would close up into a hilt's room in the middle: a full
-        // vertical curve grows with its icons, as a horizontal one does.
-        if (resolvedLayout === "vertical-curve" && hilt > 0)
+        // A full vertical curve grows with its icons, as a horizontal one
+        // does, or they would close up onto each other and into a hilt's room.
+        if (resolvedLayout === "vertical-curve")
             height = Math.max(height, linearLength + safePadding * 2);
     } else if (resolvedLayout === "mobius") {
         const reach = safeRadius * mobiusReach;
@@ -460,10 +487,13 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
         width = linearLength + safePadding * 2;
         height = size * 2.15 + safePadding * 2;
     } else if (resolvedLayout === "grid" || resolvedLayout === "floating") {
+        // Filled row by row (entryGeometry), few entries leave the last rows
+        // empty: the box is as high as the rows they stand in.
         const columns = Math.ceil(safeCount / safeRows);
+        const filledRows = Math.ceil(safeCount / columns);
         width = columns * size + Math.max(0, columns - 1) * gap
             + safePadding * 2;
-        height = safeRows * size + Math.max(0, safeRows - 1) * gap
+        height = filledRows * size + Math.max(0, filledRows - 1) * gap
             + safePadding * 2;
     }
 
@@ -884,8 +914,8 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
     } else if (resolvedLayout === "spiral") {
         // Each slot is a fixed turn further round, so a travelling entry
         // follows the spiral's own curve, inwards or outwards.
-        const radians = -Math.PI / 2 + (placement ? placement.slot : safeIndex) * 1.25;
-        const distance = geometry.radius * (0.26 + 0.74 * progress);
+        const radians = -Math.PI / 2 + (placement ? placement.slot : safeIndex) * spiralTurn;
+        const distance = geometry.radius * spiralReach(progress);
         x = centerX + Math.cos(radians) * distance - size / 2;
         y = centerY + Math.sin(radians) * distance - size / 2;
         radial = radians * 180 / Math.PI;
@@ -1502,10 +1532,10 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
         for (let index = 0; index < samples; ++index) {
             const progress = index / (samples - 1);
             const radians = geometry.count > 0
-                ? -Math.PI / 2 + progress * span * 1.25
+                ? -Math.PI / 2 + progress * span * spiralTurn
                 : -Math.PI / 2 + progress * Math.PI * 4.5;
             const distance = geometry.count > 0
-                ? radius * (0.26 + progress * 0.74)
+                ? radius * spiralReach(progress)
                 : radius * (0.16 + progress * 0.84);
             points.push(rotate({
                 x: centerX + Math.cos(radians) * distance,

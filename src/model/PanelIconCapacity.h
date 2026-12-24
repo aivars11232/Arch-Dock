@@ -14,7 +14,9 @@ struct PanelDefinition;
 // ellipse or a polygon holds its outline's length in slots, an open arc one
 // more, a star the length of its outline, a Möbius band two fewer than its
 // length holds, for the gaps where its loops cross. A row, a grid or a spiral
-// grows with its icons and has no limit (nullopt). The layout's scale changes the icons and
+// grows with its icons and has no limit (nullopt). An open path with a
+// decoration's hilt in its middle holds no more than stand on either side of
+// the hilt, side by side. The layout's scale changes the icons and
 // the radius alike, so the count does not depend on it. `seen` is how much of
 // its track the icons get as drawn (a 3D panel's tilt shortens it), 1 for a
 // panel drawn at its own size.
@@ -30,7 +32,7 @@ inline constexpr int edgePanelIconLimit = 20;
                                                    double stretchX = 1, double stretchY = 1,
                                                    double seen = 1);
 // The least radius at which `count` icons of `iconSize` fit `layout`, and
-// the largest icon size at which they fit at `radius`; nullopt where the
+// the largest icon size up to which they fit at `radius`; nullopt where the
 // layout has no limit or nothing fits.
 [[nodiscard]] std::optional<int> panelMinimumRadius(const QString &layout, int count,
                                                     int iconSize, int polygonSides,
@@ -50,6 +52,10 @@ inline constexpr int edgePanelIconLimit = 20;
 // Whether a panel decoration has a launcher seat, which one icon can sit in
 // instead of in the row (`launcher` in DecorationCatalogue.js).
 [[nodiscard]] bool decorationHasSeat(const QString &decoration);
+// How far a blade's hilt in the middle of the panel reaches either way, in
+// half-widths of the band; 0 for a decoration with none there (`hilt` in
+// DecorationCatalogue.js, at "middle": its `mouth`).
+[[nodiscard]] double decorationHiltReach(const QString &decoration);
 // How many icons a panel's shape has to hold: its own entries, less the one
 // in the decoration's seat of a free panel. An edge panel's limit counts
 // every icon.

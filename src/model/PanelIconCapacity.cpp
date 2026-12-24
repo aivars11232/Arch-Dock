@@ -25,6 +25,13 @@ struct Track
     // A Möbius band's two loops cross: each keeps a slot's gap at both of
     // its ends there, two slots in all (LayoutEngine.lobeProgress).
     int crossingGaps = 0;
+    // A decoration's hilt in the middle of an open path (decorationHiltReach),
+    // and the icons' spacing, which is kept beside it.
+    double hiltReach = 0;
+    double spacing = 0;
+    // How much longer the panel's own stretch makes the path. The hilt is
+    // stretched with it, the icons are not.
+    double stretched = 1;
 };
 
 // A Möbius band's middle line as LayoutEngine.mobiusLine() draws it: a
@@ -135,17 +142,100 @@ double drawnRadius(int radius, int iconSize)
     return std::max(0.75 * iconSize, double(radius));
 }
 
+// How much of an open path a hilt in its middle keeps free, from the middle of
+// the icon on one side to the other's, as PanelScene.hiltRoomAt reckons it.
+double hiltRoom(const Track &track, int iconSize)
+{
+    return track.stretched
+        * (2 * track.hiltReach * std::max(6.0, iconSize / 1.7) + iconSize + std::max(4.0, track.spacing));
+}
+
+// How far apart icons beside a hilt stand once they are closed up: side by
+// side in the layout, which knows nothing of a stretch, and as drawn.
+double besideHilt(const Track &track, int iconSize)
+{
+    return iconSize * std::max(1.0, track.stretched);
+}
+
+// How many icons stand on a track of this length. Beside a hilt they close up
+// until they touch, as many places on one side as on the other
+// (LayoutEngine.hiltPlacement).
+int placesOn(const Track &track, double length, int iconSize)
+{
+    const int places = int(std::floor(length / (iconSize + ArchDock::panelIconGap) + 1e-9))
+        + (track.closed ? 0 : 1) - track.crossingGaps;
+    if (track.hiltReach <= 0)
+        return std::max(1, places);
+    const double side = (length - hiltRoom(track, iconSize)) / 2;
+    return std::min(places, side < -1e-6 ? 0 : 2 * (int(std::floor(side / besideHilt(track, iconSize) + 1e-9)) + 1));
+}
+
+// The least length of a track that `count` icons fit on.
+double lengthFor(const Track &track, int count, int iconSize)
+{
+    const int spans = (track.closed ? count : count - 1) + track.crossingGaps;
+    const double length = spans * double(iconSize + ArchDock::panelIconGap);
+    return track.hiltReach <= 0 ? length
+        : std::max(length, hiltRoom(track, iconSize) + 2.0 * ((count + 1) / 2 - 1) * besideHilt(track, iconSize));
+}
+
+std::optional<int> leastRadius(const std::optional<Track> &track, int count, int iconSize)
+{
+    if (!track || iconSize <= 0 || count <= 0)
+        return std::nullopt;
+    return std::max(0, int(std::ceil(lengthFor(*track, count, iconSize) / track->perRadius - 1e-9)));
+}
+
+std::optional<int> largestIcon(const std::optional<Track> &track, int count, int radius)
+{
+    // One icon alone on an open path fits at any size.
+    if (!track || count <= 0 || lengthFor(*track, count, 1) <= 0)
+        return std::nullopt;
+    // The largest size up to which every one fits: past a size that does not,
+    // very large icons fit again, as the drawn radius grows with them.
+    std::optional<int> largest;
+    for (int size = 1; size <= 512; ++size)
+    {
+        if (track->perRadius * drawnRadius(radius, size) + 1e-9 * size < lengthFor(*track, count, size))
+            break;
+        largest = size;
+    }
+    return largest;
+}
+
+// A panel's own track: stretched, and with its decoration's hilt. A skin or a
+// baked platform wears no decoration.
+std::optional<Track> trackOf(const ArchDock::PanelDefinition &definition, double seen)
+{
+    const QPointF stretch = stretchOf(definition);
+    auto track = trackFor(definition.layout.pathType, definition.layout.polygonSides,
+                          stretch.x(), stretch.y(), seen);
+    const QString &tier = definition.surface.rendererTier;
+    if (track && !track->closed && tier != QStringLiteral("skinned2d") && tier != QStringLiteral("baked2.5d"))
+    {
+        track->hiltReach = ArchDock::decorationHiltReach(
+            definition.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString());
+        track->spacing = definition.iconStyle.spacing;
+        if (const auto plain = trackFor(definition.layout.pathType, definition.layout.polygonSides, 1, 1, seen))
+            track->stretched = track->perRadius / plain->perRadius;
+    }
+    return track;
+}
+
 // How many slots a panel's track holds, not rounded down: the room a change
 // may not take from icons that already have too little.
 std::optional<double> spaceOf(const ArchDock::PanelDefinition &definition, double seen)
 {
-    const QPointF stretch = stretchOf(definition);
-    const auto track = trackFor(definition.layout.pathType, definition.layout.polygonSides,
-                                stretch.x(), stretch.y(), seen);
+    const auto track = trackOf(definition, seen);
     const int size = definition.iconStyle.size;
     if (!track || size <= 0)
         return std::nullopt;
-    return track->perRadius * drawnRadius(definition.layout.radius, size) / (size + ArchDock::panelIconGap);
+    const double length = track->perRadius * drawnRadius(definition.layout.radius, size);
+    const double fitting = length / (size + ArchDock::panelIconGap);
+    // Both without the one place more that an open path has, so that a hilt
+    // that takes a place always leaves less.
+    return track->hiltReach <= 0 ? fitting
+        : std::min(fitting, (length - hiltRoom(*track, size)) / besideHilt(*track, size));
 }
 
 // Whether one of a panel's own icons sits in its decoration's launcher seat
@@ -171,66 +261,50 @@ std::optional<int> panelIconCapacity(const QString &layout, int radius, int icon
     const auto track = trackFor(layout, polygonSides, stretchX, stretchY, seen);
     if (!track || iconSize <= 0)
         return std::nullopt;
-    const double fitting = track->perRadius * drawnRadius(radius, iconSize) / (iconSize + panelIconGap);
-    return std::max(1, int(std::floor(fitting + 1e-9)) + (track->closed ? 0 : 1) - track->crossingGaps);
+    return placesOn(*track, track->perRadius * drawnRadius(radius, iconSize), iconSize);
 }
 
 std::optional<int> panelIconCapacity(const PanelDefinition &definition, double seen)
 {
     if (definition.host.kind == PanelHostKind::NativeEdge)
         return edgePanelIconLimit;
-    const QPointF stretch = stretchOf(definition);
-    return panelIconCapacity(definition.layout.pathType, definition.layout.radius,
-                             definition.iconStyle.size, definition.layout.polygonSides,
-                             stretch.x(), stretch.y(), seen);
+    const auto track = trackOf(definition, seen);
+    const int size = definition.iconStyle.size;
+    if (!track || size <= 0)
+        return std::nullopt;
+    return placesOn(*track, track->perRadius * drawnRadius(definition.layout.radius, size), size);
 }
 
 std::optional<int> panelMinimumRadius(const QString &layout, int count, int iconSize, int polygonSides,
                                       double stretchX, double stretchY, double seen)
 {
-    const auto track = trackFor(layout, polygonSides, stretchX, stretchY, seen);
-    if (!track || iconSize <= 0 || count <= 0)
-        return std::nullopt;
-    const int spans = (track->closed ? count : count - 1) + track->crossingGaps;
-    if (spans <= 0)
-        return 0;
-    return int(std::ceil(spans * double(iconSize + panelIconGap) / track->perRadius - 1e-9));
+    return leastRadius(trackFor(layout, polygonSides, stretchX, stretchY, seen), count, iconSize);
 }
 
 std::optional<int> panelMaximumIconSize(const QString &layout, int count, int radius, int polygonSides,
                                         double stretchX, double stretchY, double seen)
 {
-    const auto track = trackFor(layout, polygonSides, stretchX, stretchY, seen);
-    if (!track || count <= 0)
-        return std::nullopt;
-    const int spans = (track->closed ? count : count - 1) + track->crossingGaps;
-    if (spans <= 0)
-        return std::nullopt;
-    // The largest size whose slots fit, found from the top: the drawn radius
-    // grows with a large icon too.
-    for (int size = 512; size >= 1; --size)
-        if (track->perRadius * drawnRadius(radius, size) / (size + panelIconGap) + 1e-9 >= spans)
-            return size;
-    return std::nullopt;
+    return largestIcon(trackFor(layout, polygonSides, stretchX, stretchY, seen), count, radius);
 }
 
 std::optional<int> panelMinimumRadius(const PanelDefinition &definition, double seen)
 {
-    const QPointF stretch = stretchOf(definition);
-    return panelMinimumRadius(definition.layout.pathType, panelIconCount(definition), definition.iconStyle.size,
-                              definition.layout.polygonSides, stretch.x(), stretch.y(), seen);
+    return leastRadius(trackOf(definition, seen), panelIconCount(definition), definition.iconStyle.size);
 }
 
 std::optional<int> panelMaximumIconSize(const PanelDefinition &definition, double seen)
 {
-    const QPointF stretch = stretchOf(definition);
-    return panelMaximumIconSize(definition.layout.pathType, panelIconCount(definition), definition.layout.radius,
-                                definition.layout.polygonSides, stretch.x(), stretch.y(), seen);
+    return largestIcon(trackOf(definition, seen), panelIconCount(definition), definition.layout.radius);
 }
 
 bool decorationHasSeat(const QString &decoration)
 {
     return decoration.trimmed() == QStringLiteral("raptor-hull");
+}
+
+double decorationHiltReach(const QString &decoration)
+{
+    return decoration.trimmed() == QStringLiteral("twin-plasma-blade") ? 2.1 : 0.0;
 }
 
 int panelIconCount(const PanelDefinition &definition)
@@ -255,11 +329,13 @@ std::optional<QString> panelIconRoomRefusal(const PanelDefinition &before, const
         return std::nullopt;
     const auto radius = panelMinimumRadius(after, seenAfter);
     const auto size = panelMaximumIconSize(after, seenAfter);
-    return QStringLiteral("its %1 icons fit only %2 here: they need a radius of %3 or more, "
-                          "or icons of %4 or less")
-        .arg(icons).arg(*room)
-        .arg(radius ? QString::number(*radius) : QStringLiteral("-"))
-        .arg(size ? QString::number(*size) : QStringLiteral("-"));
+    const QString fitting = *room > 0
+        ? QStringLiteral("its %1 icons fit only %2 here").arg(icons).arg(*room)
+        : QStringLiteral("there is no room for its icons here");
+    return QStringLiteral("%1: they need a radius of %2 or more, or icons of %3 or less")
+        .arg(fitting,
+             radius ? QString::number(*radius) : QStringLiteral("-"),
+             size ? QString::number(*size) : QStringLiteral("-"));
 }
 
 void growPanelToFitIcons(const PanelDefinition &before, PanelDefinition &after,

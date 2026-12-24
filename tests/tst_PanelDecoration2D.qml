@@ -983,7 +983,9 @@ TestCase {
         verify(scene)
         tryVerify(function() { return scene.visualPanel && scene.visualPanel.rendererReady }, 30000)
         verify(!scene.visualPanel.baker.decorationData)
-        verify(scene.hiltRoomAt(1) > 0)
+        // PanelIconCapacity.cpp counts with the same room.
+        fuzzyCompare(scene.hiltRoomAt(1), 4.2 * Math.max(6, scene.iconSize / 1.7) + scene.iconSize
+                     + Math.max(4, scene.iconSpacing), 0.01)
         scene.panelDefinition = Object.assign({}, scene.panelDefinition, { layout: "grid" })
         compare(scene.hiltRoomAt(1), 0)
         compare(scene.visualPanel.baker.decorationData.contour.parts.length, 0)

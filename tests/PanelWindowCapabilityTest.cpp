@@ -2220,6 +2220,56 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
         QCOMPARE(ArchDock::decorationHasSeat(decoration.section(QLatin1Char(' '), 0, 0)),
                  decoration.endsWith(QStringLiteral(" seat")));
 
+    // The hilt in the middle of a blade is as long as the catalogue says, and
+    // an open path holds as many icons beside it as the layout shows there.
+    const QJSValue hilts = engine.evaluate(QStringLiteral("(function() {\n")
+        + sourceText(QStringLiteral("qml/ArchDock/Rendering/DecorationCatalogue.js"))
+              .replace(QStringLiteral(".pragma library"), QString())
+        + QStringLiteral("\nconst reaches = {};"
+                         " for (const one of decorations)"
+                         " reaches[one.id] = one.hilt && one.hilt.at === 'middle' ? one.hilt.mouth : 0;"
+                         " return reaches\n})()"));
+    QVERIFY2(!hilts.isError(), qPrintable(hilts.toString()));
+    const QVariantMap reaches = hilts.toVariant().toMap();
+    const double reach = reaches.value(QStringLiteral("twin-plasma-blade")).toDouble();
+    QVERIFY(reach > 0);
+    for (auto one = reaches.cbegin(); one != reaches.cend(); ++one)
+        QCOMPARE(ArchDock::decorationHiltReach(one.key()), one.value().toDouble());
+    const QJSValue hides = engine.evaluate(QStringLiteral("(function() {\n")
+        + sourceText(QStringLiteral("qml/ArchDock/Rendering/LayoutEngine.js"))
+              .replace(QStringLiteral(".pragma library"), QString())
+        + QStringLiteral("\nreturn function(layout, count, radius, icon, spacing, reach) {"
+                         " const hilt = 2 * reach * Math.max(6, icon / 1.7) + icon + Math.max(4, spacing);"
+                         " return pathWindow(layout, count, metrics(layout, count, icon, spacing, 1, radius, 1, 18,"
+                         " false, 0, 6, undefined, hilt)).windowed }\n})()"));
+    QVERIFY2(hides.isCallable(), qPrintable(hides.toString()));
+    ArchDock::PanelDefinition wearer = *registry->panelDefinition(panel);
+    wearer.surface.rendererTier = QStringLiteral("procedural2d");
+    for (const char *layout : {"arc", "semicircle", "fan", "radial"})
+    {
+        for (const int radius : {100, 150, 190, 300})
+        {
+            for (const int icon : {32, 52, 96})
+            {
+                wearer.layout.pathType = QString::fromLatin1(layout);
+                wearer.layout.radius = radius;
+                wearer.iconStyle.size = icon;
+                wearer.iconStyle.spacing = 8;
+                wearer.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QString());
+                const int plain = ArchDock::panelIconCapacity(wearer).value();
+                wearer.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QStringLiteral("twin-plasma-blade"));
+                const int beside = ArchDock::panelIconCapacity(wearer).value();
+                const auto hidden = [&](int count) {
+                    return hides.call({QString::fromLatin1(layout), count, radius, icon, 8, reach}).toBool();
+                };
+                const QString tag = QStringLiteral("%1, radius %2, icons of %3: %4 of %5")
+                    .arg(QString::fromLatin1(layout)).arg(radius).arg(icon).arg(beside).arg(plain);
+                QVERIFY2(beside <= plain && (beside == 0 || !hidden(beside)), qPrintable(tag));
+                QVERIFY2(beside == 0 || beside == plain || hidden(beside + 1), qPrintable(tag));
+            }
+        }
+    }
+
     // An Empty edge panel or bar holds the item as its own too, and seats it
     // by that id.
     const QString side = registry->addPanel(QStringLiteral("right"), QStringLiteral("empty"));
@@ -14574,6 +14624,7 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     // Full, or fuller than it may be: as before the drop.
     QVERIFY(said(true, 12, 12, 1).startsWith(QStringLiteral("This panel is full: 12 icons fit")));
     QVERIFY(said(true, 13, 12, 1).startsWith(QStringLiteral("This panel is full: it holds 13 icons")));
+    QVERIFY(said(true, 0, 0, 1).startsWith(QStringLiteral("No icon fits on this panel")));
     QVERIFY(said(false, 20, 20, 3).startsWith(QStringLiteral("An edge panel holds at most 20 icons; this one has 20.")));
     // With room for all of them the refusal had another reason.
     QCOMPARE(said(true, 9, 12, 3), QString());

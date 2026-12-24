@@ -1898,6 +1898,30 @@ private slots:
         const QString round = QStringLiteral("ellipse %1 %2, ring %3").arg(atTop).arg(atSide).arg(facing.x());
         QVERIFY2(qAbs(atTop - facing.x()) < 0.1 * facing.x(), qPrintable(round));
         QVERIFY2(qAbs(atSide - atTop) < 0.01 * atTop, qPrintable(round));
+
+        // So does that of a polygon and of a star, whose icons stand nearer
+        // the middle between its corners: a slot on, the first one has left
+        // its corner.
+        for (const QString &outline : {QStringLiteral("triangle"), QStringLiteral("star")})
+        {
+            scene->setProperty("wheelTravelTarget", 0.0);
+            scene->setProperty("wheelTravel", 0.0);
+            scene->setProperty("path", outline);
+            QTRY_VERIFY(objectValue(scene->property("activeSurfaceRenderer")) != nullptr);
+            renderer = objectValue(scene->property("activeSurfaceRenderer"));
+            QTRY_COMPARE(plainValue(renderer->property("generatedShape")).toMap().value(QStringLiteral("kind")).toString(),
+                         outline == QStringLiteral("star") ? outline : QStringLiteral("polygon"));
+            QTest::qWait(300);
+            const double onCorner = seen(false);
+            const QVariant before = plainValue(renderer->property("projectedEntryGeometry"));
+            scene->setProperty("wheelTravelTarget", 1.0);
+            scene->setProperty("wheelTravel", 1.0);
+            QTRY_VERIFY(plainValue(renderer->property("projectedEntryGeometry")) != before);
+            QTest::qWait(100);
+            const double offCorner = seen(false);
+            QVERIFY2(onCorner > 0.3 && qAbs(offCorner - onCorner) < 0.01 * onCorner,
+                     qPrintable(QStringLiteral("%1 %2 %3").arg(outline).arg(onCorner).arg(offCorner)));
+        }
     }
 
     // Picking the Top or Side panel

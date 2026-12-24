@@ -2198,10 +2198,11 @@ Item {
         const size = Math.max(1, Number(node.size) || 1)
         const sx = Math.max(1e-6, shownScaleX), sy = Math.max(1e-6, shownScaleY)
         const own = entryFrame.mapPositionFromScene(node.scenePosition)
-        // An ellipse's icons stand at different distances from its middle:
-        // its radius is the platform's, wherever the first icon has travelled.
         const aspect = generatedShape && generatedShape.kind === "ring" ? Number(generatedShape.aspect) || 1 : 1
-        const radius = aspect < 1 ? entryTrackRadius : Math.hypot(own.x / sx, own.y / sy)
+        // The platform's own radius, not the first icon's distance from its
+        // middle: on an ellipse, a polygon or a star that distance changes
+        // as the icons travel along the outline, and the room does not.
+        const radius = entryTrackRadius
         const plane = Math.max(1, layoutTrackRadius)
         if (!(radius > 0)) return 1
         const foot = sceneContent.mapPositionFromScene(node.scenePosition)
@@ -2210,8 +2211,8 @@ Item {
             return sceneContent.mapPositionFromScene(entryFrame.mapPositionToScene(Qt.vector3d(x, y, own.z))).plus(lift)
         })
         // A Möbius strip's track is its ∞, its strands at their heights;
-        // an ellipse's its outline; every other one a circle through the
-        // first icon.
+        // an ellipse's its outline; every other one a circle of the
+        // platform's radius.
         const mobius = generatedPlatform !== null && generatedPlatform.shape === "mobius"
         const trackScale = mobius ? generatedPlatform.track * platformScale : radius
         const ownLift = mobius ? PlatformGeometry.standLift("mobius", (entryGeometry[0] || ({})).progress) : 0

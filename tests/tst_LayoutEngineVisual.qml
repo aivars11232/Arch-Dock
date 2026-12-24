@@ -7,8 +7,9 @@ TestCase {
 
     name: "LayoutEngineVisual"
     when: windowShown
+    // Large enough for a spiral of 24 icons: a picture is cut off at the window.
     width: 760
-    height: 380
+    height: 600
 
     property string currentLayout: "horizontal"
     property int entryCount: 6
