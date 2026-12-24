@@ -45,6 +45,22 @@ are never touched, and nothing is packaged or published.
 | 13 | none (found with fault 30) | The private desktop's length step on a side edge |
 | 14 | none (the usual place; take-4 from fault 30's review) | Two panels at one end of an edge |
 | 15 | none (owner's 8 Dec ruling; length cut-off) | Fill, Fit content and Custom |
+| 16 | none (owner's 7 and 14 Dec rulings) | A panel set to a length grows with its icons |
+| 17 | none (owner's 22 Dec ruling) | No panel on an edge where Plasma's own panel stands |
+| 18 | 27 | A panel switched off or removed is gone from Plasma |
+| 19 | none (found items) | Visibility can be changed whatever the windows do |
+| 20 | none (found items) | Panel Studio offers nothing that cannot act |
+| 21 | none (found items) | Presets leave a panel on its edge; bars can try them |
+| 22 | none (found items) | Glow: reach, the screen's edge, where it is offered |
+| 23 | none (owner's 7 Dec ruling) | Icons on a decoration stand bare |
+| 24 | none (found items) | A side panel's dock beside a bottom panel |
+| 25 | none (owner's 7 Dec ruling) | A flat edge panel is thick enough for its decoration |
+| 26 | none (owner's 2 Dec ruling) | A 3D edge panel holds its decoration at full size |
+| 27 | none (found items) | A frame theme is as thick as its panel |
+| 28 | none (found items) | Very wide screens |
+| 29 | none (found items) | A free panel follows its size again |
+| 30 | none (found items) | Plasma no longer crashes when a panel with stands goes |
+| 31 | none (found items) | The river on a theme's own platform |
 
 The pictures and logs are in the audit folder
 (`/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`).
@@ -735,6 +751,7 @@ panels take; side panels were hit too.
   task.
 - Folder stands set to Same do not take the panel's stand glow colour, its
   glowing looks' palette or its Lightning background (on free panels too).
+  Corrected on 23 December (`BUG-SCAN-2026-12.md`, the fourth reading).
 - On 3D panels Panel Studio offers the folder stands' View angle and relief
   rows, which cannot act there; Folder item stands is offered on content
   that holds no folders (Tasks). For piece 6.
@@ -4205,6 +4222,7 @@ can be, is run whole only by Fill. A centred panel set to a length stands 8
 px to one side of the middle: Plasma moves a centred panel of a length of
 its own by the offset, and Arch Dock's usual offset is 8 (less where 8 px
 would take the panel past its screen's end).
+Since section 28 the most is 16,384 px.
 
 **What moves after the update.** Nothing saved changes its length or place:
 Fit content and Custom read as before. A panel set longer than its screen's
@@ -4374,3 +4392,525 @@ December).
 `tests/data/studio-truth-matrix.json`, `CMakeLists.txt`,
 `docs/KNOWN_LIMITATIONS.md`, `docs/CURRENT_STATE.md`,
 `docs/plasma-lifecycle.md`, `CHANGELOG.md`; this report.
+
+## 16. A panel set to a length grows with its icons
+
+### Report 1
+
+The owner's rulings of 7 and 14 December: an edge panel set to a length
+grows with its icons, the length set being its shortest; its icons are drawn
+smaller only when the whole edge is too short, and nothing is cut off. With
+it go the two notes on Fit content that section 14 left.
+
+**1. A panel stayed at its set length whatever it held.** Arch Dock wrote
+the length set for a panel as both of Plasma's length limits, so Plasma could
+not make the panel longer (`PanelWindowNativePlacement.cpp`). Its row was
+drawn smaller to fit, down to 16 px places, and cut past that; a skin's or a
+baked theme's artwork kept its own length and hung out of the panel; and the
+icons were drawn at their full size on places made smaller, so they
+overlapped. Severity: medium. It takes more icons than the length set holds.
+
+**2. A panel after one that fits its content stood over it.** The usual
+place counted the length saved for the earlier panel, not the one it shows.
+Severity: medium.
+
+**3. Fit content could put a panel over another.** Plasma stands a panel that
+fits its content at its corner whatever its offset, and Panel Studio offered
+it there too. Severity: low.
+
+**Change: the edge's plan** (`src/PanelPlacement.h`, `.cpp`). One function,
+`planEdge`, works out where the switched-on panels of an edge stand and how
+far each may grow, from the panels in their listed order and the other panel
+windows KWin shows across that edge. A panel gets its set length as Plasma's
+shorter limit and the free room ahead of it as the longer one, 8 px clear of
+the screen's end and of the next panel. Where its icons need more, it moves
+itself back into the free room behind it; a centred panel that is blocked
+leaves the middle. The other panels stay. A panel set longer than its free
+room stands over what is in its way, as little as it can.
+
+**Change: what Plasma is asked for** (`PanelWindowNativePlacement.cpp`,
+`PanelWindow.h`, `PanelWindow.cpp`, `PlasmaPanelAdapter.cpp`). The longer
+limit is written before the shorter one, and Plasma's own length is no longer
+written, as it follows the panel's content. The edge is planned again when a
+dock reports another length or KWin's panel windows change, and only the
+panels that differ are written. The usual place counts the length an earlier
+panel shows.
+
+**Change: Plasma's edit mode** (`PlasmaPanelEdit.h`). Only the
+shortest-length handle sets the panel's length; the longest one is put back
+to the room, and a move to another edge keeps the length set.
+
+**Change: the dock** (`plasma-dock-widget/contents/ui/main.qml`,
+`DockWindowPolicy.js`, `PanelScene.qml`, `LayoutEngine.js`). The dock asks
+Plasma for its whole look at full size, its skin's or baked platform's ends
+included, whatever the panel's length is. Where the panel cannot be that
+long, the whole look is drawn smaller until it fits, below 16 px too, and the
+icons, their stands' room and their hops with it. A panel that fits its
+content does the same past its whole edge. While Plasma makes the panel
+longer for an added icon the row keeps its size and its place (without this
+it was drawn at 87% for about 240 ms at each added icon); only a panel still
+too short after 400 ms has its row drawn smaller.
+
+**Change: Panel Studio** (`PanelWindowSettings.cpp`, `SettingsPopup.qml`,
+`LivePanelPreview.qml`). Fit content is offered only where no panel stands
+before the panel at its corner, and a panel that fits its content is offered
+no such edge or corner. Custom's description says the panel is at least as
+long as set. The preview grows as the panel does, up to its screen's side.
+
+**Change: a preset's trial** (`PanelWindowPresets.cpp`). Putting a panel back
+after a trial no longer writes and compares Plasma's own length, which on a
+grown panel follows its content.
+
+**Change: at most 20 icons on an edge panel** (the owner's ruling of 22
+December, on a picture of 30 icons drawn small: "Make max 20 icon Limit,
+excluding the widgets"). Edge panels that share their launchers hold 20 of
+them together, an Empty edge panel 20 of its own; a drop or a pin that would
+pass that is refused whole, and the panel says why. Widgets do not count.
+Neither does an open application that is not pinned: it still shows, so its
+window can be reached. A panel that already holds more keeps them
+(`PanelIconCapacity`, `DockModel`, `PanelWindowEntries.cpp`,
+`PanelContentTransaction.cpp`, `main.qml`).
+
+**Found on the way: a panel in front of another on the same edge.** The plan
+counted every window KWin shows across the edge as in the way, one lying
+nearer the edge or further in than the panel too, so a full-width Plasma
+panel on the same edge kept a centred Arch Dock panel from growing at all.
+Only a window that reaches the depth the panel itself stands at is in its way
+now.
+
+**Found on the way: the later of two panels on one edge could hang off it.**
+Of two Always visible panels on one edge the later one sometimes stood 76 to
+92 px away from the edge, past the first one's room, and stayed there. Plasma
+lets only the thickest panel of an edge keep room, and asks a panel about it
+only after that panel itself moved: when the arriving panel gets the room, the
+first one is not asked to give it up. It was seen by chance with panels of one
+thickness; by Plasma's own code it is certain when the later one is thicker
+(read there, not measured on the code before the fix). Severity: medium. Arch
+Dock now sees that KWin shows a panel away from the edge Plasma holds it at,
+and after 0.7 s makes Plasma decide again for the Arch Dock panels on that
+edge.
+
+**The owner's answers** (14 December): with a flexible spacer the panel runs
+to the end of its room; only the shortest-length handle sets the length; a
+grown panel moves itself back into free room and the others stay; the gaps
+are 8 px.
+
+**A correction to section 15.** It said a centred panel set to a length
+stands 8 px to one side of the middle. That was read in Plasma's code and not
+measured. KWin stands a centred panel in the very middle (measured on the
+private desktop: 448 px long at 416, and 1,096 px at 92, on a side of 1,280);
+only Plasma's own reckoning for popups and for what a dodging panel gives way
+to is 8 px off. `KNOWN_LIMITATIONS.md` and `CURRENT_STATE.md` are put right.
+
+**Written limits** (`docs/KNOWN_LIMITATIONS.md`): a preset, a profile, a
+script and Plasma's own edit mode can still put a panel that fits its content
+over another one; many open applications beside 20 pinned icons can still make them small; the
+ruler's position handle cannot pull a growing panel from one end into the
+middle (the Alignment menu can); Panel Studio's preview does not know the
+other panels on the edge; no panel grows past 4,096 px.
+
+**What moves after the update.** A panel set shorter than its icons need
+becomes longer. A panel after one that fits its content or has grown moves
+along, past it. A panel that Plasma left standing over another at its corner
+stands past it, keeping its own Offset. A centred panel too long for the free
+room on both sides leaves the middle. Nothing saved changes.
+
+**Test first.** On the code before the fix (2aab6e6) the private desktop's
+new step fails in five of its six checks: the panel set to 120 px stays 120 px
+long with six icons more, its icons drawn over each other, and with thirty;
+a panel after one that fits its content is drawn over it. The preset trial
+test, the planner's rows for a panel in front of another (3 of 4), the
+preview, scene, baked platform and layout tests of the fit failed there or on
+the state before their part was written (`oldcode/`). The hanging later panel
+was caught by the side-by-side step of section 14, which stopped with KWin's
+windows printed: the later panel at y 520 where Plasma held it at 612.
+
+**Verified.** The new step on the private desktop passes: a panel set to
+120 px grows for six icons and for twenty and draws every icon inside it, one
+icon more is refused with a notice, a panel at the end of a side edge moves
+itself back into free room, and a later panel at a corner stands past the
+earlier one. The planner's, the adapter's, the preset trial's and the dock's
+own tests pass with it, and so does the whole test run named in section 17.
+Panels of a length were also grown and shrunk over restarts of Plasma and of
+Arch Dock: a panel that a
+hull had made 149 px thick stood at 149 px after each, and at its usual 76 px
+once the hull was gone. With twenty icons all are drawn whole, and one more is
+refused.
+
+**Pictures.** `panel-grows/p16-before-after.png`, the top edge of the
+private desktop, the code before the fix on the left, under a red TEST VIEW
+banner: a panel set to 120 px with six icons added; thirty icons before, and
+the twenty it takes now; and a second panel at the corner of one that fits
+its content. The screen is 1,280 px wide, so twenty icons are drawn at 0.84
+of their size there; a 1,920 px one has room for them at full size at the
+usual icon sizes.
+
+Sections 17 to 31 were written and tested together, on 22 and 23 December.
+Another program ran on the owner's PC in those days and was not to be
+disturbed, so the builds and the tests ran in cloud machines, with KWin and
+Plasma on a private desktop drawn by software. On the finished code 163 of
+166
+tests passed: all 133 that need no desktop, the 252 checks of Panel Studio
+and
+the panels, and 29 of the 32 on a private desktop. What the other three are
+is
+said at the end of section 31.
+
+## 17. No Arch Dock panel on an edge where Plasma's own panel stands
+
+### Report 1
+
+The owner's ruling of 22 December: "If there's plasma panel, it shouldn't
+be
+possible to put Arch Dock panel on same edge at all, problem solved."
+
+**What was wrong.** Arch Dock counted only its own panels on an edge, so
+its
+panel and Plasma's could be put on one edge and lie over each other.
+
+**What changed.** A switched-on panel is refused an edge of a screen where
+it
+does not stand already and where a Plasma panel without Arch Dock's mark
+stands. It is asked before anything changes, for every way there: adding a
+panel or bar, Panel Studio, a script, a move in Plasma's edit mode,
+switching
+on, making a panel a bar, a preset's trial and a profile. Panel Studio's
+Edge
+no longer offers such an edge, and Panel Studio and Profiles say why. A
+preset
+made for such an edge leaves a panel where it is and puts a new one on the
+opposite edge. A panel that shared an edge before the update stays, and
+where
+Plasma does not answer nothing is refused.
+
+**Verified.** New tests: every way to an edge with Plasma's panel is
+refused with the reason, nothing changed, and Studio's list leaves the edge
+out. On the private desktop Plasma's own panel is moved to the top edge: no
+panel is added there and none moves there; a profile with a panel for such
+an edge is refused, and applied once Plasma's panel is gone.
+
+## 18. A panel switched off or removed is gone from Plasma (fault 27)
+
+### Report 1
+
+The owner's ruling of 7 December: "If I remove panel / switch off, it
+should
+be removed not mearly hidden."
+
+**What was wrong.** A switched-off Bottom, Top or Side panel was only
+hidden.
+Plasma cannot hide a panel for good, so it slid in at its edge when the
+pointer came there, and it counted as standing there. Severity: medium.
+
+**What changed.** Such a panel loses its Plasma panel at once, with the
+widgets in it, and gives its edge back. Arch Dock keeps its settings and
+makes
+it again when it is switched on or its edge is picked on the new-panel
+page.
+Where Plasma does not remove it, it is hidden as before, and Arch Dock
+tries
+again. A new Plasma panel is put on its own edge by the script that makes
+it,
+so it is never seen on another one first.
+
+**What happens once at the update.** Panels already switched off are
+removed
+from Plasma the first time Arch Dock starts.
+
+**Verified.** New tests, which fail on the code before: the panel's own
+Plasma panel is gone, its edge free, its settings kept, and it stands there
+again when switched on; a removal Plasma does not carry out hides the panel
+and is tried again. On the private desktop the same with a real Plasma,
+also over restarts of Plasma and of Arch Dock (gone after both, nothing
+slides in when the pointer is pushed at that edge, and as thick as before
+when switched on again).
+
+## 19. A panel's Visibility can be changed whatever the windows do
+
+### Report 1
+
+Found while testing fault 26. Going from Hide for maximized windows to
+Always
+visible, or back, was refused and rolled back while the windows had the
+panel
+shown anyway. What Arch Dock remembered of Plasma's panel held whether it
+hides, not the mode it hides for, so a new mode with the same hiding looked
+like no change. The mode is remembered now.
+
+**Verified.** New test with the windows' four states and both directions.
+
+## 20. Panel Studio offers nothing that cannot act
+
+### Report 1
+
+Of the items the owner had fixed on 7 December ("fix all found items").
+"Make
+it an Arch Dock bar" on General did nothing unless Plasma was cutting the
+panel's look; it acts on every edge panel Plasma holds and shows now.
+Folder
+item stands were offered on a panel of running applications, which opens no
+folders, their View angle on a 3D panel, which stands them at the panel's
+own
+angle, and the relief of their picture, which is not drawn: none of these
+is
+offered now.
+
+**Verified.** New tests for each of the three offers and for the bar
+button.
+
+## 21. A preset leaves a panel on its edge, and bars can try presets
+
+### Report 1
+
+**What was wrong.** A preset holds the edge it was made for, mostly the
+bottom, and took the panel there. On one of Arch Dock's own bars a preset
+could not be tried at all: the trial asked for the bar's mark in Plasma,
+where
+a bar has none.
+
+**What changed.** A preset gives an edge panel its look, thickness and
+length
+on the edge the panel has; only a new panel goes to the preset's own edge.
+A
+bar tries presets as a Plasma panel does: shown at once, put back on
+Cancel,
+kept on Apply.
+
+**Verified.** New tests: a preset made for the bottom tried on a panel at
+the left leaves it there, on trial, on Cancel and on Apply; a bar tries,
+puts back and keeps a preset.
+
+## 22. Glow: reach, the screen's edge, and where it is offered
+
+### Report 1
+
+- A 3D holographic panel's glow reaches as far as its own Glow reach says.
+  That setting did nothing before, so at its usual 75 % the glow now
+reaches
+  further than it did.
+- A bar standing off the screen's edge keeps its glow on that side: its
+window
+  covers as much of the gap as the glow shines into, and clicks pass
+through
+  there.
+- Panels > Glow is offered only where the panel is drawn with it: not on a
+  holographic panel, on a free panel's segments, or on a look or 3D texture
+  that takes no glow.
+
+**Verified.** New tests for the reach, the bar's window over its gap with
+clicks passing through, and where the setting is offered. The 3D glow
+itself can be judged only with a graphics card. Measured on the owner's, as
+lit pixels on the desktop round the panel without and with glow: the
+holographic panel 1,604 and 6,042, a decorated one 822 and 2,441, stands
+415 and 14,566, stands on a holographic panel 344 and 11,556.
+
+## 23. Icons on a decoration stand bare until a tile is picked
+
+### Report 1
+
+The owner's pick of 7 December, for free panels too. Since every icon with
+tiles stands in one, the panel's own tile, or a 3D panel's bubble, was
+drawn
+under icons on a decoration as well. An icon on a decoration now has no
+tile
+unless one is picked for it: a custom tile, an icon style with a tile of
+its
+own, a texture or thickness on a flat panel, or the icon's own switch. A
+tile
+shape alone picks none, as presets set one. Panel Studio hides the settings
+of
+a tile that is not drawn and says so on Tile appearance.
+
+**Verified.** The owner approved the icons standing bare on the whole flat
+hull by picture on 23 December. New tests for free and edge panels, flat
+and 3D, and for what Panel Studio shows.
+
+## 24. A side panel's dock keeps its place beside a bottom panel
+
+### Report 1
+
+The 28 px jump noted in section 11. Beside a bottom panel, a side panel's
+dock
+moved along its panel each time it went between the panel's window and the
+see-through window over it. KWin centres a side panel in the room the other
+edges' panels leave, and Qt is not told. The see-through window now lays
+the
+dock where KWin shows the panel.
+
+**Verified.** The private desktop's test of a side panel beside a bottom
+panel measures the icons in both windows: no jump now.
+
+## 25. A flat edge panel is thick enough for its decoration
+
+### Report 1
+
+The owner's ruling of 7 December: the panel grows, the icons keep their
+size.
+
+**What was wrong.** A decoration that rises past the band its icons stand
+on
+(the Raptor Hull's launcher seat, arches, spires, a crown) was squeezed
+into
+the panel's thickness: at the usual settings the hull was drawn at about a
+third of its designed width.
+
+**What changed.** The band is as wide as the thickness set, and what rises
+past
+it is added to the panel, up to half the screen. With the Raptor Hull a
+panel
+of 76 px becomes about 148 px. A thickness dragged in Plasma's edit mode is
+read as the one set. Panel Studio's preview shows the same. Arch Dock's own
+bars are unchanged.
+
+**Verified.** The owner approved the whole flat hull by picture on 23
+December, with and without stands (evidence/EDGE-FIX/hull-approved-23dec/).
+New tests for the thickness asked of Plasma, for each kind of tall
+decoration, for one that asks for nothing, and for Plasma's edit mode; they
+fail on the code before.
+
+## 26. A 3D edge panel holds its decoration at full size
+
+### Report 1
+
+The owner's ruling of 2 December (the full-size hull, not the squeezed
+one).
+In 3D the decoration kept its size, but nothing measured it, so its ends
+and
+whatever rose past the panel were cut off, and on a top panel and one of
+the
+side panels its tall parts faced the screen's edge. The panel now asks for
+the
+thickness and the room at its ends that the decoration needs, and the tall
+side faces into the screen on every edge. Even a plain band makes a 3D
+panel
+about 11 px thicker.
+
+**Verified.** New tests: every 3D decoration on every edge is drawn whole,
+measured on the picture, and faces into the screen. On the owner's graphics
+card the tests of this pass, and before and after pictures were taken of
+the Raptor Hull on three edges: whole, where its lens and its ends were cut
+off before (evidence/EDGE-FIX/panel-grows/for-owner-23dec/). They also show
+a fault older than this work: in 3D eleven decorations miss some round
+parts, as the hull's arms, which are three loose bits on each side. A fix
+was tried and pictured; it waits for the owner's word.
+
+## 27. A frame theme is as thick as its panel
+
+### Report 1
+
+**What was wrong.** A theme that frames the row was sized by the room icons
+grow and hop in, so it came out two to three times as thick as the panel:
+its
+rims were cut off and its ends stretched far past the icons.
+
+**What changed.** On a top or bottom panel the frame is as thick as the
+panel,
+with the row centred inside it. The icons keep their size, so the panel
+grows
+for the frame as it does for a decoration: a panel of 76 px with icons of
+52 px
+becomes about 125 px. The live icons are told how small their places are
+inside a frame; on Arch Dock's own bars they were drawn at full size over
+smaller places.
+
+Found by the tests afterwards: a panel looked over before its dock had told
+how thick the new theme needs it stayed as thick as it was, also when the
+theme then needed less (a theme tried on a thicker panel). It is now placed
+again once the dock has told.
+
+**Verified.** New tests for the frame's thickness, the row inside it, the
+preview and a theme tried and taken back; they fail on the code before.
+
+## 28. Very wide screens
+
+### Report 1
+
+The owner's choice of 8 December: its own piece. One bound of 4,096 px held
+every size and the Offset, so on a wider screen an edge panel could not be
+set
+longer, grow longer with its icons, or stand further along. The length and
+Offset now reach as far as the screen does, up to 16,384 px. What is asked
+of
+Plasma on smaller screens stays the same.
+
+**Verified.** New tests on a made-up screen 7,680 px wide; on narrower
+screens every value asked of Plasma is the one asked before.
+
+## 29. A free panel follows its size again after a moment without room
+
+### Report 1
+
+**What was wrong.** Found by the preset test. Plasma's desktop makes a
+widget
+larger as it asks for more, but only one it holds a place for. A free panel
+that asked for more than the desktop had free, when just made or while a
+preset was tried on it, was left at the size it had, and Plasma followed it
+no
+more, also when it then asked for less.
+
+**What changed.** Shortly after its size changes such a panel asks Plasma
+to
+place it again, as Plasma does itself for the widgets it holds. A panel
+Plasma
+holds, one that is large enough, and one being moved in Plasma's edit mode
+are
+left alone.
+
+**Verified.** New tests for the size asked again, and for the three cases
+left alone. The preset test on the private desktop, which found it, passes.
+
+## 30. Plasma no longer crashes when a panel with stands is removed
+
+### Report 1
+
+**What was wrong.** Found by the tests. When a panel with stands, holograms
+or
+growing icons was switched off, Plasma sometimes crashed and started again.
+The
+dock of such a panel is drawn in a clear window over the panel, and that
+window
+was hidden in the very moment Plasma was still taking the panel apart. The
+half-gone panel noticed that and let go of the same memory twice (Plasma
+6.8.4). Removing the panel with Plasma's own menu took the same way.
+
+**What changed.** The clear window is now hidden a moment later, when
+Plasma is
+done with the panel.
+
+**Verified.** The crash's memory picture names the window and the panel.
+The
+old code crashed on the private desktop; with the change none of 8 runs
+did.
+In the whole run on the finished code, 6 more runs of the longest desktop
+test, Plasma did not crash either.
+
+## 31. The river shows on a theme's own platform with every graphics driver
+
+### Report 1
+
+**What was wrong.** Found by the tests. On a 3D panel whose platform comes
+from
+a theme file, the river could be drawn as plain sky, without its bed and
+the
+icons' mirror images. It depends on the graphics driver: seen with software
+drawing, not on the owner's graphics card.
+
+**What changed.** The water on such a platform is calculated without the
+piece
+of data the theme file does not have. Arch Dock's own shapes are unchanged.
+
+**Verified.** The two checks of the mirror images, which found it, pass
+with software drawing with both theme platforms. On the owner's graphics
+card the river's pixels were checked with both, at every quality, and pass.
+
+**The three tests that did not pass.** The run through folders and panels
+on a private desktop stopped in 3 of 6 runs, each time at another step. Two
+of those steps did not wait long enough and now do. The third is Plasma's
+own: about one time in ten it keeps the room of a panel that hides, because
+it sends the change to KWin without finishing it, until the pointer comes
+back. The test no longer takes that for Arch Dock's fault. The run along
+the panels' paths measured the Star against its old notches; the test was
+wrong. The two glow checks failed only with software drawing: light round a
+clear picture turned into white clouds. That was a real fault on some
+graphics drivers and is described in LOOKS-AND-LIGHT-2026-12.md. The result
+of the last full run, on the finished program, is in BUG-SCAN-2026-12.md.

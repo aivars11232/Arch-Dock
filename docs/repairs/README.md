@@ -52,6 +52,14 @@ The fixes of those faults, which the owner asked for on 30 November, are
 one running report, `EDGE-PANEL-FIXES-2026-11.md`, with a section per piece;
 their evidence is in `/mnt/F/archdock-audit-2026-10-08/evidence/EDGE-FIX/`.
 
+The rest of what 0.1.1-57 brings is in three reports of December 2026:
+
+| File | Work |
+|---|---|
+| `PROFILE-AND-STUDIO-FIXES-2026-12.md` | The four profile faults, and what they showed in Panel Studio |
+| `LOOKS-AND-LIGHT-2026-12.md` | Real plasma, textured 3D decorations, upright icons, the opening of a blade, and the lighter program |
+| `BUG-SCAN-2026-12.md` | The search for faults over the whole program before the release, with each cause, correction and check |
+
 These files are operational records, like `docs/CURRENT_STATE.md`:
 `tools/prepare-arch-source.py` leaves everything under `docs/repairs/` out of
 the source export and the package, and `source-exporter-test` checks that.

@@ -1,6 +1,6 @@
 # Arch Dock current state
 
-## Bug scan: about 260 faults corrected — 2026-12-24
+## Bug scan: more than 270 faults corrected — 2026-12-24
 
 Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
@@ -16,8 +16,9 @@ those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
 that round's corrections alone, found 4. Pictures of every shape in every look
 showed 4 more, and a tenth reading, of the last corrections, 5 rare ones. The
-list with each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs
-to know:
+list with each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
+whole test set, 167 tests, passed on the final program (e2f4a52) at the first
+try, on three machines that draw in software. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
   its token (`candidate-rollback-failed`), and the next pass finds it by that
