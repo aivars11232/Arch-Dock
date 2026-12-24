@@ -80,16 +80,19 @@ private slots:
         const QString prepared = m_root.filePath(QStringLiteral("prepared.adicon"));
         QVERIFY(saveIconObject(object, prepared));
         // The stand-in helper: each picture's object is the prepared one,
-        // none at all while a file named `fail` is there.
+        // none at all while a file named `fail` is there; with one named
+        // `refuse` it has too little memory for now.
         m_log = m_root.filePath(QStringLiteral("helper.log"));
         const QString helper = m_root.filePath(QStringLiteral("helper.sh"));
         QFile script(helper);
         QVERIFY(script.open(QIODevice::WriteOnly));
         script.write(QStringLiteral("#!/bin/sh\necho \"$@\" >> '%1'\n"
                                     "[ -e '%2' ] && exit 4\n"
+                                    "[ -e '%4' ] && exit 5\n"
                                     "[ \"$1\" = --remove-unreadable ] && shift\n"
                                     "while [ $# -ge 2 ]; do cp '%3' \"$2\"; shift 2; done\n")
-                         .arg(m_log, m_root.filePath(QStringLiteral("fail")), prepared)
+                         .arg(m_log, m_root.filePath(QStringLiteral("fail")), prepared,
+                              m_root.filePath(QStringLiteral("refuse")))
                          .toLocal8Bit());
         script.close();
         QVERIFY(script.setPermissions(script.permissions() | QFileDevice::ExeOwner));
@@ -135,7 +138,7 @@ private slots:
     }
 
     // A picture the helper fails is left without an object, and is not
-    // asked for again while the program runs.
+    // asked for again at once.
     void failedPicturesStayWithout()
     {
         QFile fail(m_root.filePath(QStringLiteral("fail")));
@@ -155,6 +158,53 @@ private slots:
         QTest::qWait(500);
         QVERIFY(!again.ready());
         QCOMPARE(helperRuns(), runs);
+    }
+
+    // The helper has too little memory for now: the icon does without, and
+    // gets its object later by itself. Until then the helper is not started
+    // for that picture, for another icon either.
+    void refusedPicturesComeLater()
+    {
+        QFile refuse(m_root.filePath(QStringLiteral("refuse")));
+        QVERIFY(refuse.open(QIODevice::WriteOnly));
+        refuse.close();
+        qputenv("ARCHDOCK_ICON_OBJECT_RETRY_MS", "2500");
+        const QString green = picture(QStringLiteral("green.png"), Qt::green);
+        const int runs = helperRuns();
+        IconModel model;
+        QSignalSpy making(&model, &IconModel::makingChanged);
+        model.setIconSource(green);
+        QTRY_COMPARE_WITH_TIMEOUT(making.count(), 2, 10000);
+        QVERIFY(!model.making());
+        QVERIFY(!model.ready());
+        QVERIFY(refuse.remove());
+        IconModel another;
+        another.setIconSource(green);
+        QTest::qWait(500);
+        QCOMPARE(helperRuns(), runs + 1);
+        QTRY_VERIFY_WITH_TIMEOUT(model.ready() && another.ready(), 15000);
+        QCOMPARE(helperRuns(), runs + 2);
+        qunsetenv("ARCHDOCK_ICON_OBJECT_RETRY_MS");
+    }
+
+    // A helper that fails each time without a verdict on the picture is
+    // started a few times more, and then no longer.
+    void retriesEnd()
+    {
+        QFile fail(m_root.filePath(QStringLiteral("fail")));
+        QVERIFY(fail.open(QIODevice::WriteOnly));
+        fail.close();
+        qputenv("ARCHDOCK_ICON_OBJECT_RETRY_MS", "50");
+        const int runs = helperRuns();
+        IconModel model;
+        model.setIconSource(picture(QStringLiteral("magenta.png"), Qt::magenta));
+        QTRY_COMPARE_WITH_TIMEOUT(helperRuns(), runs + 4, 15000);
+        QTest::qWait(500);
+        QCOMPARE(helperRuns(), runs + 4);
+        QVERIFY(!model.making());
+        QVERIFY(!model.ready());
+        QVERIFY(fail.remove());
+        qunsetenv("ARCHDOCK_ICON_OBJECT_RETRY_MS");
     }
 
     // An icon showing its object is given another picture, which has none:

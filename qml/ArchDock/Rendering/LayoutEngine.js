@@ -304,8 +304,10 @@ function pathWindow(layout, count, rawGeometry) {
 // not one track; the star and the spiral keep their own paths.
 function curvedTrack(resolvedLayout, geometry, polygonSides) {
     const radius = geometry.trackRadius > 0 ? geometry.trackRadius : geometry.radius;
-    if (["circular", "ring", "ellipse"].includes(resolvedLayout))
+    if (["circular", "ring"].includes(resolvedLayout))
         return { closed: true, length: 2 * Math.PI * radius };
+    if (resolvedLayout === "ellipse")
+        return { closed: true, length: ellipseLength() * radius };
     if (resolvedLayout === "mobius")
         return { closed: true, length: mobiusLength() * radius * mobiusReach };
     if (["polygon", "triangle", "square", "pentagon", "hexagon",
@@ -570,6 +572,66 @@ function polygonPoint(progress, sides, radius) {
     };
 }
 
+// An ellipse is drawn this tall against its width. PanelIconCapacity.cpp
+// measures its room by the same outline.
+var ellipseHeight = 0.62;
+var ellipseTable = null;
+// The angles round an ellipse of radius 1 with the outline's length up to
+// each, clockwise from its top.
+function ellipseSamples() {
+    if (ellipseTable)
+        return ellipseTable;
+    const steps = 720;
+    const points = [];
+    let length = 0, before = null;
+    for (let step = 0; step <= steps; ++step) {
+        const turn = -Math.PI / 2 + 2 * Math.PI * step / steps;
+        const point = { x: Math.cos(turn), y: Math.sin(turn) * ellipseHeight };
+        if (before)
+            length += Math.hypot(point.x - before.x, point.y - before.y);
+        points.push({ turn: turn, along: length });
+        before = point;
+    }
+    ellipseTable = { points: points, length: length };
+    return ellipseTable;
+}
+// The length of the outline for a radius of 1.
+function ellipseLength() {
+    return ellipseSamples().length;
+}
+// The point `progress` (0 to 1) of the way along an ellipse's outline from
+// its top. Equal shares are equal lengths: equal angles would crowd the
+// entries at its two narrow ends.
+function ellipsePoint(progress, radius) {
+    const at = alongSamples(ellipseSamples(), progress);
+    const turn = at.from.turn + (at.to.turn - at.from.turn) * at.share;
+    const x = Math.cos(turn) * radius, y = Math.sin(turn) * radius * ellipseHeight;
+    return {
+        x: x,
+        y: y,
+        tangent: Math.atan2(Math.cos(turn) * ellipseHeight, -Math.sin(turn)) * 180 / Math.PI,
+        radial: Math.atan2(y, x) * 180 / Math.PI
+    };
+}
+
+// The two samples of a table (`points` with their length `along` the line)
+// that the place `progress` (0 to 1) of the way along it lies between, and
+// how far it is from the one to the other (`share`).
+function alongSamples(table, progress) {
+    const target = wrapped(finite(progress, 0), 1) * table.length;
+    let low = 0, high = table.points.length - 1;
+    while (high - low > 1) {
+        const middle = (low + high) >> 1;
+        if (table.points[middle].along <= target)
+            low = middle;
+        else
+            high = middle;
+    }
+    const from = table.points[low], to = table.points[high];
+    return { from: from, to: to,
+             share: to.along > from.along ? (target - from.along) / (to.along - from.along) : 0 };
+}
+
 // The star is the Star of David: two equilateral triangles laid over each
 // other, six tips with the notches where the triangles' edges cross,
 // 1 / √3 of the way out from the middle to a tip. A 3D panel's generated
@@ -645,18 +707,8 @@ function mobiusLength() {
 // band's one edge. `lift` is how far the band stands above its plane, -1 to
 // 1: the strand passing flat over the crossing is above the twisting one.
 function mobiusPoint(progress, reach) {
-    const table = mobiusSamples();
-    const target = wrapped(finite(progress, 0), 1) * table.length;
-    let low = 0, high = table.points.length - 1;
-    while (high - low > 1) {
-        const middle = (low + high) >> 1;
-        if (table.points[middle].along <= target)
-            low = middle;
-        else
-            high = middle;
-    }
-    const a = table.points[low], b = table.points[high];
-    const share = b.along > a.along ? (target - a.along) / (b.along - a.along) : 0;
+    const place = alongSamples(mobiusSamples(), progress);
+    const a = place.from, b = place.to, share = place.share;
     const x = (a.x + (b.x - a.x) * share) * reach;
     const y = (a.y + (b.y - a.y) * share) * reach;
     const twist = Math.sin(Math.PI * finite(progress, 0));
@@ -774,13 +826,11 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
         radial = radians * 180 / Math.PI;
         tangent = radial + 90;
     } else if (resolvedLayout === "ellipse") {
-        const radians = -Math.PI / 2 + closedProgress * Math.PI * 2;
-        x = centerX + Math.cos(radians) * geometry.radius - size / 2;
-        y = centerY + Math.sin(radians) * geometry.radius * 0.62 - size / 2;
-        radial = Math.atan2(y + size / 2 - centerY,
-                            x + size / 2 - centerX) * 180 / Math.PI;
-        tangent = Math.atan2(Math.cos(radians) * geometry.radius * 0.62,
-                             -Math.sin(radians) * geometry.radius) * 180 / Math.PI;
+        const local = ellipsePoint(closedProgress, geometry.radius);
+        x = centerX + local.x - size / 2;
+        y = centerY + local.y - size / 2;
+        tangent = local.tangent;
+        radial = local.radial;
     } else if (resolvedLayout === "radial") {
         const radians = (-150 + progress * 300) * Math.PI / 180;
         x = centerX + Math.cos(radians) * geometry.radius - size / 2;
@@ -1420,7 +1470,7 @@ function surface(layout, rawGeometry, rawAngle, polygonSides) {
                 local = {
                     x: Math.cos(radians) * radius,
                     y: Math.sin(radians) * radius
-                        * (resolvedLayout === "ellipse" ? 0.62 : 1)
+                        * (resolvedLayout === "ellipse" ? ellipseHeight : 1)
                 };
             }
             points.push(rotate(

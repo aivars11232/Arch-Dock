@@ -1818,7 +1818,8 @@ private slots:
             PanelScene {
                 required property string glyphFixture
                 property real pitch: 30
-                panelDefinition: ({rendererTier: "true3d", layout: "circular", layoutRadius: 150,
+                property string path: "circular"
+                panelDefinition: ({rendererTier: "true3d", layout: path, layoutRadius: 150,
                                    scene3DQuality: "low", iconSize: 48, spacing: 8, layoutPadding: 10,
                                    scene3DCameraPitch: pitch, scene3DCameraYaw: 0,
                                    scene3DTransitions: false, scene3DFloat: false})
@@ -1877,6 +1878,26 @@ private slots:
         QVERIFY2(qAbs(steeper.x() - facing.x()) < 0.1 * facing.x(), qPrintable(values));
         QVERIFY2(steep.y() < 0.75 * facing.y() && steep.y() > 0.25 * facing.y(), qPrintable(values));
         QVERIFY2(steeper.y() < steep.y(), qPrintable(values));
+
+        // An ellipse as wide gets the same share of its own outline, and it
+        // stays the same with its icons a quarter of the way round, the first
+        // one at its side instead of its top.
+        scene->setProperty("pitch", 0.0);
+        scene->setProperty("path", QStringLiteral("ellipse"));
+        QTRY_VERIFY(objectValue(scene->property("activeSurfaceRenderer")) != nullptr);
+        renderer = objectValue(scene->property("activeSurfaceRenderer"));
+        QTRY_COMPARE(plainValue(renderer->property("generatedShape")).toMap().value(QStringLiteral("aspect")).toDouble(), 0.62);
+        QTest::qWait(300);
+        const double atTop = seen(false);
+        const QVariant resting = plainValue(renderer->property("projectedEntryGeometry"));
+        scene->setProperty("wheelTravelTarget", 2.0);
+        scene->setProperty("wheelTravel", 2.0);
+        QTRY_VERIFY(plainValue(renderer->property("projectedEntryGeometry")) != resting);
+        QTest::qWait(100);
+        const double atSide = seen(false);
+        const QString round = QStringLiteral("ellipse %1 %2, ring %3").arg(atTop).arg(atSide).arg(facing.x());
+        QVERIFY2(qAbs(atTop - facing.x()) < 0.1 * facing.x(), qPrintable(round));
+        QVERIFY2(qAbs(atSide - atTop) < 0.01 * atTop, qPrintable(round));
     }
 
     // Picking the Top or Side panel
@@ -4523,12 +4544,21 @@ void RendererCapabilityTest::decorationsStandAsSolids()
             const QVariantMap axes = plainValue(frameValue).toMap();
             const QVector3D origin = axes.value("origin").value<QVector3D>();
             const QVariantList flat = plainValue(node->property("outlineVertices")).toList();
+            // Bend turns its far half about the middle, as its shader does.
+            const double turn = renderer->property("platformFold").toDouble() * M_PI / 2;
             for (qsizetype at = 0; at + 2 < flat.size(); at += 3)
             {
+                double y = flat.at(at + 1).toDouble(), z = flat.at(at + 2).toDouble();
+                if (y > 0)
+                {
+                    const double level = y;
+                    y = level * std::cos(turn) - z * std::sin(turn);
+                    z = level * std::sin(turn) + z * std::cos(turn);
+                }
                 const QVector3D place = origin
                     + (axes.value("x").value<QVector3D>() - origin) * flat.at(at).toFloat()
-                    + (axes.value("y").value<QVector3D>() - origin) * flat.at(at + 1).toFloat()
-                    + (axes.value("z").value<QVector3D>() - origin) * flat.at(at + 2).toFloat();
+                    + (axes.value("y").value<QVector3D>() - origin) * float(y)
+                    + (axes.value("z").value<QVector3D>() - origin) * float(z);
                 QVector3D point;
                 if (!projectScenePoint(objectValue(renderer->property("viewport")), place, point)) return QRectF();
                 const QRectF spot(point.x() - 0.5, point.y() - 0.5, 1, 1);
@@ -4538,18 +4568,47 @@ void RendererCapabilityTest::decorationsStandAsSolids()
         };
         const auto drawnBounds = [&]() { return renderer->property("drawnBounds").toRectF(); };
         QTRY_VERIFY_WITH_TIMEOUT(decorationSeen().width() > scene->width() && drawnBounds().contains(decorationSeen()), 60000);
-        QTest::qWait(500);
+        // Settled, it neither grows nor shrinks again.
+        QSignalSpy resized(renderer, SIGNAL(overflowXChanged()));
+        QVERIFY(resized.isValid());
+        bool settled = false;
+        for (int second = 0; second < 10 && !settled; ++second)
+        {
+            resized.clear();
+            QTest::qWait(1000);
+            settled = resized.isEmpty();
+        }
+        QVERIFY2(settled, "the view's room never comes to rest");
         const QRectF seen = decorationSeen(), drawn = drawnBounds();
         QVERIFY2(drawn.contains(seen), "the view cuts the decoration");
         const double spare = renderer->property("overflowPadding").toDouble() + 3 * renderer->property("overflowStep").toDouble() + 5;
         const double reach = std::max(-seen.left(), seen.right() - scene->width());
         QVERIFY2(-drawn.left() <= reach + spare, qPrintable(QStringLiteral("%1 px of margin for a reach of %2")
             .arg(-drawn.left()).arg(reach)));
-        // Settled, it neither grows nor shrinks again.
-        QSignalSpy resized(renderer, SIGNAL(overflowXChanged()));
-        QVERIFY(resized.isValid());
-        QTest::qWait(500);
-        QCOMPARE(resized.count(), 0);
+
+        // Its far half bent up, the decoration is measured as it stands, not
+        // as if it still lay flat, and the view holds it with its glow.
+        larger.insert(QStringLiteral("scene3DCameraPitch"), 45.0);
+        larger.insert(QStringLiteral("scene3DFold"), 1.0);
+        scene->setProperty("panelDefinition", larger);
+        QTRY_COMPARE(renderer->property("platformFold").toDouble(), 1.0);
+        QTest::qWait(1500);
+        QVariant measured;
+        QVERIFY(QMetaObject::invokeMethod(renderer, "decorationPointsSeen", Q_RETURN_ARG(QVariant, measured)));
+        double top = std::numeric_limits<double>::max(), bottom = -top;
+        for (const QVariant &value : plainValue(measured).toList())
+        {
+            top = std::min(top, value.toMap().value(QStringLiteral("y")).toDouble());
+            bottom = std::max(bottom, value.toMap().value(QStringLiteral("y")).toDouble());
+        }
+        const QRectF bent = decorationSeen();
+        const double padding = renderer->property("overflowPadding").toDouble();
+        QVERIFY2(qAbs(top - bent.top()) < 2 && qAbs(bottom - bent.bottom()) < 2,
+                 qPrintable(QStringLiteral("measured from %1 to %2, it stands from %3 to %4")
+                     .arg(top).arg(bottom).arg(bent.top()).arg(bent.bottom())));
+        QVERIFY2(drawnBounds().contains(bent.adjusted(-padding, -padding, padding, padding)),
+                 qPrintable(QStringLiteral("it stands from %1 to %2, the view goes from %3 to %4")
+                     .arg(bent.top()).arg(bent.bottom()).arg(drawnBounds().top()).arg(drawnBounds().bottom())));
         return;
     }
     if (decoration == QLatin1String("twin-plasma-blade"))

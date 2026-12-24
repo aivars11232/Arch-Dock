@@ -2198,7 +2198,10 @@ Item {
         const size = Math.max(1, Number(node.size) || 1)
         const sx = Math.max(1e-6, shownScaleX), sy = Math.max(1e-6, shownScaleY)
         const own = entryFrame.mapPositionFromScene(node.scenePosition)
-        const radius = Math.hypot(own.x / sx, own.y / sy)
+        // An ellipse's icons stand at different distances from its middle:
+        // its radius is the platform's, wherever the first icon has travelled.
+        const aspect = generatedShape && generatedShape.kind === "ring" ? Number(generatedShape.aspect) || 1 : 1
+        const radius = aspect < 1 ? entryTrackRadius : Math.hypot(own.x / sx, own.y / sy)
         const plane = Math.max(1, layoutTrackRadius)
         if (!(radius > 0)) return 1
         const foot = sceneContent.mapPositionFromScene(node.scenePosition)
@@ -2207,7 +2210,8 @@ Item {
             return sceneContent.mapPositionFromScene(entryFrame.mapPositionToScene(Qt.vector3d(x, y, own.z))).plus(lift)
         })
         // A Möbius strip's track is its ∞, its strands at their heights;
-        // every other one a circle (or ellipse) through the first icon.
+        // an ellipse's its outline; every other one a circle through the
+        // first icon.
         const mobius = generatedPlatform !== null && generatedPlatform.shape === "mobius"
         const trackScale = mobius ? generatedPlatform.track * platformScale : radius
         const ownLift = mobius ? PlatformGeometry.standLift("mobius", (entryGeometry[0] || ({})).progress) : 0
@@ -2228,8 +2232,8 @@ Item {
                          flat: { x: own2d.x * sx, y: own2d.y * sy } }
             }
             const turn = from + (to - from) * share
-            return { point: frame.at(radius * Math.cos(turn) * sx, radius * Math.sin(turn) * sy),
-                     flat: { x: plane * Math.cos(turn) * sx, y: plane * Math.sin(turn) * sy } }
+            return { point: frame.at(radius * Math.cos(turn) * sx, radius * Math.sin(turn) * aspect * sy),
+                     flat: { x: plane * Math.cos(turn) * sx, y: plane * Math.sin(turn) * aspect * sy } }
         }
         const nearDepth = Number(drawn.depth) + camera.clipNear
         if (!asSeen) {
@@ -2413,9 +2417,10 @@ Item {
         }
     }
     // The decoration's outline as the camera sees it, in this item's pixels:
-    // the points it gives of itself (PanelDecoration3D.outlineVertices)
-    // carried through its frame, as the platform's vertices are below. One
-    // behind the camera is seen nowhere (NaN).
+    // the points it gives of itself (PanelDecoration3D.outlineVertices), its
+    // far half bent up as it is drawn (decoration-surface.vert), carried
+    // through its frame, as the platform's vertices are below. One behind the
+    // camera is seen nowhere (NaN).
     function decorationPointsSeen() {
         const frame = platformDecoration.solidFrame()
         const seen = function(point) {
@@ -2425,7 +2430,9 @@ Item {
         const o = seen(frame.origin), ex = seen(frame.x), ey = seen(frame.y), ez = seen(frame.z)
         const flat = platformDecoration.outlineVertices, points = []
         for (let index = 0; index + 2 < flat.length; index += 3) {
-            const x = Number(flat[index]), y = Number(flat[index + 1]), z = Number(flat[index + 2])
+            const bent = PlatformGeometry.foldPoint(
+                [Number(flat[index]), Number(flat[index + 1]), Number(flat[index + 2])], platformFold, 0)
+            const x = bent[0], y = bent[1], z = bent[2]
             const ahead = -(o.z + (ex.z - o.z) * x + (ey.z - o.z) * y + (ez.z - o.z) * z)
             if (!(ahead > camera.clipNear + 1e-6)) {
                 points.push({ x: NaN, y: NaN })

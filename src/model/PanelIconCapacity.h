@@ -10,11 +10,11 @@ struct PanelDefinition;
 
 // How many icons a panel's shape holds side by side. Each icon's slot is its
 // own size and a 16 pixel gap - the gap between the icons of a Plasma
-// panel, kept at every icon size, so bigger icons fit fewer. A ring or
-// a polygon holds its outline's length in slots, an open arc one more, a
-// star the length of its outline, a Möbius band two fewer than its length
-// holds, for the gaps where its loops cross. A row, a grid or a spiral grows with its
-// icons and has no limit (nullopt). The layout's scale changes the icons and
+// panel, kept at every icon size, so bigger icons fit fewer. A ring, an
+// ellipse or a polygon holds its outline's length in slots, an open arc one
+// more, a star the length of its outline, a Möbius band two fewer than its
+// length holds, for the gaps where its loops cross. A row, a grid or a spiral
+// grows with its icons and has no limit (nullopt). The layout's scale changes the icons and
 // the radius alike, so the count does not depend on it. `seen` is how much of
 // its track the icons get as drawn (a 3D panel's tilt shortens it), 1 for a
 // panel drawn at its own size.

@@ -98,6 +98,16 @@ void PanelContentTransactionTest::capacityFollowsTheShapeAndTheIconSize()
     QCOMPARE(panelIconCapacity(QStringLiteral("hexagon"), 150, 52, 6), std::optional<int>(13));
     // An open arc holds one more than its slots: one at each end.
     QCOMPARE(panelIconCapacity(QStringLiteral("arc"), 150, 52, 6), std::optional<int>(6));
+    // An ellipse is drawn 0.62 as tall as it is wide, so its outline is
+    // shorter than a ring's (tst_DockGeometry counts the same).
+    const struct { int radius; int icon; int room; } ellipses[] = {
+        {100, 32, 10}, {100, 52, 7}, {100, 96, 4}, {150, 32, 16}, {150, 52, 11}, {150, 96, 6},
+        {250, 32, 26}, {250, 52, 18}, {250, 96, 11}, {400, 32, 42}, {400, 52, 30}, {400, 96, 18}};
+    for (const auto &ellipse : ellipses)
+        QCOMPARE(panelIconCapacity(QStringLiteral("ellipse"), ellipse.radius, ellipse.icon, 6),
+                 std::optional<int>(ellipse.room));
+    QCOMPARE(ArchDock::panelMinimumRadius(QStringLiteral("ellipse"), 11, 52, 6), std::optional<int>(145));
+    QCOMPARE(ArchDock::panelMaximumIconSize(QStringLiteral("ellipse"), 11, 150, 6), std::optional<int>(54));
     // A star is drawn with six points and its notches at 1 / √3 of the
     // radius, whatever number of corners is saved with it.
     for (const int savedSides : {3, 5, 6, 8, 12})

@@ -1293,6 +1293,7 @@ private slots:
     void studioEdgePreviewPictures();
     void standLooksLeaveOutPanelForms();
     void standsWearingTheDecorationHideColourAndOpacity();
+    void standsOfferALooksRowsWhereTheyAct();
     void folderStandSettingsShowOnlyWhereTheyAct();
     void meshSceneEditorIsGatedAndTransactional();
     void rendererSwitchRetainsOnlyUnchangedInactiveFields();
@@ -14474,7 +14475,9 @@ void PanelWindowCapabilityTest::edgeFolderPopupsTakeTheirSettings()
         QStringLiteral("(function(configuration) ") + stands.captured(1) + QStringLiteral(")"));
     QVERIFY2(settingsFor.isCallable(), qPrintable(settingsFor.toString()));
     QVariantMap panel{{"pedestalShape", "disc"}, {"pedestalGlowColor", "#ff0000"}, {"pedestalLookColour", "ice"},
-                      {"pedestalLookBackground", 0.9}, {"folderPedestalMaterial", "aurora"}};
+                      {"pedestalLookBackground", 0.9}, {"folderPedestalMaterial", "aurora"},
+                      {"panelPicture", "file:///panel.png"}, {"panelLookColour", "crimson"},
+                      {"panelLookBackground", 0.7}};
     const QVariantMap following = settingsFor.call({script.toScriptValue(panel)}).toVariant().toMap();
     panel.insert("folderPedestalOwnStyle", true);
     const QVariantMap own = settingsFor.call({script.toScriptValue(panel)}).toVariant().toMap();
@@ -14485,6 +14488,10 @@ void PanelWindowCapabilityTest::edgeFolderPopupsTakeTheirSettings()
         QVERIFY2(following.value(key).isValid() && following.value(key) == panel.value(key), qPrintable(key));
         QVERIFY2(!own.contains(key), qPrintable(key));
     }
+    // What the panel's look is worn with goes to both, for stands in it.
+    for (const QString &key : {QStringLiteral("panelPicture"), QStringLiteral("panelLookColour"),
+                               QStringLiteral("panelLookBackground")})
+        QVERIFY2(following.value(key) == panel.value(key) && own.value(key) == panel.value(key), qPrintable(key));
 }
 
 // A panel with no icons asks for a drop only where it takes one, and says what
@@ -15261,6 +15268,85 @@ void PanelWindowCapabilityTest::standsWearingTheDecorationHideColourAndOpacity()
     QVERIFY(!shown(QStringLiteral("pedestalOpacity")));
     QVERIFY(apply({{"rendererTier", "true3d"}, {"folderPedestalShape", "none"}, {"pedestalShape", "projector"}}));
     QVERIFY(shown(QStringLiteral("pedestalColor")));
+}
+
+// A look's colour and background are offered for stands only where a stand is
+// drawn in a look that reads them: not under the panel's decoration, nor for a
+// 3D panel's stands in the panel's look, which share the panel's own texture.
+void PanelWindowCapabilityTest::standsOfferALooksRowsWhereTheyAct()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(!panel.isEmpty());
+    const QString colour = QStringLiteral("pedestalLookColour"), background = QStringLiteral("pedestalLookBackground");
+    const auto field = [&](const QString &key) {
+        return fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelFields").toList(), key);
+    };
+    const auto shown = [&](const QString &key) {
+        const QVariantMap row = field(key);
+        return !row.isEmpty() && !row.value("inactive").toBool();
+    };
+    // What the colour row calls the look's own colours.
+    const auto original = [&] {
+        for (const QVariant &option : field(colour).value("options").toList())
+            if (option.toMap().value("value").toString() == QStringLiteral("original"))
+                return option.toMap().value("label").toString();
+        return QString();
+    };
+    const auto apply = [&](const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    // Flat stands in the panel's look are drawn in it, in the panel's colours.
+    QVERIFY(apply({{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "procedural2d"},
+                   {"appearance", "lightning"}, {"pedestalShape", "disc"}, {"folderPedestalShape", "none"}}));
+    QVERIFY(shown(colour));
+    QVERIFY(shown(background));
+    QCOMPARE(original(), QStringLiteral("Same as the panel"));
+    // Without a texture there is nothing for either to change, and a
+    // projector is metal.
+    QVERIFY(apply({{"pedestalTexture", "none"}}));
+    QVERIFY(!shown(colour));
+    QVERIFY(!shown(background));
+    QVERIFY(apply({{"pedestalTexture", "material"}, {"pedestalShape", "projector"}}));
+    QVERIFY(!shown(background));
+    QCOMPARE(field(colour).value("label").toString(), QStringLiteral("Metal finish"));
+    // Under a decoration the panel's look is not drawn; a look of the stands'
+    // own is.
+    QVERIFY(apply({{"pedestalShape", "disc"}, {"panelDecoration", "collective-hull"}}));
+    QVERIFY(!shown(colour));
+    QVERIFY(!shown(background));
+    QVERIFY(apply({{"pedestalMaterial", "lightning"}}));
+    QVERIFY(shown(colour));
+    QVERIFY(shown(background));
+    QCOMPARE(original(), QStringLiteral("Storm"));
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        return; // Without Qt Quick 3D every panel is drawn flat.
+    // A 3D panel's stands in the panel's look.
+    QVERIFY(apply({{"pedestalMaterial", "panel"}, {"panelDecoration", ""}, {"rendererTier", "true3d"},
+                   {"scene3DMaterial", "lightning"}}));
+    QVERIFY(!shown(colour));
+    QVERIFY(!shown(background));
+    // In a look or a texture of their own.
+    QVERIFY(apply({{"pedestalMaterial", "lightning"}}));
+    QVERIFY(shown(colour));
+    QVERIFY(shown(background));
+    QVERIFY(apply({{"pedestalMaterial", "panel"}, {"pedestalTexture", "lightning"}}));
+    QVERIFY(shown(colour));
+    QVERIFY(shown(background));
+    // An opened folder's stands are flat: following the panel's they are
+    // drawn in its flat look, with settings of their own they read neither.
+    QVERIFY(apply({{"pedestalTexture", "material"}, {"folderPedestalShape", "same"},
+                   {"folderPedestalOwnStyle", false}}));
+    QVERIFY(shown(colour));
+    QVERIFY(shown(background));
+    QVERIFY(apply({{"folderPedestalOwnStyle", true}}));
+    QVERIFY(!shown(colour));
+    QVERIFY(!shown(background));
 }
 
 // The Studio's preview takes no pointer, so on Icons > Behavior an icon

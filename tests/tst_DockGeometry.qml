@@ -1347,6 +1347,47 @@ TestCase {
         }
     }
 
+    // An ellipse holds its outline's length in slots of an icon and a 16 px
+    // gap, as PanelIconCapacity counts them (PanelContentTransactionTest has
+    // the same numbers). Full, its icons stand that far apart everywhere, less
+    // the bend of the outline between two of them, and stay clear of each
+    // other on their way round.
+    function test_fullEllipseKeepsItsIconsApart_data() {
+        const rows = []
+        for (const row of [[100, 32, 10], [100, 52, 7], [100, 96, 4], [150, 32, 16], [150, 52, 11], [150, 96, 6],
+                           [250, 32, 26], [250, 52, 18], [250, 96, 11], [400, 32, 42], [400, 52, 30], [400, 96, 18]])
+            rows.push({ tag: "radius-" + row[0] + "-icon-" + row[1], radius: row[0], icon: row[1], room: row[2] })
+        return rows
+    }
+
+    function test_fullEllipseKeepsItsIconsApart(data) {
+        const slot = data.icon + 16
+        const box = LayoutEngine.metrics("ellipse", data.room, data.icon, 8, 1, data.radius, 1, 12, false, 0, 6)
+        const track = LayoutEngine.curvedTrack("ellipse", box, 6)
+        compare(track.closed, true)
+        compare(Math.floor(track.length / slot + 1e-9), data.room, "as many as the panel's limit")
+        function nearest(travel) {
+            const at = []
+            for (let index = 0; index < data.room; ++index)
+                at.push(LayoutEngine.entryGeometry("ellipse", index, data.room, Object.assign({}, box, { travel: travel }),
+                                                   0, 6, "upright", "canonical"))
+            let least = Infinity
+            for (let a = 0; a < at.length; ++a)
+                for (let b = 0; b < a; ++b)
+                    least = Math.min(least, Math.hypot(at[a].x - at[b].x, at[a].y - at[b].y))
+            return least
+        }
+        verify(nearest(0) >= slot - 2, "neighbours " + nearest(0) + " apart, " + slot + " wanted")
+        for (const travel of [0.25, 0.5, 0.75])
+            verify(nearest(travel) >= data.icon, "they overlap at travel " + travel + ": " + nearest(travel))
+        // The first icon stands at the top and the row runs clockwise.
+        const first = LayoutEngine.entryGeometry("ellipse", 0, data.room, box, 0, 6, "upright", "canonical")
+        const second = LayoutEngine.entryGeometry("ellipse", 1, data.room, box, 0, 6, "upright", "canonical")
+        fuzzy(first.x + data.icon / 2, box.width / 2, "the first icon's x")
+        fuzzy(first.y + data.icon / 2, box.height / 2 - data.radius * 0.62, "the first icon's y")
+        verify(second.x > first.x, "clockwise")
+    }
+
     // Icons closed up leave a gap in a closed track: one that travels goes
     // over it too, from the last slot to the first, and never jumps.
     function test_closedUpEntriesTravelOverTheGap() {

@@ -1,5 +1,6 @@
 // PanelIconCapacity: how many icons fit a panel's shape at a 16 pixel gap.
-// The shapes' lengths follow LayoutEngine.js (curvedTrack, starPoint).
+// The shapes' lengths follow LayoutEngine.js (curvedTrack, starPoint,
+// ellipsePoint).
 #include "PanelIconCapacity.h"
 
 #include "PanelDefinition.h"
@@ -31,27 +32,33 @@ struct Track
 // either way.
 constexpr double mobiusFullness = 1.15;
 constexpr double mobiusReach = 1.25;
+// How tall an ellipse is drawn against its width, as LayoutEngine.js draws it
+// (ellipseHeight).
+constexpr double ellipseHeight = 0.62;
 
 std::optional<Track> trackFor(const QString &layout, int polygonSides, double stretchX, double stretchY,
                               double seen)
 {
     QList<QPointF> outline;
     bool closed = true;
-    const auto onCircle = [&outline](double fromDegrees, double sweepDegrees, int steps) {
+    const auto onCircle = [&outline](double fromDegrees, double sweepDegrees, int steps, double height = 1) {
         for (int step = 0; step <= steps; ++step)
         {
             const double turn = (fromDegrees + sweepDegrees * step / steps) * M_PI / 180;
-            outline.append(QPointF(std::cos(turn), std::sin(turn)));
+            outline.append(QPointF(std::cos(turn), height * std::sin(turn)));
         }
     };
     static const QStringList polygons{QStringLiteral("polygon"), QStringLiteral("triangle"),
         QStringLiteral("square"), QStringLiteral("pentagon"), QStringLiteral("hexagon"),
         QStringLiteral("octagon")};
     int crossingGaps = 0;
-    if (layout == QStringLiteral("circular") || layout == QStringLiteral("ring")
-        || layout == QStringLiteral("ellipse"))
+    if (layout == QStringLiteral("circular") || layout == QStringLiteral("ring"))
     {
         onCircle(0, 360, 720);
+    }
+    else if (layout == QStringLiteral("ellipse"))
+    {
+        onCircle(0, 360, 720, ellipseHeight);
     }
     else if (layout == QStringLiteral("mobius"))
     {

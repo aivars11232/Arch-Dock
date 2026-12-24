@@ -73,9 +73,10 @@ public:
     bool coloured() const override { return true; }
 
     // From the helper's queue: the object for `name` was made, or could not
-    // be.
+    // be; or it could not be made before and may be now.
     void objectMade(const QString &name);
     void objectFailed(const QString &name);
+    void objectRetried(const QString &name);
 
 signals:
     void iconSourceChanged();

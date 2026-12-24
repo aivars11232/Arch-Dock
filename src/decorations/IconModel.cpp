@@ -17,7 +17,10 @@
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
+
+#include <utility>
 
 namespace
 {
@@ -27,6 +30,20 @@ constexpr int pictureSide = 512;
 // Named into each object's fingerprint, so objects made another way are
 // made anew.
 constexpr char madeHow[] = "triposr two fronts 1";
+// The helper's exit code when too little memory is free for it now.
+constexpr int tooLittleMemory = 5;
+// How often a picture is asked for again after the helper failed over it for
+// another reason, without a verdict on the picture.
+constexpr int mostRetries = 3;
+
+// How long a refused picture waits before it is asked for again
+// (ARCHDOCK_ICON_OBJECT_RETRY_MS: for the tests).
+int retryAfter()
+{
+    bool set = false;
+    const int chosen = qEnvironmentVariableIntValue("ARCHDOCK_ICON_OBJECT_RETRY_MS", &set);
+    return set && chosen > 0 ? chosen : 10 * 60 * 1000;
+}
 
 QString objectsFolder()
 {
@@ -143,6 +160,12 @@ public:
             model->objectFailed(name);
             return;
         }
+        if (m_refused.contains(name))
+        {
+            m_refused[name].append(QPointer<IconModel>(model));
+            model->objectFailed(name);
+            return;
+        }
         m_waiting[name].append(QPointer<IconModel>(model));
         if (QFileInfo::exists(objectFile(name)))
         {
@@ -152,6 +175,13 @@ public:
         if (!m_running.contains(name) && !m_queue.contains(name)) m_queue.append(name);
         watch();
         start();
+    }
+
+    // The picture could not be written (a full disk): asked for again later.
+    void refuse(const QString &name, IconModel *model)
+    {
+        m_refused[name].append(QPointer<IconModel>(model));
+        retryLater();
     }
 
 private:
@@ -177,7 +207,7 @@ private:
         {
             const QStringList names = m_queue;
             m_queue.clear();
-            for (const QString &name : names) fail(name);
+            for (const QString &name : names) fail(name, true);
             return;
         }
         m_running = m_queue;
@@ -201,6 +231,7 @@ private:
     void finished()
     {
         if (!m_helper) return;
+        const bool noMemory = m_helper->exitStatus() == QProcess::NormalExit && m_helper->exitCode() == tooLittleMemory;
         m_helper->deleteLater();
         m_helper = nullptr;
         const QStringList names = m_running;
@@ -208,24 +239,57 @@ private:
         for (const QString &name : names)
         {
             if (QFileInfo::exists(objectFile(name))) done(name);
-            else fail(name);
+            else fail(name, QFileInfo::exists(failedFile(name)) || (!noMemory && ++m_retries[name] > mostRetries));
         }
         start();
     }
 
     void done(const QString &name)
     {
+        m_retries.remove(name);
         const auto models = m_waiting.take(name);
         for (const auto &model : models)
             if (model) model->objectMade(name);
     }
 
-    void fail(const QString &name)
+    // The picture gives no object, or (not `forGood`) the helper could not
+    // work: the icon does without for now, and is asked for again later.
+    void fail(const QString &name, bool forGood)
     {
-        m_failed.insert(name);
         const auto models = m_waiting.take(name);
+        if (forGood)
+        {
+            m_retries.remove(name);
+            m_failed.insert(name);
+        }
+        else
+        {
+            m_refused[name] += models;
+            retryLater();
+        }
         for (const auto &model : models)
             if (model) model->objectFailed(name);
+    }
+
+    // One timer for every refused picture, from the last refusal on; it goes
+    // with the application, before this. The icons still showing a refused
+    // picture look for its object from the start, which also writes a picture
+    // the helper removed. Without such an icon nothing is asked, and the
+    // timer rests.
+    void retryLater()
+    {
+        if (!m_retry)
+        {
+            m_retry = new QTimer(QCoreApplication::instance());
+            m_retry->setSingleShot(true);
+            QObject::connect(m_retry, &QTimer::timeout, m_retry, [this]() {
+                const auto refused = std::exchange(m_refused, {});
+                for (auto entry = refused.cbegin(); entry != refused.cend(); ++entry)
+                    for (const auto &model : entry.value())
+                        if (model) model->objectRetried(entry.key());
+            });
+        }
+        m_retry->start(retryAfter());
     }
 
     QPointer<QFileSystemWatcher> m_watcher;
@@ -236,6 +300,11 @@ private:
     QStringList m_running;
     QHash<QString, QList<QPointer<IconModel>>> m_waiting;
     QSet<QString> m_failed;
+    // The pictures the helper refused for now with the icons that want them,
+    // and how often each was asked for again for another reason than memory.
+    QHash<QString, QList<QPointer<IconModel>>> m_refused;
+    QHash<QString, int> m_retries;
+    QPointer<QTimer> m_retry;
 };
 
 // The object laid in the frame: its picture's square (100 across, the
@@ -385,6 +454,10 @@ void IconModel::restart()
                     self->setMaking(true);
                     Making::instance().want(name, self);
                 }
+                else if (!object && !name.isEmpty())
+                {
+                    Making::instance().refuse(name, self);
+                }
             },
             Qt::QueuedConnection);
     }, ArchDock::DecorationWorker::Soon);
@@ -399,6 +472,11 @@ void IconModel::objectMade(const QString &name)
 void IconModel::objectFailed(const QString &name)
 {
     if (name == m_name) setMaking(false);
+}
+
+void IconModel::objectRetried(const QString &name)
+{
+    if (name == m_name) restart();
 }
 
 void IconModel::load(const QString &name, int generation)

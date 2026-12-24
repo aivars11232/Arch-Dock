@@ -229,6 +229,37 @@ bool standWearsOwnPicture(const ArchDock::PanelDefinition &candidate, const QStr
         || values.value(prefix + QStringLiteral("Texture")).toString() == QStringLiteral("picture");
 }
 
+// The look whose picture a stand of `shape` in the panel's own stand settings
+// is drawn with, the one a look's colour and background act on, as the
+// renderers pick it (IconScene's textureLook, PanelScene3D's
+// pedestalTextureLook), and whether it is the panel's look. `solid`: a 3D
+// panel's own stand. In the panel's look that one shares the panel's texture
+// and reads neither setting (no look here); a flat one draws the panel's flat
+// look itself. A projector in the panel's look is brushed metal.
+struct StandLook
+{
+    QString look;
+    bool panels = false;
+};
+StandLook standLookDrawn(const ArchDock::PanelDefinition &candidate, const QString &shape, bool solid)
+{
+    const QVariantMap &values = candidate.surface.parameters3D;
+    const QString panel = QStringLiteral("panel"), picture = QStringLiteral("picture");
+    const QString material = values.value(QStringLiteral("pedestalMaterial"), panel).toString();
+    const QString texture = values.value(QStringLiteral("pedestalTexture"), QStringLiteral("material")).toString();
+    const bool noPicture = values.value(QStringLiteral("pedestalPicture")).toString().isEmpty();
+    if (texture != QStringLiteral("material") && (texture != picture || !noPicture))
+        return {texture, false};
+    // Picture without a picture, on a 3D panel's stand the panel's texture.
+    if (solid && texture == picture)
+        return {QString(), true};
+    if (material != panel && (material != picture || !noPicture))
+        return {material, false};
+    if (shape.startsWith(QStringLiteral("projector")) && (!solid || material == panel))
+        return {QStringLiteral("metallic"), false};
+    return {solid ? QString() : candidate.surface.appearance, true};
+}
+
 bool looksGlow(const QStringList &looks)
 {
     return glowFitsLook(looks.first()) && (looks.last() == QStringLiteral("none") || glowFitsLook(looks.last()));
@@ -1756,10 +1787,32 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // a bar's beside its panelpaper on Appearance.
             available = true;
             const bool stand = key.startsWith(QStringLiteral("pedestal"));
-            const bool drawn = candidate.surface.parameters3D.value(QStringLiteral("pedestalShape"),
-                QStringLiteral("none")).toString() != QStringLiteral("none");
-            const QStringList looks = stand ? standLooks(candidate, tier, QStringLiteral("pedestal"))
-                                            : panelLooks(candidate, tier);
+            const QVariantMap &values = candidate.surface.parameters3D;
+            const QString shape = values.value(QStringLiteral("pedestalShape"), QStringLiteral("none")).toString();
+            const bool drawn = shape != QStringLiteral("none");
+            QStringList looks = stand ? QStringList{QString()} : panelLooks(candidate, tier);
+            bool panelsPalette = false;
+            if (stand)
+            {
+                // The looks the panel's stands are drawn in, and an opened
+                // folder's following them, which are flat on every panel:
+                // none for those wearing the panel's decoration, on an edge
+                // panel or a bar the panel's own alone.
+                const auto add = [&](const StandLook &worn) {
+                    looks.append(worn.look);
+                    panelsPalette = panelsPalette || (worn.panels && !worn.look.isEmpty());
+                };
+                if (!standsWearDecoration(candidate, tier, generatedPlatform, freeHost))
+                    add(standLookDrawn(candidate, shape, tier == ArchDock::RendererTier::True3D));
+                const QString chosen = values.value(QStringLiteral("folderPedestalShape"), QStringLiteral("same")).toString();
+                const QString folderShape = chosen == QStringLiteral("same") ? shape : chosen;
+                ArchDock::PanelDefinition folder = candidate;
+                folder.surface.parameters3D.insert(QStringLiteral("pedestalShape"), folderShape);
+                if (droppedContent && folderShape != QStringLiteral("none")
+                    && !values.value(QStringLiteral("folderPedestalOwnStyle"), false).toBool()
+                    && !(freeHost && standsWearDecoration(folder, tier, generatedPlatform, freeHost)))
+                    add(standLookDrawn(candidate, folderShape, false));
+            }
             const bool lightning = looks.contains(QStringLiteral("lightning"));
             const bool aurora = looks.contains(QStringLiteral("aurora"));
             // A 3D panel's scene paces the lightning on its stands too,
@@ -1804,7 +1857,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     {QStringLiteral("magma"), {"Lava", "Magma",
                         {QStringLiteral("ember"), QStringLiteral("blaze"), QStringLiteral("molten")}}}};
                 const auto found = std::find_if(palettes.cbegin(), palettes.cend(), [&](const auto &entry) {
-                    return looks.last() == entry.first || looks.first() == entry.first;
+                    return looks.contains(entry.first);
                 });
                 inactive = found == palettes.cend();
                 if (!inactive)
@@ -1812,7 +1865,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     field.insert(QStringLiteral("label"), QString::fromLatin1(found->second.name));
                     field.insert(QStringLiteral("choices"),
                                  QStringList{QStringLiteral("original")} + found->second.others);
-                    lookOriginalLabel = QString::fromLatin1(found->second.original);
+                    // A stand in the panel's look wears the panel's palette
+                    // until it is given one of its own.
+                    lookOriginalLabel = panelsPalette ? tr("Same as the panel")
+                                                      : QString::fromLatin1(found->second.original);
                 }
             }
             else if (key == QStringLiteral("lookMotionSpeed"))

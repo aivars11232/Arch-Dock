@@ -775,6 +775,9 @@ Item {
                 || (root.pedestalMaterial === "picture" && !ownPicture.length)
             readonly property var finish: panelLook ? PlatformGeometry.pedestalFinish(root.pedestalKind) : null
             readonly property string look: finish ? finish.look : panelLook ? root.standAppearance : root.pedestalMaterial
+            // Its material and its texture are both the panel's.
+            readonly property bool wearsPanelsLook: panelLook && !finish && (root.pedestalTexture === "material"
+                || (root.pedestalTexture === "picture" && !ownPicture.length))
             // Same as the panel on a panel wearing a decoration whose piece is
             // made for this stand's Shape: the piece on its top
             // (pedestalTop), its sides in the decoration's body as worn.
@@ -782,8 +785,7 @@ Item {
             // its top in the piece once that is made for its Shape (a top
             // that is not flat, a dome's, takes none).
             readonly property bool wearsBody: root.standPiece !== null && root.standPiece.finish !== null
-                && root.standPiece.finish !== undefined && panelLook && !finish
-                && (root.pedestalTexture === "material" || (root.pedestalTexture === "picture" && !ownPicture.length))
+                && root.standPiece.finish !== undefined && wearsPanelsLook
             readonly property bool wearsPiece: wearsBody && root.standPiece.ready === true
                 && root.standPiece.kind === root.pedestalKind
             readonly property var pieceFinish: wearsBody ? root.standPiece.finish : null
@@ -801,8 +803,14 @@ Item {
             // is not tinted, as a flat panel wearing it is not.
             readonly property bool ownColours: !wearsBody && (textureLook === "picture"
                 || LayoutEngine.themeStyle(textureLook, "", 48).ownColours === true)
-            // A glowing look in the stands' palette.
-            readonly property string lookPalette: String(root.tileSettings.pedestalLookColour || "")
+            // A look in the stands' palette. A stand in the panel's look wears
+            // it as the panel does, in the panel's palette and on its
+            // background (lightningBackground), unless it has one of its own:
+            // a setting at its default is none.
+            readonly property string lookPalette: {
+                const own = String(root.tileSettings.pedestalLookColour || "original")
+                return own === "original" && wearsPanelsLook ? String(root.tileSettings.panelLookColour || "") : own
+            }
             readonly property url textureSource: textureLook === "none" ? ""
                 : textureLook === "picture" ? picture
                 : Qt.resolvedUrl("materials/" + LayoutEngine.lookTexture(textureLook, lookPalette) + ".png")
@@ -881,7 +889,10 @@ Item {
             // Lightning background asks (half by default; none shows only the
             // bolts), the bolts over them as light, tinted by the
             // stand's colour.
-            readonly property real lightningBackground: root.tileValue("pedestalLookBackground", 0.5, 0, 1)
+            readonly property real lightningBackground: {
+                const own = root.tileValue("pedestalLookBackground", 0.5, 0, 1)
+                return own === 0.5 && wearsPanelsLook ? root.tileValue("panelLookBackground", 0.5, 0, 1) : own
+            }
             // A glowing look is light, the way the 3D scene draws it: the faces
             // in the stand's own colour, the look's texture laid over them as
             // more light. Multiplied in like a paint, its dark texture turned a

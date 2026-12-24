@@ -331,8 +331,10 @@ PlasmoidItem {
         if (source.folderPedestalOwnStyle !== true)
             for (const key of ["pedestalGlowColor", "pedestalLookColour", "pedestalLookBackground"])
                 if (source[key] !== undefined) settings[key] = source[key]
-        // The panel's picture, worn by stands in the panel's look.
-        if (source.panelPicture !== undefined) settings.panelPicture = source.panelPicture
+        // The panel's picture, palette and background, worn by stands in the
+        // panel's look.
+        for (const key of ["panelPicture", "panelLookColour", "panelLookBackground"])
+            if (source[key] !== undefined) settings[key] = source[key]
         const folderShape = String(source.folderPedestalShape || "same").toLowerCase()
         if (folderShape !== "same") settings.pedestalShape = folderShape
         if (source.folderPedestalOwnStyle === true)

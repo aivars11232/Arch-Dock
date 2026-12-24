@@ -631,6 +631,40 @@ TestCase {
         compare(layer.picture, "file:///panel.png")
     }
 
+    function test_standInThePanelsLookWearsItsPalette() {
+        // Same as the panel is the panel's look as it is worn, its palette
+        // and its background too; one chosen for the stand itself wins, and a
+        // stand with a look or a texture of its own takes none of the panel's.
+        const scene = createScene({ appearance: "magma", tileSettings: ({
+            pedestalShape: "disc", panelLookColour: "ember" }) })
+        const layer = findChild(scene, "icon-layer-pedestal")
+        verify(layer !== null)
+        const wears = function(name) { return String(layer.textureSource).endsWith("/materials/" + name + ".png") }
+        verify(wears("magma-ember"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "disc", panelLookColour: "ember", pedestalLookColour: "original" })
+        verify(wears("magma-ember"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "disc", panelLookColour: "ember", pedestalLookColour: "molten" })
+        verify(wears("magma-molten"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "picture", panelLookColour: "ember" })
+        verify(wears("magma-ember"), "Picture without a picture is the panel's look")
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "magma", panelLookColour: "ember" })
+        verify(wears("magma"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalTexture: "magma", panelLookColour: "ember" })
+        verify(wears("magma"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "disc", panelLookColour: "original" })
+        verify(wears("magma"), String(layer.textureSource))
+        scene.tileSettings = ({ pedestalShape: "projector", panelLookColour: "chameleon" })
+        verify(wears("metallic"), "a projector keeps its own finish")
+
+        scene.appearance = "lightning"
+        scene.tileSettings = ({ pedestalShape: "disc", panelLookBackground: 0.9 })
+        compare(layer.lightningBackground, 0.9)
+        scene.tileSettings = ({ pedestalShape: "disc", panelLookBackground: 0.9, pedestalLookBackground: 0.2 })
+        compare(layer.lightningBackground, 0.2)
+        scene.tileSettings = ({ pedestalShape: "disc", pedestalMaterial: "lightning", panelLookBackground: 0.9 })
+        compare(layer.lightningBackground, 0.5)
+    }
+
     function test_namedLayersAndSlots() {
         const scene = createScene({
             running: true,
