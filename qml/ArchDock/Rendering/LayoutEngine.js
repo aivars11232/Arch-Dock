@@ -4074,7 +4074,12 @@ function folderShapePlanned(shape, options) {
     haste = false;
     apart = false;
     ringSizes = {};
-    return firstFitting(true);
+    // Its children may cover each other, so where the other side of the panel
+    // holds them apart, that side is the better one.
+    const least = firstFitting(true);
+    if (least && !least.hidden)
+        least.overflow = Math.max(least.overflow, 1);
+    return least;
 }
 
 // Length of the half ellipse x = radiusX cos(t), y = radiusY sin(t) between

@@ -703,8 +703,11 @@ def instrument_interaction_stage(stage):
         Timer {
             interval: 100; running: true; repeat: true
             property string previous: ""
+            // The list's rows get their places with its first frame, so what
+            // it shows counts once two looks agree.
+            property string last: ""
             onTriggered: {
-                if (!root.observedActive) { previous = ""; return; }
+                if (!root.observedActive) { previous = last = ""; return; }
                 const items = {};
                 function visit(item) {
                     if (!item.visible) return;
@@ -721,7 +724,9 @@ def instrument_interaction_stage(stage):
                     // The side it opens on and the way its icon faces.
                     location: root.location, edge: root.panelEdge,
                     normal: root.outwardNormal ? [root.outwardNormal.x, root.outwardNormal.y] : null});
-                if (value !== previous) { previous = value; console.warn("ArchDockInteraction " + value); }
+                const settled = value === last;
+                last = value;
+                if (settled && value !== previous) { previous = value; console.warn("ArchDockInteraction " + value); }
             }
         }
 ''')
@@ -2925,6 +2930,19 @@ def run_interaction_matrix(free_panel):
             print("Pointer targeting failure:", kwin_geometry(), flush=True)
             raise
         click(point, button)
+
+    def stays_put(panel):
+        # Whether the panel's icon stands still in its window. Changed
+        # settings can still move the dock from the panel into the
+        # see-through window over it or back, and a menu open on the icon
+        # closes with that.
+        places = []
+        for _ in range(4):
+            pump()
+            time.sleep(0.12)
+            current = entry(panel)
+            places.append((current.get("hostSize"), [round(value) for value in current.get("center", [])]))
+        return places[0][0] is not None and all(place == places[0] for place in places)
 
     def run_folder_matrix():
         import math
@@ -5940,6 +5958,7 @@ def run_interaction_matrix(free_panel):
             assert panel_call("requestPanelPresentation", "(ss)", (panel, "open"))
             wait_for(lambda: len(entry(panel).get("windows", [])) == 2, "two grouped applet windows")
             wait_for(lambda: opened(panel), "actual applet finished opening")
+            wait_for(lambda: stays_put(panel), "the changed panel stands still")
             click_entry(panel, layout if panel == "bottom" else None)
             wait_for(lambda: entry(panel).get("menu"), "actual context menu opened")
             assert panel_call("requestPanelPresentation", "(ss)", (panel, "collapse"))

@@ -2273,6 +2273,26 @@ TestCase {
         compare(shape.fewer, 0)
         verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
     }
+    // Where no way keeps the children apart, the way taken all the same says
+    // that it does not fit: with another panel about, the host looks at the
+    // other side of the dock then.
+    function test_aBandWhoseChildrenCoverEachOtherDoesNotFit() {
+        const turn = Math.PI / 3, project = tiltedView(0.45, 700), hull = []
+        const outward = { x: Math.cos(turn), y: Math.sin(turn) }
+        for (let index = 0; index < 24; ++index) {
+            const around = index * Math.PI / 12
+            hull.push(project({ x: 1500 - 150 * outward.x + 150 * Math.cos(around),
+                                y: 1500 - 150 * outward.y + 150 * Math.sin(around) }))
+        }
+        const shape = LayoutEngine.folderShape("mobius", {
+            folder: { x: 1500, y: 1500 }, outward: outward, fromEdge: true, iconSize: 64, cellWidth: 108,
+            cellHeight: 102, bodyWidth: 64, nameHeight: 38, bodyRise: 32, standFoot: 32, gap: 6, count: 6,
+            ringSize: "small", panelRadius: 150, obstacles: [], keepOut: { hull: hull, rects: [] }, keepOutMargin: 4,
+            screen: { x: 141, y: 670, width: 1920, height: 1080 }, screenMargin: 12, outlineMargin: 8,
+            largestScale: 1, project: project })
+        verify(!shape.hidden, "it opens")
+        verify(shape.overflow > 0.5, "it says that it does not fit: " + shape.overflow)
+    }
     // Where a flat ring's second circle has no room at its full distance, it
     // comes nearer, as long as no child covers another there.
     function test_aFlatRingsSecondCircleComesNearer() {

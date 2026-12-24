@@ -25,14 +25,14 @@ light. They do not.
 | 9 | The corrections of the eighth round | 4 |
 | Pictures | Every flat and 3D shape next to 0.1.1-56 | 6 |
 | 10 | The corrections since the ninth reading, twice | 5 |
-| 11 | The last corrections once more, and every folder opening as drawn | 11 |
+| 11 | The last corrections once more, and every folder opening as drawn | 12 |
 
-The numbers are those of the entries below, 289 in all. No serious fault
+The numbers are those of the entries below, 290 in all. No serious fault
 turned up after the third reading. The last ones a user is likely to have
 met, in opened folders, were found by measuring them as drawn and not by
 reading; none is known to be left.
 
-The whole test set ran on the program before the last eleven (e2f4a52) on 24
+The whole test set ran on the program before the last twelve (e2f4a52) on 24
 December, shared between three test machines that draw in software: all 167
 tests passed at the first try, 32 of them on a private desktop of their
 own. The 3D checks also ran on the owner's graphics card while the looks
@@ -6212,6 +6212,19 @@ Correction: Only what opens has to fit.
 
 Checks: tests/tst_FolderExpansion.qml,
 test_aFolderAtTheScreensEdgeOpensAsAnyOther.
+
+#### With another panel about, an opening whose items covered each other was kept
+
+What happened: With other free panels near, a Möbius or Ring opening is worked
+out on both sides of the dock and the better one is taken. Where one side has
+no way to hold the items apart, the least bad way is used, and it was said to
+fit: the other side, with room for them, was then not looked at. About one in
+3,000 such places; not in 0.1.1-56.
+
+Correction: Such a way says that it does not fit (`folderShapePlanned`).
+
+Checks: tests/tst_FolderExpansion.qml,
+test_aBandWhoseChildrenCoverEachOtherDoesNotFit.
 
 #### Along the dock, names ran over the next icon with large icons
 

@@ -527,6 +527,9 @@ preset_defaults_group() {
         "{'layout': <'ring'>, 'panelThemeId': <'ring-platform-blue'>, 'completeThemeId': <'ring-platform-blue'>, 'rendererTier': <'true3d'>}" '{}')"
     [[ "$reply" == *"'success': <true>"* ]] || { printf 'S13 3D setup failed: %s\n' "$reply" >&2; return 1; }
     wait_for_free_host_snapshot_stable "$desktop" "$applet" scene3d >/dev/null
+    # The 3D look has another size, and with it another recorded place.
+    preset_free_place_settled "$desktop" "$applet" \
+        || { printf 'S13 the free panel did not settle with its 3D look\n' >&2; return 1; }
     registry="$(panel_registry_json)"; renderer="$(preset_renderer "$id")"
     jq -e '.effectiveRendererTier=="true3d" and .sceneEditActive==false' <<<"$renderer" >/dev/null
     reply="$(panel_call updateSceneEditDraft "$id" "{'scene3DRoll': <30.0>}")"
@@ -551,6 +554,8 @@ preset_defaults_group() {
     preset_ok applyAsActive >/dev/null
     panel_registry_record_snapshot "$id" | jq -e '.scene3DRoll==20 and .completeThemeId=="ring-platform-blue"' >/dev/null
     preset_renderer "$id" | jq -e '.sceneEditActive==false and .scene3DRoll==20' >/dev/null
+    preset_free_place_settled "$desktop" "$applet" \
+        || { printf 'S13 the free panel did not settle after Apply\n' >&2; return 1; }
     applied="$(panel_registry_json)"
     preset_ok beginPreview "{'kind': <'scene3d'>, 'panelId': <'$id'>}" >/dev/null
     reply="$(panel_call updateSceneEditDraft "$id" "{'scene3DRoll': <45.0>}")"

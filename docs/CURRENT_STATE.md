@@ -16,10 +16,10 @@ those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
 that round's corrections alone, found 4. Pictures of every shape in every look
 showed 4 more, and a tenth reading, of the last corrections, 5 rare ones.
-Looking at opened folders with every layout then showed 9 more, some of them
+Looking at opened folders with every layout then showed 10 more, some of them
 seen in everyday use, and the reading before them 2 rare ones. The list with
 each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
-whole test set, 167 tests, passed on the program before those last eleven
+whole test set, 167 tests, passed on the program before those last twelve
 (e2f4a52) at the first try, on three machines that draw in software; the
 tests of folders, layouts and network drives passed with them. What later
 work needs to know:
