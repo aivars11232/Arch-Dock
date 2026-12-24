@@ -2131,7 +2131,7 @@ bool PanelRegistry::discardFreePanelCreation(
         m_panels.removeAt(index);
         if (m_activePanelId == panelId)
         {
-            m_activePanelId = QStringLiteral("bottom");
+            m_activePanelId = fallbackActivePanelId();
         }
         if (!saveChecked())
         {
@@ -2255,7 +2255,7 @@ bool PanelRegistry::removeDetachedFreePanel(const QString &panelId)
         m_panels.removeAt(index);
         if (m_activePanelId == panelId)
         {
-            m_activePanelId = QStringLiteral("bottom");
+            m_activePanelId = fallbackActivePanelId();
         }
         if (!saveChecked())
         {
@@ -2936,7 +2936,7 @@ void PanelRegistry::removePanel(const QString &panelId)
 
         if (m_activePanelId == panelId)
         {
-            m_activePanelId = QStringLiteral("bottom");
+            m_activePanelId = fallbackActivePanelId();
             emit activePanelIdChanged();
         }
         save();
@@ -3319,6 +3319,20 @@ const QVariantMap *PanelRegistry::record(const QString &panelId) const
         }
     }
     return nullptr;
+}
+
+QString PanelRegistry::fallbackActivePanelId() const
+{
+    const QString bottom = QStringLiteral("bottom");
+    if (record(bottom) || m_panels.isEmpty())
+    {
+        return bottom;
+    }
+    const auto shown = std::find_if(m_panels.cbegin(), m_panels.cend(), [](const QVariantMap &panel)
+    {
+        return panel.value(QStringLiteral("visible")).toBool();
+    });
+    return (shown != m_panels.cend() ? *shown : m_panels.first()).value(QStringLiteral("id")).toString();
 }
 
 QStringList PanelRegistry::panelNames(const QString &exceptId) const
@@ -4018,10 +4032,7 @@ void PanelRegistry::load()
     }
 
     const QString requestedActive = settings.value(QStringLiteral("dock/activePanel"), m_activePanelId).toString();
-    if (record(requestedActive))
-    {
-        m_activePanelId = requestedActive;
-    }
+    m_activePanelId = record(requestedActive) ? requestedActive : fallbackActivePanelId();
 
     if (m_legacyRewritePending || compatibilityRewriteRequired)
     {

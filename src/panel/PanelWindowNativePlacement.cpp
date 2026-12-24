@@ -1851,9 +1851,10 @@ bool PanelWindow::reconcileNativePanelVisibility(
     if (followingWindows)
     {
         // Decided from the windows (a change of them, or the panel left
-        // alone), or put back after Plasma's own settings changed the panel:
-        // what Plasma did not take is reported and tried again at the next
-        // decision, never saved as Always visible in its place.
+        // alone), put back after Plasma's own settings changed the panel, or
+        // set anew by a pass over the panels: what Plasma did not take is
+        // reported and tried again at the next decision, never saved as
+        // Always visible in its place.
         recordNativePanelVisibilityResult(
             panelId,
             structuredResult(applied, targetMode, targetHostMode, false,
@@ -2153,13 +2154,18 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
         ArchDock::panelVisibilityModeFromString(
             m_panelRegistry.panelValue(
                 panelId, QStringLiteral("visibilityMode")).toString()));
+    // Without a mode or a value to save nobody asked for a change: Plasma is
+    // only given the panel's own settings again, and they stay as they are
+    // where it does not take them.
+    const bool nothingAsked = !requestedMode && persistValues.isEmpty();
     return reconcileNativePanelVisibility(
         panelId,
         containmentId,
         ownershipToken,
         effectiveRequestedMode,
         visible,
-        std::move(persistValues));
+        std::move(persistValues),
+        nothingAsked);
 }
 
 ArchDock::NativePanelPlacementResult PanelWindow::normalizedNativePanelPlacement(

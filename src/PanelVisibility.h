@@ -107,6 +107,12 @@ struct PanelVisibilityInput
     const PanelVisibilityInput &input);
 [[nodiscard]] bool shouldConcealPanel(const PanelVisibilityInput &input);
 
+// The windows as a bar set to Dodge windows counts them: one lying over the
+// bar counts on the bar's screen, also when most of it is on another one.
+[[nodiscard]] QList<WindowOcclusion> windowsDodgedByBar(QList<WindowOcclusion> windows,
+                                                        const QRect &barGeometry,
+                                                        int barScreenIndex);
+
 bool shouldConcealForWindows(const QString &visibilityMode,
                              const QRect &panelGeometry,
                              int panelScreenIndex,

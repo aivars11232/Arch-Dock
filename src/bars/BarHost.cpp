@@ -659,7 +659,9 @@ void BarHost::evaluateBars()
         // window reaches past it for its dock's stands and holograms.
         input.panelGeometry = bar->barGeometry();
         input.panelScreenIndex = int(screens.indexOf(bar->screen()));
-        input.windows = m_windows;
+        input.windows = input.mode == ArchDock::PanelVisibilityMode::DodgeActiveWindow
+            ? ArchDock::windowsDodgedByBar(m_windows, input.panelGeometry, input.panelScreenIndex)
+            : m_windows;
         input.dodgeAnyWindow = true;
         input.locks.pointerInside = bar->pointerInside();
         input.locks.popupOpen = popupOpen(bar);

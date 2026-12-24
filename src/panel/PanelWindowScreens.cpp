@@ -732,7 +732,11 @@ void PanelWindow::synchronizeScreenAssignments()
         {
             updates.insert(QStringLiteral("screen"), resolvedIndex);
         }
-        if (storedId.isEmpty() && !screenIds.at(resolvedIndex).isEmpty())
+        // A new panel's settings do not name its screen yet. Naming it while a
+        // preset is tried on the panel would end the trial, though the panel
+        // stays where it is: it is named at the next change or start.
+        if (storedId.isEmpty() && !screenIds.at(resolvedIndex).isEmpty() &&
+            !(m_presetAudition && m_presetAudition->previewDefinition(panelId)))
         {
             updates.insert(QStringLiteral("screenId"), screenIds.at(resolvedIndex));
         }
@@ -779,7 +783,18 @@ void PanelWindow::handleScreensChanged()
     if (profileBusy()) return;
     m_screenChangePending = false;
 
+    // A trial is kept or taken back only on the settings its panel had when
+    // it began. Where the panel's screen has another number now, those
+    // change, and the trial ends: the panel goes back to its own settings.
+    const QString onTrial = m_presetAudition && m_presetAudition->active()
+        ? m_presetAudition->status().value(QStringLiteral("panelId")).toString() : QString{};
+    const auto triedOn = m_panelRegistry.panelDefinition(onTrial);
     synchronizeScreenAssignments();
+    if (triedOn && m_panelRegistry.panelDefinition(onTrial) != triedOn && !endPresetTrialOf(onTrial))
+    {
+        qWarning() << "The preset tried on" << onTrial << "could not be ended after its screen got another number:"
+                   << m_presetAudition->status().value(QStringLiteral("errorCode")).toString();
+    }
     for (const QString &panelId : m_panelRegistry.panelIds())
     {
         // A panel Plasma's own settings are changing is left to Plasma (its

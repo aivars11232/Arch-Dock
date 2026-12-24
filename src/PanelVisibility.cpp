@@ -245,6 +245,20 @@ PanelVisibilityDecision decidePanelVisibility(const PanelVisibilityInput &input)
     return PanelVisibilityDecision::Reveal;
 }
 
+QList<WindowOcclusion> windowsDodgedByBar(QList<WindowOcclusion> windows,
+                                          const QRect &barGeometry,
+                                          int barScreenIndex)
+{
+    for (WindowOcclusion &window : windows)
+    {
+        if (window.frameGeometry.intersects(barGeometry))
+        {
+            window.screenIndex = barScreenIndex;
+        }
+    }
+    return windows;
+}
+
 bool shouldConcealPanel(const PanelVisibilityInput &input)
 {
     return decidePanelVisibility(input) == PanelVisibilityDecision::Conceal;

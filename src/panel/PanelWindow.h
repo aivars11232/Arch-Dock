@@ -962,9 +962,10 @@ private:
         bool visible,
         bool withGuards = true) const;
     // followingWindows: decided from the windows (a change of them, or the
-    // panel left alone), or put back after Plasma's own settings changed the
-    // panel. A hiding Plasma does not take is then reported and tried again
-    // at the next decision, never replaced by a saved Always visible.
+    // panel left alone), put back after Plasma's own settings changed the
+    // panel, or set anew from the panel's settings by a pass over the panels.
+    // A hiding Plasma does not take is then reported and tried again at the
+    // next decision, never replaced by a saved Always visible.
     bool reconcileNativePanelVisibility(
         const QString &panelId,
         int containmentId,

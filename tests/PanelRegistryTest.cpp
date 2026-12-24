@@ -521,6 +521,7 @@ private slots:
     void recoversFreePanelHostLifecycle();
     void removesFreePanelHostLifecycleSafely();
     void removesFreePanelItsOwnerRemoved();
+    void theActivePanelIsOneThatIsThere();
     void neverGivesAPanelNumberOutAgain();
     void edgePanelsAndBarsShareOneCount();
     void everySavedPlaceKeepsItsNumberUsed();
@@ -3345,6 +3346,55 @@ void PanelRegistryTest::removesFreePanelItsOwnerRemoved()
     QCOMPARE(leftOver.outcome, ArchDock::FreePanelLifecycleOutcome::Detached);
     QVERIFY(registry.removeDetachedFreePanel(older.panelId));
     QVERIFY(!registry.panelIds().contains(older.panelId));
+}
+
+// A profile can leave Arch Dock without the panel Bottom. When the active
+// panel is removed then, the first panel shown is the active one, else the
+// first there is, and so it is after a restart.
+void PanelRegistryTest::theActivePanelIsOneThatIsThere()
+{
+    PanelRegistry registry;
+    auto hidden = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("panel-11"), QStringLiteral("Hidden top"), QStringLiteral("top"), false);
+    hidden.visibility.visible = false;
+    auto bar = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("panel-12"), QStringLiteral("Left bar"), QStringLiteral("left"), false);
+    bar.visibility.visible = true;
+    bar.host.edgeHost = QStringLiteral("bar");
+    auto free = ArchDock::PanelDefinition::defaults(
+        QStringLiteral("free-13"), QStringLiteral("Free"), QStringLiteral("free"), false);
+    free.host.freeHostState = QStringLiteral("detached");
+    QList<ArchDock::PanelDefinition> candidate;
+    for (auto &panel : {hidden, bar, free})
+    {
+        candidate.append(panel.normalized());
+        candidate.last().settingsRevision = 1;
+    }
+    QString error;
+    QVERIFY2(registry.persistPanelSetTransaction(registry.panelDefinitions(), candidate, &error), qPrintable(error));
+    QVERIFY(!registry.panelIds().contains(QStringLiteral("bottom")));
+
+    // A free panel, its widget gone.
+    registry.setActivePanelId(QStringLiteral("free-13"));
+    QCOMPARE(PanelRegistry().activePanelId(), QStringLiteral("free-13"));
+    QSignalSpy told(&registry, &PanelRegistry::activePanelIdChanged);
+    QVERIFY(registry.removeDetachedFreePanel(QStringLiteral("free-13")));
+    QCOMPARE(registry.activePanelId(), QStringLiteral("panel-12"));
+    QCOMPARE(told.size(), 1);
+    QCOMPARE(PanelRegistry().activePanelId(), QStringLiteral("panel-12"));
+
+    // One given up while it was made.
+    const QString token = QStringLiteral("archdock-free-test-given-up");
+    const QString begun = registry.beginFreePanelCreation(token);
+    QVERIFY(!begun.isEmpty());
+    QCOMPARE(registry.activePanelId(), begun);
+    QVERIFY(registry.discardFreePanelCreation(begun, token));
+    QCOMPARE(registry.activePanelId(), QStringLiteral("panel-12"));
+
+    // A bar, the last panel shown.
+    registry.removePanel(QStringLiteral("panel-12"));
+    QCOMPARE(registry.activePanelId(), QStringLiteral("panel-11"));
+    QCOMPARE(PanelRegistry().activePanelId(), QStringLiteral("panel-11"));
 }
 
 // A panel number is never given out again: not after a removal, not after a

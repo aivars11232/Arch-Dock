@@ -1256,6 +1256,7 @@ private slots:
     void anEdgePanelsTrialEndsWithThePanel();
     void aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel_data();
     void aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel();
+    void anEdgePanelsTrialEndsWhenItsScreenGetsAnotherNumber();
     void aFreePanelsTrialEndsWithThePanel_data();
     void aFreePanelsTrialEndsWithThePanel();
     void aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood();
@@ -1366,6 +1367,7 @@ private slots:
     void removedPanelsComeBackToTheirOwnScreen();
     void editsKeepAPanelsOwnScreen();
     void windowsAreFoundOnTheScreenTheyNameNotItsOldNumber();
+    void aTrialEndsWhenItsScreenGetsAnotherNumber();
     void aMissingDefaultPresetLeavesTheOther();
     void savedPanelPresetsBringTheirIconsBack();
     void screenSignalsCoalesceAndUtilityWindowFitsWorkArea();
@@ -7637,6 +7639,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aPanelsWidgetsOutliveItsWayIntoABar"),
         QStringLiteral("anEdgePanelsTrialEndsWithThePanel"),
         QStringLiteral("aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel"),
+        QStringLiteral("anEdgePanelsTrialEndsWhenItsScreenGetsAnotherNumber"),
         QStringLiteral("aFreePanelsTrialEndsWithThePanel"),
         QStringLiteral("aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood"),
     };
@@ -8756,6 +8759,11 @@ void PanelWindowCapabilityTest::showDesktopUncoversPanels()
     big.internalId = QStringLiteral("big");
     big.frameGeometry = QRect(0, 0, 1920, 1080);
     model->addWindow(big);
+    WindowItem toolWindow;
+    toolWindow.internalId = QStringLiteral("tool");
+    toolWindow.frameGeometry = QRect(200, 200, 300, 200);
+    toolWindow.hidden = true;
+    model->addWindow(toolWindow);
     const QVariantMap area{{"x", 0}, {"y", 0}, {"width", 100}, {"height", 100}};
     QVERIFY(window.panelAreaCovered(area, true));
     // The window's own first check.
@@ -8770,7 +8778,9 @@ void PanelWindowCapabilityTest::showDesktopUncoversPanels()
     QTRY_VERIFY(window.coverRevision() > shown);
 
     // A bar that hides from windows hears of none while they are out of
-    // sight, only of Plasma's own panels, and is told of both changes.
+    // sight, only of Plasma's own panels, and is told of both changes. Nor
+    // does it hear of one KWin hides, as it does a tool window of an
+    // application in the background.
     QSignalSpy barsListed(&window, &PanelWindow::barHostRecordsChanged);
     QVERIFY(!window.createBar(QStringLiteral("left"), QStringLiteral("empty")).isEmpty());
     QTRY_VERIFY(barsListed.count() >= 1);
@@ -10217,7 +10227,8 @@ void PanelWindowCapabilityTest::coverPanelFollowsTheWindowsAgainAfterKWinIsBack(
 
 // A change of the windows that Plasma does not take (one of its scripts
 // failing) is reported and tried again at the next change: the panel keeps
-// Hide for maximized windows instead of being saved as Always visible.
+// Hide for maximized windows instead of being saved as Always visible. So it
+// does when Plasma refuses it in the passes after Plasma starts again.
 void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding()
 {
     CoverHidingBus bus;
@@ -10249,6 +10260,21 @@ void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhenPlasmaRefusesAHidin
     QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
     QVERIFY(window.nativePanelVisibilityStatus(QStringLiteral("bottom"))
                 .value(QStringLiteral("success")).toBool());
+
+    // Plasma starts again, its panel now found by the passes; it refuses the
+    // hiding the last of them sets.
+    bus.shell.playsPlacement = true;
+    QVERIFY(panelPassesOver(window));
+    bus.shell.host.mutationCounts.clear();
+    QVERIFY(bus.plasmaLeaves());
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(window.panelPassesDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    // The first writing of it failed, and the one that takes it back came.
+    QVERIFY(bus.shell.host.mutationCounts.value(QStringLiteral("hiding")) > 1);
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+    QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
+    QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
 }
 
 // Arch Dock started before KWin's scripting is up (as a session starts)
@@ -18782,6 +18808,53 @@ void PanelWindowCapabilityTest::aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel()
     QVERIFY(QFile::exists(journal));
 }
 
+// An edge panel's screen gets another number while a preset is tried on the
+// panel: the trial ends at once, and the panel stands in Plasma as its own
+// settings say.
+void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWhenItsScreenGetsAnotherNumber()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    bus.shell.playsPlacement = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    const QString bottom = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("height"), 60}}));
+    bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+    const QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+                                                    {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+                                                    {QStringLiteral("panelId"), bottom}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+             qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+
+    // The panel's settings name its screen by a number it does not have now.
+    // The script that puts the dock's type back runs as it is.
+    bus.shell.dockShows = bus.shell.panelType;
+    QVERIFY(registry->updatePanelChecked(bottom, {
+        {QStringLiteral("screen"), 1},
+        {QStringLiteral("screenId"), ArchDock::persistentScreenId(QGuiApplication::primaryScreen())}}));
+    QCOMPARE(trials->state(), QStringLiteral("ACTIVE"));
+    screenAreaChanges();
+    QTRY_COMPARE(trials->state(), QStringLiteral("IDLE"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("screen")).toInt(), 0);
+    QVERIFY(!QFile::exists(ArchDock::PresetPreviewRecovery::defaultPath()));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("height")).toInt(), 60);
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.held(), QStringLiteral("bottom|60|none"));
+}
+
 // The same for a free panel, whose record goes with it.
 void PanelWindowCapabilityTest::aFreePanelsTrialEndsWithThePanel_data()
 {
@@ -19740,6 +19813,86 @@ void PanelWindowCapabilityTest::windowsAreFoundOnTheScreenTheyNameNotItsOldNumbe
     big.outputName = QStringLiteral("Gone");
     QVERIFY(windows->updateWindow(big));
     QVERIFY(backend.shouldConcealPanel(panel));
+}
+
+// On two screens: a trial goes on while its panel's screen keeps its number,
+// and ends when that screen gets another one, the panel then on that number
+// with its own settings. A trial begun after it can be kept.
+void PanelWindowCapabilityTest::aTrialEndsWhenItsScreenGetsAnotherNumber()
+{
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TWO_SCREENS_TEST"))
+    {
+        QSKIP("needs two offscreen screens: run as two-screens-test");
+    }
+    QCOMPARE(QGuiApplication::screens().size(), 2);
+    const QString secondScreen = ArchDock::persistentScreenId(QGuiApplication::screens().at(1));
+    const auto dropJournal =
+        qScopeGuard([] { QFile::remove(ArchDock::PresetPreviewRecovery::defaultPath()); });
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const auto standsOn = [&](int number)
+    {
+        return registry->updatePanelChecked(bar, {{QStringLiteral("screen"), number},
+                                                  {QStringLiteral("screenId"), secondScreen}});
+    };
+    const auto begin = [&](const QString &kind, const QString &preset)
+    {
+        return trials->beginPreview({{QStringLiteral("kind"), kind}, {QStringLiteral("presetId"), preset},
+                                     {QStringLiteral("panelId"), bar}});
+    };
+    const QList<std::pair<QString, QString>> presets{
+        {QStringLiteral("panel"), QStringLiteral("obsidian-glass-dock")},
+        {QStringLiteral("icon"), QStringLiteral("glass-tile")}};
+    // A new bar, whose settings do not name its screen yet, stands where it
+    // stood after a change of the screens: its trial goes on, and the screen
+    // is named once the trial is over.
+    const auto namedScreen = [&] { return registry->panelValue(bar, QStringLiteral("screenId")).toString(); };
+    QVERIFY(namedScreen().isEmpty());
+    QVERIFY(begin(presets.first().first, presets.first().second).value(QStringLiteral("success")).toBool());
+    screenAreaChanges();
+    QTest::qWait(300);
+    QCOMPARE(trials->state(), QStringLiteral("ACTIVE"));
+    QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+    screenAreaChanges();
+    QTRY_COMPARE(namedScreen(), ArchDock::persistentScreenId(QGuiApplication::screens().at(0)));
+    for (const auto &[kind, preset] : presets)
+    {
+        QVERIFY(standsOn(1));
+        QVariantMap trial = begin(kind, preset);
+        QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+                 qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+        screenAreaChanges();
+        QTest::qWait(300);
+        QCOMPARE(trials->state(), QStringLiteral("ACTIVE"));
+        QVERIFY(trials->cancel().value(QStringLiteral("success")).toBool());
+
+        // The number it had while the screens stood in another order.
+        QVERIFY(standsOn(0));
+        const auto before = *registry->panelDefinition(bar);
+        trial = begin(kind, preset);
+        QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+                 qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+        screenAreaChanges();
+        QTRY_COMPARE(trials->state(), QStringLiteral("IDLE"));
+        QVERIFY(!QFile::exists(ArchDock::PresetPreviewRecovery::defaultPath()));
+        const auto after = *registry->panelDefinition(bar);
+        QCOMPARE(after.host.screenIndex, 1);
+        QCOMPARE(after.host.screenId, secondScreen);
+        QVERIFY(after.surface == before.surface);
+        QVERIFY(after.iconStyle == before.iconStyle);
+
+        QVERIFY(begin(kind, preset).value(QStringLiteral("success")).toBool());
+        trial = trials->applyAsActive();
+        QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+                 qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    }
 }
 
 // Panel Studio sends its whole draft, the screen included. A setting changed

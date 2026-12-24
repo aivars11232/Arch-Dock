@@ -632,7 +632,7 @@ QString PanelWindow::barHostWindowsJson() const
         m_showingDesktop ? QList<WindowItem>{} : m_windowModel.windows() + m_windowWatcher.untrackedWindows();
     for (const WindowItem &window : inSight)
     {
-        if (window.minimized || !window.onCurrentDesktop || !window.frameGeometry.isValid())
+        if (window.minimized || window.hidden || !window.onCurrentDesktop || !window.frameGeometry.isValid())
             continue;
         windows.append(QJsonObject{
             {QStringLiteral("x"), window.frameGeometry.x()},

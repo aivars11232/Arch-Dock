@@ -361,6 +361,21 @@ void PanelVisibilityTest::barsDodgeAnyWindowOverThem()
     input.windows = {activeWindow(QRect(0, 0, 1920, 1000))};
     QVERIFY(ArchDock::decidePanelVisibility(input) == PanelVisibilityDecision::Reveal);
 
+    // A window across the border to the next screen, most of it there, still
+    // lies over the bar with its smaller part; one wholly beside the bar on
+    // the next screen does not.
+    ArchDock::WindowOcclusion across = behind;
+    across.frameGeometry = QRect(input.panelGeometry.right() - 50, input.panelGeometry.top() - 400, 1200, 440);
+    across.screenIndex = 1;
+    ArchDock::WindowOcclusion beside = across;
+    beside.frameGeometry.moveLeft(input.panelGeometry.right() + 1);
+    input.windows = ArchDock::windowsDodgedByBar({beside, across}, input.panelGeometry, input.panelScreenIndex);
+    QCOMPARE(input.windows.size(), 2);
+    QCOMPARE(input.windows.first().screenIndex, 1);
+    QVERIFY(ArchDock::decidePanelVisibility(input) == PanelVisibilityDecision::Conceal);
+    input.windows.removeLast();
+    QVERIFY(ArchDock::decidePanelVisibility(input) == PanelVisibilityDecision::Reveal);
+
     // A maximised window fills the screen of a bar that keeps no room.
     ArchDock::WindowOcclusion maximized = activeWindow(QRect(0, 0, 1920, 1080));
     maximized.maximized = true;

@@ -322,6 +322,9 @@ private:
 
     [[nodiscard]] QVariantMap *record(const QString &panelId);
     [[nodiscard]] const QVariantMap *record(const QString &panelId) const;
+    // The panel to go on to when the active one is gone: Bottom, or where a
+    // profile left none, the first panel shown, else the first there is.
+    [[nodiscard]] QString fallbackActivePanelId() const;
     [[nodiscard]] QVariantMap makePanel(const QString &id, const QString &name, const QString &edge, bool builtIn) const;
     // The id for a new free panel ("free-N") or edge panel or bar
     // ("panel-N"): one past the highest number of its kind ever given out or
