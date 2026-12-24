@@ -483,7 +483,8 @@ wear it made light, their lights still. Every stand wears the same piece;
 a round stand's holds still while it turns, a faceted flat stand's turns
 with it; a stand wider than the band wears it smaller, to stay inside it.
 The piece is solid (a stand's Opacity and Colour are hidden while it is
-worn), its motion is not drawn, a Projector keeps its own metal, and a
+worn, and its look colour and background where no opened folder's stands use
+them), its motion is not drawn, a Projector keeps its own metal, and a
 shape with no flat top (a dome, an orb) wears only the body. On a flat
 stand very thin lines may shimmer slightly as it bobs. On an edge panel or
 bar an opened folder's stands keep a look of their own (only a free panel's

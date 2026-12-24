@@ -62,6 +62,8 @@ what that brought up is corrected too.
 - In a copy made with Plasma's Clone Panel, Remove Panel and Make it an Arch
   Dock bar no longer act on the panel it was copied from.
 - A panel that dodges windows comes out while Show Desktop is on.
+- A free panel you move is remembered, and kept apart from the others, also
+  after the computer's clock was set back.
 
 **Icons and applications**
 
@@ -100,6 +102,11 @@ what that brought up is corrected too.
   room than Spacing 1.
 - A Star panel counts its room for icons by the star it draws, whatever number
   of polygon sides was set before. One that already holds more keeps them.
+- **Icons on an Ellipse panel stand evenly along its outline.** They crowded
+  together at its two ends, and a full one had icons lying over each other.
+  A flat Ellipse now holds as many as really fit (11 instead of 13 at radius
+  150 with 52 px icons; one that holds more keeps them). One drawn in 3D no
+  longer refuses icons that fit, however far its icons have travelled round.
 - In a bar's edit mode an icon can be dragged into a decoration's launcher
   seat as well as out of it. On a bar the seated icon now stands in its seat
   and takes no room in the row, and icons dropped on the seat are taken.
@@ -108,7 +115,13 @@ what that brought up is corrected too.
   an icon sits in the seat.
 - The windows of an application join its launcher when they carry the name the
   application gives for them, and an application installed while Arch Dock
-  runs is matched at once.
+  runs is matched at once. Where two applications give the same name, the
+  windows join the one you pinned.
+- **A pinned application shows its present icon.** It kept the one it had when
+  it was pinned, also after an update or the menu editor gave it another.
+- A preview in a folder that a full disk left empty is made again.
+- 3D icons set to Modelled whose object could not be made because memory or
+  disk space was short are tried again after about ten minutes.
 - A file whose name ends in a space can be put on a panel, and a window with
   an unusual application name no longer empties the panels.
 - Dropping more than fits on a panel says how many more fit, and that none was
@@ -154,7 +167,11 @@ what that brought up is corrected too.
   its Panelpaper, and its icons no longer make room for a decoration that is
   not drawn there.
 - A decoration made larger on a free 3D panel with few icons is no longer cut
-  off.
+  off, and an opened folder keeps clear of a bent one where it really stands.
+- Flat stands that are Same as the panel wear the panel's look in its own
+  colour and on its own background, also in opened folders. Panel Studio
+  offers a stand's look colour and background only where they change
+  something.
 - A folder opened Along the dock and then in another shape stands right.
 - Icons keep their colours while they fade at the end of an open path, and in
   Plasma's edit mode; they turned grey.
@@ -264,6 +281,10 @@ what that brought up is corrected too.
   nothing can be changed, and a button leads to the Profiles page.
 - The notice about a saved preset is shown on every page and goes when the
   trial ends; notices on the Widgets and Profiles pages go away again.
+- When a preset's trial or a 3D edit on the desktop ends by itself, or Apply
+  cannot keep it, Panel Studio shows the panel's saved settings again and takes
+  changes to them, and the next preset is tried on the panel it shows.
+- A name too long for a profile or a preset is refused with a plain sentence.
 - A preset's card says when it is only tried, and that a new panel is not on
   the desktop yet. The Overview names the Panelpaper and the colour a 3D panel
   wears, and a colour chooser carries the name of its setting.
@@ -271,7 +292,9 @@ what that brought up is corrected too.
 - The Updates page looks for an update when it is first opened after a start,
   shows when it looked last also with the daily look off, and says when Arch
   Dock was not restarted after an update. Its buttons name what they wait for
-  while another program installs something. Screen readers read the dot on
+  while another program installs something. An Arch Dock installed by hand
+  after an update with the button is noticed too, and the restart card names
+  the version installed last. Screen readers read the dot on
   Updates and the switch for the daily look.
 - Quit in the application menu says in a notice why Arch Dock did not quit
   during a profile change.
@@ -295,7 +318,7 @@ what that brought up is corrected too.
   folder stands. An icon's own picture that is gone or cannot be carried is
   left out instead of stopping the export.
 - Importing a picture or a profile again repairs a kept copy that was damaged.
-  Very long or narrow pictures no longer take much memory.
+  Very long, narrow pictures can be imported and no longer take much memory.
 - Names and descriptions are shown exactly as they were typed, also with "&"
   or "<" in them.
 - A profile is no longer refused for creating too many free panels after the

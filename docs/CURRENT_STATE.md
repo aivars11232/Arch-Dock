@@ -6,9 +6,10 @@ Every area of the program was read for faults and each finding proved in the
 source before it was changed; the corrected program was then read a second
 time in full (21 more) and a third time by what a person does with it (27
 more), a fourth by the order of events, live changes of looks, installing and
-extreme numbers (19 more), and a fifth by what the documents promise, the
-texts, rare pairs of settings, bad input and what is done around Arch Dock in
-Plasma (51 more). The list with each cause and check is
+extreme numbers (19 more), a fifth by what the documents promise, the texts,
+rare pairs of settings, bad input and what is done around Arch Dock in Plasma
+(51 more), and a sixth by the way from the released version, everyday use,
+running for weeks and what is done in two places (15 more). The list with each cause and check is
 `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
@@ -85,7 +86,22 @@ Plasma (51 more). The list with each cause and check is
   widget added by hand leaves the Plasma panel it stands in alone.
   `removePanelOfWidget` and `moveEdgePanelIntoBar` take the asking widget's
   number and refuse a widget other than the stored one
-  (`isWidgetOfPanelCopy`: a panel made with Clone Panel).
+  (`isWidgetOfPanelCopy`: a panel made with Clone Panel). A bar's own dock
+  sends -1; a numbered widget naming a bar is a copy.
+- `SettingsPopup.endAudition` loads the panel's saved settings whenever a trial
+  is over and the editor still holds its draft (`auditionDraftLoaded`).
+- `DockModel::hydrateDesktopEntry` takes name and icon from the desktop file
+  (the user's own copy of it first); the stored icon stands in only where that
+  names none. `KSycoca::databaseChanged` rebuilds once, 200 ms after the last
+  signal, and publishes only a change.
+- An ellipse's icons stand at equal lengths along its outline
+  (`ellipseSamples` in LayoutEngine.js, `ellipseHeight` 0.62 there and in
+  PanelIconCapacity.cpp).
+- `standLookDrawn` (PanelWindowSettings.cpp) says which look a stand's picture
+  is really drawn in; a stand's look colour and background are offered only
+  where that look reads them. Flat stands in the panel's look use
+  `panelLookColour` and `panelLookBackground` while their own are at their
+  defaults.
 - On a free flat panel `panelIconCount` leaves the seated icon out while the
   worn decoration has a seat (`decorationHasSeat`, kept in step with
   DecorationCatalogue.js by the test `decorationSeatTakesAnIcon`); taking the
@@ -2013,7 +2029,11 @@ given out again"): a new free-N or panel-N is never given out again
   dock's own pictures) an unreadable picture is removed before the network
   loads; otherwise it is refused (exit 4). Any failure of the helper's own
   (memory, the network, the disk) ends the batch and writes no `.failed`
-  marker. `IconModel` writes pictures with `QSaveFile`.
+  marker; `IconModel` asks for those icons again ten minutes later, without
+  limit when memory was short (exit 5) or the picture could not be written,
+  and at most three times when the helper failed otherwise
+  (`ARCHDOCK_ICON_OBJECT_RETRY_MS` shortens the wait for tests). `IconModel`
+  writes pictures with `QSaveFile`.
 - `HologramClock` (singleton): one 33 ms or 66 ms timer, 66 ms while
   `pointedAt` is 0 (`HologramPointer`, a `HoverHandler` in `PanelScene`,
   `FolderTrack` and `FolderExpansion`); runs only while held. Panel
@@ -2375,7 +2395,8 @@ given out again"): a new free-N or panel-N is never given out again
   `~/.cache/arch-dock/icon-objects/<name>.adicon`, or saves `<name>.png` and
   asks the helper (one per program, given every waiting picture; objects
   another program's helper makes are seen by a QFileSystemWatcher; a picture
-  that fails is not asked again in that run). It carries the names the JS
+  marked as failed is not asked again, one the helper could not work on is,
+  ten minutes later). It carries the names the JS
   solids use (`depth` = `reach`, `builtDepth` 0.3, `colour`, `kind`
   "modelled", `native`), `ready` and `making`. IconScene shows the picture's
   own relief (IconSolid.js, auto) till `ready`. `IconModelGeometry`
