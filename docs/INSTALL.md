@@ -347,6 +347,11 @@ private journal that is recovered before normal startup. An unresolved profile
 apply journal must be recovered through Profiles before configuration recovery.
 Never remove a recovery journal to force a restore.
 
+When the saved panels cannot be read or saved at a start, no panel shows its
+icons. Panel Studio then says why and what to do, and Arch Dock's log has a
+line "Panel registry load blocked:" with the reason. The settings are left as
+they are.
+
 Version-1 snapshots live in `AppDataLocation/config-backups` (normally
 `~/.local/share/Arch Dock/Arch Dock/config-backups`). They include registry
 settings, user profiles and managed assets, user panel/icon presets and defaults,
@@ -569,8 +574,8 @@ were not applied yet.
 
 Panel Studio > **Updates** shows the version you are using. With **Look for
 updates by itself** on (the default), Arch Dock asks GitHub once a day whether
-a newer version is out (while GitHub cannot be reached, it tries again every
-hour). It sends nothing about you or your panels and installs
+a newer version is out (while GitHub cannot be reached, or the release cannot
+be checked on this PC, it tries again every hour). It sends nothing about you or your panels and installs
 nothing by itself. When one is out, a quiet notice says so, and the page shows
 what it fixes.
 
@@ -591,7 +596,9 @@ what it fixes.
 Until the password is accepted, **Stop** ends the update and nothing is
 installed. Panel Studio asks you to apply or discard changes you have not
 applied before it updates, and an update waits until a preview or a profile
-apply has finished.
+apply has finished. The restart also waits for changes in Icon Properties that
+are not applied; when they stay open for half a minute, the page asks you to
+finish them and press **Restart Arch Dock**.
 
 **Signed updates.** Every update is signed with the Arch Dock project's key,
 and the key Arch Dock trusts is built into it. Arch Dock's installer checks the
@@ -687,7 +694,14 @@ Updating:
 - "There is not enough free disk space for the update." Free some space, then
   try again.
 - "Arch Dock could not save a copy of your settings first, so nothing was
-  installed. Check that your home folder has free space, then try again."
+  installed. Check that your home folder has free space, then try again. If it
+  has enough, install the update by hand from the releases page." With enough
+  free space, install the package by hand as in
+  [From 0.1.1-54 or older](#from-0111-54-or-older-or-from-a-file-you-built).
+  0.1.1-56 also stops here when imported artwork is marked executable, as
+  files from exFAT and NTFS drives are. Later versions stop when the settings
+  file, a data folder or a folder above them is a symbolic link, or when there
+  is more to copy than 512 MiB or 4096 files; **Copy Details** names the reason.
 - "Another program is installing software right now. When it has finished,
   press Try Again, then Update Now."
 - "An earlier software install was cut off and left its lock behind, so
@@ -733,8 +747,9 @@ Waiting for something else:
 - "A profile is being applied. Update when it has finished."
 - "An earlier profile change was interrupted. Open Profiles in Panel Studio
   and press Recover Interrupted Apply first."
-- "Arch Dock 0.1.1-56 is installed. Finish the preview, the profile or the
-  panel change first, then press Restart Arch Dock."
+- "Arch Dock 0.1.1-56 is installed. Finish the preview, the profile, the
+  panel change or the icon change first, then press Restart Arch Dock." The
+  icon change is one in Icon Properties that is not applied yet.
 - "Arch Dock is being updated. Try again when it has finished." Settings
   cannot be changed during an update.
 - "Arch Dock is installing its update. Quit again when it has finished."
@@ -749,9 +764,10 @@ Waiting for something else:
   to send its notice. While Plasma is gone nothing shows notices, so this
   line is seen mostly where `arch-dock --quit` was typed.
 - "Arch Dock could not check the release on this PC. Check that your home
-  folder has free space, then try again." Arch Dock writes the release's
-  signature check into your home folder first, and could not. Copy Details
-  says which folder.
+  folder has free space and that no system update is running, then try again."
+  Arch Dock writes the release's signature check into your home folder and runs
+  openssl on it, and one of the two failed; it says nothing against the
+  release. Copy Details says which. Arch Dock looks again within the hour.
 
 The bars:
 

@@ -8,14 +8,21 @@ time in full (21 more) and a third time by what a person does with it (27
 more), a fourth by the order of events, live changes of looks, installing and
 extreme numbers (19 more), a fifth by what the documents promise, the texts,
 rare pairs of settings, bad input and what is done around Arch Dock in Plasma
-(51 more), and a sixth by the way from the released version, everyday use,
-running for weeks and what is done in two places (15 more). The list with each cause and check is
-`docs/repairs/BUG-SCAN-2026-12.md`. What later work needs to know:
+(51 more), a sixth by the way from the released version, everyday use,
+running for weeks and what is done in two places (15 more), and a seventh by
+Panel Studio's states, bars, every layout's numbers, updating and what
+happens when a start or a change is cut short (27 more). The list with each
+cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. What later work needs
+to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
   its token (`candidate-rollback-failed`), and the next pass finds it by that
   token; a record without one is made again only once Plasma says no panel
-  names it. Records keep the screen's name beside its number.
+  names it. Records keep the screen's name beside its number. A new panel's
+  token is saved before Plasma is asked (`host-creation-unanswered`), nothing
+  is taken for lost while Plasma loads its desktops (the last pass comes
+  again), a dock showing another content type is given the saved one, and a
+  trial that cannot be put back holds up only its own panel.
 - Free panels: a panel moved by hand is saved where it comes to rest, after
   any push (widget -> `freePanelMoved`), so profiles, a panel put back and
   Panel Studio use that place. The folder preview cache keeps the newest 1000.
@@ -93,7 +100,22 @@ running for weeks and what is done in two places (15 more). The list with each c
 - `DockModel::hydrateDesktopEntry` takes name and icon from the desktop file
   (the user's own copy of it first); the stored icon stands in only where that
   names none. `KSycoca::databaseChanged` rebuilds once, 200 ms after the last
-  signal, and publishes only a change.
+  signal, and publishes only a change. `DockModel::withUsersCopy` gives the
+  user's own copy of an installed desktop file (not one with Hidden=true);
+  what is started and what free and Empty panels show go through it
+  (`openedUrl`), stored addresses stay. `applicationsChanged` comes once per
+  burst, and `PanelWindow` raises `dockRevision` once when a panel with its
+  own entries holds a desktop file.
+- `moveEdgePanelIntoBar` saves the widgets and their settings in the record
+  before the Plasma panel is removed, with that panel's token under the key
+  "dock" of `barWidgetSettings` until the bar is made; a later try takes them
+  along when the panel made anew holds the dock alone.
+- While the registry is blocked Panel Studio shows
+  `CapabilityModel.savedPanelsProblem`, `showPanelSettings` opens it although
+  no panel is known, and every blocked load is logged.
+- `segmentGeometry` gives a segment without icons no length once the bar has
+  named its places and any segment has icons; a place without room is neither
+  a bar's first nor its last (`takesNoRoom`).
 - An ellipse's icons stand at equal lengths along its outline
   (`ellipseSamples` in LayoutEngine.js, `ellipseHeight` 0.62 there and in
   PanelIconCapacity.cpp).
@@ -224,7 +246,10 @@ running for weeks and what is done in two places (15 more). The list with each c
   under the widgets, and parts the nearest group of icons only in a full
   bar: `barGroup` tells with `hiltAt` and `hiltExtra` where the group opens
   and by how much, so that the hilt stands in the middle of the opening with
-  any number of icons. A full vertical curve grows by the hilt's length, a
+  any number of icons. On an open path (Arc, Semicircle, Fan, Radial) the
+  icons close up beside the hilt until they touch before any is hidden, and
+  PanelIconCapacity (`decorationHiltReach`) counts the same places. A vertical
+  curve grows with its icons, and by the hilt's length where there is one, a
   flat Möbius strip's lobes start past it (`lobeTravel`; five icons or fewer
   on a very small strip may still touch it), and a 3D ring's centre line
   starts at the top (`hiltAtTop`), where the icons part. The plasma's lines
@@ -3149,7 +3174,8 @@ Arch Dock's own settings.
   backed up and rewritten on load), and lists a free panel's adaptive layout
   as the Row it draws. Preset cards name layouts the same way.
 - The icon limit counts a 3D panel at its size as drawn, however steeply it
-  is tilted: the widget reports `seenTrackFactor(16, false)`.
+  is tilted: the widget reports `seenTrackFactor(16, false)`, measured with
+  the platform's own radius, so it stays the same as the icons travel.
 - UI themes (`qml/runtime/StudioThemes.js`): Classic, Teal Glass, Teal HUD,
   Amber HUD, Alien White, Alien Black, Alien Green, chosen on the UI Themes
   side tab (`StudioThemesPage.qml`, previews `StudioThemePreview.qml`) and
@@ -3214,7 +3240,9 @@ settings.
 - Icon limit: each icon needs its own size and 16 pixels along the panel's
   track (the owner's top Plasma panel's gap), so bigger icons fit fewer. A
   ring or polygon holds its outline's length in such slots, an open arc one
-  more; rows, grids and spirals have no limit. A 3D panel's widget measures
+  more; rows, grids and spirals have no limit (a spiral's radius,
+  `LayoutEngine.spiralNearest`, and a vertical curve's height grow with the
+  icons). A 3D panel's widget measures
   what of its track its icons get as seen and reports it to Arch Dock: the
   owner's free-2 (tilted 60 degrees, scaled 1.25) keeps 37 % (6 icons need
   radius 182, 13 need 386); free-1 (tilted 75 degrees) 10 %, so its 7 icons

@@ -61,6 +61,14 @@ what that brought up is corrected too.
   from being switched off, removed or made a bar.
 - In a copy made with Plasma's Clone Panel, Remove Panel and Make it an Arch
   Dock bar no longer act on the panel it was copied from.
+- An edge panel is no longer taken for lost, and made a second time, while
+  Plasma still loads its panels at a slow start, or when Plasma made it but
+  answered too late.
+- An edge panel whose change of content was cut short by a crash shows the
+  content you chose at the next start. A preset's trial that cannot be taken
+  back after a crash no longer keeps the other panels from coming back.
+- When the saved panels cannot be read or saved at a start, Panel Studio says
+  why and what to do; every panel was empty without a word.
 - A panel that dodges windows comes out while Show Desktop is on.
 - A free panel you move is remembered, and kept apart from the others, also
   after the computer's clock was set back.
@@ -106,7 +114,15 @@ what that brought up is corrected too.
   together at its two ends, and a full one had icons lying over each other.
   A flat Ellipse now holds as many as really fit (11 instead of 13 at radius
   150 with 52 px icons; one that holds more keeps them). One drawn in 3D no
-  longer refuses icons that fit, however far its icons have travelled round.
+  longer refuses icons that fit, however far its icons have travelled round;
+  the same goes for 3D polygons and stars.
+- **Vertical curve and Spiral panels grow with their icons.** From about eight
+  icons on a Vertical curve, and twelve on a Spiral, the icons lay over each
+  other.
+- A Grid or Floating panel is as high as the rows its icons fill, without
+  empty rows below them.
+- Icon size in Panel Studio stops at the largest size that fits; on small
+  panels it offered sizes that were then refused.
 - In a bar's edit mode an icon can be dragged into a decoration's launcher
   seat as well as out of it. On a bar the seated icon now stands in its seat
   and takes no room in the row, and icons dropped on the seat are taken.
@@ -116,9 +132,12 @@ what that brought up is corrected too.
 - The windows of an application join its launcher when they carry the name the
   application gives for them, and an application installed while Arch Dock
   runs is matched at once. Where two applications give the same name, the
-  windows join the one you pinned.
-- **A pinned application shows its present icon.** It kept the one it had when
-  it was pinned, also after an update or the menu editor gave it another.
+  windows join the one you pinned on the edge panels and bars.
+- **A pinned application follows its application.** It kept the name and icon
+  it had when it was pinned, also after an update or after you changed it in
+  KDE's menu editor. It shows and starts what the application says now, by a
+  click, with New Window and from its own actions, on free and Empty panels
+  too.
 - A preview in a folder that a full disk left empty is made again.
 - 3D icons set to Modelled whose object could not be made because memory or
   disk space was short are tried again after about ten minutes.
@@ -147,7 +166,9 @@ what that brought up is corrected too.
   leave room for the hilt, and on a 3D ring it stands where they part. With
   an odd number of icons, or only one, the hilt stands exactly in the gap.
   On Spiral, Grid and Floating panels, whose icons cannot make room, the twin
-  blade is drawn without its hilt.
+  blade is drawn without its hilt. On an Arc, Semicircle, Fan or Radial panel
+  the icons close up beside the hilt before any is hidden, and the panel takes
+  as many as stand there.
 - The Twin Plasma Blade's hilt is dark metal in 3D and on holographic panels
   too, as it is on flat ones.
 - The Rainbow finish of holographic panels also shows on the plasma blades.
@@ -238,7 +259,16 @@ what that brought up is corrected too.
   right edge they stand inside a decoration that leans into the display.
 - With the Twin Plasma Blade the icons close up again as soon as there is
   room for the hilt beside them.
-- "Make it an Arch Dock bar" says so when it is refused.
+- "Make it an Arch Dock bar" says so when it is refused. The panel's widgets
+  and their settings are kept when Plasma or Arch Dock stops halfway: choose
+  it again and they come along. A preset being tried on the panel ends first.
+- An empty segment no longer takes the room at a bar's end from its first or
+  last item, makes the panel's look run past the bar's end or leaves a
+  coloured block there.
+- The application menu on a bar's start piece can be dragged along the bar
+  outside edit mode too, like every other widget.
+- The menu of a bar added in edit mode says Exit Edit Mode. When a dropped
+  widget is refused, the next one of its kind no longer jumps to that place.
 - Bars that cannot start at all are tried five times and then left until the
   bars change, instead of every 16 seconds without end.
 
@@ -284,6 +314,11 @@ what that brought up is corrected too.
 - When a preset's trial or a 3D edit on the desktop ends by itself, or Apply
   cannot keep it, Panel Studio shows the panel's saved settings again and takes
   changes to them, and the next preset is tried on the panel it shows.
+- When the panel it shows is removed, Panel Studio goes on to the active one
+  instead of staying on empty pages.
+- On the Profiles page, Cancel no longer saves a panel's name that was typed
+  but not entered. A file chooser left open in Icon Properties closes when
+  another icon is opened there.
 - A name too long for a profile or a preset is refused with a plain sentence.
 - A preset's card says when it is only tried, and that a new panel is not on
   the desktop yet. The Overview names the Panelpaper and the colour a 3D panel
@@ -332,8 +367,13 @@ what that brought up is corrected too.
 - Artwork marked as executable, as files from exFAT and NTFS drives often
   are, no longer stops updates, profile changes or backups, and a picture in
   a folder reached through a link can be imported.
-- When the backup before an update fails, its error code can be copied with
-  the details.
+- When the copy of your settings before an update fails, the Updates page also
+  names the way by hand, and Copy Details the reason.
+- A release whose signature cannot be checked on this PC, for example during a
+  system update, is no longer called unsigned: Arch Dock says so and looks
+  again within the hour.
+- The restart after an update waits for changes in Icon Properties that are
+  not applied, as for those in Panel Studio.
 - The battery of a wireless mouse or keyboard is no longer shown as the
   computer's.
 

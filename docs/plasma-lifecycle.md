@@ -105,8 +105,16 @@ host remains unhosted. A saved id that resolves to a present but unverified
 containment is not a missing host: Arch Dock leaves it and its registry
 association untouched for diagnosis.
 
-The candidate transaction generates a fresh ownership token and asks Plasma to
-create one real panel containment. Before the association is published, the
+No panel is taken for lost until Plasma has its desktops loaded. The last pass
+comes again every 5 seconds for the first minute and once a minute after that,
+until Plasma has them or leaves the bus.
+
+The candidate transaction generates a fresh ownership token, saves it in the
+record without a containment id (`nativeRecoveryState=recoverable-error`,
+`host-creation-unanswered`) and asks Plasma to create one real panel
+containment. When Plasma gives no answer the token stays, so the next pass
+finds the panel by it; when the script itself says that no panel was made, it
+is cleared. Before the association is published, the
 transaction configures placement and visible presentation, writes and reads
 back `ownerToken` and `panelId`, attaches `org.archdock.dock` for non-empty panel
 types, and verifies exactly one renderer with the expected panel id and type.
@@ -114,7 +122,7 @@ The registry then commits the containment id, dock applet id, token, and
 `nativeRecoveryState=ready` in one persisted batch.
 
 No candidate id is written into the active association before those checks
-succeed. A failed attempt clears obsolete association fields and stores
+succeed. Any other failed attempt clears obsolete association fields and stores
 `nativeRecoveryState=recoverable-error` plus a stable `nativeRecoveryError`.
 If a candidate exists when a later verification or registry commit fails, the
 rollback script removes it only after re-reading the same fresh token and panel
@@ -122,12 +130,15 @@ id. A rollback that cannot be verified records `candidate-rollback-failed` and
 keeps the candidate's token with it: the next pass finds the leftover panel by
 that token, or makes the panel again when none is there. A record without a
 token is made again only once Plasma, its desktops loaded, says that no panel
-names it.
+names it. The one dock widget that names the panel but shows another content
+type is given the saved type by the next pass.
 
 ## Permanent Native Removal
 
 Permanent removal first validates that the registry record is a native-edge
-panel with a supported panel type. A missing stored containment completes
+panel with a supported panel type. A record with a token but no containment id
+is looked up by its token first: the panel found is removed, and an unclear
+answer refuses the removal. A missing stored containment completes
 without a Plasma mutation and clears only the stale native association. A
 present containment remains untouched unless legacy adoption or the stored
 token proves the exact `ArchDock/ownerToken` and `ArchDock/panelId` pair.

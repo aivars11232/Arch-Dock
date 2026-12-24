@@ -257,8 +257,9 @@ widgets beside its dock, inside the panel its look draws along the whole bar,
 its ends the application menu and the system tray's hidden-icons button, and
 Panel Studio's Widgets page adds, orders and removes them; an edge panel made
 before bars stays a Plasma panel until "Make it an Arch Dock bar" in its
-right-click menu moves it, its widgets and their settings with it (a system
-tray moved so starts from Plasma's defaults for the icons it hides); a
+right-click menu moves it, its widgets and their settings with it (their
+keyboard shortcuts have to be set again, and a system tray moved so starts
+from Plasma's defaults for the icons it hides); a
 profile brings each edge panel back as it was saved, a Plasma panel as a
 Plasma panel, and a bar's Plasma widgets with the settings and keyboard
 shortcuts they had when they, or the bar, left (its system tray starts from
@@ -613,7 +614,16 @@ Panel Studio draws it again.
 A panel's icon limit counts the icons pinned to it, including a pinned file
 or folder that no longer exists. Such an icon is not drawn, but it keeps its
 place, so a drive that is not mounted for a while cannot let the panel take
-more icons than fit once the drive is back.
+more icons than fit once the drive is back. The limit counts the outline's
+length, so on a full Star or Triangle panel the icons just before and after a
+sharp corner can overlap a little; a larger radius or smaller icons give them
+room.
+
+On a free panel that shows open applications beside its own launchers, a
+window whose name fits two installed applications joins the launcher only when
+Arch Dock takes the window for that same application; otherwise it stands
+beside it as an icon of its own. On edge panels and bars it joins the pinned
+one.
 
 Some source files are still large (`PanelRegistry.cpp`, `SettingsPopup.qml`,
 `LayoutEngine.js`). `PanelWindow.cpp` has been split by topic into the
