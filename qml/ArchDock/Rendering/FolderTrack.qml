@@ -192,6 +192,13 @@ Item {
             if (isFinite(x) && isFinite(y) && width > 0 && height > 0)
                 boxes.push({ x: x, y: y, width: width, height: height })
         }
+        // The wheel brings every child to every place, so each place holds
+        // the tallest name.
+        let tallestName = 0
+        for (let index = 0; index < entries.length; ++index) {
+            const child = childRepeater.itemAt(index)
+            tallestName = Math.max(tallestName, child ? child.nameDrawnHeight : nameHeight)
+        }
         const childAt = function(child, placed, progress) {
             const grown = grownScaleAt(progress)
             const scale = Math.max(0.35, Number(placed.scale) || 1) * grown
@@ -205,7 +212,7 @@ Item {
             if (!showNames) return
             // The name keeps a cell's width and grows with the child, from
             // its top, or from its bottom above the icon.
-            const height = child ? child.nameDrawnHeight : nameHeight
+            const height = tallestName
             const above = nameAboveAt(centre.y)
             // Above its icon it keeps clear of the icon as drawn, which keeps
             // its size round the middle of a smaller cell.

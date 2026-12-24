@@ -1092,7 +1092,12 @@ PlasmoidItem {
                 showRefusal(String(room.changeRefusal));
                 return;
             }
-            if (added < 1 || !(room.capacity >= 0) || room.count + added <= room.capacity) return;
+            if (added < 1) return;
+            if (!takesDroppedItems) {
+                showRefusal(qsTr("This panel shows open applications only: one that is not open cannot sit there."));
+                return;
+            }
+            if (!(room.capacity >= 0) || room.count + added <= room.capacity) return;
             // Dropped things are added all together or not at all.
             const left = room.capacity - room.count;
             if (left > 0) {

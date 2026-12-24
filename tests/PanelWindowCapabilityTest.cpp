@@ -2348,6 +2348,46 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
         QVERIFY(backend.panelEntryOrder(edge).contains(id));
         QCOMPARE(registry->panelDefinition(edge)->toLegacyMap().value("panelDecorationSeat").toString(), id);
     }
+
+    // A panel of open applications alone takes nothing that is not open: it
+    // is neither seated nor left behind on this panel or the others.
+    auto *dock = qobject_cast<DockModel *>(engine.rootContext()
+        ->contextProperty("dockModel").value<QObject *>());
+    QVERIFY(dock);
+    const QString open = registry->addPanel(QStringLiteral("left"), QStringLiteral("tasks"));
+    QVERIFY(!open.isEmpty());
+    QVERIFY(set({{"type", "tasks"}}));
+    const int shared = dock->rowCount();
+    for (const QString &tasks : {panel, open})
+    {
+        const QStringList before = registry->panelDefinition(tasks)->content.canonicalEntryOrder();
+        QVERIFY(!backend.seatPanelUrl(tasks, folders.at(5)));
+        QCOMPARE(registry->panelDefinition(tasks)->content.canonicalEntryOrder(), before);
+        QCOMPARE(dock->rowCount(), shared);
+        QCOMPARE(registry->panelDefinition(tasks)->toLegacyMap().value("panelDecorationSeat").toString(), QString());
+    }
+    // One that is open sits there, by the id both kinds of panel show it by.
+    const QString launcher = files.filePath("org.example.open.desktop");
+    QFile entry(launcher);
+    QVERIFY(entry.open(QIODevice::WriteOnly));
+    entry.write("[Desktop Entry]\nType=Application\nName=Open\nExec=true\n");
+    entry.close();
+    auto *windows = backend.findChild<WindowModel *>();
+    QVERIFY(windows);
+    WindowItem shown;
+    shown.internalId = QStringLiteral("shown");
+    shown.desktopFileName = QStringLiteral("org.example.open");
+    shown.caption = QStringLiteral("Open");
+    shown.frameGeometry = QRect(0, 0, 400, 300);
+    windows->addWindow(shown);
+    const int withOpen = dock->rowCount();
+    for (const QString &tasks : {panel, open})
+    {
+        QVERIFY(backend.seatPanelUrl(tasks, QUrl::fromLocalFile(launcher).toString()));
+        QCOMPARE(registry->panelDefinition(tasks)->toLegacyMap().value("panelDecorationSeat").toString(),
+                 QStringLiteral("org.example.open.desktop"));
+        QCOMPARE(dock->rowCount(), withOpen);
+    }
 }
 
 // Asking for a folder's previews drops the oldest pictures kept, above a
@@ -15231,8 +15271,9 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     QVERIFY(explain.hasMatch());
     QQmlEngine engine;
     const QJSValue notice = engine.evaluate(QStringLiteral(
-        "(function(free, count, capacity, added, updating, shared) {"
+        "(function(free, count, capacity, added, updating, shared, openOnly) {"
         "const root = { freeSurface: free }, panelId = \"panel\", ownsEntries = shared !== true;"
+        "const takesDroppedItems = openOnly !== true;"
         "const fullNoticeTimer = { restart: function() {} };"
         "let fullNotice = \"\";"
         "function normalizeReply(reply) { return reply; }"
@@ -15258,6 +15299,12 @@ void PanelWindowCapabilityTest::aDropThatFitsInPartSaysHowManyFit()
     for (const bool shared : {false, true})
         for (const int added : {0, 1})
             QCOMPARE(notice.call({false, 9, 12, added, updating, shared}).toString(), updating);
+    // A panel of open applications alone takes one for its seat only when it
+    // is open, however many icons it kept from before.
+    for (const int count : {0, 12})
+        QVERIFY(notice.call({true, count, 12, 1, QString(), false, true}).toString()
+                    .startsWith(QStringLiteral("This panel shows open applications only")));
+    QCOMPARE(notice.call({true, 12, 12, 0, QString(), false, true}).toString(), QString());
 }
 
 // "Make it an Arch Dock bar" in a panel's menu: refused, or not answered, the

@@ -1054,6 +1054,13 @@ bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
     const QUrl parsed = QUrl::fromUserInput(ArchDock::PanelContent::trimmedAddress(url));
     if (!definition || !parsed.isValid() || parsed.isEmpty() || !presetTrialRefusal(panelId).isEmpty())
         return false;
+    // A panel of open applications alone has no icons of its own: one that
+    // is open can sit there, and nothing is added for anything else.
+    if (definition->content.type == QStringLiteral("tasks"))
+    {
+        const QString openId = m_dockModel.applicationIdForUrl(parsed);
+        return !openId.isEmpty() && setPanelDecorationSeat(panelId, openId);
+    }
     // On the panel first (already there, it stays as it is), then in the
     // seat, by the id the panel knows it by.
     const QString address = ArchDock::PanelContent::trimmedAddress(parsed.toString());

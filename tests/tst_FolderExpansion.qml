@@ -1452,6 +1452,38 @@ TestCase {
         host.mainItem.dismissRequested()
         tryCompare(host, "visible", false)
     }
+    // The room of an opening, and the line beside it, are measured once: they
+    // hold every child the wheel brings, one with a longer name too.
+    function test_theRoomHoldsTheNamesTheWheelBrings() {
+        const item = track(48, true, true)
+        // A level dock, so that only the names differ in how far they reach;
+        // the children at their places at first, and those passing, have
+        // short ones.
+        const samples = []
+        for (let k = 0; k < 91; ++k)
+            samples.push({ x: 150 + 400 * k / 90, y: 160, scale: 1 })
+        item.samples = samples
+        const entries = rows(48)
+        for (let index = 24; index < 44; ++index)
+            entries[index].displayName = "A document with a name of two lines " + index
+        item.snapshot = { status: "ready", entries: entries, truncated: true }
+        verify(waitForRendering(item))
+        const bounds = item.drawnBounds(true)
+        verify(bounds !== null)
+        let long = 0
+        for (let step = 0; step < 48; ++step) {
+            for (let index = 0; index < 48; ++index) {
+                const child = findChild(item, "folder-child-" + index)
+                if (child.opacity < 0.05) continue
+                if (findChild(child, "folder-name-" + index).lineCount > 1) ++long
+                for (const [part, rect] of drawnParts(item, child, index))
+                    verify(rect.y >= bounds.y - 0.5 && rect.y + rect.height <= bounds.y + bounds.height + 0.5,
+                           "step " + step + ": child " + index + "'s " + part)
+            }
+            item.moveAlong(1)
+        }
+        verify(long > 0, "names of two lines were brought by")
+    }
     // drawnBounds() holds everything the children draw over the whole
     // opening, every frame of it, as far past their places as the motion
     // swings.

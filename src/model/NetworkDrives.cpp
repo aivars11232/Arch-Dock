@@ -3,6 +3,7 @@
 #include "NetworkDrives.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QList>
@@ -178,7 +179,7 @@ bool NetworkDrives::answers(const QString &path)
     if (mountPoint.isEmpty())
         return true;
     const auto known = m_drives.constFind(mountPoint);
-    if (known != m_drives.cend() && (known->away || !known->asked.hasExpired(m_system.keptMs)))
+    if (known != m_drives.cend() && (known->away || !known->known.hasExpired(m_system.keptMs)))
         return !known->away;
 
     Drive drive;
@@ -186,9 +187,19 @@ bool NetworkDrives::answers(const QString &path)
     drive.question->asker = this;
     std::thread([question = drive.question, system = m_system, mountPoint]
     {
-        while (true)
+        for (int pauseMs = system.retryMs; true; pauseMs = std::min(pauseMs * 2, system.longestRetryMs))
         {
-            const bool usable = system.responds(mountPoint);
+            QElapsedTimer asked;
+            asked.start();
+            bool usable = system.responds(mountPoint);
+            if (usable && asked.hasExpired(system.patienceMs))
+            {
+                // Late: a drive that only had to wake up is quick now. One
+                // that is slow each time stays away, as the panels would wait
+                // that long for every file on it.
+                asked.restart();
+                usable = system.responds(mountPoint) && !asked.hasExpired(system.patienceMs / 2);
+            }
             // Taken off meanwhile, there is nothing left to wait for.
             const bool over = usable || !readMounts(system.mountTable()).value(mountPoint);
             {
@@ -198,12 +209,12 @@ bool NetworkDrives::answers(const QString &path)
                 question->news.notify_all();
                 NetworkDrives *asker = question->asker;
                 if (over && asker && question->givenUp)
-                    QMetaObject::invokeMethod(asker, [asker, mountPoint] { asker->cameBack(mountPoint); },
+                    QMetaObject::invokeMethod(asker, [asker, mountPoint, usable] { asker->cameBack(mountPoint, usable); },
                                               Qt::QueuedConnection);
                 if (over || !asker)
                     return;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(system.retryMs));
+            std::this_thread::sleep_for(std::chrono::milliseconds(pauseMs));
         }
     }).detach();
     {
@@ -217,14 +228,24 @@ bool NetworkDrives::answers(const QString &path)
             return false;
         question.givenUp = drive.away;
     }
-    drive.asked.start();
+    drive.known.start();
     m_drives.insert(mountPoint, drive);
     return !drive.away;
 }
 
-void NetworkDrives::cameBack(const QString &mountPoint)
+void NetworkDrives::cameBack(const QString &mountPoint, bool usable)
 {
-    m_drives.remove(mountPoint);
+    const auto drive = m_drives.find(mountPoint);
+    if (drive != m_drives.end() && usable)
+    {
+        // This is the answer: those told now need not ask, and wait, again.
+        drive->away = false;
+        drive->known.start();
+    }
+    else if (drive != m_drives.end())
+    {
+        m_drives.erase(drive);
+    }
     emit answeredAgain();
 }
 

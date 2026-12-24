@@ -20,11 +20,13 @@ struct NetworkDriveSystem
     // Whether the drive mounted at a folder can be used. May block for as
     // long as the drive does.
     std::function<bool(const QString &mountPoint)> responds;
-    // How long an answer is waited for, how long a yes holds, and how long
-    // until a drive that said no is asked again.
+    // How long an answer is waited for, and how long a yes holds.
     int patienceMs = 1000;
     int keptMs = 3000;
+    // How long until a drive that said no is asked again: twice as long after
+    // each no, up to the longest. Asking an automount point starts a mount.
     int retryMs = 15000;
+    int longestRetryMs = 300000;
 
     // The real ones.
     static NetworkDriveSystem ofThisComputer();
@@ -50,7 +52,7 @@ public:
     // Yes at once for a path that is on no network drive, decided by its text
     // alone. For one that is, the drive is asked in a thread of its own and
     // waited for a moment; one that does not answer counts as away, without
-    // another wait, until it does.
+    // another wait, until it answers quickly.
     [[nodiscard]] bool answers(const QString &path);
 
     // Whether there is a file or folder at `path`; none on a drive that does
@@ -67,13 +69,14 @@ private:
     struct Drive
     {
         std::shared_ptr<Question> question;
-        QElapsedTimer asked;
+        // Since when its answer is known.
+        QElapsedTimer known;
         bool away = false;
     };
 
     [[nodiscard]] QString networkMountOf(const QString &path);
     void forgetDrives();
-    void cameBack(const QString &mountPoint);
+    void cameBack(const QString &mountPoint, bool usable);
 
     NetworkDriveSystem m_system;
     // The mount points and whether each is a network drive, read again after

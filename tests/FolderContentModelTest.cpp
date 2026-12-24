@@ -11,6 +11,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 #include <algorithm>
 #include <atomic>
@@ -325,11 +326,13 @@ private slots:
         QVERIFY(!drives.answers(path));
         QCOMPARE(back.size(), 0);
         drive->usable = true;
-        drive->answers.release(1);
+        drive->answers.release(2);
         QTRY_COMPARE(back.size(), 1);
-        drive->answers.release(1);
+        // That yes counts: those told use the drive without asking it again.
+        const int asked = drive->asked.load();
         QVERIFY(drives.answers(path));
-        QCOMPARE(drive->asked.load(), 3);
+        QCOMPARE(drive->asked.load(), asked);
+        drive->answers.tryAcquire(drive->answers.available());
 
         // Taken off while it was away: told as well, and asked no more.
         drives.setSystem(PlayedDrive::system(drive));
@@ -338,7 +341,60 @@ private slots:
         drive->setTable("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n");
         drive->answers.release(1);
         QTRY_COMPARE(back.size(), 2);
-        QCOMPARE(drive->asked.load(), 4);
+        QCOMPARE(drive->asked.load(), asked + 1);
+    }
+
+    // A drive that answers late is back when it only had to wake up; one
+    // that is slow each time stays away and has nothing drawn again.
+    void aSlowDriveIsBackOnceItIsQuick()
+    {
+        const auto waits = std::make_shared<std::atomic<int>>(300);
+        const auto asked = std::make_shared<std::atomic<int>>(0);
+        ArchDock::NetworkDriveSystem system;
+        system.mountTable = [] { return QByteArray("40 22 0:50 / /srv/files rw - nfs box:/files rw\n"); };
+        system.responds = [waits, asked](const QString &)
+        {
+            ++*asked;
+            QThread::msleep(waits->load());
+            return true;
+        };
+        system.patienceMs = 100;
+        system.keptMs = 60000;
+        system.retryMs = 10;
+        system.longestRetryMs = 20;
+        const QString path = QStringLiteral("/srv/files/a.txt");
+        ArchDock::NetworkDrives drives(system);
+        QSignalSpy back(&drives, &ArchDock::NetworkDrives::answeredAgain);
+        QVERIFY(!drives.answers(path));
+        QTRY_VERIFY(asked->load() >= 4);
+        QCOMPARE(back.size(), 0);
+        QVERIFY(!drives.answers(path));
+        waits->store(0);
+        QTRY_COMPARE(back.size(), 1);
+        QVERIFY(drives.answers(path));
+        QTest::qWait(100);
+        QCOMPARE(back.size(), 1);
+    }
+
+    // A drive that goes on saying no is asked less and less often: asking an
+    // automount point starts a mount.
+    void aDriveThatSaysNoIsAskedLessOften()
+    {
+        const auto drive = std::make_shared<PlayedDrive>();
+        drive->setTable("40 22 0:50 / /srv/files rw - autofs systemd-1 rw\n");
+        drive->usable = false;
+        drive->answers.release(1000);
+        auto system = PlayedDrive::system(drive);
+        system.retryMs = 20;
+        system.longestRetryMs = 160;
+        {
+            ArchDock::NetworkDrives drives(system);
+            QVERIFY(!drives.answers(QStringLiteral("/srv/files")));
+            // After 20, 40, 80, 160, 160 and 160 ms, not every 20.
+            QTest::qWait(700);
+            const int asked = drive->asked.load();
+            QVERIFY2(asked >= 3 && asked <= 15, qPrintable(QString::number(asked)));
+        }
     }
 
     // Arch Dock ends while a drive is still being asked: nothing waits for it.
