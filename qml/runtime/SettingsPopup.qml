@@ -115,6 +115,8 @@ Window {
     property bool presetNoticeIsError: false
     property string profileNotice: ""
     property bool profileNoticeIsError: false
+    // Said before a profile or preset is given a name its store would refuse.
+    readonly property string longNameText: qsTr("This name is too long. Use a shorter one.")
     readonly property var profilesService: typeof profileManager === "undefined" ? null : profileManager
     readonly property var profiles: {
         const revision = profilesService ? profilesService.revision : 0;
@@ -183,6 +185,9 @@ Window {
     readonly property bool auditionBusy: auditionStatus.state !== "IDLE"
     property var auditionCustomizations: ({})
     property string auditionOriginalPanelId: ""
+    // Whether the editor holds a trial's draft (a preset, or a 3D edit, on
+    // the desktop) and not the saved settings of the panel.
+    property bool auditionDraftLoaded: false
     property bool auditionNewPanel: false
     property bool auditionRecommendIcons: !String((panelRegistry.panelValue(selectedPanelId, "presetOrigin") || {}).iconPresetId || "").length
     readonly property var auditionDefaults: {
@@ -496,8 +501,9 @@ Window {
         editorReloadQueued = true;
         Qt.callLater(function() {
             root.editorReloadQueued = false;
-            // A hidden Studio reloads when it is shown; an audition owns the draft.
-            if (root.auditionBusy || !root.visible) return;
+            // A hidden Studio reloads when it is shown; an audition owns the
+            // draft, and loads the panel itself when it is over.
+            if (root.auditionBusy || root.auditionDraftLoaded || !root.visible) return;
             const snapshot = root.editorSnapshot(root.selectedPanelId);
             const text = JSON.stringify(snapshot);
             if (text === root.loadedSnapshotText && root.editorSession.loaded) return;
@@ -518,6 +524,7 @@ Window {
     }
 
     function loadEditor(panelId, prefetched, prefetchedText) {
+        auditionDraftLoaded = false;
         const normalizedPanelId = String(panelId || "");
         if (normalizedPanelId.length === 0) {
             editorSession = EditorModel.emptySession("panel-not-found", qsTr("No panel is selected."));
@@ -2417,7 +2424,11 @@ Window {
             editorSession = EditorModel.setPanelValue(editorSession, "pedestalShape", "disc");
         if (row.key === "folderPedestalPicture")
             editorSession = EditorModel.setPanelValue(editorSession, "folderPedestalOwnStyle", true);
+        const trying = auditionBusy;
         refreshProjection();
+        // A trial that ended here took the picture with it.
+        if (trying && !auditionBusy)
+            return;
         for (const look of pictureLooks[row.key] || [])
             if (fieldOffered(look.key))
                 putOnPicture(look.key);
@@ -2713,6 +2724,9 @@ Window {
             studioError = "";
             return true;
         }
+        // A refusal can end the trial (its preset could not be kept, or not
+        // be shown). The reason is said after the panel is loaded again.
+        endAudition();
         studioError = result && result.errorCode === "plasma-panel-on-edge"
             ? qsTr("Plasma's own panel stands on that edge. Pick another edge, or move or remove Plasma's panel first.")
             : result && result.errorCode === "panel-switched-off"
@@ -2731,9 +2745,37 @@ Window {
             studioError = qsTr("The desktop preview draft could not be loaded.");
             return false;
         }
+        auditionDraftLoaded = true;
         editorSession = loaded;
         resetRendererPreview(EditorModel.rendererCandidate(loaded));
         return true;
+    }
+
+    // After a trial the pages show a panel's saved settings: this one, or the
+    // active one where it is gone.
+    function showSavedPanel(panelId) {
+        const shown = profileMode || Array.from(panelRegistry.panelIds).includes(String(panelId))
+            ? String(panelId) : panelRegistry.activePanelId;
+        if (shown !== selectedPanelId) {
+            dropChoosers();
+            barWidgetsNotice = "";
+        }
+        auditionCustomizations = {};
+        auditionOriginalPanelId = "";
+        internalPanelSelection = true;
+        selectedPanelId = shown;
+        internalPanelSelection = false;
+        loadEditor(shown);
+    }
+    // A trial also ends by itself: its panel is removed, its screen is
+    // unplugged, Plasma restarts, or its preset cannot be kept. A chooser
+    // opened on its draft goes with it: cancelled later, a picture chooser
+    // would put the draft's look on the saved panel.
+    function endAudition() {
+        if (auditionBusy || !auditionDraftLoaded)
+            return;
+        dropChoosers();
+        showSavedPanel(selectedPanelId);
     }
 
     // A desktop 3D edit is an audition of this panel itself: the panel shows
@@ -2774,6 +2816,10 @@ Window {
 
     function performAuditionAction(action, name) {
         if (!auditionService) return false;
+        if (action === "save-custom" && EditorModel.nameTooLong(name)) {
+            studioError = longNameText;
+            return false;
+        }
         const originalPanelId = auditionOriginalPanelId || selectedPanelId;
         let result = null;
         if (action === "apply") result = auditionService.applyAsActive();
@@ -2786,12 +2832,7 @@ Window {
         else return false;
         if (!auditionSucceeded(result)) return false;
         if (action === "apply" || action === "cancel" || action === "revert") {
-            auditionCustomizations = {};
-            auditionOriginalPanelId = "";
-            internalPanelSelection = true;
-            selectedPanelId = action === "apply" ? String(result.panelId || originalPanelId) : originalPanelId;
-            internalPanelSelection = false;
-            loadEditor(selectedPanelId);
+            showSavedPanel(action === "apply" ? String(result.panelId || originalPanelId) : originalPanelId);
         } else if (action === "restore-built-in") {
             auditionCustomizations = {};
             selectedPresetId = auditionPresetId;
@@ -2807,6 +2848,11 @@ Window {
     // never touch an installed preset, a panel or the desktop.
     function performProfileAction(action, profileId, revision, value) {
         if (!profilesService || hasPendingChanges || auditionBusy) return;
+        if (["create", "rename", "duplicate"].includes(action) && EditorModel.nameTooLong(value)) {
+            profileNotice = longNameText;
+            profileNoticeIsError = true;
+            return;
+        }
         let result;
         if (action === "create") result = profilesService.createProfile(value);
         else if (action === "save") result = profilesService.saveProfile(profileId, revision);
@@ -2875,6 +2921,11 @@ Window {
         const page = currentPresetPage;
         if (!page)
             return;
+        if (["duplicate", "rename"].includes(action) && EditorModel.nameTooLong(name)) {
+            presetNoticeText = longNameText;
+            presetNoticeIsError = true;
+            return;
+        }
         let result = null;
         if (action === "duplicate")
             result = presetLibrary.duplicatePreset(page.kind, presetId, name);
@@ -2909,10 +2960,16 @@ Window {
     onCurrentProfilePageChanged: clearProfileNotice()
 
     // What was said while a preview ran ("the desktop preview is still
-    // active") is over with it, however it ended.
+    // active") is over with it, however it ended. The next trial starts from
+    // the panel shown then. The panel is loaded again a moment later: one
+    // preset can take another's place, and a removed panel goes only after
+    // its trial.
     onAuditionBusyChanged: if (!auditionBusy) {
         presetNoticeText = "";
         presetNoticeIsError = false;
+        auditionCustomizations = {};
+        auditionOriginalPanelId = "";
+        Qt.callLater(root.endAudition);
     }
 
     onCurrentPresetPageChanged: {

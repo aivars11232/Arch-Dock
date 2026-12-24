@@ -131,14 +131,16 @@ The resolver fits the original application glyph to the contour's inner area;
 the glyph is rendered continuously without Kirigami's standard-size rounding.
 
 Icon Tiles keeps custom shape, fill, opacity and border. Additional settings
-are texture (`none` or the thirteen bundled panel materials), thickness
-(0–24 px), icon offsets (−40–40 px) and icon scale (25–150%). Native 3D panels
-also offer bevel (0–12 px, bounded by depth), material and elevation
-(−24–96 px). A 2D tile uses a static native Canvas for texture and thickness
-bevel; a 3D tile uses a closed procedural solid with native materials. Tiles
-travel with their glyphs, whose orbit orientation stays upright. Reset tile
-options resets the additional parameters while preserving custom shape, fill,
-border and opacity.
+are icon offsets (−40–40 px) and icon scale (25–150%), on a flat panel texture
+(`none` or the seventeen bundled panel materials) and thickness (0–24 px), and
+on a native 3D panel elevation (−24–96 px). A 2D tile uses a static native
+Canvas for texture and thickness bevel; on a native 3D panel every tile is a
+glass bubble round its icon. Bevel (0–12 px), material and form (flat or
+bubble) are saved with a panel and a preset, but no longer change how a tile is
+drawn, so Panel Studio does not offer them. Tiles travel with their glyphs,
+whose orbit orientation stays upright. Reset tile options resets the additional
+parameters the panel offers and preserves custom shape, fill, border and
+opacity.
 
 ## Explicit states
 

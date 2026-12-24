@@ -820,3 +820,14 @@ function withStatusReadings(entries, readings) {
         return next;
     });
 }
+
+// Whether a name is longer than profiles and presets take one: 256 bytes of
+// UTF-8, in which most letters outside English take two bytes or three.
+function nameTooLong(name) {
+    let bytes = 0;
+    for (const letter of String(name || "").trim()) {
+        const code = letter.codePointAt(0);
+        bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    }
+    return bytes > 256;
+}

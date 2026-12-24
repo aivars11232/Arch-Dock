@@ -626,7 +626,7 @@ void ArchDockUpdates::checkRestartNeeded()
 {
     if (!m_offered || m_updateRunning || m_restarting)
         return;
-    if (m_state == QLatin1String("finish") || m_state == QLatin1String("done") || m_state == QLatin1String("restarting"))
+    if (m_state == QLatin1String("finish") || m_state == QLatin1String("restarting"))
         return;
     const std::optional<QString> installed = installedArchDock(runner(), m_env.toolFolder);
     if (!installed)
@@ -634,8 +634,11 @@ void ArchDockUpdates::checkRestartNeeded()
     const std::optional<int> order = compareVersions(runner(), m_env.toolFolder, *installed, m_env.release);
     if ((order && *order > 0) || IntentionalStop::executableReplaced())
     {
+        // Another version installed meanwhile is named on the page too; for the
+        // same one the line stays, which may say what a restart waits for.
+        const bool another = m_restartTo != *installed;
         m_restartTo = *installed;
-        if (m_state != QLatin1String("restart-needed"))
+        if (another || m_state != QLatin1String("restart-needed"))
             setState(QStringLiteral("restart-needed"),
                      QStringLiteral("Arch Dock %1 is installed, but this account still runs %2.").arg(*installed, m_env.release));
         notifyOncePerLogin(QStringLiteral("restart"), *installed, QStringLiteral("RestartNeeded"),
@@ -1057,6 +1060,9 @@ void ArchDockUpdates::restartArchDock()
     // Finish (the new Arch Dock runs, Plasma's panels still to restart) stays
     // Finish when the restart cannot go on now: nothing else brings it back.
     m_finishBeforeRestart = m_state == QLatin1String("finish");
+    // Known before the guards: the line of a restart held back here stays for
+    // this version (checkRestartNeeded).
+    m_restartTo = *now;
     QString line;
     if (!guardsAllow(&line))
     {
@@ -1066,7 +1072,6 @@ void ArchDockUpdates::restartArchDock()
     // a second press, a look and Quit wait for it.
     UpdateHold::take();
     m_restarting = true;
-    m_restartTo = *now;
     QJsonObject marker{{QStringLiteral("format"), 1}, {QStringLiteral("from"), m_env.release}, {QStringLiteral("to"), *now},
                        {QStringLiteral("phase"), QStringLiteral("installed")},
                        {QStringLiteral("session"), IntentionalStop::sessionIdentity()}};

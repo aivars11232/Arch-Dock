@@ -131,6 +131,28 @@ TestCase {
         compare(EditorModel.panelCandidate(other).opacity, 0.4);
     }
 
+    // Names are measured as the profile and preset stores measure them: 256
+    // bytes of UTF-8, spaces around them left out.
+    function test_nameLengthIsCountedInBytes_data() {
+        return [
+            { tag: "none", name: undefined, tooLong: false },
+            { tag: "English, 256 letters", name: "a".repeat(256), tooLong: false },
+            { tag: "English, 257 letters", name: "a".repeat(257), tooLong: true },
+            { tag: "spaces around", name: "  " + "a".repeat(256) + "  ", tooLong: false },
+            { tag: "Cyrillic, 128 letters", name: "\u0436".repeat(128), tooLong: false },
+            { tag: "Cyrillic, 129 letters", name: "\u0436".repeat(129), tooLong: true },
+            { tag: "Chinese, 85 characters", name: "\u6f22".repeat(85), tooLong: false },
+            { tag: "Chinese, 86 characters", name: "\u6f22".repeat(86), tooLong: true },
+            { tag: "emoji, 64", name: "\ud83d\ude80".repeat(64), tooLong: false },
+            { tag: "emoji, 65", name: "\ud83d\ude80".repeat(65), tooLong: true },
+            { tag: "half of a pair", name: "\ud83d", tooLong: false }
+        ]
+    }
+
+    function test_nameLengthIsCountedInBytes(data) {
+        compare(EditorModel.nameTooLong(data.name), data.tooLong)
+    }
+
     function test_segmentDraftsAreIndependentAndReversible() {
         const source = snapshot("free-1", 9)
         source.panelValues.segments = [{ id: "main", order: 0, source: "inherited", entryIds: [] }]

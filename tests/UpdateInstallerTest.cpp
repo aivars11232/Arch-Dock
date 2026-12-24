@@ -542,6 +542,8 @@ private Q_SLOTS:
     void theFirstOpeningOfThePageLooks();
     void theRestartStepShowsWhileItWaits();
     void openingStudioChecksRestartNeeded();
+    void aLaterInstallShowsAfterDone();
+    void theRestartLineNamesTheLastInstall();
     void aReleaseTheSystemCannotTakeIsAProblem();
     void aStopDuringTheSecondLookIsQuiet();
     void aLookDuringTheRestartIsDropped();
@@ -1796,6 +1798,63 @@ void UpdateInstallerTest::openingStudioChecksRestartNeeded()
     updates->studioOpened();
     QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
     QVERIFY(updates->attention());
+}
+
+// After an update made here Arch Dock runs on: a newer one installed by hand
+// later is noticed at the next tick, also with the daily look off.
+void UpdateInstallerTest::aLaterInstallShowsAfterDone()
+{
+    m_studioOpen = false;
+    QSettings().setValue(QStringLiteral("updates/checkAutomatically"), false);
+    m_runner.installedVersion = Newer;
+    writeMarker(QStringLiteral("installed"), Newer);
+    writeResult(QStringLiteral("done"), Newer);
+    ArchDockUpdates::Environment setup = environment();
+    setup.release = Newer;
+    auto updates = updater(std::move(setup));
+    QCOMPARE(updates->state(), QStringLiteral("done"));
+    // Nothing newer is installed: Done stays.
+    QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
+    updates->studioOpened();
+    QCOMPARE(updates->state(), QStringLiteral("done"));
+    QCOMPARE(m_notices, QStringList());
+
+    m_runner.installedVersion = QStringLiteral("0.1.1-57");
+    QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    QVERIFY2(updates->line().contains(QLatin1String("Arch Dock 0.1.1-57 is installed")), qPrintable(updates->line()));
+    QCOMPARE(m_notices.size(), 1);
+    QVERIFY(m_notices.first().contains(QLatin1String("0.1.1-57")));
+    QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
+    QCOMPARE(m_notices.size(), 1);
+    QVERIFY(m_server.requests.isEmpty());
+}
+
+// Two newer versions installed one after the other: the page names the last
+// one. For the same one the line stays, also what a held-back restart said.
+void UpdateInstallerTest::theRestartLineNamesTheLastInstall()
+{
+    m_runner.installedVersion = Newer;
+    auto updates = updater();
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    QVERIFY2(updates->line().contains(QStringLiteral("Arch Dock %1 is installed").arg(Newer)), qPrintable(updates->line()));
+    m_runner.installedVersion = QStringLiteral("0.1.1-57");
+    updates->studioOpened();
+    QCOMPARE(updates->state(), QStringLiteral("restart-needed"));
+    QVERIFY2(updates->line().contains(QLatin1String("Arch Dock 0.1.1-57 is installed")), qPrintable(updates->line()));
+
+    m_previewActive = true;
+    updates->restartArchDock();
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+    updates->studioOpened();
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+
+    // Also for a version the restart itself is the first to see.
+    m_runner.installedVersion = QStringLiteral("0.1.1-58");
+    updates->restartArchDock();
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
+    updates->studioOpened();
+    QCOMPARE(updates->lineCode(), QStringLiteral("L30"));
 }
 
 // A release the system cannot take yet is a problem with its own way out,

@@ -1344,6 +1344,7 @@ private slots:
     void presetTrialsLeaveAPanelOnItsEdge();
     void aPanelsIconsStayAsTheyAreDuringATrial();
     void studioSaysWhatATrialIsWhileItLasts();
+    void aTrialOverGivesStudioTheSavedPanel();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
@@ -5687,6 +5688,10 @@ void PanelWindowCapabilityTest::studioSaysWhatATrialIsWhileItLasts()
         popup->setProperty("subTabIndex", 6);
         QVERIFY2(begin(), qPrintable(popup->property("studioError").toString()));
         popup->setProperty("subTabIndex", page);
+        // A name the store would refuse for its length is said to be too long.
+        QVERIFY(!act(QStringLiteral("save-custom"), QString(86, QChar(0x6f22))));
+        QCOMPARE(popup->property("studioError").toString(), QStringLiteral("This name is too long. Use a shorter one."));
+        QVERIFY(session->active());
         QVERIFY(act(QStringLiteral("save-custom"), QStringLiteral("Mine %1").arg(page)));
         QVERIFY(popup->property("presetNoticeText").toString().contains(QStringLiteral("still active")));
         QCOMPARE(beside->isVisible(), page != 6);
@@ -5719,6 +5724,127 @@ void PanelWindowCapabilityTest::studioSaysWhatATrialIsWhileItLasts()
     QVERIFY(opened.toBool());
     popup->setProperty("subTabIndex", 0);
     QCOMPARE(line(), QStringLiteral("New panel, not on the desktop yet"));
+}
+
+// However a trial ends, Panel Studio then shows the saved settings of the
+// panel it was opened for and takes changes to them, and the next trial is
+// made on the panel shown: ended by Arch Dock itself, refused by Apply, a new
+// panel's, and that of a panel removed meanwhile.
+void PanelWindowCapabilityTest::aTrialOverGivesStudioTheSavedPanel()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const QString first = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const QString second = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!first.isEmpty() && !second.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", first},
+        {"mainTabIndex", 1}, {"subTabIndex", 6}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    const auto begin = [&] {
+        popup->setProperty("mainTabIndex", 1);
+        popup->setProperty("subTabIndex", 6);
+        QVariant started;
+        return QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, started),
+                                         Q_ARG(QVariant, QStringLiteral("obsidian-glass-dock")), Q_ARG(QVariant, false))
+            && started.toBool() && session->active();
+    };
+    const auto act = [&](const QString &action) {
+        QVariant done;
+        return QMetaObject::invokeMethod(popup.get(), "performAuditionAction", Q_RETURN_ARG(QVariant, done),
+                                         Q_ARG(QVariant, action), Q_ARG(QVariant, QString())) && done.toBool();
+    };
+    const auto tried = [&] { return session->status().value("panelId").toString(); };
+    // Whether the pages hold the panel's saved settings, at their revision.
+    const auto showsSaved = [&](const QString &panel) {
+        return popup->property("selectedPanelId").toString() == panel
+            && QQmlExpression(qmlContext(popup.get()), popup.get(), QStringLiteral(
+                "(function() { const saved = editorSnapshot(selectedPanelId);"
+                " return editorSession.loaded && editorSession.panelId === selectedPanelId"
+                " && Number(editorSession.revision) === Number(saved.revision) && !hasPendingChanges"
+                " && JSON.stringify(editorSession.panelBaseline) === JSON.stringify(saved.panelValues); })()"))
+                .evaluate().toBool();
+    };
+    QVERIFY(showsSaved(first));
+
+    // Ended by Arch Dock itself; a change is taken afterwards.
+    QVERIFY2(begin(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(tried(), first);
+    QVERIFY(!showsSaved(first));
+    // A picture chooser open on the draft: cancelled later, it has no look of
+    // the draft to put on the saved panel.
+    popup->setProperty("pictureFallback", QVariantMap{{"key", "appearance"}, {"value", "neon"}});
+    QVERIFY(session->cancel().value("success").toBool());
+    QTRY_VERIFY(showsSaved(first));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "dropPictureFallback"));
+    QVERIFY(showsSaved(first));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+        Q_ARG(QVariant, (QVariantMap{{"key", "name"}, {"scope", "panel"}})), Q_ARG(QVariant, QStringLiteral("Named later"))));
+    QVariant applied;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QVERIFY2(applied.toBool(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(registry->panelName(first), QStringLiteral("Named later"));
+
+    // The next trial, on the panel the window was turned to, is on that one.
+    QVERIFY(begin());
+    QVERIFY(session->cancel().value("success").toBool());
+    QTRY_VERIFY(showsSaved(first));
+    QVariant moved;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "editPanel", Q_RETURN_ARG(QVariant, moved), Q_ARG(QVariant, second)));
+    QVERIFY(moved.toBool());
+    QVERIFY(begin());
+    QCOMPARE(tried(), second);
+    // One preset in another's place leaves the trial on its panel.
+    QVariant replaced;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, replaced),
+                                      Q_ARG(QVariant, QStringLiteral("minimal-neon-rail")), Q_ARG(QVariant, false)));
+    QVERIFY2(replaced.toBool(), qPrintable(popup->property("studioError").toString()));
+    QCoreApplication::processEvents();
+    QVERIFY(session->active());
+    QCOMPARE(tried(), second);
+    QVERIFY(!showsSaved(second));
+
+    // The panel changed meanwhile, so Apply is refused and the trial is over:
+    // the page says why and shows the panel as it is.
+    QVERIFY(registry->updatePanelChecked(second, {{"name", "Changed meanwhile"}}));
+    QVERIFY(!act(QStringLiteral("apply")));
+    QCOMPARE(session->state(), QStringLiteral("IDLE"));
+    QVERIFY(showsSaved(second));
+    QCoreApplication::processEvents();
+    QVERIFY(showsSaved(second));
+    const QString error = popup->property("studioError").toString();
+    QVERIFY2(error.startsWith(QStringLiteral("Desktop preview action refused")), qPrintable(error));
+
+    // A trial on a new panel goes back to the panel it was begun from.
+    popup->setProperty("auditionNewPanel", true);
+    QVERIFY2(begin(), qPrintable(popup->property("studioError").toString()));
+    QVERIFY(!registry->panelIds().contains(tried()));
+    QVERIFY(session->cancel().value("success").toBool());
+    QTRY_VERIFY(showsSaved(second));
+    popup->setProperty("auditionNewPanel", false);
+
+    // Its panel removed, the window shows the active one.
+    QVERIFY(begin());
+    QCOMPARE(tried(), second);
+    registry->setActivePanelId(first);
+    const QVariantMap removed = backend.removePanel(second);
+    QVERIFY2(removed.value("success").toBool(), qPrintable(removed.value("message").toString()));
+    QTRY_VERIFY(showsSaved(first));
+    QCOMPARE(popup->property("studioError").toString(), QString());
+    // The kept panels are left as they were for the tests that count them.
+    ArchDock::RemovedPanelStore store;
+    QVERIFY(!store.entries().isEmpty());
+    QVERIFY(store.forget(store.entries().first().key));
 }
 
 // A widget removed with its own menu while a preset is tried on its bar is off
@@ -17978,6 +18104,16 @@ void PanelWindowCapabilityTest::studioPicksTheProfileJustMade()
     QCOMPARE(picked(), QStringLiteral("Mine too"));
     QCOMPARE(shown(), QStringLiteral("Mine too"));
 
+    // A name too long for a profile is refused in words, and nothing is made
+    // or renamed.
+    for (const QString &action : {QStringLiteral("create"), QStringLiteral("rename"), QStringLiteral("duplicate")})
+    {
+        QVERIFY2(!act(action, mine, QString(129, QChar(0x0436))), qPrintable(action));
+        QCOMPARE(popup->property("profileNotice").toString(), QStringLiteral("This name is too long. Use a shorter one."));
+    }
+    QCOMPARE(profiles->listProfiles().size(), 3);
+    QCOMPARE(ArchDock::ProfileStore().load(mine)->name, QStringLiteral("Mine"));
+
     // What the last action said stands with its own profile: it is gone when
     // another one is picked, or the page is left.
     const auto notice = [&popup] { return popup->property("profileNotice").toString(); };
@@ -18253,6 +18389,15 @@ void PanelWindowCapabilityTest::studioPresetPagesBrowseWithoutChangingAnyPanel()
     QVERIFY(!popup->property("presetNoticeIsError").toBool());
     QTRY_COMPARE(userCard().value(QStringLiteral("name")).toString(), QStringLiteral("Desk Ring"));
     QCOMPARE(popup->property("selectedPresetId").toString(), userId);
+    // Nor does a name too long for a preset reach the store.
+    for (const QString &action : {QStringLiteral("rename"), QStringLiteral("duplicate")})
+    {
+        QVERIFY(presetAction(action, userId, QString(86, QChar(0x6f22))));
+        QVERIFY(popup->property("presetNoticeIsError").toBool());
+        QCOMPARE(popup->property("presetNoticeText").toString(),
+                 QStringLiteral("This name is too long. Use a shorter one."));
+    }
+    QCOMPARE(library->property("revision").toInt(), 2);
     // A built-in cannot be renamed or deleted, and the refusal is reported.
     QVERIFY(presetAction(QStringLiteral("rename"), QStringLiteral("obsidian-glass-dock"),
                          QStringLiteral("Mine")));

@@ -109,6 +109,15 @@ semantics fail closed.
 | `inputMasks` | array | no | empty |
 | `iconStyleRef` | object | no | absent |
 | `animationProfileRefs` | array | no | empty |
+| `contour` | object | no | absent |
+
+`contour` describes a decoration's outline and what lies on it. Its members
+are `outer`, `inner`, `ends`, `segments`, `sway`, `body`, `layers` (at most
+16), `parts` (at most 32), `lines` (at most 24), `launcher`, `colours`,
+`pattern`, `material`, `animation` (at most 8), `folds` and `room`. Every
+member is checked for its type and its range, and unknown members are
+rejected, but only the built-in decorations are drawn so far: a package's own
+contour is not.
 
 Identifiers MUST match `^[a-z0-9][a-z0-9._-]{0,63}$`. IDs are compared
 case-sensitively and MUST be unique within their namespace.
@@ -163,7 +172,8 @@ Required arrays MUST be non-empty and contain no duplicate value.
 - `layouts`: `adaptive`, `horizontal`, `vertical`, `diagonal`, `circular`,
   `ellipse`, `ring`, `radial`, `arc`, `semicircle`, `fan`, `spiral`, `ribbon`,
   `vertical-curve`, `horizontal-curve`, `polygon`, `triangle`, `square`,
-  `pentagon`, `hexagon`, `octagon`, `star`, `grid`, or `floating`.
+  `pentagon`, `hexagon`, `octagon`, `star`, `grid`, `floating`, or
+  `mobius`.
 - `orientations`: `horizontal`, `vertical`, `free`.
 - `features`: known capability IDs from the Arch Dock capability resolver.
 - `presentationMechanisms`: `open`, `collapse-horizontal`,
@@ -370,17 +380,18 @@ Content regions describe where real icons and panel content may be placed:
 ```
 
 `shape` is `rect` or `path`. Version 2 accepts rectangle geometry directly;
-path geometry references a declared mask asset rather than executable path
-code. `baseline` is optional and MUST fit within the region.
+path geometry references a declared mask asset in `maskAsset` rather than
+executable path code. `baseline` is optional and MUST fit within the region.
 
 `effectMargins` has finite, non-negative `left`, `top`, `right`, and `bottom`
 numbers. These margins expand visual bounds only; they never expand logical
 pointer targets automatically.
 
-Input masks declare an asset, state, orientation, and `threshold` from `0.0` to
-`1.0`. The mask affects input only when the selected host and renderer report
-non-rectangular input support. Otherwise input remains the safe rectangular
-region and the fallback status records the limitation.
+Input masks declare an `id`, asset, state, orientation, and an optional
+`threshold` from `0.0` to `1.0`, by default `0.5`. The mask affects input only
+when the selected host and renderer report non-rectangular input support.
+Otherwise input remains the safe rectangular region and the fallback status
+records the limitation.
 
 ## 7A. Tracks
 
@@ -481,10 +492,17 @@ Stable error codes are:
 - `invalid-json`, `manifest-too-large`, `unsupported-format`,
   `unsupported-version`, `missing-field`, `unknown-field`, `invalid-type`,
   `invalid-id`, `invalid-enum`, `invalid-value`, `limit-exceeded`,
-  `duplicate-id`, `duplicate-value`, `invalid-reference`, `reference-cycle`,
+  `duplicate-id`, `duplicate-value`, `invalid-reference`,
   `unsafe-package-root`, `unsafe-path`, `missing-asset`, `asset-not-regular`,
-  `asset-too-large`, `asset-hash-mismatch`, `unsupported-asset-format`,
-  `invalid-bounds`, and `renderer-asset-mismatch`.
+  `asset-too-large`, `asset-hash-mismatch`, `invalid-bounds`, and
+  `renderer-asset-mismatch`;
+- for `scene3D`: `invalid-scene3d`, `invalid-scene3d-resource`,
+  `invalid-scene3d-mesh`, `invalid-scene3d-material`, `invalid-scene3d-part`,
+  and `scene3d-resource-limit`.
+
+A state that inherits from itself, from a later state or from one that is not
+declared is an `invalid-reference`. A picture of a kind that cannot be imported
+is refused at intake with `unsupported-asset-format`.
 
 Validation MUST be deterministic for identical manifest bytes and package
 contents. Diagnostics are ordered by manifest traversal and then path.

@@ -11,9 +11,9 @@ another.
 
 | Type | What it is | Where it is edited |
 |---|---|---|
-| Panel theme / skin | How one panel surface looks | Panels → Panel Themes / Skins |
-| Icon style | A reusable icon appearance set | Icons → Appearance, Style |
-| **Panel Preset** | A complete one-panel starting configuration | Panels → Built-in / My Panel Presets |
+| Panel theme / skin | How one panel surface looks | Panels → Appearance |
+| Icon style | A reusable icon appearance set | Icons → Appearance |
+| **Panel Preset** | A complete one-panel starting configuration | Panels → Presets |
 | **Icon Preset** | An icon style plus overrides and motion | Icons → Built-in / My Icon Presets |
 | Profile | A complete multi-panel desktop (TASK-0042) | Profiles |
 
@@ -84,7 +84,7 @@ pointer.
 | `panel.placement` | `alignment`, `dynamic`, `width`, `height` |
 | `panel.visibility` | `visibilityMode` |
 | `panel.presentation` | `presentationMode`, `presentationTrigger`, `collapseMechanism`, `collapseAxis`, `revealHandle` |
-| `panel.layout` | `layout`, `layoutScale`, `layoutAngle`, `layoutRadius`, `layoutRows`, `layoutPadding`, `pathSides`, `pathOrientation`, `panelRotationMode`, `panelRotationSpeed`, `panelRotationTrigger`, `iconShape`, `iconSize`, `spacing` |
+| `panel.layout` | `layout`, `layoutScale`, `layoutAngle`, `layoutRadius`, `layoutRows`, `layoutPadding`, `pathSides`, `pathOrientation`, `panelRotationMode`, `panelRotationSpeed`, `panelRotationTrigger`, `panelMotionTarget`, `panelTravelSpeed`, `scrollSensitivity`, `iconShape`, `iconSize`, `spacing` |
 | `panel.theme` | `completeThemeId`, `rendererTier` |
 | `panel.surface` | `appearance`, `shape`, `opacity`, `color`, `glowIntensity`, `scene3DQuality` |
 | `panel.motion` | `iconAnimation`, `animationTrigger`, `animationSpeed`, `animationIntensity`, `magnificationRadius`, `magnificationFalloff`, and optionally `magnificationReachChosen` (`true` keeps a reach of 2.4; without it 2.4 is read as the old default and becomes 1) |
@@ -133,7 +133,7 @@ proven to draw. Five built-ins (`glass-tile`, `blue-pedestal`, `red-pedestal`,
 ### Saved icon and tile parameters
 
 `icon.parameters` remains optional in schema version 1. It accepts only these
-24 appearance fields, with the panel schema's exact types, ranges, enums and
+25 appearance fields, with the panel schema's exact types, ranges, enums and
 colour syntax:
 
 - `iconShape`, `iconDiameter`, `iconLogoSize`, `iconOutlineWidth`,
@@ -143,13 +143,13 @@ colour syntax:
   `iconTileBorderColor`, `iconTileBorderWidth`;
 - `iconTileTexture`, `iconTileThickness`, `iconTileIconOffsetX`,
   `iconTileIconOffsetY`, `iconTileIconScale`, `iconTileBevel`,
-  `iconTileMaterial`, `iconTileElevation`.
+  `iconTileMaterial`, `iconTileElevation`, `iconTileForm`.
 
 Absent values use schema defaults when applying the preset, so choosing a
 built-in restores its complete icon appearance rather than inheriting custom
 tile or colour settings. Blue Pedestal and Red Pedestal revision 2 declare
 `iconPedestalEnabled: true`; the other built-ins keep it off. A saved custom
-snapshot records all 24 values alongside its style, state and motion settings.
+snapshot records all 25 values alongside its style, state and motion settings.
 Duplicate to My Presets retains the preset's declared settings and lineage;
 the copy appears in My Icon Presets and can be applied or used as a default.
 
