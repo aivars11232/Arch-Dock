@@ -2233,6 +2233,8 @@ private slots:
     // it asks for a panel thick enough, and in one it is seen whole.
     void edgeDecorationsKeepTheirSize_data();
     void edgeDecorationsKeepTheirSize();
+    void roundBladeTakesNoTilt_data();
+    void roundBladeTakesNoTilt();
     void edgeStandsStandUnderTheirIcons_data();
     void edgeStandsStandUnderTheirIcons();
     // Round a free ring, tilted either way, plain or wearing a decoration,
@@ -6753,6 +6755,122 @@ void RendererCapabilityTest::edgeDecorationsKeepTheirSize()
     QTRY_COMPARE(scene->property("thicknessWanted").toDouble(), 0.0);
     QTRY_COMPARE(scene->property("rowShift").toPointF(), QPointF(0, 0));
     QTRY_COMPARE(plainValue(scene->property("decorationAlongRoom")).toMap().value(standing ? "height" : "width").toDouble(), 0.0);
+}
+
+void RendererCapabilityTest::roundBladeTakesNoTilt_data()
+{
+    edgeDecorationsKeepTheirSize_data();
+}
+
+// A round blade on a 3D panel Plasma holds has its whole depth, and is drawn
+// straight on whatever Tilt was set to; the flat one is pressed as flat as
+// the plate and tilts with it.
+void RendererCapabilityTest::roundBladeTakesNoTilt()
+{
+    QFETCH(QString, edge);
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+        return; // A 3D edge panel is drawn only by the real RHI scene.
+    if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+        QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("TypeError|ReferenceError|Binding loop|Cannot read property|Unable to assign")));
+    const QString glyph = QFINDTESTDATA("data/truth-glyph-terminal.svg");
+    QVERIFY(!glyph.isEmpty());
+    const bool standing = edge == QStringLiteral("left") || edge == QStringLiteral("right");
+    const auto definition = [&edge, standing](double tilt, const QString &shape) {
+        return QVariantMap{{QStringLiteral("rendererTier"), QStringLiteral("true3d")},
+            {QStringLiteral("layout"), standing ? QStringLiteral("vertical") : QStringLiteral("horizontal")},
+            {QStringLiteral("edge"), standing ? QStringLiteral("left") : QStringLiteral("bottom")},
+            {QStringLiteral("screenEdge"), edge},
+            {QStringLiteral("iconSize"), 40}, {QStringLiteral("layoutPadding"), 10},
+            {QStringLiteral("appearance"), QStringLiteral("glass")},
+            {QStringLiteral("scene3DTransitions"), false}, {QStringLiteral("scene3DCameraPitch"), tilt},
+            {QStringLiteral("panelDecoration"), QStringLiteral("plasma-blade-blue")},
+            {QStringLiteral("panelDecorationShape"), shape}, {QStringLiteral("panelDecorationAnimation"), false}};
+    };
+    QQmlEngine engine;
+    engine.addImportPath(importRoot());
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            required property string glyph
+            entryDelegateContext: ({hostKind: "native"})
+            orderedEntries: [0, 1, 2, 3, 4].map(function(index) {
+                return {id: "entry-" + index, displayName: "Entry " + index, iconName: glyph}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/RoundBladeConsumer.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QQuickWindow window;
+    window.setColor(QColor(QStringLiteral("#1b2333")));
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("panelDefinition"), definition(0, QStringLiteral("flat"))},
+        {QStringLiteral("panelThickness"), 72.0}, {QStringLiteral("setThickness"), 72.0},
+        {QStringLiteral("glyph"), QUrl::fromLocalFile(glyph).toString()}}));
+    QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+    auto *scene = qobject_cast<QQuickItem *>(object.get());
+    QVERIFY(scene);
+    scene->setParentItem(window.contentItem());
+    scene->setPosition(QPointF(120, 120));
+    window.resize(qCeil(scene->width()) + 240, qCeil(scene->height()) + 240);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+    auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+    QVERIFY(renderer);
+    // How far it is seen to reach across the panel, once it is made.
+    const auto seenAcross = [&](double tilt, const QString &shape) -> double {
+        scene->setProperty("panelDefinition", definition(tilt, shape));
+        QObject *baker = nullptr;
+        double across = 0;
+        [&]() {
+            const bool round = shape == QStringLiteral("round");
+            QTRY_COMPARE(renderer->property("decorationRound").toBool(), round);
+            QTRY_COMPARE(renderer->property("edgeTilt").toDouble(), round ? 0.0 : tilt);
+            baker = objectValue(renderer->property("decorationBaker"));
+            QVERIFY(baker);
+            int revision = -1;
+            QTRY_VERIFY_WITH_TIMEOUT([&]() {
+                const int now = baker->property("revision").toInt();
+                const bool still = now > 0 && now == revision && !baker->property("busy").toBool();
+                revision = now;
+                if (!still) QTest::qWait(300);
+                return still;
+            }(), 30000);
+            const QVariantMap seen = plainValue(renderer->property("edgeDecorationSeen")).toMap();
+            QVERIFY(!seen.isEmpty());
+            across = standing ? seen.value("right").toDouble() - seen.value("left").toDouble()
+                              : seen.value("bottom").toDouble() - seen.value("top").toDouble();
+        }();
+        return across;
+    };
+    const QString evidence = qEnvironmentVariable("ARCHDOCK_RENDERING_LOG_DIR");
+    const double flat = seenAcross(0, QStringLiteral("flat"));
+    const double pressed = renderer->property("decorationThickness").toDouble();
+    QVERIFY(!QTest::currentTestFailed());
+    const double level = seenAcross(0, QStringLiteral("round"));
+    QVERIFY(!QTest::currentTestFailed());
+    QCOMPARE(renderer->property("decorationThickness").toDouble(), 1.0);
+    QVERIFY(pressed < 0.5);
+    QVERIFY2(std::abs(level - flat) < 0.15 * flat, qPrintable(QStringLiteral("%1 px round, %2 flat").arg(level).arg(flat)));
+    const auto keep = [&](const QString &name) {
+        if (evidence.isEmpty()) return;
+        QTest::qWait(400);
+        window.grabWindow().save(QDir(evidence).filePath(QStringLiteral("blade-%1-%2.png").arg(edge, name)));
+    };
+    keep(QStringLiteral("round"));
+    for (const double tilt : {60.0, -45.0})
+    {
+        const double round = seenAcross(tilt, QStringLiteral("round"));
+        QVERIFY(!QTest::currentTestFailed());
+        QCOMPARE(round, level);
+    }
+    const double tilted = seenAcross(60, QStringLiteral("flat"));
+    QVERIFY(!QTest::currentTestFailed());
+    QVERIFY2(tilted < 0.8 * flat, qPrintable(QStringLiteral("%1 px tilted, %2 level").arg(tilted).arg(flat)));
+    keep(QStringLiteral("flat-60"));
 }
 
 void RendererCapabilityTest::edgeGlowFadesWhereNoWindowReaches_data()

@@ -980,6 +980,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const bool drawsTiles = candidate.iconStyle.tilesEnabled || std::any_of(
         candidate.iconStyle.perEntryOverrides.cbegin(), candidate.iconStyle.perEntryOverrides.cend(),
         [](const auto &entry) { return entry.tileEnabled.value_or(false); });
+    // Whether it wears a blade of light coming out of a hilt.
+    const auto wearsBlade = [&]() {
+        return panelWearsDecoration(candidate, tier, generatedPlatform)
+            && ArchDock::decorationHasHilt(
+                candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString());
+    };
     // Whether the icons stand bare on the panel's decoration, as IconScene
     // decides it (tilePicked): no custom tile, no icon style with a tile of
     // its own, no texture or thickness on a flat panel, and no icon with its
@@ -1415,9 +1421,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // and the hilt is what is left to open it by.
             if (available && (key == QStringLiteral("collapseMechanism") || key == QStringLiteral("collapseAxis")
                               || key == QStringLiteral("revealHandle"))
-                && panelWearsDecoration(candidate, tier, generatedPlatform)
-                && ArchDock::decorationHasHilt(
-                    candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()))
+                && wearsBlade())
             {
                 inactive = true;
             }
@@ -1551,6 +1555,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                     field.insert(QStringLiteral("maximumValue"), 60.0);
                     field.insert(QStringLiteral("defaultValue"),
                         qBound(-60.0, field.value(QStringLiteral("defaultValue")).toDouble(), 60.0));
+                    // A round blade has no tilt (PanelScene3D.decorationRound).
+                    inactive = wearsBlade()
+                        && candidate.surface.parameters3D.value(QStringLiteral("panelDecorationShape")).toString()
+                               == QStringLiteral("round");
                 }
                 // Only a generated platform has a shape to adjust; a theme's
                 // own mesh is drawn as its theme made it.
@@ -1625,6 +1633,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 inactive = !panelWearsDecoration(candidate, tier, generatedPlatform)
                     || (key == QStringLiteral("panelDecorationSpeed")
                         && !candidate.surface.parameters3D.value(QStringLiteral("panelDecorationAnimation"), true).toBool());
+            // Only an edge panel in 3D presses what it wears flat.
+            if (key == QStringLiteral("panelDecorationShape"))
+            {
+                available = available && !freeHost && tier == ArchDock::RendererTier::True3D;
+                inactive = inactive || !wearsBlade();
+            }
             break;
         case ArchDock::EditorCapability::DecorationColours:
             // Which colours a decoration takes is its own: Panel Studio

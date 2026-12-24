@@ -1801,6 +1801,9 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                 shade: String(part.shade || ""),
                 depth: finite(part.depth, 1),
                 centre: place([0, middleY]),
+                // a round part's middle line, end to end
+                axis: part.shade === "cylinder" ? [place([-finite(part.w, 1) / 2, middleY]), place([finite(part.w, 1) / 2, middleY])]
+                    : null,
                 radius: Math.max(finite(part.w, 1), finite(part.h, 1)) / 2 * halfWidth,
                 // its own width and height (pixels), and how a gem is cut
                 size: { width: finite(part.w, 1) * halfWidth, height: finite(part.h, 1) * halfWidth },

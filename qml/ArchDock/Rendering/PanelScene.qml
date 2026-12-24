@@ -3082,6 +3082,7 @@ Item {
                     ["panelLookBackground", "panelLookBackground"],
                     ["panelPictureDepth", "panelPictureDepth"], ["panelPictureRise", "panelPictureRise"],
                     ["panelPictureDirection", "panelPictureDirection"],
+                    ["panelDecorationShape", "panelDecorationShape"],
                     ["panelPictureLevel", "panelPictureLevel"], ["panelPictureContrast", "panelPictureContrast"],
                     ["panelPictureSmoothing", "panelPictureSmoothing"],
                     ["pedestalPictureLevel", "pedestalPictureLevel"], ["pedestalPictureContrast", "pedestalPictureContrast"],

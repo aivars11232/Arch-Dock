@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QFloat16>
 #include <QJsonArray>
+#include <QLineF>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPainter>
@@ -539,6 +540,8 @@ struct Element
     // 3D scene's lights only shade a little.
     float own = 0;
     std::optional<float> lift;
+    // The middle line of a part turned on a lathe, end to end.
+    QLineF axis;
     std::vector<qreal> dash;
     QPointF centre;
     // albedo
@@ -615,6 +618,8 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.gleam = std::clamp(number(object, "gleam", 1), 0.5f, 3.0f);
     e.own = std::clamp(number(object, "ownLight", 0), 0.0f, 1.0f);
     if (object.value(QLatin1String("lift")).isDouble()) e.lift = float(object.value(QLatin1String("lift")).toDouble());
+    if (const QJsonArray ends = object.value(QLatin1String("axis")).toArray(); ends.size() == 2)
+        e.axis = QLineF(pointOf(ends.at(0), toPicture), pointOf(ends.at(1), toPicture));
     for (const QJsonValue &v : object.value(QLatin1String("dash")).toArray()) e.dash.push_back(v.toDouble() * scale);
     if (object.value(QLatin1String("glow")).isString()) e.glow = colourOf(object.value(QLatin1String("glow")).toString());
 
@@ -1344,6 +1349,24 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     const float r = std::max(R[i], 0.5f), u = clamp01(d[i] / r), top = std::min(H0, r * 1.15f);
                     profile[i] = top * std::sqrt(clamp01(1 - (1 - u) * (1 - u)));
                 }
+            }
+            else if (e.profile == QLatin1String("lathe") && e.axis.length() > 0)
+            {
+                // Round about its middle line, its two ends' edges rounded.
+                const QPointF from = e.axis.p1(), way = (e.axis.p2() - from) / e.axis.length();
+                const float length = float(e.axis.length()), edge = std::max(0.8f, e.bevel * hw);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                    {
+                        const std::size_t i = std::size_t(y) * w + x;
+                        if (!inside[i]) continue;
+                        const QPointF at = QPointF(x0 + x + 0.5, y0 + y + 0.5) - from;
+                        const float along = float(at.x() * way.x() + at.y() * way.y());
+                        const float across = float(at.x() * way.y() - at.y() * way.x());
+                        const float in = 1 - clamp01(std::min(along, length - along) / edge);
+                        const float r = H0 - edge * (1 - std::sqrt(clamp01(1 - in * in)));
+                        profile[i] = std::sqrt(std::max(0.0f, r * r - across * across));
+                    }
             }
             else if (e.profile == QLatin1String("bevel"))
             {

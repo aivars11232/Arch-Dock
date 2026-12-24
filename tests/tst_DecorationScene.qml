@@ -368,6 +368,31 @@ TestCase {
         verify(red.plasma.colour !== round.plasma.colour, "the light colour chosen is the gas's")
     }
 
+    // A blade worn round has a hilt turned on a lathe, each part as high as
+    // it is thick, in a 3D scene only; worn flat it is as it always was.
+    function test_aRoundBladesHiltIsTurnedOnALathe() {
+        for (const id of ["plasma-blade-blue", "twin-plasma-blade"]) {
+            const blade = DecorationCatalogue.decoration(id)
+            const parts = function(choices, solids) {
+                return DecorationScene.scene(blade, bar(), 26, [], { step: 4, solids: solids, choices: choices })
+                    .elements.filter(function(e) { return e.role === "part" })
+            }
+            const round = parts({ shape: "round" }, true).filter(function(e) { return e.profile === "lathe" })
+            verify(round.length > 2, id + ": " + round.length)
+            for (const part of round) {
+                compare(part.axis.length, 2)
+                const ys = part.rings[0].map(function(p) { return p[1] }), xs = part.rings[0].map(function(p) { return p[0] })
+                fuzzyCompare(part.height * 26, (Math.max(...ys) - Math.min(...ys)) / 2, 0.3)
+                fuzzyCompare(part.axis[0][1], (Math.max(...ys) + Math.min(...ys)) / 2, 0.3)
+                fuzzyCompare(Math.abs(part.axis[1][0] - part.axis[0][0]), Math.max(...xs) - Math.min(...xs), 0.3)
+                compare(part.lift, 0)
+            }
+            compare(parts({ shape: "round" }, false).filter(function(e) { return e.profile === "lathe" }).length, 0)
+            compare(JSON.stringify(parts({ shape: "flat" }, true)), JSON.stringify(parts({}, true)))
+            verify(!parts({}, true).some(function(e) { return e.profile === "lathe" || e.axis || e.lift === 0 }))
+        }
+    }
+
     // The gas of a blade with its hilt in the middle ends inside the hilt's
     // mouths, on a straight panel as two lines, on a round one as one with
     // ends, so that it never shines over the hilt.

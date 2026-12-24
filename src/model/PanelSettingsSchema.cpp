@@ -1164,6 +1164,12 @@ const QVector<Descriptor> &schemaFields()
               1.0, "surface.parameters3D.panelDecorationSpeed", 0.1, 3.0, {}, true, true,
               editor("panels-appearance", "Animation speed", "slider", {"studio"}, "decoration",
                      {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        // A blade of light on an edge panel in 3D: pressed flat and tilted as
+        // the panel is, or round, with no tilt.
+        panel("panelDecorationShape", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("flat"), "surface.parameters3D.panelDecorationShape", {}, {},
+              {"flat", "round"}, true, true,
+              editor("panels-appearance", "Shape", "combo", {"studio"}, "decoration")),
         // Its colours, as designed when empty: its lights' colour and finish
         // (a rainbow), its body's main colour (the material's grain kept)
         // and finish, the colours of a many-coloured one, the metal of its

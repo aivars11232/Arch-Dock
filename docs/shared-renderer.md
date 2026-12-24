@@ -147,8 +147,8 @@ crashing; restoring valid inputs can select the mesh scene again.
 | high | 1.0 | 2048 | supersampling, Very high (four times the pixels) |
 
 Free panels and edge panels in 3D offer the same three on Panels > 3D (an
-edge panel's 3D page holds its Tilt and its Render quality). Arch Dock's own
-bars are drawn flat.
+edge panel's 3D page holds its Tilt, which a round blade of light does not
+have, and its Render quality). Arch Dock's own bars are drawn flat.
 
 Both target axes are at least one pixel and retain the scene's aspect ratio
 under the cap. Texture decoding is capped at 1024 by 1024; texture caching is

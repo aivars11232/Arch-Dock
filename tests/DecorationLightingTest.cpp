@@ -635,6 +635,43 @@ private slots:
         }
     }
 
+    // A part turned on a lathe is as high over its middle line as it is
+    // wide, falls off round to its sides, and lies either way.
+    void latheTurnsAPartRound_data()
+    {
+        QTest::addColumn<bool>("standing");
+        QTest::newRow("lying") << false;
+        QTest::newRow("standing") << true;
+    }
+    void latheTurnsAPartRound()
+    {
+        QFETCH(bool, standing);
+        QJsonObject part = standing ? rectangle(60, 40, 40, 200) : rectangle(40, 60, 200, 40);
+        part.insert(QStringLiteral("role"), QStringLiteral("part"));
+        part.insert(QStringLiteral("profile"), QStringLiteral("lathe"));
+        part.insert(QStringLiteral("height"), 20.0 / 24);
+        part.insert(QStringLiteral("bevel"), 0.1);
+        part.insert(QStringLiteral("lift"), 0);
+        part.insert(QStringLiteral("axis"), standing ? ring({{80, 40}, {80, 240}}) : ring({{40, 80}, {240, 80}}));
+        const DecorationSurface surface = decorationSurface(
+            sceneOf({part}, standing ? QRect(0, 0, 160, 280) : QRect(0, 0, 280, 160)), materials(), 1);
+        const auto rise = [&](int along, int across) {
+            const int x = standing ? across : along, y = standing ? along : across;
+            return surface.rise.at(std::size_t(y) * surface.size.width() + x);
+        };
+        const float ground = rise(10, 10);
+        for (const int away : {0, 5, 10, 15, 18})
+        {
+            const float expected = std::sqrt(400.0f - (away + 0.5f) * (away + 0.5f));
+            for (const int side : {80 + away, 79 - away})
+                QVERIFY2(std::abs(rise(140, side) - ground - expected) < 0.6f, qPrintable(QStringLiteral("%1 from its line: %2, not %3")
+                    .arg(away).arg(rise(140, side) - ground).arg(expected)));
+        }
+        // As high near its ends, their edges alone rounded.
+        QVERIFY(std::abs(rise(48, 80) - rise(140, 80)) < 0.6f);
+        QVERIFY(rise(40, 80) < rise(140, 80));
+    }
+
     void solidKeepsToItsTriangles()
     {
         QJsonObject body = rectangle(10, 10, 1500, 300);

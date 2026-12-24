@@ -156,7 +156,7 @@ Item {
     // the screen's edge does, the panel leaning the other way. At 60 degrees
     // either way its icons still fit in the panel.
     readonly property real edgeTiltLimit: 60
-    readonly property real edgeTilt: edgePanel
+    readonly property real edgeTilt: edgePanel && !decorationRound
         ? Math.max(-edgeTiltLimit, Math.min(edgeTiltLimit, bounded("cameraPitch", 25, -180, 180))) : 0
     // The platform's band across the panel, in its own units, bevels
     // included; its pixels per unit fill the band's thickness with it.
@@ -167,6 +167,15 @@ Item {
     // large as its top and looks like the top itself, the panel then seeming
     // tilted the other way.
     readonly property real edgePlateThickness: 0.25
+    // A blade of light on it may be round instead (Shape), handle and all.
+    // What is round looks the same however it is turned about its own length,
+    // so the panel then has no tilt.
+    readonly property bool decorationRound: edgePanel && decorationWanted
+        && String((sceneDefinition || ({})).decorationShape || "flat") === "round"
+        && Boolean((DecorationCatalogue.decoration(decoration) || ({})).hilt)
+    readonly property real decorationThickness: decorationRound ? 1 : platformThickness
+    readonly property var decorationWorn: decorationRound
+        ? Object.assign({}, decorationChoices, { shape: "round" }) : decorationChoices
     // The platform's frame, tilted about the panel's edge
     // (PlatformGeometry.edgeFrame): its parts, and as this scene's node takes
     // them.
@@ -228,7 +237,7 @@ Item {
         if (!box || !decorationShown || !edgeFrameParts) return null
         const top = edgeFrameParts.pivot[2]
         return PlatformGeometry.edgeSeenBox(edgeFrameParts, cameraDistance,
-            [box[0], box[1], top, box[3], box[4], top + Math.max(0, box[5]) * platformThickness])
+            [box[0], box[1], top, box[3], box[4], top + Math.max(0, box[5]) * decorationThickness])
     }
     onEdgeDecorationSeenChanged: hitTestsChanged()
     // How far its ends reach past this scene along the panel, measured
@@ -522,7 +531,7 @@ Item {
     // scene's pixels (its height there, Thickness stretching it).
     function decorationLift(index) {
         if (!decorationShown) return 0
-        return Number((platformDecoration.iconHeights || [])[index] || 0) * platformThickness
+        return Number((platformDecoration.iconHeights || [])[index] || 0) * decorationThickness
     }
     // A theme's own mesh wearing a picture is cut finely enough for its
     // relief to be real geometry.
@@ -1842,8 +1851,11 @@ Item {
     }
     readonly property bool transitionsEnabled: !reducedMotion && !gizmoDragging
         && (sceneDefinition || ({})).transitions !== false
+    // Seen from as near as an edge panel is, whatever is as deep as it is wide
+    // shows its end walls, longer the farther along the panel it stands: a
+    // round blade is looked at from far off.
     readonly property real cameraDistance: Math.max(1, edgePanel ? edgeAcross : height)
-        / (2 * Math.tan(panelFieldOfView * Math.PI / 360))
+        / (2 * Math.tan(panelFieldOfView * Math.PI / 360)) + (decorationRound ? 5 * edgeAlong : 0)
     // The platform and its icons reach a little past the platform's radius.
     readonly property real sceneExtentX: platformScale * platformReachX * 1.05 * targetScaleX
     readonly property real sceneExtentY: platformScale * platformReachY * 1.05 * targetScaleY
@@ -3451,7 +3463,9 @@ Item {
                 fieldOfView: root.viewFieldOfView
                 z: root.cameraDistance
                 eulerRotation.z: root.shownRoll
-                clipNear: 1
+                // Farther off, the near plane too, or what lies close together
+                // in depth would not be told apart.
+                clipNear: root.decorationRound ? Math.max(1, root.cameraDistance / 50) : 1
                 onSceneTransformChanged: root.projectionStale = true
                 onClipNearChanged: root.projectionStale = true
                 // Picking (View3D.pickAll) and Qt's viewport mapping use a
@@ -5100,7 +5114,7 @@ Item {
                 id: platformDecoration
                 objectName: "mesh-platform-decoration-node"
                 decoration: root.decorationWanted ? root.decoration : ""
-                choices: root.decorationChoices
+                choices: root.decorationWorn
                 animated: root.decorationAnimated && !root.reducedMotion
                 motionSpeed: root.decorationSpeed
                 bladesOut: root.bladesOut
@@ -5111,6 +5125,7 @@ Item {
                 hiltAt: root.edgePanel && root.decorationLine && root.decorationLine.hiltAt >= 0
                     ? Number(root.decorationLine.hiltAt) : -1
                 unit: root.platformScale
+                depthScale: root.decorationThickness / root.platformThickness
                 halfWidth: root.decorationHalfWidth
                 reflections: root.reflections
                 fold: root.platformFold

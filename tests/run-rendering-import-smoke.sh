@@ -612,7 +612,7 @@ run_private_session() {
         sed -n '/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/hologram-edge-3d.log"
         printf 'Checking a decoration on 3D edge panels keeping its size under private KWin.\n'
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_DECORATIONS=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
-            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeDecorationsKeepTheirSize \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgeDecorationsKeepTheirSize roundBladeTakesNoTilt \
                 >"$ARCHDOCK_RENDERING_LOG_DIR/decoration-edge-3d.log" 2>&1 || {
                     tail -n 100 "$ARCHDOCK_RENDERING_LOG_DIR/decoration-edge-3d.log" >&2
                     return 1

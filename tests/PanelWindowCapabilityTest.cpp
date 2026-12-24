@@ -1291,6 +1291,7 @@ private slots:
     void studioPanelMotionControls();
     void tiltEditorsFollowTheSelectedRenderer();
     void edgePanelIn3DOffersItsOwnSettings();
+    void roundBladeIsOfferedWhereItShows();
     void edgePanelIn3DWearsItsOwnPanelpaper();
     void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
@@ -4152,6 +4153,66 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsOwnSettings()
     QCOMPARE(storedProfilePanel(profileId, panel)->surface.parameters3D.value("quality").toString(),
              QStringLiteral("high"));
     QCOMPARE(registry->panelDefinition(panel)->toPersistedMap(), desktop);
+}
+
+// A blade of light may be worn flat or round on a 3D panel Plasma holds,
+// which presses what it wears flat; elsewhere it has no Shape to choose. A
+// round one has no Tilt, with or without stands.
+void PanelWindowCapabilityTest::roundBladeIsOfferedWhereItShows()
+{
+    if (!(ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT))
+        QSKIP("Qt Quick 3D is not built in");
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto shown = [&](const QString &id, const QString &key) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio")
+            .value("panelFields").toList(), key);
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const QString panel = QStringLiteral("bottom"), shape = QStringLiteral("panelDecorationShape"),
+        tilt = QStringLiteral("scene3DCameraPitch");
+    // Flat, a panel's blade is drawn as one picture.
+    QVERIFY(apply(panel, {{"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(!shown(panel, shape));
+    QVERIFY(apply(panel, {{"rendererTier", "true3d"}}));
+    QVERIFY(shown(panel, shape));
+    QVERIFY(shown(panel, tilt));
+    const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(panel, "studio")
+        .value("panelFields").toList(), shape);
+    QCOMPARE(field.value("choices").toStringList(), QStringList({QStringLiteral("flat"), QStringLiteral("round")}));
+    QCOMPARE(field.value("defaultValue").toString(), QStringLiteral("flat"));
+    QCOMPARE(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap().value(shape).toString(),
+             QStringLiteral("flat"));
+
+    QVERIFY(apply(panel, {{shape, "round"}}));
+    QCOMPARE(registry->panelDefinition(panel)->surface.parameters3D.value(shape).toString(), QStringLiteral("round"));
+    PanelRegistry reloaded;
+    QCOMPARE(reloaded.panelDefinition(panel)->toLegacyMap().value(shape).toString(), QStringLiteral("round"));
+    QVERIFY(shown(panel, shape));
+    QVERIFY(!shown(panel, tilt));
+    QVERIFY(apply(panel, {{"pedestalShape", "disc"}}));
+    QVERIFY(!shown(panel, tilt));
+    QVERIFY(apply(panel, {{"pedestalShape", "none"}, {"panelDecoration", "twin-plasma-blade"}}));
+    QVERIFY(shown(panel, shape));
+    QVERIFY(!shown(panel, tilt));
+    // A hull is no blade: it stays as it is made and tilts.
+    QVERIFY(apply(panel, {{"panelDecoration", "raptor-hull"}}));
+    QVERIFY(!shown(panel, shape));
+    QVERIFY(shown(panel, tilt));
+
+    // A free 3D panel's blade has its whole depth as it is.
+    const QString free = registry->addFreePanel();
+    QVERIFY(apply(free, {{"type", "launcher"}, {"layout", "circular"}, {"rendererTier", "true3d"},
+                         {"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(!shown(free, shape));
+    QVERIFY(shown(free, tilt));
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears

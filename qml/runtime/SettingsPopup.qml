@@ -1773,6 +1773,7 @@ Window {
             if (byKey[key])
                 rows.push(Object.assign({}, byKey[key], extra || ({})));
         };
+        add("panelDecorationShape", { description: qsTr("Flat lies on the panel and tilts with it. Round is as round as the real thing and has no tilt.") });
         const finishes = { solid: qsTr("Solid"), chameleon: qsTr("Chameleon"), iridescent: qsTr("Iridescent"),
                            rainbow: qsTr("Rainbow"), "metallic-rainbow": qsTr("Metallic rainbow") };
         const finishOptions = function(field) {

@@ -1,5 +1,29 @@
 # Arch Dock current state
 
+## A round lightsaber on 3D edge panels — 2026-12-24 (after 0.1.1-57)
+
+A 3D panel Plasma holds presses all it wears to a quarter of its depth
+(`edgePlateThickness`) and tilts it, so a blade of light and its hilt look
+flat there. Panel decorations > Shape (`panelDecorationShape`, flat or round,
+flat unless chosen) offers the round one beside it.
+
+- Offered on a 3D edge panel wearing a blade that comes out of a hilt
+  (`wearsBlade` in PanelWindowSettings.cpp, `decorationHasHilt`); a flat panel
+  and a free 3D one draw theirs as before.
+- Round (`PanelScene3D.decorationRound`): drawn at its whole depth
+  (`decorationThickness`) and without a tilt, which nobody would see on
+  something round. Tilt is not shown for it (`edgeTilt` is 0).
+- The hilt's parts are turned on a lathe: `ContourFrames.placedParts` gives a
+  part shaded as a cylinder its middle line (`axis`), and the "lathe" profile
+  in DecorationLighting.cpp makes it as high as it is thick, its two ends'
+  edges rounded.
+- An edge panel is looked at from very near, where a deep part far along it
+  shows a long end wall. A round blade is looked at from five panel lengths
+  farther (`cameraDistance`), the near plane moved with it (`clipNear`).
+
+Tests: `latheTurnsAPartRound`, `test_aRoundBladesHiltIsTurnedOnALathe`,
+`roundBladeIsOfferedWhereItShows`, `roundBladeTakesNoTilt` (decoration-3d-smoke).
+
 ## The 3D looks, animations and holograms cost less — 2026-12-24 (after 0.1.1-57)
 
 A free 3D panel with a decoration slowed the whole desktop: every drawing of
@@ -2870,6 +2894,8 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   `panelDecorationFinish` (solid, chameleon, iridescent, rainbow,
   metallic-rainbow), `panelDecorationPalette` (colours separated by
   commas), `panelDecorationMetal` (designed or one of ten metals),
+  `panelDecorationShape` (flat or round, a blade of light on a 3D edge
+  panel),
   `panelDecorationMaterial` (a material id), `panelDecorationHue` (−180 to
   180), `panelDecorationStrength` (0 to 2), `panelDecorationBrightness`
   (0.2 to 2) and `panelDecorationSeat` (an entry id, set from the dock,

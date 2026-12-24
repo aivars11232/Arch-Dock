@@ -440,6 +440,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             : albedoOf(null, part.fill)
         const round = ["ellipse", "dome", "capsule", "lens"].indexOf(part.kind) >= 0
         const tube = part.kind === "branch" || part.shade === "cylinder"
+        const turned = settings.solids === true && choices.shape === "round" && !!part.axis
         const light = !!part.glow || part.kind === "lens" || part.kind === "flame"
         let metal = albedo.surface.metal, rough = albedo.surface.rough, coat = albedo.surface.coat || 0
         if (part.shade === "chrome") {
@@ -449,8 +450,9 @@ function scene(decoration, path, halfWidth, slots, options) {
         return { type: "fill", role: "part", kind: part.kind, rings: rings(part.rings), evenodd: true, albedo: albedo,
                  spines: (part.spines || []).map(function(spine) {
                      return spine.map(function(p) { return [round1(p.x), round1(p.y), round1(p.width)] }) }),
-                 profile: part.kind === "flame" ? "flat" : round ? "dome" : tube ? "tube" : "bevel",
-                 height: part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22, bevel: 0.1,
+                 profile: part.kind === "flame" ? "flat" : turned ? "lathe" : round ? "dome" : tube ? "tube" : "bevel",
+                 height: turned ? part.size.height / 2 / hw : part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22,
+                 bevel: 0.1,
                  stack: true, metal: metal, rough: rough, coat: coat, opacity: part.opacity,
                  emissive: part.kind === "lens" ? 0.95 : part.kind === "flame" ? 1 : light ? 0.85 : 0,
                  group: light ? lightGroup(part.kind, index, false) : "",
@@ -459,6 +461,10 @@ function scene(decoration, path, halfWidth, slots, options) {
                                                 radius: part.radius } : null,
                  flame: part.kind === "flame", glowGain: part.kind === "flame" ? 3.0 : part.kind === "star" ? 3.5 : 1,
                  bodyMaterial: bodyMaterial, solid: tube ? "round" : undefined,
+                 // In a blade seen round it is turned on a lathe, each part of
+                 // it as high as it is thick, wherever it lies on another.
+                 axis: turned ? part.axis.map(function(p) { return [round1(p.x), round1(p.y)] }) : undefined,
+                 lift: turned ? 0 : undefined,
                  covers: part.covers === true ? true : undefined,
                  // A light resting dim, lit up under the pointer.
                  lit: part.dim !== undefined ? Math.max(0, Math.min(1, Number(part.dim) || 0)) : undefined }

@@ -38,6 +38,8 @@ Node {
     // scene's pixels, -1: its middle).
     property real hiltAt: -1
     property real unit: 100
+    // How much deeper it is drawn than the platform it is worn by.
+    property real depthScale: 1
     property real halfWidth: 30
     // The platform's top and bottom, in its units.
     property real top: PlatformGeometry.topHeight
@@ -388,7 +390,7 @@ Node {
     // `unit` of them; its ground lies on the platform's top.
     Node {
         position: Qt.vector3d(0, 0, root.top)
-        scale: Qt.vector3d(1 / root.unit, 1 / root.unit, 1 / root.unit)
+        scale: Qt.vector3d(1 / root.unit, 1 / root.unit, root.depthScale / root.unit)
         Model {
             id: solid
             objectName: "mesh-platform-decoration"

@@ -483,6 +483,7 @@ Item {
                                             ["panelPictureDirection", "panelPictureDirection"],
                                             ["pedestalPictureRise", "pedestalPictureRise"],
                                             ["pedestalPictureDirection", "pedestalPictureDirection"],
+                                            ["panelDecorationShape", "decorationShape"],
                                             ["pedestalFacing", "pedestalFacing"],
                                             ["pedestalAnimation", "pedestalAnimation"],
                                             ["pedestalGlowColor", "pedestalGlowColor"],
