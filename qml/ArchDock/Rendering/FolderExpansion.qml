@@ -128,6 +128,15 @@ QQC2.Pane {
     readonly property var ringTrack: ring ? LayoutEngine.folderTrackLayout(ring.samples,
         entries.length, ring.pitch, -pathOffset, { closed: true, capacity: ring.capacity,
             rings: ring.rings, ringLimits: ring.limits }) : null
+    // Whether a child's icon, stand or name is shown at (x, y) of the view's
+    // contents.
+    function childHeldAt(x, y) {
+        for (let index = 0; index < childRepeater.count; ++index) {
+            const child = childRepeater.itemAt(index)
+            if (child && child.onPath && child.holds(x - child.x, y - child.y)) return true
+        }
+        return false
+    }
     function ringPlace(index) {
         const placed = ringTrack ? ringTrack.entries[index] : null
         return placed ? { x: placed.x, y: placed.y, onPath: placed.onTrack === true,
@@ -357,6 +366,7 @@ QQC2.Pane {
                 sensitivity: root.scrollSensitivity
             }
             Repeater {
+                id: childRepeater
                 model: root.childIds
                 delegate: Item {
                     id: child
@@ -370,6 +380,13 @@ QQC2.Pane {
                     readonly property bool onPath:
                         !root.travels || point.onPath === true
                     objectName: "folder-child-" + index
+                    function holds(x, y) {
+                        const wide = Math.max(root.geometry.iconSize, Number(root.standLayout.width) || 0)
+                        return LayoutEngine.onFolderChild(x, y,
+                            { x: (width - wide) / 2, y: 0, width: wide,
+                              height: root.geometry.iconSize + root.standLayout.above + root.standLayout.below },
+                            root.showNames ? nameLabel : null)
+                    }
                     // The curve stays where it is while the view moves under
                     // it: wheel, held dragging and keys all walk the same path.
                     x: point.x
@@ -418,6 +435,7 @@ QQC2.Pane {
                         glyphMotion: MotionChannels.motionFor(motion.channels, "icon", { size: root.geometry.iconSize })
                     }
                     DesktopLabel {
+                        id: nameLabel
                         objectName: "folder-name-" + child.index
                         // On whole pixels of the view, so its letters stay
                         // sharp: the desktop label is drawn through its
@@ -442,6 +460,16 @@ QQC2.Pane {
                     MouseArea {
                         id: pointer
                         anchors.fill: parent
+                        // The empty room beside the icon answers too, but not
+                        // where a neighbour's icon or name is.
+                        containmentMask: QtObject {
+                            function contains(point: point): bool {
+                                return child.holds(point.x, point.y)
+                                    || point.x >= 0 && point.x <= child.width && point.y >= 0
+                                        && point.y <= child.height
+                                        && !root.childHeldAt(child.x + point.x, child.y + point.y)
+                            }
+                        }
                         enabled: root.opened && !root.openingInProgress && child.onPath
                         preventStealing: false
                         hoverEnabled: true

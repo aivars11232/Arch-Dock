@@ -25,14 +25,14 @@ light. They do not.
 | 9 | The corrections of the eighth round | 4 |
 | Pictures | Every flat and 3D shape next to 0.1.1-56 | 6 |
 | 10 | The corrections since the ninth reading, twice | 5 |
-| 11 | The last corrections once more, and every folder opening as drawn | 9 |
+| 11 | The last corrections once more, and every folder opening as drawn | 11 |
 
-The numbers are those of the entries below, 287 in all. No serious fault
+The numbers are those of the entries below, 289 in all. No serious fault
 turned up after the third reading. The last ones a user is likely to have
 met, in opened folders, were found by measuring them as drawn and not by
 reading; none is known to be left.
 
-The whole test set ran on the program before the last nine (e2f4a52) on 24
+The whole test set ran on the program before the last eleven (e2f4a52) on 24
 December, shared between three test machines that draw in software: all 167
 tests passed at the first try, 32 of them on a private desktop of their
 own. The 3D checks also ran on the owner's graphics card while the looks
@@ -6139,7 +6139,9 @@ the place where it ends up, and grows until none covers another
 above their icons, out of the first circle's way (`ringNameAbove`). The
 first version of this took up to two seconds to find a place on steeply
 tilted panels with large icons: a direction is now given up as soon as the
-ring cannot fit there, which takes no more work than in 0.1.1-56. Where a
+ring cannot fit there. That takes less work than in 0.1.1-56 up to about 45
+degrees of tilt and more on steeper ones, mostly well under a fifth of a
+second and with 96 pixel icons up to about 0.4. Where a
 flat panel's screen is short, the second circle comes nearer again as far as
 the items allow (`nearerCircle`).
 
@@ -6170,15 +6172,46 @@ Correction: The grid widens until the items as drawn keep clear.
 
 Checks: the same test, its steep grid cases.
 
-#### A click on a name above its icon closed the folder
+#### A click on a name closed the folder or opened the item beside it
 
 What happened: On a tilted panel the names on the far side stand above their
-icons, but only the icon and the room below it answered the pointer. A click
-on the name went to the desktop behind and closed the folder.
+icons, and all far names are wider than their icons' room, which gets smaller
+with the distance. Only that room answered the pointer: a click on a name
+above its icon, or on the first or last letters of a far one, closed the
+folder. The room beside an icon could also lie over the end of a neighbour's
+name and took the click meant for that, in flat rings and in edge panels'
+rings too.
 
-Correction: The area that answers reaches from the icon to its name.
+Correction: An item answers on its icon, its stand and the whole of its name,
+and in the empty room beside the icon only where no other item stands
+(`onFolderChild`, `childHeldAt`).
 
-Checks: tests/tst_FolderExpansion.qml, test_aNameOverItsIconIsPressed.
+Checks: tests/tst_FolderExpansion.qml, test_everyPartOfAChildIsPressed and
+test_aPopupsNamesAreTheirChildrens.
+
+#### Far names could stand past the screen's edge or over the panel's icons
+
+What happened: Whether an opening on a tilted panel fits the screen and keeps
+off the panel was judged by rooms that get smaller with the distance. The
+names keep their size: with a panel tilted by 65 degrees or more near the
+edge a long name lost its first letters, and one could lie over an icon of
+the panel by up to 8 pixels.
+
+Correction: The names count at the size they are drawn (`cell`); they may
+only reach into the margin kept at the screen's edge.
+
+Checks: tests/tst_FolderExpansion.qml, test_farNamesStayOnTheScreen.
+
+#### A folder at the screen's edge opened sideways or with fewer items
+
+What happened: The folder's own icon counted as part of what has to fit. With
+a panel at the very edge nothing ever fitted, and the way that left the
+screen least was taken though others fitted whole.
+
+Correction: Only what opens has to fit.
+
+Checks: tests/tst_FolderExpansion.qml,
+test_aFolderAtTheScreensEdgeOpensAsAnyOther.
 
 #### Along the dock, names ran over the next icon with large icons
 

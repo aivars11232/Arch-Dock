@@ -2127,35 +2127,84 @@ TestCase {
             verify(seen.most <= 2.5, data.tag + " at " + degrees + " degrees: " + seen.most.toFixed(1) + " px covered")
         }
     }
-    // On a tilted ring's second circle the far names stand over their icons: a
-    // press on such a name opens that child, it does not close the folder.
-    function test_aNameOverItsIconIsPressed() {
+    // A press anywhere on a child's name or icon opens that child: also where
+    // the name stands over the icon, where it is wider than the icon's room
+    // far away on a tilted panel, and where that room lies over a neighbour's
+    // name. Beside the children it closes the folder.
+    function test_everyPartOfAChildIsPressed_data() {
+        // `way` out of the folder, down (1) or up the screen, and the `top`
+        // of what the window shows of it.
+        return [{ tag: "ring/flat, the second circle near", kind: "ring", flat: 1, size: 64, way: -1, top: 1010, short: true },
+                { tag: "ring/tilted a little", kind: "ring", flat: 0.9, size: 48, way: 1, top: 1250 },
+                { tag: "ring/tilted", kind: "ring", flat: 0.7, size: 48, way: 1, top: 1250 },
+                { tag: "ring/tilted, far", kind: "ring", flat: 0.6, size: 48, way: -1, top: 1000 },
+                { tag: "grid/steep", kind: "grid", flat: 0.5, size: 64, way: -1, top: 1250 },
+                { tag: "mobius/tilted", kind: "mobius", flat: 0.7, size: 48, way: -1, top: 1100 }]
+    }
+    function test_everyPartOfAChildIsPressed(data) {
         const item = createTemporaryObject(trackComponent, testCase, {
-            x: -1200, y: -1200, width: 3000, height: 3000, iconSize: 48, reducedMotion: true, showNames: true,
-            shape: "ring", expansionOrigin: Qt.point(1500, 1500), snapshot: { status: "ready", entries: rows(17) } })
+            x: -1150, y: -data.top, width: 3000, height: 3000, iconSize: data.size, reducedMotion: true, showNames: true,
+            shape: data.kind, expansionOrigin: Qt.point(1500, 1500),
+            snapshot: { status: "ready", entries: rows(17).map(function(row, index) {
+                return Object.assign(row, { displayName: "A document with a long name " + index, selectable: true })
+            }) } })
         item.opened = true
-        openAs(item, LayoutEngine.folderShape("ring", {
-            folder: { x: 1500, y: 1500 }, outward: { x: 0, y: 1 }, iconSize: 48, cellWidth: item.cellWidth,
-            cellHeight: item.cellHeight, bodyWidth: item.bodyWidth, nameHeight: item.nameHeight, bodyRise: 24,
-            standFoot: item.standFoot, gap: 6, count: 17, ringSize: "small", panelRadius: 150, obstacles: [],
-            screen: { x: 0, y: 0, width: 3000, height: 3000 }, outlineMargin: 8, largestScale: 1,
-            standsOnPath: true, project: tiltedView(0.7, 1400) }))
+        openAs(item, LayoutEngine.folderShape(data.kind, {
+            folder: { x: 1500, y: 1500 }, outward: { x: 0, y: data.way }, iconSize: data.size,
+            cellWidth: item.cellWidth, cellHeight: item.cellHeight, bodyWidth: item.bodyWidth,
+            nameHeight: item.nameHeight, bodyRise: data.size / 2, standFoot: item.standFoot, gap: 6, count: 17,
+            ringSize: "small", panelRadius: 150, obstacles: [], obstacleSize: data.size,
+            screen: data.short ? { x: 817, y: 950, width: 1366, height: 768 } : { x: 0, y: 0, width: 3000, height: 3000 },
+            outlineMargin: 8, largestScale: data.flat < 1 ? 1 : 0, standsOnPath: data.kind === "ring", project: data.flat < 1 ? tiltedView(data.flat, 1000) : undefined }))
         verify(waitForRendering(item))
         selection.target = item; selection.clear()
         dismissal.target = item; dismissal.clear()
-        let pressed = 0
+        let pressed = 0, over = 0
         for (let index = 0; index < 17; ++index) {
             const child = findChild(item, "folder-child-" + index)
-            if (!child.nameAbove || !child.placed.onTrack || !item.entries[index].selectable) continue
+            if (!child.placed.onTrack) continue
             const name = findChild(child, "folder-name-" + index)
-            const at = name.mapToItem(testCase, name.width / 2, name.height / 2)
-            if (at.x < 1 || at.y < 1 || at.x > testCase.width - 1 || at.y > testCase.height - 1) continue
-            mouseClick(testCase, at.x, at.y)
-            compare(dismissal.count, 0, "the folder stays open")
-            compare(selection.count, ++pressed)
-            compare(selection.signalArguments[pressed - 1][0], "child-" + index)
+            const places = [Qt.point(child.width / 2, data.size / 2 * child.drawnScale)]
+            for (const across of [2, name.width / 2, name.width - 2])
+                for (const down of [2, name.height - 2])
+                    places.push(Qt.point(name.x + across, name.y + down))
+            for (const place of places) {
+                const at = child.mapToItem(testCase, place.x, place.y)
+                if (at.x < 1 || at.y < 1 || at.x > testCase.width - 1 || at.y > testCase.height - 1) continue
+                mouseClick(testCase, at.x, at.y)
+                compare(dismissal.count, 0, "the folder stays open: child " + index + " at " + place)
+                compare(selection.count, ++pressed)
+                compare(selection.signalArguments[pressed - 1][0], "child-" + index, "at " + place)
+                if (child.nameAbove) ++over
+            }
         }
-        verify(pressed >= 3, pressed + " names over their icons were pressed")
+        verify(pressed >= 14, pressed + " presses")
+        if (data.kind === "ring" && data.flat === 0.7) verify(over >= 14, over + " of them with the name over the icon")
+    }
+    // The ring of an edge panel's popup: its children's rooms lie over each
+    // other's names too.
+    function test_aPopupsNamesAreTheirChildrens() {
+        const item = popup("ring", 17)
+        let tried = 0
+        for (let index = 0; index < 17; ++index) {
+            const child = findChild(item, "folder-child-" + index)
+            if (!child.onPath) continue
+            const name = findChild(child, "folder-name-" + index)
+            const words = Math.min(name.implicitHeight, name.height)
+            for (const across of [2, name.width - 2])
+                for (const down of [2, words - 2]) {
+                    const x = child.x + name.x + across, y = child.y + name.y + down
+                    ++tried
+                    for (let other = 0; other < 17; ++other) {
+                        const next = findChild(item, "folder-child-" + other)
+                        const area = next.children[next.children.length - 1]
+                        verify(area.containmentMask, "the pointer's area")
+                        compare(next.onPath && area.contains(Qt.point(x - next.x, y - next.y)), other === index,
+                                "child " + other + " on the name of " + index)
+                    }
+                }
+        }
+        verify(tried >= 24, tried + " places")
     }
     // On a plane a ring that fits in no direction is given up soon in each:
     // the desktop waits for the answer while the folder opens.
@@ -2173,6 +2222,56 @@ TestCase {
         verify(shape && !shape.hidden)
         verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
         verify(looks < 100000, looks + " points were looked up")
+    }
+    // Beside the screen's edge a tilted shape keeps its names on the screen,
+    // which are not smaller far away as their icons are, and clear of the
+    // panel's own icons.
+    function test_farNamesStayOnTheScreen_data() {
+        const rows = []
+        for (const kind of ["ring", "grid", "mobius"])
+            for (const flat of [0.7, 0.45])
+                for (const size of [32, 48])
+                    rows.push({ tag: kind + "/" + flat + "/" + size, kind: kind, flat: flat, size: size })
+        return rows
+    }
+    function test_farNamesStayOnTheScreen(data) {
+        const cellHeight = data.size + 38, icon = { x: 1470, y: 1470, width: 60, height: 60 }
+        for (let place = 0; place < 8; ++place) {
+            // The folder a little farther from the screen's left edge each time.
+            const screen = { x: 1500 - 60 - 45 * place, y: 900, width: 1920, height: 1080 }
+            const shape = LayoutEngine.folderShape(data.kind, {
+                folder: { x: 1500, y: 1500 }, outward: { x: -0.3, y: -0.95 }, fromEdge: true, iconSize: data.size,
+                cellWidth: 108, cellHeight: cellHeight, bodyWidth: data.size, nameHeight: 38, bodyRise: data.size / 2,
+                standFoot: data.size / 2, gap: 6, count: 17, ringSize: "small", panelRadius: 150, obstacles: [],
+                keepOut: { hull: [], rects: [icon] }, keepOutMargin: 4, screen: screen, screenMargin: 12,
+                outlineMargin: 8, largestScale: 1, standsOnPath: data.kind === "ring",
+                project: tiltedView(data.flat, 700) })
+            if (shape.overflow > 0.5) continue
+            const laid = data.kind === "grid" ? LayoutEngine.gridTrackLayout(shape.grid, 17, 0)
+                : LayoutEngine.folderTrackLayout(shape.samples, 17, shape.pitch, 0,
+                    { closed: true, capacity: shape.capacity, rings: shape.rings || [], unscaled: true,
+                      ringLimits: shape.ringCapacities || [], lobes: shape.lobes === true })
+            for (const entry of laid.entries) {
+                if (!entry.onTrack) continue
+                const above = shape.rings && LayoutEngine.ringNameAbove(entry.circle, entry.y, shape.centre.y)
+                const top = above ? entry.y - data.size / 2 * entry.scale - 38 : entry.y + data.size / 2 * entry.scale
+                const left = entry.x - 54
+                const what = "place " + place + ", child " + entry.index + ": " + left + ", " + top
+                verify(left >= screen.x - 0.5 && left + 108 <= screen.x + screen.width + 0.5
+                       && top >= screen.y - 0.5 && top + 38 <= screen.y + screen.height + 0.5, "on the screen, " + what)
+                verify(left >= icon.x + icon.width || left + 108 <= icon.x || top >= icon.y + icon.height
+                       || top + 38 <= icon.y, "clear of the panel's icon, " + what)
+            }
+        }
+    }
+    // A folder that stands partly past the screen's edge is no reason to
+    // look for another way: what opens from it has to fit.
+    function test_aFolderAtTheScreensEdgeOpensAsAnyOther() {
+        const shape = shapeOf("ring", { x: 0, y: -1 }, 5, true,
+                              { screen: { x: 0, y: 0, width: 3840, height: 1080 + 10 }, screenMargin: 12 })
+        compare(shape.turn, 0)
+        compare(shape.fewer, 0)
+        verify(shape.overflow <= 0.5, "it fits: " + shape.overflow)
     }
     // Where a flat ring's second circle has no room at its full distance, it
     // comes nearer, as long as no child covers another there.

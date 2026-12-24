@@ -432,6 +432,15 @@ Item {
     Keys.onReturnPressed: event => { selectChild(selectedChildId); event.accepted = true }
     Keys.onEnterPressed: event => { selectChild(selectedChildId); event.accepted = true }
 
+    // Whether a child's icon, stand or name is drawn at (x, y).
+    function childHeldAt(x, y) {
+        for (let index = 0; index < childRepeater.count; ++index) {
+            const child = childRepeater.itemAt(index)
+            if (child && child.placed.onTrack === true && child.holds(x - child.x, y - child.y)) return true
+        }
+        return false
+    }
+
     // A press beside the children and their small panel closes the folder;
     // the wheel moves the children along the path.
     MouseArea {
@@ -623,6 +632,15 @@ Item {
             readonly property real drawnScale: Math.max(0.35, Number(placed.scale) || 1) * grownScale
             readonly property bool nameAbove: root.nameAboveAt(centreY, placed)
             readonly property real standShare: root.standShareAt(centreY)
+            // Its icon with its stand as drawn, from the cell's top.
+            readonly property real bodyHeight: (root.iconSize + root.standLayout.above
+                                                + root.standLayout.below) * drawnScale
+            function holds(x, y) {
+                const wide = root.bodyWidth * drawnScale
+                return LayoutEngine.onFolderChild(x, y,
+                    { x: (width - wide) / 2, y: 0, width: wide, height: bodyHeight },
+                    root.showNames ? nameLabel : null)
+            }
             objectName: "folder-child-" + index
             readonly property point centre: root.centreAt(placed, root.openingProgress)
             readonly property real centreX: centre.x
@@ -707,13 +725,23 @@ Item {
             }
             MouseArea {
                 id: pointer
-                // The child from its icon to its name, also where the name
-                // stands over the icon.
+                // The child's icon, stand and name, wherever the name stands
+                // and however small the icon is beside it; the empty room
+                // beside the icon too, where no neighbour is.
                 anchors.fill: parent
-                anchors.topMargin: root.showNames && child.nameAbove ? nameLabel.y : 0
-                anchors.bottomMargin: root.showNames && child.nameAbove
-                    ? child.height - (root.iconSize + root.standLayout.above + root.standLayout.below) * child.drawnScale
-                    : 0
+                anchors.leftMargin: root.showNames ? Math.min(0, nameLabel.x) : 0
+                anchors.rightMargin: root.showNames ? Math.min(0, child.width - nameLabel.x - nameLabel.width) : 0
+                anchors.topMargin: root.showNames ? Math.min(0, nameLabel.y) : 0
+                anchors.bottomMargin: root.showNames ? Math.min(0, child.height - nameLabel.y - nameLabel.height) : 0
+                containmentMask: QtObject {
+                    function contains(point: point): bool {
+                        const x = pointer.x + point.x, y = pointer.y + point.y
+                        return child.holds(x, y)
+                            || x >= 0 && x <= child.width && y >= 0
+                                && y <= (root.showNames && child.nameAbove ? child.bodyHeight : child.height)
+                                && !root.childHeldAt(child.x + x, child.y + y)
+                    }
+                }
                 enabled: root.opened && !root.openingInProgress && child.placed.onTrack === true
                 hoverEnabled: true
                 onEntered: if (!root.keyboardSelection) root.selectedChildId = String(child.modelData.id)

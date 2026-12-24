@@ -16,10 +16,10 @@ those last corrections, the first hour, hiding and displays, folders and
 drops, profiles and presets, and what a scene keeps (14 more); a ninth, of
 that round's corrections alone, found 4. Pictures of every shape in every look
 showed 4 more, and a tenth reading, of the last corrections, 5 rare ones.
-Looking at opened folders with every layout then showed 7 more, some of them
+Looking at opened folders with every layout then showed 9 more, some of them
 seen in everyday use, and the reading before them 2 rare ones. The list with
 each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
-whole test set, 167 tests, passed on the program before those last nine
+whole test set, 167 tests, passed on the program before those last eleven
 (e2f4a52) at the first try, on three machines that draw in software; the
 tests of folders, layouts and network drives passed with them. What later
 work needs to know:
@@ -89,13 +89,18 @@ work needs to know:
   two circles; a flat ring short of room, and an edge panel's, bring the
   second one as near as the items allow (`nearerCircle`). Behind the middle of
   a tilted ring the second circle's names stand above their icons
-  (`ringNameAbove`, `ringMiddleY`), and the pointer's area reaches up to them.
+  (`ringNameAbove`, `ringMiddleY`). A child answers the pointer on its icon,
+  stand and name (`onFolderChild`), and in the empty room beside its icon only
+  where no neighbour stands. What must be on the screen and off the panel
+  counts names at their full size too (`cell`, `heldByScreen`); the folder
+  itself does not count (`restBounds`).
   Along the dock the spacing starts anew for each folder and widens only while
   items cover each other (`FolderTrackHost.layAlong`).
 - On a plane the search for a way out of the folder runs twice (`haste` in
   `folderShapePlanned`): first each way is given up as soon as it cannot fit
-  the screen, and only if none fits is every way worked out to its end. The
-  desktop waits for this, so the 3D view is asked as little as possible.
+  the screen, and only if none fits is every way worked out to its end, where
+  the items may cover each other a little rather than leave the screen
+  (`apart`). The desktop waits for this, so the 3D view is asked as little as possible.
   Panel Studio does not offer the layout `arc`: a saved one opens Along the
   dock on a free panel with a curve, else as a fan.
 - Network drives: whatever asks the file system for an address the user chose

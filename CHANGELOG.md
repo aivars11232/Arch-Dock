@@ -303,8 +303,13 @@ what that brought up is corrected too.
   and with large icons on a flat one too. The Möbius band, a Grid on a
   steeply tilted panel and Along the dock with large icons had names over
   icons. Each opening is now as large as its items need.
-- On a tilted 3D panel a click on a name that stands above its icon in an
-  opened folder opens that item. It used to close the folder.
+- Every part of a name in an opened folder opens its item. On a tilted 3D
+  panel a click on a name above its icon, or on the ends of a far one, closed
+  the folder, and the last letters of a long name could open the item beside.
+- On a tilted 3D panel the far names of an opened folder stay on the screen
+  and off the panel's own icons.
+- A folder that stands at the very edge of the screen opens straight out like
+  any other where there is room, and shows as many items.
 - Items on the far side of a folder opened on a tilted 3D panel are drawn
   smaller, as the panel's own icons are. Only the room between them shrank.
 - In a Fan or Ring without names on an edge panel, large icons' tiles no
