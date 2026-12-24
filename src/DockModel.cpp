@@ -37,9 +37,11 @@
 
 namespace
 {
+    // What a panel starts for a desktop file, the user's own copy of it where
+    // there is one: the same file its icon and name are read from.
     KService::Ptr launchableService(const QString &path)
     {
-        const QFileInfo file(path);
+        const QFileInfo file(DockModel::withUsersCopy(path));
         if (!file.isFile() || !KDesktopFile::isDesktopFile(file.absoluteFilePath())
             || !KDesktopFile::isAuthorizedDesktopFile(file.absoluteFilePath()))
         {
@@ -74,24 +76,6 @@ namespace
             QStringLiteral("applications/") + desktopFileName);
     }
 
-    // KDE's menu editor leaves an installed desktop file as it is and writes a
-    // changed copy into the user's own folder, which stands in for it.
-    QString withUsersCopy(const QString &path)
-    {
-        const QStringList folders = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
-        for (const QString &folder : folders)
-        {
-            const QString applications = folder + QStringLiteral("/applications/");
-            if (path.startsWith(applications))
-            {
-                const QString copy = folders.constFirst() + QStringLiteral("/applications/")
-                    + path.mid(applications.size());
-                return QFileInfo::exists(copy) ? copy : path;
-            }
-        }
-        return path;
-    }
-
     // KWin names a window's desktop file without its ending, in the case the
     // file has.
     QString withDesktopEnding(const QString &identifier)
@@ -121,6 +105,7 @@ namespace
         QString icon;
         QString exec;
         QString windowClass;
+        bool hidden = false;
     };
 
     DesktopEntryFields desktopEntryFields(const QString &path)
@@ -140,9 +125,28 @@ namespace
         const KDesktopFile file(path);
         return cache.insert(path, {info.lastModified(), info.size(), file.readName(), file.readIcon(),
                                    file.desktopGroup().readEntry("Exec", QString{}),
-                                   file.desktopGroup().readEntry("StartupWMClass", QString{}).trimmed()}).value();
+                                   file.desktopGroup().readEntry("StartupWMClass", QString{}).trimmed(),
+                                   file.desktopGroup().readEntry("Hidden", false)}).value();
     }
 
+}
+
+QString DockModel::withUsersCopy(const QString &path)
+{
+    const QStringList folders = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    for (const QString &folder : folders)
+    {
+        const QString applications = folder + QStringLiteral("/applications/");
+        if (path.startsWith(applications))
+        {
+            const QString copy = folders.constFirst() + QStringLiteral("/applications/")
+                + path.mid(applications.size());
+            // A hidden copy only takes the application out of the menus, and
+            // often holds no command at all.
+            return QFileInfo::exists(copy) && !desktopEntryFields(copy).hidden ? copy : path;
+        }
+    }
+    return path;
 }
 
 DockModel::DockModel(WindowModel &windowModel, QObject *parent)
@@ -177,7 +181,11 @@ DockModel::DockModel(WindowModel &windowModel, QObject *parent)
     // panels follow, once for the several signals one installation can cause.
     m_applicationsTimer.setSingleShot(true);
     m_applicationsTimer.setInterval(200);
-    connect(&m_applicationsTimer, &QTimer::timeout, this, [this] { rebuild(true); });
+    connect(&m_applicationsTimer, &QTimer::timeout, this, [this]
+            {
+                rebuild(true);
+                emit applicationsChanged();
+            });
     connect(KSycoca::self(), &KSycoca::databaseChanged, this,
             [this]
             {

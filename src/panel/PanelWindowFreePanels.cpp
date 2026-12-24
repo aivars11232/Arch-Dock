@@ -120,7 +120,7 @@ ArchDock::FreePanelRemovalOutcome freePanelRemovalOutcome(
 }
 }
 
-void PanelWindow::synchronizeFreePanels()
+void PanelWindow::synchronizeFreePanels(const QString &leftAlone)
 {
     if (profileBusy()) return;
 
@@ -139,7 +139,7 @@ void PanelWindow::synchronizeFreePanels()
     {
         if (m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() !=
                 QStringLiteral("free") ||
-            m_removalRequested.contains(panelId))
+            panelId == leftAlone || m_removalRequested.contains(panelId))
         {
             continue;
         }

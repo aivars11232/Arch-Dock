@@ -449,6 +449,9 @@ public:
     // The type of the panel's dock, which a preset tried on the panel reads
     // and puts back.
     QString panelType;
+    // Whether the screen the panel stands on is gone, as a preset trial's
+    // scripts are told: nothing is read or put back then.
+    bool screenGone = false;
     // The keys of the panel the last put-back of a trial wrote, as its
     // script lists them.
     QStringList trialKeysWritten;
@@ -465,6 +468,9 @@ public:
     // panel's Arch Dock widgets then run as they are, on it and the panel's
     // own dock.
     bool dockAddedByHand = false;
+    // The content type the panel's own dock shows, where a test tells: the
+    // scripts about that dock then run as they are, and may change it.
+    std::optional<QString> dockShows;
     // Whether Plasma removes the panel held when Arch Dock asks it to, and
     // makes the one it asks for next (51, then 61 and so on, its dock's
     // number one more); off, it refuses both, as while its layout is locked.
@@ -482,9 +488,14 @@ public:
     // is away: it then answers nothing Arch Dock can use.
     bool goesOnceMade = false;
     bool away = false;
+    // Whether the word that a panel was made is lost, as when Plasma makes it
+    // only after Arch Dock stopped waiting.
+    bool losesCreationAnswer = false;
     // How many desktops Plasma says it has, where a test tells (0: it is
-    // still loading them).
+    // still loading them); otherwise those of `desktop`, or one.
     std::optional<int> desktopCount;
+    // How often Plasma was asked for them.
+    int layoutQuestions = 0;
     // Called while a widget is put in: the new widget's first report can
     // come then (inside a recovery pass, Arch Dock answers other calls
     // while Plasma puts the widget in).
@@ -551,7 +562,9 @@ public Q_SLOTS:
         {
             return QStringLiteral("ARCHDOCK_RESULT:-1003");
         }
-        if (desktopCount && script.contains(QStringLiteral("String(desktops().length)")))
+        const bool asksForDesktops = script.contains(QStringLiteral("String(desktops().length)"));
+        layoutQuestions += asksForDesktops ? 1 : 0;
+        if (desktopCount && asksForDesktops)
         {
             return QStringLiteral("ARCHDOCK_RESULT:%1").arg(*desktopCount);
         }
@@ -582,8 +595,16 @@ public Q_SLOTS:
                 return *answer;
             }
         }
+        if (asksForDesktops)
+        {
+            return QStringLiteral("ARCHDOCK_RESULT:1");
+        }
         if (const std::optional<int> answer = playsPlacement ? recoveryAnswer(script) : std::nullopt)
         {
+            if (losesCreationAnswer && script.contains(QStringLiteral("new Panel")))
+            {
+                return {};
+            }
             return QStringLiteral("ARCHDOCK_RESULT:%1").arg(*answer);
         }
         // A preset tried on the panel reads where Plasma holds it and the
@@ -653,6 +674,10 @@ private:
     // name it.
     QJsonObject trialState() const
     {
+        if (screenGone)
+        {
+            return QJsonObject{{QStringLiteral("screenUnavailable"), true}};
+        }
         const auto value = [this](const char *key)
         {
             return host.values.value(QLatin1String(key));
@@ -776,10 +801,10 @@ private:
 
     // What a script prints that is run on the panel held, its own dock and
     // the one added by hand.
-    std::optional<int> ranOnItsDocks(const QString &script) const
+    std::optional<int> ranOnItsDocks(const QString &script)
     {
         QJSEngine engine;
-        const QJSValue printed = engine.evaluate(QStringLiteral(R"JS((function() {
+        const QJSValue ran = engine.evaluate(QStringLiteral(R"JS((function() {
 const thing = function(id, values) {
     return {
         id: id, type: 'org.archdock.dock', currentConfigGroup: [],
@@ -788,8 +813,9 @@ const thing = function(id, values) {
         reloadConfig: function() {}
     };
 };
-const held = [thing(90, {})];
-if (%1) held.push(thing(%2, { panelId: '%3', panelType: '%4' }));
+const held = %8 ? [thing(90, {})] : [];
+const own = thing(%2, { panelId: '%3', panelType: '%4' });
+if (%1) held.push(own);
 const host = thing(%5, { ownerToken: '%6', panelId: '%3' });
 host.widgets = function(type) { return held.filter(function(dock) { return dock.type === type; }); };
 host.widgetById = function(id) { return held.find(function(dock) { return dock.id === id; }) || null; };
@@ -801,12 +827,21 @@ const print = function(text) { printed = String(text); };
 (function() {
 %7
 })();
-return printed;
+return [printed, own.readConfig('panelType', '')];
 })())JS").arg(dockPresent ? QStringLiteral("true") : QStringLiteral("false"), QString::number(dockId), heldPanel,
-              panelType, QString::number(panelNumber), ownersMark, script));
+              dockShows.value_or(panelType), QString::number(panelNumber), ownersMark, script,
+              dockAddedByHand ? QStringLiteral("true") : QStringLiteral("false")));
         bool read = false;
-        const int answer = printed.toString().remove(QStringLiteral("ARCHDOCK_RESULT:")).toInt(&read);
-        return read && !printed.isError() ? std::optional<int>(answer) : std::nullopt;
+        const int answer = ran.property(0).toString().remove(QStringLiteral("ARCHDOCK_RESULT:")).toInt(&read);
+        if (!read || ran.isError())
+        {
+            return std::nullopt;
+        }
+        if (dockShows)
+        {
+            dockShows = ran.property(1).toString();
+        }
+        return answer;
     }
 
     // The panel held removed, where the script names it and its owner's mark.
@@ -881,8 +916,9 @@ return printed;
             return present && script.contains(QStringLiteral("widgetById(%1)").arg(dock)) ? 1 : 0;
         }
         const bool addsDock = script.contains(QStringLiteral("panel.addWidget('org.archdock.dock')"));
-        if (dockAddedByHand && id == panelNumber &&
-            script.contains(QStringLiteral("panel.widgets('org.archdock.dock')")))
+        const bool aboutDocks = script.contains(QStringLiteral("panel.widgets('org.archdock.dock')"));
+        const bool aboutItsDock = script.contains(QStringLiteral("panel.widgetById(%1)").arg(dock));
+        if (id == panelNumber && ((dockAddedByHand && aboutDocks) || (dockShows && (aboutDocks || aboutItsDock))))
         {
             const std::optional<int> answer = ranOnItsDocks(script);
             if (addsDock && answer == dock + 1)
@@ -1154,6 +1190,7 @@ private slots:
     void rejectedCapabilityTransactionStopsBeforePersistenceAndHosts();
     void iconOverridesCommitResolveAndResetOneEntryOnly();
     void linkedLauncherKeepsItsIconSettings();
+    void ownEntriesFollowTheInstalledApplications();
     void iconPropertiesPublicInteractionIsTransactional();
     void runningOnlyIconPropertiesAreUnavailable();
     void interactionGuardsReachTheHostVisibilityDecision();
@@ -1185,6 +1222,7 @@ private slots:
     void noPanelIsPutOnAnEdgeOfPlasmasOwnPanel();
     void theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel();
     void theLastRecoveryPassWaitsForASlowPlasma();
+    void noPanelIsTakenForLostWhilePlasmaLoads();
     void aLostPanelIsPutBackOnceNothingHoldsItUp();
     void aBarHostThatComesUpAfterTheLastBarIsAskedToQuit();
     void theBarsStayWhileTheSavedPanelsCannotBeRead();
@@ -1193,6 +1231,8 @@ private slots:
     void aPanelPlasmaDoesNotRemoveIsHidden();
     void switchedOffPanelsHoldNothingUp();
     void aPanelLeftHalfMadeIsShownAgain();
+    void aPanelMadeWithoutAWordIsFound();
+    void aTypeChangeCutShortIsCarriedOut();
     void noCallMakesASwitchedOffPanel();
     void aProfilePutsItsFreePanelBackAsItStood();
     void draftsLeaveAFreePanelsOwnPlace();
@@ -1203,6 +1243,8 @@ private slots:
     void aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion();
     void anEdgePanelsTrialEndsWithThePanel_data();
     void anEdgePanelsTrialEndsWithThePanel();
+    void aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel_data();
+    void aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel();
     void aFreePanelsTrialEndsWithThePanel_data();
     void aFreePanelsTrialEndsWithThePanel();
     void aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood();
@@ -7297,6 +7339,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("noPanelIsPutOnAnEdgeOfPlasmasOwnPanel"),
         QStringLiteral("theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel"),
         QStringLiteral("theLastRecoveryPassWaitsForASlowPlasma"),
+        QStringLiteral("noPanelIsTakenForLostWhilePlasmaLoads"),
         QStringLiteral("aLostPanelIsPutBackOnceNothingHoldsItUp"),
         QStringLiteral("aBarHostThatComesUpAfterTheLastBarIsAskedToQuit"),
         QStringLiteral("theBarsStayWhileTheSavedPanelsCannotBeRead"),
@@ -7304,6 +7347,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
         QStringLiteral("aPanelLeftHalfMadeIsShownAgain"),
+        QStringLiteral("aPanelMadeWithoutAWordIsFound"),
+        QStringLiteral("aTypeChangeCutShortIsCarriedOut"),
         QStringLiteral("noCallMakesASwitchedOffPanel"),
         QStringLiteral("aProfilePutsItsFreePanelBackAsItStood"),
         QStringLiteral("aFreePanelBeingRemovedIsGoneForProfiles"),
@@ -7313,6 +7358,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aProfileAppliedDuringADraftKeepsItsPlace"),
         QStringLiteral("aLostFreePanelIsPutBackThoughPlasmaMissedAQuestion"),
         QStringLiteral("anEdgePanelsTrialEndsWithThePanel"),
+        QStringLiteral("aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel"),
         QStringLiteral("aFreePanelsTrialEndsWithThePanel"),
         QStringLiteral("aTrialThatCannotBeTakenBackLeavesAFreePanelWhereItStood"),
     };
@@ -8885,6 +8931,104 @@ void PanelWindowCapabilityTest::linkedLauncherKeepsItsIconSettings()
     QVERIFY(backend.resetIconOverrideTransaction(
         panel, registry->panelDefinition(panel)->settingsRevision, identity).value("success").toBool());
     QCOMPARE(shown().value("displayName").toString(), QStringLiteral("Two"));
+}
+
+// An application on a free panel or an Empty edge panel shows and starts the
+// copy KDE's menu editor wrote, by the address it was put there with, and
+// these panels are told once when the installed applications change.
+void PanelWindowCapabilityTest::ownEntriesFollowTheInstalledApplications()
+{
+    QTemporaryDir own;
+    QTemporaryDir shared;
+    QVERIFY(own.isValid() && QDir(own.path()).mkpath(QStringLiteral("applications")));
+    QVERIFY(shared.isValid() && QDir(shared.path()).mkpath(QStringLiteral("applications")));
+    const QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    const QByteArray dataDirs = qgetenv("XDG_DATA_DIRS");
+    const auto restore = qScopeGuard([&]
+    {
+        for (const auto &[name, value] : {std::pair{"XDG_DATA_HOME", dataHome}, std::pair{"XDG_DATA_DIRS", dataDirs}})
+        {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        }
+    });
+    qputenv("XDG_DATA_HOME", own.path().toUtf8());
+    qputenv("XDG_DATA_DIRS", shared.path().toUtf8() + ':'
+                                 + (dataDirs.isEmpty() ? QByteArray("/usr/local/share:/usr/share") : dataDirs));
+    const auto write = [](const QTemporaryDir &data, const QByteArray &name, const QString &marker)
+    {
+        QFile file(data.filePath(QStringLiteral("applications/archdocktest-own.desktop")));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return QString{};
+        file.write("[Desktop Entry]\nType=Application\nName=" + name + "\nIcon=icon-" + name
+                   + "\nExec=/usr/bin/touch \"" + marker.toUtf8() + "\"\n");
+        return file.fileName();
+    };
+    const QString editedRan = own.filePath(QStringLiteral("edited-ran"));
+    const QString installed = write(shared, "installed", shared.filePath(QStringLiteral("installed-ran")));
+    QVERIFY(!installed.isEmpty());
+
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    auto *dock = qobject_cast<DockModel *>(engine.rootContext()
+        ->contextProperty("dockModel").value<QObject *>());
+    QVERIFY(registry && dock);
+    // How often every panel is told to read its settings and icons again.
+    const auto told = [&]
+    {
+        const qulonglong before = backend.dockRevision();
+        emit dock->applicationsChanged();
+        return int(backend.dockRevision() - before);
+    };
+    const QString freePanel = registry->addFreePanel();
+    const QString edgePanel = registry->addPanel(QStringLiteral("top"), QStringLiteral("empty"));
+    QVERIFY(!freePanel.isEmpty() && !edgePanel.isEmpty());
+    QVERIFY(backend.addPanelEntries(freePanel, {QUrl::fromLocalFile(shared.path()).toString()}));
+    QCOMPARE(told(), 0);
+
+    const QString url = QUrl::fromLocalFile(installed).toString();
+    const QString entryId = ArchDock::PanelContent::urlEntryId(url);
+    const QStringList panels{edgePanel, freePanel};
+    for (const QString &panel : panels)
+    {
+        QVERIFY(backend.addPanelEntries(panel, {url}));
+        QCOMPARE(told(), 1);
+    }
+    const auto shown = [&](const QString &panel)
+    { return backend.dockEntriesForPanel(panel, QStringLiteral("empty")).constLast().toMap(); };
+    QHash<QString, QString> identities;
+    for (const QString &panel : panels)
+    {
+        QCOMPARE(shown(panel).value("displayName").toString(), QStringLiteral("installed"));
+        QCOMPARE(shown(panel).value("openedUrl").toString(), url);
+        identities.insert(panel, shown(panel).value("stableIdentity").toString());
+    }
+
+    const QString edited = write(own, "edited", editedRan);
+    QVERIFY(!edited.isEmpty());
+    for (const QString &panel : panels)
+    {
+        const QVariantMap entry = shown(panel);
+        QCOMPARE(entry.value("displayName").toString(), QStringLiteral("edited"));
+        QCOMPARE(entry.value("iconName").toString(), QStringLiteral("icon-edited"));
+        QCOMPARE(entry.value("openedUrl").toString(), QUrl::fromLocalFile(edited).toString());
+        QCOMPARE(entry.value("appId").toString(), entryId);
+        QCOMPARE(entry.value("stableIdentity").toString(), identities.value(panel));
+        QVERIFY(backend.panelEntryOrder(panel).contains(entryId));
+        QVERIFY(backend.launchDockEntry(panel, entryId, QString{}));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(editedRan), 5000);
+        QVERIFY(QFile::remove(editedRan));
+    }
+
+    // Gone from the PC, it goes from the panels too.
+    QVERIFY(QFile::remove(edited));
+    QVERIFY(QFile::remove(installed));
+    QCOMPARE(told(), 1);
+    QVERIFY(backend.dockEntriesForPanel(edgePanel, QStringLiteral("empty")).isEmpty());
 }
 
 void PanelWindowCapabilityTest::iconPropertiesPublicInteractionIsTransactional()
@@ -12075,7 +12219,8 @@ void PanelWindowCapabilityTest::plasmaIsAskedAgainWhichPanelKeepsTheEdgesRoom()
 
 // A new installation on a desktop with Plasma's own panel at the bottom:
 // Arch Dock's first panel is made at the top, the only one Plasma is asked
-// for, and it is the one Panel Studio opens with.
+// for, and it is the one Panel Studio opens with. Its edge is chosen only once
+// Plasma has loaded its layout and can name its own panels.
 void PanelWindowCapabilityTest::theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel()
 {
     CoverHidingBus bus;
@@ -12086,13 +12231,18 @@ void PanelWindowCapabilityTest::theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel()
     bus.shell.playsPlacement = true;
     bus.shell.removesAndMakes = true;
     bus.shell.panelPresent = false;
-    bus.shell.plasmasEdges = {QStringLiteral("bottom")};
+    bus.shell.desktopCount = 0;
     QQmlApplicationEngine engine;
     PanelWindow window(engine);
     auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
         ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
     QVERIFY(registry);
     QVERIFY(registry->firstPanelAwaitsEdge());
+    QTRY_VERIFY_WITH_TIMEOUT(bus.shell.layoutQuestions > 0, 20000);
+    QVERIFY(registry->firstPanelAwaitsEdge());
+    QVERIFY(bus.shell.madeOn.isEmpty());
+    bus.shell.plasmasEdges = {QStringLiteral("bottom")};
+    bus.shell.desktopCount = 1;
     QTRY_VERIFY_WITH_TIMEOUT(!bus.shell.madeOn.isEmpty(), 20000);
     QVERIFY(panelPassesOver(window));
     QCOMPARE(bus.shell.madeOn, QStringList{QStringLiteral("top")});
@@ -12141,6 +12291,48 @@ void PanelWindowCapabilityTest::theLastRecoveryPassWaitsForASlowPlasma()
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     QVERIFY(!window.panelPassesDueForTesting());
     bus.shell.beforeAnswering = {};
+}
+
+// Plasma started again answers before it has loaded its layout, and names no
+// panels then: Arch Dock's panel is not taken for lost, no second one is made,
+// and the last pass comes again until the panel is found.
+void PanelWindowCapabilityTest::noPanelIsTakenForLostWhilePlasmaLoads()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    QVERIFY(holdEditedPanel(window, *registry));
+
+    QSignalSpy finished(&window, &PanelWindow::nativePanelRecoveryFinished);
+    QVERIFY(bus.plasmaLeaves());
+    bus.shell.panelPresent = false;
+    bus.shell.dockPresent = false;
+    bus.shell.desktopCount = 0;
+    bus.shell.layoutQuestions = 0;
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY_WITH_TIMEOUT(bus.shell.layoutQuestions > 0, 15000);
+    QVERIFY(bus.shell.madeOn.isEmpty());
+    QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->host.nativePanelId, 41);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
+    QCOMPARE(finished.count(), 0);
+    QVERIFY(window.panelPassesDueForTesting());
+
+    bus.shell.panelPresent = true;
+    bus.shell.dockPresent = true;
+    bus.shell.desktopCount = 1;
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15000);
+    QVERIFY(bus.shell.madeOn.isEmpty());
+    QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->host.nativePanelId, 41);
+    QVERIFY(!window.panelPassesDueForTesting());
 }
 
 // A panel Plasma lost while a profile waits to be recovered, or while an
@@ -12772,6 +12964,129 @@ void PanelWindowCapabilityTest::aPanelLeftHalfMadeIsShownAgain()
     QCOMPARE(bus.shell.madeOn.size(), 2);
     QVERIFY(panelPassesOver(window));
     QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+}
+
+// A panel's mark is saved before Plasma is asked to make the panel: one whose
+// making Arch Dock never heard of is found by it, not made a second time, a
+// new panel keeps its place in the list, and such a panel can be removed.
+void PanelWindowCapabilityTest::aPanelMadeWithoutAWordIsFound()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto dropMade = qScopeGuard(dropProfilesAndKeptPanels);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry));
+    QVERIFY(window.setPanelVisible(panel, false));
+    QVERIFY(panelPassesOver(window));
+
+    QString savedMark;
+    bus.shell.beforeAnswering = [&](const QString &script)
+    {
+        if (script.contains(QStringLiteral("new Panel")))
+        {
+            savedMark = bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString();
+        }
+    };
+    bus.shell.losesCreationAnswer = true;
+    QVERIFY(!window.setPanelVisible(panel, true));
+    bus.shell.beforeAnswering = {};
+    bus.shell.losesCreationAnswer = false;
+    QCOMPARE(bus.shell.madeOn, QStringList{panel});
+    QCOMPARE(savedMark, bus.shell.ownersMark);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeOwnershipToken")).toString(), bus.shell.ownersMark);
+    QVERIFY(window.setPanelVisible(panel, true));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.madeOn.size(), 1);
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, bus.shell.panelNumber);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+
+    // Lost by Plasma and made again by the last pass, its answer lost too:
+    // the pass comes once more by itself and finds it.
+    QVERIFY(bus.plasmaLeaves());
+    bus.shell.panelPresent = false;
+    bus.shell.dockPresent = false;
+    bus.shell.losesCreationAnswer = true;
+    QVERIFY(bus.plasmaReturns());
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.madeOn.size(), 2, 15000);
+    bus.shell.losesCreationAnswer = false;
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, -1);
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.madeOn.size(), 2);
+    QCOMPARE(registry->panelDefinition(panel)->host.nativePanelId, bus.shell.panelNumber);
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+    QVERIFY(window.setPanelVisible(panel, false));
+    QVERIFY(!bus.shell.panelPresent);
+
+    // A panel being added.
+    const auto addedWithoutAWord = [&]
+    {
+        bus.shell.losesCreationAnswer = true;
+        const QString added = window.createNativePanel(QStringLiteral("right"), QStringLiteral("launcher"));
+        bus.shell.losesCreationAnswer = false;
+        return added;
+    };
+    const QString added = addedWithoutAWord();
+    QVERIFY(!added.isEmpty());
+    QVERIFY(registry->panelIds().contains(added));
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(bus.shell.madeOn.size(), 3);
+    QCOMPARE(registry->panelDefinition(added)->host.nativePanelId, bus.shell.panelNumber);
+    QVERIFY(window.removePanel(added).value(QStringLiteral("success")).toBool());
+    QVERIFY(!bus.shell.panelPresent);
+
+    // Removed before any pass has found it.
+    const QString unseen = addedWithoutAWord();
+    QVERIFY(!unseen.isEmpty());
+    QVERIFY(bus.shell.panelPresent);
+    QCOMPARE(registry->panelDefinition(unseen)->host.nativePanelId, -1);
+    QVERIFY(window.removePanel(unseen).value(QStringLiteral("success")).toBool());
+    QVERIFY(!bus.shell.panelPresent);
+    QVERIFY(!registry->panelIds().contains(unseen));
+}
+
+// Arch Dock stopped between saving a panel's new content type and giving it
+// to the panel's dock: the next pass gives it the type, and the panel can be
+// switched off as before.
+void PanelWindowCapabilityTest::aTypeChangeCutShortIsCarriedOut()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    bus.shell.playsPlacement = true;
+    bus.shell.removesAndMakes = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("type"), QStringLiteral("tasks")}}));
+
+    QVERIFY(bus.plasmaLeaves());
+    bus.shell.dockShows = QStringLiteral("launcher");
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(window.panelPassesDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(*bus.shell.dockShows, QStringLiteral("tasks"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("type")).toString(), QStringLiteral("tasks"));
+    QCOMPARE(bottomValue(*registry, QStringLiteral("nativeRecoveryState")).toString(), QStringLiteral("ready"));
+    QCOMPARE(registry->panelDefinition(panel)->host.nativeDockAppletId, 42);
+    QCOMPARE(bus.shell.dockAttaches, 0);
+
+    QVERIFY(window.setPanelVisible(panel, false));
+    QCOMPARE(bus.shell.removals, 1);
 }
 
 // A call on the session bus that needs a panel's Plasma panel does not make
@@ -17967,6 +18282,73 @@ void PanelWindowCapabilityTest::anEdgePanelsTrialEndsWithThePanel()
     QTRY_COMPARE(trials->state(), QStringLiteral("IDLE"));
     QVERIFY(!QFile::exists(ArchDock::PresetPreviewRecovery::defaultPath()));
     QVERIFY(panelPassesOver(window));
+}
+
+// A preset trial that cannot be taken back, as its panel's screen is gone or
+// its record cannot be read, leaves only the panel it names alone: the others
+// are brought back to their settings when Plasma starts again.
+void PanelWindowCapabilityTest::aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel_data()
+{
+    QTest::addColumn<bool>("damaged");
+    QTest::newRow("its panel's screen is gone") << false;
+    QTest::newRow("its record cannot be read") << true;
+}
+
+void PanelWindowCapabilityTest::aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel()
+{
+    QFETCH(bool, damaged);
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    const QString journal = ArchDock::PresetPreviewRecovery::defaultPath();
+    const auto dropJournal = qScopeGuard([&journal] { QFile::remove(journal); });
+    if (damaged)
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(journal).absolutePath()));
+        QFile record(journal);
+        QVERIFY(record.open(QIODevice::WriteOnly));
+        QVERIFY(record.write("cut off") > 0);
+    }
+    bus.shell.playsPlacement = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(registry && trials);
+    const QString bottom = QStringLiteral("bottom");
+    QVERIFY(holdEditedPanel(window, *registry, {{QStringLiteral("height"), 60}}));
+    QVERIFY(holdSecondEditedPanel(window, *registry, bus.shell, QStringLiteral("top"),
+                                  {{QStringLiteral("edge"), QStringLiteral("top")}}));
+    if (!damaged)
+    {
+        bus.shell.panelType = bottomValue(*registry, QStringLiteral("type")).toString();
+        const QVariantMap trial = trials->beginPreview(
+            {{QStringLiteral("kind"), QStringLiteral("panel")},
+             {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")},
+             {QStringLiteral("panelId"), bottom}});
+        QVERIFY2(trial.value(QStringLiteral("success")).toBool(),
+                 qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+        QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|76|none"));
+        bus.shell.screenGone = true;
+        QVERIFY(!trials->cancel().value(QStringLiteral("success")).toBool());
+    }
+    QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
+
+    // Plasma comes back with both panels thinner than Arch Dock has them.
+    QVERIFY(bus.plasmaLeaves());
+    bus.shell.host.values.insert(QStringLiteral("height"), 50);
+    bus.shell.second.host.values.insert(QStringLiteral("height"), 50);
+    QVERIFY(bus.plasmaReturns());
+    QTRY_VERIFY(window.panelPassesDueForTesting());
+    QVERIFY(panelPassesOver(window));
+    QCOMPARE(StandInPlasmaShell::held(bus.shell.second.host), QStringLiteral("top|76|none"));
+    QCOMPARE(bus.shell.held(), damaged ? QStringLiteral("bottom|60|none") : QStringLiteral("bottom|50|none"));
+    QCOMPARE(trials->state(), QStringLiteral("BLOCKED"));
+    QVERIFY(QFile::exists(journal));
 }
 
 // The same for a free panel, whose record goes with it.

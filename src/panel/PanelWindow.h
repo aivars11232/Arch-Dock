@@ -516,6 +516,9 @@ private:
         NativePanelDiscoveryStatus status = NativePanelDiscoveryStatus::QueryFailed;
         int containmentId = -1;
         int dockAppletId = -1;
+        // The dock shows another content type than the one asked for: a
+        // change of the type cut short.
+        bool dockShowsOtherType = false;
     };
 
     [[nodiscard]] std::optional<ArchDock::PanelDefinition>
@@ -681,6 +684,9 @@ private:
         const ArchDock::PanelDefinition &definition) const;
     // Whether a panel holding its own entries holds an application among them.
     [[nodiscard]] bool holdsOwnApplication(const ArchDock::PanelDefinition &definition) const;
+    // Whether a panel holding its own entries holds a desktop file among them,
+    // also one that is gone by now.
+    [[nodiscard]] static bool holdsOwnDesktopFile(const ArchDock::PanelDefinition &definition);
     // What a panel's content shows before icon overrides and status pills:
     // its own folders, files and applications where it holds them (a free
     // panel, an Empty edge panel or bar), else the launchers or applications
@@ -705,11 +711,17 @@ private:
     // One of its passes, unless passes were asked for anew since
     // (`generation`); the last one waits for one still under way.
     void attemptNativePanelRecovery(int generation, bool finalAttempt);
-    void recoverNativePanels(bool allowMissingHostRecovery);
+    // Looks for every edge panel Plasma holds and brings it to its settings;
+    // with allowMissingHostRecovery a panel Plasma lost is made again. False
+    // when Plasma still loads its layout, so that nothing could be made again,
+    // or has not said whether it made a panel asked for: the pass has to come
+    // once more.
+    bool recoverNativePanels(bool allowMissingHostRecovery);
     // Passes over the panels again where a busy profile or an update held
     // one up (m_nativePanelRecoveryHeld), once neither does any more.
     void resumeHeldPanelRecovery();
-    void synchronizeFreePanels();
+    // `leftAlone`: a panel whose interrupted trial could not be put back.
+    void synchronizeFreePanels(const QString &leftAlone = {});
     void restoreFreePanelHost(const ArchDock::FreePanelController &controller, const QString &panelId);
     // Moves a free panel's widget to the place and size its record holds.
     void moveFreePanelToSavedPlace(const QString &panelId);
@@ -1331,6 +1343,8 @@ private:
     bool m_nativePanelRecoveryActive = false;
     // From recovery passes being asked for until the last of them begins.
     bool m_nativePanelRecoveryDue = false;
+    // Since the passes were asked for.
+    QElapsedTimer m_nativePanelRecoveryClock;
     // A pass was left out while a profile was applied or waited to be
     // recovered, or could make no missing panel while an update held changes.
     bool m_nativePanelRecoveryHeld = false;

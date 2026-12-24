@@ -39,6 +39,17 @@ TestCase {
         compare(FreeEntryPolicy.encodedUrl(data.appId), data.expected);
     }
 
+    // A click opens the address the backend names for an entry, its own where
+    // it names none.
+    function test_openedUrl() {
+        const id = "free-url:file:///usr/share/applications/a.desktop";
+        const copy = "file:///tmp/share/applications/a.desktop";
+        compare(FreeEntryPolicy.openedUrl([{ appId: id, openedUrl: copy }], id), copy);
+        compare(FreeEntryPolicy.openedUrl([{ appId: id }], id), "file:///usr/share/applications/a.desktop");
+        compare(FreeEntryPolicy.openedUrl([], id), "file:///usr/share/applications/a.desktop");
+        compare(FreeEntryPolicy.openedUrl([{ appId: "org.example.a" }], "org.example.a"), "");
+    }
+
     function test_interactionDoesNotDependOnServiceWatcher() {
         verify(FreeEntryPolicy.interactionEnabled(false));
         verify(!FreeEntryPolicy.interactionEnabled(true));

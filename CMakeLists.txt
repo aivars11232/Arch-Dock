@@ -1802,23 +1802,25 @@ if(BUILD_TESTING)
   set_tests_properties(panel-grows-test PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/panel-grows-cache")
   # No Arch Dock panel on an edge where a panel of Plasma's own stands, the
-  # pass that makes missing panels while Plasma is slow to answer, and when
-  # the backend keeps its bar host and its start at login. The same stand-ins
-  # and screen, on a private bus of its own.
+  # pass that makes missing panels while Plasma is slow to answer or still
+  # loads its layout, and when the backend keeps its bar host and its start at
+  # login. The same stand-ins and screen, on a private bus of its own.
   add_test(NAME plasma-own-edge-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
       noPanelIsPutOnAnEdgeOfPlasmasOwnPanel
       theFirstPanelIsMadeOnAnEdgeWithoutPlasmasPanel
       theLastRecoveryPassWaitsForASlowPlasma
+      noPanelIsTakenForLostWhilePlasmaLoads
       aLostPanelIsPutBackOnceNothingHoldsItUp
       aBarHostThatComesUpAfterTheLastBarIsAskedToQuit
       theBarsStayWhileTheSavedPanelsCannotBeRead)
   set_tests_properties(plasma-own-edge-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-cache")
   # An edge panel switched off or removed goes from Plasma and is made there
-  # again when switched on; a preset tried on it ends with it. The same
-  # stand-ins and screen, on a private bus of its own.
+  # again when switched on; a preset tried on it ends with it, and one that
+  # cannot be taken back holds up no other panel. The same stand-ins and
+  # screen, on a private bus of its own.
   add_test(NAME switched-off-panel-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
@@ -1826,9 +1828,12 @@ if(BUILD_TESTING)
       aPanelPlasmaDoesNotRemoveIsHidden
       switchedOffPanelsHoldNothingUp
       aPanelLeftHalfMadeIsShownAgain
+      aPanelMadeWithoutAWordIsFound
+      aTypeChangeCutShortIsCarriedOut
       noCallMakesASwitchedOffPanel
-      anEdgePanelsTrialEndsWithThePanel)
-  set_tests_properties(switched-off-panel-test PROPERTIES TIMEOUT 420 RUN_SERIAL TRUE ENVIRONMENT
+      anEdgePanelsTrialEndsWithThePanel
+      aTrialThatCannotBeTakenBackHoldsUpNoOtherPanel)
+  set_tests_properties(switched-off-panel-test PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/switched-off-cache")
   # Profiles putting free panels back on Plasma's desktop, played by
   # FakePlasmaDesktop.h: the size a panel grows to, its place, a panel being

@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QWindow>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -310,6 +311,14 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
             {
                 notifyDockEntriesRevision();
             });
+    // A panel holding its own icons reads their desktop files itself, and a
+    // free one does not follow the dock's shared entries.
+    connect(&m_dockModel, &DockModel::applicationsChanged, this, [this]
+            {
+                const QList<ArchDock::PanelDefinition> panels = m_panelRegistry.panelDefinitions();
+                if (std::any_of(panels.cbegin(), panels.cend(), &PanelWindow::holdsOwnDesktopFile))
+                    notifyDockRevision();
+            });
     connect(&m_panelRegistry, &PanelRegistry::revisionChanged, this, [this]
             {
                 notifyDockRevision();
@@ -397,7 +406,7 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_freeHostGraceClock.start();
     m_freeHostRetryTimer.setSingleShot(true);
     m_freeHostRetryTimer.setInterval(15000);
-    connect(&m_freeHostRetryTimer, &QTimer::timeout, this, &PanelWindow::synchronizeFreePanels);
+    connect(&m_freeHostRetryTimer, &QTimer::timeout, this, [this] { synchronizeFreePanels(); });
     m_removalCheckTimer.setInterval(5000);
     // Windows that come, go, move or change may cover a panel or uncover it.
     m_coverTimer.setSingleShot(true);

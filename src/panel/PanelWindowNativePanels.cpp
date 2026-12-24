@@ -13,6 +13,7 @@
 #include "../PlasmaScriptResult.h"
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDebug>
@@ -37,6 +38,10 @@ using PanelWindowHelpers::panelTypeNeedsDockApplet;
 
 namespace
 {
+// What a record holds from before Plasma is asked for its panel until Plasma
+// has answered, beside the new panel's token: Plasma may have made the panel.
+constexpr QLatin1StringView kCreationUnanswered("host-creation-unanswered");
+
 // For a Plasma script with a `panel`: the Arch Dock widgets in it that name
 // this panel, as `docks`. One its user added by hand names none, and does not
 // count.
@@ -86,8 +91,11 @@ QString PanelWindow::addNativePanel(const QString &edge, const QString &type, co
     }
 
     // Plasma makes the panel on the screen its record names.
-    if ((keptScreen.isEmpty() || m_panelRegistry.updatePanelChecked(panelId, keptScreen)) &&
-        ensureNativePanel(panelId))
+    const bool made = (keptScreen.isEmpty() || m_panelRegistry.updatePanelChecked(panelId, keptScreen)) &&
+        ensureNativePanel(panelId);
+    // A token left behind names a panel Plasma may hold: the record stays,
+    // and the recovery passes find that panel or make it again.
+    if (made || !nativeOwnershipToken(panelId).trimmed().isEmpty())
     {
         QString defaultError;
         if (keptScreen.isEmpty() && !applyPresetDefaultsToNewPanel(panelId, &defaultError))
@@ -388,6 +396,10 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
         break;
     }
 
+    // The one dock that names the panel is its dock, whatever content type it
+    // shows. One that shows another type answers with its number taken from
+    // this, below every other answer.
+    constexpr int showsOtherType = -1000000;
     const QString rendererQuery = panelTypeNeedsDockApplet(panelType)
         ? QStringLiteral(
               "var result = (function() {"
@@ -399,13 +411,14 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
               "if (docks.length !== 1) { return -2; }"
               "var dock = docks[0];"
               "dock.currentConfigGroup = ['General'];"
-              "return String(dock.readConfig('panelType', '')) === %3 ? dock.id : -2;"
+              "return String(dock.readConfig('panelType', '')) === %3 ? dock.id : %4 - dock.id;"
               "} catch (error) { return -3; }"
               "})();"
               "print('ARCHDOCK_RESULT:' + String(result));")
               .arg(QString::number(hostMatch.containmentId),
                    docksNamingPanelScript(panelId),
-                   plasmaScriptStringLiteral(panelType))
+                   plasmaScriptStringLiteral(panelType),
+                   QString::number(showsOtherType))
         : QStringLiteral(
               "var result = (function() {"
               "try {"
@@ -416,9 +429,14 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
               "})();"
               "print('ARCHDOCK_RESULT:' + String(result));")
               .arg(hostMatch.containmentId);
+    std::optional<int> renderer = evaluatePlasmaScriptResultOptional(rendererQuery);
+    const bool dockShowsOtherType = renderer.has_value() && *renderer <= showsOtherType;
+    if (dockShowsOtherType)
+    {
+        renderer = showsOtherType - *renderer;
+    }
     const ArchDock::NativeContainmentMatch rendererMatch =
-        ArchDock::classifyNativeContainmentMatch(
-            evaluatePlasmaScriptResultOptional(rendererQuery));
+        ArchDock::classifyNativeContainmentMatch(renderer);
     switch (rendererMatch.status)
     {
     case ArchDock::NativeContainmentMatchStatus::QueryFailed:
@@ -432,7 +450,8 @@ PanelWindow::NativePanelDiscoveryResult PanelWindow::discoverNativePanel(
     case ArchDock::NativeContainmentMatchStatus::Unique:
         return {NativePanelDiscoveryStatus::Unique,
                 hostMatch.containmentId,
-                rendererMatch.containmentId};
+                rendererMatch.containmentId,
+                dockShowsOtherType};
     }
 
     return {};
@@ -549,7 +568,12 @@ int PanelWindow::createNativePanelCandidate(const ArchDock::PanelDefinition &def
         "})();"
         "print('ARCHDOCK_RESULT:' + String(result));")
         .arg(rendererPreflight, hostSetup, rendererAttachment);
-    const int result = evaluatePlasmaScriptResult(script);
+    const std::optional<int> answer = evaluatePlasmaScriptResultOptional(script);
+    if (!answer.has_value())
+    {
+        return fail(kCreationUnanswered);
+    }
+    const int result = *answer;
     if (result >= 0)
     {
         return result;
@@ -1064,12 +1088,25 @@ bool PanelWindow::ensureNativePanel(const QString &panelId)
         }
     }
 
-    const auto recordFailure = [this, &panelId](const QString &errorCode, const QString &leftoverToken = {})
+    // Whatever Plasma may still hold for the record is looked for soon.
+    const auto lookAgain = [this]
+    {
+        if (!m_nativePanelRecoveryActive)
+        {
+            scheduleNativePanelRecovery();
+        }
+    };
+    const auto recordFailure = [this, &panelId, &lookAgain](const QString &errorCode,
+                                                            const QString &leftoverToken = {})
     {
         if (!m_panelRegistry.recordNativePanelRecoveryFailure(panelId, errorCode, leftoverToken))
         {
             qWarning() << "Could not persist native panel recovery failure" << errorCode
                        << "for" << panelId;
+        }
+        if (!leftoverToken.isEmpty())
+        {
+            lookAgain();
         }
         return false;
     };
@@ -1087,9 +1124,29 @@ bool PanelWindow::ensureNativePanel(const QString &panelId)
         return recordFailure(errorCode);
     };
 
+    const QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+    if (!bus || !bus->isServiceRegistered(QStringLiteral("org.kde.plasmashell")).value())
+    {
+        // There is no Plasma to ask, so none makes the panel later either.
+        return recordFailure(QStringLiteral("host-creation-failed"));
+    }
+
+    // The token is saved before Plasma is asked: a panel Plasma made while
+    // Arch Dock stopped, or whose answer came too late, is found by it.
     const QString ownershipToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!m_panelRegistry.recordNativePanelRecoveryFailure(panelId, kCreationUnanswered, ownershipToken))
+    {
+        qWarning() << "No Plasma panel is asked for" << panelId << ": its ownership token could not be saved";
+        return false;
+    }
     QString creationError;
     const int createdId = createNativePanelCandidate(panelId, ownershipToken, &creationError);
+    if (createdId < 0 && creationError == kCreationUnanswered)
+    {
+        qWarning() << "Plasma did not say whether it made the panel for" << panelId;
+        lookAgain();
+        return false;
+    }
     if (createdId < 0)
     {
         return recordFailure(creationError.isEmpty()
@@ -1130,10 +1187,7 @@ bool PanelWindow::ensureNativePanel(const QString &panelId)
             createdId, ownershipToken, QStringLiteral("registry-persistence-failed"));
     }
 
-    if (!m_nativePanelRecoveryActive)
-    {
-        scheduleNativePanelRecovery();
-    }
+    lookAgain();
     return true;
 }
 
@@ -1225,7 +1279,26 @@ bool PanelWindow::removeNativePanelHost(const QString &panelId, const QVariantMa
         m_panelRegistry.updatePanel(panelId, cleared);
     };
 
-    const int containmentId = nativePanelId(panelId);
+    int containmentId = nativePanelId(panelId);
+    if (const QString reserved = nativeOwnershipToken(panelId).trimmed(); containmentId < 0 && !reserved.isEmpty())
+    {
+        // Plasma was asked for the panel and never confirmed it.
+        const NativePanelDiscoveryResult found = discoverNativePanel(panelId, reserved, panelType);
+        if (found.status == NativePanelDiscoveryStatus::Unique)
+        {
+            if (!m_panelRegistry.rebindRecoveredNativePanelAssociation(
+                    panelId, found.containmentId, found.dockAppletId, reserved))
+            {
+                return false;
+            }
+            containmentId = found.containmentId;
+        }
+        else if (found.status != NativePanelDiscoveryStatus::Missing)
+        {
+            qWarning() << "Could not tell whether Plasma holds a panel for" << panelId << "before its removal";
+            return false;
+        }
+    }
     if (containmentId < 0)
     {
         clearNativeAssociation();

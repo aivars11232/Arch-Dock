@@ -801,6 +801,7 @@ void PanelWindow::scheduleNativePanelRecovery()
 {
     const int generation = ++m_nativePanelRecoveryGeneration;
     m_nativePanelRecoveryDue = true;
+    m_nativePanelRecoveryClock.start();
     constexpr std::array<int, 3> recoveryDelays{500, 2000, 5000};
     for (int index = 0; index < static_cast<int>(recoveryDelays.size()); ++index)
     {
@@ -837,11 +838,23 @@ void PanelWindow::attemptNativePanelRecovery(int generation, bool finalAttempt)
         m_nativePanelRecoveryDue = false;
     }
 
-    recoverNativePanels(finalAttempt);
-    if (finalAttempt && generation == m_nativePanelRecoveryGeneration)
+    const bool carriedOut = recoverNativePanels(finalAttempt);
+    if (!finalAttempt || generation != m_nativePanelRecoveryGeneration)
     {
-        emit nativePanelRecoveryFinished();
+        return;
     }
+    if (!carriedOut)
+    {
+        // The last pass comes again until Plasma has loaded its layout and
+        // every panel asked for is found: every few seconds in the first
+        // minute, then once a minute. Plasma leaving the bus, or passes asked
+        // for anew, end this (`generation`).
+        m_nativePanelRecoveryDue = true;
+        QTimer::singleShot(m_nativePanelRecoveryClock.elapsed() < 60000 ? 5000 : 60000, this,
+                           [this, generation] { attemptNativePanelRecovery(generation, true); });
+        return;
+    }
+    emit nativePanelRecoveryFinished();
 }
 
 void PanelWindow::resumeHeldPanelRecovery()
@@ -854,14 +867,14 @@ void PanelWindow::resumeHeldPanelRecovery()
     scheduleNativePanelRecovery();
 }
 
-void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
+bool PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
 {
     // Made up for once the profile is settled, or the update that refuses to
     // make a missing panel has ended (resumeHeldPanelRecovery).
     if (profileBusy())
     {
         m_nativePanelRecoveryHeld = true;
-        return;
+        return true;
     }
     if (allowMissingHostRecovery && ArchDock::Updates::UpdateHold::held())
     {
@@ -875,14 +888,31 @@ void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
         QDBusConnection::sessionBus());
     if (!plasmaShell.isValid())
     {
-        return;
+        return true;
     }
 
+    // While Plasma still loads its layout it names no panels at all: none is
+    // taken for lost then, and none of Plasma's own for absent. Asked before
+    // the panels are looked for, as a layout loaded between the two questions
+    // would make a panel not found yet look lost.
+    bool layoutLoading = false;
+    if (allowMissingHostRecovery)
+    {
+        m_nativePanelRecoveryActive = true;
+        layoutLoading = !plasmaDesktopsLoaded();
+        m_nativePanelRecoveryActive = false;
+        allowMissingHostRecovery = !layoutLoading;
+    }
+
+    QString blockedTrial;
     if (m_presetAudition && m_presetAudition->state() == QStringLiteral("BLOCKED") &&
         !m_presetAudition->recoverInterruptedPreview().value(QStringLiteral("success")).toBool())
     {
-        qWarning() << "Preset preview recovery remains BLOCKED:" << m_presetAudition->status();
-        return;
+        // The panel it names is left alone; the others are recovered. A record
+        // that cannot be read names none.
+        const QVariantMap trial = m_presetAudition->status();
+        blockedTrial = trial.value(QStringLiteral("panelId")).toString();
+        qWarning() << "Preset preview recovery remains BLOCKED:" << trial;
     }
 
     // The pass that makes missing panels first gives a new installation's
@@ -893,14 +923,15 @@ void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
             edges && !m_panelRegistry.settleFirstPanel(*edges))
         {
             qWarning() << "The first panel's edge could not be saved; it is chosen at the next start.";
-            return;
+            return true;
         }
     }
 
+    bool unansweredCreation = false;
     m_nativePanelRecoveryActive = true;
     for (const QString &panelId : m_panelRegistry.panelIds())
     {
-        if (m_presetAudition && m_presetAudition->previewDefinition(panelId)) continue;
+        if (panelId == blockedTrial || (m_presetAudition && m_presetAudition->previewDefinition(panelId))) continue;
         const QString edge = m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString();
         // A panel being removed in Plasma is left to Plasma, never rebuilt,
         // and so is one Plasma's own settings are changing until that ends;
@@ -920,7 +951,12 @@ void PanelWindow::recoverNativePanels(bool allowMissingHostRecovery)
         {
             qWarning() << "Could not synchronize native Plasma panel placement for" << panelId;
         }
+        // An ownership token without a number: Plasma was asked for the panel
+        // and has not said whether it made it.
+        unansweredCreation = unansweredCreation ||
+            (nativePanelId(panelId) < 0 && !nativeOwnershipToken(panelId).trimmed().isEmpty());
     }
     m_nativePanelRecoveryActive = false;
-    synchronizeFreePanels();
+    synchronizeFreePanels(blockedTrial);
+    return !layoutLoading && !unansweredCreation;
 }

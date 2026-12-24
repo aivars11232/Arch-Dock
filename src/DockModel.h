@@ -111,6 +111,11 @@ public:
     bool activateApplicationWindow(const QString &appId, const QString &windowId);
     bool requestApplicationWindowAction(const QString &appId, const QString &windowId,
                                         const QString &action);
+    // KDE's menu editor leaves an installed desktop file as it is and writes a
+    // changed copy into the user's own folder. That copy, or `path` itself
+    // where there is none: what an application shows and starts is read there,
+    // while the address a panel keeps stays the installed file's.
+    [[nodiscard]] static QString withUsersCopy(const QString &path);
     [[nodiscard]] static QVariantMap desktopEntryActions(const QString &desktopPath);
     // True means the native asynchronous launch was accepted, not completed.
     bool launchDesktopEntry(const QString &desktopPath, const QString &actionName);
@@ -123,6 +128,9 @@ public:
 
 signals:
     void countChanged();
+    // The installed applications changed: told once for a burst of changes,
+    // also where none of the dock's own applications is among them.
+    void applicationsChanged();
     // The result of a launch activateApplicationOutcome() accepted: whether
     // KDE's launcher started the program, and why not.
     void launchFinished(const QString &appId, bool started, const QString &errorText);

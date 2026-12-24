@@ -26,12 +26,23 @@
 #include <QMimeDatabase>
 #include "updates/UpdateHold.h"
 
+#include <algorithm>
+
 namespace
 {
 // A desktop entry file, by its name as KDE's launcher takes it.
 bool desktopEntryFile(const QFileInfo &info)
 {
     return info.suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) == 0;
+}
+
+// The address a click on one of a panel's own entries opens: an application's
+// is the desktop file it shows, the user's own copy where there is one.
+QUrl openedUrl(const QString &entryId)
+{
+    const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
+    return url.isLocalFile() && desktopEntryFile(QFileInfo(url.toLocalFile()))
+        ? QUrl::fromLocalFile(DockModel::withUsersCopy(url.toLocalFile())) : url;
 }
 
 // One panel-specific free entry built from a local URL. A desktop file also
@@ -54,7 +65,7 @@ QVariantMap freeUrlEntry(const QUrl &url,
     {
         // KDE's reader follows the Desktop Entry rules; a generic INI reader
         // splits a name at its commas.
-        const KDesktopFile desktopEntry(info.absoluteFilePath());
+        const KDesktopFile desktopEntry(DockModel::withUsersCopy(info.absoluteFilePath()));
         displayName = desktopEntry.readName();
         if (displayName.isEmpty())
             displayName = info.completeBaseName();
@@ -91,6 +102,8 @@ QVariantMap freeUrlEntry(const QUrl &url,
         QStringLiteral("stableIdentity"),
         ArchDock::IconEntryIdentity::forEntry(entry));
     const QVariantMap launcher = DockModel::desktopEntryActions(info.absoluteFilePath());
+    // The widget opens a clicked address itself.
+    entry.insert(QStringLiteral("openedUrl"), openedUrl(entryId).toString(QUrl::FullyEncoded));
     entry.insert(QStringLiteral("canPin"), true);
     entry.insert(QStringLiteral("canNewInstance"), launcher.value(QStringLiteral("canNewInstance")));
     entry.insert(QStringLiteral("desktopActions"), launcher.value(QStringLiteral("desktopActions")));
@@ -133,6 +146,17 @@ bool PanelWindow::holdsOwnApplication(const ArchDock::PanelDefinition &definitio
         }
     }
     return false;
+}
+
+bool PanelWindow::holdsOwnDesktopFile(const ArchDock::PanelDefinition &definition)
+{
+    const QStringList entryIds = definition.content.canonicalEntryOrder();
+    return definition.holdsOwnEntries()
+        && std::any_of(entryIds.cbegin(), entryIds.cend(), [](const QString &entryId)
+        {
+            return ArchDock::PanelContent::isUrlEntryId(entryId)
+                && desktopEntryFile(QFileInfo(QUrl::fromEncoded(entryId.mid(9).toUtf8()).toLocalFile()));
+        });
 }
 
 // The content of a panel that holds its own entries (a free panel, or an
@@ -627,8 +651,7 @@ bool PanelWindow::activateDockEntry(const QString &appId)
     if (appId.startsWith(QStringLiteral("status:"))) return false;
     if (appId.startsWith(QStringLiteral("free-url:")))
     {
-        return m_dockModel.openUrl(
-            QUrl::fromEncoded(appId.mid(9).toUtf8()));
+        return m_dockModel.openUrl(openedUrl(appId));
     }
     return m_dockModel.activateApplication(appId);
 }
@@ -669,8 +692,7 @@ QVariantMap PanelWindow::activateDockEntryOutcome(const QString &appId)
 
     if (appId.startsWith(QStringLiteral("free-url:")))
     {
-        const bool opened =
-            m_dockModel.openUrl(QUrl::fromEncoded(appId.mid(9).toUtf8()));
+        const bool opened = m_dockModel.openUrl(openedUrl(appId));
         result.insert(QStringLiteral("outcome"),
                       opened ? QStringLiteral("succeeded")
                              : QStringLiteral("failed"));

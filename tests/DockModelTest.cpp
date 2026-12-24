@@ -856,10 +856,13 @@ void DockModelTest::pinnedIconsFollowTheirDesktopFiles()
     QCOMPARE(iconOf(QStringLiteral("chosen")), QStringLiteral("by-hand"));
 
     // Applications installed that no panel shows are no news to the panels.
+    // Those holding their own are told all the same.
     QSignalSpy counts(&model, &DockModel::countChanged);
+    QSignalSpy installations(&model, &DockModel::applicationsChanged);
     emit KSycoca::self()->databaseChanged();
     QTest::qWait(500);
     QCOMPARE(counts.count(), 0);
+    QCOMPARE(installations.count(), 1);
 
     for (const QString &name : {QStringLiteral("changed"), QStringLiteral("chosen")})
         QVERIFY(!writeDesktopEntry(fileName(name), name, QStringLiteral("icon-number-two")).isEmpty());
@@ -871,6 +874,7 @@ void DockModelTest::pinnedIconsFollowTheirDesktopFiles()
     QTRY_COMPARE(counts.count(), 1);
     QTest::qWait(500);
     QCOMPARE(counts.count(), 1);
+    QCOMPARE(installations.count(), 2);
     QCOMPARE(iconOf(QStringLiteral("changed")), QStringLiteral("icon-number-two"));
     QCOMPARE(iconOf(QStringLiteral("gone")), QStringLiteral("icon-one"));
     QCOMPARE(iconOf(QStringLiteral("bare")), QStringLiteral("icon-one"));
@@ -888,7 +892,9 @@ void DockModelTest::pinnedIconsFollowTheirDesktopFiles()
 
 // KDE's menu editor writes a changed copy of an installed desktop file into
 // the user's own folder: an application pinned by the installed file shows
-// the copy's icon and name, closed and open.
+// the copy's icon and name, closed and open, and starts the copy. The address
+// it is pinned by stays, and a copy that only hides the application in the
+// menus stands in for nothing.
 void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
 {
     QTemporaryDir own;
@@ -908,17 +914,25 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
         }
     });
     qputenv("XDG_DATA_HOME", own.path().toUtf8());
-    qputenv("XDG_DATA_DIRS", shared.path().toUtf8() + ':'
+    // A user's Flatpaks lie in a folder inside the user's own one.
+    const QString flatpaks = own.filePath(QStringLiteral("flatpak/exports/share"));
+    qputenv("XDG_DATA_DIRS", shared.path().toUtf8() + ':' + flatpaks.toUtf8() + ':'
                                  + (dataDirs.isEmpty() ? QByteArray("/usr/local/share:/usr/share") : dataDirs));
     const QString fileName = QStringLiteral("archdocktest-edited.desktop");
-    const auto install = [&](const QTemporaryDir &data, const QString &name, const QString &icon)
+    const auto install = [&](const QTemporaryDir &data, const QString &name, const QString &icon,
+                             const QString &marker)
     {
-        const QString made = writeDesktopEntry(fileName, name, icon);
+        const QString made = writeDesktopEntry(fileName, name, icon,
+                                               QStringLiteral("/usr/bin/touch \"%1\"").arg(marker));
         const QString path = data.filePath(QStringLiteral("applications/") + fileName);
         return !made.isEmpty() && QFile::rename(made, path) ? path : QString{};
     };
-    const QString installed = install(shared, QStringLiteral("Installed"), QStringLiteral("icon-one"));
+    const QString installedRan = shared.filePath(QStringLiteral("installed-ran"));
+    const QString editedRan = own.filePath(QStringLiteral("edited-ran"));
+    const QString actionRan = own.filePath(QStringLiteral("action-ran"));
+    const QString installed = install(shared, QStringLiteral("Installed"), QStringLiteral("icon-one"), installedRan);
     QVERIFY(!installed.isEmpty());
+    QCOMPARE(DockModel::withUsersCopy(installed), installed);
 
     WindowModel windowModel;
     DockModel model(windowModel);
@@ -927,10 +941,36 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
     { return model.applicationEntry(fileName).value(field).toString(); };
     QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
 
-    QVERIFY(!install(own, QStringLiteral("Edited"), QStringLiteral("icon-edited")).isEmpty());
+    const QString edited = install(own, QStringLiteral("Edited"), QStringLiteral("icon-edited"), editedRan);
+    QVERIFY(!edited.isEmpty());
+    QFile copy(edited);
+    QVERIFY(copy.open(QIODevice::Append));
+    copy.write(QStringLiteral("Actions=Write;\n[Desktop Action Write]\nName=Write\n"
+                              "Exec=/usr/bin/touch \"%1\"\n").arg(actionRan).toUtf8());
+    copy.close();
     emit KSycoca::self()->databaseChanged();
     QTRY_COMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-edited"));
     QCOMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Edited"));
+
+    QCOMPARE(DockModel::withUsersCopy(installed), edited);
+    QCOMPARE(DockModel::withUsersCopy(edited), edited);
+    QCOMPARE(DockModel::withUsersCopy(flatpaks + QStringLiteral("/applications/") + fileName), edited);
+    const QString elsewhere = shared.filePath(fileName);
+    QCOMPARE(DockModel::withUsersCopy(elsewhere), elsewhere);
+    QCOMPARE(model.desktopFileForApplication(fileName), installed);
+
+    // A click, New Window and the menu's own actions start the copy.
+    QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(editedRan), 5000);
+    QVERIFY(QFile::remove(editedRan));
+    QVERIFY(model.launchDesktopEntry(installed, QString{}));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(editedRan), 5000);
+    const QVariantList actions = model.applicationEntry(fileName).value(QStringLiteral("desktopActions")).toList();
+    QCOMPARE(actions.size(), 1);
+    QCOMPARE(actions.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("Write"));
+    QVERIFY(model.launchDesktopEntry(installed, QStringLiteral("Write")));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(actionRan), 5000);
+    QVERIFY(!QFileInfo::exists(installedRan));
 
     WindowItem window;
     window.internalId = QStringLiteral("edited-window");
@@ -939,6 +979,16 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
     windowModel.setWindows({window});
     QVERIFY(model.applicationEntry(fileName).value(QStringLiteral("running")).toBool());
     QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-edited"));
+    windowModel.setWindows({});
+
+    QVERIFY(copy.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    copy.write("[Desktop Entry]\nHidden=true\n");
+    copy.close();
+    emit KSycoca::self()->databaseChanged();
+    QTRY_COMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Installed"));
+    QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
+    QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
 }
 
 QString DockModelTest::writeDesktopEntry(const QString &fileName,

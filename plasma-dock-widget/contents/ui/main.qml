@@ -967,10 +967,10 @@ PlasmoidItem {
         if (ownsEntries) {
             // A pinned desktop entry with a running instance activates that
             // instance through the application model; otherwise the entry's
-            // own URL is opened.
+            // URL is opened.
             targetAppId = FreeEntryPolicy.actionAppId(root.entries, appId);
             const targetUrl = targetAppId === appId
-                ? FreeEntryPolicy.encodedUrl(appId) : "";
+                ? FreeEntryPolicy.openedUrl(root.entries, appId) : "";
             if (targetUrl.length > 0) {
                 if (Qt.openUrlExternally(targetUrl)) {
                     report("succeeded", "");

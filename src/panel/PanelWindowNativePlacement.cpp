@@ -1968,6 +1968,12 @@ bool PanelWindow::synchronizeNativePanelVisibility(const QString &panelId,
             }
             containmentId = discovery.containmentId;
             ownedFromDiscovery = true;
+            // The type saved for the panel is the one its owner chose last.
+            if (discovery.dockShowsOtherType && !attachNativeDockApplet(panelId, containmentId))
+            {
+                qWarning() << "Could not give the dock of" << panelId << "its panel's content type";
+                return false;
+            }
             break;
         }
     }

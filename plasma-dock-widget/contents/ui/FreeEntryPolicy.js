@@ -46,6 +46,14 @@ function panelEntryId(entries, appId) {
     return entry && entry.panelEntryId ? String(entry.panelEntryId) : "";
 }
 
+// The address a click on a pinned address opens: the one the backend names (of
+// an installed application the user changed, their own copy), else its own.
+function openedUrl(entries, appId) {
+    const entry = entryFor(entries, appId);
+    const own = encodedUrl(appId);
+    return own.length > 0 && entry && entry.openedUrl ? String(entry.openedUrl) : own;
+}
+
 // The application id window actions must target: a pinned desktop entry with
 // a running instance carries it separately so the entry keeps its own identity.
 function actionAppId(entries, appId) {
