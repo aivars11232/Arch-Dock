@@ -19,10 +19,18 @@ showed 4 more, and a tenth reading, of the last corrections, 5 rare ones.
 Looking at opened folders with every layout then showed 10 more, some of them
 seen in everyday use, and the reading before them 2 rare ones. The list with
 each cause and check is `docs/repairs/BUG-SCAN-2026-12.md`. The
-whole test set, 167 tests, passed on the program before those last twelve
-(e2f4a52) at the first try, on three machines that draw in software; the
-tests of folders, layouts and network drives passed with them. What later
-work needs to know:
+whole test set, 167 tests, passed at the first try on the released commit
+(23b9afa), on three machines that draw in software. Released as 0.1.1-57 on
+24 December 2026 (tag v0.1.1-57), signed with arch-dock-update-1, latest and
+immutable on GitHub; checks in the audit folder's `evidence/PACKAGE-57/`. The
+package smoke against 0.1.1-56 stopped five times at faults of the tests
+before it passed: a staged icon theme with a cache older than any folder in it
+makes Qt look up every icon file by file, and Panel Studio then takes 14 s to
+open instead of 1-2 (`run-plasma-lifecycle.sh` renews it each time);
+Plasma ends its edit mode when it hears that the windows are back, which may
+still be the word of the edit mode before; and after a change of theme an icon
+can be pressed for a moment where the new platform's front then covers it
+(both `visibility-window.py`). What later work needs to know:
 
 - Placement and Plasma: a Plasma candidate that cannot be rolled back keeps
   its token (`candidate-rollback-failed`), and the next pass finds it by that

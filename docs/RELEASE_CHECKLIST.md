@@ -97,6 +97,7 @@ the record of earlier releases.
     `--first-update-release`: 0.1.1-55 was signed so but never published,
     and 0.1.1-56, signed so too, was the first one published).
     - The owner runs it, or allows it to be run; there is no passphrase.
+      The work tree must be clean.
     - It checks the signature three ways (the key's own public half,
       `data/update-keys.txt`, and the packaged helper's `--check-only`) and
       the release history, and prints the key's fingerprint and the

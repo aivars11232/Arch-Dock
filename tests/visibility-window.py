@@ -124,6 +124,11 @@ def instrument_interaction_stage(stage):
                     windowVisibility: Window.visibility, state: root.reportedPresentation}));
 ''')
     import json
+    # Where a free panel stands on the screen as it reports itself.
+    insert("main.qml", "root.commandedMove = false", '''
+                console.warn("ArchDockInteraction " + JSON.stringify({kind: "areaReport", panel: root.panelId,
+                    place: (() => { const p = root.mapToItem(null, 0, 0); return [p.x, p.y]; })()}));
+''')
     insert("main.qml", "id: panelScene", '''
                 QtObject {
                     id: rowFitWatch
@@ -2919,10 +2924,18 @@ def run_interaction_matrix(free_panel):
             # movement. Only a sample after the EIS acknowledgement can prove
             # this pointer target is hovered, particularly after an edge move.
             acknowledged_sample = entry(panel).get("sample", 0)
-            observed = wait_for(lambda: entry(panel) if entry(panel).get("sample", 0) > acknowledged_sample else None,
-                                "fresh applet pointer observation")
-            return point if observed.get("hovered") and observed.get("pointerAccepted") \
-                and observed["center"] == current["center"] else None
+            # Two such samples agree: right after a change of theme the icon can
+            # be pressed for a moment where the new platform's front, still
+            # loading, covers it afterwards.
+            for _ in range(2):
+                observed = wait_for(lambda: entry(panel) if entry(panel).get("sample", 0) > acknowledged_sample else None,
+                                    "fresh applet pointer observation")
+                acknowledged_sample = observed["sample"]
+                if not (observed.get("hovered") and observed.get("pointerAccepted")
+                        and observed["center"] == current["center"]
+                        and observed["inputPoint"] == current["inputPoint"]):
+                    return None
+            return point
 
         try:
             point = wait_for(hovered_target, "target applet icon received pointer hover")
@@ -4885,10 +4898,34 @@ def run_interaction_matrix(free_panel):
             plasma_edit_mode(False)
         wait_for(lambda: drops_held(True), "after the edit mode the panel's drops are held off again")
         # Plasma's Add Widgets opens its edit mode too, so a widget dragged
-        # from its list lands on the panel as before.
-        call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "toggleWidgetExplorer")
+        # from its list lands on the panel as before. Plasma clears the screen
+        # for its edit mode and ends that mode when it hears that the windows
+        # are back. Word of the last edit mode's end may still be on its way
+        # and then ends the one opened here as well, so the windows are waited
+        # for, and Add Widgets is asked for again when Plasma's own switch
+        # went off. With that switch on, the dock has to let go.
+        def shell_property(service, path, interface, name):
+            return call(service, path, "org.freedesktop.DBus.Properties", "Get", "(ss)", (interface, name))
+
+        def add_widgets_lets_go():
+            wait_for(lambda: shell_property("org.kde.KWin", "/KWin", "org.kde.KWin", "showingDesktop") is False,
+                     "the windows are back after the edit mode")
+            for attempt in range(3):
+                call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "toggleWidgetExplorer")
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    pump()
+                    if drops_held(False):
+                        return
+                    if attempt < 2 and not shell_property("org.kde.plasmashell", "/PlasmaShell",
+                                                          "org.kde.PlasmaShell", "editMode"):
+                        print("Plasma ended the edit mode of Add Widgets itself; asked for again", flush=True)
+                        break
+                    time.sleep(0.02)
+            raise AssertionError(f"with Add Widgets open the dock lets go of the panel's drop switch: {bottom_host()}")
+
         try:
-            wait_for(lambda: drops_held(False), "with Add Widgets open the dock lets go of the panel's drop switch")
+            add_widgets_lets_go()
         finally:
             plasma_edit_mode(False)
         wait_for(lambda: drops_held(True), "after Add Widgets the panel's drops are held off again")
@@ -5090,14 +5127,24 @@ def run_interaction_matrix(free_panel):
             reply = call("org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "(s)", (script,))
             assert reply.strip().startswith("ARCHDOCK_GEOMETRY:"), reply
             return json.loads(reply.strip().split(":", 1)[1])
+        # A move Arch Dock asks for is over with the panel's own report of
+        # where it stands. One asked for while the last one's report is still
+        # to come may be taken for a move made by hand and saved as the
+        # panel's place, in the middle of the refused change below.
+        def told_of(place):
+            told = observations.get(("areaReport", free_panel, ""), {}).get("place")
+            return told and abs(told[0] - place["x"]) < 1 and abs(told[1] - place["y"]) < 1
+
         actual = free_geometry()
         configure(free_panel, {"x": round(actual["x"]) + 40, "y": round(actual["y"]) + 30})
         moved = free_geometry()
         assert moved == dict(actual, x=round(actual["x"]) + 40, y=round(actual["y"]) + 30), (actual, moved)
+        wait_for(lambda: told_of(moved), "the panel told of its move")
         drifted = dict(moved, x=moved["x"] + 5, y=moved["y"] + 4)
         free_geometry(command=drifted)
         wait_for(lambda: free_geometry() == drifted, "owned widget moved independently of saved intent")
         free_geometry(clear=True)
+        wait_for(lambda: told_of(drifted), "the panel told of the move that is not in its settings")
         # A bounded invalid command must restore the actual moved widget,
         # not the older saved intent or a different desktop applet.
         before = panel_call("dockConfiguration", "(s)", (free_panel,))

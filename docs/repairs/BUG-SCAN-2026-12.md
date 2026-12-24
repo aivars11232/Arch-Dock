@@ -32,11 +32,13 @@ turned up after the third reading. The last ones a user is likely to have
 met, in opened folders, were found by measuring them as drawn and not by
 reading; none is known to be left.
 
-The whole test set ran on the program before the last twelve (e2f4a52) on 24
-December, shared between three test machines that draw in software: all 167
-tests passed at the first try, 32 of them on a private desktop of their
-own. The 3D checks also ran on the owner's graphics card while the looks
-were being corrected.
+The whole test set ran on the released program (23b9afa) on 24 December,
+shared between three test machines that draw in software: all 167 tests
+passed at the first try, 32 of them on a private desktop of their own. The
+3D checks also ran on the owner's graphics card while the looks were being
+corrected. The package was checked against 0.1.1-56 in a system of its own;
+that check stopped five times at faults of the tests themselves, corrected
+there, and then passed whole. The program was not changed for it.
 
 ## Places of panels
 
@@ -6299,11 +6301,18 @@ picture; a third-party icon style with a fixed tile shows no glow on River.
 - Panels: a panel created while Plasma does not answer for minutes may be
 made late; a free panel is looked for every 15 seconds while Plasma hangs;
 a panel's hand-set size is lost in rare cases when it is changed from
-outside at the same moment.
+outside at the same moment. A free panel moved by a profile or a preview
+within a split second of a move before it may be taken for one moved by
+hand: it then keeps its distance from the panels beside it, and the place it
+stands at is saved. A change asked for from outside that Plasma refuses at
+that same moment is reported as not put back.
 - Icons and files: a link that leads into a drive without an answer, and
 pictures chosen for a panel or an icon that lie on such a drive, are still
 looked up while the panels wait. An application whose own menu entry was
-hidden cannot be started from a pin that was made by name.
+hidden cannot be started from a pin that was made by name. On a computer
+without an icon cache (`gtk-update-icon-cache`, which GTK programs bring with
+them) Qt searches for every icon file by file and Panel Studio opens many
+seconds later.
 - Panel Studio and profiles: some messages show a short internal name;
 Reset in the tile options keeps the tile's form; two profiles may have the
 same name; the list of widgets can name one that was removed during a trial

@@ -3826,9 +3826,10 @@ run_outer() {
         [[ -z "$installed_root" ]] || return 2
         python "$visibility_window_script" --instrument-preset-stage "$stage_root"
     fi
-    # A package's install runs the icon-cache hook on hicolor; a staged theme
-    # without its index and cache is searched file by file on every lookup.
-    if [[ -d "$stage_root/share/icons/hicolor" && ! -e "$stage_root/share/icons/hicolor/icon-theme.cache" ]]; then
+    # A package's install or upgrade runs the icon-cache hook on hicolor; a
+    # staged theme without its index and cache, or with a cache older than any
+    # of the theme's folders, is searched file by file on every lookup.
+    if [[ -d "$stage_root/share/icons/hicolor" ]]; then
         cp /usr/share/icons/hicolor/index.theme "$stage_root/share/icons/hicolor/index.theme"
         gtk-update-icon-cache --force --quiet "$stage_root/share/icons/hicolor"
     fi
