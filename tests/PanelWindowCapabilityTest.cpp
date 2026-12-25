@@ -21108,30 +21108,41 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
     // widget it is taken away from among them, and its old place closes up;
     // dropped on free room it leaves them where they stand. A spacer that
     // fills reaches past a hilt before it, whatever follows it, a spacer of a
-    // set length counted in; it takes the room beside it; and an icon gap stays
-    // free before a group of icons. A small widget let go across the hilt's
-    // mouth stands an icon gap past it, and a launcher left first by the move
-    // goes to the start piece. What fills shares the bar's room evenly, within
-    // what each can be.
+    // set length counted in; it takes the room beside it, and what was saved
+    // there does not come back; and an icon gap stays free before a group of
+    // icons. A small widget let go across the hilt's mouth stands an icon gap
+    // past it, and a launcher left first by the move goes to the start piece.
+    // Widgets of broken lengths let go where they stand save no room, on a
+    // flipped bar neither. What fills shares the bar's room by the least it
+    // asks for, spacers evenly, each in whole pixels. A spacer let go between
+    // two widgets from the widget window stands there, though they have made
+    // room for it since.
     {
         const auto taken = [&barSource](const QString &name)
         {
             return QRegularExpression(QStringLiteral("\\n    (function %1\\(.*?\\n    \\})\\n").arg(name),
                                       QRegularExpression::DotMatchesEverythingOption).match(barSource).captured(1);
         };
+        const auto worked = [&barSource](const QString &name)
+        {
+            return QRegularExpression(QStringLiteral("\\n    readonly property var %1: \\{\\n(.*?)\\n    \\}\\n").arg(name),
+                                      QRegularExpression::DotMatchesEverythingOption).match(barSource).captured(1);
+        };
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(R"JS((function() {
-const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true,
-    preferredAlong: width, editRoom: 0, gap: 0, trail: 0, spacer: false, fillsAlong: false, smallWidget: false, group: false,
+const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true, takesNoRoom: false,
+    ownAlong: width, preferredAlong: width, editRoom: 0, trail: 0, lead: 0, spacer: false, fillsAlong: false, filler: false, smallWidget: false, group: false,
     plasmaApplet: { pluginName: token } }, own || {});
-const filler = { spacer: true, fillsAlong: true, filler: true };
+const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, preferredAlong: 1 };
 const row = { children: [] }, startCap = null;
-const root = { launcherPlugins: ["menu"], endCaps: { start: 52 }, launcherPlace: null, launcherSlot: null, launcherAtStart: false,
+const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, launcherPlace: null, launcherSlot: null, launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
-    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), nearEnd: slot => slot.x };
+    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayApplet: null, nearEnd: slot => slot.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
-root.leadOf = %1; root.keepsOffHilt = %2; root.clearOfMouth = %3; root.planMove = %4; root.lengthPastHilt = %5;
+root.leadOf = %1; root.keepsOffHilt = %2; root.clearOfMouth = %3; root.planMove = %4; root.wholeRoom = %5; root.roomAfter = %6; root.spansBefore = %7;
+Object.defineProperty(root, "rowRoom", { get: function() { %8 } });
+Object.defineProperty(root, "fillLengths", { get: function() { %9 } });
 const dropped = function(iconsAt, pointer) {
     const icons = slot("icons", 0, iconsAt, 160, { group: true, plasmaApplet: null });
     const menu = slot("menu", 1, iconsAt + 160, 52), clock = slot("clock", 2, iconsAt + 212, 60);
@@ -21146,8 +21157,8 @@ const clock = (place, x) => slot("clock", place, x, 48, { smallWidget: true });
 const icons = (place, x) => slot("icons", place, x, 160, { group: true, plasmaApplet: null });
 const set = (place, length) => slot("set", place, 0, length, { spacer: true });
 for (const after of [[], [set(2, 30), clock(3, 0), icons(4, 0)], [set(2, 300), clock(3, 0)], [clock(2, 0), set(3, 300), icons(4, 0)], [clock(2, 0)]]) {
-    row.children = [slot("fills", 1, 0, 0, filler)].concat(after);
-    plans.push(root.lengthPastHilt(row.children[0], 47));
+    row.children = [clock(0, 0), slot("fills", 1, 0, 0, filler)].concat(after);
+    plans.push(root.rowRoom.fills.pastHilt);
 }
 // The clock let go over its own place, and moved toward what follows it.
 root.alongEnd = 1200;
@@ -21166,22 +21177,40 @@ plans.push(move(row.children[0], -145, 200));
 root.hiltEnd = 0;
 row.children = [clock(0, 20), slot("menu", 1, 100, 52), slot("tray", 2, 300, 120)];
 plans.push(move(row.children[0], 480, 524));
+// The filling spacer taken away from before the tray, which kept 30 once.
+root.appletGaps = { tray: 30 };
+row.children = [clock(0, 0), slot("fills", 1, 48, 1032, filler), slot("tray", 2, 1080, 120)];
+plans.push(move(row.children[1], -90, 20));
+row.children = [slot("fills", 0, 0, 495, filler), clock(1, 495), slot("tray", 2, 543, 120), slot("new", 3, 663, 495, filler)];
+const were = [{ token: "fills", start: 0, end: 990 }, { token: "clock", start: 990, end: 1038 }, { token: "tray", start: 1038, end: 1158 }];
+for (const spans of [root.drawnSpans(row.children[3]), root.spansBefore(row.children[3], were), root.spansBefore(row.children[3], were.slice(1))])
+    plans.push(root.planMove(row.children[3], 130, 1040, spans).sequence.map(slot => slot.token).join(" "));
+root.appletGaps = {};
+for (root.flipped of [false, true]) {
+    const lies = root.flipped ? 0.4 : 0;
+    row.children = [slot("clock", 0, lies, 47.6), slot("tray", 1, 48 + lies, 119.6), slot("note", 2, 188 + lies, 50.6)];
+    plans.push(move(row.children[1], 0, 100));
+}
+root.flipped = false;
 row.width = 1000;
 row.implicitWidth = 300;
-for (const [least, most] of [[100, 150], [500, Infinity]]) {
+for (const [least, most] of [[1, 150], [1, Infinity], [48, Infinity], [500, 600]]) {
     row.children = [slot("one", 0, 0, 0, filler), slot("two", 1, 0, 0, filler), slot("media", 2, 0, least, { fillsAlong: true })];
     row.children.forEach(child => child.maximumAlong = child.token === "media" ? most : Infinity);
-    plans.push((function() { %6 })());
+    const lengths = root.fillLengths;
+    plans.push(lengths.one + " " + lengths.two + " " + lengths.media);
 }
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
-             taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt")),
-             QRegularExpression(QStringLiteral("\\n    readonly property real fillLength: \\{\\n(.*?)\\n    \\}\\n"),
-                                QRegularExpression::DotMatchesEverythingOption).match(barSource).captured(1)));
-        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 82 / 0 / 112 / 112"
+             taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")), taken(QStringLiteral("roomAfter")),
+             taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")), worked(QStringLiteral("fillLengths"))));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 81 / 0 / 111 / 111"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 159, tray 293"
-                                                 " / 500 menu 0, tray 248, clock 80 / 325 / 350"));
+                                                 " / 500 menu 0, tray 248, clock 80 / 0 fills 0, clock 0, tray 0"
+                                                 " / fills clock tray new / fills clock new tray / fills clock tray new"
+                                                 " / 48 clock 0, tray 0, note 20 / 48.4 clock 0, tray 0, note 20"
+                                                 " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands
