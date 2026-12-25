@@ -21106,9 +21106,13 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
     }
     // The launcher dragged to the look's start piece: dropped on another
     // widget it is taken away from among them, and its old place closes up;
-    // dropped on free room it leaves them where they stand. And a spacer that
-    // fills ends where the small widgets after it still fit on the hilt, a
-    // spacer of a set length among them.
+    // dropped on free room it leaves them where they stand. A spacer that
+    // fills reaches past a hilt before it, whatever follows it, a spacer of a
+    // set length counted in; it takes the room beside it; and an icon gap stays
+    // free before a group of icons. A small widget let go across the hilt's
+    // mouth stands an icon gap past it, and a launcher left first by the move
+    // goes to the start piece. What fills shares the bar's room evenly, within
+    // what each can be.
     {
         const auto taken = [&barSource](const QString &name)
         {
@@ -21120,6 +21124,7 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
 const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true,
     preferredAlong: width, editRoom: 0, gap: 0, trail: 0, spacer: false, fillsAlong: false, smallWidget: false, group: false,
     plasmaApplet: { pluginName: token } }, own || {});
+const filler = { spacer: true, fillsAlong: true, filler: true };
 const row = { children: [] }, startCap = null;
 const root = { launcherPlugins: ["menu"], endCaps: { start: 52 }, launcherPlace: null, launcherSlot: null, launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
@@ -21137,37 +21142,46 @@ const dropped = function(iconsAt, pointer) {
 root.hiltEnd = 0;
 const plans = [dropped(20, 40), dropped(400, 200)];
 root.hiltEnd = 151;
-row.children = [slot("fills", 1, 0, 0, { spacer: true, fillsAlong: true }), slot("set", 2, 0, 30, { spacer: true }),
-                slot("clock", 3, 0, 48, { smallWidget: true }), slot("icons", 4, 0, 160, { group: true })];
-plans.push(root.lengthPastHilt(row.children[0], 47));
-// A long one carries what follows past the hilt itself: a clock before it stays on the hilt.
-Object.assign(row.children[1], { width: 300, preferredAlong: 300 });
-plans.push(root.lengthPastHilt(row.children[0], 47));
-row.children[2].place = 1.5;
-plans.push(root.lengthPastHilt(row.children[0], 47));
-// Small ones alone after it: none where they fit on the hilt, or nothing is there, else past it, so that none
-// of them keeps a hole before it.
-const clocks = count => Array.from({ length: count }, (_, k) => slot("clock" + k, 2 + k, 0, 48, { smallWidget: true }));
-for (const [count, from] of [[0, 47], [0, 155], [2, 47], [3, 47]]) {
-    row.children = [slot("fills", 1, 0, 0, { spacer: true, fillsAlong: true })].concat(clocks(count));
-    plans.push(root.lengthPastHilt(row.children[0], from));
+const clock = (place, x) => slot("clock", place, x, 48, { smallWidget: true });
+const icons = (place, x) => slot("icons", place, x, 160, { group: true, plasmaApplet: null });
+const set = (place, length) => slot("set", place, 0, length, { spacer: true });
+for (const after of [[], [set(2, 30), clock(3, 0), icons(4, 0)], [set(2, 300), clock(3, 0)], [clock(2, 0), set(3, 300), icons(4, 0)], [clock(2, 0)]]) {
+    row.children = [slot("fills", 1, 0, 0, filler)].concat(after);
+    plans.push(root.lengthPastHilt(row.children[0], 47));
 }
-// At the bar's far end the tray keeps the room that clears the hilt where the spacer is short: let go over its
-// own place, a clock before it leaves that room as it is.
+// The clock let go over its own place, and moved toward what follows it.
 root.alongEnd = 1200;
-row.children = [slot("fills", 1, 0, 915, { spacer: true, fillsAlong: true, preferredAlong: 101 }),
-                slot("clock", 2, 915, 50, { smallWidget: true }), slot("tray", 3, 973, 120)];
-// Moved right up to the tray, it leaves none after the spacer, which fills it.
-for (const shift of [0, 14]) {
-    const again = root.planMove(row.children[1], shift, 940 + shift);
-    plans.push(again.free + " " + again.at + " " + again.sequence.map(slot => slot.token + " " + again.gaps[slot.token]).join(", "));
+const again = function(next, shift) {
+    row.children = [slot("fills", 1, 0, 915, filler), clock(2, 915), next];
+    const plan = root.planMove(row.children[1], shift, 940 + shift);
+    return plan.free + " " + plan.at + " " + plan.sequence.map(slot => slot.token + " " + plan.gaps[slot.token]).join(", ");
+};
+plans.push(again(slot("tray", 3, 1013, 120), 0), again(slot("tray", 3, 1013, 120), 14), again(icons(3, 971), 14));
+const move = function(moving, shift, pointer) {
+    const plan = root.planMove(moving, shift, pointer);
+    return plan.at + " " + plan.sequence.map(slot => slot.token + " " + (plan.gaps[slot.token] || 0)).join(", ");
+};
+row.children = [clock(1, 300), slot("tray", 2, 500, 120)];
+plans.push(move(row.children[0], -145, 200));
+root.hiltEnd = 0;
+row.children = [clock(0, 20), slot("menu", 1, 100, 52), slot("tray", 2, 300, 120)];
+plans.push(move(row.children[0], 480, 524));
+row.width = 1000;
+row.implicitWidth = 300;
+for (const [least, most] of [[100, 150], [500, Infinity]]) {
+    row.children = [slot("one", 0, 0, 0, filler), slot("two", 1, 0, 0, filler), slot("media", 2, 0, least, { fillsAlong: true })];
+    row.children.forEach(child => child.maximumAlong = child.token === "media" ? most : Infinity);
+    plans.push((function() { %6 })());
 }
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
-             taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt"))));
-        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26 / 0 / 56"
-                                                 " / 0 / 0 / 0 / 112 / true 915 fills 0, clock 0, tray 0"
-                                                 " / true 923 fills 0, clock 0, tray 0"));
+             taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt")),
+             QRegularExpression(QStringLiteral("\\n    readonly property real fillLength: \\{\\n(.*?)\\n    \\}\\n"),
+                                QRegularExpression::DotMatchesEverythingOption).match(barSource).captured(1)));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 82 / 0 / 112 / 112"
+                                                 " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
+                                                 " / true 915 fills 0, clock 0, icons 0 / 159 clock 159, tray 293"
+                                                 " / 500 menu 0, tray 248, clock 80 / 325 / 350"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

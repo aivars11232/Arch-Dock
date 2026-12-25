@@ -310,43 +310,63 @@ ContainmentItem {
     function keepsOffHilt(slot, from, length) {
         return !slot.spacer && (!slot.smallWidget || from + slot.preferredAlong > length + 0.5)
     }
-    // Where what would stand `from` the bar's start stands: past the hilt
-    // there if it lay across the hilt's mouth, half on metal, half on light.
+    // Where what would stand `from` the bar's start stands: an icon gap past
+    // the hilt there if it lay across the hilt's mouth, half on metal, half on
+    // light, or nearer to it than that.
     function clearOfMouth(slot, from) {
-        return !slot.spacer && from < root.hiltEnd && from + slot.preferredAlong > root.hiltEnd + 0.5
-            ? root.hiltEnd + root.iconGap : from
+        return root.hiltEnd > 0 && !slot.spacer && from + slot.preferredAlong > root.hiltEnd + 0.5
+            ? Math.max(from, root.hiltEnd + root.iconGap) : from
     }
     // The length a spacer that fills needs to reach past a hilt at the bar's
-    // start, `from` where it begins, if anything after it keeps off the hilt.
-    // What follows then starts where the spacer ends, wherever that is, and
-    // needs no room of its own to clear the hilt. Small widgets standing
-    // between the two stay on the hilt, up to its end, where they all fit; so
-    // does a spacer of a set length. With only small ones after it, it needs
-    // no length for them where they all fit.
+    // start, `from` where it begins: what follows it stands on the light,
+    // wherever the spacer ends, and needs no room of its own to clear the
+    // hilt. Spacers of a set length right after it count toward it.
     function lengthPastHilt(spacer, from) {
         if (!(root.hiltEnd > 0))
             return 0
         const after = []
         for (const child of row.children)
-            if (child.token && child.visible && child.place > spacer.place && !(child.spacer && child.fillsAlong))
+            if (child.token && child.visible && child.place > spacer.place && !child.filler)
                 after.push(child)
         after.sort((a, b) => a.place - b.place)
-        const off = after.findIndex(child => !child.smallWidget && !child.spacer)
-        let small = 0, shown = 0
-        for (const child of off < 0 ? after : after.slice(0, off)) {
-            const length = child.gap + child.preferredAlong + child.trail
-            // A spacer of a set length that reaches past the hilt's end itself
-            // carries what follows clear of it.
-            if (child.spacer && from + small <= root.hiltEnd && from + small + length > root.hiltEnd)
-                return small > 0 && off >= 0 ? root.hiltEnd - small - from : 0
-            small += length
-            if (!child.spacer)
-                shown = small
+        const shown = after.findIndex(child => !child.spacer)
+        return shown < 0 ? 0 : Math.max(0, root.hiltEnd + root.iconGap - from
+            - after.slice(0, shown).reduce((sum, child) => sum + child.gap + child.preferredAlong + child.trail, 0))
+    }
+    // Whether a spacer that fills stands right before `slot`, or it is one:
+    // the room there is the spacer's, so none is kept as free room.
+    function besideFiller(slot) {
+        let before = null
+        for (const child of row.children)
+            if (child.token && child.visible && child.place < slot.place && (!before || child.place > before.place))
+                before = child
+        return slot.filler || (before !== null && before.filler)
+    }
+    // How long what fills the bar's free room is drawn: all of it the same
+    // length, but none shorter than it needs or longer than it may be. (Left
+    // to the layout, one with room kept before it would take nearly all.)
+    readonly property real fillLength: {
+        let open = []
+        let rest = Math.max(0, root.vertical ? row.height - row.implicitHeight : row.width - row.implicitWidth)
+        for (const child of row.children)
+            if (child.token && child.visible && child.fillsAlong) {
+                open.push(child)
+                rest += child.preferredAlong
+            }
+        let length = 0
+        while (open.length > 0) {
+            length = rest / open.length
+            const own = child => Math.max(child.preferredAlong, Math.min(child.maximumAlong, length))
+            const over = open.reduce((sum, child) => sum + own(child) - length, 0)
+            if (Math.abs(over) < 0.01)
+                break
+            // Those that cannot be so short, or else so long, keep what they
+            // can be; the others share the rest anew.
+            const held = open.filter(child => over > 0 ? own(child) > length : own(child) < length)
+            rest -= held.reduce((sum, child) => sum + own(child), 0)
+            open = open.filter(child => !held.includes(child))
         }
-        if (off < 0 && (shown <= 0 || from + shown <= root.hiltEnd))
-            return 0
-        return Math.max(0, small > 0 && from + small <= root.hiltEnd ? root.hiltEnd - small - from
-            : root.hiltEnd + root.iconGap - from)
+        return length
     }
     // A spacer widget takes the bar's free room; without one it lies after
     // the last widget, as on Plasma's panels.
@@ -1068,13 +1088,13 @@ ContainmentItem {
             readonly property real editRoom: root.editStrip
             // Before it: the fixed room there, and the free room it keeps
             // from where it was dropped.
-            readonly property real gap: Number(root.appletGaps[token] || 0)
+            readonly property real gap: root.besideFiller(slot) ? 0 : Number(root.appletGaps[token] || 0)
             readonly property real lead: {
                 const before = root.hiltEnd > 0 ? root.lengthBefore(slot) : 0
                 return root.clearOfMouth(slot, before
                     + root.leadOf(slot, root.firstSlot === slot, root.launcherAtStart, before) + gap) - before
             }
-            readonly property real pastHilt: spacer && fillsAlong
+            readonly property real pastHilt: filler
                 ? root.lengthPastHilt(slot, root.lengthBefore(slot) + lead + trail) : 0
             readonly property real trail: editRoom + roomAfter
             readonly property real marginStart: root.flipped ? trail : lead
@@ -1115,14 +1135,17 @@ ContainmentItem {
                 : (root.vertical ? hints.maximumHeight : hints.maximumWidth)
             readonly property bool fillsAlong: !group && hints !== null
                 && (root.vertical ? hints.fillHeight : hints.fillWidth)
+            readonly property bool filler: spacer && fillsAlong
+            readonly property real longest: !fillsAlong ? maximumAlong
+                : Math.max(preferredAlong, Math.min(maximumAlong, root.fillLength))
 
             Layout.minimumWidth: root.vertical ? 0 : minimumAlong
             Layout.preferredWidth: root.vertical ? -1 : preferredAlong
-            Layout.maximumWidth: root.vertical ? Infinity : maximumAlong
+            Layout.maximumWidth: root.vertical ? Infinity : longest
             Layout.fillWidth: root.vertical || fillsAlong
             Layout.minimumHeight: root.vertical ? minimumAlong : 0
             Layout.preferredHeight: root.vertical ? preferredAlong : -1
-            Layout.maximumHeight: root.vertical ? maximumAlong : Infinity
+            Layout.maximumHeight: root.vertical ? longest : Infinity
             Layout.fillHeight: !root.vertical || fillsAlong
         }
     }
@@ -1337,30 +1360,26 @@ ContainmentItem {
     }
     function planMove(moving, shift, pointer) {
         const spans = root.drawnSpans(moving)
+        const capHeld = root.launcherAtStart && root.launcherSlot !== moving
         // The free room before place `k` of what stands along the bar: what is
-        // left past the fixed room there. That goes by the places as they are
-        // reckoned (`lengthBefore`), with no more of a spacer that fills than
-        // it needs: by where it is drawn, room to clear a hilt would be taken
-        // for free room and kept twice, more with every drag. Right after such
-        // a spacer there is none: the room there is the spacer's.
-        const fills = span => span.slot.spacer && span.slot.fillsAlong
+        // left past the fixed room there, and none beside a spacer that fills.
         const freeRoom = function(sequence, k, capHeld) {
-            if (k > 0 && fills(sequence[k - 1]))
-                return 0
+            const slot = sequence[k].slot
             const before = k > 0 ? sequence[k - 1].end : 0
-            const filled = sequence.slice(0, k).filter(fills).reduce((sum, span) =>
-                sum + Math.max(0, span.end - span.start - span.slot.editRoom - span.slot.preferredAlong), 0)
-            return Math.max(0, Math.round(sequence[k].start - before
-                - root.leadOf(sequence[k].slot, k === 0, capHeld, before - filled)))
+            return slot.filler || (k > 0 && sequence[k - 1].slot.filler) ? 0
+                : Math.max(0, Math.round(sequence[k].start - before - root.leadOf(slot, k === 0, capHeld, before)))
         }
+        // A group of icons keeps an icon gap before it (`leadOf`).
+        const roomBefore = slot => slot.group ? root.iconGap : 0
         // A launcher that comes first stands on the look's start piece, or in
         // a blade's hilt (`launcherSlot`), wherever before the others it was
         // dropped. Dropped on free room it leaves them where they stand;
         // dropped on one of them, or on a hilt in the bar's middle, by which
         // it comes first too, it is taken away from among them.
-        const startsBar = (!root.launcherSlot || root.launcherSlot === moving)
+        const atStartIfFirst = slot => (!root.launcherSlot || root.launcherSlot === moving)
             && (root.launcherPlace !== null || Number(root.endCaps.start || 0) > 0)
-            && moving.plasmaApplet && root.launcherPlugins.includes(String(moving.plasmaApplet.pluginName))
+            && slot.plasmaApplet && root.launcherPlugins.includes(String(slot.plasmaApplet.pluginName))
+        const startsBar = atStartIfFirst(moving)
         const atStart = function(onFreeRoom) {
             const kept = Object.assign({}, root.appletGaps)
             if (onFreeRoom && moving !== root.launcherSlot)
@@ -1377,23 +1396,25 @@ ContainmentItem {
         // among the widgets.
         const onCap = moving === root.launcherSlot
         const size = (onCap ? moving.preferredAlong : root.vertical ? moving.height : moving.width) + moving.editRoom
-        // A large widget keeps off a hilt at the bar's start.
-        const low = moving.smallWidget || moving.spacer ? root.alongStart
-            : Math.max(root.alongStart, root.hiltEnd > 0 ? root.hiltEnd + root.iconGap : 0)
+        // Where it would stand as the bar's first; a large widget keeps off a
+        // hilt at the bar's start.
+        const low = Math.max(root.alongStart, root.leadOf(moving, true, capHeld, 0))
         const high = moving.group && root.flipped ? Math.min(root.alongEnd, root.barLong - root.groupLead) : root.alongEnd
         const fits = start => start >= low - 0.5 && start + size <= high + 0.5
-            && !spans.some(span => start < span.end - 0.5 && start + size > span.start + 0.5)
+            && !spans.some(span => start < span.end + roomBefore(moving) - 0.5
+                && start + size > span.start - roomBefore(span.slot) + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
         let start = root.nearEnd(onCap ? startCap : moving) + shift
         if (under) {
-            start = pointer < (under.start + under.end) / 2 ? under.start - size : under.end
+            start = pointer < (under.start + under.end) / 2 ? under.start - roomBefore(under.slot) - size
+                : under.end + roomBefore(moving)
         } else {
             let before = low, after = high
             for (const span of spans) {
                 if (span.end <= pointer)
-                    before = Math.max(before, span.end)
+                    before = Math.max(before, span.end + roomBefore(moving))
                 else if (span.start >= pointer)
-                    after = Math.min(after, span.start)
+                    after = Math.min(after, span.start - roomBefore(span.slot))
             }
             start = Math.max(before, Math.min(after - size, start))
         }
@@ -1406,9 +1427,11 @@ ContainmentItem {
                 .sort((a, b) => a.start - b.start)
             if (startsBar && sequence[0].slot === moving)
                 return atStart(true)
-            const capHeld = root.launcherAtStart && root.launcherSlot !== moving
+            // A launcher left first by the move goes to the start piece.
+            const leaves = atStartIfFirst(sequence[0].slot)
+            const inRow = leaves ? sequence.slice(1) : sequence
             const gaps = {}
-            sequence.forEach((span, k) => { gaps[span.slot.token] = freeRoom(sequence, k, capHeld) })
+            inRow.forEach((span, k) => { gaps[span.slot.token] = freeRoom(inRow, k, leaves ? Number(root.endCaps.start || 0) > 0 : capHeld) })
             return { free: true, sequence: sequence.map(span => span.slot), gaps: gaps,
                      at: start, length: size - moving.editRoom }
         }
