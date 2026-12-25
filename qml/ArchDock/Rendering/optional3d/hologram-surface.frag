@@ -59,5 +59,5 @@ void MAIN()
     // keeps its own look.
     vec3 ownGlow = lit / max(0.05, max(lit.r, max(lit.g, lit.b)));
     vec3 halo = mix(glowColour.rgb, ownGlow, own.w) * pow(outer, 2.0 - keepColour) * a * glowStrength;
-    FRAGCOLOR = vec4(result * scan * 1.15 * alpha * brightness + halo, 0.0);
+    FRAGCOLOR = vec4(result * scan * 1.15 * alpha * brightness + halo, shade * a);
 }

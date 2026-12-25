@@ -1157,18 +1157,26 @@ Item {
         // Less than round a solid stand: its light is added to the desktop's.
         strength: 0.7
     }
-    // A holographic stand hides nothing, so the inside of its glow shell
-    // would shine through it and burn it white. Its body, unseen, hides the
-    // shell as a solid stand does (underGlow): the light lies round the
-    // stand and its face keeps its own look. What the stand stands on is
-    // drawn before that body (underStandsBias) and still shows through.
-    HologramHalo {
+    // A stand's light is added to what lies behind it: on a bright desktop
+    // it burnt to white in every colour. Its body, nearly black and drawn
+    // before its light, hides a share of what lies behind, as an icon's does
+    // (HologramInside), so the light keeps its colours there. It hides the
+    // inside of its glow's shell too, as a solid stand does (underGlow): the
+    // glow lies round the stand and its face keeps its own look. What the
+    // stand stands on is drawn before that body (underStandsBias) and still
+    // shows through.
+    HologramInside {
         id: standHologramBody
-        light: Qt.vector3d(0, 0, 0)
-        depthDrawMode: Material.AlwaysDepthDraw
         cullMode: Material.BackFaceCulling
     }
-    readonly property real underStandsBias: standHologramGlows ? cameraDistance * 8 : 0
+    readonly property real underStandsBias: standHologramShown ? cameraDistance * 8 : 0
+    // A holographic platform burnt to white there too. Its body hides
+    // nothing but that share: what stands behind it is still seen.
+    HologramInside {
+        id: platformHologramBody
+        depthDrawMode: Material.NeverDepthDraw
+        cullMode: Material.BackFaceCulling
+    }
     // The camera's right and up, seen from the entries' frame: how far an
     // icon turned to face the viewer leans toward the platform. Its stand
     // and icon rise by that much, so no part of them dips into the platform
@@ -3233,7 +3241,7 @@ Item {
         }
         MeshShape {
             id: standShellShape
-            meshData: root.pedestalDrawn && (root.pedestalGlowAmount > 0 || root.standHologramGlows)
+            meshData: root.pedestalDrawn && (root.pedestalGlowAmount > 0 || root.standHologramShown)
                 ? root.pedestalMesh : null
         }
         // The bubble most icons stand in (alike bubbles are one mesh).
@@ -4228,7 +4236,7 @@ Item {
                         }
                         IconStyle3D {
                             objectName: "mesh-pedestal-hologram-body-" + entryNode.index
-                            visible: root.standHologramGlows
+                            visible: root.standHologramShown
                             meshData: root.pedestalMesh
                             shape: standShellShape
                             materialData: ({})
@@ -4316,7 +4324,7 @@ Item {
                                 }
                                 IconStyle3D {
                                     objectName: "mesh-pedestal-facing-hologram-body-" + entryNode.index
-                                    visible: root.standHologramGlows
+                                    visible: root.standHologramShown
                                     meshData: root.pedestalMesh
                                     shape: standShellShape
                                     materialData: ({})
@@ -5073,6 +5081,15 @@ Item {
                     // never shows through an icon's soft edge in front of it.
                     depthBias: root.generatedPlatform !== null && root.generatedPlatform.shape === "mobius"
                         ? root.cameraDistance * 8 : root.underStandsBias
+                }
+                IconStyle3D {
+                    objectName: "mesh-platform-hologram-body"
+                    visible: root.panelHologramShown
+                    meshData: root.platformMesh
+                    materialData: ({})
+                    shellMaterial: platformHologramBody
+                    // Before its light, as if further away.
+                    depthBias: root.underStandsBias + 10
                 }
                 IconStyle3D {
                     objectName: "mesh-platform-hologram-glow"

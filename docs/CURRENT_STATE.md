@@ -1,5 +1,23 @@
 # Arch Dock current state
 
+## 3D holograms keep their colour on a light desktop — 2026-12-25 (after 0.1.1-57)
+
+A hologram's light is added to what lies behind it. On a bright desktop the
+holographic stands, a holographic 3D panel and its decoration burnt to plain
+white, whatever their colour. Icons had been given a body for that
+(`HologramInside`); now the others have one too, hiding 85 % of what lies behind
+them, so their colours, lines and edges are seen on any desktop. On a dark one
+they look as they did.
+
+- Stands and the plain platform: a nearly black body of their own, drawn just
+  before their light (`mesh-pedestal-(facing-)hologram-body-`,
+  `mesh-platform-hologram-body`). The platform's hides nothing in depth.
+- A decoration drawn as light does both in one go: `HologramSurface.shade`
+  is how much a part hides itself, its light laid over that; nearer parts hide
+  what is behind them (`PanelDecoration3D`'s `HologramPart`).
+
+Test: `hologramsKeepTheirColourOnALightDesktop`.
+
 ## The application launcher is a part of a lightsaber's hilt — 2026-12-25 (after 0.1.1-57)
 
 On an Arch Dock bar wearing a blade of light, the application launcher's icon

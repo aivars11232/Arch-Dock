@@ -321,7 +321,8 @@ Node {
         repeats: true
     }
     // As a hologram: the solid and its tubes see-through, their colours
-    // made light, folded with the platform.
+    // made light over a nearly black body (what is nearer hides what is
+    // behind it), folded with the platform.
     component HologramPart: HologramSurface {
         property real foldTurn: 0
         property vector4d bladeWay: surfaceMaterial.bladeWay
@@ -333,6 +334,8 @@ Node {
         keepColour: 1
         seed: 0.37
         body: 0.75
+        shade: 0.85
+        depthDrawMode: Material.AlwaysDepthDraw
         cullMode: Material.BackFaceCulling
     }
     HologramPart {

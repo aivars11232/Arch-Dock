@@ -3844,6 +3844,85 @@ private slots:
         }
     }
 
+    // On a light desktop a holographic panel, decorated or plain, and
+    // holographic stands show their colour as on a dark one. Their light,
+    // added to a desktop that is nearly white itself, burnt to white.
+    void hologramsKeepTheirColourOnALightDesktop_data()
+    {
+        QTest::addColumn<QVariantMap>("look");
+        const QVariantMap panel{{QStringLiteral("hologramPanel"), true}, {QStringLiteral("hologramPanelGlow"), 0.0},
+                                {QStringLiteral("hologramPanelColours"), QStringLiteral("cyan")}};
+        QTest::newRow("panel") << panel;
+        QVariantMap decorated = panel;
+        decorated.insert(QStringLiteral("panelDecoration"), QStringLiteral("collective-hull"));
+        QTest::newRow("decorated panel") << decorated;
+        QTest::newRow("stands") << QVariantMap{{QStringLiteral("hologramPedestals"), true},
+            {QStringLiteral("hologramPedestalGlow"), 0.0}, {QStringLiteral("hologramPedestalColours"), QStringLiteral("cyan")},
+            {QStringLiteral("pedestalShape"), QStringLiteral("disc")}};
+    }
+
+    void hologramsKeepTheirColourOnALightDesktop()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QFETCH(QVariantMap, look);
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                property var look: ({})
+                panelDefinition: Object.assign({rendererTier: "true3d", layout: "ring", layoutRadius: 120,
+                    iconTilesEnabled: false, scene3DQuality: "low", iconSize: 40, spacing: 8, layoutPadding: 10,
+                    scene3DTransitions: false, scene3DIconDepth: 0, scene3DCameraPitch: 25}, look)
+                animationProfiles: ({reducedMotion: true})
+                entryDelegateContext: ({hostKind: "free"})
+                orderedEntries: [0, 1, 2, 3].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: ""}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/HologramGroundConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        const QColor ground(214, 220, 230);
+        QQuickWindow window;
+        window.setColor(ground);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("themeDefinition"), proceduralLookTheme()}, {QStringLiteral("look"), look}}));
+        QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+        auto *scene = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(scene);
+        scene->setParentItem(window.contentItem());
+        scene->setPosition(QPointF(scene->width() / 2, scene->height() / 2));
+        window.resize(qCeil(scene->width() * 2), qCeil(scene->height() * 2));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+        auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+        QVERIFY(renderer);
+        if (look.contains(QStringLiteral("panelDecoration")))
+            QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 20000);
+        QTest::qWait(900);
+        const QImage frame = window.grabWindow().convertToFormat(QImage::Format_RGB32);
+        const QString frames = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+        if (!frames.isEmpty())
+            frame.save(QStringLiteral("%1/holo-ground-%2.png").arg(frames,
+                QString::fromLatin1(QTest::currentDataTag()).replace(QLatin1Char(' '), QLatin1Char('-'))));
+        // Cyan: red below blue by more than the desktop's own difference.
+        int cyan = 0;
+        int white = 0;
+        for (int y = 0; y < frame.height(); ++y)
+            for (int x = 0; x < frame.width(); ++x) {
+                const QRgb pixel = frame.pixel(x, y);
+                cyan += qBlue(pixel) - qRed(pixel) >= 35 ? 1 : 0;
+                white += qMin(qRed(pixel), qMin(qGreen(pixel), qBlue(pixel))) >= 240 ? 1 : 0;
+            }
+        const QString measured = QStringLiteral("%1 pixels cyan, %2 white").arg(cyan).arg(white);
+        qInfo().noquote() << measured;
+        QVERIFY2(cyan > 2500 && white < 200, qPrintable(measured));
+    }
+
     // A decoration picked after another one of the same shape and size looks
     // as it does when it is picked first. Its texture's smaller copies, which
     // the steep sides show, stayed the last one's: a red blade shone green.

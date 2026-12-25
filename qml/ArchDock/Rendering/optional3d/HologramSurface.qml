@@ -36,11 +36,17 @@ CustomMaterial {
     // How much a picture's own colours are kept (a decoration's, often
     // dark): lifted to a light of the same colour, its lines less white.
     property real keepColour: 0
+    // How much of what lies behind it a part hides itself (0 to 1), its light
+    // drawn over that share in one go: on a bright desktop its colours would
+    // burn to white. What needs its body apart has a HologramInside.
+    property real shade: 0
 
     shadingMode: CustomMaterial.Unshaded
     depthDrawMode: Material.NeverDepthDraw
     sourceBlend: CustomMaterial.One
-    destinationBlend: CustomMaterial.One
+    destinationBlend: CustomMaterial.OneMinusSrcAlpha
+    sourceAlphaBlend: CustomMaterial.One
+    destinationAlphaBlend: CustomMaterial.OneMinusSrcAlpha
     vertexShader: "hologram-surface.vert"
     fragmentShader: "hologram-surface.frag"
 }
