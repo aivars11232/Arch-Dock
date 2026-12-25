@@ -1799,6 +1799,8 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                 // an opening through everything under it
                 opens: part.opens === true,
                 launcher: part.launcher,
+                piece: part.piece,
+                pieceKind: part.pieceKind,
                 gradient: gradient ? { inner: colourOf(decoration, gradient[0], "#ffffff"), outer: colourOf(decoration, gradient[1], "#000000") } : null,
                 opacity: clamp(finite(part.opacity, 1), 0, 1),
                 shade: String(part.shade || ""),

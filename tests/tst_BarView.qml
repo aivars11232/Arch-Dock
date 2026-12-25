@@ -5,7 +5,8 @@ import QtTest
 // fills the window, but for the room the window reaches past the bar's inner
 // side for its dock's stands and holograms, where only what the dock shows
 // takes the pointer, and the gap at the screen's edge a hiding bar's window
-// covers, which takes the pointer with the bar. And the bar's widget window.
+// covers, which takes the pointer with the bar. And the bar's widget window, and
+// the buttons of its power widget on a blade's hilt.
 TestCase {
     id: testCase
     name: "BarView"
@@ -356,5 +357,189 @@ TestCase {
         compare(explorer.uninstalled, ["org.example.one", "org.example.two"])
         compare(uninstalledAtClose, 2, "before the bar is told the window closed")
         verify(!pending.running)
+    }
+
+    // Plasma's power widget as the bar sees it: buttons in a row, each with its
+    // name and what it asks the session for, and nothing behind them here.
+    Component {
+        id: powerComponent
+        Item {
+            id: power
+            property var pressed: []
+            property int madeAnew: 0
+            property var names: ["lockScreen", "requestLogout", "requestShutDown"]
+            readonly property var plasmoid: QtObject {
+                property string pluginName: "org.kde.plasma.lock_logout"
+                property string title: "Lock/Logout"
+                property string icon: "system-shutdown"
+                property var contextualActions: []
+                signal activated()
+                signal contextualActionsAboutToShow()
+            }
+            readonly property Item fullRepresentationItem: Item {
+                parent: power
+                width: 120
+                height: 40
+                function performOperation(operation) { power.pressed = power.pressed.concat([operation]) }
+                function buildOrderedModel() { ++power.madeAnew }
+                Repeater {
+                    model: power.names
+                    Item {
+                        required property int index
+                        required property string modelData
+                        readonly property string configKey: modelData
+                        readonly property string operation: "do-" + modelData
+                        readonly property string mainText: "Name of " + modelData
+                        readonly property string subText: "What it does"
+                        readonly property var model: ({ icon: "icon-of-" + modelData })
+                        readonly property bool containsMouse: index === 1
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: iconKeeperComponent
+        QtObject {
+            property var kept: ({})
+            function ownIcons(applet) { return Object.assign({}, kept) }
+            function setOwnIcon(applet, button, icon) {
+                const next = Object.assign({}, kept)
+                if (icon.length > 0)
+                    next[button] = icon
+                else
+                    delete next[button]
+                kept = next
+            }
+        }
+    }
+
+    function makePower(properties) {
+        const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/SessionButtons.qml"))
+        verify(component.status === Component.Ready, component.errorString())
+        const window = createTemporaryObject(windowComponent, testCase)
+        verify(waitForRendering(window.contentItem))
+        const applet = createTemporaryObject(powerComponent, window.contentItem, properties || {})
+        const handle = createTemporaryObject(containmentHandle, window.contentItem)
+        const keeper = createTemporaryObject(iconKeeperComponent, testCase)
+        const session = createTemporaryObject(component, window.contentItem, {
+            plasmaApplet: applet.plasmoid, applet: applet, corona: keeper, handle: handle, edge: 4,
+            look: { decoration: "plasma-blade-blue", choices: {}, halfWidth: 24 } })
+        verify(session)
+        tryVerify(() => session.buttons.length === applet.names.length)
+        return { session: session, applet: applet, handle: handle, keeper: keeper }
+    }
+    Component {
+        id: containmentHandle
+        Item { x: 180; y: 340; width: 40; height: 40 }
+    }
+    function windowOf(session) {
+        for (let index = 0; index < session.data.length; ++index)
+            if (session.data[index] && session.data[index].item && session.data[index].item.objectName === "hilt-buttons-window")
+                return session.data[index].item
+        return null
+    }
+    function find(item, name) {
+        for (const child of item.children) {
+            const found = child.objectName === name ? child : find(child, name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    // In the row the power widget stands as Plasma draws it. On a hilt it is
+    // one button, which the others come out of and go back into.
+    function test_thePowerButtonOpensTheOthers() {
+        const made = makePower(), session = made.session, applet = made.applet
+        compare(session.folds, false)
+        compare(applet.enabled, true)
+        session.toggle()
+        compare(windowOf(session), null, "nothing opens in the row")
+
+        session.onHilt = true
+        compare(session.folds, true)
+        compare(session.hiltIcon, "system-shutdown")
+        compare(applet.enabled, false, "the widget under it does nothing of its own")
+        session.toggle()
+        compare(session.open, true)
+        const window = windowOf(session), content = window.contentItem
+        verify(window)
+        const drawing = find(content, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        // In a line up from the hilt's, whole in their window.
+        const at = made.handle.mapToGlobal(20, 20)
+        applet.names.forEach(function(name, index) {
+            const piece = find(content, "hilt-button-" + name)
+            verify(piece && piece.enabled, name)
+            const middle = piece.mapToItem(content, piece.width / 2, piece.height / 2)
+            fuzzyCompare(middle.x + window.x, at.x, 1.01, name)
+            fuzzyCompare(middle.y + window.y, at.y - (index + 1) * drawing.step, 1.01, name)
+            verify(middle.y - piece.height / 2 >= 0 && middle.x - piece.width / 2 >= 0
+                   && middle.x + piece.width / 2 <= content.width, name)
+        })
+        // One of them pressed asks for what it stands for, and all go.
+        const second = find(content, "hilt-button-requestLogout")
+        mouseClick(second, second.width / 2, second.height / 2)
+        compare(applet.pressed, ["do-requestLogout"])
+        compare(session.open, false)
+        compare(window.visible, false)
+
+        // Again, and back in by the hilt's button, by Escape, and as the bar is
+        // edited, with nothing asked for.
+        for (const leave of [() => session.toggle(), () => keyClick(Qt.Key_Escape), () => session.still = false]) {
+            session.toggle()
+            tryCompare(drawing, "out", 1)
+            compare(window.visible, true)
+            leave()
+            compare(session.open, false)
+            tryCompare(window, "visible", false)
+            compare(drawing.out, 0)
+        }
+        session.toggle()
+        compare(session.open, false, "not while the bar is edited")
+        compare(applet.pressed.length, 1)
+        session.onHilt = false
+        compare(applet.enabled, true)
+    }
+
+    // A power widget with one button shown is that button, and acts itself.
+    function test_aSinglePowerButtonIsItself() {
+        const made = makePower({ names: ["requestShutDown"] }), session = made.session
+        session.onHilt = true
+        compare(session.folds, false)
+        compare(session.hiltIcon, "icon-of-requestShutDown")
+        compare(made.applet.enabled, true)
+        session.toggle()
+        compare(session.open, false)
+    }
+
+    // Icons of the viewer's own, for the button the menu was opened on.
+    function test_powerButtonsTakeIconsOfOnesOwn() {
+        const made = makePower(), session = made.session, plasmoid = made.applet.plasmoid
+        const actions = plasmoid.contextualActions
+        compare(actions.length, 2)
+        plasmoid.contextualActionsAboutToShow()
+        compare(session.pointed.key, "requestLogout", "the one under the pointer")
+        compare(actions[0].visible, true)
+        verify(actions[0].text.includes("Name of requestLogout"))
+        compare(actions[1].visible, false, "it has the widget's own icon")
+        session.onHilt = true
+        plasmoid.contextualActionsAboutToShow()
+        compare(session.pointed.key, "open")
+        session.setIcon("open", "/home/me/power.svg")
+        compare(made.keeper.kept, { open: "/home/me/power.svg" })
+        compare(session.hiltIcon, "/home/me/power.svg")
+        plasmoid.contextualActionsAboutToShow()
+        compare(actions[1].visible, true)
+        actions[1].trigger()
+        compare(made.keeper.kept, {})
+        compare(session.hiltIcon, "system-shutdown")
+        session.setIcon("lockScreen", "moon")
+        compare(session.buttons[0].own, true)
+        session.setIcon("lockScreen", "")
+        compare(session.buttons[0].own, false)
+        verify(made.applet.madeAnew >= 1, "the widget's own icons are put back")
     }
 }

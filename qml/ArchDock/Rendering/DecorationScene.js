@@ -104,17 +104,99 @@ const METALS = ["polished-gold", "bright-gold", "yellow-gold", "gold-leaf", "whi
                 "silver", "brushed-platinum", "polished-copper"]
 function isMetal(id) { return METALS.indexOf(String(id || "")) >= 0 }
 
-// A decoration's parts with a bar's application launcher (`choices.launcher`,
-// its icon) or without: a hilt is made another way round it, and an icon in
-// loose pieces stands on a plate (`choices.launcherPlate`).
-function partsFor(decoration, choices) {
-    const parts = decoration && decoration.contour && decoration.contour.parts
-    if (!parts || !parts.some(function(part) { return part.launcher !== undefined })) return decoration
-    const drawn = choices && choices.launcher ? [undefined, true, choices.launcherPlate ? "plate" : "whole"] : [undefined, false]
-    return Object.assign({}, decoration, { contour: Object.assign({}, decoration.contour, {
-        parts: parts.filter(function(part) { return drawn.indexOf(part.launcher) >= 0 }) }) })
+// What stands on a hilt in a bar - its application launcher, the button of
+// Plasma's power widget - are round pieces of it, each shaped as its icon in
+// one of these ways (IconPicture's hiltPieceOf and launcherPieceOf): the icon
+// "whole", its "shape" in the hilt's metal, or a picture cut "round" (a face)
+// is the piece itself; any other lies on a plate, "light" or "dark", or as a
+// light "symbol" on a dark one.
+const PIECES = ["whole", "shape", "round"]
+function isPiece(kind) { return PIECES.indexOf(kind) >= 0 }
+const pieceGap = 0.16
+// From the middle of one to the next one's, in half-widths.
+function pieceStep(decoration) {
+    const place = decoration && decoration.hilt ? decoration.hilt.launcher : null
+    return place ? Number(place.size) + pieceGap : 0
 }
-function isSymbol(icon) { return /-symbolic(\.svgz?)?$/.test(String(icon)) }
+// The parts that make piece `k`, with the icon that counts to, `away` along the
+// band from where the decoration has its launcher, and the neck joining two.
+function pieceParts(decoration, k, piece, place, away) {
+    const kind = String(piece.kind || "light")
+    return decoration.contour.parts.filter(function(part) {
+        return part.launcher === (isPiece(kind) ? "whole" : "plate")
+    }).map(function(part) {
+        return Object.assign({}, part, place, { s: (Number((place || part).s) || 0) + away, piece: k, pieceKind: kind },
+                             kind === "round" && part.kind === "icon" ? { r: Number(part.w) / 2 } : ({}))
+    })
+}
+function neck(at, s) {
+    return { kind: "box", at: at, s: s, w: pieceGap + 0.2, h: 0.46, r: 0.05, material: { id: "brushed-platinum" },
+             shade: "cylinder", z: "front" }
+}
+
+// The decoration with those on its hilt (`choices.hiltPieces`, {icon, kind}
+// each, from where the bar starts on): the hilt is longer by a step for each
+// past the first, past its end at the band's start, or both ways from its
+// middle. Where each stands is told as the launcher's place is (`pieces`).
+function withPieces(decoration, choices) {
+    const pieces = choices && choices.hiltPieces || []
+    const hilt = decoration ? decoration.hilt : null, place = hilt ? hilt.launcher : null
+    if (!pieces.length || !place) return decoration
+    const step = pieceStep(decoration), longer = (pieces.length - 1) * step, middle = hilt.at === "middle"
+    const parts = []
+    let placed = false
+    for (const part of decoration.contour.parts) {
+        if (part.launcher === false) continue
+        if (typeof part.launcher !== "string") {
+            const s = Number(part.s) || 0
+            parts.push(!middle || part.at !== "middle" || !(longer > 0) ? part
+                : s !== 0 ? Object.assign({}, part, { s: s + (s > 0 ? longer : -longer) / 2 })
+                : Object.assign({}, part, { w: Number(part.w) + longer }))
+            continue
+        }
+        if (placed) continue
+        placed = true
+        pieces.forEach(function(piece, k) {
+            const away = k * step - (middle ? longer / 2 : longer)
+            if (k > 0 && !middle) parts.push(neck(part.at, (Number(part.s) || 0) + away - step / 2))
+            for (const own of pieceParts(decoration, k, piece, null, away)) parts.push(own)
+        })
+    }
+    return Object.assign({}, decoration, {
+        room: decoration.room && !middle ? [decoration.room[0] + longer].concat(decoration.room.slice(1)) : decoration.room,
+        hilt: Object.assign({}, hilt, { mouth: hilt.mouth + (middle ? longer / 2 : 0),
+            cap: hilt.cap > 0 ? hilt.cap + longer : hilt.cap,
+            launcher: Object.assign({}, place, { pieces: pieces.map(function(piece, k) {
+                return Number(place.at) + k * step - (middle ? longer / 2 : 0) }) }) }),
+        contour: Object.assign({}, decoration.contour, { parts: parts })
+    })
+}
+// The parts of a hilt nothing stands on.
+function partsFor(decoration) {
+    const parts = decoration && decoration.contour && decoration.contour.parts
+    if (!parts || parts.some(function(part) { return part.piece !== undefined })
+            || !parts.some(function(part) { return part.launcher !== undefined })) return decoration
+    return Object.assign({}, decoration, { contour: Object.assign({}, decoration.contour, {
+        parts: parts.filter(function(part) { return !part.launcher }) }) })
+}
+
+// The buttons that come out of the one on a hilt (Plasma's power widget has
+// several), alone: `choices.hiltButtons`, as `hiltPieces` are, the first next
+// to the hilt's, along a path starting at the middle of the hilt's.
+function buttonsOut(decoration, choices) {
+    const buttons = choices && choices.hiltButtons || [], step = pieceStep(decoration)
+    if (!buttons.length || !(step > 0)) return decoration
+    const parts = []
+    buttons.forEach(function(button, k) {
+        parts.push(neck("start", (k + 0.5) * step))
+        for (const own of pieceParts(decoration, k, button, { at: "start", s: 0 }, (k + 1) * step)) parts.push(own)
+    })
+    return { id: decoration.id,
+             contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
+                        colours: decoration.contour.colours } }
+}
+// The decoration as its hilt is asked for.
+function hiltAsAsked(decoration, choices) { return turned(withPieces(decoration, choices), choices) }
 
 // The decoration with its hilt at the panel's other end (`choices.hiltEnd`
 // "end"): a blade of light designed coming out of a hilt at its start, its
@@ -139,7 +221,7 @@ function turned(decoration, choices) {
 // The decoration with the viewer's palette, metal and body material applied
 // to its data.
 function withChoices(decoration, choices) {
-    decoration = partsFor(decoration, choices)
+    decoration = partsFor(decoration)
     if (!choices) return decoration
     if (choices.material && Catalogue.material(choices.material) && decoration.material)
         decoration = Object.assign({}, decoration, { material: { id: String(choices.material) } })
@@ -466,16 +548,17 @@ function scene(decoration, path, halfWidth, slots, options) {
         // symbol, which has none, made of the metal round it, or light on
         // its dark plate.
         if (part.kind === "icon") {
-            const symbol = isSymbol(choices.launcher), plate = !!choices.launcherPlate
+            const symbol = part.pieceKind === "symbol" || part.pieceKind === "shape", plate = !isPiece(part.pieceKind)
             const albedo = plate ? { colour: "#eef3fa", alpha: 1 } : albedoOf(part.material, part.fill)
             const metal = symbol && !plate ? albedo.surface : { metal: 0.12, rough: 0.3, coat: 0.6 }
             return { type: "fill", role: "part", kind: "icon", rings: rings(part.rings), icon: symbol ? "shape" : "picture",
                      albedo: albedo, profile: "bevel", height: plate ? 0.12 : 0.3, bevel: plate ? 0.08 : 0.2,
                      lift: plate ? undefined : 0.25, stack: plate, metal: metal.metal, rough: metal.rough, coat: metal.coat,
+                     piece: part.piece, fills: part.pieceKind === "round" ? true : undefined,
                      opacity: 1, emissive: 0, covers: true }
         }
         if (part.launcher === "plate")
-            part = Object.assign({}, part, { fill: isSymbol(choices.launcher) || choices.launcherPlate === "dark" ? "#16191f" : "#dfe5ee" })
+            part = Object.assign({}, part, { fill: part.pieceKind === "light" ? "#dfe5ee" : "#16191f" })
         if (part.sheen) {
             const p = paint(part.fill)
             return { type: "fill", role: "part", rings: rings(part.rings), albedo: { colour: p.c, alpha: p.o },

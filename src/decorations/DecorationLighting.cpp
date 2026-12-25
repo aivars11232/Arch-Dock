@@ -533,6 +533,10 @@ struct Element
     // Its outline is the icon's, as large as fits in its shape, and so are
     // its colours unless it is made of a material (`iconShapeOnly`).
     bool icon = false, iconShapeOnly = false;
+    // Which icon it is, and whether that fills its shape, cut off by it (a
+    // face in a round frame).
+    int iconIndex = 0;
+    bool iconFills = false;
     float width = 1, radius = 0, height = 0.3f, bevel = 0.15f, period = 2.6f, feather = 0;
     float metal = 0, rough = 0.5f, coat = 0, opacity = 1, emissive = 0, glowGain = 1, strength = 0.8f;
     // How much of its light it gives at this moment (lights chasing along).
@@ -608,6 +612,8 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.opens = object.value(QLatin1String("opens")).toBool();
     e.icon = !object.value(QLatin1String("icon")).toString().isEmpty();
     e.iconShapeOnly = object.value(QLatin1String("icon")).toString() == QLatin1String("shape");
+    e.iconIndex = object.value(QLatin1String("piece")).toInt();
+    e.iconFills = object.value(QLatin1String("fills")).toBool();
     e.flame = object.value(QLatin1String("flame")).toBool();
     e.width = number(object, "width", 1) * float(scale);
     e.radius = number(object, "radius", 0) * float(scale);
@@ -759,14 +765,15 @@ QImage drawInto(int w, int h, const Element &e, QPointF origin, const QBrush &br
     return image;
 }
 
-// The icon as large as fits in the middle of the element's shape, upright,
-// drawn into that box.
+// The icon as large as fits in the middle of the element's shape, or as fills
+// it (`iconFills`), upright, drawn into that box.
 QImage drawIcon(int w, int h, const Element &e, QPointF origin, const QImage &icon)
 {
     QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     const QRectF place = e.shape.boundingRect().translated(-origin);
-    const QSizeF size = QSizeF(icon.size()).scaled(place.size(), Qt::KeepAspectRatio);
+    const QSizeF size = QSizeF(icon.size()).scaled(place.size(), e.iconFills ? Qt::KeepAspectRatioByExpanding
+                                                                              : Qt::KeepAspectRatio);
     if (icon.isNull() || size.isEmpty()) return image;
     // Made small first, each pixel the mean of those it stands for.
     const QImage small = icon.scaled(size.toSize().expandedTo(QSize(1, 1)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
@@ -1037,7 +1044,7 @@ struct Field
 // light: "empty-scene", or "cancelled" when `cancelled` says the pictures
 // are no longer wanted.
 QString buildField(Field &field, const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                   qsizetype maximumPixels, const std::function<bool()> &cancelled, const QImage &icon = {})
+                   qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons = {})
 {
     const QJsonObject boundsObject = scene.value(QLatin1String("bounds")).toObject();
     const QRect bounds(int(std::floor(boundsObject.value(QLatin1String("x")).toDouble())),
@@ -1124,7 +1131,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] = float(qAlpha(line[x])) / 255.0f;
         }
         // An icon's outline inside that, and its colours.
-        const QImage iconImage = e.icon ? drawIcon(w, h, e, origin, icon) : QImage();
+        const QImage iconImage = e.icon ? drawIcon(w, h, e, origin, icons.value(e.iconIndex)) : QImage();
         if (e.icon)
             for (int y = 0; y < h; ++y)
             {
@@ -1641,11 +1648,11 @@ void smoothNotches(Field &f, float radius)
 } // namespace
 
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                              qsizetype maximumPixels, const std::function<bool()> &cancelled, const QImage &icon)
+                              qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons)
 {
     DecorationBake bake;
     Field field;
-    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icon);
+    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icons);
     bake.bounds = field.bounds;
     bake.scale = field.scale;
     if (!failed.isEmpty())

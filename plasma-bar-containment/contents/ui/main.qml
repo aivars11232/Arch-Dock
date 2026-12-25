@@ -20,9 +20,12 @@ import org.kde.plasma.plasmoid
 //   place stands (`groupPlaces`) and draws that group's icons there. So
 //   widgets and spacers stand between groups like on Plasma's panels.
 // - Every Plasma widget has a place in the row too (`appletSlot` with a
-//   `plasmaApplet`). A launcher first along the bar is drawn on the look's
-//   start piece (`startCap`) instead; the system tray's hidden-icons button
-//   is moved onto the end piece (`endCap`).
+//   `plasmaApplet`). A launcher first along the bar stands on the look's
+//   start piece instead (`pieceSlots`, `startPiece`). On a blade's hilt the
+//   launcher always does, wherever it is in the bar's order, and so do Plasma's
+//   power widget and its user switcher (SessionButtons), next to each other as
+//   the hilt's end. The system tray's hidden-icons button is moved onto the end
+//   piece (`endCap`).
 // - The order along the bar is the `Arrangement` setting (widget ids and
 //   "group:<id>" tokens), then the bar's record order for anything it does
 //   not name (`sequence`). Each place keeps the free room before it from
@@ -106,7 +109,7 @@ ContainmentItem {
         for (const child of row.children) {
             if (!child.plasmaApplet || !child.applet || child.dying)
                 continue
-            const cap = root.launcherSlot === child
+            const cap = root.pieceSlots.includes(child)
             if (!child.visible && !cap)
                 continue
             const item = child.applet
@@ -116,9 +119,10 @@ ContainmentItem {
                           rect: Qt.rect(corner.x, corner.y, item.width, item.height),
                           asks: child.preferredAlong,
                           icon: root.iconWidgetPlugins.includes(plugin) ? String(child.plasmaApplet.icon || "") : "",
-                          title: String(child.plasmaApplet.title || ""), cap: cap,
+                          title: String(child.plasmaApplet.title || ""),
+                          cap: cap, piece: root.pieceSlots.indexOf(child), button: child.sessionWidget, buttonIcon: child.hiltIcon,
                           expanded: item.expanded === true,
-                          hovered: cap ? startCapHover.hovered : child.hovered,
+                          hovered: cap && child.startPiece ? child.startPiece.hovered : child.hovered,
                           applet: child.plasmaApplet })
         }
         return places
@@ -154,7 +158,12 @@ ContainmentItem {
         property: "barWidgetMoving"
         value: root.movingSlot !== null
     }
-    onLauncherSlotChanged: queueWidgetPlaces()
+    onPieceSlotsChanged: {
+        for (const child of row.children)
+            if (child.plasmaApplet)
+                root.seat(child)
+        queueWidgetPlaces()
+    }
     onWidthChanged: queueWidgetPlaces()
     onHeightChanged: queueWidgetPlaces()
     // The widgets and the dock's groups of icons in their order along the
@@ -218,6 +227,13 @@ ContainmentItem {
     // holograms), the widget staying under it, unseen, for its clicks and
     // its menu.
     readonly property var iconWidgetPlugins: launcherPlugins
+    // Those that stand on a blade's hilt, as a launcher does: Plasma's power
+    // widget (lock, log out, shut down) and its user switcher. Nothing else
+    // stands there.
+    readonly property var sessionPlugins: ["org.kde.plasma.lock_logout", "org.kde.plasma.userswitcher"]
+    function isLauncher(slot) {
+        return Boolean(slot && slot.plasmaApplet) && root.launcherPlugins.includes(String(slot.plasmaApplet.pluginName))
+    }
     function slotWith(plugins) {
         let found = null
         for (const child of row.children)
@@ -226,24 +242,36 @@ ContainmentItem {
                 found = child
         return found
     }
-    // The application menu on the look's start: a launcher first in the
-    // bar's order that takes any room. Moved further along the bar, it is one
-    // of its widgets.
-    readonly property Item launcherSlot: {
-        if (endCaps.start <= 0 && !launcherPlace)
-            return null
-        let first = null
+    // What stands on the look's start piece, the first at the bar's start: a
+    // launcher first in the bar's order that takes any room, which moved
+    // further along the bar is one of its widgets; and on a blade's hilt the
+    // first launcher, power widget and user switcher there are, in their order
+    // along the bar and wherever in it they are.
+    readonly property var pieceSlots: {
+        const shown = []
         for (const child of row.children)
-            if (child.token && !child.takesNoRoom && (!first || child.place < first.place))
-                first = child
-        return first && first.plasmaApplet && launcherPlugins.includes(String(first.plasmaApplet.pluginName)) ? first : null
+            if (child.token && !child.takesNoRoom)
+                shown.push(child)
+        shown.sort((a, b) => a.place - b.place)
+        if (!bladeHilt)
+            return endCaps.start > 0 && isLauncher(shown[0]) ? [shown[0]] : []
+        const named = slot => String(slot.plasmaApplet ? slot.plasmaApplet.pluginName : "")
+        const kinds = [launcherPlugins].concat(sessionPlugins.map(plugin => [plugin]))
+        return shown.filter(slot => kinds.some(kind => slot === shown.find(other => kind.includes(named(other)))))
     }
-    // On a blade of light it stands as a part of the hilt, as large as that is
-    // thick ({ at, size } along the bar, null in any other look): in the place
-    // of the hilt's end piece at the bar's start, or in the middle of a hilt
-    // farther on, and then no room is kept for it at the bar's start.
+    // On a blade of light they are pieces of the hilt, as large as that is
+    // thick ({ places, size, look } along the bar, null in any other look): in
+    // the place of the hilt's end piece at the bar's start, or in the middle of
+    // a hilt farther on, and then no room is kept for them at the bar's start.
     readonly property var launcherPlace: dockApplet && dockApplet.barLauncherPlace ? dockApplet.barLauncherPlace : null
-    readonly property bool launcherAtStart: launcherSlot !== null && endCaps.start > 0
+    readonly property bool bladeHilt: launcherPlace !== null
+    // The middle of one of them along the bar, as it is drawn. The dock makes
+    // the hilt longer for another one a moment later.
+    function pieceMiddle(index) {
+        const places = root.launcherPlace.places
+        return Number(places[Math.max(0, Math.min(index, places.length - 1))])
+    }
+    readonly property bool launcherAtStart: pieceSlots.length > 0 && endCaps.start > 0
     // The bar runs from its end back to its start (a bottom bar from right to
     // left): a blade's hilt is there, and the hilt is where a bar starts.
     readonly property bool flipped: dockApplet !== null && dockApplet.barRunsBack === true
@@ -260,15 +288,12 @@ ContainmentItem {
     }
     // Where something `length` long that stands so far along is drawn.
     function drawnAt(along, length) { return root.flipped ? root.barLong - along - length : along }
-    // Where the menu's buttons stand in edit mode: right after it.
-    readonly property real launcherStrip: drawnAt((launcherPlace
-        ? root.along(Qt.point(launcherPlace.at, launcherPlace.at)) + launcherPlace.size / 2 : endCaps.start) + 2, 18)
     // Edit mode: the strip after a widget that holds its buttons.
     readonly property real editStrip: editing ? 22 : 0
-    // Icons stand on a blade's light, not on the hilt at the bar's start
-    // (`hiltSpan`, as it is drawn; `hiltEnd`): the first group starts after
-    // it, whatever widgets stand there before it. Of the widgets only a small
-    // one stands on it too (`keepsOffHilt`).
+    // Icons and widgets stand on a blade's light, not on the hilt at the bar's
+    // start (`hiltSpan`, as it is drawn; `hiltEnd`): the first of them starts
+    // after it. Only what is a piece of the hilt itself (`pieceSlots`) stands
+    // on it.
     readonly property var hiltSpan: dockApplet && dockApplet.barHiltSpan ? dockApplet.barHiltSpan : null
     readonly property real hiltEnd: hiltSpan && (flipped || Number(hiltSpan[0]) <= 0)
         ? Number(hiltSpan[1]) - Math.max(0, Number(hiltSpan[0])) : 0
@@ -291,22 +316,11 @@ ContainmentItem {
             lead = Math.max(lead, root.groupLead)
         if (slot.group && (!first || capHeld))
             lead += root.iconGap
-        if (root.hiltEnd > 0 && root.keepsOffHilt(slot, before + lead, root.hiltEnd))
+        // Past a hilt at the bar's start, all but a spacer, which shows nothing
+        // and may lie on it.
+        if (root.hiltEnd > 0 && !slot.spacer)
             lead = Math.max(lead, root.hiltEnd + root.iconGap - before)
         return lead
-    }
-    // Whether what would stand `from` the bar's start keeps off a hilt `length`
-    // long there: anything but a small widget with room for it on the hilt. A
-    // spacer shows nothing, so it may lie anywhere. (Half a pixel over is none.)
-    function keepsOffHilt(slot, from, length) {
-        return !slot.spacer && (!slot.smallWidget || from + slot.ownAlong > length + 0.5)
-    }
-    // Where what would stand `from` the bar's start stands: an icon gap past
-    // the hilt there if it lay across the hilt's mouth, half on metal, half on
-    // light, or nearer to it than that.
-    function clearOfMouth(slot, from) {
-        return root.hiltEnd > 0 && !slot.spacer && from + slot.ownAlong > root.hiltEnd + 0.5
-            ? Math.max(from, root.hiltEnd + root.iconGap) : from
     }
     // The layout gives each in the row whole pixels, with the room round it.
     function wholeRoom(length) {
@@ -330,7 +344,7 @@ ContainmentItem {
     readonly property var rowRoom: {
         const shown = []
         for (const child of row.children)
-            if (child.token && !child.takesNoRoom && child !== root.launcherSlot)
+            if (child.token && !child.takesNoRoom && !root.pieceSlots.includes(child))
                 shown.push(child)
         shown.sort((a, b) => a.place - b.place)
         // The free room each keeps before it from where it was dropped. A
@@ -340,9 +354,7 @@ ContainmentItem {
         const room = {}
         let before = 0
         shown.forEach((slot, k) => {
-            const own = root.leadOf(slot, k === 0, root.launcherAtStart, before) + gaps[k]
-            const clear = root.clearOfMouth(slot, before + own)
-            const lead = clear > before + own ? clear - before : own
+            const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + gaps[k]
             let pastHilt = 0
             const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer) : -1
             if (next > k) {
@@ -367,7 +379,7 @@ ContainmentItem {
         let open = []
         let rest = Math.max(0, root.vertical ? row.height - row.implicitHeight : row.width - row.implicitWidth)
         for (const child of row.children) {
-            if (!child.token || child.takesNoRoom || child === root.launcherSlot || !child.fillsAlong)
+            if (!child.token || child.takesNoRoom || root.pieceSlots.includes(child) || !child.fillsAlong)
                 continue
             const round = child.lead + child.trail
             const least = root.wholeRoom(round + child.preferredAlong) - round
@@ -411,12 +423,12 @@ ContainmentItem {
         return false
     }
     readonly property Item traySlot: endCaps.end > 0 ? slotWith(["org.kde.plasma.systemtray"]) : null
-    // The first and last widgets along the row; the menu on the look's
-    // start is out of it, and what takes no room there is no end of it.
+    // The first and last widgets along the row; what stands on the look's
+    // start piece is out of it, and what takes no room there is no end of it.
     function endSlot(last) {
         let found = null
         for (const child of row.children)
-            if (child.place !== undefined && !child.takesNoRoom && child !== launcherSlot
+            if (child.place !== undefined && !child.takesNoRoom && !pieceSlots.includes(child)
                     && (!found || (last ? child.place > found.place : child.place < found.place)))
                 found = child
         return found
@@ -608,8 +620,8 @@ ContainmentItem {
     }
 
     // The viewer takes hold of a blade's hilt and slides it along the bar, on
-    // the desktop as it is (PanelScene.holdHilt): on the hilt itself, on the
-    // menu standing in it, and where a spacer lies over it.
+    // the desktop as it is (PanelScene.holdHilt): on the hilt itself, on what
+    // stands in it, and where a spacer lies over it.
     readonly property bool hiltSlides: !editing && hiltSpan !== null && dockApplet.barHiltSlides === true
     property bool slidingHilt: false
     property real hiltPressedAt: 0
@@ -636,99 +648,9 @@ ContainmentItem {
     // tray's button for the icons it hides (^): each stands in the middle of
     // its piece, half as large as the bar is deep, the menu with its own
     // icon, the tray's button the tray's own. On a blade's hilt the menu is
-    // that piece itself (`launcherPlace`).
+    // that piece itself, and the power widget the next (`launcherPlace`).
     readonly property real capButton: Math.round(Math.min(root.vertical ? root.width : root.height,
         Math.max(endCaps.start, endCaps.end)) / 2)
-    Item {
-        id: startCap
-        visible: root.launcherSlot !== null
-        readonly property real along: Math.max(0, root.launcherPlace ? root.launcherPlace.at - width / 2
-            : root.drawnAt((root.endCaps.start - width) / 2, width))
-        width: root.launcherPlace ? Math.round(root.launcherPlace.size) : root.capButton
-        height: width
-        x: root.vertical ? (root.width - width) / 2 : along
-        y: root.vertical ? along : (root.height - height) / 2
-        z: root.movingSlot !== null && root.movingSlot === root.launcherSlot ? 10 : 0
-        // Gone with a closed bar like every widget; on a blade's hilt, which
-        // stays, it stays.
-        opacity: root.launcherPlace !== null ? 1 : root.lightReach(root.vertical ? y : x, width)
-        enabled: opacity > 0
-        transform: Translate {
-            x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.drawnShift
-            y: root.vertical && root.launcherSlot ? root.launcherSlot.drawnShift : 0
-        }
-        HoverHandler {
-            id: startCapHover
-            onHoveredChanged: root.queueWidgetPlaces()
-        }
-        onXChanged: root.queueWidgetPlaces()
-        onYChanged: root.queueWidgetPlaces()
-        onWidthChanged: root.queueWidgetPlaces()
-        onHeightChanged: root.queueWidgetPlaces()
-        // Out of edit mode the menu is dragged like any widget too, its click
-        // staying its own. The drop may take it off the start piece, so the
-        // drag keeps hold of the place it began with.
-        // On a blade's hilt it is a part of that, and slides it.
-        DragHandler {
-            target: null
-            enabled: !root.editing && root.launcherSlot !== null
-            acceptedButtons: Qt.LeftButton
-            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-            property Item dragged: null
-            function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
-            onActiveChanged: {
-                if (active && root.takeHilt(point(centroid.scenePressPosition))) {
-                    dragged = null
-                } else if (active) {
-                    dragged = root.launcherSlot
-                    root.beginMove(dragged, point(centroid.scenePressPosition))
-                } else if (root.slidingHilt) {
-                    root.letHiltGo()
-                } else if (dragged) {
-                    root.endMove(dragged, point(centroid.scenePosition))
-                } else {
-                    root.cancelMove()
-                }
-            }
-            onCentroidChanged: {
-                if (active && root.slidingHilt)
-                    root.slideHilt(point(centroid.scenePosition))
-                else if (active && dragged)
-                    root.dragMove(dragged, point(centroid.scenePosition))
-            }
-        }
-        // Edit mode: the menu is dragged along the bar like any widget.
-        MouseArea {
-            anchors.fill: parent
-            z: 1000
-            enabled: root.editing && root.launcherSlot !== null
-            acceptedButtons: Qt.LeftButton
-            cursorShape: enabled ? Qt.SizeAllCursor : Qt.ArrowCursor
-            onPressed: function(mouse) { root.beginMove(root.launcherSlot, mapToItem(root, mouse.x, mouse.y)) }
-            onPositionChanged: function(mouse) { root.dragMove(root.launcherSlot, mapToItem(root, mouse.x, mouse.y)) }
-            onReleased: function(mouse) { root.endMove(root.launcherSlot, mapToItem(root, mouse.x, mouse.y)) }
-            onCanceled: root.cancelMove()
-        }
-    }
-    // Edit mode: the menu's settings and remove buttons, in the strip
-    // right after the start piece.
-    EditButton {
-        visible: root.editing && root.launcherSlot !== null && root.launcherSlot.settingsAction !== null
-            && root.launcherSlot.settingsAction.enabled
-        x: root.vertical ? root.width / 2 + 2 : root.launcherStrip
-        y: root.vertical ? root.launcherStrip : root.height / 2 + 2
-        color: Kirigami.Theme.highlightColor
-        iconName: "configure"
-        onClicked: root.launcherSlot.settingsAction.trigger()
-    }
-    EditButton {
-        visible: root.editing && root.launcherSlot !== null
-        x: root.vertical ? root.width / 2 - 20 : root.launcherStrip
-        y: root.vertical ? root.launcherStrip : root.height / 2 - 20
-        color: Kirigami.Theme.negativeTextColor
-        iconName: "window-close"
-        onClicked: root.removeSlot(root.launcherSlot)
-    }
     Item {
         id: endCap
         visible: root.trayApplet !== null
@@ -755,7 +677,7 @@ ContainmentItem {
         const item = slot.applet
         if (!item)
             return
-        item.parent = root.launcherSlot === slot ? startCap : slot
+        item.parent = slot.startPiece && root.pieceSlots.includes(slot) ? slot.startPiece : slot
         item.anchors.fill = item.parent
     }
     // Plasma's system tray draws its button as an ExpanderArrow among its
@@ -892,12 +814,8 @@ ContainmentItem {
             property bool dying: false
             // A group with no icons, and a place about to go, take no room.
             readonly property bool takesNoRoom: dying || (group && !(groupLength > 0))
-            // A widget that may stand on a blade's hilt: no longer than the
-            // bar is deep, and none that shows application icons.
-            readonly property bool smallWidget: !group && ownAlong <= (root.vertical ? root.width : root.height)
-                && !["org.kde.plasma.systemtray", "org.kde.plasma.icontasks", "org.kde.plasma.taskmanager",
-                     "org.kde.plasma.icon"].includes(String(plasmaApplet ? plasmaApplet.pluginName : ""))
-            // On a blade's hilt, dark metal, a widget is drawn light.
+            // Over a blade's hilt, dark metal (in a bar with no free room for it
+            // anywhere), a widget is drawn light.
             readonly property bool onHilt: !group && root.hiltSpan !== null
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
                 && (root.vertical ? y + height / 2 : x + width / 2) < Number(root.hiltSpan[1])
@@ -912,14 +830,158 @@ ContainmentItem {
             readonly property bool iconDrawnByDock: plasmaApplet !== null && applet !== null
                 && root.iconWidgetPlugins.includes(String(plasmaApplet.pluginName))
                 && root.dockApplet !== null && root.dockApplet.barDrawsWidgetIcons === true
+            // The power widget and the user switcher: on a blade's hilt their
+            // one button is drawn as a part of that, the widget unseen.
+            readonly property bool sessionWidget: plasmaApplet !== null
+                && root.sessionPlugins.includes(String(plasmaApplet.pluginName))
+            readonly property var session: sessionButtons.item
+            readonly property string hiltIcon: session ? session.hiltIcon : ""
+            onHiltIconChanged: root.queueWidgetPlaces()
+            Loader {
+                id: sessionButtons
+                active: slot.sessionWidget && slot.applet !== null
+                sourceComponent: SessionButtons {
+                    plasmaApplet: slot.plasmaApplet
+                    applet: slot.applet
+                    corona: Plasmoid.corona
+                    onHilt: root.bladeHilt && root.pieceSlots.includes(slot)
+                    still: !root.editing && !root.slidingHilt
+                    handle: slot.startPiece
+                    edge: Plasmoid.location
+                    look: root.launcherPlace ? root.launcherPlace.look : null
+                }
+            }
             Binding {
                 when: slot.applet !== null
                 target: slot.applet
                 property: "opacity"
                 // Nor is the full block a spacer draws in edit mode: it would
                 // hide a hilt under it. The bar marks the spacer itself.
-                value: slot.iconDrawnByDock || (slot.spacer && root.editing) ? 0 : 1
+                value: slot.iconDrawnByDock || (slot.sessionWidget && root.pieceSlots.includes(slot))
+                    || (slot.spacer && root.editing) ? 0 : 1
                 restoreMode: Binding.RestoreBindingOrValue
+            }
+            // Where it stands on the look's start piece (`pieceSlots`), over the
+            // row.
+            readonly property Item startPiece: pieceLoader.item
+            Loader {
+                id: pieceLoader
+                parent: root
+                // A button of one piece of a hilt lies over the next one.
+                z: root.movingSlot === slot ? 10 : root.editing ? 3 - root.pieceSlots.indexOf(slot) : 0
+                active: slot.sessionWidget || root.isLauncher(slot)
+                sourceComponent: Item {
+                    id: piece
+                    readonly property int index: root.pieceSlots.indexOf(slot)
+                    readonly property alias hovered: pieceHover.hovered
+                    visible: index >= 0
+                    readonly property real along: Math.max(0, root.bladeHilt ? root.pieceMiddle(index) - width / 2
+                        : root.drawnAt((root.endCaps.start - width) / 2, width))
+                    width: root.bladeHilt ? Math.round(root.launcherPlace.size) : root.capButton
+                    height: width
+                    x: root.vertical ? (root.width - width) / 2 : along
+                    y: root.vertical ? along : (root.height - height) / 2
+                    // Gone with a closed bar like every widget; on a
+                    // blade's hilt, which stays, it stays.
+                    opacity: root.bladeHilt ? 1 : root.lightReach(root.vertical ? y : x, width)
+                    enabled: opacity > 0
+                    transform: Translate {
+                        x: root.vertical ? 0 : slot.drawnShift
+                        y: root.vertical ? slot.drawnShift : 0
+                    }
+                    HoverHandler {
+                        id: pieceHover
+                        onHoveredChanged: root.queueWidgetPlaces()
+                    }
+                    onXChanged: root.queueWidgetPlaces()
+                    onYChanged: root.queueWidgetPlaces()
+                    onWidthChanged: root.queueWidgetPlaces()
+                    onHeightChanged: root.queueWidgetPlaces()
+                    // Out of edit mode the menu is dragged like any widget
+                    // too, its click staying its own. On a blade's hilt it is
+                    // a part of that, and slides it.
+                    DragHandler {
+                        target: null
+                        enabled: !root.editing
+                        acceptedButtons: Qt.LeftButton
+                        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                        function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
+                        onActiveChanged: {
+                            if (active && root.takeHilt(point(centroid.scenePressPosition)))
+                                return
+                            if (active)
+                                root.beginMove(slot, point(centroid.scenePressPosition))
+                            else if (root.slidingHilt)
+                                root.letHiltGo()
+                            else
+                                root.endMove(slot, point(centroid.scenePosition))
+                        }
+                        onCentroidChanged: {
+                            if (active && root.slidingHilt)
+                                root.slideHilt(point(centroid.scenePosition))
+                            else if (active)
+                                root.dragMove(slot, point(centroid.scenePosition))
+                        }
+                    }
+                    // The power widget's one button on a blade's hilt, which
+                    // its others come out of (SessionButtons).
+                    PlasmaCore.ToolTipArea {
+                        id: hiltButton
+                        readonly property var session: slot.session
+                        anchors.fill: parent
+                        z: 1
+                        visible: session !== null && session.folds
+                        active: visible && !session.open
+                        mainText: session ? session.title : ""
+                        location: Plasmoid.location
+                        readonly property bool pointed: pieceHover.hovered
+                        onPointedChanged: if (pointed && visible) session.prepare()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: mainText
+                        Accessible.onPressAction: session.toggle()
+                        // (A TapHandler misses the first click after a
+                        // right-click's menu.)
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !root.editing
+                            onClicked: hiltButton.session.toggle()
+                        }
+                    }
+                    // Edit mode: the menu is dragged along the bar like any
+                    // widget, and the pieces of a hilt to each other's places.
+                    MouseArea {
+                        anchors.fill: parent
+                        z: 1000
+                        enabled: root.editing
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: enabled ? Qt.SizeAllCursor : Qt.ArrowCursor
+                        onPressed: function(mouse) { root.beginMove(slot, mapToItem(root, mouse.x, mouse.y)) }
+                        onPositionChanged: function(mouse) { root.dragMove(slot, mapToItem(root, mouse.x, mouse.y)) }
+                        onReleased: function(mouse) { root.endMove(slot, mapToItem(root, mouse.x, mouse.y)) }
+                        onCanceled: root.cancelMove()
+                    }
+                    // Its settings and remove buttons then, right after it:
+                    // past the panel's end piece, or between two round pieces
+                    // of a hilt.
+                    readonly property real strip: root.drawnAt(root.bladeHilt ? root.nearEnd(piece) + 1.05 * width - 9
+                        : root.endCaps.start + 2, 18) - (root.vertical ? y : x)
+                    EditButton {
+                        visible: root.editing && slot.settingsAction !== null && slot.settingsAction.enabled
+                        x: root.vertical ? piece.width / 2 + 2 : piece.strip
+                        y: root.vertical ? piece.strip : piece.height / 2 + 2
+                        color: Kirigami.Theme.highlightColor
+                        iconName: "configure"
+                        onClicked: slot.settingsAction.trigger()
+                    }
+                    EditButton {
+                        visible: root.editing
+                        x: root.vertical ? piece.width / 2 - 20 : piece.strip
+                        y: root.vertical ? piece.strip : piece.height / 2 - 20
+                        color: Kirigami.Theme.negativeTextColor
+                        iconName: "window-close"
+                        onClicked: root.removeSlot(slot)
+                    }
+                }
             }
             readonly property bool hovered: slotHover.hovered
             // A group's place stands over the icons the dock draws under it,
@@ -1096,9 +1158,9 @@ ContainmentItem {
             readonly property int inRow: root.flipped ? 9997 - place : place + 2
             Layout.column: root.vertical ? 0 : inRow
             Layout.row: root.vertical ? inRow : 0
-            // The application menu on the look's start is out of the row, and
-            // so is a group with no icons.
-            visible: !takesNoRoom && root.launcherSlot !== slot
+            // What stands on the look's start piece is out of the row, and so
+            // is a group with no icons.
+            visible: !takesNoRoom && !root.pieceSlots.includes(slot)
             onVisibleChanged: {
                 root.seat(slot)
                 root.queueWidgetPlaces()
@@ -1201,6 +1263,22 @@ ContainmentItem {
         }
     }
 
+    // Plasma opens the menu of the first widget it finds under the pointer
+    // (ContainmentItem::mousePressEvent), and the dock, made first, lies under
+    // the whole bar: it is not there where another widget stands. (Where a
+    // blade's light has not reached one yet, nothing but the dock is.)
+    QtObject {
+        id: dockMask
+        function contains(point: point): bool {
+            for (const child of row.children) {
+                const item = child.enabled ? child.applet : null
+                if (item && item.visible && item.contains(item.mapFromItem(chassis, point.x, point.y)))
+                    return false
+            }
+            return chassis.contains(point)
+        }
+    }
+
     function place(applet) {
         const item = root.itemFor(applet)
         if (!item || root.slotOf(applet))
@@ -1208,6 +1286,7 @@ ContainmentItem {
         if (applet.pluginName === "org.archdock.dock") {
             item.parent = chassis
             item.anchors.fill = chassis
+            item.containmentMask = dockMask
             item.visible = true
             root.dockPlasmaApplet = applet
             root.dockApplet = item
@@ -1292,15 +1371,14 @@ ContainmentItem {
         const along = root.along(point)
         const spans = []
         for (const child of row.children) {
-            if (!child.token || !child.visible && child !== root.launcherSlot)
+            const onPiece = root.pieceSlots.includes(child)
+            // (The pieces of a hilt are out of the row.)
+            if (!child.token || (onPiece ? root.bladeHilt : !child.visible))
                 continue
-            if (child === root.launcherSlot) {
-                spans.push({ slot: child, start: -Infinity,
-                             end: root.launcherAtStart ? root.nearEnd(startCap) + startCap.width : 0 })
+            if (onPiece) {
+                spans.push({ slot: child, start: -Infinity, end: root.nearEnd(child.startPiece) + child.startPiece.width })
                 continue
             }
-            if (!child.visible)
-                continue
             const start = root.nearEnd(child)
             spans.push({ slot: child, start: start, end: start + (root.vertical ? child.height : child.width) })
         }
@@ -1308,7 +1386,7 @@ ContainmentItem {
         let index = 0
         while (index < spans.length && (spans[index].start + spans[index].end) / 2 < along)
             ++index
-        const before = index > 0 ? spans[index - 1].end : 0
+        const before = index > 0 ? spans[index - 1].end : root.hiltEnd
         const after = index < spans.length ? spans[index].start : root.barLong
         // The place in the bar's record: the record's order is not the
         // drawn one (the application menu is drawn on the start cap
@@ -1335,7 +1413,7 @@ ContainmentItem {
     function drawnSpans(moving) {
         const spans = []
         for (const child of row.children) {
-            if (!child.token || child === moving || child === root.launcherSlot || !child.visible)
+            if (!child.token || child === moving || root.pieceSlots.includes(child) || !child.visible)
                 continue
             const start = root.nearEnd(child)
             const length = (root.vertical ? child.height : child.width) + child.editRoom
@@ -1401,7 +1479,10 @@ ContainmentItem {
     }
     // `spans`: where the others stand, if not where they are drawn now.
     function planMove(moving, shift, pointer, spans = root.drawnSpans(moving)) {
-        const capHeld = root.launcherAtStart && root.launcherSlot !== moving
+        const onPiece = root.pieceSlots.includes(moving)
+        if (onPiece && root.bladeHilt)
+            return root.planPiece(moving, pointer, spans)
+        const capHeld = root.launcherAtStart && !onPiece
         // The free room kept now. What was saved before a spacer that fills
         // came beside it is not, and once something was moved it does not come
         // back when that goes.
@@ -1421,53 +1502,44 @@ ContainmentItem {
                 const slot = span.slot
                 const length = span.end - span.start + root.roomAfter(slot, k === sequence.length - 1)
                 const lead = root.leadOf(slot, k === 0, capHeld, before)
-                const past = room => root.clearOfMouth(slot, before + lead + room) - before
                 // On a flipped bar what a widget leaves of its last pixel lies
                 // before it.
                 const drawn = own => before + own + (root.flipped ? root.wholeRoom(own + length) - own - length : 0)
                 const beside = slot.filler || (k > 0 && sequence[k - 1].slot.filler)
                 let room = beside ? 0 : kept[slot.token] || 0
-                if (!beside && Math.abs(drawn(past(room)) - span.start) > 0.5)
-                    room = drawn(past(0)) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
+                if (!beside && Math.abs(drawn(lead + room) - span.start) > 0.5)
+                    room = drawn(lead) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
                 rooms[slot.token] = room
-                before = beside ? root.wholeRoom(span.end) : before + root.wholeRoom(past(room) + length)
+                before = beside ? root.wholeRoom(span.end) : before + root.wholeRoom(lead + room + length)
             })
             return rooms
         }
         // A group of icons keeps an icon gap before it (`leadOf`).
         const roomBefore = slot => slot.group ? root.iconGap : 0
-        // A launcher that comes first stands on the look's start piece, or in
-        // a blade's hilt (`launcherSlot`), wherever before the others it was
-        // dropped. Dropped on free room it leaves them where they stand;
-        // dropped on one of them, or on a hilt in the bar's middle, by which
-        // it comes first too, it is taken away from among them.
-        const atStartIfFirst = slot => (!root.launcherSlot || root.launcherSlot === moving)
-            && (root.launcherPlace !== null || Number(root.endCaps.start || 0) > 0)
-            && slot.plasmaApplet && root.launcherPlugins.includes(String(slot.plasmaApplet.pluginName))
+        // A launcher that comes first stands on the look's start piece
+        // (`pieceSlots`), wherever before the others it was dropped, but where
+        // one stands there already or a blade's hilt has its own. Dropped on
+        // free room it leaves the others where they stand; dropped on one of
+        // them it is taken away from among them.
+        const atStartIfFirst = slot => root.isLauncher(slot) && !root.bladeHilt && !capHeld && Number(root.endCaps.start || 0) > 0
         const startsBar = atStartIfFirst(moving)
         const atStart = function(onFreeRoom) {
-            if (onFreeRoom && moving !== root.launcherSlot)
-                Object.assign(kept, freeRooms(spans, Number(root.endCaps.start || 0) > 0))
+            if (onFreeRoom && !onPiece)
+                Object.assign(kept, freeRooms(spans, true))
             return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: kept,
-                     at: root.launcherPlace ? root.along(Qt.point(root.launcherPlace.at, root.launcherPlace.at))
-                         : Number(root.endCaps.start) / 2 }
+                     at: Number(root.endCaps.start) / 2 }
         }
-        if (startsBar && root.launcherPlace !== null && root.hiltSpan !== null && root.hiltEnd <= 0
-                && pointer >= Number(root.hiltSpan[0]) && pointer <= Number(root.hiltSpan[1]))
-            return atStart(false)
         // The menu on the start piece takes its own length once it stands
         // among the widgets.
-        const onCap = moving === root.launcherSlot
-        const size = (onCap ? moving.preferredAlong : root.vertical ? moving.height : moving.width) + moving.editRoom
-        // Where it would stand as the bar's first; a large widget keeps off a
-        // hilt at the bar's start.
+        const size = (onPiece ? moving.preferredAlong : root.vertical ? moving.height : moving.width) + moving.editRoom
+        // Where it would stand as the bar's first, past a hilt there.
         const low = Math.max(root.alongStart, root.leadOf(moving, true, capHeld, 0))
         const high = moving.group && root.flipped ? Math.min(root.alongEnd, root.barLong - root.groupLead) : root.alongEnd
         const fits = start => start >= low - 0.5 && start + size <= high + 0.5
             && !spans.some(span => start < span.end + roomBefore(moving) - 0.5
                 && start + size > span.start - roomBefore(span.slot) + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
-        let start = root.nearEnd(onCap ? startCap : moving) + shift
+        let start = root.nearEnd(onPiece ? moving.startPiece : moving) + shift
         if (under) {
             start = pointer < (under.start + under.end) / 2 ? under.start - roomBefore(under.slot) - size
                 : under.end + roomBefore(moving)
@@ -1481,9 +1553,6 @@ ContainmentItem {
             }
             start = Math.max(before, Math.min(after - size, start))
         }
-        // A small widget stands whole on a hilt or whole past it.
-        if (root.clearOfMouth(moving, start) !== start)
-            start = pointer < root.hiltEnd && root.hiltEnd - size >= low ? root.hiltEnd - size : root.hiltEnd + root.iconGap
         if (fits(start)) {
             // Everything's free room from where they all stand.
             const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
@@ -1492,7 +1561,7 @@ ContainmentItem {
                 return atStart(true)
             // A launcher left first by the move goes to the start piece.
             const leaves = atStartIfFirst(sequence[0].slot)
-            const gaps = leaves ? freeRooms(sequence.slice(1), Number(root.endCaps.start || 0) > 0)
+            const gaps = leaves ? freeRooms(sequence.slice(1), true)
                 : freeRooms(sequence, capHeld)
             return { free: true, sequence: sequence.map(span => span.slot), gaps: gaps,
                      at: start, length: size - moving.editRoom }
@@ -1508,6 +1577,22 @@ ContainmentItem {
                  at: index < spans.length ? spans[index].start
                      : spans.length > 0 ? spans[spans.length - 1].end : root.alongStart }
     }
+    // A piece of a blade's hilt is moved to the place of another, or not at
+    // all: they stay on it, in the places they have between them in the bar's
+    // order.
+    function planPiece(moving, pointer, spans) {
+        const pieces = root.pieceSlots.slice(), from = pieces.indexOf(moving)
+        const middles = pieces.map((slot, k) => root.along(Qt.point(root.pieceMiddle(k), root.pieceMiddle(k))))
+        const half = root.launcherPlace.size / 2
+        const to = middles.findIndex(middle => Math.abs(pointer - middle) <= half)
+        if (to < 0 || to === from)
+            return null
+        pieces.splice(from, 1)
+        pieces.splice(to, 0, moving)
+        const sequence = root.pieceSlots.concat(spans.map(span => span.slot)).sort((a, b) => a.place - b.place)
+            .map(slot => root.pieceSlots.includes(slot) ? pieces.shift() : slot)
+        return { free: false, sequence: sequence, gaps: root.appletGaps, at: middles[to] + (to > from ? half : -half) }
+    }
     // Keeps where a moved widget or group landed: the arrangement along the
     // bar, everything's free room, and a widget's place in the bar's record,
     // before the record's place of the widget drawn next (the record holds
@@ -1516,12 +1601,14 @@ ContainmentItem {
     function applyPlan(moving, plan) {
         if (!plan)
             return
-        // The menu on the start cap stays first. What the plan left out, as a
-        // group without icons just now, keeps its free room and its place
-        // after what it stood behind, or else before what it stood in front of.
+        // What stands on the start piece before all in the row stays first.
+        // Anything else the plan left out, as a group without icons just now or
+        // a piece of a hilt, keeps its free room and its place after what it
+        // stood behind, or else before what it stood in front of.
         const tokens = []
-        if (root.launcherSlot && root.launcherSlot !== moving)
-            tokens.push(root.launcherSlot.token)
+        for (const slot of root.pieceSlots)
+            if (slot !== moving && !plan.sequence.includes(slot) && !(root.firstSlot && root.firstSlot.place < slot.place))
+                tokens.push(slot.token)
         for (const slot of plan.sequence)
             if (!tokens.includes(slot.token))
                 tokens.push(slot.token)
@@ -1576,7 +1663,7 @@ ContainmentItem {
             root.droppedAt = null
             let slot = null
             for (const child of row.children)
-                if (drop && child.plasmaApplet && child.arrival >= drop.arrivals && child !== root.launcherSlot
+                if (drop && child.plasmaApplet && child.arrival >= drop.arrivals && !root.pieceSlots.includes(child)
                         && String(child.plasmaApplet.pluginName) === drop.plugin)
                     slot = child
             if (!slot)

@@ -14,6 +14,7 @@
 #include <QPainterPath>
 #include <QTransform>
 #include <QPointF>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <array>
@@ -56,11 +57,11 @@ struct Request
     int triangles = 60000;
     int generation = 0;
     std::shared_ptr<std::atomic<int>> wanted;
-    // The application launcher's icon, where a part of the decoration is
-    // shaped as it (choices.launcher).
-    ArchDock::IconPictureSource icon;
-    // What stands there where that one cannot be read.
-    QImage spareIcon;
+    // The icons that parts of the decoration are shaped as: those of the
+    // application launcher and the buttons on its hilt (hiltPiecesIn), and
+    // what stands there where one cannot be read.
+    QList<ArchDock::IconPictureSource> icons;
+    QList<QImage> spareIcons;
     QPointer<DecorationBaker> baker;
 };
 
@@ -368,18 +369,30 @@ void cutToOutline(ArchDock::DecorationBake &bake, const QPainterPath &outline)
     }
 }
 
-// What the scripts ask of the launcher's icon: without a picture the
-// decoration is drawn as without a launcher, and an icon in loose pieces
-// stands on a plate (`launcherPlate`), dark for a light one.
-void tellOfIcon(QString &input, const QImage &icon)
+// Which of the choices names what stands on a blade's hilt in a bar, or comes
+// out of what stands there, by icon: [{icon, button}] each.
+QString hiltPiecesIn(const QJsonObject &choices)
+{
+    return choices.contains(QLatin1String("hiltButtons")) ? QStringLiteral("hiltButtons") : QStringLiteral("hiltPieces");
+}
+
+// What the scripts ask of those icons: how each is made a piece of the hilt.
+void tellOfIcons(QString &input, const QList<QImage> &icons)
 {
     QJsonObject object = QJsonDocument::fromJson(input.toUtf8()).object();
     QJsonObject choices = object.value(QLatin1String("choices")).toObject();
-    if (icon.isNull())
-        choices.remove(QStringLiteral("launcher"));
-    else if (!ArchDock::isOnePiece(icon))
-        choices.insert(QStringLiteral("launcherPlate"),
-                       ArchDock::lightnessOf(icon) > 0.6f ? QStringLiteral("dark") : QStringLiteral("light"));
+    const QString list = hiltPiecesIn(choices);
+    QJsonArray pieces = choices.value(list).toArray();
+    for (qsizetype k = 0; k < pieces.size(); ++k)
+    {
+        QJsonObject piece = pieces.at(k).toObject();
+        static const QRegularExpression symbol(QStringLiteral("-symbolic(\\.svgz?)?$"));
+        piece.insert(QStringLiteral("kind"),
+                     piece.value(QLatin1String("button")).toBool() ? ArchDock::hiltPieceOf(icons.value(k))
+                         : ArchDock::launcherPieceOf(icons.value(k), piece.value(QLatin1String("icon")).toString().contains(symbol)));
+        pieces.replace(k, piece);
+    }
+    choices.insert(list, pieces);
     object.insert(QStringLiteral("choices"), choices);
     input = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
@@ -389,7 +402,7 @@ void tellOfIcon(QString &input, const QImage &icon)
 struct Loop
 {
     Request request;
-    QImage icon;
+    QList<QImage> icons;
     QPainterPath outline;
     int frames = 0, next = 0;
     qreal length = 0, halfWidth = 0;
@@ -433,7 +446,7 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
     const DecorationBaker::Places places = placesIn(scene);
     ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
         scene, request.directory + QStringLiteral("/materials"), request.scale, loop.frames ? framePixels : stillPixels,
-        cancelled, loop.icon);
+        cancelled, loop.icons);
     if (lit.error == QLatin1String("cancelled")) return;
     if (!loop.outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, loop.outline);
     const int count = std::max(1, loop.frames);
@@ -448,9 +461,13 @@ void bake(ArchDock::DecorationScripts &scripts, Request request)
     const std::function<bool()> cancelled = cancelledFor(request);
     if (cancelled()) return;
     Loop loop;
-    loop.icon = ArchDock::withoutEmptyRoom(ArchDock::iconPicture(request.icon));
-    if (loop.icon.isNull()) loop.icon = ArchDock::withoutEmptyRoom(request.spareIcon);
-    if (request.input.contains(QLatin1String("\"launcher\""))) tellOfIcon(request.input, loop.icon);
+    for (const ArchDock::IconPictureSource &source : request.icons)
+    {
+        loop.icons.append(ArchDock::withoutEmptyRoom(ArchDock::iconPicture(source)));
+        if (loop.icons.last().isNull())
+            loop.icons.last() = ArchDock::withoutEmptyRoom(request.spareIcons.value(loop.icons.size() - 1));
+    }
+    if (!loop.icons.isEmpty()) tellOfIcons(request.input, loop.icons);
     QString error;
     const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
     if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
@@ -676,8 +693,11 @@ void DecorationBaker::start()
                             // settings, so a new one starts no bake.
                             {QStringLiteral("outline"), m_relief ? QJsonValue() : jsonOf(m_outline)}};
     // A theme's icon has the same name in the next theme.
-    const QString launcher = input.value(QLatin1String("choices")).toObject().value(QLatin1String("launcher")).toString();
-    const bool themed = ArchDock::isThemeIcon(launcher);
+    const QJsonObject choices = input.value(QLatin1String("choices")).toObject();
+    const QJsonArray pieces = choices.value(hiltPiecesIn(choices)).toArray();
+    const bool themed = std::any_of(pieces.begin(), pieces.end(), [](const QJsonValue &piece) {
+        return ArchDock::isThemeIcon(piece.toObject().value(QLatin1String("icon")).toString());
+    });
     if (themed && !m_followsIconTheme)
     {
         m_followsIconTheme = true;
@@ -710,12 +730,19 @@ void DecorationBaker::start()
     request.triangles = m_triangles;
     request.generation = generation;
     request.wanted = m_wanted;
-    request.icon = ArchDock::iconPictureSource(launcher);
-    // The launcher stands there all the same: a common icon for a file that
-    // is gone, or one its theme does not have.
-    if (!launcher.isEmpty() && request.icon.themed.isNull())
-        for (const char *name : {"start-here-kde", "application-x-executable"})
-            if (request.spareIcon.isNull()) request.spareIcon = ArchDock::iconPictureSource(QLatin1String(name)).themed;
+    for (const QJsonValue &value : pieces)
+    {
+        const QJsonObject piece = value.toObject();
+        request.icons.append(ArchDock::iconPictureSource(piece.value(QLatin1String("icon")).toString()));
+        // The launcher or a button stands there all the same: a common icon for
+        // a file that is gone, or one its theme does not have.
+        QImage spare;
+        if (request.icons.last().themed.isNull())
+            for (const char *name : {piece.value(QLatin1String("button")).toBool() ? "system-shutdown" : "start-here-kde",
+                                     "application-x-executable"})
+                if (spare.isNull()) spare = ArchDock::iconPictureSource(QLatin1String(name)).themed;
+        request.spareIcons.append(spare);
+    }
     request.baker = this;
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }

@@ -140,8 +140,8 @@ Item {
     // wears no decoration at all.
     readonly property var bladeHilt: panelDecoration.length
         && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
-        ? (DecorationScene.turned(DecorationCatalogue.decoration(panelDecoration) || null,
-                                  { hiltEnd: hiltSide }) || ({})).hilt || null : null
+        ? (DecorationScene.hiltAsAsked(DecorationCatalogue.decoration(panelDecoration) || null,
+                                       { hiltEnd: hiltSide, hiltPieces: hiltPieceList }) || ({})).hilt || null : null
     readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
         && DecorationScene.partsRoundHilt(layoutPath)
         && !(layoutPath === "mobius" && String(resolvedRendererTier) === "true3d")
@@ -161,15 +161,18 @@ Item {
     readonly property real hiltPlace: hiltSlid && hiltSlid.place > 0 ? hiltSlid.place : hiltPlaceSet
     onHiltSideSetChanged: if (!hiltHeld) hiltSlid = null
     onHiltPlaceSetChanged: if (!hiltHeld) hiltSlid = null
-    // Set by the dock: the icon of the bar's application launcher where that
-    // stands on the hilt, none where it does not. The icon is a part of the
-    // hilt then, its end piece at the bar's end or its middle in the middle.
-    property string hiltLauncherIcon: ""
+    // Set by the dock: what stands on the hilt in a bar, from where the bar
+    // starts on, as text ([{icon, button}]): the icon of its application
+    // launcher, and with `button` that of Plasma's power widget or its user
+    // switcher. They are pieces of the hilt, its end at the bar's end or its
+    // middle in the middle.
+    property string hiltPieces: "[]"
+    readonly property var hiltPieceList: JSON.parse(hiltPieces || "[]")
     // What only the panel's own surface wears, not its stands.
     readonly property var surfaceDecorationChoices: {
         if (!bladeHilt) return decorationChoices
         const own = ({})
-        if (hiltLauncherIcon.length && bladeHilt.launcher) own.launcher = hiltLauncherIcon
+        if (hiltPieceList.length && bladeHilt.launcher) own.hiltPieces = hiltPieceList
         if (bladeHilt.at === "end") own.hiltEnd = "end"
         return Object.keys(own).length ? Object.assign({}, decorationChoices, own) : decorationChoices
     }
@@ -2431,17 +2434,23 @@ Item {
         return ({ start: barLauncherPlace && middleHilt ? 0
                       : bladeHilt && bladeHilt.cap > 0 ? bladeHilt.cap * barWidgetRoom.start : end, end: end })
     }
-    // Where along a bar its application launcher stands as a part of a blade's
-    // hilt, and how large. Null where there is none.
+    // Where along a bar its application launcher and the power widget's button
+    // stand as pieces of a blade's hilt (the place of each, and of the first
+    // where none stands there yet), and how large each is, with what the
+    // buttons coming out of that one are drawn by. Null where there is none.
     readonly property var barLauncherPlace: {
         const place = inBar && surfaceSpanned && !skinSpansBar && surfaceLoader.decorationActive && bladeHilt
             ? bladeHilt.launcher : null
         const half = place ? barWidgetRoom.start : 0
         if (!(half > 0) || (bladeHilt.at === "middle" && !(middleHilt && barHiltSpan))) return null
-        const at = Number(place.at) * half
-        return ({ at: middleHilt ? at + (barHiltSpan[0] + barHiltSpan[1]) / 2
-                      : hiltDrawnAtEnd ? barLength - at : at,
-                  size: Number(place.size) * half })
+        // The band starts a little in from the bar's end.
+        const from = middleHilt ? (barHiltSpan[0] + barHiltSpan[1]) / 2
+            : Number((surfaceLoader.decorationItem || ({})).barMargin || 0)
+        const turnedRound = hiltDrawnAtEnd, length = barLength
+        return ({ places: (place.pieces || [place.at]).map(function(at) {
+                      return turnedRound ? length - from - at * half : from + at * half }),
+                  size: Number(place.size) * half,
+                  look: { decoration: panelDecoration, choices: decorationChoices, halfWidth: half, opacity: panelOpacity } })
     }
     // How light the panel drawn along a bar is where its widgets stand (0
     // black to 1 white, -1 not measured yet), measured from what is drawn,

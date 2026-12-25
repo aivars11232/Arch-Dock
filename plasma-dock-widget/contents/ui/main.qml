@@ -91,8 +91,9 @@ PlasmoidItem {
     // null for none), which its icons start after when it is at the bar's
     // start and on which its widgets stand light, the hilt being dark metal.
     readonly property var barHiltSpan: barScene ? barScene.barHiltSpan : null
-    // Read by the bar: where its application launcher stands as a part of that
-    // hilt ({ at, size } along it, null for no hilt).
+    // Read by the bar: where its application launcher and its power widget's
+    // button stand as pieces of that hilt ({ places, size } along it, null for
+    // no hilt).
     readonly property var barLauncherPlace: barScene ? barScene.barLauncherPlace : null
     // Read by the bar: whether it runs from its end back to its start, as its
     // hilt is there.
@@ -2330,19 +2331,20 @@ PlasmoidItem {
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
-                    hiltLauncherIcon: {
-                        const cap = root.drawsBarSurface
-                            ? (root.barWidgetPlaces || []).find(function(place) { return place.cap === true }) : null
-                        return cap ? String(cap.icon || "") : ""
-                    }
+                    hiltPieces: JSON.stringify((root.drawsBarSurface ? root.barWidgetPlaces || [] : [])
+                        .filter(function(place) { return place.cap === true })
+                        .sort(function(a, b) { return a.piece - b.piece })
+                        .map(function(place) {
+                            return { icon: String((place.button ? place.buttonIcon : place.icon) || ""), button: place.button === true }
+                        }))
                     // The viewer takes hold of the hilt and slides it, on the
                     // desktop as it is; in edit mode the pointer moves the
                     // panel and its widgets.
                     hiltSlidable: root.panelId.length > 0 && dockService.registered && root.sceneInputEnabled
                         && !root.plasmaEditMode && !Boolean(root.configuration.sceneEditActive)
                     onHiltPlaced: function(place) { root.setDecorationHandle(panelScene, place) }
-                    // A launcher standing in a middle hilt goes where that
-                    // goes, so it is not in the hilt's way; nor is a spacer,
+                    // What stands in a middle hilt goes where that goes, so
+                    // it is not in the hilt's way; nor is a spacer,
                     // which is the bar's free room.
                     barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).filter(function(place) {
                         return !middleHilt || (place.cap !== true && place.plugin !== "org.kde.plasma.panelspacer")

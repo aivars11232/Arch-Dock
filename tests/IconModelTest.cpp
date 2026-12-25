@@ -127,6 +127,40 @@ private slots:
         QVERIFY(lightnessOf(one) > 0.95f);
         QVERIFY(lightnessOf(drawn({{30, 60, 120, 80}}, Qt::black)) < 0.05f);
 
+        // How a button is made a piece of a hilt: a photo cut round, a solid
+        // icon as it is, a symbol of one grey light on a dark plate, and what
+        // is thin or in loose pieces on the plate it shows on.
+        const auto round = [](QColor from, QColor to) {
+            QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            QLinearGradient shade(0, 0, 0, 200);
+            shade.setColorAt(0, from);
+            shade.setColorAt(1, to);
+            painter.setBrush(shade);
+            painter.setPen(Qt::NoPen);
+            painter.drawEllipse(0, 0, 200, 200);
+            return image;
+        };
+        const QList<QRectF> loose{{0, 0, 70, 200}, {130, 0, 70, 200}};
+        QImage photo(200, 160, QImage::Format_RGB32);
+        photo.fill(QColor(120, 90, 60));
+        QCOMPARE(hiltPieceOf(photo), QStringLiteral("round"));
+        QCOMPARE(hiltPieceOf(round(QColor(200, 40, 40), QColor(120, 20, 20))), QStringLiteral("whole"));
+        QCOMPARE(hiltPieceOf(round(QColor(240, 240, 240), QColor(60, 60, 60))), QStringLiteral("whole")); // brushed steel
+        QCOMPARE(hiltPieceOf(round(Qt::white, Qt::white)), QStringLiteral("symbol"));
+        QCOMPARE(hiltPieceOf(drawn(loose, QColor(35, 38, 41))), QStringLiteral("symbol"));
+        QCOMPARE(hiltPieceOf(drawn(loose, QColor(240, 90, 90))), QStringLiteral("dark"));
+        QCOMPARE(hiltPieceOf(drawn(loose, QColor(20, 20, 120))), QStringLiteral("light"));
+        QCOMPARE(hiltPieceOf(withoutEmptyRoom(drawn({{0, 90, 200, 30}}, QColor(240, 90, 90)))), QStringLiteral("dark"));
+        // And a launcher's icon: itself in one piece, a symbol in the hilt's
+        // metal, and in loose pieces on a plate.
+        QCOMPARE(launcherPieceOf(one, false), QStringLiteral("whole"));
+        QCOMPARE(launcherPieceOf(one, true), QStringLiteral("shape"));
+        QCOMPARE(launcherPieceOf(drawn(loose, Qt::white), true), QStringLiteral("symbol"));
+        QCOMPARE(launcherPieceOf(drawn(loose, Qt::white), false), QStringLiteral("dark"));
+        QCOMPARE(launcherPieceOf(drawn(loose, QColor(20, 20, 120)), false), QStringLiteral("light"));
+
         const QString file = picture(QStringLiteral("own.png"), Qt::red);
         for (const QString &icon : {file, QUrl::fromLocalFile(file).toString()})
         {

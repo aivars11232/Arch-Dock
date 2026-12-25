@@ -145,4 +145,57 @@ float lightnessOf(const QImage &picture)
     return whole > 0 ? float(light / whole) : 0;
 }
 
+float fillOf(const QImage &picture)
+{
+    if (picture.isNull()) return 0;
+    const QImage small = picture.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_Alpha8);
+    double whole = 0;
+    for (int y = 0; y < small.height(); ++y)
+        for (int x = 0; x < small.width(); ++x) whole += small.constScanLine(y)[x];
+    return float(whole / 255 / (small.width() * small.height()));
+}
+
+bool isOneGrey(const QImage &picture)
+{
+    const QImage small = picture.scaled(48, 48, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_ARGB32);
+    double whole = 0, colour = 0, light = 0, squares = 0;
+    for (int y = 0; y < small.height(); ++y)
+    {
+        const QRgb *line = reinterpret_cast<const QRgb *>(small.constScanLine(y));
+        for (int x = 0; x < small.width(); ++x)
+        {
+            const double share = qAlpha(line[x]) / 255.0;
+            const auto [least, most] = std::minmax({qRed(line[x]), qGreen(line[x]), qBlue(line[x])});
+            const double grey = (least + most) / 510.0;
+            whole += share;
+            colour += share * (most - least) / 255;
+            light += share * grey;
+            squares += share * grey * grey;
+        }
+    }
+    if (!(whole > 0)) return false;
+    const double mean = light / whole;
+    return colour < 0.1 * whole && squares / whole - mean * mean < 0.08 * 0.08;
+}
+
+QString hiltPieceOf(const QImage &picture)
+{
+    const float fill = fillOf(picture);
+    const double sides = picture.isNull() ? 0 : double(picture.width()) / picture.height();
+    if (fill > 0.98f && sides > 0.5 && sides < 2) return QStringLiteral("round");
+    if (isOneGrey(picture)) return QStringLiteral("symbol");
+    // Two sides about as long, or its piece of the hilt would be thin.
+    if (fill > 0.6f && sides > 0.8 && sides < 1.25 && isOnePiece(picture)) return QStringLiteral("whole");
+    return lightnessOf(picture) > 0.35f ? QStringLiteral("dark") : QStringLiteral("light");
+}
+
+QString launcherPieceOf(const QImage &picture, bool symbolic)
+{
+    if (isOnePiece(picture)) return symbolic ? QStringLiteral("shape") : QStringLiteral("whole");
+    if (symbolic) return QStringLiteral("symbol");
+    return lightnessOf(picture) > 0.6f ? QStringLiteral("dark") : QStringLiteral("light");
+}
+
 } // namespace ArchDock

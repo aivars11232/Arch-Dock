@@ -1,5 +1,54 @@
 # Arch Dock current state
 
+## The power button on a lightsaber's handle — 2026-12-25 (after 0.1.1-58)
+
+On an Arch Dock bar wearing a blade of light, Plasma's power widget
+(Lock/Logout) and its user switcher stand on the hilt with the application
+launcher, next to each other as round pieces that are its end (on the twin
+blade its middle); the hilt is longer by a step for each past the first. They
+stand there wherever they are in the bar's order, which only says which comes
+first, and nothing else ever does. The power widget is one button there: a
+click lets its others come out of it, in a line into the screen. In any other
+look all are widgets in the row as before.
+
+- **Which stand there**: `pieceSlots` in the bar's `main.qml`, by the bar's
+  order: the first launcher, power widget and user switcher. Each such widget
+  has a piece of its own (`startPiece`) that takes its clicks and its drag. In
+  edit mode one is dragged to another's place (`planPiece`), nowhere else.
+- **How they are drawn**: the bar tells the dock (`barWidgetPlaces`: `cap`,
+  `piece`, `button`), the dock tells the scene (`PanelScene.hiltPieces`), and
+  `DecorationScene.withPieces` makes the hilt so much longer. How an icon
+  becomes a piece is told by `IconPicture`'s `launcherPieceOf` and
+  `hiltPieceOf`: itself, cut round (a photo), or on a light or dark plate.
+  `barLauncherPlace.places` says where each stands, in the bar's pixels, with
+  the few the band starts in from the bar's end (`barMargin`): without them the
+  launcher's clickable spot lay 4 pixels beside the drawn one.
+- **What comes out**: `SessionButtons.qml` reads the widget's buttons and
+  presses them; `HiltButtons.qml` is the window they come out in, drawn by
+  `HiltButtons2D` (`DecorationScene.buttonsOut`). KWin moves any ordinary
+  window, and Plasma's popups, out of the strip a panel reserves, so this one
+  is a popup of the bar's window that asks for no adjustment
+  (`_q_waylandPopupConstraintAdjustment`). It feels the pointer only over the
+  buttons (`WindowInputShape`), which also puts their names beside the line and
+  not over the next button.
+- **Icons of one's own** for them: from the right-click menu, kept with the
+  widget's settings (`BarCorona::ownIcons`, group `ArchDockIcons`).
+- **Right-click on a bar's widget** opened the dock's menu on every Arch Dock
+  bar: Plasma opens that of the first widget it finds under the pointer, and
+  the dock lies under the whole bar. It now has a mask with the other widgets
+  left out (`dockMask`).
+- **Testing**: Plasma's session module acts on the real session over the system
+  bus, even from a private desktop. The buttons are only ever clicked with a
+  stand-in for it, on a desktop without a system bus.
+
+Tests: `test_whatStandsOnAHiltIsAPartOfIt`,
+`test_theHiltIsLongerForAnotherPiece`, `test_buttonsComeOutOfAHilt`
+(tst_DecorationScene), `test_iconsStayOffAHilt` (tst_PanelScene),
+`test_thePowerButtonOpensTheOthers`, `test_aSinglePowerButtonIsItself`,
+`test_powerButtonsTakeIconsOfOnesOwn` (tst_BarView), `whatAnIconsPictureShows`
+(IconModelTest), `dockWindowsAndBarPopupsFollowTheirRules`
+(PanelWindowCapabilityTest).
+
 ## Bug scan of the changes since 0.1.1-57 — 2026-12-25
 
 The changes since the release were read four times more for faults, part by
@@ -48,11 +97,10 @@ Worth knowing when changing this code:
   `freeRooms`), and what the plan leaves out, a group without icons, goes back
   behind what it stood behind (`applyPlan`). Play any change here through with
   random drags before it goes in: that found faults which reading had missed.
-- **A bar with a lightsaber**: `clearOfMouth` keeps a widget whole on the hilt
-  or whole past it, and a spacer counts the room its widgets need past the
-  hilt (`rowRoom`'s `pastHilt`), small widgets between it and those standing up
-  to the hilt's end. A launcher that would come first stands on the look's start
-  piece or in the hilt, and the others stay where they are (`atStart`). In edit
+- **A bar with a lightsaber**: everything in the row stands past the hilt
+  (`leadOf`), and a spacer counts the room what follows it needs for that
+  (`rowRoom`'s `pastHilt`). A launcher that would come first stands on the
+  look's start piece, and the others stay where they are (`atStart`). In edit
   mode a bar that rests closed is open; a widget dragged holds it open
   (`barWidgetMoving`).
 - **Nothing moves at rest**: a blade drawn in keeps no clock running, nor do
@@ -151,9 +199,8 @@ Handle place (`panelDecorationHandlePlace`: 0 to 1 along the panel).
   `DecorationScene.hiltPlaceOnBar` puts it on free room, between two icons, or
   under widgets only where the bar has no room for its icons to part
   (`barRoomToPart`).
-- Icons never stand on a hilt; of a bar's widgets only its launcher and one no
-  longer than the bar is deep, and neither the tray nor what shows application
-  icons (`smallWidget`, `keepsOffHilt`).
+- Icons never stand on a hilt; of a bar's widgets only its launcher, and since
+  0.1.1-58 the power widget and the user switcher (see the section on them).
 - The sides are offered for a single blade on a layout with two ends, the place
   for a twin one on a straight row.
 - Panel Studio's picture of a bar (`LivePanelPreview`: `barHiltRoom`,
@@ -192,19 +239,18 @@ and those Plasma holds have no launcher.
 - `DecorationCatalogue`: `hilt.launcher` (`at`, `size`) says where; parts
   marked `launcher` (`true`, `"whole"`, `"plate"`, `false`) are drawn with a
   launcher, with one whose icon holds together, with one in loose pieces, or
-  without one only (`DecorationScene.partsFor`). A part marked `opens` leaves
-  nothing of what lies under it.
-- `choices.launcher` carries the icon to `DecorationBaker`, which reads it on
+  without one only (`DecorationScene.withPieces`, `partsFor`). A part marked
+  `opens` leaves nothing of what lies under it.
+- `choices.hiltPieces` carries the icon to `DecorationBaker`, which reads it on
   the decorations' thread (`IconPicture`, shared with `IconModel`), puts one
   in loose pieces on a plate (`isOnePiece`; dark under a light icon,
   `lightnessOf`) and hands it to `bakeDecoration`: an element's `icon`
   "picture" has its outline and colours, "shape" (a symbolic icon) its outline
   alone, in the hilt's metal.
-- `PanelScene.hiltLauncherIcon` comes from the dock; only the bar's own
-  surface gets it (`barDecorationChoices`), not its stands. `barLauncherPlace`
-  tells the bar where the button stands. A middle hilt keeps no room for a
-  menu at the bar's start, and a launcher dropped on it stands in it
-  (`planMove`). In edit mode a spacer over it shows only the bar's own
+- `PanelScene.hiltPieces` comes from the dock; only the bar's own surface gets
+  it (`surfaceDecorationChoices`), not its stands. `barLauncherPlace` tells the
+  bar where the button stands. A middle hilt keeps no room for a menu at the
+  bar's start. In edit mode a spacer over it shows only the bar's own
   see-through mark, not the full block Plasma's spacer draws.
 - `DecorationJob.prepare` measures the decoration as without a launcher: its
   icon is higher than the hilt and would make the clock and the tray larger.
@@ -218,7 +264,7 @@ The glow's outermost light ended at the 3D view's border with a step of 3.3 of
 255 at full strength; `glow.frag` takes a trace (0.0004) off it: 2.0 (0.1.1-57:
 2.3).
 
-Tests: `test_aLaunchersIconIsAPartOfTheHilt`, `test_iconsStayOffAHilt`,
+Tests: `test_whatStandsOnAHiltIsAPartOfIt`, `test_iconsStayOffAHilt`,
 `aPartTakesAnIconsShapeAndColours`, `anOpeningClearsWhatLiesUnderIt`,
 `whatAnIconsPictureShows`, `panelGlowShinesRoundThePanelNotThroughIt`.
 

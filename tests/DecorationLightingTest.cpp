@@ -98,7 +98,7 @@ private slots:
         QElapsedTimer timer;
         timer.start();
         // A third file: the icon a part of it is shaped as.
-        const DecorationBake bake = bakeDecoration(scene, materials(), 1, 3'000'000, {}, QImage(QString::fromLocal8Bit(parts.value(2))));
+        const DecorationBake bake = bakeDecoration(scene, materials(), 1, 3'000'000, {}, {QImage(QString::fromLocal8Bit(parts.value(2)))});
         qInfo("lit in %lld ms, layers %s", timer.elapsed(), qPrintable(QStringList(bake.layers.keys()).join(u',')));
         QVERIFY(bake.error.isEmpty());
         // The design pictures' background, the base and every layer over it.
@@ -162,7 +162,7 @@ private slots:
         part.insert(QStringLiteral("icon"), QStringLiteral("picture"));
         part.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#20c020")}});
         const auto lit = [&](const QJsonObject &element, const QImage &picture) {
-            return bakeDecoration(sceneOf({element}, QRect(0, 0, 240, 160)), materials(), 1, 3'000'000, {}, picture);
+            return bakeDecoration(sceneOf({element}, QRect(0, 0, 240, 160)), materials(), 1, 3'000'000, {}, {picture});
         };
         const QString base = QStringLiteral("base");
         const DecorationBake coloured = lit(part, icon);
@@ -181,6 +181,17 @@ private slots:
         QVERIFY2(metal.alpha() > 240 && metal.green() > 2 * metal.red(), qPrintable(metal.name(QColor::HexArgb)));
         // Nothing is drawn of an icon that could not be read.
         QVERIFY(pixel(lit(part, {}), base, {95, 85}).green() < 40);
+
+        // Of several icons it is the one it counts to, and one that fills its
+        // place is as tall as that, its sides cut off.
+        part.insert(QStringLiteral("icon"), QStringLiteral("picture"));
+        part.insert(QStringLiteral("piece"), 1);
+        part.insert(QStringLiteral("fills"), true);
+        QImage other(80, 40, QImage::Format_ARGB32_Premultiplied);
+        other.fill(QColor(30, 200, 30));
+        const DecorationBake filled = bakeDecoration(sceneOf({part}, QRect(0, 0, 240, 160)), materials(), 1, 3'000'000, {}, {icon, other});
+        const QColor edge = pixel(filled, base, {120, 50});
+        QVERIFY2(edge.alpha() > 240 && edge.green() > 2 * edge.red(), qPrintable(edge.name(QColor::HexArgb)));
     }
 
     // An opening leaves nothing of what lies under it, nor of its light, and

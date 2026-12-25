@@ -76,6 +76,13 @@ public:
     bool keepRestoredWidget(const QString &barId, Plasma::Applet *applet, const QString &key);
     // A bar's widget taken out with its remove button in edit mode.
     Q_INVOKABLE void removeWidget(QObject *containment, QObject *applet);
+    // The icons the viewer chose for the buttons of a bar's power widget, or
+    // for its user switcher, by the button's name there. They are kept with the
+    // widget's own settings, and go where those go. A picture whose file is
+    // gone is left out.
+    Q_INVOKABLE QVariantMap ownIcons(QObject *applet) const;
+    // No icon lets go of the one chosen.
+    Q_INVOKABLE void setOwnIcon(QObject *applet, const QString &button, const QString &icon);
     // Plasma's own widget explorer page, which a bar's widget window holds.
     Q_INVOKABLE QUrl widgetExplorerUrl() const;
     // Puts a bar's widget window, before it is shown, on the screen the bar's

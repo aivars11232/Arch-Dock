@@ -218,6 +218,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     renderers/PanelProcedural2D.qml
     renderers/PanelDecoration2D.qml
     renderers/StandPiece2D.qml
+    renderers/HiltButtons2D.qml
     renderers/PanelSkin2D.qml
     renderers/PanelSkinLayer2D.qml
     renderers/PanelBaked25D.qml)

@@ -158,7 +158,7 @@ Node {
     readonly property var hiltSeen: {
         solid.sceneTransform
         cameraTransform
-        const hilt = ready && project ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices), path, halfWidth,
+        const hilt = ready && project ? DecorationScene.hiltOnPath(DecorationScene.hiltAsAsked(entry, choices), path, halfWidth,
                                                                          pathEnds) : null
         if (!hilt) return null
         const seen = function(point) { return project(solid.mapPositionToScene(Qt.vector3d(point.x, -point.y, 0))) }

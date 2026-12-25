@@ -678,23 +678,47 @@ TestCase {
         // The bar's launcher stands as that end piece, and only the hilt on
         // the bar itself is made for it.
         const half1 = one.barWidgetRoom.start
-        fuzzyCompare(one.barLauncherPlace.at, 0.72 * half1, 0.01)
+        // The band starts 4 pixels in from the bar's end, and that with it.
+        compare(one.barLauncherPlace.places.length, 1)
+        fuzzyCompare(one.barLauncherPlace.places[0], 4 + 0.72 * half1, 0.01)
         fuzzyCompare(one.barLauncherPlace.size, 1.44 * half1, 0.01)
-        compare(one.surfaceDecorationChoices.launcher, undefined)
-        one.hiltLauncherIcon = "start-here"
-        compare(one.surfaceDecorationChoices.launcher, "start-here")
-        compare(one.decorationChoices.launcher, undefined)
+        compare(one.surfaceDecorationChoices.hiltPieces, undefined)
+        const plainHilt = one.barHiltSpan[1]
+        const menu = { icon: "start-here", button: false }, power = { icon: "system-shutdown", button: true }
+        one.hiltPieces = JSON.stringify([menu])
+        compare(one.surfaceDecorationChoices.hiltPieces, [menu])
+        compare(one.decorationChoices.hiltPieces, undefined)
         compare(one.barEndCaps.start, 1.55 * half1)
+        tryVerify(function() { return one.barHiltSpan[1] > plainHilt + 0.4 * half1 }, 5000)
+        // The power widget's button is the next piece, the hilt longer by it;
+        // the band stays as wide. Those that come out of it are drawn as the
+        // hilt is.
+        const hilt1 = one.barHiltSpan[1], longer = 1.6 * half1
+        one.hiltPieces = JSON.stringify([menu, power])
+        fuzzyCompare(one.barLauncherPlace.places[0], 4 + 0.72 * half1, 0.01)
+        fuzzyCompare(one.barLauncherPlace.places[1], 4 + 0.72 * half1 + longer, 0.01)
+        fuzzyCompare(one.barEndCaps.start, 1.55 * half1 + longer, 0.01)
+        tryVerify(function() { return Math.abs(one.barHiltSpan[1] - hilt1 - longer) < 2 }, 5000)
+        compare(one.barWidgetRoom.start, half1)
+        compare(one.barLauncherPlace.look.decoration, "plasma-blade-blue")
+        fuzzyCompare(one.barLauncherPlace.look.halfWidth, half1, 0.01)
+        compare(one.barLauncherPlace.look.choices.hiltPieces, undefined)
+        one.hiltPieces = JSON.stringify([menu])
         // In the middle of a hilt there, and then no room is kept for it at
         // the bar's start.
         tryVerify(function() { return along.barLauncherPlace !== null }, 5000)
-        fuzzyCompare(along.barLauncherPlace.at, (along.barHiltSpan[0] + along.barHiltSpan[1]) / 2, 0.01)
+        fuzzyCompare(along.barLauncherPlace.places[0], (along.barHiltSpan[0] + along.barHiltSpan[1]) / 2, 0.01)
         compare(along.barEndCaps.start, 0)
+        const parted = along.hiltHalfLength(40)
+        along.hiltPieces = JSON.stringify([menu, power])
+        fuzzyCompare(along.hiltHalfLength(40) - parted, 0.88 * 40 / 1.7, 0.01, "it grows both ways")
+        fuzzyCompare(along.barLauncherPlace.places[1] - along.barLauncherPlace.places[0], 1.76 * along.barWidgetRoom.start, 0.01)
+        along.hiltPieces = "[]"
         compare(edge.barLauncherPlace, null, "no bar, no launcher")
         const hull = createScene(Object.assign({ panelDefinition: definition({
             panelDecoration: "raptor-hull", panelDecorationAnimation: false }) }, bar))
-        hull.hiltLauncherIcon = "start-here"
-        compare(hull.surfaceDecorationChoices.launcher, undefined)
+        hull.hiltPieces = JSON.stringify([menu])
+        compare(hull.surfaceDecorationChoices.hiltPieces, undefined)
         compare(hull.barLauncherPlace, null)
         // How light the bar is is not measured on the hilt alone.
         tryVerify(function() { return one.surfaceLightness >= 0 }, 5000)
@@ -1115,7 +1139,7 @@ TestCase {
         verify(!one.runsBack)
         compare(other.barLength, one.barLength)
         compare(JSON.stringify(other.barEndCaps), JSON.stringify(one.barEndCaps))
-        fuzzyCompare(other.barLauncherPlace.at, other.barLength - one.barLauncherPlace.at, 0.01)
+        fuzzyCompare(other.barLauncherPlace.places[0], other.barLength - one.barLauncherPlace.places[0], 0.01)
         fuzzyCompare(other.barHiltSpan[1], other.barLength, 0.01)
         fuzzyCompare(other.barHiltSpan[1] - other.barHiltSpan[0], one.barHiltSpan[1], 3)
         // The groups in their own order, and each one's first icon last.

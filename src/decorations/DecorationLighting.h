@@ -52,11 +52,12 @@ struct DecorationBake
 // are made at `scale` device pixels per scene pixel, smaller if they would
 // exceed `maximumPixels`. `cancelled`, when given, is asked now and then
 // whether the pictures are still wanted; when it says no, the bake stops
-// with the error "cancelled". `icon` is the picture an element shaped as an
-// icon (its `icon`) takes its outline and its colours from.
+// with the error "cancelled". `icons` are the pictures the elements shaped as
+// icons (their `icon`) take their outlines and colours from, each the one its
+// `piece` counts to, or the first.
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal scale,
                               qsizetype maximumPixels = 3'000'000,
-                              const std::function<bool()> &cancelled = {}, const QImage &icon = {});
+                              const std::function<bool()> &cancelled = {}, const QList<QImage> &icons = {});
 
 // A decoration's surfaces before any light, for a renderer that lights them
 // itself (a 3D scene, as it turns): the same stacked field bakeDecoration

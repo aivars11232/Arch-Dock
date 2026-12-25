@@ -9,6 +9,7 @@
 
 #include <QAction>
 #include <QDebug>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QScreen>
@@ -25,6 +26,8 @@ namespace
 constexpr const char *BarIdKey = "archDockBar";
 // Where a widget keeps the key its bar's record knows it by.
 constexpr const char *WidgetKeyEntry = "archDockWidget";
+// The group in a widget's settings that keeps the icons chosen for its buttons.
+constexpr const char *OwnIconsGroup = "ArchDockIcons";
 // Where the layout keeps what the bars taken away held, and the widgets taken
 // out of bars that stay: a group for each bar by its id, and there the bars'
 // ids, the last kept last. In a bar's group its widgets' settings are kept by
@@ -635,6 +638,34 @@ bool BarCorona::keepRestoredWidget(const QString &barId, Plasma::Applet *applet,
     rememberWidget(applet, key);
     requireConfigSync();
     return true;
+}
+
+QVariantMap BarCorona::ownIcons(QObject *applet) const
+{
+    QVariantMap icons;
+    const auto *widget = qobject_cast<Plasma::Applet *>(applet);
+    if (!widget)
+        return icons;
+    const KConfigGroup kept = widget->config().group(QString::fromLatin1(OwnIconsGroup));
+    const QStringList buttons = kept.keyList();
+    for (const QString &button : buttons)
+        if (const QString icon = kept.readEntry(button, QString()); !icon.isEmpty()
+            && (!icon.startsWith(QLatin1Char('/')) || QFileInfo::exists(icon)))
+            icons.insert(button, icon);
+    return icons;
+}
+
+void BarCorona::setOwnIcon(QObject *applet, const QString &button, const QString &icon)
+{
+    const auto *widget = qobject_cast<Plasma::Applet *>(applet);
+    if (!widget || button.isEmpty())
+        return;
+    KConfigGroup kept = widget->config().group(QString::fromLatin1(OwnIconsGroup));
+    if (icon.isEmpty())
+        kept.deleteEntry(button);
+    else
+        kept.writeEntry(button, icon);
+    requireConfigSync();
 }
 
 QUrl BarCorona::widgetExplorerUrl() const

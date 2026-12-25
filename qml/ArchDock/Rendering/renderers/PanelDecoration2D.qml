@@ -176,7 +176,7 @@ Item {
     // (DecorationScene.hiltOnPath), turned as the drawing is.
     readonly property var hilt: {
         const lies = rendererReady && !inBar && entry && entry.hilt && !DecorationScene.wornOn(entry, layout)
-            ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices),
+            ? DecorationScene.hiltOnPath(DecorationScene.hiltAsAsked(entry, choices),
                   Object.assign({}, plainPath, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({})),
                   decorationBaker.drawnHalfWidth > 0 ? decorationBaker.drawnHalfWidth : halfWidth, pathEnds) : null
         if (!lies || drawingTurn === 0) return lies

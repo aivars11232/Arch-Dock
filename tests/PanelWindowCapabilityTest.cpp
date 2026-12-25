@@ -21008,7 +21008,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     // In edit mode a spacer's own full block is not shown: it hid a hilt, and
     // the launcher in it, under a spacer. The bar's see-through mark is.
     QVERIFY(sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified()
-                .contains(QStringLiteral("value: slot.iconDrawnByDock || (slot.spacer && root.editing) ? 0 : 1")));
+                .contains(QStringLiteral("value: slot.iconDrawnByDock || (slot.sessionWidget && root.pieceSlots.includes(slot)) "
+                                                "|| (slot.spacer && root.editing) ? 0 : 1")));
     // The line where a popup meets its bar is placed by the popup's padding,
     // as in Plasma's own popup container (there are no such margins: the
     // line was never drawn), with a pixel of room beside the content.
@@ -21065,30 +21066,34 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
                 .match(barSource).captured(1);
         };
         const QString noRoom = captured(QStringLiteral("readonly property bool takesNoRoom: ([^\\n]*)\\n"));
-        const QString launcher =
-            captured(QStringLiteral("readonly property Item launcherSlot: (\\{.*?\\n    \\})\\n"));
+        const QString pieces =
+            captured(QStringLiteral("readonly property var pieceSlots: (\\{.*?\\n    \\})\\n"));
         const QString endSlot = captured(QStringLiteral("\\n    (function endSlot\\(.*?\\n    \\})\\n"));
-        QVERIFY(!noRoom.isEmpty() && !launcher.isEmpty() && !endSlot.isEmpty());
+        QVERIFY(!noRoom.isEmpty() && !pieces.isEmpty() && !endSlot.isEmpty());
         QJSEngine script;
         // The bar's places by name, each with its applet's plugin or, for a
         // group, the length of its icons: which are first, last and on the
         // start piece, of a look that has one, of a look without, and of a
-        // blade whose hilt farther along the bar takes the launcher.
+        // blade, whose hilt has the first launcher, power widget and user
+        // switcher wherever they are along the bar.
         const QJSValue ends = script.evaluate(QStringLiteral(R"JS((function(places) {
 const takesNoRoom = function(dying, group, groupLength) { return %1 };
 const row = { children: places.map(function(it, place) {
     const group = typeof it[1] === "number";
-    return { token: it[0], place: place, group: group, plasmaApplet: group ? null : { pluginName: it[1] },
+    return { token: it[0], place: place, group: group,
+             plasmaApplet: group ? null : { pluginName: it[1] },
              takesNoRoom: takesNoRoom(it[2] === "going", group, group ? it[1] : 0) };
 }).concat([{}]) };
-const launcherOf = function(endCaps, launcherPlace, launcherPlugins) %2;
+const launcherPlugins = ["menu", "other menu"], sessionPlugins = ["power", "people"], root = { launcherPlugins: launcherPlugins };
+const isLauncher = %4;
+const piecesOf = function(endCaps, bladeHilt) %2;
 const named = function(slot) { return slot ? slot.token : "-" };
-return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
-    const launcherSlot = launcherOf({ start: look[0] }, look[1], ["menu"]);
+return [[40, false], [0, false], [0, true]].map(function(look) {
+    const pieceSlots = piecesOf({ start: look[0] }, look[1]);
     const endSlot = (%3);
-    return [named(launcherSlot), named(endSlot(false)), named(endSlot(true))].join(" ");
+    return [pieceSlots.map(named).join("+") || "-", named(endSlot(false)), named(endSlot(true))].join(" ");
 }).join(", ");
-}))JS").arg(noRoom, launcher, endSlot));
+}))JS").arg(noRoom, pieces, endSlot, captured(QStringLiteral("\\n    (function isLauncher\\(.*?\\n    \\})\\n"))));
         QVERIFY2(ends.isCallable(), qPrintable(ends.toString()));
         const auto endsOf = [&](const QString &places)
         {
@@ -21101,8 +21106,15 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
                  QStringLiteral("1 group:b 2, - 1 2, 1 group:b 2"));
         QCOMPARE(endsOf(QStringLiteral("[['group:a', 156], ['2', 'clock'], ['group:b', 48, 'going']]")),
                  QStringLiteral("- group:a 2, - group:a 2, - group:a 2"));
+        QCOMPARE(endsOf(QStringLiteral("[['1', 'power'], ['2', 'menu'], ['group:a', 156]]")),
+                 QStringLiteral("- 1 group:a, - 1 group:a, 1+2 group:a group:a"));
+        QCOMPARE(endsOf(QStringLiteral(
+                     "[['1', 'menu'], ['group:a', 156], ['2', 'power'], ['3', 'other menu'], ['4', 'power']]")),
+                 QStringLiteral("1 group:a 4, - 1 4, 1+2 group:a 4"));
+        QCOMPARE(endsOf(QStringLiteral("[['group:a', 156], ['1', 'people'], ['2', 'menu'], ['3', 'power']]")),
+                 QStringLiteral("- group:a 3, - group:a 3, 1+2+3 group:a group:a"));
         // The same decides whether a place is shown.
-        QVERIFY(barItem.contains(QStringLiteral("visible: !takesNoRoom && root.launcherSlot !== slot")));
+        QVERIFY(barItem.contains(QStringLiteral("visible: !takesNoRoom && !root.pieceSlots.includes(slot)")));
     }
     // The launcher dragged to the look's start piece: dropped on another
     // widget it is taken away from among them, and its old place closes up;
@@ -21110,8 +21122,8 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
     // fills reaches past a hilt before it, whatever follows it, a spacer of a
     // set length counted in; it takes the room beside it, and what was saved
     // there does not come back; and an icon gap stays free before a group of
-    // icons. A small widget let go across the hilt's mouth stands an icon gap
-    // past it, and a launcher left first by the move goes to the start piece.
+    // icons. A widget let go on the hilt stands an icon gap past it, and a
+    // launcher left first by the move goes to the start piece.
     // Widgets of broken lengths let go where they stand save no room, on a
     // flipped bar neither. What fills shares the bar's room by the least it
     // asks for, spacers evenly, each in whole pixels. A spacer let go between
@@ -21131,18 +21143,20 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(R"JS((function() {
 const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true, takesNoRoom: false,
-    ownAlong: width, preferredAlong: width, editRoom: 0, trail: 0, lead: 0, spacer: false, fillsAlong: false, filler: false, smallWidget: false, group: false,
+    ownAlong: width, preferredAlong: width, editRoom: 0, trail: 0, lead: 0, spacer: false, fillsAlong: false, filler: false, group: false,
     plasmaApplet: { pluginName: token } }, own || {});
 const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, preferredAlong: 1 };
-const row = { children: [] }, startCap = null;
-const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, launcherPlace: null, launcherSlot: null, launcherAtStart: false,
+const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
+const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
-    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayApplet: null, nearEnd: slot => slot.x };
+    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayApplet: null, nearEnd: slot => slot.x,
+    along: point => point.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
-root.leadOf = %1; root.keepsOffHilt = %2; root.clearOfMouth = %3; root.planMove = %4; root.wholeRoom = %5; root.roomAfter = %6; root.spansBefore = %7;
-Object.defineProperty(root, "rowRoom", { get: function() { %8 } });
-Object.defineProperty(root, "fillLengths", { get: function() { %9 } });
+root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
+root.isLauncher = %8; root.planPiece = %9;
+Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
+Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
 const dropped = function(iconsAt, pointer) {
     const icons = slot("icons", 0, iconsAt, 160, { group: true, plasmaApplet: null });
     const menu = slot("menu", 1, iconsAt + 160, 52), clock = slot("clock", 2, iconsAt + 212, 60);
@@ -21153,11 +21167,11 @@ const dropped = function(iconsAt, pointer) {
 root.hiltEnd = 0;
 const plans = [dropped(20, 40), dropped(400, 200)];
 root.hiltEnd = 151;
-const clock = (place, x) => slot("clock", place, x, 48, { smallWidget: true });
+const clock = (place, x) => slot("clock", place, x, 48);
 const icons = (place, x) => slot("icons", place, x, 160, { group: true, plasmaApplet: null });
 const set = (place, length) => slot("set", place, 0, length, { spacer: true });
 for (const after of [[], [set(2, 30), clock(3, 0), icons(4, 0)], [set(2, 300), clock(3, 0)], [clock(2, 0), set(3, 300), icons(4, 0)], [clock(2, 0)]]) {
-    row.children = [clock(0, 0), slot("fills", 1, 0, 0, filler)].concat(after);
+    row.children = [slot("fills", 1, 0, 0, filler)].concat(after);
     plans.push(root.rowRoom.fills.pastHilt);
 }
 // The clock let go over its own place, and moved toward what follows it.
@@ -21200,17 +21214,29 @@ for (const [least, most] of [[1, 150], [1, Infinity], [48, Infinity], [500, 600]
     const lengths = root.fillLengths;
     plans.push(lengths.one + " " + lengths.two + " " + lengths.media);
 }
+// The launcher and the power widget on a blade's hilt change places with each
+// other there, whatever stands between them in the bar's order, and leave it for
+// no other place.
+const hilt = [slot("menu", 0, 0, 44), slot("power", 3, 0, 44)];
+Object.assign(root, { hiltSpan: [0, 200], hiltEnd: 200, bladeHilt: true, launcherPlace: { places: [30, 80], size: 44 },
+    pieceSlots: hilt, launcherAtStart: true, pieceMiddle: index => root.launcherPlace.places[index],
+    drawnSpans: () => [icons(1, 400), clock(2, 700)].map(child => ({ slot: child, start: child.x, end: child.x + child.width })) });
+for (const [moving, pointer] of [[hilt[0], 85], [hilt[1], 10], [hilt[0], 40], [hilt[1], 500]]) {
+    const plan = root.planMove(moving, 0, pointer);
+    plans.push(plan ? plan.at + " " + plan.sequence.map(slot => slot.token).join(" ") : "stays");
+}
 return plans.join(" / ");
-})())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
-             taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")), taken(QStringLiteral("roomAfter")),
-             taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")), worked(QStringLiteral("fillLengths"))));
-        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 81 / 0 / 111 / 111"
+})())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")),
+             taken(QStringLiteral("roomAfter")), taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")),
+             worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece"))));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
-                                                 " / true 915 fills 0, clock 0, icons 0 / 159 clock 159, tray 293"
+                                                 " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
                                                  " / 500 menu 0, tray 248, clock 80 / 0 fills 0, clock 0, tray 0"
                                                  " / fills clock tray new / fills clock new tray / fills clock tray new"
                                                  " / 48 clock 0, tray 0, note 20 / 48.4 clock 0, tray 0, note 20"
-                                                 " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"));
+                                                 " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"
+                                                 " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands
@@ -21240,10 +21266,9 @@ return done.join(", ");
     }
     // The application menu on the look's start piece is dragged out of edit
     // mode as a widget in the row is: its place there is hidden, so the start
-    // piece takes the drag, by the same rules, and ends it for the place it
-    // began with, which the drop may take off the start piece.
+    // piece takes the drag, by the same rules.
     {
-        const qsizetype from = barItem.indexOf(QStringLiteral("id: startCap visible"));
+        const qsizetype from = barItem.indexOf(QStringLiteral("id: piece readonly property int index"));
         const qsizetype to = barItem.indexOf(QStringLiteral("EditButton {"), from);
         QVERIFY(from >= 0 && to > from);
         const QString startPiece = barItem.mid(from, to - from);
@@ -21252,14 +21277,14 @@ return done.join(", ");
             "PointerHandler.CanTakeOverFromHandlersOfDifferentType");
         QCOMPARE(barItem.count(hold), 3);
         QVERIFY(startPiece.contains(QStringLiteral("DragHandler { target: null "
-            "enabled: !root.editing && root.launcherSlot !== null ") + hold));
+            "enabled: !root.editing ") + hold));
         // A blade's hilt is held by the same rules, and slid along the bar.
         const QString hiltHeld = barItem.mid(barItem.indexOf(QStringLiteral("DragHandler { target: null ") + hold), 900);
         for (const QString &code : {QStringLiteral("root.takeHilt("), QStringLiteral("root.slideHilt(")})
             QVERIFY2(hiltHeld.contains(code), qPrintable(QStringLiteral("The hilt is no longer slid by: ") + code));
         for (const QString &code : {
-                 QStringLiteral("dragged = root.launcherSlot root.beginMove(dragged, "),
-                 QStringLiteral("root.dragMove(dragged, "), QStringLiteral("root.endMove(dragged, ")})
+                 QStringLiteral("root.beginMove(slot, "), QStringLiteral("root.dragMove(slot, "),
+                 QStringLiteral("root.endMove(slot, ")})
             QVERIFY2(startPiece.contains(code), qPrintable(QStringLiteral("The start piece no longer has: ") + code));
     }
     // A bar's menu entry for edit mode says which way it goes: on every bar
@@ -21278,7 +21303,7 @@ return done.join(", ");
     {
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(
-            "({ launcherSlot: null, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
+            "({ pieceSlots: [], firstSlot: { place: 1 }, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
             "   appletOrder: ['10', '5', '9'] })"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
             "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
@@ -21330,6 +21355,19 @@ return done.join(", ");
                  QStringLiteral("group:b;10;group:a;9 group:b:40;10:12"));
         QCOMPARE(movedRound({"group:b", "10", "9"}, {"9", "10"}), QStringLiteral("9;group:b;10 group:b:40;10:12"));
         QCOMPARE(movedRound({"10", "9", "group:b"}, {"9", "10"}), QStringLiteral("9;10;group:b 10:12;group:b:40"));
+        // What stands on the start piece before all in the row stays first,
+        // unless the plan gives its place to another; a piece of a hilt that
+        // is farther on in the bar's order keeps its place there.
+        const QJSValue piece = script.evaluate(QStringLiteral("({ token: '10', place: 0, plasmaApplet: { id: 10 } })"));
+        QJSValue(bar).setProperty(QStringLiteral("pieceSlots"), script.evaluate(QStringLiteral("(piece => [piece])")).call({piece}));
+        QCOMPARE(movedRound({"10", "group:a", "9"}, {"9", "group:a"}), QStringLiteral("10;9;group:a 10:12"));
+        const QJSValue takes = script.evaluate(QStringLiteral(
+            "(function(moving, held) { return { sequence: [moving, held, { token: 'group:a' }], gaps: {} } })")).call({slot, piece});
+        QVERIFY(!barFunction(QStringLiteral("applyPlan")).call({slot, takes}).isError());
+        QCOMPARE(plasmoid.property(QStringLiteral("configuration")).property(QStringLiteral("Arrangement")).toString(),
+                 QStringLiteral("9;10;group:a"));
+        QJSValue(piece).setProperty(QStringLiteral("place"), 2);
+        QCOMPARE(movedRound({"group:a", "9", "10"}, {"9", "group:a"}), QStringLiteral("9;group:a;10 10:99"));
     }
     // The outline of where a dragged widget lands goes with the widget, also
     // when that is taken off the bar meanwhile.

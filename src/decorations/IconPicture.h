@@ -61,5 +61,20 @@ QImage withoutEmptyRoom(const QImage &picture);
 bool isOnePiece(const QImage &picture);
 // How light what it shows is on average, 0 to 1.
 float lightnessOf(const QImage &picture);
+// How much of its box it fills, 0 to 1, a picture without empty room round it.
+float fillOf(const QImage &picture);
+// Whether it is one grey throughout, black or white, as a symbol without
+// colours of its own is.
+bool isOneGrey(const QImage &picture);
+// How one of a widget's buttons is made a round piece of a blade's hilt
+// (DecorationScene.js, isPiece): a picture filling its box (a face, a
+// photo) cut "round" and a solid icon in one piece "whole", each as the piece
+// itself; any other on a plate: "symbol" for one grey throughout, drawn light
+// on a dark one, else a "dark" or a "light" plate, whichever it shows on.
+QString hiltPieceOf(const QImage &picture);
+// The same for a bar's application launcher: an icon in one piece is the piece
+// itself, "whole", a symbol without colours of its own its "shape" in the
+// hilt's metal; one in loose pieces stands on a plate.
+QString launcherPieceOf(const QImage &picture, bool symbolic);
 
 } // namespace ArchDock
