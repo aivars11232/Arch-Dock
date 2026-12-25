@@ -53,8 +53,11 @@ lightsaber panel rests as its hilt.
 - **A bar's look is whole at its end** when the dock's icons stand last on it.
 - **Collapsed panels hide from windows only.** With no window over it, such a
   panel shows its handle.
-- **About 70 smaller faults** found by reading all changes four times are
-  corrected.
+- **Widgets on a bar stand where you let them go.** Moving one leaves no hole
+  behind and does not push the others along, flexible spacers share the free
+  room evenly, and a group for running apps keeps its place while it is empty.
+- **More than 80 smaller faults**, found by reading the changes again and
+  again, are corrected.
 
 ## 0.1.1-57 — 2026-12-24
 
