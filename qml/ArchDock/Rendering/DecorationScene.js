@@ -1136,8 +1136,9 @@ function freePlace(taken, room, present) {
 // 3D's), to be taken hold of and slid: the middles of its two ends (`from`,
 // `to`), half its thickness (`across`), and the path's own two ends (`first`,
 // `last`), all in the path's pixels. Null for a decoration with none, and on a
-// path that goes round, along which it has nowhere to go.
-function hiltOnPath(decoration, path, halfWidth) {
+// path that goes round, along which it has nowhere to go. `ends`: how far
+// (half-widths) the band is drawn on past the path's ends (DecorationJob).
+function hiltOnPath(decoration, path, halfWidth, ends) {
     const hilt = decoration ? decoration.hilt : null
     const points = path && path.points || []
     if (!hilt || path.closed === true || points.length < 2) return null
@@ -1151,7 +1152,9 @@ function hiltOnPath(decoration, path, halfWidth) {
     if (hilt.at !== "middle") {
         const end = hilt.at === "end", room = Number((decoration.room || [])[end ? 1 : 0]) || 0
         const out = end ? way(points[points.length - 2], last) : way(points[1], first)
-        const start = end ? last : first
+        const past = (Number(ends) || 0) * halfWidth
+        if (endsMeet(points, past, halfWidth)) return null
+        const start = place(end ? last : first, out, past)
         return lies(place(start, out, room * halfWidth), start)
     }
     const total = pathLength(points)
@@ -1164,6 +1167,17 @@ function hiltOnPath(decoration, path, halfWidth) {
         return lies(place(middle, along, -mouth), place(middle, along, mouth))
     }
     return null
+}
+// Whether an open path's two ends meet once it is run on past both by `past`
+// (an arc nearly round): the band is joined there and goes round as one.
+function endsMeet(points, past, halfWidth) {
+    if (!(past > 0) || points.length < 3) return false
+    const first = points[0], last = points[points.length - 1]
+    const gapX = last.x - first.x, gapY = last.y - first.y
+    const second = points[1], before = points[points.length - 2]
+    return (first.x - second.x) * gapX + (first.y - second.y) * gapY > 0
+        && (last.x - before.x) * -gapX + (last.y - before.y) * -gapY > 0
+        && Math.hypot(gapX, gapY) < 2 * past + Math.max(0, Number(halfWidth) || 0)
 }
 function pathLength(points) {
     let total = 0
@@ -1214,9 +1228,12 @@ function hiltPlaceOnBar(at, groups, widgets, size, room, half, length, parts, no
         return !best || away < best.away ? { group: group, away: away } : best
     }, null)
     const own = now && now.group ? groups.find(function(group) { return group.id === now.group }) : null
-    const full = now && now.full >= 0 && Math.abs(at - now.full) < 2 * half ? now.full : -1
+    // Parting makes a bar that fits what it holds longer, by the whole room
+    // round one icon, and the place wanted, a share of that length, moves on.
+    const held = own ? Math.max(2 * half, own.count === 1 ? room : 0) + 1 : 0
+    const full = now && now.full >= 0 && Math.abs(at - now.full) < held ? now.full : -1
     if (own && over(own)) return parted(own, -1)
-    if (own && parts && full >= 0) return parted(nearest.group, full)
+    if (own && full >= 0) return parted(nearest.group, full)
     // It closes up first; everything after it moves back.
     if (own) return { group: "", before: -1, at: at, left: { group: own.id, at: at }, full: -1 }
     const left = now && now.left && now.left.at === at ? now.left : null

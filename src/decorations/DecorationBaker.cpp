@@ -59,6 +59,8 @@ struct Request
     // The application launcher's icon, where a part of the decoration is
     // shaped as it (choices.launcher).
     ArchDock::IconPictureSource icon;
+    // What stands there where that one cannot be read.
+    QImage spareIcon;
     QPointer<DecorationBaker> baker;
 };
 
@@ -73,6 +75,21 @@ void deliver(const Request &request, int index, int count, qreal loop, qreal hal
                                            bake);
         },
         Qt::QueuedConnection);
+}
+
+// Whether newer settings, or none, are wanted by now.
+std::function<bool()> cancelledFor(const Request &request)
+{
+    return [wanted = request.wanted, generation = request.generation]() {
+        return ArchDock::DecorationWorker::stopping() || wanted->load() != generation;
+    };
+}
+
+void fail(const Request &request, const QString &error)
+{
+    ArchDock::DecorationBake failed;
+    failed.error = error;
+    deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
 }
 
 void deliverSolid(const Request &request, qreal halfWidth, const DecorationBaker::Places &places,
@@ -167,7 +184,7 @@ void makeLighter(ArchDock::ReliefMesh &solid, ArchDock::DecorationTubes &tubes, 
         const float wayX = number("dx"), wayY = -number("dy");
         mouths.push_back({wayX, wayY, number("x") * wayX - number("y") * wayY});
     }
-    const float stretch = std::max(4 * pixel, float(surface.halfWidth));
+    const float stretch = std::max(4 * pixel, float(surface.halfWidth) * pixel);
     const auto lines = [&](const float *vertex) {
         std::array<float, 3> line{std::max(0.0f, vertex[1]), 0.0f, 0.0f};
         for (const Mouth &mouth : mouths)
@@ -211,20 +228,15 @@ void makeLighter(ArchDock::ReliefMesh &solid, ArchDock::DecorationTubes &tubes, 
 // made a solid with its surface maps, for a 3D scene.
 void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, const std::function<bool()> &cancelled)
 {
-    const auto fail = [&request](const QString &error) {
-        ArchDock::DecorationBake failed;
-        failed.error = error;
-        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
-    };
     const QJSValue text = job.property(QStringLiteral("sceneText"))
                               .call({QJSValue(request.input), QJSValue(-1.0), QJSValue(halfWidth)});
-    if (text.isError()) return fail(QStringLiteral("scripts-failed: ") + text.toString());
+    if (text.isError()) return fail(request, QStringLiteral("scripts-failed: ") + text.toString());
     const QJsonObject scene = QJsonDocument::fromJson(text.toString().toUtf8()).object();
-    if (scene.isEmpty()) return fail(QStringLiteral("scripts-failed"));
+    if (scene.isEmpty()) return fail(request, QStringLiteral("scripts-failed"));
     auto surface = std::make_shared<ArchDock::DecorationSurface>(ArchDock::decorationSurface(
         scene, request.directory + QStringLiteral("/materials"), request.scale, stillPixels, cancelled));
     if (surface->error == QLatin1String("cancelled") || cancelled()) return;
-    if (!surface->error.isEmpty()) return fail(surface->error);
+    if (!surface->error.isEmpty()) return fail(request, surface->error);
     // Its maps carried past its outline; a soft decoration (a nebula) with no
     // straight wall round it, its edge rounded, the top curving down and the
     // underside up to meet halfway round the outline.
@@ -241,7 +253,7 @@ void makeSolid(const QJSValue &job, const Request &request, qreal halfWidth, con
         request.directory + QStringLiteral("/materials")));
     ArchDock::addPlasma(*tubes, scene.value(QLatin1String("plasma")).toObject());
     if (cancelled()) return;
-    if (solid->indices.empty() && tubes->mesh.indices.empty() && tubes->plasma.indices.empty()) return fail(QStringLiteral("empty-solid"));
+    if (solid->indices.empty() && tubes->mesh.indices.empty() && tubes->plasma.indices.empty()) return fail(request, QStringLiteral("empty-solid"));
     makeLighter(*solid, *tubes, *surface, scene.value(QLatin1String("blades")).toArray().toVariantList());
     if (cancelled()) return;
     QVariantList heights;
@@ -372,74 +384,95 @@ void tellOfIcon(QString &input, const QImage &icon)
     input = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
-// On the worker's thread: the decoration's frames worked out and lit one
-// after another, each handed back as soon as it is lit.
-void bake(ArchDock::DecorationScripts &scripts, Request request)
+// A decoration's frames as they are worked out: what they share, and which
+// is next.
+struct Loop
 {
-    const auto cancelled = [wanted = request.wanted, generation = request.generation]() {
-        return ArchDock::DecorationWorker::stopping() || wanted->load() != generation;
-    };
+    Request request;
+    QImage icon;
+    QPainterPath outline;
+    int frames = 0, next = 0;
+    qreal length = 0, halfWidth = 0;
+    QPointF reach, designed;
+    QJsonValue bounds;
+};
+
+// One frame, handed back as soon as it is lit. The next is a job of its own,
+// at the end of the queue: another panel's first picture, or an icon, does
+// not wait for a whole loop.
+void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
+{
+    const Request &request = loop.request;
+    const std::function<bool()> cancelled = cancelledFor(request);
     if (cancelled()) return;
-    const QImage icon = ArchDock::withoutEmptyRoom(ArchDock::iconPicture(request.icon));
-    if (request.input.contains(QLatin1String("\"launcher\""))) tellOfIcon(request.input, icon);
-    const auto fail = [&request](const QString &error) {
-        ArchDock::DecorationBake failed;
-        failed.error = error;
-        deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
-    };
     QString error;
     const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
-    if (job.isUndefined()) return fail(QStringLiteral("scripts-unavailable: ") + error);
+    if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
+    const QJSValue text = job.property(QStringLiteral("sceneText"))
+                              .call({QJSValue(request.input), QJSValue(loop.frames ? double(loop.next) / loop.frames : -1.0),
+                                     QJSValue(loop.halfWidth)});
+    if (text.isError()) return fail(request, QStringLiteral("scripts-failed: ") + text.toString());
+    QJsonObject scene = QJsonDocument::fromJson(text.toString().toUtf8()).object();
+    if (scene.isEmpty()) return fail(request, QStringLiteral("scripts-failed"));
+    if (loop.frames)
+    {
+        // Every frame of a loop lies in the same box: the first frame's,
+        // with room for what moves out of it.
+        if (loop.next == 0)
+        {
+            QJsonObject box = scene.value(QLatin1String("bounds")).toObject();
+            const double room = std::ceil(loop.halfWidth);
+            box.insert(QStringLiteral("x"), box.value(QLatin1String("x")).toDouble() - room);
+            box.insert(QStringLiteral("y"), box.value(QLatin1String("y")).toDouble() - room);
+            box.insert(QStringLiteral("width"), box.value(QLatin1String("width")).toDouble() + 2 * room);
+            box.insert(QStringLiteral("height"), box.value(QLatin1String("height")).toDouble() + 2 * room);
+            loop.bounds = box;
+        }
+        scene.insert(QStringLiteral("bounds"), loop.bounds);
+    }
+    const DecorationBaker::Places places = placesIn(scene);
+    ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
+        scene, request.directory + QStringLiteral("/materials"), request.scale, loop.frames ? framePixels : stillPixels,
+        cancelled, loop.icon);
+    if (lit.error == QLatin1String("cancelled")) return;
+    if (!loop.outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, loop.outline);
+    const int count = std::max(1, loop.frames);
+    deliver(request, loop.next, count, loop.length, loop.halfWidth, loop.reach, loop.designed, places, lit);
+    if (++loop.next >= count || !lit.error.isEmpty()) return;
+    ArchDock::DecorationWorker::post([loop](ArchDock::DecorationScripts &later) { bakeFrame(later, loop); });
+}
+
+// On the worker's thread: the decoration laid out, and its first frame lit.
+void bake(ArchDock::DecorationScripts &scripts, Request request)
+{
+    const std::function<bool()> cancelled = cancelledFor(request);
+    if (cancelled()) return;
+    Loop loop;
+    loop.icon = ArchDock::withoutEmptyRoom(ArchDock::iconPicture(request.icon));
+    if (loop.icon.isNull()) loop.icon = ArchDock::withoutEmptyRoom(request.spareIcon);
+    if (request.input.contains(QLatin1String("\"launcher\""))) tellOfIcon(request.input, loop.icon);
+    QString error;
+    const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
+    if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
     const QJsonObject prepared =
         QJsonDocument::fromJson(job.property(QStringLiteral("prepare")).call({QJSValue(request.input)}).toString().toUtf8()).object();
     if (prepared.contains(QLatin1String("error")) || prepared.isEmpty())
-        return fail(prepared.value(QLatin1String("error")).toString(QStringLiteral("scripts-failed")));
-    const int frames = prepared.value(QLatin1String("frames")).toInt();
-    const qreal loop = prepared.value(QLatin1String("loop")).toDouble();
-    const qreal halfWidth = prepared.value(QLatin1String("halfWidth")).toDouble();
+        return fail(request, prepared.value(QLatin1String("error")).toString(QStringLiteral("scripts-failed")));
+    loop.frames = prepared.value(QLatin1String("frames")).toInt();
+    loop.length = prepared.value(QLatin1String("loop")).toDouble();
+    loop.halfWidth = prepared.value(QLatin1String("halfWidth")).toDouble();
     // How far the band reaches from its line towards the screen's edge and
     // into the screen, as fitted to an edge panel (none on a free panel).
-    const QPointF reach(prepared.value(QLatin1String("reachIn")).toDouble(),
-                        prepared.value(QLatin1String("reachOut")).toDouble());
+    loop.reach = QPointF(prepared.value(QLatin1String("reachIn")).toDouble(),
+                         prepared.value(QLatin1String("reachOut")).toDouble());
     // The same as designed, in half-widths of the band.
-    const QPointF designed(prepared.value(QLatin1String("designedIn")).toDouble(),
-                           prepared.value(QLatin1String("designedOut")).toDouble());
-    if (request.relief) return makeSolid(job, request, halfWidth, cancelled);
-    const QPainterPath outline = outlineOf(
+    loop.designed = QPointF(prepared.value(QLatin1String("designedIn")).toDouble(),
+                            prepared.value(QLatin1String("designedOut")).toDouble());
+    if (request.relief) return makeSolid(job, request, loop.halfWidth, cancelled);
+    loop.outline = outlineOf(
         QJsonDocument::fromJson(request.input.toUtf8()).object().value(QLatin1String("outline")));
-    const int count = std::max(1, frames);
-    QJsonValue sharedBounds;
-    for (int index = 0; index < count; ++index)
-    {
-        if (cancelled()) return;
-        const QJSValue text = job.property(QStringLiteral("sceneText"))
-                                  .call({QJSValue(request.input), QJSValue(frames ? double(index) / frames : -1.0), QJSValue(halfWidth)});
-        if (text.isError()) return fail(QStringLiteral("scripts-failed: ") + text.toString());
-        QJsonObject scene = QJsonDocument::fromJson(text.toString().toUtf8()).object();
-        if (scene.isEmpty()) return fail(QStringLiteral("scripts-failed"));
-        if (frames)
-        {
-            // Every frame of a loop lies in the same box: the first frame's,
-            // with room for what moves out of it.
-            if (index == 0)
-            {
-                QJsonObject box = scene.value(QLatin1String("bounds")).toObject();
-                const double room = std::ceil(halfWidth);
-                box.insert(QStringLiteral("x"), box.value(QLatin1String("x")).toDouble() - room);
-                box.insert(QStringLiteral("y"), box.value(QLatin1String("y")).toDouble() - room);
-                box.insert(QStringLiteral("width"), box.value(QLatin1String("width")).toDouble() + 2 * room);
-                box.insert(QStringLiteral("height"), box.value(QLatin1String("height")).toDouble() + 2 * room);
-                sharedBounds = box;
-            }
-            scene.insert(QStringLiteral("bounds"), sharedBounds);
-        }
-        const DecorationBaker::Places places = placesIn(scene);
-        ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
-            scene, request.directory + QStringLiteral("/materials"), request.scale, frames ? framePixels : stillPixels, cancelled, icon);
-        if (lit.error == QLatin1String("cancelled")) return;
-        if (!outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, outline);
-        deliver(request, index, count, loop, halfWidth, reach, designed, places, lit);
-    }
+    loop.request = std::move(request);
+    bakeFrame(scripts, std::move(loop));
 }
 
 } // namespace
@@ -642,9 +675,19 @@ void DecorationBaker::start()
                             // A solid's maps are never cut: no outline in its
                             // settings, so a new one starts no bake.
                             {QStringLiteral("outline"), m_relief ? QJsonValue() : jsonOf(m_outline)}};
+    // A theme's icon has the same name in the next theme.
+    const QString launcher = input.value(QLatin1String("choices")).toObject().value(QLatin1String("launcher")).toString();
+    const bool themed = ArchDock::isThemeIcon(launcher);
+    if (themed && !m_followsIconTheme)
+    {
+        m_followsIconTheme = true;
+        connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::changed, this, &DecorationBaker::schedule);
+    }
     const QString text = QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))
                          + QLatin1Char('|') + QString::number(m_scale) + QLatin1Char('|') + m_directory.toString()
-                         + (m_relief ? QStringLiteral("|solid|%1|%2").arg(m_underside).arg(m_triangles) : QString());
+                         + (m_relief ? QStringLiteral("|solid|%1|%2").arg(m_underside).arg(m_triangles) : QString())
+                         + (themed ? QStringLiteral("|icons|%1").arg(ArchDock::IconThemeWatch::instance().revision())
+                                   : QString());
     // The same settings again (a panel laid out anew where it was): the
     // pictures stand.
     if (text == m_input) return;
@@ -667,8 +710,12 @@ void DecorationBaker::start()
     request.triangles = m_triangles;
     request.generation = generation;
     request.wanted = m_wanted;
-    request.icon = ArchDock::iconPictureSource(
-        input.value(QLatin1String("choices")).toObject().value(QLatin1String("launcher")).toString());
+    request.icon = ArchDock::iconPictureSource(launcher);
+    // The launcher stands there all the same: a common icon for a file that
+    // is gone, or one its theme does not have.
+    if (!launcher.isEmpty() && request.icon.themed.isNull())
+        for (const char *name : {"start-here-kde", "application-x-executable"})
+            if (request.spareIcon.isNull()) request.spareIcon = ArchDock::iconPictureSource(QLatin1String(name)).themed;
     request.baker = this;
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }

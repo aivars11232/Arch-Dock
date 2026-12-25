@@ -58,8 +58,7 @@ function extended(path, slots, extra, halfWidth) {
     const head = along(points[1], first), tail = along(points[points.length - 2], last)
     const gapX = last.x - first.x, gapY = last.y - first.y
     const gap = Math.hypot(gapX, gapY)
-    const facing = head.x * gapX + head.y * gapY > 0 && tail.x * -gapX + tail.y * -gapY > 0
-    if (points.length > 2 && facing && gap < 2 * extra + Math.max(0, Number(halfWidth) || 0)) {
+    if (Scene.endsMeet(points, extra, halfWidth)) {
         const bridge = []
         const steps = Math.max(2, Math.ceil(gap / 6))
         for (let k = 1; k < steps; ++k) {

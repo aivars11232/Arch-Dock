@@ -152,6 +152,7 @@ function emptySession(errorCode, errorMessage) {
         consumer: "",
         panelBaseline: {},
         followingValues: {},
+        settledValues: {},
         initialPanelKeys: [],
         globalBaseline: {},
         panelChanges: {},
@@ -190,6 +191,10 @@ function load(snapshot) {
         // Values the backend gives the draft because of the changes made to
         // others: shown until the user sets them, and never sent.
         followingValues: {},
+        // Values the backend settles otherwise than the draft has them, as
+        // Apply will save them: shown in their place, and never sent, so
+        // each goes back to the draft's own once nothing changes it.
+        settledValues: {},
         flatLookValues: copyValue(snapshot.flatLookValues || {}),
         initialFlatLookValues: copyValue(snapshot.flatLookValues || {}),
         restoredLookKeys: [],
@@ -239,6 +244,8 @@ function setPanelValue(session, key, value) {
         return session;
     const result = copySession(session);
     result.panelChanges = changedValue(session.panelChanges, session.panelBaseline, key, value);
+    if (hasOwn(session.settledValues, key))
+        result.settledValues = withoutKey(session.settledValues, key);
     result.status = "editing";
     result.errorCode = "";
     result.errorMessage = "";
@@ -379,6 +386,8 @@ function stageThemeLook(session, candidate) {
 function panelValue(session, key, fallback) {
     if (!session)
         return fallback;
+    if (hasOwn(session.settledValues, key))
+        return session.settledValues[key];
     if (hasOwn(session.panelChanges, key))
         return session.panelChanges[key];
     if (hasOwn(session.followingValues, key))
@@ -402,13 +411,29 @@ function dirty(session) {
     return Boolean(session && session.loaded) && (keyCount(session.panelChanges) > 0 || keyCount(session.globalChanges) > 0);
 }
 
+function draftedValues(session) {
+    return merge(merge(session.panelBaseline, session.followingValues), session.panelChanges);
+}
+
 function panelCandidate(session) {
-    return session && session.loaded
-        ? merge(merge(session.panelBaseline, session.followingValues), session.panelChanges) : {};
+    return session && session.loaded ? merge(draftedValues(session), session.settledValues) : {};
+}
+
+// How a panel rests and hides hang together, and not every panel can rest
+// collapsed: what the backend makes of the draft's values (settledValues). A
+// way of resting that is not offered is the open one.
+function settledBy(drafted, projected) {
+    const result = {};
+    for (const key of ["presentationMode", "collapseMechanism", "visibilityMode"]) {
+        const value = hasOwn(projected, key) ? projected[key] : key === "visibilityMode" ? undefined : "open";
+        if (value !== undefined && hasOwn(drafted, key) && !equivalent(value, drafted[key]))
+            result[key] = value;
+    }
+    return result;
 }
 
 function transactionPanelCandidate(session) {
-    const candidate = panelCandidate(session);
+    const candidate = session && session.loaded ? draftedValues(session) : {};
     // Projected controls supply preview values. Submit newly exposed fields
     // only when edited, so switching back does not send inactive defaults.
     for (const key of Object.keys(candidate)) {
@@ -560,6 +585,7 @@ function cancel(session) {
     result.restoredLookKeys = [];
     result.panelChanges = {};
     result.followingValues = {};
+    result.settledValues = {};
     result.globalChanges = {};
     result.status = "cancelled";
     result.errorCode = "";
@@ -587,6 +613,7 @@ function withProjection(session, projection) {
     const projectedValues = projection.panelValues || {};
     result.followingValues = hasOwn(result.panelBaseline, "iconSize") && hasOwn(projectedValues, "iconSize")
         && !hasOwn(result.panelChanges, "iconSize") ? { iconSize: projectedValues.iconSize } : {};
+    result.settledValues = settledBy(draftedValues(result), projectedValues);
     result.flatLookValues = copyValue(projection.flatLookValues || session.flatLookValues || {});
     result.globalChanges = projectedChanges(session.globalChanges, session.globalPresentedKeys, result.globalFields);
     result.panelPresentedKeys = fieldKeys(result.panelFields);

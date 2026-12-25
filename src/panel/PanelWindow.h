@@ -1390,6 +1390,7 @@ private:
     // than Plasma. Their list is sent to the bar host when it changes, and
     // the bar host is kept running while there are bars.
     [[nodiscard]] bool barHosted(const QString &panelId) const;
+    [[nodiscard]] bool restsCollapsed(const QString &panelId) const;
     void scheduleBarRecordsUpdate();
     void publishBarRecords();
     // A moving window reports on every frame: the bar host is told of

@@ -420,6 +420,7 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantsEdgePointerChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedEndReachChanged, this, &BarHost::scheduleLayout);
+            connect(bar, &BarWindow::runsBackChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::pointerInsideChanged, this, [this] { m_evaluateTimer.start(); });
             // Made in edit mode, which all bars share, it is in it from the
             // start: its entry leaves it.

@@ -85,6 +85,8 @@ signals:
 
 private:
     void restart();
+    // A theme's icon is looked up anew when the icon theme changes.
+    void followIconTheme();
     void load(const QString &name, int generation);
     void show(std::shared_ptr<const ArchDock::IconObjectMesh> object);
     void setMaking(bool making);
@@ -96,6 +98,7 @@ private:
     std::shared_ptr<const ArchDock::IconObjectMesh> m_object;
     std::shared_ptr<const ArchDock::IconObjectMesh> m_mesh;
     QString m_name;
+    bool m_followsTheme = false;
     bool m_looking = false;
     bool m_making = false;
     std::shared_ptr<std::atomic<int>> m_wanted = std::make_shared<std::atomic<int>>(0);

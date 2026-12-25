@@ -518,7 +518,7 @@ Item {
         // Named by all that decides what the picture shows, and by the
         // program: panels, bars and Panel Studio keep their pictures in one
         // folder and never write over each other's with another.
-        const path = folder + "/" + solidPictureName([Qt.application.name, resolvedIconSource, pixels, solidLayout,
+        const path = folder + "/" + solidPictureName([Qt.application.name, resolvedIconSource, iconThemes, pixels, solidLayout,
             glyph.scale, glyph.opacity, styleState.reflectionOpacity].join("|"))
         grabGlyph(function(result) {
             if (result.saveToFile(path))
@@ -647,6 +647,15 @@ Item {
     }
     onSolidWantedChanged: refreshSolid()
     onResolvedIconSourceChanged: if (solidWanted) refreshSolid()
+    // A new icon theme has another picture for an icon it names: that is
+    // looked for again, and the solid and its picture are made of it.
+    readonly property int iconThemes: /[\/:]/.test(String(resolvedIconSource || "")) ? 0 : solidCutter.iconThemes
+    property bool glyphReloads: false
+    onIconThemesChanged: {
+        glyphReloads = true
+        glyphReloads = false
+        if (solidWanted) refreshSolid()
+    }
     onSolidReliefChanged: if (solidWanted) refreshSolid()
     // The picture may arrive after the solid was asked for, and the layer
     // may still be unsized then: cut the solid again once both are there.
@@ -1608,7 +1617,7 @@ Item {
                         0.1, 1 - Number(root.styleInset.top || 0)
                             - Number(root.styleInset.bottom || 0))
                     : width
-                source: root.resolvedIconSource
+                source: root.glyphReloads ? "" : root.resolvedIconSource
                 // The logo size is continuous. Native
                 // bucket rounding shrinks e.g. a 59 px logo to 48 px.
                 roundToIconSize: false

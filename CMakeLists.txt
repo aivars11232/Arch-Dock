@@ -466,7 +466,7 @@ qt_add_qml_module(archdock-decorations SHARED
           src/decorations/IconPicture.h src/decorations/IconPicture.cpp
           src/decorations/IconModel.h src/decorations/IconModel.cpp
           src/decorations/IconCutter.h src/decorations/IconCutter.cpp)
-target_link_libraries(archdock-decorations PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick archdock-iconobject)
+target_link_libraries(archdock-decorations PRIVATE Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml Qt6::Quick archdock-iconobject)
 # Where the icon helper is installed, for the icons to find it.
 target_compile_definitions(archdock-decorations PRIVATE
   ARCHDOCK_ICON_OBJECT_HELPER="${CMAKE_INSTALL_FULL_BINDIR}/arch-dock-icon-object")
@@ -858,7 +858,7 @@ if(BUILD_TESTING)
     src/decorations/IconCutter.h src/decorations/IconCutter.cpp
     src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp)
   target_include_directories(icon-model-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)
-  target_link_libraries(icon-model-test PRIVATE archdock-iconobject Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+  target_link_libraries(icon-model-test PRIVATE archdock-iconobject Qt6::Gui Qt6::DBus Qt6::Qml Qt6::Quick Qt6::Test)
   # One test shows an icon of the rendering module.
   target_compile_definitions(icon-model-test PRIVATE
     ARCHDOCK_RENDERING_IMPORT_ROOT="${ARCHDOCK_RENDERING_IMPORT_ROOT}")

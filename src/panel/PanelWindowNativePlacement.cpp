@@ -291,8 +291,11 @@ QVariantMap PanelWindow::applyNativePanelVisibilityMode(
             m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString());
     const ArchDock::NativeVisibilityCapabilities capabilities =
         nativeVisibilityCapabilities(panelId);
-    const std::optional<ArchDock::PanelVisibilityMode> requestedMode =
+    std::optional<ArchDock::PanelVisibilityMode> requestedMode =
         ArchDock::normalizedPanelVisibilityMode(visibilityMode);
+    // As the panel's record has it (PanelDefinition::fromLegacyMap).
+    if (requestedMode == ArchDock::PanelVisibilityMode::AutoHide && restsCollapsed(panelId))
+        requestedMode = ArchDock::PanelVisibilityMode::DodgeActiveWindow;
     if (!nativePanel || !requestedMode.has_value())
     {
         QVariantMap result{

@@ -136,6 +136,14 @@ private slots:
         }
         QVERIFY(iconPictureSource({}).isEmpty());
         QVERIFY(iconPictureSource(QStringLiteral("https://example.org/icon.png")).isEmpty());
+        QVERIFY(isThemeIcon(QStringLiteral("start-here-kde")));
+        for (const QString &icon : {QString(), file, QUrl::fromLocalFile(file).toString(), QStringLiteral(":/icon.png"),
+                                    QStringLiteral("https://example.org/icon.png")})
+            QVERIFY2(!isThemeIcon(icon), qPrintable(icon));
+        // A name that tells of twice as many pixels changes nothing.
+        const QImage twice = iconPicture(iconPictureSource(picture(QStringLiteral("own@2x.png"), Qt::red)));
+        QCOMPARE(twice.size(), QSize(300, 200));
+        QCOMPARE(twice.devicePixelRatio(), 1.0);
     }
 
     void madeOnceAndLaidInTheFrame()
@@ -382,6 +390,51 @@ private slots:
         QTest::qWait(100);
         QVERIFY(!model.ready());
         QVERIFY(!model.making());
+    }
+
+    // A new icon theme gives an icon by the same name another picture: its
+    // object is looked for again, once, however often the change is told; a
+    // picture's file is the same as before.
+    void theIconThemeIsFollowed()
+    {
+        const QString themes = m_root.filePath(QStringLiteral("icons"));
+        const auto theme = [&](const QString &name, QColor colour) {
+            QDir().mkpath(themes + QStringLiteral("/%1/64").arg(name));
+            QFile index(themes + QStringLiteral("/%1/index.theme").arg(name));
+            QVERIFY(index.open(QIODevice::WriteOnly));
+            index.write("[Icon Theme]\nName=" + name.toUtf8() + "\nDirectories=64\n[64]\nSize=64\nType=Fixed\n");
+            const QString drawn = picture(name + QStringLiteral(".png"), colour);
+            QVERIFY(QFile::copy(drawn, themes + QStringLiteral("/%1/64/archdock-themed.png").arg(name)));
+        };
+        theme(QStringLiteral("first"), QColor(10, 120, 200));
+        theme(QStringLiteral("second"), QColor(200, 60, 10));
+        const QStringList paths = QIcon::themeSearchPaths();
+        const QString before = QIcon::themeName();
+        const auto back = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(paths);
+            QIcon::setThemeName(before);
+        });
+        QIcon::setThemeSearchPaths({themes});
+        QIcon::setThemeName(QStringLiteral("first"));
+        IconModel themed, own;
+        themed.setIconSource(QStringLiteral("archdock-themed"));
+        own.setIconSource(picture(QStringLiteral("own-file.png"), QColor(1, 2, 3)));
+        QTRY_VERIFY(themed.ready() && own.ready());
+        const int runs = helperRuns();
+        QSignalSpy looked(&themed, &IconModel::modelled), left(&own, &IconModel::modelled);
+        QSignalSpy told(&IconThemeWatch::instance(), &IconThemeWatch::changed);
+        // Icons cut from their own picture are told as well.
+        IconCutter cutter;
+        const int cut = cutter.iconThemes();
+        QIcon::setThemeName(QStringLiteral("second"));
+        const int revision = IconThemeWatch::instance().revision();
+        for (int kind = 0; kind < 6; ++kind) IconThemeWatch::instance().themeChanged();
+        QTRY_COMPARE(told.size(), 1);
+        QCOMPARE(IconThemeWatch::instance().revision(), revision + 1);
+        QCOMPARE(cutter.iconThemes(), cut + 1);
+        QTRY_VERIFY(looked.size() > 0 && themed.ready() && !themed.making());
+        QTRY_COMPARE(helperRuns(), runs + 1);
+        QCOMPARE(left.size(), 0);
     }
 };
 

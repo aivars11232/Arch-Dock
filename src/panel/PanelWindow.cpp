@@ -1108,18 +1108,23 @@ void PanelWindow::resetSettings()
     syncRegistryFromLegacySettings();
 }
 
+bool PanelWindow::restsCollapsed(const QString &panelId) const
+{
+    return m_panelRegistry.panelValue(panelId, QStringLiteral("presentationMode")).toString() == QStringLiteral("collapsed");
+}
+
 void PanelWindow::toggleAutoHide()
 {
     if (ArchDock::Updates::UpdateHold::held())
         return;
     if (profileBusy()) return;
 
-    const bool autoHide = m_panelRegistry.panelValue(
-        QStringLiteral("bottom"),
-        QStringLiteral("visibilityMode")).toString() == QStringLiteral("auto-hide");
-    setPanelVisibilityMode(
-        QStringLiteral("bottom"),
-        autoHide ? QStringLiteral("always") : QStringLiteral("auto-hide"));
+    // A panel resting collapsed hides from windows in auto-hide's place.
+    const QString panelId = QStringLiteral("bottom");
+    const QString mode = m_panelRegistry.panelValue(panelId, QStringLiteral("visibilityMode")).toString();
+    const bool hides = mode == QStringLiteral("auto-hide")
+        || (mode == QStringLiteral("dodge") && restsCollapsed(panelId));
+    setPanelVisibilityMode(panelId, hides ? QStringLiteral("always") : QStringLiteral("auto-hide"));
 }
 
 void PanelWindow::toggleDesktopSuite()

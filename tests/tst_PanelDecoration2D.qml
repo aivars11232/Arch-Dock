@@ -120,6 +120,96 @@ TestCase {
         const before = renderer.clock
         tryVerify(function() { return renderer.clock > before + 0.2 }, 5000, "the clock runs while it plays")
         verify(renderer.lightLevel("stars", 0.3) !== renderer.lightLevel("starsB", 0.3))
+        // One layer shows the loop's even frames, the other its odd ones, the
+        // two of a moment with their own shares.
+        const count = renderer.baker.frameCount, seconds = renderer.baker.loop
+        renderer.sceneConcealed = true
+        for (const [at, even, odd, share] of [[3.25, 4, 3, 0.25], [4.25, 4, 5, 0.75], [count - 0.75, 0, count - 1, 0.25]]) {
+            renderer.clock = seconds * at / count
+            compare(renderer.evenFrame, even, at)
+            compare(renderer.oddFrame, odd, at)
+            fuzzyCompare(renderer.evenShare, share, 1e-6)
+            fuzzyCompare(renderer.oddShare, 1 - share, 1e-6)
+            // The body is whole at every moment: this frame's, and the next
+            // one's over it as it comes in.
+            const evenBody = findChild(renderer, "panel-decoration-base"), oddBody = findChild(renderer, "panel-decoration-base-odd")
+            const now = renderer.frameA === even ? evenBody : oddBody, next = now === evenBody ? oddBody : evenBody
+            compare(now.opacity, 1, at)
+            fuzzyCompare(next.opacity, renderer.blend, 1e-6)
+            verify(next.z > now.z)
+        }
+    }
+
+    // On a panel Plasma holds, the hilt is taken hold of where it is drawn,
+    // also with icons as large as the panel holds.
+    function test_theHiltsPlaceIsAsWideAsItsBand() {
+        const geometry = rowGeometry(5)
+        const renderer = made({ decoration: "plasma-blade-blue", geometry: geometry, edge: "bottom", panelThickness: 60,
+                                iconCentres: centresOn(geometry, 5), animated: false })
+        tryVerify(function() { return renderer.rendererReady && renderer.hilt !== null }, 30000)
+        verify(renderer.inPlasmaPanel && renderer.setBand < renderer.halfWidth)
+        compare(renderer.baker.drawnHalfWidth, renderer.halfWidth)
+        compare(renderer.hilt.across, renderer.halfWidth)
+    }
+
+    // A blade drawn back into its hilt shows no light that could play.
+    function test_aClosedBladeRests() {
+        const geometry = rowGeometry(5)
+        const renderer = made({ decoration: "plasma-blade-blue", geometry: geometry, edge: "bottom",
+                                iconCentres: centresOn(geometry, 5) })
+        tryVerify(function() { return renderer.rendererReady && renderer.playing }, 30000)
+        renderer.bladesOut = 0
+        verify(!renderer.playing)
+        compare(renderer.holdingClock, false)
+        renderer.bladesOut = 0.1
+        verify(renderer.playing)
+    }
+
+    // On a free panel, whose picture is not slid, a held hilt is drawn at each
+    // gap it comes to; on an edge panel its picture goes with the pointer.
+    function test_aHeldHiltIsDrawnWhereItIs() {
+        const geometry = rowGeometry(6)
+        for (const edge of ["", "bottom"]) {
+            const at = Object.assign({}, geometry, { hiltBefore: 3 }), to = Object.assign({}, geometry, { hiltBefore: 1 })
+            const renderer = made({ decoration: "twin-plasma-blade", geometry: at, edge: edge,
+                                    iconCentres: centresOn(geometry, 6), animated: false })
+            tryVerify(function() { return renderer.rendererReady && !renderer.baker.busy }, 30000)
+            const lit = renderer.baker.revision
+            renderer.hiltHeld = true
+            renderer.geometry = to
+            const wanted = renderer.hiltAlong
+            if (edge.length) {
+                compare(renderer.baker.path.middleAt, hiltAmongIcons(renderer, 3))
+                verify(renderer.hiltSlide !== 0)
+            } else {
+                compare(renderer.hiltSlide, 0)
+                fuzzyCompare(renderer.baker.path.middleAt, wanted, 1e-6)
+                tryVerify(function() { return renderer.baker.revision > lit }, 30000, "made anew there")
+            }
+        }
+    }
+    function hiltAmongIcons(renderer, before) {
+        const path = LayoutEngine.surface("horizontal", renderer.geometry, 0, 6).points
+        const start = path[0].x
+        return (renderer.iconCentres[before - 1].x + renderer.iconCentres[before].x) / 2 - start
+    }
+
+    // Where a turning panel's hilt is taken hold of turns with its picture.
+    function test_aHiltTurnsWithItsPanel() {
+        const geometry = Object.assign(LayoutEngine.metrics("arc", 5, 52, 8, 1, 150, 2, 18, false, 0, 6),
+                                       { rotationEnvelope: true })
+        const renderer = made({ decoration: "plasma-blade-blue", layout: "arc", geometry: geometry, animated: false })
+        tryVerify(function() { return renderer.rendererReady && renderer.hilt !== null }, 30000)
+        const still = renderer.hilt
+        renderer.restingAngle = 0
+        renderer.layoutAngle = 90
+        compare(renderer.drawingTurn, 90)
+        const turned = renderer.hilt, x = renderer.width / 2, y = renderer.height / 2
+        for (const key of ["from", "to", "first", "last"]) {
+            fuzzyCompare(turned[key].x - x, -(still[key].y - y), 1e-6, key)
+            fuzzyCompare(turned[key].y - y, still[key].x - x, 1e-6, key)
+        }
+        compare(turned.across, still.across)
     }
 
     // A pulse with no light to dim keeps no clock running; one with a light
@@ -473,6 +563,23 @@ TestCase {
             { tag: "twin", look: "twin-plasma-blade", host: "plasma", mechanism: "collapse-horizontal" },
             { tag: "thickness", look: "plasma-blade-blue", host: "plasma", mechanism: "collapse-vertical" }
         ]
+    }
+
+    // A panel that is at rest before its decoration is first made was never
+    // open: its light does not run back into the hilt.
+    function test_aPanelMadeAtRestShowsNoLight() {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const scene = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 240, y: 140, panelDefinition: sceneDefinition({ panelDecoration: "plasma-blade-blue",
+                collapseMechanism: "collapse-horizontal", presentationMode: "collapsed" }),
+            orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "plasma" },
+            runtimeState: { presentationState: "collapsed", transitionState: "idle" } })
+        verify(scene)
+        let least = -1
+        scene.bladeCollapsesChanged.connect(function() { Qt.callLater(function() { least = scene.bladesOut }) })
+        tryVerify(function() { return scene.bladeCollapses && least >= 0 }, 10000)
+        compare(least, 0)
+        compare(scene.bladesOut, 0)
     }
 
     function test_aRestingBladePanelIsItsWholeHilt(data) {

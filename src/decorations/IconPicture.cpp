@@ -1,5 +1,6 @@
 #include "IconPicture.h"
 
+#include <QDBusConnection>
 #include <QIcon>
 #include <QImageReader>
 #include <QUrl>
@@ -12,13 +13,46 @@ namespace ArchDock
 
 IconPictureSource iconPictureSource(const QString &icon)
 {
-    if (icon.isEmpty()) return {};
+    if (isThemeIcon(icon))
+        return {{}, QIcon::fromTheme(icon).pixmap(QSize(iconPictureSide, iconPictureSide), 1.0).toImage()};
     const QUrl url(icon);
     if (url.isLocalFile()) return {url.toLocalFile(), {}};
     if (url.scheme() == QLatin1String("qrc")) return {QLatin1Char(':') + url.path(), {}};
     if (icon.startsWith(QLatin1Char('/')) || icon.startsWith(QLatin1Char(':'))) return {icon, {}};
-    if (!url.scheme().isEmpty()) return {};
-    return {{}, QIcon::fromTheme(icon).pixmap(QSize(iconPictureSide, iconPictureSide), 1.0).toImage()};
+    return {};
+}
+
+bool isThemeIcon(const QString &icon)
+{
+    return !icon.isEmpty() && !icon.startsWith(QLatin1Char('/')) && !icon.startsWith(QLatin1Char(':'))
+        && QUrl(icon).scheme().isEmpty();
+}
+
+IconThemeWatch::IconThemeWatch()
+{
+    // Said once for every kind of icon (KIconLoader::emitChange), and every
+    // program's own icons are read anew on the same notice: told a moment
+    // after the last of them.
+    m_settled.setSingleShot(true);
+    m_settled.setInterval(250);
+    connect(&m_settled, &QTimer::timeout, this, [this]() {
+        ++m_revision;
+        emit changed();
+    });
+    QDBusConnection::sessionBus().connect(QString(), QStringLiteral("/KIconLoader"), QStringLiteral("org.kde.KIconLoader"),
+                                          QStringLiteral("iconChanged"), this, SLOT(themeChanged()));
+}
+
+IconThemeWatch &IconThemeWatch::instance()
+{
+    // Kept to the end, past the application's own.
+    static auto *const watch = new IconThemeWatch;
+    return *watch;
+}
+
+void IconThemeWatch::themeChanged()
+{
+    m_settled.start();
 }
 
 QImage iconPicture(const IconPictureSource &source)
@@ -29,7 +63,10 @@ QImage iconPicture(const IconPictureSource &source)
     const QSize size = reader.size();
     if (size.isValid() && reader.format().startsWith("svg"))
         reader.setScaledSize(size.scaled(iconPictureSide, iconPictureSide, Qt::KeepAspectRatio));
-    return reader.read();
+    QImage picture = reader.read();
+    // A file named ...@2x is no smaller for its name.
+    picture.setDevicePixelRatio(1);
+    return picture;
 }
 
 QImage withoutEmptyRoom(const QImage &picture)

@@ -267,6 +267,7 @@ TestCase {
     function test_aHidingBarTakesThePointerAlongItsGlowAtTheEdge(data) {
         const vertical = data.edge === "left" || data.edge === "right"
         const view = makeView(data.edge, 40, [], 8)
+        view.hides = true
         compare(inputShape(view).rects.length, 1, "with no glow past its ends, the bar alone")
         view.glowRoomBefore = 50
         view.glowRoomAfter = 20
@@ -281,6 +282,10 @@ TestCase {
         compare(shape.rects.length, 2, "edit mode's room takes the pointer whole, past the glow")
         view.edgeGapTakesPointer = false
         compare(shape.rects.length, 1, "a bar that stays shown leaves the edge past its ends free")
+        view.edgeGapTakesPointer = true
+        compare(shape.rects.length, 2)
+        view.hides = false
+        compare(shape.rects.length, 1, "and so does one that never hides, whatever is said of the gap")
     }
 
     // A bar's corona, taking what the widget window asks of it.

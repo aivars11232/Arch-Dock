@@ -50,6 +50,9 @@ Item {
     readonly property bool sceneShown: !sceneConcealed && visible && opacity > 0
         && (!Window.window || Window.window.visible)
     readonly property bool entriesAnimatable: sceneShown && !sceneResting
+    // What moves on the icons themselves rests also while they are all in
+    // their blade's hilt.
+    readonly property bool entriesMoving: entriesAnimatable && !(bladeClosed && bladesOut <= 0)
     // Set by the host while the panel is away at its screen edge: hidden by
     // Plasma, or in a bar that has hidden itself.
     property bool hiddenAway: false
@@ -72,6 +75,14 @@ Item {
     }
     onBladeOpensChanged: openBlades()
     onBladeClosedChanged: openBlades()
+    // A panel at rest whose blades only now are known, its decoration just
+    // made, was never open: it stands closed at once.
+    onBladeCollapsesChanged: {
+        if (!bladeCollapses || presentationState !== "collapsed") return
+        bladeOpening.stop()
+        bladeClosing.stop()
+        bladesOut = 0
+    }
     // How long the hilt is seen before its light, and since when it is.
     readonly property int hiltFirst: 160
     property double hiltShownAt: 0
@@ -135,9 +146,9 @@ Item {
         return typeof place === "number" && isFinite(place) ? Math.max(0.001, Math.min(0.999, place)) : 0.5
     }
     // Only a panel with two ends has it at the other one.
-    readonly property string hiltSide: !["horizontal", "vertical", "adaptive", "diagonal", "arc", "semicircle", "fan",
-                                         "radial", "ribbon", "horizontal-curve", "vertical-curve"].includes(layoutPath)
-        ? "start" : hiltSlid && hiltSlid.side ? hiltSlid.side : hiltSideSet
+    readonly property bool hasTwoEnds: ["horizontal", "vertical", "adaptive", "diagonal", "arc", "semicircle", "fan",
+                                        "radial", "ribbon", "horizontal-curve", "vertical-curve"].includes(layoutPath)
+    readonly property string hiltSide: !hasTwoEnds ? "start" : hiltSlid && hiltSlid.side ? hiltSlid.side : hiltSideSet
     readonly property real hiltPlace: hiltSlid && hiltSlid.place > 0 ? hiltSlid.place : hiltPlaceSet
     onHiltSideSetChanged: if (!hiltHeld) hiltSlid = null
     onHiltPlaceSetChanged: if (!hiltHeld) hiltSlid = null
@@ -154,12 +165,10 @@ Item {
         return Object.keys(own).length ? Object.assign({}, decorationChoices, own) : decorationChoices
     }
     // Half the hilt's length, with icons `icon` large: the band is as wide as
-    // the renderers make it, no wider than an edge panel holds.
+    // the renderers make it. (A blade fills little of it, so an edge panel
+    // that holds the icons holds it whole.)
     function hiltHalfLength(icon) {
-        if (!middleHilt) return 0
-        const thickness = freeHost ? 0 : inBar ? surfaceSpanThickness : setThickness > 0 ? setThickness : panelThickness
-        const half = Math.max(6, icon / 1.7)
-        return Number(bladeHilt.mouth) * (thickness > 0 ? Math.min(half, Math.max(1, thickness / 2 - 4)) : half)
+        return middleHilt ? Number(bladeHilt.mouth) * Math.max(6, icon / 1.7) : 0
     }
     // How much of the row a middle hilt keeps free, from the middle of the
     // icon on one side to the other's, the row drawn at `scale`.
@@ -335,7 +344,7 @@ Item {
     // place is given to the panel (hiltPlaced).
     property bool hiltSlidable: false
     readonly property bool hiltSlides: hiltSlidable && bladeHilt !== null
-        && (middleHilt ? rowSlides : bladeHilt.at !== "middle")
+        && (middleHilt ? rowSlides : bladeHilt.at !== "middle" && hasTwoEnds)
         && (inBar ? barHiltSpan !== null : surfaceLoader.decorationHilt !== null)
     property bool hiltHeld: false
     property real hiltHeldFrom: 0
@@ -344,11 +353,16 @@ Item {
     function hiltStands() {
         if (!middleHilt) return 0
         if (inBar) return barHiltAt >= 0 ? barHiltAt : barLength / 2
-        return hiltBefore > 0 ? (hiltBefore - rowEntryCount / 2) * hiltRowSlot : 0
+        let before = hiltBefore
+        // In a row of segments a hilt in the middle parts the icons of the
+        // one nearest the middle.
+        if (before < 0 && segmentLayout && segmentLayout.hiltAt >= 0)
+            before = segmentLayout.entries.filter(function(entry) {
+                return entry && Number(verticalLayout ? entry.y : entry.x) < segmentLayout.hiltAt
+            }).length
+        return before > 0 ? (before - rowEntryCount / 2) * hiltRowSlot : 0
     }
-    readonly property real hiltRowSlot: segmentedScene
-        ? Number((verticalLayout ? layoutGeometry.height : layoutGeometry.width) || 0) / Math.max(1, rowEntryCount)
-        : Number(layoutGeometry.iconSize || 0) + Number(layoutGeometry.spacing || 0)
+    readonly property real hiltRowSlot: Number(layoutGeometry.iconSize || 0) + Number(layoutGeometry.spacing || 0)
     function holdHilt() {
         if (!hiltSlides) return
         hiltHeldFrom = hiltStands()
@@ -375,7 +389,10 @@ Item {
         if (count < 2) return
         const before = Math.max(1, Math.min(count - 1, Math.round(at / hiltRowSlot + count / 2)))
         const away = Math.abs(at - (before - count / 2) * hiltRowSlot)
-        hiltSlid = { place: Math.abs(at) <= away ? 0.5 : before / count }
+        // (A row of segments may have none in its middle: there it goes
+        // between the icons as anywhere else.)
+        hiltSlid = { place: segmentLayout ? before / count - (2 * before === count ? 0.0005 : 0)
+                            : Math.abs(at) <= away ? 0.5 : before / count }
     }
     function dropHilt() {
         if (!hiltHeld) return
@@ -429,7 +446,9 @@ Item {
     }
     // How far the light coming out of its hilt has reached a bar's widget
     // `length` long standing at `from` along the bar (0 to 1): it shows with it.
+    // On a bar with no blade that closes, how much of the bar is open.
     function barLightReach(from, length) {
+        if (inBar && !bladeCollapses && collapseProgress > 0) return 1 - collapseProgress
         if (!(bladesOut < 1) || !inBar || !surfaceSpanned) return 1
         const at = surfaceLineInset + from + length / 2
         return DecorationScene.bladeReach(surfaceLoader.decorationBlades, bladesOut,
@@ -2239,18 +2258,20 @@ Item {
         }
         return isFinite(start) ? start : layoutPadding
     }
-    // An odd group parted for a hilt leaves its last place empty
-    // (LayoutEngine.rowAlong). Where it stands last this scene is that much
-    // longer than the bar's place for it, and the bar may end before it does.
-    // The room after one icon alone is the hilt's, not empty.
-    readonly property real barEmptyEnd: {
-        if (!inBar || !barHiltParts || barGroups.some(function(group) { return group.hiltAlone === true })) return 0
+    // The room this scene keeps after its last icon: its padding, and the
+    // place an odd group parted for a hilt leaves empty (LayoutEngine.rowAlong).
+    // A group's place in the bar ends with its icons, so where it stands last
+    // the bar ends inside that room. The room after one icon alone that a
+    // hilt stands beside is the hilt's.
+    readonly property real barRoomAtEnd: {
+        if (!inBar) return 0
+        if (barHiltParts && barGroups.some(function(group) { return group.hiltAlone === true })) return barGroupsStart
         let end = -Infinity
         for (const rect of rowRects) {
             if (!rect || rect.x < -1000) continue
             end = Math.max(end, Number(barVertical ? rect.y + rect.height : rect.x + rect.width))
         }
-        return isFinite(end) ? Math.max(0, (barVertical ? height : width) - barGroupsStart - end) : 0
+        return isFinite(end) ? Math.max(0, (barVertical ? height : width) - end) : 0
     }
     // How far a decoration reaches past the panel. A bar's panel spans the
     // whole bar and holds the decoration's ends: no reach adds to the scene
@@ -3608,7 +3629,7 @@ Item {
                 // Whether the panel can be seen at all (not hidden, not
                 // covered): unlike sceneVisible, not whether this entry is
                 // on its track, for one fading off it is still drawn.
-                readonly property bool scenePanelShown: root.entriesAnimatable
+                readonly property bool scenePanelShown: root.entriesMoving
                 readonly property var sceneGeometry: entryItem.sceneGeometry
                 readonly property var sceneRuntimeState:
                     entryItem.sceneRuntimeState
@@ -3699,7 +3720,7 @@ Item {
             showIndicator: Boolean(root.definitionValue(
                 "indicator", "visible", "showIndicators", true))
             reducedMotion: root.reducedMotion
-            shown: root.entriesAnimatable
+            shown: root.entriesMoving
             meshVisualActive: Boolean(parent.sceneMeshActive)
             solidDepth: Number(parent.sceneIconDepth || 0)
             solidRelief: String(parent.sceneIconRelief || "auto")

@@ -370,6 +370,28 @@ TestCase {
         const slid = lies(twin, Object.assign(bar(), { middleAt: 205 }))
         fuzzyCompare(slid.from.x, 245 - 2.1 * 26, 1e-6)
         fuzzyCompare(slid.to.x, 245 + 2.1 * 26, 1e-6)
+        // Drawn on past the end icons, a hilt at an end lies that much further
+        // out: its mouth where its light comes out as it is drawn.
+        for (const side of ["start", "end"]) {
+            const drawn = JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: "plasma-blade-blue",
+                path: bar(), halfWidth: 26, slots: [], ends: 2.5, choices: { hiltEnd: side } }), -1, 26))
+            const hilt = DecorationScene.hiltOnPath(DecorationScene.turned(single, { hiltEnd: side }), bar(), 26, 2.5)
+            const blade = drawn.blades[0]
+            fuzzyCompare(hilt.to.x, side === "start" ? 40 - 2.5 * 26 : 840 + 2.5 * 26, 1e-6)
+            fuzzyCompare(hilt.to.x, blade.x, 1e-6, side)
+            fuzzyCompare(hilt.from.x, blade.x - blade.dx * single.room[0] * 26, 1e-6)
+            compare(hilt.first.x, 40, "the row's own ends stay")
+            compare(hilt.last.x, 840)
+        }
+        fuzzyCompare(DecorationScene.hiltOnPath(twin, bar(), 26, 2.5).from.x, middle.from.x, 1e-6)
+        // An arc nearly round goes round as one, its ends left out.
+        const points = []
+        for (let k = 0; k <= 60; ++k)
+            points.push({ x: 200 + 120 * Math.cos(k / 60 * 5.6), y: 200 + 120 * Math.sin(k / 60 * 5.6) })
+        const round = { points: points, closed: false }
+        verify(DecorationScene.hiltOnPath(single, round, 26) !== null)
+        compare(DecorationScene.hiltOnPath(single, round, 26, 2.5), null)
+        verify(DecorationScene.hiltOnPath(twin, round, 26, 2.5) !== null)
         compare(lies(twin, ring()), null)
         compare(lies(DecorationCatalogue.decoration("raptor-hull"), bar()), null)
         // Half way between the icons it is slid between.
@@ -449,6 +471,40 @@ TestCase {
                     }
                 }
             }
+        }
+        // A bar of a set length nearly full of icons, with no room for them to
+        // part and none beside them: held at one place it stays in one gap.
+        const rest = function(share, barOf, partsThere) {
+            let now = null
+            const seen = []
+            for (let pass = 0; pass < 12; ++pass) {
+                const there = barOf(now)
+                const next = DecorationScene.hiltPlaceOnBar(share * there.length, there.groups, there.widgets, there.size,
+                                                            there.room, there.half, there.length, partsThere, now)
+                if (now && JSON.stringify(next) === JSON.stringify(now)) return next
+                seen.push(JSON.stringify(next))
+                now = next
+            }
+            fail("no rest at " + share + ": " + seen.slice(-3).join(" "))
+            return now
+        }
+        for (const share of [0.2, 0.4, 0.6, 0.9]) {
+            const kept = rest(share, function(now) {
+                const span = 52 + 15 * 60 + (now && now.group ? 196 - 60 : 0)
+                return { length: 1080, size: 52, half: 72, room: 196, widgets: [],
+                         groups: [{ id: "a", from: 0, to: span, count: 16, slot: 60 }] }
+            }, false)
+            compare(kept.group, "a", share)
+        }
+        // A bar that fits what it holds grows by the whole gap at a single
+        // icon, and the place wanted, a share of it, moves on as far.
+        for (const share of [0.7, 0.8, 0.9, 0.97]) {
+            const kept = rest(share, function(now) {
+                const more = now && now.group ? room : 0
+                return { length: 760 + more, size: size, half: half, room: room, widgets: [[0, 490], [560 + more, 760 + more]],
+                         groups: [{ id: "a", from: 500, to: 540 + more, count: 1, slot: slot }] }
+            }, true)
+            compare(kept.group, "a", share)
         }
         // Where the icons fill the bar it stays in the nearest gap.
         const full = [{ id: "a", from: 0, to: size + 19 * slot, count: 20, slot: slot }]

@@ -65,6 +65,9 @@ class IconCutter : public QObject
     QML_ELEMENT
     // The folder IconSolid.js lies in.
     Q_PROPERTY(QUrl directory READ directory WRITE setDirectory NOTIFY directoryChanged)
+    // How often the system's icon theme has changed: a theme's icon then has
+    // another picture by the same name, to be cut anew.
+    Q_PROPERTY(int iconThemes READ iconThemes NOTIFY iconThemesChanged)
 
 public:
     explicit IconCutter(QObject *parent = nullptr);
@@ -72,6 +75,7 @@ public:
 
     QUrl directory() const { return m_directory; }
     void setDirectory(const QUrl &directory);
+    int iconThemes() const;
 
     // Asks for the solid of `picture` as `relief` ("auto", "rounded" or
     // "block"), a round picture as a ball only with `globe`. The one asked
@@ -81,6 +85,7 @@ public:
 
 signals:
     void directoryChanged();
+    void iconThemesChanged();
     // The solid asked for, or null when the picture holds nothing to cut.
     // It lasts until the next one is given.
     void cut(QObject *solid);

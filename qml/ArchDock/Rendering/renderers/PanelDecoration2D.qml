@@ -149,7 +149,9 @@ Item {
     property real hiltMadeAlong: -1
     onHiltAlongChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
     onHiltHeldChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
-    readonly property real pathMiddle: hiltHeld ? hiltMadeAlong : hiltAlong
+    // A free panel's has no blades to draw longer and shorter (`outward`): it
+    // is made anew for each gap the hilt comes to.
+    readonly property real pathMiddle: hiltHeld && outward !== null ? hiltMadeAlong : hiltAlong
     readonly property var plainPath: ({
         points: inBar ? barLine : surfacePath.points,
         closed: !inBar && surfacePath.closed === true,
@@ -171,12 +173,24 @@ Item {
         return Math.abs(away) < 0.75 ? 0 : away
     }
     // Where it lies, for the pointer to take hold of it
-    // (DecorationScene.hiltOnPath).
-    readonly property var hilt: rendererReady && !inBar && entry && entry.hilt && !DecorationScene.wornOn(entry, layout)
-        ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices),
-              Object.assign({}, plainPath, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({})), shownHalfWidth) : null
-    // The band's half width as drawn: no wider than an edge panel holds.
-    readonly property real shownHalfWidth: inPlasmaPanel ? setBand : halfWidth
+    // (DecorationScene.hiltOnPath), turned as the drawing is.
+    readonly property var hilt: {
+        const lies = rendererReady && !inBar && entry && entry.hilt && !DecorationScene.wornOn(entry, layout)
+            ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices),
+                  Object.assign({}, plainPath, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({})),
+                  decorationBaker.drawnHalfWidth > 0 ? decorationBaker.drawnHalfWidth : halfWidth, pathEnds) : null
+        if (!lies || drawingTurn === 0) return lies
+        const way = drawingTurn * Math.PI / 180, c = Math.cos(way), s = Math.sin(way)
+        const turned = function(point) {
+            const x = point.x - width / 2, y = point.y - height / 2
+            return ({ x: width / 2 + x * c - y * s, y: height / 2 + x * s + y * c })
+        }
+        return ({ from: turned(lies.from), to: turned(lies.to), across: lies.across,
+                  first: turned(lies.first), last: turned(lies.last) })
+    }
+    // The band runs on past the end icons as it was designed round them;
+    // along a bar it already runs from end to end.
+    readonly property real pathEnds: inBar ? 0 : 2.5
 
     // ---- A Plasma-held panel's thickness --------------------------------
     // The decoration the reach below was measured on.
@@ -298,9 +312,7 @@ Item {
         iconPlaces: root.iconPlaces
         choices: root.choices
         animated: root.animated && !root.reducedMotion
-        // The band runs on past the end icons as it was designed round them;
-        // along a bar it already runs from end to end.
-        ends: root.inBar ? 0 : 2.5
+        ends: root.pathEnds
         fit: root.fitRoom
         clip: root.panelWindow
         scale: root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio
@@ -319,6 +331,8 @@ Item {
             || DecorationScene.standsLit(entry, choices, false))
     readonly property bool playing: animated && !reducedMotion && !sceneConcealed && visible
         && panelOpacity > 0 && rendererReady && (looping || lightsAnimated)
+        // A blade drawn back into its hilt shows no light.
+        && (blades.length === 0 || bladesOut > 0)
     property bool holdingClock: false
     function holdClock(wanted) {
         if (wanted === holdingClock)
@@ -363,6 +377,16 @@ Item {
     readonly property int frameA: looping ? Math.floor(loopPosition) % decorationBaker.frameCount : 0
     readonly property int frameB: looping ? (frameA + 1) % decorationBaker.frameCount : 0
     readonly property real blend: looping ? loopPosition - Math.floor(loopPosition) : 0
+    // Two layers show the two frames, the one always the even frame of them,
+    // the other the odd one: each layer keeps what it has shown on the
+    // graphics card, and so half the loop each. The body's next frame comes
+    // in over the one before it, which stays whole under it; of the lights,
+    // which add up, the one goes as the other comes.
+    readonly property bool evenFirst: frameA % 2 === 0
+    readonly property int evenFrame: evenFirst ? frameA : frameB
+    readonly property int oddFrame: evenFirst ? frameB : frameA
+    readonly property real evenShare: evenFirst ? 1 - blend : blend
+    readonly property real oddShare: 1 - evenShare
 
     // How bright a group of lights is now (1 as lit).
     function lightLevel(group, time) {
@@ -443,24 +467,31 @@ Item {
                 width: decorationBaker.bounds.width
                 height: decorationBaker.bounds.height
 
-                DecorationLayer {
-                    objectName: "panel-decoration-base"
+                Item {
                     anchors.fill: parent
-                    baker: decorationBaker
-                    picture: "base"
-                    bladesOut: root.bladesOut
-                    hiltSlide: root.hiltSlide
-                    frame: root.frameA
-                }
-                DecorationLayer {
-                    anchors.fill: parent
-                    baker: decorationBaker
-                    picture: "base"
-                    bladesOut: root.bladesOut
-                    hiltSlide: root.hiltSlide
-                    frame: root.frameB
-                    visible: root.looping
-                    opacity: root.blend
+                    DecorationLayer {
+                        objectName: "panel-decoration-base"
+                        anchors.fill: parent
+                        baker: decorationBaker
+                        picture: "base"
+                        bladesOut: root.bladesOut
+                        hiltSlide: root.hiltSlide
+                        frame: root.evenFrame
+                        opacity: root.evenFirst ? 1 : root.evenShare
+                        z: root.evenFirst ? 0 : 1
+                    }
+                    DecorationLayer {
+                        objectName: "panel-decoration-base-odd"
+                        anchors.fill: parent
+                        baker: decorationBaker
+                        picture: "base"
+                        bladesOut: root.bladesOut
+                        hiltSlide: root.hiltSlide
+                        frame: root.oddFrame
+                        visible: root.looping
+                        opacity: root.evenFirst ? root.oddShare : 1
+                        z: root.evenFirst ? 1 : 0
+                    }
                 }
                 Repeater {
                     model: decorationBaker.layers
@@ -478,8 +509,8 @@ Item {
                             picture: lightLayer.modelData
                             bladesOut: root.bladesOut
                             hiltSlide: root.hiltSlide
-                            frame: root.frameA
-                            opacity: lightLayer.level * (root.looping ? 1 - root.blend : 1)
+                            frame: root.evenFrame
+                            opacity: lightLayer.level * (root.looping ? root.evenShare : 1)
                         }
                         DecorationLayer {
                             anchors.fill: parent
@@ -487,9 +518,9 @@ Item {
                             picture: lightLayer.modelData
                             bladesOut: root.bladesOut
                             hiltSlide: root.hiltSlide
-                            frame: root.frameB
+                            frame: root.oddFrame
                             visible: root.looping
-                            opacity: lightLayer.level * root.blend
+                            opacity: lightLayer.level * root.oddShare
                         }
                     }
                 }

@@ -3174,9 +3174,57 @@ void PanelWindowCapabilityTest::aPanelRestingCollapsedIsSeenAtRest()
     {
         QVERIFY2(solid.value("success").toBool(), qPrintable(QStringList(solid.keys()).join(' ')));
         QCOMPARE(registry->panelDefinition(panel)->presentation.mode, QStringLiteral("collapsed"));
-        QVERIFY2(!apply(panel, {{"panelDecoration", ""}}).value("success").toBool()
-                     || registry->panelDefinition(panel)->presentation.mode == QStringLiteral("open"),
-                 "a plain platform in 3D has no way to close");
+        // A plain platform in 3D has no way to close, nor has a hull: the
+        // panel stands open without its hilt, whether that alone is sent or,
+        // as by Panel Studio, everything the panel is set to with it.
+        for (const QString &next : {QString(), QStringLiteral("raptor-hull")})
+        {
+            for (const bool whole : {false, true})
+            {
+                QVariantMap values;
+                if (whole) values = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap();
+                values.insert(QStringLiteral("panelDecoration"), next);
+                const QVariantMap bare = apply(panel, values);
+                QVERIFY2(bare.value("success").toBool(), qPrintable(bare.value("errorMessage").toString()));
+                QCOMPARE(registry->panelDefinition(panel)->presentation.mode, QStringLiteral("open"));
+                QCOMPARE(registry->panelDefinition(panel)->presentation.collapseMechanism, QStringLiteral("open"));
+                QVERIFY(apply(panel, {{"panelDecoration", "plasma-blade-blue"}}).value("success").toBool());
+                const QVariantMap again = apply(panel, {{"collapseMechanism", "collapse-vertical"},
+                                                        {"presentationMode", "collapsed"}});
+                QVERIFY2(again.value("success").toBool(), qPrintable(again.value("errorMessage").toString()));
+            }
+        }
+        // So does one that closed another way before and only tried a blade:
+        // its record still names that way.
+        QVERIFY(apply(panel, {{"panelDecoration", ""}}).value("success").toBool());
+        QVERIFY(apply(panel, {{"rendererTier", "procedural2d"}}).value("success").toBool());
+        QVERIFY(apply(panel, {{"collapseMechanism", "collapse-vertical"}, {"presentationMode", "collapsed"}})
+                    .value("success").toBool());
+        QVariantMap tried = backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap();
+        tried.insert(QStringLiteral("rendererTier"), QStringLiteral("true3d"));
+        tried.insert(QStringLiteral("panelDecoration"), QStringLiteral("raptor-hull"));
+        const QVariantMap hull = apply(panel, tried);
+        QVERIFY2(hull.value("success").toBool(), qPrintable(hull.value("errorMessage").toString()));
+        QCOMPARE(registry->panelDefinition(panel)->presentation.mode, QStringLiteral("open"));
+    }
+
+    // The button and shortcut that turn the main panel's hiding on and off
+    // do so also while it rests collapsed.
+    const QString main = QStringLiteral("bottom");
+    QVERIFY(registry->updatePanelChecked(main, {{QStringLiteral("edgeHost"), QStringLiteral("bar")}}));
+    QVERIFY(apply(main, {{"visibilityMode", "always"}}).value("success").toBool());
+    for (const QString &hiding : {QStringLiteral("auto-hide"), QStringLiteral("dodge")})
+    {
+        for (int press = 0; press < 2; ++press)
+        {
+            backend.toggleAutoHide();
+            QCOMPARE(mode(main), hiding);
+            QCOMPARE(backend.nativePanelVisibilityStatus(main).value("requestedMode").toString(), hiding);
+            backend.toggleAutoHide();
+            QCOMPARE(mode(main), QStringLiteral("always"));
+        }
+        QVERIFY(apply(main, {{"collapseMechanism", "collapse-horizontal"}, {"presentationMode", "collapsed"}})
+                    .value("success").toBool());
     }
 }
 
@@ -20856,9 +20904,9 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("root.callDock(\"removePanelOfWidget\", [root.panelId, "
                             "String(Plasmoid.configuration.ownerToken || \"\"), "
                             "root.drawsBarSurface ? -1 : Number(Plasmoid.id)]"),
-             // A bar's look ends at the bar's end, also inside the empty
-             // place an odd group parted for a hilt leaves at the dock's end.
-             QStringLiteral("? Math.max(-barEmptyEnd, root.barSurfaceAfter + "),
+             // A bar's look ends at the bar's end, also inside the room the
+             // dock keeps after its last icon.
+             QStringLiteral("? Math.max(-barRoomAtEnd, root.barSurfaceAfter + "),
              // An icon let go finds the panel's other icons, each in a
              // place of its own in the scene, and the decoration's seat.
              QStringLiteral("const place = scene.entryItemAt(index) if (place && place.delegateItem) "

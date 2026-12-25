@@ -1,6 +1,7 @@
 #include "IconCutter.h"
 
 #include "DecorationWorker.h"
+#include "IconPicture.h"
 #include "RecentlyUsed.h"
 
 #include <QCoreApplication>
@@ -98,6 +99,12 @@ QVariantList IconCutSolid::colour() const
 IconCutter::IconCutter(QObject *parent)
     : QObject(parent)
 {
+    connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::changed, this, &IconCutter::iconThemesChanged);
+}
+
+int IconCutter::iconThemes() const
+{
+    return ArchDock::IconThemeWatch::instance().revision();
 }
 
 IconCutter::~IconCutter()

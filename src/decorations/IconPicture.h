@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QImage>
+#include <QObject>
 #include <QString>
+#include <QTimer>
 
 namespace ArchDock
 {
@@ -22,6 +24,32 @@ constexpr int iconPictureSide = 512;
 // An icon's name, its file's path or its URL.
 IconPictureSource iconPictureSource(const QString &icon);
 QImage iconPicture(const IconPictureSource &source);
+// Whether that is a theme's icon, by its name.
+bool isThemeIcon(const QString &icon);
+
+// Says when the system's icon theme changed. A picture made of a theme's icon
+// (one drawn into a decoration, a 3D object made of it) is made anew then; its
+// name stays the same. Kept for whoever makes one, on the program's own thread.
+class IconThemeWatch : public QObject
+{
+    Q_OBJECT
+
+public:
+    static IconThemeWatch &instance();
+    // How often it has changed.
+    int revision() const { return m_revision; }
+
+signals:
+    void changed();
+
+public slots:
+    void themeChanged();
+
+private:
+    IconThemeWatch();
+    QTimer m_settled;
+    int m_revision = 0;
+};
 
 // The picture without the empty room round what it shows; a null one for a
 // picture with nothing in it.

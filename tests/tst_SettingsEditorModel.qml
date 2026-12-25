@@ -745,6 +745,43 @@ TestCase {
         verify(!Object.prototype.hasOwnProperty.call(EditorModel.panelCandidate(hiddenAgain), "layoutRadius"));
     }
 
+    // What the backend settles otherwise than the draft has it is shown, not
+    // sent, and goes back to the draft's own by itself.
+    function test_settledValuesAreShownAndNeverSent() {
+        const saved = snapshot("bottom", 5)
+        saved.panelValues = Object.assign({}, saved.panelValues, { presentationMode: "open",
+            collapseMechanism: "collapse-horizontal", visibilityMode: "auto-hide" })
+        const field = function(key) { return { key: key, scope: "panel", control: "combo" } }
+        saved.panelFields = [field("presentationMode"), field("collapseMechanism"), field("visibilityMode")]
+        const projected = function(session, values) {
+            return EditorModel.withProjection(session, { success: true, status: "resolved", panelFields: saved.panelFields,
+                globalFields: session.globalFields, panelValues: values, globalValues: session.globalBaseline, themes: [],
+                capabilityResolution: { available: true } })
+        }
+        let session = EditorModel.setPanelValue(EditorModel.load(saved), "presentationMode", "collapsed")
+        session = projected(session, { presentationMode: "collapsed", collapseMechanism: "collapse-horizontal",
+                                       visibilityMode: "dodge" })
+        compare(EditorModel.panelValue(session, "visibilityMode", ""), "dodge")
+        compare(EditorModel.panelCandidate(session).visibilityMode, "dodge")
+        compare(EditorModel.transactionPanelCandidate(session).visibilityMode, "auto-hide")
+        // Open again, the panel hides as it did.
+        session = EditorModel.setPanelValue(session, "presentationMode", "open")
+        session = projected(session, { presentationMode: "open", collapseMechanism: "collapse-horizontal",
+                                       visibilityMode: "auto-hide" })
+        compare(EditorModel.panelValue(session, "visibilityMode", ""), "auto-hide")
+        verify(!EditorModel.dirty(session))
+        // One set by hand is the draft's.
+        session = projected(EditorModel.setPanelValue(session, "presentationMode", "collapsed"),
+                            { presentationMode: "collapsed", collapseMechanism: "collapse-horizontal", visibilityMode: "dodge" })
+        session = EditorModel.setPanelValue(session, "visibilityMode", "always")
+        compare(EditorModel.panelValue(session, "visibilityMode", ""), "always")
+        // A way of resting the panel is not offered any more is the open one.
+        session = projected(session, { visibilityMode: "always" })
+        compare(EditorModel.panelValue(session, "presentationMode", ""), "open")
+        compare(EditorModel.panelValue(session, "collapseMechanism", ""), "open")
+        compare(EditorModel.panelValue(EditorModel.cancel(session), "visibilityMode", ""), "auto-hide")
+    }
+
     function test_failedAndConflictingTransactionsRetainTheDraft() {
         let session = EditorModel.load(snapshot("bottom", 8));
         session = EditorModel.setPanelValue(session, "opacity", 0.61);

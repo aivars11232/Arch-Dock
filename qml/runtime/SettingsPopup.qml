@@ -583,6 +583,8 @@ Window {
     // its live preview is costly, so a revision that leaves this panel's
     // snapshot as it was does not rebuild anything.
     property string loadedSnapshotText: ""
+    // The snapshot the applications shown were last taken from.
+    property string shownEntriesText: ""
     property bool editorReloadQueued: false
 
     // Every registry or content revision asks for one reload; they are
@@ -646,6 +648,7 @@ Window {
         projectionTimer.stop();
         livePreviewShown = false;
         loadedSnapshotText = prefetchedText || editorSnapshotText(normalizedPanelId);
+        shownEntriesText = loadedSnapshotText;
         const loaded = EditorModel.load(JSON.parse(loadedSnapshotText));
         stageSession(loaded);
         if (!loaded.loaded) {
@@ -1060,18 +1063,21 @@ Window {
                 panelValues, globalValues, "studio");
         if (!projected || projected.success !== true) {
             // A change to a setting the panel does not offer any more (a flat
-            // panel's colour once 3D is on, or a setting an outside change
+            // panel's colour once 3D is on, a way to close that only the
+            // decoration just taken off had, or a setting an outside change
             // took away) cannot be applied: it is dropped, as one to a row
-            // that disappears is, and the rest are shown. Each try drops one
+            // that disappears is, and the rest are shown. Each try drops a
             // change, so the tries end.
-            const refused = String(projected && projected.errorCode === "unavailable-panel-field"
-                && projected.errorField || "");
-            if (draft.panelChanges[refused] !== undefined) {
-                const kept = EditorModel.setPanelValue(draft, refused, draft.panelBaseline[refused]);
-                if (kept.panelChanges[refused] === undefined) {
-                    stageSession(kept);
-                    return refreshProjection();
-                }
+            const error = projected || ({});
+            const refused = error.errorCode === "unavailable-panel-field" ? [String(error.errorField || "")]
+                : error.errorMessage === "presentation-mechanism-unavailable" ? ["presentationMode", "collapseMechanism"] : [];
+            let kept = draft;
+            for (const key of refused)
+                if (draft.panelChanges[key] !== undefined)
+                    kept = EditorModel.setPanelValue(kept, key, draft.panelBaseline[key]);
+            if (refused.some(function(key) { return draft.panelChanges[key] !== undefined && kept.panelChanges[key] === undefined; })) {
+                stageSession(kept);
+                return refreshProjection();
             }
             stageSession(EditorModel.retainFailure(draft, projected));
             studioError = qsTr("Draft validation failed: %1 (%2)").arg(String(projected && projected.status ? projected.status : "failed")).arg(String(projected && (projected.errorMessage || projected.errorCode) ? (projected.errorMessage || projected.errorCode) : qsTr("No details were returned.")));
@@ -1082,6 +1088,8 @@ Window {
         livePreviewShown = projected.previewShown === true;
         desktopSession = livePreviewShown ? shown : null;
         stageSession(shown);
+        // As the panel rests now, open where no way of resting is offered.
+        previewPresentationState = String(EditorModel.panelValue(shown, "presentationMode", "open"));
         // Apply would refuse this change, so the desktop keeps the last one
         // it can show.
         studioWarning = String(projected.previewRefusal || "").length > 0
@@ -1232,15 +1240,8 @@ Window {
                                 mechanism === "collapse-vertical" ? "vertical" : "horizontal"));
                     }
                 }
-                // Resting collapsed, the panel is seen while no window is
-                // over it: hiding on its own becomes hiding from windows, as
-                // Apply saves it.
-                if (value === "collapsed" && panelValue("visibilityMode", "always") === "auto-hide"
-                        && fieldsForSection("panels-behavior").some(function(row) {
-                            return row.key === "visibilityMode"
-                                && (row.options || []).some(function(option) { return option.value === "dodge"; });
-                        }))
-                    stageSession(EditorModel.setPanelValue(currentSession(), "visibilityMode", "dodge"));
+                // (Hiding on its own, it now hides from windows instead: the
+                // draft's answer says so, SettingsEditorModel.settledBy.)
                 previewPresentationState = value;
             } else if (field.key === "collapseMechanism") {
                 if (value === "open") {
@@ -3220,12 +3221,16 @@ Window {
     Timer {
         id: liveEntriesTimer
         interval: 300
+        // Compared with what the entries shown were last taken from: with one
+        // more application and then without it again, the panel reads as it
+        // was loaded.
         onTriggered: {
             if (root.auditionBusy || !root.visible || !root.editorSession.loaded || root.hasPendingChanges)
                 return
             const text = root.editorSnapshotText(root.selectedPanelId)
-            if (text === root.loadedSnapshotText)
+            if (text === root.shownEntriesText)
                 return
+            root.shownEntriesText = text
             const next = EditorModel.withLiveEntries(root.editorSession, JSON.parse(text))
             if (EditorModel.drawnEntriesKey(next) !== EditorModel.drawnEntriesKey(root.editorSession))
                 root.editorSession = next

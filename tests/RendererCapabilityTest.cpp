@@ -8,11 +8,14 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJSValue>
 #include <QtMath>
+#include <QPainter>
 #include <QPointer>
+#include <QProcess>
 #include <QPointingDevice>
 #include <QQmlAbstractUrlInterceptor>
 #include <QQmlComponent>
@@ -170,6 +173,98 @@ public:
         return url;
     }
 };
+
+// A free ring of icons in 3D on a dark desktop, its look to be changed as it
+// is seen; still unless told otherwise.
+struct HologramScene
+{
+    QQmlEngine engine;
+    QQuickWindow window;
+    std::unique_ptr<QObject> object;
+    QQuickItem *renderer = nullptr;
+    void look(const QVariantMap &values)
+    {
+        QVariantMap look = start;
+        look.insert(values);
+        object->setProperty("look", look);
+    }
+    QVariantMap start;
+};
+
+// The motions running in `item` and all that is in it, for a message.
+QStringList movingParts(QQuickItem *item)
+{
+    QStringList parts;
+    for (const QObject *child : item->findChildren<QObject *>())
+        if (child->property("running").toBool())
+            parts << QStringLiteral("%1 of %2").arg(QString::fromLatin1(child->metaObject()->className()),
+                child->parent() ? QString::fromLatin1(child->parent()->metaObject()->className()) + QLatin1Char(' ')
+                                      + child->parent()->objectName() : QString());
+    for (QQuickItem *part : item->childItems())
+        parts << movingParts(part);
+    parts.removeDuplicates();
+    return parts;
+}
+
+// How many pictures a window draws by itself in `time` milliseconds.
+int framesDrawn(QQuickWindow &window, int time)
+{
+    QSignalSpy drawn(&window, &QQuickWindow::frameSwapped);
+    QTest::qWait(time);
+    return int(drawn.size());
+}
+
+std::unique_ptr<HologramScene> hologramScene(const QVariantMap &look, const QString &icon, int count)
+{
+    auto scene = std::make_unique<HologramScene>();
+    scene->start = look;
+    scene->engine.addImportPath(importRoot());
+    QQmlComponent component(&scene->engine);
+    component.setData(R"(
+        import QtQuick
+        import ArchDock.Rendering 1.0
+        PanelScene {
+            property var look: ({})
+            property bool still: true
+            property string icon: ""
+            property int count: 0
+            property bool bare: false
+            panelDefinition: Object.assign({rendererTier: "true3d", layout: "ring", layoutRadius: 120,
+                iconTilesEnabled: false, scene3DQuality: "medium", iconSize: 48, spacing: 8, layoutPadding: 14,
+                scene3DTransitions: false, scene3DIconDepth: 0, scene3DCameraPitch: 25}, look)
+            animationProfiles: ({reducedMotion: still})
+            entryDelegateContext: ({hostKind: look.screenEdge ? "native" : "free"})
+            panelThickness: look.screenEdge ? 76 : 0
+            orderedEntries: Array.from({length: bare ? 3 : count}, function(unused, index) {
+                return bare ? {id: "bare-place-" + index, placeholder: true}
+                    : {id: "entry-" + index, displayName: "Entry " + index, iconName: icon}
+            })
+        }
+    )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/HologramSceneConsumer.qml")));
+    scene->window.setColor(QColor(24, 32, 48));
+    scene->object.reset(component.createWithInitialProperties({{QStringLiteral("themeDefinition"), proceduralLookTheme()},
+        {QStringLiteral("look"), look}, {QStringLiteral("icon"), icon}, {QStringLiteral("count"), count}}));
+    auto *item = qobject_cast<QQuickItem *>(scene->object.get());
+    if (!item)
+    {
+        qWarning().noquote() << component.errorString();
+        return nullptr;
+    }
+    item->setParentItem(scene->window.contentItem());
+    scene->window.resize(qCeil(item->width()), qCeil(item->height()));
+    scene->window.show();
+    if (!QTest::qWaitForWindowExposed(&scene->window)
+        || !QTest::qWaitFor([&]() { return item->property("effectiveRendererTier").toString()
+                                        == look.value(QStringLiteral("rendererTier"), QStringLiteral("true3d")).toString(); }))
+    {
+        qWarning().noquote() << "the window" << (scene->window.isExposed() ? "shows" : "does not show") << scene->window.size()
+                             << "drawn as" << item->property("effectiveRendererTier").toString()
+                             << item->property("fallbackReason").toString();
+        return nullptr;
+    }
+    scene->renderer = qobject_cast<QQuickItem *>(objectValue(item->property("activeSurfaceRenderer")));
+    return scene;
+}
 }
 
 class RendererCapabilityTest final : public QObject
@@ -4015,6 +4110,219 @@ private slots:
         QVERIFY2(alike > 0.6 && spread > 0.6, qPrintable(measured));
         QVERIFY2(apart < 0.05, qPrintable(measured));
         QVERIFY2(!moves || (solidMoves > 20 && lightMoves > solidMoves / 2), qPrintable(measured));
+    }
+
+    // The icons of a holographic panel are seen as whole as the solid one's:
+    // its light, which hides most of what is behind it, lay over the feet of
+    // those on its far side.
+    void aHolographicPanelIsBehindItsIcons_data()
+    {
+        QTest::addColumn<QString>("decoration");
+        QTest::newRow("plain") << QString();
+        QTest::newRow("decorated") << QStringLiteral("collective-hull");
+    }
+
+    void aHolographicPanelIsBehindItsIcons()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QFETCH(QString, decoration);
+        QTemporaryDir folder;
+        QImage square(64, 64, QImage::Format_RGB32);
+        square.fill(QColor(255, 0, 255));
+        const QString icon = folder.filePath(QStringLiteral("square.png"));
+        QVERIFY(square.save(icon));
+        std::unique_ptr<HologramScene> scene = hologramScene({
+            {QStringLiteral("layoutRadius"), 150}, {QStringLiteral("iconSize"), 52},
+            {QStringLiteral("panelDecoration"), decoration.isEmpty() ? QStringLiteral("none") : decoration}},
+            QUrl::fromLocalFile(icon).toString(), 8);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        if (!decoration.isEmpty())
+            QTRY_VERIFY_WITH_TIMEOUT(scene->renderer->property("decorationShown").toBool(), 20000);
+        const auto seen = [&](const char *name) {
+            QTest::qWait(900);
+            const QImage frame = scene->window.grabWindow().convertToFormat(QImage::Format_RGB32);
+            const QString frames = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+            if (!frames.isEmpty())
+                frame.save(QStringLiteral("%1/holo-behind-%2-%3.png").arg(frames,
+                    QString::fromLatin1(QTest::currentDataTag()), QString::fromLatin1(name)));
+            int count = 0;
+            for (int y = 0; y < frame.height(); ++y)
+                for (int x = 0; x < frame.width(); ++x) {
+                    const QRgb pixel = frame.pixel(x, y);
+                    count += qRed(pixel) > 190 && qBlue(pixel) > 190 && qGreen(pixel) < 70 ? 1 : 0;
+                }
+            return count;
+        };
+        const int solid = seen("solid");
+        scene->look(QVariantMap{{QStringLiteral("hologramPanel"), true}, {QStringLiteral("hologramPanelGlow"), 0.0},
+                                {QStringLiteral("hologramPanelFlicker"), 0.0}});
+        QTRY_VERIFY(scene->renderer->property("panelHologramShown").toBool());
+        const int light = seen("hologram");
+        const QString measured = QStringLiteral("%1 pixels of the icons seen, on the solid panel %2").arg(light).arg(solid);
+        qInfo().noquote() << measured;
+        QVERIFY2(solid > 8 * 52 * 20 && light > 0.97 * solid, qPrintable(measured));
+        // On a Möbius strip icons ride behind the band as well.
+        scene->look(QVariantMap{{QStringLiteral("hologramPanel"), true}, {QStringLiteral("layout"), QStringLiteral("mobius")},
+                                {QStringLiteral("panelDecoration"), QStringLiteral("none")}});
+        QTRY_COMPARE(scene->renderer->property("underStandsBias").toDouble(), 0.0);
+    }
+
+    // Holographic stands in a decorated panel's body are in the colour the
+    // solid ones are in, theirs where one is set, and beat with their Glow
+    // motion; and a panel with no icons, and so no stands, holds still.
+    void holographicStandsWearTheirOwnLook()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        const QVariantMap stands{{QStringLiteral("panelDecoration"), QStringLiteral("collective-hull")},
+            {QStringLiteral("pedestalShape"), QStringLiteral("disc")}, {QStringLiteral("pedestalTexture"), QStringLiteral("none")},
+            {QStringLiteral("hologramPedestals"), true}, {QStringLiteral("hologramPedestalFlicker"), 0.0}};
+        std::unique_ptr<HologramScene> scene = hologramScene(stands, QString(), 3);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        QQuickItem *renderer = scene->renderer;
+        QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 20000);
+        QTRY_VERIFY(renderer->property("standHologramShown").toBool());
+        QObject *light = renderer->findChild<QObject *>(QStringLiteral("stand-hologram-light"));
+        QObject *stand = renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-0"));
+        QVERIFY(light && stand);
+        const auto sameColour = [&]() {
+            const QObject *drawn = qvariant_cast<QObject *>(stand->property("shellMaterial"));
+            if (!drawn) return false;
+            const QVariant solid = plainValue(renderer->property("pedestalMaterialData")).toMap().value(QStringLiteral("baseColor"));
+            const QVariant shown = plainValue(drawn->property("values")).toMap().value(QStringLiteral("baseColor"));
+            return solid.isValid() && solid.toString() == shown.toString();
+        };
+        QTRY_VERIFY(sameColour());
+        QVariantMap red = stands;
+        red.insert(QStringLiteral("pedestalColor"), QStringLiteral("#e02020"));
+        red.insert(QStringLiteral("pedestalAnimation"), QStringLiteral("glow"));
+        scene->look(red);
+        QTRY_COMPARE(light->property("ownColour").value<QColor>(), QColor(QStringLiteral("#e02020")));
+        QTRY_VERIFY(sameColour());
+        // How far a value runs over a second and a half.
+        const auto runs = [](const QObject *object, const char *property) {
+            double least = 1e9, most = -1e9;
+            for (int step = 0; step < 30; ++step) {
+                const double value = object->property(property).toDouble();
+                least = std::min(least, value);
+                most = std::max(most, value);
+                QTest::qWait(50);
+            }
+            return most - least;
+        };
+        scene->object->setProperty("still", false);
+        QVERIFY(runs(light, "brightness") > 0.04);
+        QVariantMap glowing{{QStringLiteral("panelDecoration"), QStringLiteral("collective-hull")},
+            {QStringLiteral("scene3DMaterial"), QStringLiteral("aurora")}, {QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+            {QStringLiteral("pedestalMaterial"), QStringLiteral("neon")}, {QStringLiteral("pedestalTexture"), QStringLiteral("none")}};
+        scene->look(glowing);
+        QTRY_VERIFY(runs(renderer, "materialPulse") > 0.05);
+        scene->object->setProperty("count", 0);
+        QTRY_VERIFY(!renderer->property("entriesSeen").toBool());
+        QCOMPARE(runs(renderer, "materialPulse"), 0.0);
+        // Under the bare places of Panel Studio's picture of an empty panel
+        // the stands show what they are set to.
+        scene->look(red);
+        scene->object->setProperty("bare", true);
+        QTRY_VERIFY(renderer->property("standHologramShown").toBool() && !renderer->property("entriesSeen").toBool());
+        QVERIFY(runs(light, "brightness") > 0.04);
+    }
+
+    // A new icon theme gives an icon by the same name another picture, and a
+    // 3D icon made of it another shape: both show, on a 3D panel and on a
+    // flat one.
+    void aNewIconThemeReachesSolidIcons_data()
+    {
+        QTest::addColumn<QString>("tier");
+        QTest::newRow("3D panel") << QStringLiteral("true3d");
+        QTest::newRow("flat panel") << QStringLiteral("procedural2d");
+    }
+
+    void aNewIconThemeReachesSolidIcons()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        QFETCH(QString, tier);
+        QTemporaryDir folder;
+        // An upright bar of one colour, then a lying one of another.
+        const auto theme = [&](const QString &name, const QColor &colour, const QRect &shape) {
+            const QString place = folder.filePath(name + QStringLiteral("/256"));
+            QDir().mkpath(place);
+            QFile index(folder.filePath(name + QStringLiteral("/index.theme")));
+            QVERIFY(index.open(QIODevice::WriteOnly));
+            index.write("[Icon Theme]\nName=" + name.toUtf8() + "\nDirectories=256\n[256]\nSize=256\nType=Fixed\n");
+            QImage picture(256, 256, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::transparent);
+            QPainter(&picture).fillRect(shape, colour);
+            QVERIFY(picture.save(place + QStringLiteral("/archdock-themed.png")));
+        };
+        theme(QStringLiteral("upright"), QColor(255, 0, 0), QRect(88, 8, 80, 240));
+        theme(QStringLiteral("lying"), QColor(0, 0, 255), QRect(8, 88, 240, 80));
+        const QStringList paths = QIcon::themeSearchPaths();
+        const QString before = QIcon::themeName();
+        const auto back = qScopeGuard([&] {
+            QIcon::setThemeSearchPaths(paths);
+            QIcon::setThemeName(before);
+        });
+        QIcon::setThemeSearchPaths({folder.path()});
+        QIcon::setThemeName(QStringLiteral("upright"));
+        std::unique_ptr<HologramScene> scene = hologramScene({{QStringLiteral("rendererTier"), tier},
+            {QStringLiteral("scene3DIconDepth"), 0.3}, {QStringLiteral("iconSolid"), true}, {QStringLiteral("iconDepth"), 0.3},
+            {QStringLiteral("iconSize"), 96}, {QStringLiteral("scene3DCameraPitch"), 10}}, QStringLiteral("archdock-themed"), 1);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        // How far a colour reaches, across and down.
+        const auto seen = [&](bool red) {
+            const QImage frame = scene->window.grabWindow().convertToFormat(QImage::Format_RGB32);
+            QRect reach;
+            for (int y = 0; y < frame.height(); ++y)
+                for (int x = 0; x < frame.width(); ++x) {
+                    const QRgb pixel = frame.pixel(x, y);
+                    const int most = red ? qRed(pixel) : qBlue(pixel), other = red ? qBlue(pixel) : qRed(pixel);
+                    if (most > 110 && other < most / 3 && qGreen(pixel) < most / 3) reach |= QRect(x, y, 1, 1);
+                }
+            return reach.size();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(seen(true).height() > 2 * seen(true).width() && seen(true).height() > 40, 10000);
+        QTest::qWait(500);
+        QIcon::setThemeName(QStringLiteral("lying"));
+        // As KDE tells every program of it.
+        QCOMPARE(QProcess::execute(QStringLiteral("gdbus"), {QStringLiteral("emit"), QStringLiteral("--session"),
+            QStringLiteral("--object-path"), QStringLiteral("/KIconLoader"), QStringLiteral("--signal"),
+            QStringLiteral("org.kde.KIconLoader.iconChanged"), QStringLiteral("int32 0")}), 0);
+        QTRY_VERIFY2_WITH_TIMEOUT(seen(false).width() > 2 * seen(false).height() && seen(true).isEmpty(),
+            qPrintable(QStringLiteral("blue %1 x %2, red %3 x %4").arg(seen(false).width()).arg(seen(false).height())
+                           .arg(seen(true).width()).arg(seen(true).height())), 10000);
+    }
+
+    // A 3D panel resting as its blade's hilt has nothing to move, whatever
+    // its icons and stands do on the open one.
+    void aPanelInItsHiltHoldsStill()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        std::unique_ptr<HologramScene> scene = hologramScene({{QStringLiteral("panelDecoration"), QStringLiteral("plasma-blade-blue")},
+            {QStringLiteral("layout"), QStringLiteral("horizontal")}, {QStringLiteral("edge"), QStringLiteral("bottom")},
+            {QStringLiteral("screenEdge"), QStringLiteral("bottom")}, {QStringLiteral("pedestalShape"), QStringLiteral("disc")},
+            {QStringLiteral("presentationMode"), QStringLiteral("collapsed")}, {QStringLiteral("collapseMechanism"), QStringLiteral("fade")},
+            {QStringLiteral("pedestalAnimation"), QStringLiteral("spin")}, {QStringLiteral("hologramIcons"), true},
+            {QStringLiteral("hologramPedestals"), true}}, QString(), 3);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        QQuickItem *renderer = scene->renderer;
+        scene->object->setProperty("still", false);
+        QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 20000);
+        const auto moves = [&]() {
+            return renderer->property("hologramMoving").toBool() || renderer->property("pedestalMotionActive").toBool();
+        };
+        QTRY_VERIFY(renderer->property("hologramMoving").toBool() && renderer->property("pedestalMotionActive").toBool());
+        scene->object->setProperty("runtimeState", QVariantMap{{QStringLiteral("presentationState"), QStringLiteral("collapsed")}});
+        QTRY_COMPARE(scene->object->property("bladesOut").toDouble(), 0.0);
+        QTRY_VERIFY(!moves());
+        const int drawn = framesDrawn(scene->window, 1000);
+        QVERIFY2(drawn <= 3, qPrintable(QStringLiteral("%1 pictures drawn in a second at rest; still moving: %2")
+            .arg(drawn).arg(movingParts(scene->window.contentItem()).join(QStringLiteral(", ")))));
+        scene->object->setProperty("runtimeState", QVariantMap{{QStringLiteral("presentationState"), QStringLiteral("open")}});
+        QTRY_VERIFY(renderer->property("hologramMoving").toBool() && renderer->property("pedestalMotionActive").toBool());
     }
 
     // On a light desktop a holographic panel, decorated or plain, and

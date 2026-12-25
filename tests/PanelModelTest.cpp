@@ -100,6 +100,7 @@ private slots:
     void invalidSegmentsFailClosed();
     void anOffsetIsKeptOnlyWhereItMovesThePanel_data();
     void anOffsetIsKeptOnlyWhereItMovesThePanel();
+    void aPanelRestingCollapsedHidesFromWindowsOnly();
 };
 
 void PanelModelTest::defaultsExposeEveryVersionTwoSection()
@@ -1027,6 +1028,27 @@ void PanelModelTest::anOffsetIsKeptOnlyWhereItMovesThePanel()
     QCOMPARE(said(definition->placement.offset), said(kept));
     // Saved again, the record says the same.
     QCOMPARE(definition->toLegacyMap().contains(QStringLiteral("offset")), kept.has_value());
+}
+
+// Version 0.1.1-57 could save an edge panel that rests collapsed together
+// with hiding on its own: read, it hides from windows, as it is offered.
+void PanelModelTest::aPanelRestingCollapsedHidesFromWindowsOnly()
+{
+    const auto modeOf = [](const QString &edge, const QString &resting, const QString &hiding)
+    {
+        QVariantMap record = PanelDefinition::defaults(
+            QStringLiteral("resting-test"), QStringLiteral("Resting test"), edge, false).toLegacyMap();
+        record.insert(QStringLiteral("presentationMode"), resting);
+        record.insert(QStringLiteral("collapseMechanism"), QStringLiteral("collapse-horizontal"));
+        record.insert(QStringLiteral("visibilityMode"), hiding);
+        const auto definition = PanelDefinition::fromLegacyMap(record);
+        return definition ? definition->toLegacyMap().value(QStringLiteral("visibilityMode")).toString() : QString();
+    };
+    const QString bottom = QStringLiteral("bottom"), collapsed = QStringLiteral("collapsed");
+    QCOMPARE(modeOf(bottom, collapsed, QStringLiteral("auto-hide")), QStringLiteral("dodge"));
+    QCOMPARE(modeOf(bottom, collapsed, QStringLiteral("cover")), QStringLiteral("cover"));
+    QCOMPARE(modeOf(bottom, collapsed, QStringLiteral("always")), QStringLiteral("always"));
+    QCOMPARE(modeOf(bottom, QStringLiteral("open"), QStringLiteral("auto-hide")), QStringLiteral("auto-hide"));
 }
 
 QTEST_APPLESS_MAIN(PanelModelTest)

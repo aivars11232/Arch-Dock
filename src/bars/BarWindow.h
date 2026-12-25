@@ -119,6 +119,7 @@ Q_SIGNALS:
     void wantedEdgeReachChanged();
     void wantsEdgePointerChanged();
     void wantedEndReachChanged();
+    void runsBackChanged();
     void pointerInsideChanged();
     void concealedChanged();
 

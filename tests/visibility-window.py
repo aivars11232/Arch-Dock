@@ -4934,10 +4934,27 @@ def run_interaction_matrix(free_panel):
         # dragged too: the dock lets go while they are open. Plasma 6.8 opens
         # them inside its edit mode and closes them when that ends; the dock
         # also watches the settings themselves, should they ever open alone.
-        plasma_panel_settings(bottom_native)
+        # As with Add Widgets, a late word of the last edit mode's end ends
+        # this one too: they are asked for again then.
+        def panel_settings_opened():
+            wait_for(lambda: shell_property("org.kde.KWin", "/KWin", "org.kde.KWin", "showingDesktop") is False,
+                     "the windows are back after Add Widgets")
+            for attempt in range(3):
+                plasma_panel_settings(bottom_native)
+                asked = time.monotonic()
+                while time.monotonic() < asked + 15:
+                    pump()
+                    if bottom_host().get("panelSettingsOpen") is True:
+                        return bottom_host()
+                    if attempt < 2 and time.monotonic() > asked + 2 and not shell_property(
+                            "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "editMode"):
+                        print("Plasma ended the edit mode of the panel's settings itself; asked for again", flush=True)
+                        break
+                    time.sleep(0.02)
+            raise AssertionError(f"the panel's own settings opened: {bottom_host()}")
+
         try:
-            settings_shown = wait_for(lambda: bottom_host() if bottom_host().get("panelSettingsOpen") is True else None,
-                              "the panel's own settings opened", seconds=30)
+            settings_shown = panel_settings_opened()
             print("Panel settings opened; Plasma's edit mode:", settings_shown.get("plasmaEditMode"), flush=True)
             wait_for(lambda: drops_held(False),
                      "with the panel's own settings open the dock lets go of the panel's drop switch")

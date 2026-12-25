@@ -151,12 +151,15 @@ Node {
     }
     readonly property var iconCentres: (iconPoints || []).map(function(p) { return { x: p[0] * unit, y: -p[1] * unit } })
     readonly property var iconPlaces: DecorationScene.slotsOnPath(path, iconCentres)
+    // The band runs on past an arc's end icons as it was designed.
+    readonly property real pathEnds: 2.5
     // Where its hilt lies in the view (DecorationScene.hiltOnPath), as the
     // panel stands now; null for none.
     readonly property var hiltSeen: {
         solid.sceneTransform
         cameraTransform
-        const hilt = ready && project ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices), path, halfWidth) : null
+        const hilt = ready && project ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices), path, halfWidth,
+                                                                         pathEnds) : null
         if (!hilt) return null
         const seen = function(point) { return project(solid.mapPositionToScene(Qt.vector3d(point.x, -point.y, 0))) }
         const from = seen(hilt.from), to = seen(hilt.to)
@@ -175,8 +178,7 @@ Node {
         iconPlaces: root.iconPlaces
         choices: root.choices
         animated: false
-        // The band runs on past an arc's end icons as it was designed.
-        ends: 2.5
+        ends: root.pathEnds
         underside: (root.top - root.bottom) * root.unit
         // Fine enough for the relief's smaller parts to stand as they are
         // drawn.
@@ -193,7 +195,8 @@ Node {
     readonly property bool lightsAnimated: ready && lightAnimations.length > 0
         && (plasmaShown || DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
             || DecorationScene.standsLit(entry, choices, true))
-    readonly property bool playing: animated && running && lightsAnimated
+    // A blade drawn back into its hilt shows no light.
+    readonly property bool playing: animated && running && lightsAnimated && (blades.length === 0 || bladesOut > 0)
     property bool holdingClock: false
     function holdClock(wanted) {
         if (wanted === holdingClock)

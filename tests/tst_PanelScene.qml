@@ -669,7 +669,7 @@ TestCase {
 
         const one = createScene(Object.assign({ panelDefinition: definition({
             panelDecoration: "plasma-blade-blue", panelDecorationAnimation: false }) }, bar))
-        compare(one.barEndCaps.start, 1.1 * one.barWidgetRoom.start)
+        compare(one.barEndCaps.start, 1.55 * one.barWidgetRoom.start)
         compare(one.barEndCaps.end, 2 * one.barWidgetRoom.start)
         tryVerify(function() { return one.barHiltSpan !== null }, 5000)
         compare(one.barHiltSpan[0], 0)
@@ -684,7 +684,7 @@ TestCase {
         one.hiltLauncherIcon = "start-here"
         compare(one.surfaceDecorationChoices.launcher, "start-here")
         compare(one.decorationChoices.launcher, undefined)
-        compare(one.barEndCaps.start, 1.1 * half1)
+        compare(one.barEndCaps.start, 1.55 * half1)
         // In the middle of a hilt there, and then no room is kept for it at
         // the bar's start.
         tryVerify(function() { return along.barLauncherPlace !== null }, 5000)
@@ -794,9 +794,9 @@ TestCase {
         for (const count of [9, 8, 3, 1]) {
             bar.orderedEntries = row(count)
             check(bar, count, count + " icons")
-            // The scene also holds the empty place after an odd row: a bar
-            // ending with its icons is told how much that is.
-            fuzzyCompare(bar.barEmptyEnd, count === 9 || count === 3 ? 42 : 0, 1.01, count + " icons")
+            // The scene also holds its padding and the empty place after an
+            // odd row: a bar ending with its icons is told how much that is.
+            fuzzyCompare(bar.barRoomAtEnd, bar.barGroupsStart + (count === 9 || count === 3 ? 42 : 0), 1.01, count + " icons")
         }
 
         // In a group with a spacing of its own as well.
@@ -863,6 +863,47 @@ TestCase {
         wait(250)
         verify(bar.barHiltParts)
         compare(turns, 0)
+    }
+
+    // Icons keep clear of the hilt as it is drawn, however large they are on
+    // their panel.
+    function test_aHiltsLengthIsAsDrawn() {
+        const scene = createScene({ panelDefinition: definition({ panelDecoration: "twin-plasma-blade",
+            panelDecorationAnimation: false, iconSize: 52 }), panelThickness: 60 })
+        verify(scene.middleHilt)
+        fuzzyCompare(scene.hiltHalfLength(52), scene.bladeHilt.mouth * 52 / 1.7, 0.01)
+    }
+
+    // On a panel of segments it goes with the pointer too, from the gap it
+    // stands in, and through the panel's middle.
+    function test_aHiltSlidThroughSegments() {
+        const segment = function(id, order) { return { id: id, order: order, source: "custom", background: "inherited",
+            corners: "inherited", padding: -1, spacing: -1, presentation: "open", motionProfile: "", entryIds: [] } }
+        const entries = row(8).map(function(entry, index) {
+            return Object.assign(entry, { segmentId: index < 4 ? "main" : "files" })
+        })
+        const scene = segmentedEdgeScene("bottom",
+            { panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false,
+              segments: [segment("main", 0), segment("files", 1)] },
+            { orderedEntries: entries, hiltSlidable: true })
+        verify(scene.segmentedScene)
+        const before = function() {
+            const at = scene.segmentLayout.hiltAt
+            return scene.segmentLayout.entries.filter(function(entry) { return entry.x < at }).length
+        }
+        tryVerify(function() { return scene.hiltSlides }, 5000)
+        const from = before(), slot = scene.hiltRowSlot
+        fuzzyCompare(slot, scene.layoutGeometry.iconSize + scene.layoutGeometry.spacing, 0.01)
+        verify(from > 0 && from < 8 && from !== 4)
+        scene.holdHilt()
+        scene.slideHilt(0.2 * slot, 800)
+        compare(before(), from, "it stays until the pointer has gone half a place")
+        for (let away = 1 - from; away < 8 - from; ++away) {
+            scene.slideHilt(away * slot, 800)
+            // Between two segments it stands beside the last icon of the one.
+            verify(Math.abs(before() - (from + away)) <= (from + away === 4 ? 1 : 0), from + away)
+            verify(scene.hiltSlid.place !== 0.5)
+        }
     }
 
     // The viewer slides a hilt by hand: in a row it goes from gap to gap, the
@@ -982,6 +1023,11 @@ TestCase {
             compare(path.hiltSide, open ? "end" : "start", layout)
             if (open) tryVerify(function() { return path.runsBack }, 5000, layout)
             else verify(!path.runsBack, layout)
+            // Where it has nowhere to go it cannot be taken hold of.
+            path.hiltSlidable = true
+            if (open) tryVerify(function() { return path.hiltSlides }, 5000, layout)
+            else tryVerify(function() { return path.visualPanel && path.visualPanel.rendererReady === true
+                                               && !path.hiltSlides }, 5000, layout)
         }
         // A look with no hilt has none to slide.
         const hull = createScene({ panelDefinition: definition({ panelDecoration: "raptor-hull" }), orderedEntries: row(5),

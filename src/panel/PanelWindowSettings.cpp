@@ -168,14 +168,6 @@ bool decorationFits(const std::optional<ArchDock::RendererTier> &tier, bool gene
         || (tier == ArchDock::RendererTier::True3D && generatedPlatform);
 }
 
-// Whether a panel at rest is meant to be seen: one that rests collapsed shows
-// its handle while no window is over it, so instead of hiding on its own it
-// hides from windows, where its host can (`modes`).
-bool restsInSight(const QString &presentationMode, const QStringList &modes)
-{
-    return presentationMode == QStringLiteral("collapsed") && modes.contains(QStringLiteral("dodge"));
-}
-
 // Whether the panel is drawn as segments of their own, each a strip on its
 // background (PanelScene.segmentedScene).
 bool drawnInSegments(const ArchDock::PanelDefinition &candidate,
@@ -2291,8 +2283,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             }
             choices = supportedChoices;
             // A panel that rests collapsed is there to be seen at rest: it
-            // hides from windows only (restsInSight).
-            if (restsInSight(candidate.presentation.mode, choices))
+            // hides from windows only (PanelDefinition::fromLegacyMap).
+            if (candidate.presentation.mode == QStringLiteral("collapsed"))
             {
                 choices.removeAll(QStringLiteral("auto-hide"));
             }
@@ -2741,32 +2733,41 @@ PanelWindow::preparePanelSettingsDraftOn(
                          std::max(24, std::min(128, newThickness - 8)));
         request.panelValues.insert(QStringLiteral("iconSize"), newIconSize);
     }
-    // A panel resting collapsed shows its handle whenever no window is over
-    // it, so hiding on its own ends with that rest, and the rest with it.
-    const auto changed = [&](const char *key) {
-        const QString name = QString::fromLatin1(key);
-        return ArchDock::PanelSettingsSchema::normalizePanelValue(
-            name, request.panelValues.value(name, stored.value(name))).toString();
-    };
-    if (edge != QStringLiteral("free") && changed("visibilityMode") == QStringLiteral("auto-hide")
-        && restsInSight(changed("presentationMode"),
-                        ArchDock::supportedNativeVisibilityModes(nativeVisibilityCapabilities(currentPanel))))
-        request.panelValues.insert(QStringLiteral("visibilityMode"), QStringLiteral("dodge"));
     if (request.panelValues.contains(QStringLiteral("segments")))
         request.panelValues.insert(QStringLiteral("segments"),
             decodedSegmentValue(request.panelValues.value(QStringLiteral("segments"))));
     request.globalValues = globalValues;
-    std::optional<ArchDock::PanelSettingsTransactionDraft> draft =
-        ArchDock::PanelSettingsTransaction::prepare(
-            currentPanel,
-            currentGlobals,
-            candidateGlobals,
-            request,
-            outcome,
+    const auto prepared = [&]
+    {
+        return ArchDock::PanelSettingsTransaction::prepare(
+            currentPanel, currentGlobals, candidateGlobals, request, outcome,
             [this](const ArchDock::PanelDefinition &candidate)
             {
                 return m_panelRegistry.resolvePanelCapabilities(candidate);
             });
+    };
+    std::optional<ArchDock::PanelSettingsTransactionDraft> draft = prepared();
+    // A blade of light closes into its hilt also where the panel has no other
+    // way to close (in 3D, or a look that never closes). Without the hilt
+    // such a panel stands open: when the saved panel wears the blade, and in
+    // 3D also when the blade was only tried, as its record may still name a
+    // way to close.
+    const QString decorationKey = QStringLiteral("panelDecoration");
+    const auto wanted = [&](const QString &key) {
+        return request.panelValues.value(key, stored.value(key)).toString();
+    };
+    QStringList opened;
+    if (!draft.has_value()
+        && PanelWindowHelpers::isNativeDockPanelEdge(stored.value(QStringLiteral("edge")).toString())
+        && !ArchDock::decorationHasHilt(wanted(decorationKey))
+        && (ArchDock::decorationHasHilt(stored.value(decorationKey).toString())
+            || wanted(QStringLiteral("rendererTier")) == QStringLiteral("true3d")))
+    {
+        opened = {QStringLiteral("presentationMode"), QStringLiteral("collapseMechanism")};
+        for (const QString &key : std::as_const(opened))
+            request.panelValues.insert(key, QStringLiteral("open"));
+        draft = prepared();
+    }
     if (!draft.has_value())
     {
         return std::nullopt;
@@ -2905,7 +2906,9 @@ PanelWindow::preparePanelSettingsDraftOn(
             // this panel. A value that stays as it is changes nothing and is
             // retained; only a change to a field the panel does not offer is
             // refused.
-            if (candidateValues.value(it.key(), field->defaultValue) ==
+            // (`opened` was opened above, whatever the snapshot says.)
+            if (opened.contains(it.key()) ||
+                candidateValues.value(it.key(), field->defaultValue) ==
                     currentValues.value(it.key(), field->defaultValue))
             {
                 continue;

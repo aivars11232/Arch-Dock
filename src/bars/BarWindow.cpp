@@ -68,6 +68,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
         connect(root, SIGNAL(wantedEdgeReachChanged()), this, SIGNAL(wantedEdgeReachChanged()));
         connect(root, SIGNAL(wantedEndReachChanged()), this, SIGNAL(wantedEndReachChanged()));
         connect(root, SIGNAL(wantsEdgePointerChanged()), this, SIGNAL(wantsEdgePointerChanged()));
+        connect(root, SIGNAL(flippedChanged()), this, SIGNAL(runsBackChanged()));
     }
 
     m_concealTimer.setSingleShot(true);
@@ -234,6 +235,8 @@ void BarWindow::setHides(bool hides, ScreenEdgeManager *edges)
         return;
     }
     m_hides = hides;
+    if (QQuickItem *root = rootObject())
+        root->setProperty("hides", hides);
     if (!hides)
     {
         // Letting the edge go shows the bar.

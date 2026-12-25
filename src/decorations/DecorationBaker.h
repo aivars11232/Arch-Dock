@@ -271,6 +271,7 @@ private:
 
     QString m_input;
     bool m_busy = false;
+    bool m_followsIconTheme = false;
     int m_revision = 0;
     int m_generation = 0;
     // The generation still wanted, shared with the jobs on the worker.

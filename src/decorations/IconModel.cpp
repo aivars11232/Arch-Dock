@@ -335,6 +335,15 @@ IconModel::IconModel(QObject *parent)
 {
 }
 
+void IconModel::followIconTheme()
+{
+    if (m_followsTheme || !ArchDock::isThemeIcon(m_source)) return;
+    m_followsTheme = true;
+    connect(&ArchDock::IconThemeWatch::instance(), &ArchDock::IconThemeWatch::changed, this, [this]() {
+        if (ArchDock::isThemeIcon(m_source)) restart();
+    });
+}
+
 IconModel::~IconModel()
 {
     // An object still being looked for for this one is no longer wanted.
@@ -352,6 +361,7 @@ void IconModel::setIconSource(const QString &source)
     if (m_source == source) return;
     m_source = source;
     emit iconSourceChanged();
+    followIconTheme();
     restart();
 }
 

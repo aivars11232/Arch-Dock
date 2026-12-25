@@ -601,6 +601,15 @@ std::optional<PanelDefinition> PanelDefinition::fromLegacyMap(
     definition.presentation.revealHandle = normalized(
         QStringLiteral("revealHandle"),
         definition.presentation.revealHandle).toString();
+    // An edge panel resting collapsed is there to be seen at rest while no
+    // window is over it, so instead of hiding on its own it hides from
+    // windows. (Versions before this rule could save both together.)
+    if (definition.host.kind == PanelHostKind::NativeEdge
+        && definition.presentation.mode == QStringLiteral("collapsed")
+        && definition.visibility.hostMode == QStringLiteral("auto-hide"))
+    {
+        definition.visibility.hostMode = QStringLiteral("dodge");
+    }
 
     definition.layout.pathType = normalized(
         QStringLiteral("layout"), definition.layout.pathType).toString();

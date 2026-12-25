@@ -148,6 +148,12 @@ ContainmentItem {
         property: "barWidgetOpen"
         value: root.widgetOpen
     }
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barWidgetMoving !== undefined
+        target: root.dockApplet
+        property: "barWidgetMoving"
+        value: root.movingSlot !== null
+    }
     onLauncherSlotChanged: queueWidgetPlaces()
     onWidthChanged: queueWidgetPlaces()
     onHeightChanged: queueWidgetPlaces()
@@ -300,9 +306,35 @@ ContainmentItem {
     }
     // Whether what would stand `from` the bar's start keeps off a hilt `length`
     // long there: anything but a small widget with room for it on the hilt. A
-    // spacer shows nothing, so it may lie anywhere.
+    // spacer shows nothing, so it may lie anywhere. (Half a pixel over is none.)
     function keepsOffHilt(slot, from, length) {
-        return !slot.spacer && (!slot.smallWidget || from + slot.preferredAlong > length)
+        return !slot.spacer && (!slot.smallWidget || from + slot.preferredAlong > length + 0.5)
+    }
+    // Where what would stand `from` the bar's start stands: past the hilt
+    // there if it lay across the hilt's mouth, half on metal, half on light.
+    function clearOfMouth(slot, from) {
+        return !slot.spacer && from < root.hiltEnd && from + slot.preferredAlong > root.hiltEnd + 0.5
+            ? root.hiltEnd + root.iconGap : from
+    }
+    // The length a spacer that fills needs to reach past a hilt at the bar's
+    // start, `from` where it begins, if anything after it keeps off the hilt.
+    // What follows then starts where the spacer ends, wherever that is, and
+    // needs no room of its own to clear the hilt. Small widgets standing
+    // between the two stay on the hilt, up to its end, where they all fit.
+    function lengthPastHilt(spacer, from) {
+        if (!(root.hiltEnd > 0))
+            return 0
+        const after = []
+        for (const child of row.children)
+            if (child.token && child.visible && child.place > spacer.place && !child.spacer)
+                after.push(child)
+        after.sort((a, b) => a.place - b.place)
+        const off = after.findIndex(child => !child.smallWidget)
+        if (off < 0)
+            return 0
+        const small = after.slice(0, off).reduce((sum, child) => sum + child.gap + child.preferredAlong + child.trail, 0)
+        return Math.max(0, small > 0 && from + small <= root.hiltEnd ? root.hiltEnd - small - from
+            : root.hiltEnd + root.iconGap - from)
     }
     // A spacer widget takes the bar's free room; without one it lies after
     // the last widget, as on Plasma's panels.
@@ -550,6 +582,10 @@ ContainmentItem {
         x: root.vertical ? (root.width - width) / 2 : along
         y: root.vertical ? along : (root.height - height) / 2
         z: root.movingSlot !== null && root.movingSlot === root.launcherSlot ? 10 : 0
+        // Gone with a closed bar like every widget; on a blade's hilt, which
+        // stays, it stays.
+        opacity: root.launcherPlace !== null ? 1 : root.lightReach(root.vertical ? y : x, width)
+        enabled: opacity > 0
         transform: Translate {
             x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.drawnShift
             y: root.vertical && root.launcherSlot ? root.launcherSlot.drawnShift : 0
@@ -635,6 +671,7 @@ ContainmentItem {
         x: root.vertical ? (root.width - width) / 2 : along
         y: root.vertical ? along : (root.height - height) / 2
         opacity: root.lightReach(root.vertical ? y : x, width)
+        enabled: opacity > 0
         // The button on it follows its size, and the tray's icons'.
         onWidthChanged: root.resizeTrayExpander()
     }
@@ -1020,8 +1057,13 @@ ContainmentItem {
             // Before it: the fixed room there, and the free room it keeps
             // from where it was dropped.
             readonly property real gap: Number(root.appletGaps[token] || 0)
-            readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherAtStart,
-                root.hiltEnd > 0 ? root.lengthBefore(slot) : 0) + gap
+            readonly property real lead: {
+                const before = root.hiltEnd > 0 ? root.lengthBefore(slot) : 0
+                return root.clearOfMouth(slot, before
+                    + root.leadOf(slot, root.firstSlot === slot, root.launcherAtStart, before) + gap) - before
+            }
+            readonly property real pastHilt: spacer && fillsAlong
+                ? root.lengthPastHilt(slot, root.lengthBefore(slot) + lead + trail) : 0
             readonly property real trail: editRoom + roomAfter
             readonly property real marginStart: root.flipped ? trail : lead
             readonly property real marginEnd: root.flipped ? lead : trail
@@ -1041,7 +1083,7 @@ ContainmentItem {
                 if (!hints)
                     return 0
                 const minimum = root.vertical ? hints.minimumHeight : hints.minimumWidth
-                return fillsAlong ? Math.max(0, minimum) : minimum > 0 ? minimum : across
+                return fillsAlong ? Math.max(0, minimum, pastHilt) : minimum > 0 ? minimum : across
             }
             readonly property real preferredAlong: {
                 if (group)
@@ -1054,7 +1096,7 @@ ContainmentItem {
                 // A widget that fills (a flexible spacer) takes the room the
                 // bar has, as on Plasma's panels: it never makes the bar longer.
                 if (fillsAlong)
-                    return Math.max(0, minimum)
+                    return Math.max(0, minimum, pastHilt)
                 return Math.max(minimumAlong, preferred > 0 ? preferred : own)
             }
             readonly property real maximumAlong: group ? groupLength : !hints ? Infinity
@@ -1283,18 +1325,29 @@ ContainmentItem {
     }
     function planMove(moving, shift, pointer) {
         const spans = root.drawnSpans(moving)
-        // A launcher dropped on a hilt in the bar's middle stands in it, as
-        // one dropped at the bar's start does in a hilt there: first in the
-        // bar's order.
-        if (root.hiltSpan && root.hiltEnd <= 0 && root.launcherPlace
-                && (!root.launcherSlot || root.launcherSlot === moving)
-                && moving.plasmaApplet && root.launcherPlugins.includes(String(moving.plasmaApplet.pluginName))
-                && pointer >= Number(root.hiltSpan[0]) && pointer <= Number(root.hiltSpan[1])) {
+        // A launcher that comes first stands on the look's start piece, or in
+        // a blade's hilt (`launcherSlot`), wherever before the others it was
+        // dropped; they stay where they stand. One dropped on a hilt in the
+        // bar's middle comes first by that.
+        const startsBar = (!root.launcherSlot || root.launcherSlot === moving)
+            && (root.launcherPlace !== null || Number(root.endCaps.start || 0) > 0)
+            && moving.plasmaApplet && root.launcherPlugins.includes(String(moving.plasmaApplet.pluginName))
+        const atStart = function() {
             const kept = Object.assign({}, root.appletGaps)
+            if (moving !== root.launcherSlot)
+                spans.forEach((span, k) => {
+                    const before = k > 0 ? spans[k - 1].end : 0
+                    kept[span.slot.token] = Math.max(0, Math.round(span.start - before
+                        - root.leadOf(span.slot, k === 0, Number(root.endCaps.start || 0) > 0, before)))
+                })
             kept[moving.token] = 0
             return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: kept,
-                     at: root.launcherPlace.at }
+                     at: root.launcherPlace ? root.along(Qt.point(root.launcherPlace.at, root.launcherPlace.at))
+                         : Number(root.endCaps.start) / 2 }
         }
+        if (startsBar && root.launcherPlace !== null && root.hiltSpan !== null && root.hiltEnd <= 0
+                && pointer >= Number(root.hiltSpan[0]) && pointer <= Number(root.hiltSpan[1]))
+            return atStart()
         // The menu on the start piece takes its own length once it stands
         // among the widgets.
         const onCap = moving === root.launcherSlot
@@ -1319,11 +1372,16 @@ ContainmentItem {
             }
             start = Math.max(before, Math.min(after - size, start))
         }
+        // A small widget stands whole on a hilt or whole past it.
+        if (root.clearOfMouth(moving, start) !== start)
+            start = pointer < root.hiltEnd && root.hiltEnd - size >= low ? root.hiltEnd - size : root.hiltEnd + root.iconGap
         if (fits(start)) {
             // Everything's free room from where they all stand: what is left
             // before it past the fixed room there.
             const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
                 .sort((a, b) => a.start - b.start)
+            if (startsBar && sequence[0].slot === moving)
+                return atStart()
             const capHeld = root.launcherAtStart && root.launcherSlot !== moving
             const gaps = {}
             sequence.forEach((span, k) => {
@@ -1336,6 +1394,8 @@ ContainmentItem {
         let index = spans.findIndex(span => pointer < (span.start + span.end) / 2)
         if (index < 0)
             index = spans.length
+        if (startsBar && index === 0)
+            return atStart()
         const sequence = spans.map(span => span.slot)
         sequence.splice(index, 0, moving)
         const gaps = Object.assign({}, root.appletGaps)

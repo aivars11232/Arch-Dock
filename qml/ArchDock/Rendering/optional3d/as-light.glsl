@@ -5,7 +5,8 @@ float lightHash(float n) { return fract(sin(n * 12.9898 + lightSeed * 78.233) * 
 // How much a surface turns away from the eye.
 float lightRim(vec3 normal, vec3 point)
 {
-    return pow(1.0 - abs(dot(normalize(normal), normalize(CAMERA_POSITION - point))), 3.0);
+    // (A surface that faces the eye may round to a little past it.)
+    return pow(max(0.0, 1.0 - abs(dot(normalize(normal), normalize(CAMERA_POSITION - point)))), 3.0);
 }
 
 // What it hides and its light over that (premultiplied), from its colour as
@@ -33,6 +34,6 @@ vec4 asLight(vec3 colour, float amount, float rim)
     float blink = 1.0 - min(1.0, lightFlicker) * 0.55
         * step(1.0 - 0.06 * lightFlicker, lightHash(floor(lightTime * 14.0)));
     vec3 light = result * scan * 1.3 * lightBrightness * amount
-        + mix(lightGlow.rgb, hue, lightOwn.w) * pow(rim, 0.7) * amount * lightGlowStrength;
+        + mix(lightGlow.rgb, hue, lightOwn.w) * pow(max(rim, 0.0), 0.7) * amount * lightGlowStrength;
     return vec4(light * blink, min(amount, mix(lightCover, 0.95, rim)) * blink);
 }

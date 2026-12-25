@@ -1,5 +1,63 @@
 # Arch Dock current state
 
+## Bug scan of the changes since 0.1.1-57 — 2026-12-25
+
+The changes since the release were read twice more for faults, part by part,
+each finding checked by a second reader. The first time 37 were real, the
+second time, with the corrections in, 17; all but one are corrected here (the
+slower saving path of a saved profile's panels waits). Worth knowing when
+changing this code:
+
+- **Resting collapsed.** A panel that rests collapsed hides from windows only,
+  so its record says `dodge` whatever was saved with it
+  (`PanelDefinition::fromLegacyMap`); Panel Studio shows that without storing
+  it (`SettingsEditorModel.settledValues`), so going back to Open gives the
+  panel's own hiding back. A lightsaber can be taken off a panel that rests as
+  its hilt, or one that only tried a blade in 3D: a look with no hilt that
+  cannot collapse there opens the panel in the same step
+  (`preparePanelSettingsDraft`, `opened`). `toggleAutoHide` turns such a
+  panel's `dodge` on and off.
+- **The icon theme.** `ArchDock::IconThemeWatch` tells when the system's icon
+  theme changed; a launcher drawn on a hilt and a modelled icon are made anew
+  then, as their name stays the same, and so is every icon cut into a solid
+  (`IconCutter.iconThemes`, `IconScene`), whose saved picture is named by it.
+  A launcher's icon that cannot be read is drawn as the start menu's own.
+- **A flat decoration's loop.** Each frame of the loop is a job of its own, so
+  other panels' decorations and 3D icons come between them, and is uploaded to
+  the graphics card once: even and odd frames have a layer each. Of the body
+  the present frame is drawn whole and the next one over it as it comes in;
+  see-through bodies jumped otherwise.
+- **A hilt on a curved row** is found from the path as it is drawn now and
+  turns with it (`DecorationScene.hiltOnPath`); on a closed row nothing of the
+  band runs out past its ends, on an open one 2.5 half widths, on a bar none.
+  Only a layout with two ends offers another side (`PanelScene.hasTwoEnds`).
+- **A bar with a lightsaber**: `clearOfMouth` keeps a widget whole on the hilt
+  or whole past it, and a spacer counts the room its widgets need past the
+  hilt (`lengthPastHilt`), small widgets between it and those standing up to the
+  hilt's end. A launcher that would come first stands on the look's start
+  piece or in the hilt, and the others stay where they are (`atStart`). In edit
+  mode a bar that rests closed is open; a widget dragged holds it open
+  (`barWidgetMoving`).
+- **Nothing moves at rest**: a blade drawn in keeps no clock running, nor do
+  the icons and stands in its hilt (`entriesInHilt`, `entriesMoving`), nor the
+  stands of a panel that has none (`standsSeen`).
+- **A holographic panel lies behind its icons** (`underStandsBias`), except on
+  a Möbius strip, whose icons ride behind the band as well. Holographic stands
+  are in the solid stands' colour, theirs where one is set, and beat with the
+  Glow motion (`standHologramShine`).
+- A 3D edge panel resting as its lightsaber's hilt drew itself sixty times a
+  second for nothing: an icon's place was measured where its ride into the
+  hilt had taken it, and the ride is worked out from that place, so the two
+  never settled. Its place is now where it stands with the light out
+  (PanelScene3D `restsAt`); at rest nothing is drawn.
+- A bar whose icons stand last ended its look past the bar's end, where the
+  window cut it off: the room the dock keeps after its last icon was counted
+  as bar. `PanelScene.barRoomAtEnd` tells how much that is (also the empty
+  place a parted odd group leaves, the former `barEmptyEnd`).
+- Theme packages may carry the parts a launcher makes of a hilt (`launcher`,
+  `opens`, the kind `icon`); the built-in lightsabers were refused by the
+  package checks.
+
 ## A hologram keeps its look: colours, pattern, relief, motion — 2026-12-25 (after 0.1.1-57)
 
 A holographic panel, its decoration and holographic stands are their look made

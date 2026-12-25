@@ -1092,7 +1092,7 @@ var decorations = [
       } },
     { id: "plasma-blade-blue", name: "Blue Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
+      hilt: {at: "start", mouth: 0, cap: 1.55, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1119,7 +1119,7 @@ var decorations = [
       } },
     { id: "plasma-blade-green", name: "Green Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
+      hilt: {at: "start", mouth: 0, cap: 1.55, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1146,7 +1146,7 @@ var decorations = [
       } },
     { id: "plasma-blade-red", name: "Red Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
+      hilt: {at: "start", mouth: 0, cap: 1.55, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1173,7 +1173,7 @@ var decorations = [
       } },
     { id: "plasma-blade-violet", name: "Violet Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
+      hilt: {at: "start", mouth: 0, cap: 1.55, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},

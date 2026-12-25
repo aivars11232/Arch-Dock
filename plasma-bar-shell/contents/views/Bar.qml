@@ -36,6 +36,8 @@ Item {
     // lets the pointer through.
     property int edgeGap: 0
     property bool edgeGapTakesPointer: true
+    // Whether the bar hides at times, set by the bar host.
+    property bool hides: false
     readonly property int reachPast: barThickness > 0
         ? Math.max(0, (vertical ? width : height) - barThickness - edgeGap) : 0
     readonly property int wantedLength: containment
@@ -104,7 +106,7 @@ Item {
             // so the strips are two deep.
             const deep = 2
             const end = (root.vertical ? root.height : root.width) - start - along
-            const strips = (root.edgeGapTakesPointer ? [[0, start], [start + along, end]] : [])
+            const strips = (root.hides && root.edgeGapTakesPointer ? [[0, start], [start + along, end]] : [])
                 .filter(([from, length]) => length > 0)
                 .map(([from, length]) => root.edge === "top" ? Qt.rect(from, 0, length, deep)
                     : root.edge === "left" ? Qt.rect(0, from, deep, length)

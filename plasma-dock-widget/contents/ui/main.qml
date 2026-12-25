@@ -535,9 +535,11 @@ PlasmoidItem {
     property bool edgeGapPointerInside: false
     readonly property bool panelPointerInside: dockPointerInside || edgeGapPointerInside
         || (drawsBarSurface && barPointerInside)
-    // Set by the bar: the pointer is on it, one of its widgets is open.
+    // Set by the bar: the pointer is on it, one of its widgets is open, or is
+    // being moved along it.
     property bool barPointerInside: false
     property bool barWidgetOpen: false
+    property bool barWidgetMoving: false
     // Read by the bar: the pointer opens this dock where it touches the bar.
     readonly property bool barOpensToPointer: drawsBarSurface && opensOnHover
         && String(configuration.presentationMode || "open") === "collapsed"
@@ -1256,7 +1258,11 @@ PlasmoidItem {
         reducedMotion: Boolean(root.configuration.reducedMotion)
 
         popupOpen: root.entryMenuOpen || (root.drawsBarSurface && root.barWidgetOpen)
-        dragActive: root.entryDragActive || root.panelDropActive
+        // A hilt slid along the panel is held as an icon is, and so is a
+        // bar's widget.
+        dragActive: root.entryDragActive || root.panelDropActive || (root.drawsBarSurface && root.barWidgetMoving)
+            || Boolean(root.activeDockRepresentation && root.activeDockRepresentation.scene
+                       && root.activeDockRepresentation.scene.hiltHeld)
         pointerInside: root.panelPointerInside
         keyboardFocus: root.panelKeyboardFocus
         editMode: root.plasmaEditing
@@ -1349,6 +1355,24 @@ PlasmoidItem {
         presentationController.requestCollapse();
     }
 
+    // A bar's widgets stand on its light: one resting closed opens while it is
+    // being edited, or they could not be reached.
+    readonly property bool barEdited: drawsBarSurface && plasmaEditMode
+    property bool openedToEdit: false
+    function openToEdit() {
+        if (!barEdited || presentationController.surfaceState !== "collapsed")
+            return;
+        openedToEdit = true;
+        requestPresentationOpen();
+    }
+    onBarEditedChanged: {
+        openToEdit();
+        if (barEdited || !openedToEdit)
+            return;
+        openedToEdit = false;
+        requestPresentationCollapse();
+    }
+
     onPanelPointerInsideChanged: {
         if (root.presentationTrigger === "manual")
             return;
@@ -1379,6 +1403,7 @@ PlasmoidItem {
             // holds hidden is told so again.
             if (root.hostConcealed)
                 presentationController.applyHostVisibility(false);
+            root.openToEdit();
         }
     }
 
@@ -2328,12 +2353,12 @@ PlasmoidItem {
                     // Along a bar holding other widgets, from where the bar
                     // starts to where it ends: the dock's surface spans the
                     // whole bar, its groups of icons keeping their room among
-                    // the bar's widgets. The bar may end inside the empty
-                    // place at the dock's end (below 0 then).
+                    // the bar's widgets. The bar may end inside the room
+                    // the dock keeps after its last icon (below 0 then).
                     surfaceSpanBefore: root.drawsBarSurface
                         ? Math.max(0, root.barSurfaceBefore + (root.vertical ? y : x)) : 0
                     surfaceSpanAfter: root.drawsBarSurface
-                        ? Math.max(-barEmptyEnd, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
+                        ? Math.max(-barRoomAtEnd, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
                                                                                        : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
                     // A bar filling its edge is as long as the edge leaves it.
@@ -2641,6 +2666,8 @@ PlasmoidItem {
                         }
                         MouseArea {
                             id: widgetIconFloat
+                            // Unseen on a bar that is closed, it is not there.
+                            enabled: widgetIconPlace.opacity > 0
                             x: widgetIcon.restingIconRect.x
                             y: widgetIcon.restingIconRect.y
                             width: widgetIcon.restingIconRect.width

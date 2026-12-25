@@ -1326,11 +1326,13 @@ private:
                                  QStringLiteral("colour"), QStringLiteral("ink"), QStringLiteral("sheen"),
                                  QStringLiteral("hole"), QStringLiteral("lean"), QStringLiteral("cut"), QStringLiteral("halo"),
                                  QStringLiteral("gleam"), QStringLiteral("dim"), QStringLiteral("covers"),
+                                 QStringLiteral("opens"), QStringLiteral("launcher"),
                                  QStringLiteral("x"), QStringLiteral("y")}, at);
             oneOf(part, QStringLiteral("kind"), at, {QStringLiteral("ellipse"), QStringLiteral("dome"), QStringLiteral("box"),
                   QStringLiteral("trapezoid"), QStringLiteral("capsule"), QStringLiteral("polygon"), QStringLiteral("strut"),
                   QStringLiteral("branch"), QStringLiteral("crystal"), QStringLiteral("star"), QStringLiteral("ring"),
-                  QStringLiteral("arc"), QStringLiteral("lens"), QStringLiteral("flame"), QStringLiteral("gem")});
+                  QStringLiteral("arc"), QStringLiteral("lens"), QStringLiteral("flame"), QStringLiteral("gem"),
+                  QStringLiteral("icon")});
             oneOf(part, QStringLiteral("at"), at, {QStringLiteral("middle"), QStringLiteral("start"), QStringLiteral("end"),
                   QStringLiteral("both"), QStringLiteral("at"), QStringLiteral("icons"), QStringLiteral("between"),
                   QStringLiteral("period")});
@@ -1363,8 +1365,12 @@ private:
             bounded(part, QStringLiteral("gleam"), at, 0.5, 3);
             bounded(part, QStringLiteral("dim"), at, 0, 1);
             for (const QString flag : {QStringLiteral("alternate"), QStringLiteral("ink"), QStringLiteral("sheen"),
-                                       QStringLiteral("covers")})
+                                       QStringLiteral("covers"), QStringLiteral("opens")})
                 boolean(part, flag, at);
+            // Drawn with a bar's application launcher or without one, or with
+            // one whose icon is whole or stands on a plate.
+            if (!part.value(QStringLiteral("launcher")).isBool())
+                oneOf(part, QStringLiteral("launcher"), at, {QStringLiteral("whole"), QStringLiteral("plate")});
             oneOf(part, QStringLiteral("on"), at, {QStringLiteral("outer"), QStringLiteral("inner")});
             oneOf(part, QStringLiteral("align"), at, {QStringLiteral("base"), QStringLiteral("centre")});
             oneOf(part, QStringLiteral("z"), at, {QStringLiteral("front"), QStringLiteral("back")});

@@ -332,14 +332,14 @@ Item {
     // stands of another look that take the panel's texture. Unseen it rests,
     // or the scene would be drawn again and again for nothing.
     readonly property bool panelLookSeen: !decorationShown || entryParts.length > 0
-        || (pedestalOwnMaterial && pedestalTextureLook === "panel")
+        || (pedestalOwnMaterial && standsSeen && pedestalTextureLook === "panel")
     readonly property bool materialAnimationActive: lookAnimated && panelLookSeen
     readonly property real materialPulse: breath.beat
     SteadyPhase {
         id: breath
         // Stands in a glowing look of their own breathe with it as well
         // (energyStrength), under a decoration too.
-        running: root.materialAnimationActive || (root.lookAnimated && root.pedestalOwnMaterial
+        running: root.materialAnimationActive || (root.lookAnimated && root.pedestalOwnMaterial && root.standsSeen
             && ["neon", "plasma", "aurora", "futuristic", "magma"].includes(root.pedestalMaterialLook))
         duration: 4800 / root.motionPace
     }
@@ -353,8 +353,8 @@ Item {
     // place along the band - or flickers faintly between strikes. Off under
     // reduced motion and while the panel is hidden.
     readonly property bool lightningInScene: [panelLookSeen ? effectiveMaterialLook : "",
-        panelLookSeen ? textureMaterial : "", pedestalDrawn && entriesSeen ? pedestalMaterialLook : "",
-        pedestalDrawn && entriesSeen ? pedestalTextureLook : ""].includes("lightning")
+        panelLookSeen ? textureMaterial : "", standsSeen ? pedestalMaterialLook : "",
+        standsSeen ? pedestalTextureLook : ""].includes("lightning")
     readonly property bool lightningActive: lightningInScene && motionAllowed && visible
         && !sceneConcealed && !reducedMotion
     property real lightningFlash: 0
@@ -873,12 +873,19 @@ Item {
         || [0.66, 0.86, 1, 1]
     readonly property vector3d iconGlowLight: glowLight(iconGlowRgb, iconGlowAmount)
     readonly property real iconGlowSpread: 1.04 + 0.1 * iconGlowReach
-    // Whether there is any icon at all, and so any stand: a panel with none
-    // (new, or only bare places on it) has nothing of theirs to move, and is
-    // not drawn again and again for it.
+    // Whether there is any icon at all: a panel with none (new, or only bare
+    // places on it) has nothing of theirs to move, and is not drawn again and
+    // again for it.
     readonly property bool entriesSeen: entryVisuals.some(function(entry) {
         return Boolean(entry) && Boolean(entry.meshVisualItem)
     })
+    // A panel resting as its blade's hilt: its icons and their stands are in
+    // the hilt, and nothing of theirs moves.
+    readonly property bool entriesInHilt: decorationBlades.length > 0 && bladesOut <= 0
+    // Whether there is any stand: one under every place, a bare one too (the
+    // picture of an empty panel in Panel Studio); and whether one is seen.
+    readonly property bool standsDrawn: pedestalDrawn && entryVisuals.some(Boolean)
+    readonly property bool standsSeen: standsDrawn && !entriesInHilt
     // Light round each tile, from a shell of the tile: none while no icon
     // shows a tile, whatever the setting kept, so that the view then takes
     // no blur passes and no room for it.
@@ -988,7 +995,7 @@ Item {
         : themeNormalTexture
     // The pedestals' motion: one phase for the scene, each entry a little
     // behind the one before it.
-    readonly property bool pedestalMotionActive: pedestalDrawn && entriesSeen && pedestalAnimation !== "none"
+    readonly property bool pedestalMotionActive: standsSeen && pedestalAnimation !== "none"
         && motionAllowed && visible && !sceneConcealed && !reducedMotion
     // One loop of the motion is one step of its phase; Float's quarter turn a
     // loop runs on over four loops, so that it ends in a whole turn and never
@@ -1017,14 +1024,15 @@ Item {
     readonly property var panelHologramColours: HologramLook.colours(sceneDefinition, "Panel")
     readonly property var standHologram: HologramLook.settings(sceneDefinition, "Pedestal")
     readonly property var standHologramColours: HologramLook.colours(sceneDefinition, "Pedestal")
-    readonly property bool standHologramShown: standHologram.on && pedestalDrawn && entriesSeen
+    readonly property bool standHologramShown: standHologram.on && standsDrawn
     // The panel's hologram: its platform, or the decoration standing in its
     // place, drawn as light.
     readonly property bool panelHologramShown: panelHologram.on
     readonly property bool hologramShown: (iconHologram.on && entriesSeen) || panelHologramShown || standHologramShown
     // Still while the panel is not seen: concealed, or its window hidden or
     // minimised.
-    readonly property bool hologramMoving: hologramShown && motionAllowed && visible && !sceneConcealed
+    readonly property bool hologramMoving: hologramShown && (panelHologramShown || !entriesInHilt)
+        && motionAllowed && visible && !sceneConcealed
         && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
         && !reducedMotion
     property bool holdingHologramClock: false
@@ -1092,8 +1100,10 @@ Item {
         id: standLight
         objectName: "stand-hologram-light"
         // Its glow, in its own colours: a decoration's stand's in the
-        // decoration's light, others' in their look's.
+        // decoration's light, others' in the colour set for them or their
+        // look's.
         ownColour: String((standDecoration.plasma && root.standDecorationShown ? standDecoration.disc.plasmaColour : "")
+            || !root.standDecorationShown && root.pedestalColour
             || root.pedestalDecorationFinish && root.pedestalDecorationFinish.light
             || root.pedestalColour || (root.pedestalOwnMaterial
                 ? LayoutEngine.themeStyle(root.pedestalMaterialLook, "", 48).stroke
@@ -1106,15 +1116,16 @@ Item {
         time: root.hologramClock * root.standHologram.speed
         flicker: root.hologramMoving ? root.standHologram.flicker : 0
         seed: 1.7
-        brightness: 0.85 + 0.15 * root.standHologram.glow
+        // Its face beats a little with its glow: it hides as much of what is
+        // behind it when dark, and would be a dark patch.
+        brightness: (0.85 + 0.15 * root.standHologram.glow) * (0.75 + 0.25 * root.standHologramShine)
     }
     // A holographic stand's surface drawn as that light, as its look has it;
     // and a holographic platform's, and its rim's.
     HologramLookSurface {
         id: standHologramLook
         light: standLight
-        values: Object.assign({}, root.pedestalMaterialData, root.pedestalDecorationFinish
-            ? { baseColor: standLight.ownColour } : ({}))
+        values: root.pedestalMaterialData || ({})
         surface: root.pedestalTexture
         surfaceNormal: standShape.tangentsReady ? root.pedestalNormalTexture : null
         vertexColoured: standShape.coloured
@@ -1170,6 +1181,10 @@ Item {
         return mesh
     }
     readonly property bool standHologramGlows: standHologramShown && standHologram.glow > 0
+    // Holographic stands share their light and their glow, and so one beat
+    // where those pulse (Pedestals > Animation: Glow).
+    readonly property real standHologramShine: pedestalMotionActive && pedestalAnimation === "glow"
+        ? 0.6 + 0.4 * Math.sin(pedestalPhase * 2 * Math.PI) : 1
     readonly property real standHologramSpread: standGlowSpread(standHologram.glowReach)
     readonly property vector3d standHologramShift: standShellShift(standHologramSpread)
     HologramHalo {
@@ -1186,13 +1201,16 @@ Item {
                               root.standHologram.glow)
         gathering: 0
         // Less than round a solid stand.
-        strength: 0.74
+        strength: 0.74 * root.standHologramShine
     }
     // A holographic stand hides the inside of its glow's shell, as a solid
     // one does (underGlow): the glow lies round the stand and its face keeps
     // its own look. What the stand stands on is drawn before it and shows
-    // through.
-    readonly property real underStandsBias: standHologramShown ? cameraDistance * 8 : 0
+    // through. So is a holographic panel, before the icons on it: it hides
+    // most of what is behind it, and would lie over the feet of the icons on
+    // its far side. A Möbius strip has icons behind it as well as before it.
+    readonly property real underStandsBias: standHologramShown || (panelHologramShown
+        && !(generatedPlatform !== null && generatedPlatform.shape === "mobius")) ? cameraDistance * 8 : 0
     // The camera's right and up, seen from the entries' frame: how far an
     // icon turned to face the viewer leans toward the platform. Its stand
     // and icon rise by that much, so no part of them dips into the platform
@@ -2610,9 +2628,9 @@ Item {
             const node = worldEntries.objectAt(i)
             if (!node || !node.inputAnchor) return false
             // The icon's resting square, as the camera sees it.
-            const anchor = node.inputAnchor, half = node.size / 2
+            const half = node.size / 2
             const points = [[-half, -half], [half, -half], [half, half], [-half, half]].map(p =>
-                root.projectScenePoint(anchor.mapPositionToScene(Qt.vector3d(p[0], p[1], 0))))
+                root.projectScenePoint(node.restsAt(p[0], p[1])))
             const left = Math.min(...points.map(p => p.x)), top = Math.min(...points.map(p => p.y))
             const right = Math.max(...points.map(p => p.x)), bottom = Math.max(...points.map(p => p.y))
             // On a panel scaled up and tilted the near icons pass the camera;
@@ -2621,7 +2639,7 @@ Item {
                 result.push(unseenEntryRect)
                 continue
             }
-            const center = root.projectScenePoint(anchor.scenePosition)
+            const center = root.projectScenePoint(node.restsAt(0, 0))
             // Its stand as drawn: the foot on the platform and the stand's
             // reach there, so an opened folder keeps clear of the whole.
             // The stand's foot: the entry stands at the top of its stand, in the
@@ -4111,6 +4129,14 @@ Item {
                 readonly property real bladeGrowth: Math.max(0.01, bladeRide.share)
                 scale: Qt.vector3d(bladeGrowth, bladeGrowth, bladeGrowth)
                 pivot: Qt.vector3d(-bladeRide.x / bladeGrowth, bladeRide.y / bladeGrowth, 0)
+                // Where a point of the icon's resting square (inputAnchor) is in
+                // the scene once the light is out. The ride is worked out from
+                // it, so it must not move with the ride: that would never settle.
+                function restsAt(x, y) {
+                    const own = facing.times(Qt.vector3d(iconX + x, footLift + size / 2 + y, 0))
+                        .plus(facingForward.times(clearanceTravel))
+                    return parent.mapPositionToScene(position.plus(rotation.times(own)))
+                }
                 // The entry's origin is where its icon stands: on the platform's
                 // track, on top of its pedestal. Motion offsets move it along.
                 // The entry's origin travels with the layout; the icon's own
