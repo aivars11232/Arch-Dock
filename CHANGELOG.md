@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.1.1-58 — 2026-12-25
+
+Arch Dock asks far less of your computer, settings answer at once, and a
+lightsaber panel rests as its hilt.
+
+**Lighter and quicker**
+
+- **Arch Dock no longer slows the desktop down**: 3D looks, animations and
+  holograms take about half the graphics card's work they took, and look the
+  same. A decoration is made in half the time.
+- **What cannot be seen rests.** A panel at rest, covered or closed stops its
+  animations and holograms, and is not drawn again and again for nothing.
+- **A changed setting is shown at once.** Panel Studio used to stand still for
+  up to a second after a change, and Apply for longer; both now take a tenth to
+  a fifth of a second.
+
+**Lightsabers**
+
+- **A lightsaber panel rests as its hilt.** With Resting state set to
+  Collapsed only the hilt is seen, with the application launcher if it stands
+  there. Point at it, and the light comes out of the hilt with the icons on it.
+- **An open panel stays open while you use it.** Bars that rest collapsed
+  closed as soon as the pointer reached an icon. They now stay open over their
+  icons, widgets, folders and menus, and wait a moment after the pointer has
+  left.
+- **Slide the hilt by hand.** Take hold of it on the desktop and slide it: a
+  twin blade's along the panel, its two blades growing and shrinking, a single
+  one's to the other end. Panel Studio has the same as Handle side and Handle
+  place. The panel starts at its hilt, so with the hilt at the right the icons
+  run from there.
+- **The launcher is part of the hilt.** On Arch Dock's own bars the application
+  launcher's icon becomes the end of the hilt, or its middle on a twin blade.
+- **Round lightsabers.** A 3D edge panel's lightsaber can be round, as the real
+  thing is, instead of flat: Panel decorations > Shape.
+- **Icons keep off the hilt.** Only the launcher and small widgets stand on it.
+
+**Holograms**
+
+- **Holographic panels keep their look.** Their colours, pattern, relief and
+  moving parts are the solid panel's own, made of light. Another colour can be
+  picked in Panel Studio as before.
+- **Holograms on a light desktop.** 3D holographic panels and stands keep their
+  colour there instead of turning white.
+- **Holographic icons no longer flash white** while their back is turned.
+
+**Other corrections**
+
+- **A rare crash is gone.** Arch Dock and Plasma could stop when an icon went
+  just as its picture was being taken.
+- **New icon themes reach every icon**, the solid ones too.
+- **A bar's look is whole at its end** when the dock's icons stand last on it.
+- **Collapsed panels hide from windows only.** With no window over it, such a
+  panel shows its handle.
+- **About 70 smaller faults** found by reading all changes four times are
+  corrected.
+
 ## 0.1.1-57 — 2026-12-24
 
 The largest update so far: edge panels and bars that keep room for their

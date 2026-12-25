@@ -959,6 +959,10 @@ TestCase {
         scene.runtimeState = { presentationState: "collapsed", transitionState: "closing", presentationProgress: 0 }
         wait(50)
         compare(rests, 0)
+        // One made while it rests closed holds still from the start.
+        const closed = createScene({ panelDefinition: definition(Object.assign({ presentationMode: "collapsed" }, data.look)),
+            orderedEntries: row(3), runtimeState: { presentationState: "collapsed" } }, scene.parent)
+        tryVerify(function() { return closed.collapseProgress === 1 && !closed.entriesMoving }, 2000)
     }
 
     // The viewer slides a hilt by hand: in a row it goes from gap to gap, the
