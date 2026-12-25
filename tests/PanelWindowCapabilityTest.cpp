@@ -1292,6 +1292,7 @@ private slots:
     void tiltEditorsFollowTheSelectedRenderer();
     void edgePanelIn3DOffersItsOwnSettings();
     void roundBladeIsOfferedWhereItShows();
+    void aHiltStandsWhereItIsSlid();
     void edgePanelIn3DWearsItsOwnPanelpaper();
     void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
@@ -4213,6 +4214,66 @@ void PanelWindowCapabilityTest::roundBladeIsOfferedWhereItShows()
                          {"panelDecoration", "plasma-blade-blue"}}));
     QVERIFY(!shown(free, shape));
     QVERIFY(shown(free, tilt));
+}
+
+// A blade of light's hilt stands where the viewer wants it: a single one's at
+// either end of an open panel, a twin one's anywhere along a straight row.
+// Slid by hand on the panel it says so itself, and anything that is no place
+// is refused.
+void PanelWindowCapabilityTest::aHiltStandsWhereItIsSlid()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto shown = [&](const QString &id, const QString &key) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio")
+            .value("panelFields").toList(), key);
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const QString side = QStringLiteral("panelDecorationHandleSide"), place = QStringLiteral("panelDecorationHandlePlace");
+    const auto kept = [&](const QString &id, const QString &key) {
+        return PanelRegistry().panelDefinition(id)->toLegacyMap().value(key);
+    };
+    const QString panel = QStringLiteral("bottom");
+    QVERIFY(apply(panel, {{"panelDecoration", "raptor-hull"}}));
+    QVERIFY(!shown(panel, side));
+    QVERIFY(!shown(panel, place));
+    QVERIFY(apply(panel, {{"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(shown(panel, side));
+    QVERIFY(!shown(panel, place));
+    QCOMPARE(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap().value(side).toString(),
+             QStringLiteral("start"));
+    QVERIFY(backend.setPanelDecorationHandle(panel, QStringLiteral("end")));
+    QCOMPARE(kept(panel, side).toString(), QStringLiteral("end"));
+    QVERIFY(apply(panel, {{"panelDecoration", "twin-plasma-blade"}}));
+    QVERIFY(!shown(panel, side));
+    QVERIFY(shown(panel, place));
+    QCOMPARE(backend.panelSettingsEditorSnapshot(panel, "studio").value("panelValues").toMap().value(place).toDouble(), 0.5);
+    QVERIFY(backend.setPanelDecorationHandle(panel, QStringLiteral("0.3125")));
+    QCOMPARE(kept(panel, place).toDouble(), 0.3125);
+    QCOMPARE(kept(panel, side).toString(), QStringLiteral("end"));
+    for (const char *no : {"", "middle", "0", "1", "-0.2", "nan"})
+        QVERIFY2(!backend.setPanelDecorationHandle(panel, QString::fromLatin1(no)), no);
+    QVERIFY(!backend.setPanelDecorationHandle(QStringLiteral("no-such-panel"), QStringLiteral("end")));
+    QCOMPARE(kept(panel, place).toDouble(), 0.3125);
+
+    const QString free = registry->addFreePanel();
+    struct Case { const char *layout, *decoration; bool side, place; };
+    for (const Case &each : {Case{"horizontal", "plasma-blade-red", true, false}, Case{"arc", "plasma-blade-red", true, false},
+                             Case{"circular", "plasma-blade-red", false, false}, Case{"grid", "plasma-blade-red", false, false},
+                             Case{"vertical", "twin-plasma-blade", false, true}, Case{"arc", "twin-plasma-blade", false, false},
+                             Case{"mobius", "twin-plasma-blade", false, false}})
+    {
+        QVERIFY2(apply(free, {{"type", "launcher"}, {"layout", each.layout}, {"panelDecoration", each.decoration}}), each.layout);
+        QVERIFY2(shown(free, side) == each.side, each.layout);
+        QVERIFY2(shown(free, place) == each.place, each.layout);
+    }
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears
@@ -21030,9 +21091,13 @@ return done.join(", ");
         const QString hold = QStringLiteral(
             "acceptedButtons: Qt.LeftButton grabPermissions: PointerHandler.CanTakeOverFromItems | "
             "PointerHandler.CanTakeOverFromHandlersOfDifferentType");
-        QCOMPARE(barItem.count(hold), 2);
+        QCOMPARE(barItem.count(hold), 3);
         QVERIFY(startPiece.contains(QStringLiteral("DragHandler { target: null "
             "enabled: !root.editing && root.launcherSlot !== null ") + hold));
+        // A blade's hilt is held by the same rules, and slid along the bar.
+        const QString hiltHeld = barItem.mid(barItem.indexOf(QStringLiteral("DragHandler { target: null ") + hold), 900);
+        for (const QString &code : {QStringLiteral("root.takeHilt("), QStringLiteral("root.slideHilt(")})
+            QVERIFY2(hiltHeld.contains(code), qPrintable(QStringLiteral("The hilt is no longer slid by: ") + code));
         for (const QString &code : {
                  QStringLiteral("dragged = root.launcherSlot root.beginMove(dragged, "),
                  QStringLiteral("root.dragMove(dragged, "), QStringLiteral("root.endMove(dragged, ")})

@@ -21,6 +21,7 @@ TestCase {
             property real wantedEndReach: 0
             property var shownPastRects: []
             property bool wantsEdgePointer: false
+            property bool flipped: false
             readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
             property alias widgetPointed: widgetHover.hovered
             implicitWidth: 300
@@ -209,6 +210,10 @@ TestCase {
         view.width = 330
         compareRect(view.containment, 30, 0, 300, 60, "edit mode's room before the bar, the reach below it")
         compareRect(inputShape(view).rects[0], 0, 0, 330, 60, "the bar's band takes the pointer, edit room included")
+        // Which end the + stands at goes by which way the bar runs.
+        verify(!view.flipped)
+        view.containment.flipped = true
+        verify(view.flipped, "read by the bar host")
     }
 
     // A bar's glow shines past its ends: its window reaches as far there,

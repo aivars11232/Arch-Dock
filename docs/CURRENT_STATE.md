@@ -1,5 +1,43 @@
 # Arch Dock current state
 
+## A lightsaber's hilt slides along its panel — 2026-12-25 (after 0.1.1-57)
+
+The viewer takes hold of a blade's hilt on the desktop as it is and slides it:
+a twin blade's along the row, its two blades growing and shrinking; a single
+one's from one end of the panel to the other. The same is in Panel Studio:
+Panel decorations > Handle side (`panelDecorationHandleSide`: start, end) and
+Handle place (`panelDecorationHandlePlace`: 0 to 1 along the panel).
+
+- `PanelScene`: `hiltSide` and `hiltPlace` as set, or as the hilt is held
+  (`hiltSlid`): `holdHilt`, `slideHilt`, `dropHilt`. Let go, `hiltPlaced` goes
+  to the backend (`setPanelDecorationHandle`). On the dock `hiltGrip` takes the
+  pointer; on a bar its own `hiltGrip`, the launcher in the hilt and a spacer
+  lying over it (`takeHilt`).
+- The other end: `DecorationScene.turned` swaps the decoration's start and end.
+  The panel starts at its hilt, so with that at the end the whole panel runs
+  back from there: `PanelScene.runsBack` lays the icons out from the last place
+  (`segmentGeometry`'s `back`), each entry keeping its index, and a bar
+  (`flipped`) counts everything from there (`along`, `nearEnd`) and turns only
+  what is drawn into its own coordinates (`drawnAt`). Which places are left,
+  right, top or bottom is `DecorationScene.lineEnds`.
+- Along the row: a twin hilt parts the row after `hiltBefore` icons
+  (`LayoutEngine.rowAlong`'s `before`). Along a bar
+  `DecorationScene.hiltPlaceOnBar` puts it on free room, between two icons, or
+  under widgets only where the bar has no room for its icons to part
+  (`barRoomToPart`).
+- Icons never stand on a hilt; of a bar's widgets only its launcher and one no
+  longer than the bar is deep, and neither the tray nor what shows application
+  icons (`smallWidget`, `keepsOffHilt`).
+- The sides are offered for a single blade on a layout with two ends, the place
+  for a twin one on a straight row.
+
+Tests: `test_aHiltAtThePanelsOtherEnd`, `test_theEndsOfALine`,
+`test_whereAHiltLies`, `test_aHiltSlidAlongABar` (tst_DecorationScene),
+`test_aRowPartedRoundASlidHilt`, `test_segmentsRunningBack` (tst_DockGeometry),
+`test_aHiltSlidThroughARow`, `test_aHiltSlidToTheOtherEnd`,
+`test_aBarRunsFromItsHilt`, `test_aHiltSlidAlongABar` (tst_PanelScene),
+`aHiltStandsWhereItIsSlid` (PanelWindowCapabilityTest).
+
 ## 3D holograms keep their colour on a light desktop — 2026-12-25 (after 0.1.1-57)
 
 A hologram's light is added to what lies behind it. On a bright desktop the

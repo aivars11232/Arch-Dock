@@ -120,16 +120,39 @@ Item {
     // wears no decoration at all.
     readonly property var bladeHilt: panelDecoration.length
         && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
-        ? (DecorationCatalogue.decoration(panelDecoration) || ({})).hilt || null : null
+        ? (DecorationScene.turned(DecorationCatalogue.decoration(panelDecoration) || null,
+                                  { hiltEnd: hiltSide }) || ({})).hilt || null : null
     readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
         && DecorationScene.partsRoundHilt(layoutPath)
         && !(layoutPath === "mobius" && String(resolvedRendererTier) === "true3d")
+    // Where the viewer has it: a single blade's at the panel's start or end, a
+    // twin one's a share of the way along the panel. As the panel is set, or as
+    // the hilt was just slid by hand (hiltSlid), until the panel says the same.
+    property var hiltSlid: null
+    readonly property string hiltSideSet: String(settings.panelDecorationHandleSide || "") === "end" ? "end" : "start"
+    readonly property real hiltPlaceSet: {
+        const place = settings.panelDecorationHandlePlace
+        return typeof place === "number" && isFinite(place) ? Math.max(0.001, Math.min(0.999, place)) : 0.5
+    }
+    // Only a panel with two ends has it at the other one.
+    readonly property string hiltSide: !["horizontal", "vertical", "adaptive", "diagonal", "arc", "semicircle", "fan",
+                                         "radial", "ribbon", "horizontal-curve", "vertical-curve"].includes(layoutPath)
+        ? "start" : hiltSlid && hiltSlid.side ? hiltSlid.side : hiltSideSet
+    readonly property real hiltPlace: hiltSlid && hiltSlid.place > 0 ? hiltSlid.place : hiltPlaceSet
+    onHiltSideSetChanged: if (!hiltHeld) hiltSlid = null
+    onHiltPlaceSetChanged: if (!hiltHeld) hiltSlid = null
     // Set by the dock: the icon of the bar's application launcher where that
     // stands on the hilt, none where it does not. The icon is a part of the
-    // hilt then, its end piece at the bar's start or its middle in the middle.
+    // hilt then, its end piece at the bar's end or its middle in the middle.
     property string hiltLauncherIcon: ""
-    readonly property var barDecorationChoices: hiltLauncherIcon.length && bladeHilt && bladeHilt.launcher
-        ? Object.assign({}, decorationChoices, { launcher: hiltLauncherIcon }) : decorationChoices
+    // What only the panel's own surface wears, not its stands.
+    readonly property var surfaceDecorationChoices: {
+        if (!bladeHilt) return decorationChoices
+        const own = ({})
+        if (hiltLauncherIcon.length && bladeHilt.launcher) own.launcher = hiltLauncherIcon
+        if (bladeHilt.at === "end") own.hiltEnd = "end"
+        return Object.keys(own).length ? Object.assign({}, decorationChoices, own) : decorationChoices
+    }
     // Half the hilt's length, with icons `icon` large: the band is as wide as
     // the renderers make it, no wider than an edge panel holds.
     function hiltHalfLength(icon) {
@@ -147,8 +170,15 @@ Item {
     }
     function segmentHiltAt(scale) {
         const room = hiltRoomAt(scale)
-        return room > 0 ? ({ room: room, segment: inBar ? barHiltGroup : "" }) : null
+        return room > 0 ? ({ room: room, segment: inBar ? barHiltGroup : "", before: hiltBefore }) : null
     }
+    // How many of the icons it parts stand before it, once it is slid out of
+    // the middle of a straight row; -1 in the middle. Of a bar's icons, the
+    // parted group's.
+    readonly property bool rowSlides: ["horizontal", "vertical", "adaptive"].includes(layoutPath)
+    readonly property int hiltBefore: !middleHilt ? -1 : inBar ? (barHiltParts ? barHiltBefore : -1)
+        : rowSlides && hiltPlace !== 0.5 && rowEntryCount > 1
+            ? Math.max(1, Math.min(rowEntryCount - 1, Math.round(hiltPlace * rowEntryCount))) : -1
 
     // Along a bar the hilt stands where no icons do: on free room, as near
     // the bar's middle as there is some long enough; else under its widgets;
@@ -160,9 +190,11 @@ Item {
     property real barHiltAt: -1
     property bool barHiltParts: false
     property string barHiltGroup: ""
+    property int barHiltBefore: -1
     readonly property real barLength: surfaceSpanBefore + surfaceSpanAfter + (verticalLayout ? height : width)
     readonly property string barHiltKey: inBar && middleHilt && surfaceSpanned
-        ? JSON.stringify([barLength, barGroups, segmentPlaces, barWidgetSpans, hiltHalfLength(iconSize * layoutScale)]) : ""
+        ? JSON.stringify([barLength, barGroups, segmentPlaces, barWidgetSpans, hiltHalfLength(iconSize * layoutScale),
+                          hiltPlace]) : ""
     onBarHiltKeyChanged: Qt.callLater(placeBarHilt)
     // Set by the dock: the length the bar is set to, 0 for one that fits
     // what it holds.
@@ -198,12 +230,20 @@ Item {
         for (const group of barGroups) {
             const place = Number((segmentPlaces || ({}))[group.id])
             if (isFinite(place) && orderedEntries.length > 0)
-                groups.push({ id: group.id, from: place, to: place + Number(group.length || 0) })
+                groups.push({ id: group.id, from: place, to: place + Number(group.length || 0),
+                              count: Number(group.count || 1), slot: Number(group.slot || 1) })
         }
+        if (hiltPlace !== 0.5) {
+            slideBarHilt(groups, half + gap)
+            return
+        }
+        barHiltBefore = -1
+        barHiltHeldBy = null
         const icons = groups.map(function(group) { return [group.from, group.to] })
         const room = { from: 0, to: barLength, half: half + gap }
         let at = DecorationScene.freePlace(icons.concat(barWidgetSpans || []), room, barHiltAt)
-        if (at < 0) at = DecorationScene.freePlace(icons, room, barHiltAt)
+        // Under widgets only in a bar that has no room for its icons to part.
+        if (at < 0 && !barRoomToPart(groups)) at = DecorationScene.freePlace(icons, room, barHiltAt)
         if (at >= 0) {
             barHiltParts = false
             barHiltAt = at
@@ -249,6 +289,117 @@ Item {
         const parted = barGroups.filter(function(group) { return group.hiltAt !== undefined })[0]
         barHiltAt = parted ? nearest.from + parted.hiltAt : (nearest.from + nearest.to) / 2
     }
+    // Whether the bar has the room for a group of its icons to part round the
+    // hilt: one that fits what it holds grows, one of a set length needs that
+    // much more than its icons and widgets take, with the room round them.
+    function barRoomToPart(groups) {
+        if (!groups.length) return false
+        if (!(barSetLength > 0)) return true
+        const scale = layoutScale, icon = iconSize * scale, space = Math.max(4, iconSpacing * scale)
+        const widgets = barWidgetSpans || []
+        const taken = groups.concat(widgets.map(function(span) { return { from: Number(span[0]), to: Number(span[1]) } }))
+            .reduce(function(sum, span) { return sum + Math.max(0, span.to - span.from) }, 0)
+            - barGroups.reduce(function(sum, group) { return sum + Number(group.hiltExtra || 0) }, 0)
+        return barLength - taken - (groups.length + widgets.length) * space - Number(barWidgetRoom.start) - Number(barWidgetRoom.end)
+            >= 2 * hiltHalfLength(icon) + space
+    }
+    // Where the hilt stands that the viewer has slid along the bar
+    // (DecorationScene.hiltPlaceOnBar), and what that said last.
+    property var barHiltHeldBy: null
+    function slideBarHilt(groups, half) {
+        // A group that closed up stands closed a frame later.
+        if (barHiltSettle.running && JSON.stringify(segmentPlaces) === barHiltClosedPlaces)
+            return
+        const scale = layoutScale, icon = iconSize * scale
+        const at = Math.max(half, Math.min(barLength - half, hiltPlace * barLength))
+        const had = barHiltHeldBy && barHiltHeldBy.content === barHiltContent ? barHiltHeldBy
+            : barHiltParts ? ({ group: barHiltGroup }) : null
+        const now = DecorationScene.hiltPlaceOnBar(at, groups, barWidgetSpans, icon,
+            2 * hiltHalfLength(icon) + icon + Math.max(4, iconSpacing * scale), half, barLength, barRoomToPart(groups), had)
+        barHiltHeldBy = Object.assign({ content: barHiltContent }, now)
+        if (barHiltParts && !now.group) {
+            barHiltClosedPlaces = JSON.stringify(segmentPlaces)
+            barHiltSettle.restart()
+        }
+        barHiltGroup = now.group
+        barHiltBefore = now.before
+        barHiltParts = now.group.length > 0
+        barHiltAt = now.at
+    }
+
+    // ---- Sliding the hilt by hand ----------------------------------------
+    // The viewer holds the hilt and slides it along the panel, on the desktop
+    // as it is: a twin blade's goes where the pointer takes it, its two blades
+    // growing and shrinking and the icons stepping aside; a single one's goes
+    // over to the panel's other end once it is past the middle. Let go, its new
+    // place is given to the panel (hiltPlaced).
+    property bool hiltSlidable: false
+    readonly property bool hiltSlides: hiltSlidable && bladeHilt !== null
+        && (middleHilt ? rowSlides : bladeHilt.at !== "middle")
+        && (inBar ? barHiltSpan !== null : surfaceLoader.decorationHilt !== null)
+    property bool hiltHeld: false
+    property real hiltHeldFrom: 0
+    signal hiltPlaced(string place)
+    // Where the hilt stands, from the middle of its row or along its bar.
+    function hiltStands() {
+        if (!middleHilt) return 0
+        if (inBar) return barHiltAt >= 0 ? barHiltAt : barLength / 2
+        return hiltBefore > 0 ? (hiltBefore - rowEntryCount / 2) * hiltRowSlot : 0
+    }
+    readonly property real hiltRowSlot: segmentedScene
+        ? Number((verticalLayout ? layoutGeometry.height : layoutGeometry.width) || 0) / Math.max(1, rowEntryCount)
+        : Number(layoutGeometry.iconSize || 0) + Number(layoutGeometry.spacing || 0)
+    function holdHilt() {
+        if (!hiltSlides) return
+        hiltHeldFrom = hiltStands()
+        hiltHeld = true
+    }
+    // `by`: how far along the panel it was slid since it was held, in the
+    // scene's pixels; `length`: how long the panel is that way, for a single
+    // blade's.
+    function slideHilt(by, length) {
+        if (!hiltHeld) return
+        if (!middleHilt) {
+            const from = hiltSideSet === "end" ? length : 0
+            hiltSlid = { side: from + by > length / 2 ? "end" : "start" }
+            return
+        }
+        const at = hiltHeldFrom + by
+        if (inBar) {
+            // It stops at the bar's middle for a moment.
+            hiltSlid = { place: Math.abs(at - barLength / 2) < 8 ? 0.5
+                                : Math.max(0.001, Math.min(0.999, at / Math.max(1, barLength))) }
+            return
+        }
+        const count = rowEntryCount
+        if (count < 2) return
+        const before = Math.max(1, Math.min(count - 1, Math.round(at / hiltRowSlot + count / 2)))
+        const away = Math.abs(at - (before - count / 2) * hiltRowSlot)
+        hiltSlid = { place: Math.abs(at) <= away ? 0.5 : before / count }
+    }
+    function dropHilt() {
+        if (!hiltHeld) return
+        hiltHeld = false
+        if (!hiltSlid) return
+        if (!middleHilt) {
+            if (hiltSlid.side === hiltSideSet) hiltSlid = null
+            else hiltPlaced(hiltSlid.side)
+            return
+        }
+        // Along a bar it is kept where it really stands.
+        if (inBar && hiltSlid.place !== 0.5 && barHiltAt >= 0) {
+            const share = barHiltAt / Math.max(1, barLength)
+            hiltSlid = { place: Math.max(0.001, Math.min(0.999, Math.abs(share - 0.5) < 0.0005 ? 0.4995 : share)) }
+        }
+        if (Math.abs(hiltSlid.place - hiltPlaceSet) < 0.0001) hiltSlid = null
+        else hiltPlaced(hiltSlid.place.toFixed(4))
+    }
+    // The panel would not take it: back where it was.
+    function returnHilt() {
+        hiltHeld = false
+        hiltSlid = null
+    }
+
     // Where a hilt lies along the bar ([from, to]), null for none: read by the
     // bar, which starts its icons after one at its start and draws what
     // stands on it light, as the metal is dark.
@@ -256,7 +407,25 @@ Item {
         const blades = inBar && surfaceSpanned && bladeHilt ? surfaceLoader.decorationBlades : []
         if (!blades.length) return null
         const along = function(blade) { return Number(verticalLayout ? blade.y : blade.x) - surfaceLineInset }
-        return middleHilt && blades.length > 1 ? [along(blades[1]), along(blades[0])] : [0, along(blades[0])]
+        return middleHilt && blades.length > 1 ? [along(blades[1]), along(blades[0])]
+            : hiltDrawnAtEnd ? [barLength - barHiltAtEnd, barLength] : [0, along(blades[0])]
+    }
+    // The panel starts at a single blade's hilt: with that at the panel's end
+    // its icons, and a bar's widgets, run from there back to the panel's start,
+    // the first of them next to the hilt. Once the hilt was slid there they
+    // follow its picture, not before that is made.
+    readonly property bool runsBack: hiltDrawnAtEnd
+    readonly property bool hiltDrawnAtEnd: {
+        if (!bladeHilt || bladeHilt.at === "middle") return false
+        const blade = surfaceLoader.decorationBlades[0]
+        return blade ? Number(blade.dx) + Number(blade.dy) < 0 : bladeHilt.at === "end"
+    }
+    // How long a hilt at the bar's end is, 0 for none there.
+    // Not where its blade is drawn: a bar as long as what it holds would grow
+    // by as much as the drawing is behind it, over and over.
+    readonly property real barHiltAtEnd: {
+        const blade = inBar && surfaceSpanned && hiltDrawnAtEnd ? surfaceLoader.decorationBlades[0] : null
+        return blade ? Number(blade.behind || 0) + Number((surfaceLoader.decorationItem || ({})).barMargin || 0) : 0
     }
     // How far the light coming out of its hilt has reached a bar's widget
     // `length` long standing at `from` along the bar (0 to 1): it shows with it.
@@ -1110,10 +1279,10 @@ Item {
         const row = segmentedScene ? LayoutEngine.segmentGeometry(
             segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
             padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
-            placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale), seatedIndex).geometry
+            placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale), seatedIndex, runsBack).geometry
             : LayoutEngine.metrics(layoutPath, rowEntryCount, iconSize, iconSpacing, scale,
                 layoutRadius, layoutRows, padding, verticalLayout, layoutAngle, polygonSides, edgeSmallestPlace(fit),
-                hiltRoomAt(scale))
+                hiltRoomAt(scale), hiltBefore)
         const look = bakedMetadataUsable ? bakedTrackMetricsFor(row)
             : skinMetadataUsable && !skinSpansBar ? skinSizeFor(row) : row
         return Number(verticalLayout ? look.height : look.width) || 0
@@ -1164,7 +1333,8 @@ Item {
         segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * skinIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces,
-        edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * skinIconFit * edgeLengthFit), seatedIndex) : null
+        edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * skinIconFit * edgeLengthFit), seatedIndex,
+        runsBack) : null
     // A bar lays this scene's segments out among its widgets: where along
     // the bar each segment's first icon stands, by segment id.
     property var segmentPlaces: ({})
@@ -1177,7 +1347,7 @@ Item {
         layoutPath, rowEntryCount, iconSize, iconSpacing, layoutScale * skinIconFit * edgeLengthFit,
         layoutRadius, layoutRows, layoutPadding, verticalLayout,
         layoutAngle, polygonSides, edgeSmallestPlace(edgeLengthFit),
-        hiltRoomAt(layoutScale * skinIconFit * edgeLengthFit))
+        hiltRoomAt(layoutScale * skinIconFit * edgeLengthFit), hiltBefore)
     // While rotation is enabled the scene keeps the square every angle fits
     // in, so the host is not asked to resize on every frame.
     readonly property var layoutGeometry: sceneRotationEnabled || rotationGeometryAvailable
@@ -2033,15 +2203,17 @@ Item {
         const room = segmentedScene && id !== barHiltGroup ? 0 : hiltRoomAt(scale)
         const own = (indices ? indices.map(function(index) { return rects[index] }) : rects)
             .filter(function(rect) { return rect && rect.x > -1000 })
-        if (!(room > 0) || !own.length) return { id: id, length: length }
-        const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width"
-        const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
-        const last = own[Math.ceil(own.length / 2) - 1], next = own[Math.ceil(own.length / 2)]
-        const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
         const segment = segmentedScene ? segmentDefinitions.filter(function(own) { return String(own.id) === id })[0] : null
         const spacing = segment && Number(segment.spacing) >= 0 ? Number(segment.spacing) : iconSpacing
-        return { id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]), hiltAlone: !next,
-                 hiltExtra: next ? Math.max(0, room - (iconSize + spacing) * scale) : room }
+        const icons = { count: own.length, slot: (iconSize + spacing) * scale }
+        if (!(room > 0) || !own.length) return Object.assign({ id: id, length: length }, icons)
+        const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width"
+        const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
+        const before = own.length > 1 && hiltBefore > 0 ? Math.min(own.length - 1, hiltBefore) : Math.ceil(own.length / 2)
+        const last = own[before - 1], next = own[before]
+        const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
+        return Object.assign({ id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]),
+                               hiltAlone: !next, hiltExtra: next ? Math.max(0, room - icons.slot) : room }, icons)
     }
     // How far the icons in `rects` (those at `indices`, or all) reach along
     // the bar, from the first to the end of the last.
@@ -2194,10 +2366,8 @@ Item {
         if (!inBar || !surfaceSpanned || skinSpansBar || !panelDecoration.length) return null
         const box = surfaceBox, inset = surfaceLineInset, deep = surfaceSpanThickness
         return verticalLayout
-            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset),
-                 hiltAt: barHiltAt })
-            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep,
-                 hiltAt: barHiltAt })
+            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset) })
+            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep })
     }
     // The room a dock standing at a bar's end keeps there: its own padding
     // keeps its icons clear of a round end, not of a skin's ends.
@@ -2205,7 +2375,8 @@ Item {
         ? ({ start: Math.max(0, barWidgetRoom.start - layoutPadding),
              end: Math.max(0, barWidgetRoom.end - layoutPadding) })
         : ({ start: 0, end: 0 })
-    // The panel's ends along a bar, which the bar makes its application menu
+    // The panel's ends along a bar (`start` where its icons start: at a hilt,
+    // on whichever end that is), which the bar makes its application menu
     // and its tray's hidden-icons button, in any look: a skin's end pieces,
     // the flat band's round ends, a decoration's band as wide as it is deep,
     // a hilt's end piece.
@@ -2225,7 +2396,9 @@ Item {
             ? bladeHilt.launcher : null
         const half = place ? barWidgetRoom.start : 0
         if (!(half > 0) || (bladeHilt.at === "middle" && !(middleHilt && barHiltSpan))) return null
-        return ({ at: Number(place.at) * half + (middleHilt ? (barHiltSpan[0] + barHiltSpan[1]) / 2 : 0),
+        const at = Number(place.at) * half
+        return ({ at: middleHilt ? at + (barHiltSpan[0] + barHiltSpan[1]) / 2
+                      : hiltDrawnAtEnd ? barLength - at : at,
                   size: Number(place.size) * half })
     }
     // How light the panel drawn along a bar is where its widgets stand (0
@@ -2280,7 +2453,8 @@ Item {
         const deep = verticalLayout ? item.width : item.height
         const from = surfaceLineInset + Math.max(Number(room.start || 0),
             barHiltSpan && barHiltSpan[0] <= 0 ? barHiltSpan[1] : 0)
-        const to = along - surfaceLineInset - Number(room.end || 0)
+        const to = along - surfaceLineInset - Math.max(Number(room.end || 0),
+            barHiltSpan && barHiltSpan[1] >= barLength ? barLength - barHiltSpan[0] : 0)
         const near = (deep - surfaceSpanThickness) / 2 + Number(room.sideStart || 0)
         const far = (deep + surfaceSpanThickness) / 2 - Number(room.sideEnd || 0)
         if (to - from < 2 || far - near < 2)
@@ -2542,7 +2716,8 @@ Item {
             return output
         }
         // A seated entry leaves its place in the row to the next.
-        const rowIndex = seatedIndex >= 0 && index > seatedIndex ? index - 1 : index
+        const inRow = seatedIndex >= 0 && index > seatedIndex ? index - 1 : index
+        const rowIndex = runsBack ? rowEntryCount - 1 - inRow : inRow
         const geometry = LayoutEngine.entryGeometry(
             layoutPath, rowIndex, rowEntryCount, travel === undefined
                 ? entryLayoutGeometry : Object.assign({}, trackGeometry, { travel: phase }),
@@ -2942,6 +3117,59 @@ Item {
         onCanceled: root.endDragMotion()
     }
 
+    // What the pointer takes hold of the hilt by, over it as it is drawn, under
+    // the icons. In a bar the bar has its own, among its widgets.
+    Item {
+        id: hiltGrip
+        objectName: "hilt-grip"
+        readonly property var hilt: root.inBar ? null : surfaceLoader.decorationHilt
+        readonly property real dx: hilt ? hilt.to.x - hilt.from.x : 0
+        readonly property real dy: hilt ? hilt.to.y - hilt.from.y : 0
+        enabled: hilt !== null && root.hiltSlides && !root.sceneEditActive && root.bladesOut >= 1
+        visible: enabled
+        z: 0.6
+        width: Math.hypot(dx, dy)
+        height: hilt ? 2 * hilt.across : 0
+        x: hilt ? surfaceLoader.x + (hilt.from.x + hilt.to.x) / 2 - width / 2 : 0
+        y: hilt ? surfaceLoader.y + (hilt.from.y + hilt.to.y) / 2 - height / 2 : 0
+        rotation: Math.atan2(dy, dx) * 180 / Math.PI
+        // The arrows that say it can be slid, along the panel. It takes no
+        // press, and the panel under it still feels the pointer.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            cursorShape: Math.abs(hiltGrip.dy) > Math.abs(hiltGrip.dx) ? Qt.SizeVerCursor : Qt.SizeHorCursor
+        }
+        DragHandler {
+            id: hiltDrag
+            target: null
+            acceptedButtons: Qt.LeftButton
+            // Which way along the panel, one step long, and how long it is that
+            // way: a single blade's hilt goes from the panel's one end to its
+            // other, a twin one's along itself.
+            property var way: ({ x: 1, y: 0 })
+            property real length: 1
+            onActiveChanged: {
+                if (!active) {
+                    root.dropHilt()
+                    return
+                }
+                const hilt = hiltGrip.hilt
+                if (!hilt) return
+                const from = root.middleHilt ? hilt.from : hilt.first, to = root.middleHilt ? hilt.to : hilt.last
+                length = Math.max(1, Math.hypot(to.x - from.x, to.y - from.y))
+                way = { x: (to.x - from.x) / length, y: (to.y - from.y) / length }
+                root.holdHilt()
+            }
+            onCentroidChanged: {
+                if (!active) return
+                const by = root.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y)
+                const from = root.mapFromItem(null, centroid.scenePressPosition.x, centroid.scenePressPosition.y)
+                root.slideHilt((by.x - from.x) * way.x + (by.y - from.y) * way.y, length)
+            }
+        }
+    }
+
     GeometryHitRegion {
         id: geometryHitRegion
 
@@ -3018,7 +3246,9 @@ Item {
         lookPalette: String(root.settings.panelLookColour || "")
         reducedMotion: root.reducedMotion
         decoration: root.panelDecoration
-        decorationChoices: root.barDecorationChoices
+        decorationChoices: root.surfaceDecorationChoices
+        decorationHiltAt: root.inBar ? root.barHiltAt : -1
+        decorationHiltHeld: root.hiltHeld
         decorationAnimated: root.decorationAnimated
         decorationSpeed: root.decorationSpeed
         bladesOut: root.bladesOut

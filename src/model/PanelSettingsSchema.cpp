@@ -1170,6 +1170,18 @@ const QVector<Descriptor> &schemaFields()
               QStringLiteral("flat"), "surface.parameters3D.panelDecorationShape", {}, {},
               {"flat", "round"}, true, true,
               editor("panels-appearance", "Shape", "combo", {"studio"}, "decoration")),
+        // Where a blade of light's hilt stands: a single one's at the panel's
+        // start or end, a twin one's so far along the panel (0.5: in its
+        // middle), its two blades as long as that leaves them. Sliding the
+        // hilt by hand on the panel sets them too.
+        panel("panelDecorationHandleSide", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("start"), "surface.parameters3D.panelDecorationHandleSide", {}, {},
+              {"start", "end"}, true, true,
+              editor("panels-appearance", "Handle side", "combo", {"studio"}, "decoration")),
+        panel("panelDecorationHandlePlace", Access::Editor, Type::Real, Normalization::RealRange,
+              0.5, "surface.parameters3D.panelDecorationHandlePlace", 0.0, 1.0, {}, true, true,
+              editor("panels-appearance", "Handle place", "slider", {"studio"}, "decoration",
+                     {}, {{QStringLiteral("step"), 0.01}, {QStringLiteral("decimals"), 2}})),
         // Its colours, as designed when empty: its lights' colour and finish
         // (a rainbow), its body's main colour (the material's grain kept)
         // and finish, the colours of a many-coloured one, the metal of its

@@ -71,6 +71,8 @@ public:
     [[nodiscard]] bool wantsEdgePointer() const;
     // How far its dock's glow reaches past the bar's ends.
     [[nodiscard]] int wantedEndReach() const;
+    // Whether its widgets run from its end back to its start.
+    [[nodiscard]] bool runsBack() const;
     // The bar on the screen: its window without the room past its inner side
     // and its ends and the gap its window covers at the screen's edge.
     [[nodiscard]] QRect barGeometry() const;

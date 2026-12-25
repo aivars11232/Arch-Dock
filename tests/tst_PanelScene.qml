@@ -647,11 +647,19 @@ TestCase {
         along.barWidgetSpans = [[120 + icons, along.barHiltAt + half + 40]]
         tryVerify(function() { return along.barHiltAt - half >= 120 + icons + 40 }, 1000)
         verify(!along.barHiltParts)
-        // ...and stands on the hilt when there is none.
+        // ...and stands on the hilt when there is none anywhere, in a bar of
+        // a set length.
+        along.barSetLength = along.barLength
         along.barWidgetSpans = [[0, 120], [120 + icons, along.barLength]]
         wait(50)
         verify(!along.barHiltParts)
         verify(along.barHiltAt - half >= 120 + icons)
+        // Where there is room for them to, its icons part instead.
+        along.barWidgetSpans = [[0, 120], [120 + icons + 1.9 * half, along.barLength - 1.9 * half]]
+        tryVerify(function() { return along.barHiltParts }, 1000)
+        along.barWidgetSpans = [[0, 120], [120 + icons, along.barLength]]
+        along.barSetLength = 0
+        tryVerify(function() { return along.barHiltParts }, 1000, "a bar that fits what it holds grows")
         // Icons from end to end: their row is parted.
         along.surfaceSpanBefore = 10
         along.surfaceSpanAfter = 10
@@ -672,9 +680,9 @@ TestCase {
         const half1 = one.barWidgetRoom.start
         fuzzyCompare(one.barLauncherPlace.at, 0.72 * half1, 0.01)
         fuzzyCompare(one.barLauncherPlace.size, 1.44 * half1, 0.01)
-        compare(one.barDecorationChoices.launcher, undefined)
+        compare(one.surfaceDecorationChoices.launcher, undefined)
         one.hiltLauncherIcon = "start-here"
-        compare(one.barDecorationChoices.launcher, "start-here")
+        compare(one.surfaceDecorationChoices.launcher, "start-here")
         compare(one.decorationChoices.launcher, undefined)
         compare(one.barEndCaps.start, 1.1 * half1)
         // In the middle of a hilt there, and then no room is kept for it at
@@ -686,7 +694,7 @@ TestCase {
         const hull = createScene(Object.assign({ panelDefinition: definition({
             panelDecoration: "raptor-hull", panelDecorationAnimation: false }) }, bar))
         hull.hiltLauncherIcon = "start-here"
-        compare(hull.barDecorationChoices.launcher, undefined)
+        compare(hull.surfaceDecorationChoices.launcher, undefined)
         compare(hull.barLauncherPlace, null)
         // How light the bar is is not measured on the hilt alone.
         tryVerify(function() { return one.surfaceLightness >= 0 }, 5000)
@@ -855,6 +863,216 @@ TestCase {
         wait(250)
         verify(bar.barHiltParts)
         compare(turns, 0)
+    }
+
+    // The viewer slides a hilt by hand: in a row it goes from gap to gap, the
+    // icons stepping aside, and rests in the middle again when let go there.
+    // Where it is let go is told, and it stays there until the panel's own
+    // settings say the same.
+    function test_aHiltSlidThroughARow() {
+        const twin = function(place) { return definition(Object.assign({
+            panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false },
+            place === undefined ? ({}) : { panelDecorationHandlePlace: place })) }
+        const scene = createScene({ panelDefinition: twin(), orderedEntries: row(5) })
+        const told = []
+        scene.hiltPlaced.connect(function(place) { told.push(place) })
+        const before = function() {
+            const x = scene.entryRects.map(function(rect) { return rect.x + rect.width / 2 })
+            for (let index = 1; index < x.length; ++index)
+                if (x[index] - x[index - 1] > scene.hiltRowSlot + 1) return index
+            return -1
+        }
+        compare(scene.hiltBefore, -1)
+        compare(before(), 3, "in the middle, the row's last place left empty")
+        scene.holdHilt()
+        verify(!scene.hiltHeld, "it slides only where the dock lets it")
+        scene.hiltSlidable = true
+        tryVerify(function() { return scene.hiltSlides }, 5000)
+        const slot = scene.hiltRowSlot
+        fuzzyCompare(slot, scene.layoutGeometry.iconSize + scene.layoutGeometry.spacing, 0.01)
+        scene.holdHilt()
+        verify(scene.hiltHeld)
+        scene.slideHilt(-1.4 * slot, 400)
+        compare(scene.hiltBefore, 1)
+        tryVerify(function() { return before() === 1 }, 1000)
+        scene.slideHilt(-20 * slot, 400)
+        compare(scene.hiltBefore, 1, "never past the last icon")
+        scene.slideHilt(1.5 * slot, 400)
+        compare(scene.hiltBefore, 4)
+        scene.slideHilt(0.1 * slot, 400)
+        compare(scene.hiltBefore, -1, "the middle")
+        scene.slideHilt(0.6 * slot, 400)
+        compare(scene.hiltBefore, 3)
+        compare(told.length, 0, "nothing is told while it is held")
+        scene.dropHilt()
+        compare(told, ["0.6000"])
+        compare(scene.hiltBefore, 3, "it stays where it was let go")
+        scene.panelDefinition = twin(0.6)
+        compare(scene.hiltSlid, null)
+        compare(scene.hiltBefore, 3)
+        // Held and let go again without a move: nothing to tell.
+        scene.holdHilt()
+        scene.dropHilt()
+        compare(told.length, 1)
+        // The panel would not take it.
+        scene.holdHilt()
+        scene.slideHilt(-2 * slot, 400)
+        compare(scene.hiltBefore, 1)
+        scene.dropHilt()
+        compare(told.length, 2)
+        scene.returnHilt()
+        compare(scene.hiltBefore, 3)
+        // A row that lost icons keeps its share of them.
+        scene.orderedEntries = row(2)
+        compare(scene.hiltBefore, 1)
+        scene.orderedEntries = row(1)
+        compare(scene.hiltBefore, -1)
+        // A ring has no gap to slide it to.
+        const ring = createScene({ panelDefinition: definition({ panelDecoration: "twin-plasma-blade",
+            panelDecorationAnimation: false, layout: "circle", panelDecorationHandlePlace: 0.2 }),
+            orderedEntries: row(5), hiltSlidable: true })
+        compare(ring.hiltBefore, -1)
+        verify(!ring.hiltSlides)
+    }
+
+    // A single blade's hilt goes over to the panel's other end once it is
+    // slid past the middle.
+    function test_aHiltSlidToTheOtherEnd() {
+        const blade = { panelDecoration: "plasma-blade-blue", panelDecorationAnimation: false }
+        const scene = createScene({ panelDefinition: definition(blade), orderedEntries: row(5), hiltSlidable: true })
+        const told = []
+        scene.hiltPlaced.connect(function(place) { told.push(place) })
+        tryVerify(function() { return scene.hiltSlides }, 5000)
+        const icons = scene.entryRects
+        const turned = JSON.stringify(icons.slice().reverse())
+        compare(scene.surfaceDecorationChoices.hiltEnd, undefined)
+        verify(!scene.runsBack)
+        scene.holdHilt()
+        scene.slideHilt(120, 300)
+        compare(scene.hiltSide, "start")
+        scene.slideHilt(160, 300)
+        compare(scene.hiltSide, "end")
+        compare(scene.surfaceDecorationChoices.hiltEnd, "end")
+        compare(scene.decorationChoices.hiltEnd, undefined, "its stands' hilts stay as they are")
+        // The panel starts at the hilt: its first icon stands next to that.
+        tryVerify(function() { return scene.runsBack }, 5000)
+        compare(JSON.stringify(scene.entryRects), turned)
+        scene.dropHilt()
+        compare(told, ["end"])
+        scene.panelDefinition = definition(Object.assign({ panelDecorationHandleSide: "end" }, blade))
+        compare(scene.hiltSlid, null)
+        compare(scene.hiltSide, "end")
+        scene.holdHilt()
+        scene.slideHilt(-140, 300)
+        compare(scene.hiltSide, "end")
+        scene.slideHilt(-160, 300)
+        compare(scene.hiltSide, "start")
+        scene.dropHilt()
+        compare(told, ["end", "start"])
+        tryVerify(function() { return !scene.runsBack }, 5000)
+        compare(JSON.stringify(scene.entryRects), JSON.stringify(icons))
+        // A row on a curve has two ends as well; a ring has none, whatever
+        // was set before.
+        const other = Object.assign({ panelDecorationHandleSide: "end" }, blade)
+        for (const layout of ["arc", "semicircle", "ribbon", "circle", "spiral", "grid"]) {
+            const path = createScene({ panelDefinition: definition(Object.assign({ layout: layout }, other)),
+                                       orderedEntries: row(5) })
+            const open = ["arc", "semicircle", "ribbon"].includes(path.layoutPath)
+            compare(path.layoutPath, layout)
+            compare(path.hiltSide, open ? "end" : "start", layout)
+            if (open) tryVerify(function() { return path.runsBack }, 5000, layout)
+            else verify(!path.runsBack, layout)
+        }
+        // A look with no hilt has none to slide.
+        const hull = createScene({ panelDefinition: definition({ panelDecoration: "raptor-hull" }), orderedEntries: row(5),
+                                   hiltSlidable: true })
+        wait(50)
+        verify(!hull.hiltSlides)
+        compare(hull.surfaceDecorationChoices.hiltEnd, undefined)
+    }
+
+    // A bar with its hilt at its end runs from there: what the bar reads of its
+    // ends stays counted from the hilt, and the application launcher stands in
+    // it where it is drawn.
+    function test_aBarRunsFromItsHilt() {
+        const bar = function(side) {
+            const made = createScene({ panelDefinition: definition({ panelDecoration: "plasma-blade-blue",
+                                     panelDecorationAnimation: false, panelDecorationHandleSide: side,
+                                     layout: "horizontal", segments: twoSegments() }),
+                                 orderedEntries: segmentedEntries(), surfaceSpanThickness: 76,
+                                 surfaceSpanBefore: 200,
+                                 segmentPlaces: side === "end" ? { main: 700, files: 500 } : { main: 500, files: 700 } })
+            made.surfaceSpanAfter = Qt.binding(function() { return 1000 - 200 - made.width })
+            return made
+        }
+        const one = bar("start"), other = bar("end")
+        tryVerify(function() { return one.barHiltSpan !== null && other.runsBack && other.barHiltSpan !== null }, 5000)
+        verify(!one.runsBack)
+        compare(other.barLength, one.barLength)
+        compare(JSON.stringify(other.barEndCaps), JSON.stringify(one.barEndCaps))
+        fuzzyCompare(other.barLauncherPlace.at, other.barLength - one.barLauncherPlace.at, 0.01)
+        fuzzyCompare(other.barHiltSpan[1], other.barLength, 0.01)
+        fuzzyCompare(other.barHiltSpan[1] - other.barHiltSpan[0], one.barHiltSpan[1], 3)
+        // The groups in their own order, and each one's first icon last.
+        compare(other.barGroups.map(function(group) { return group.id }), ["main", "files"])
+        compare(JSON.stringify(other.barGroups), JSON.stringify(one.barGroups))
+        const at = other.entryRects.map(function(rect) { return rect.x })
+        verify(at[2] < at[1] && at[1] < at[0], JSON.stringify(at))
+        const before = one.entryRects.map(function(rect) { return rect.x })
+        verify(before[0] < before[1] && before[1] < before[2], JSON.stringify(before))
+    }
+
+    // Along a bar it goes over the free room with the pointer and parts the
+    // icons it comes to; the bar keeps its length.
+    function test_aHiltSlidAlongABar() {
+        const twin = { panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }
+        const bar = createScene({ panelDefinition: definition(twin), orderedEntries: row(6), surfaceSpanThickness: 76,
+                                  hiltSlidable: true, barSetLength: 1000 })
+        const length = 1000, start = 400
+        const told = []
+        bar.hiltPlaced.connect(function(place) { told.push(Number(place)) })
+        // The scene's own padding lies before its icons.
+        bar.surfaceSpanBefore = start - 12
+        bar.surfaceSpanAfter = Qt.binding(function() { return length - start + 12 - bar.width })
+        bar.segmentPlaces = { main: start }
+        const half = bar.hiltHalfLength(bar.iconSize), icons = 6 * 42 - 6
+        tryVerify(function() { return bar.barHiltAt >= 0 && bar.hiltSlides }, 5000)
+        verify(!bar.barHiltParts)
+        const from = bar.barHiltAt
+        bar.holdHilt()
+        bar.slideHilt(150 - from, length)
+        tryVerify(function() { return Math.abs(bar.barHiltAt - 150) < 1 }, 1000)
+        verify(!bar.barHiltParts)
+        // Over the icons it parts them where it is.
+        bar.slideHilt(start + 60 - from, length)
+        tryVerify(function() { return bar.barHiltParts }, 1000)
+        compare(bar.hiltBefore, 1)
+        bar.slideHilt(start + icons - 10 - from, length)
+        tryVerify(function() { return bar.barHiltParts && bar.hiltBefore >= 3 }, 1000)
+        fuzzyCompare(bar.barLength, length, 0.01)
+        // The icons part of it stand clear of it.
+        wait(150)
+        for (const rect of bar.entryRects) {
+            const near = bar.surfaceSpanBefore + rect.x
+            verify(near + rect.width <= bar.barHiltAt - half + 0.5 || near >= bar.barHiltAt + half - 0.5,
+                   near + " is clear of the hilt at " + bar.barHiltAt)
+        }
+        // Past them they close up.
+        bar.slideHilt(850 - from, length)
+        tryVerify(function() { return !bar.barHiltParts && Math.abs(bar.barHiltAt - 850) < 1 }, 1000)
+        bar.dropHilt()
+        compare(told, [0.85])
+        bar.panelDefinition = definition(Object.assign({ panelDecorationHandlePlace: 0.85 }, twin))
+        compare(bar.hiltSlid, null)
+        wait(150)
+        fuzzyCompare(bar.barHiltAt, 850, 1)
+        // In the bar's middle it finds its own place again.
+        bar.holdHilt()
+        bar.slideHilt(-345, length)
+        compare(bar.hiltPlace, 0.5)
+        bar.dropHilt()
+        compare(told, [0.85, 0.5])
+        tryVerify(function() { return Math.abs(bar.barHiltAt - from) < 1 }, 1000)
     }
 
     // The panel drawn along an Arch Dock bar keeps the bar's widgets inside

@@ -397,6 +397,71 @@ TestCase {
                 const from = run[axis], to = from + (vertical ? run.height : run.width)
                 verify(parted.hiltAt > from && parted.hiltAt < to, "'" + named + "': in its segment")
             }
+            // Slid out of the middle it stands after so many of a segment's
+            // icons, or of the whole row's.
+            for (const slid of [{ segment: "two", before: 1, gap: 1 }, { segment: "two", before: 2, gap: 2 },
+                                { segment: "", before: 2, gap: 1 }, { segment: "", before: 3, gap: 2 },
+                                { segment: "", before: 1, gap: 1 }]) {
+                const tag = JSON.stringify(slid)
+                const parted = split({ room: 160, segment: slid.segment, before: slid.before })
+                const last = parted.entries[slid.gap][axis] + 20, next = parted.entries[slid.gap + 1][axis] + 20
+                fuzzy(next - last, 160, tag)
+                fuzzy(parted.hiltAt, (last + next) / 2, tag + ": half way between them")
+                const middle = split({ room: 160, segment: "two" }).geometry
+                compare(vertical ? parted.geometry.height : parted.geometry.width,
+                        (vertical ? middle.height : middle.width) - 42, tag + ": no place left empty")
+            }
+        }
+    }
+
+    // A row with a hilt slid out of its middle: so many entries before it, the
+    // rest after it, and as long wherever it stands.
+    function test_aRowPartedRoundASlidHilt() {
+        const row = function(count, before) {
+            const box = LayoutEngine.metrics("horizontal", count, 40, 8, 1, 0, 1, 12, false, 0, 6, undefined, 200, before)
+            return { box: box, at: Array.from({ length: count }, function(unused, index) {
+                return LayoutEngine.entryGeometry("horizontal", index, count, box, 0, 6, "upright", "canonical", "bottom").x + 20 }) }
+        }
+        for (const count of [2, 5, 8]) {
+            for (let before = 1; before < count; ++before) {
+                const tag = count + " icons, " + before + " before it"
+                const made = row(count, before)
+                for (let index = 1; index < count; ++index)
+                    fuzzy(made.at[index] - made.at[index - 1], index === before ? 200 : 48, tag + ": " + index)
+                fuzzy(made.at[0] - 20, 12, tag)
+                fuzzy(made.box.width - made.at[count - 1] - 20, 12, tag + ": the row ends with its last icon")
+            }
+        }
+        compare(row(8, 4).box.width, row(8, -1).box.width, "in the middle it is the same row")
+        compare(row(8, 4).at, row(8, -1).at)
+    }
+
+    // A row that runs back: its first segment and first icon at the end, each
+    // segment's own icons too, and where a bar places the segments the places
+    // say which stands where.
+    function test_segmentsRunningBack() {
+        const segments = [{ id: "one", order: 0 }, { id: "two", order: 1 }]
+        const entries = [{ segmentId: "one" }, { segmentId: "one" }, { segmentId: "two" }, { segmentId: "two" }, { segmentId: "two" }]
+        const laid = function(vertical, places, back) {
+            const made = LayoutEngine.segmentGeometry(segments, entries, vertical ? "vertical" : "horizontal", 40, 8, 1, 12,
+                vertical, 0, "upright", "canonical", vertical ? "left" : "bottom", places || {}, undefined, null, -1, back)
+            return { long: vertical ? made.geometry.height : made.geometry.width,
+                     runs: made.segments.map(function(run) { return run.id }),
+                     at: made.entries.map(function(entry) { return vertical ? entry.y : entry.x }) }
+        }
+        for (const vertical of [false, true]) {
+            const row = laid(vertical), back = laid(vertical, null, true)
+            compare(row.runs, ["one", "two"])
+            compare(back.runs, ["two", "one"])
+            compare(back.long, row.long)
+            row.at.forEach(function(at, index) { fuzzy(back.at[index], row.long - at - 40, "icon " + index) })
+            // The first segment is told to stand after the second.
+            const placed = laid(vertical, { one: 300, two: 20 }, true)
+            compare(placed.runs, ["two", "one"])
+            fuzzy(placed.at[4], 12, "the second segment's last icon comes first")
+            fuzzy(placed.at[2] - placed.at[4], 96)
+            fuzzy(placed.at[1] - placed.at[4], 280)
+            fuzzy(placed.at[0] - placed.at[1], 48)
         }
     }
 

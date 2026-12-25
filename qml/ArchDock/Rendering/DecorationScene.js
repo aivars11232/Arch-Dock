@@ -116,6 +116,26 @@ function partsFor(decoration, choices) {
 }
 function isSymbol(icon) { return /-symbolic(\.svgz?)?$/.test(String(icon)) }
 
+// The decoration with its hilt at the panel's other end (`choices.hiltEnd`
+// "end"): a blade of light designed coming out of a hilt at its start, its
+// parts and ends in each other's place. Any other decoration, one with its
+// hilt in the middle too, is the same either way round.
+function turned(decoration, choices) {
+    const hilt = decoration ? decoration.hilt : null
+    if (!hilt || hilt.at !== "start" || !choices || choices.hiltEnd !== "end") return decoration
+    const contour = decoration.contour, ends = contour.ends || ({})
+    const other = { start: "end", end: "start" }
+    return Object.assign({}, decoration, {
+        room: (decoration.room || []).slice().reverse(),
+        hilt: Object.assign({}, hilt, { at: "end" }),
+        contour: Object.assign({}, contour, {
+            ends: Object.assign({}, ends, { start: ends.end, end: ends.start }),
+            parts: (contour.parts || []).map(function(part) {
+                return other[part.at] ? Object.assign({}, part, { at: other[part.at] }) : part })
+        })
+    })
+}
+
 // The decoration with the viewer's palette, metal and body material applied
 // to its data.
 function withChoices(decoration, choices) {
@@ -965,6 +985,16 @@ function partsRoundHilt(layout) {
     return ["spiral", "grid", "floating"].indexOf(String(layout || "")) < 0
 }
 
+// Which way a panel with two ends runs, laid out so and turned by `angle`
+// degrees (as LayoutEngine.surface draws it): `down` from top to bottom rather
+// than from left to right, or with `back` the other way round.
+function lineEnds(layout, vertical, angle) {
+    const downward = ["vertical", "vertical-curve", "radial"].indexOf(layout) >= 0 || (layout === "adaptive" && vertical)
+    const way = ((downward ? 90 : layout === "diagonal" ? 24 : 0) + Number(angle || 0)) * Math.PI / 180
+    const x = Math.cos(way), y = Math.sin(way), down = Math.abs(y) > Math.abs(x) + 0.01
+    return { down: down, back: (down ? y : x) < 0 }
+}
+
 // The decoration as a flat panel laid out so wears it, where that is not
 // whole (null: whole): without a hilt that would lie under its icons.
 function wornOn(decoration, layout) {
@@ -1068,6 +1098,10 @@ function blades(decoration, path, halfWidth) {
     const centre = !middle ? 0 : path.middleAt >= 0 ? Math.min(total, path.middleAt) : total / 2
     // The tip is rounded past the line's end.
     const tip = 0.6 * halfWidth
+    if (hilt.at === "end") {
+        const long = total - mouth + tip
+        return long > 0 ? [{ x: last.x - dx * mouth, y: last.y - dy * mouth, dx: -dx, dy: -dy, length: long }] : []
+    }
     const ahead = total - centre - mouth + tip, behind = centre - mouth + tip
     if (!(ahead > 0) || (middle && !(behind > 0))) return []
     const out = [{ x: first.x + dx * (centre + mouth), y: first.y + dy * (centre + mouth), dx: dx, dy: dy, length: ahead }]
@@ -1076,8 +1110,9 @@ function blades(decoration, path, halfWidth) {
     return out
 }
 
-// The place nearest the middle of `room` ({ from, to, half }) where something
-// reaching `half` to either side stands clear of every span in `taken`
+// The place nearest the middle of `room` ({ from, to, half }), or nearest the
+// place wanted there (`wanted`), where something reaching `half` to either
+// side stands clear of every span in `taken`
 // ([from, to] each) and inside the room, or -1. It keeps the place it has
 // (`present`) while that is free and about as good, so that a clock growing
 // by a digit does not move it.
@@ -1089,12 +1124,112 @@ function freePlace(taken, room, present) {
         return at >= low - 0.5 && at <= high + 0.5
             && !spans.some(function(span) { return at > span[0] + 0.5 && at < span[1] - 0.5 })
     }
-    const middle = (room.from + room.to) / 2
+    const middle = room.wanted >= 0 ? Math.max(low, Math.min(high, room.wanted)) : (room.from + room.to) / 2
     let best = -1
     for (const at of [middle, low, high].concat(...spans))
         if (free(at) && (best < 0 || Math.abs(at - middle) < Math.abs(best - middle))) best = at
     if (best >= 0 && present >= 0 && free(present) && Math.abs(present - best) < room.half / 2) return present
     return best
+}
+
+// Where a decoration's hilt lies on an open path (PanelDecoration2D's and
+// 3D's), to be taken hold of and slid: the middles of its two ends (`from`,
+// `to`), half its thickness (`across`), and the path's own two ends (`first`,
+// `last`), all in the path's pixels. Null for a decoration with none, and on a
+// path that goes round, along which it has nowhere to go.
+function hiltOnPath(decoration, path, halfWidth) {
+    const hilt = decoration ? decoration.hilt : null
+    const points = path && path.points || []
+    if (!hilt || path.closed === true || points.length < 2) return null
+    const first = points[0], last = points[points.length - 1]
+    const way = function(from, to) {
+        const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+        return { x: (to.x - from.x) / length, y: (to.y - from.y) / length }
+    }
+    const place = function(point, along, by) { return { x: point.x + along.x * by, y: point.y + along.y * by } }
+    const lies = function(from, to) { return { from: from, to: to, across: halfWidth, first: first, last: last } }
+    if (hilt.at !== "middle") {
+        const end = hilt.at === "end", room = Number((decoration.room || [])[end ? 1 : 0]) || 0
+        const out = end ? way(points[points.length - 2], last) : way(points[1], first)
+        const start = end ? last : first
+        return lies(place(start, out, room * halfWidth), start)
+    }
+    const total = pathLength(points)
+    let left = path.middleAt >= 0 ? Math.min(total, path.middleAt) : total / 2
+    for (let k = 1; k < points.length; ++k) {
+        const step = Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y)
+        if (left > step && k < points.length - 1) { left -= step; continue }
+        const along = way(points[k - 1], points[k]), middle = place(points[k - 1], along, left)
+        const mouth = (Number(hilt.mouth) || 0) * halfWidth
+        return lies(place(middle, along, -mouth), place(middle, along, mouth))
+    }
+    return null
+}
+function pathLength(points) {
+    let total = 0
+    for (let k = 1; k < points.length; ++k)
+        total += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y)
+    return total
+}
+// How far along a row's path a hilt slid out of its middle stands: half way
+// between the icons either side of it, `before` of them before it. -1 with it
+// in the middle.
+function hiltAmongIcons(path, centres, before) {
+    if (!(before > 0) || !centres || before >= centres.length) return -1
+    const places = slotsOnPath(path, [centres[before - 1], centres[before]])
+    return (places[0] + places[1]) / 2
+}
+
+// Where a hilt slid by hand stands in a bar full of icons and widgets: `at`
+// along it is wanted, `groups` are its groups of icons ({ id, from, to,
+// count, slot } each) and `widgets` its widgets ([from, to] each) as they
+// stand now, `size` an icon's length, `room` what the hilt keeps free between
+// the middles of its two neighbours, `half` what it needs to either side,
+// `length` the bar's, `parts` whether the bar has the room for its icons to
+// part. `now` is what this said last ({ group, before, at, left, full }).
+//
+// Over a group it stands in one of its gaps, the group parted (`group`,
+// `before` of its icons before it); past the group's last icon the group
+// closes up (`left`: which and where, so that the same place does not part it
+// again) and the hilt stands on free room nearest the place wanted, beside
+// the widgets it is slid against. Where there is none near, icons and widgets
+// fill the bar and it stays in the nearest gap (`full`), until it is wanted a
+// good way from there. Under widgets it stands only in a bar with no room for
+// it anywhere.
+function hiltPlaceOnBar(at, groups, widgets, size, room, half, length, parts, now) {
+    const first = function(group) { return group.from + size / 2 }
+    const last = function(group) { return group.to - size / 2 }
+    const gapNear = function(group) {
+        const before = Math.max(1, Math.min(group.count - 1,
+            Math.round((at - first(group) - room / 2) / group.slot) + 1))
+        return { before: before, at: first(group) + room / 2 + (before - 1) * group.slot }
+    }
+    const parted = function(group, full) {
+        const gap = group.count > 1 ? gapNear(group) : { before: -1, at: first(group) + room / 2 }
+        return { group: group.id, before: gap.before, at: gap.at, full: full }
+    }
+    const over = function(group) { return parts && group.count > 1 && at > first(group) && at < last(group) }
+    const nearest = groups.reduce(function(best, group) {
+        const away = Math.max(0, first(group) - at, at - last(group))
+        return !best || away < best.away ? { group: group, away: away } : best
+    }, null)
+    const own = now && now.group ? groups.find(function(group) { return group.id === now.group }) : null
+    const full = now && now.full >= 0 && Math.abs(at - now.full) < 2 * half ? now.full : -1
+    if (own && over(own)) return parted(own, -1)
+    if (own && parts && full >= 0) return parted(nearest.group, full)
+    // It closes up first; everything after it moves back.
+    if (own) return { group: "", before: -1, at: at, left: { group: own.id, at: at }, full: -1 }
+    const left = now && now.left && now.left.at === at ? now.left : null
+    const under = groups.find(function(group) { return over(group) && !(left && left.group === group.id) })
+    if (under) return parted(under, -1)
+    const icons = groups.map(function(group) { return [group.from, group.to] })
+    const wanted = { from: 0, to: length, half: half, wanted: at }
+    const gap = nearest ? Math.max(2 * half + size, Math.abs(gapNear(nearest.group).at - at)) : Infinity
+    const clear = freePlace(icons.concat(widgets || []), wanted, -1)
+    const near = clear >= 0 && (!parts || Math.abs(clear - at) <= gap)
+    const free = near ? clear : parts && nearest ? -1 : freePlace(icons, wanted, -1)
+    if (free >= 0) return { group: "", before: -1, at: free, left: left, full: -1 }
+    return nearest ? parted(nearest.group, at) : { group: "", before: -1, at: at, left: null, full: -1 }
 }
 
 // Where an icon `size` large whose place is at x, y is while the blades are

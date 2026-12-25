@@ -1048,6 +1048,31 @@ bool PanelWindow::setPanelDecorationSeat(const QString &panelId, const QString &
     return result.value(QStringLiteral("success")).toBool();
 }
 
+bool PanelWindow::setPanelDecorationHandle(const QString &panelId, const QString &place)
+{
+    if (ArchDock::Updates::UpdateHold::held())
+        return false;
+    const auto definition = m_panelRegistry.panelDefinition(panelId);
+    if (!definition || !presetTrialRefusal(panelId).isEmpty())
+        return false;
+    const QString wanted = place.trimmed();
+    QVariantMap values;
+    if (wanted == QStringLiteral("start") || wanted == QStringLiteral("end"))
+    {
+        values.insert(QStringLiteral("panelDecorationHandleSide"), wanted);
+    }
+    else
+    {
+        bool number = false;
+        const double along = wanted.toDouble(&number);
+        if (!number || !(along > 0.0 && along < 1.0))
+            return false;
+        values.insert(QStringLiteral("panelDecorationHandlePlace"), along);
+    }
+    return applyPanelSettingsTransaction(panelId, definition->settingsRevision, values, {})
+        .value(QStringLiteral("success")).toBool();
+}
+
 bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)
 {
     const auto definition = m_panelRegistry.panelDefinition(panelId);

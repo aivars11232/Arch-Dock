@@ -1639,6 +1639,22 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 available = available && !freeHost && tier == ArchDock::RendererTier::True3D;
                 inactive = inactive || !wearsBlade();
             }
+            // A hilt goes from end to end of a panel that has two, and along a
+            // straight row from gap to gap (PanelScene.hiltSlides).
+            if (key == QStringLiteral("panelDecorationHandleSide") || key == QStringLiteral("panelDecorationHandlePlace"))
+            {
+                static const QStringList rows{QStringLiteral("horizontal"), QStringLiteral("vertical"),
+                                              QStringLiteral("adaptive")};
+                static const QStringList open{QStringLiteral("diagonal"), QStringLiteral("arc"), QStringLiteral("semicircle"),
+                                              QStringLiteral("fan"), QStringLiteral("radial"), QStringLiteral("ribbon"),
+                                              QStringLiteral("horizontal-curve"), QStringLiteral("vertical-curve")};
+                const bool side = key == QStringLiteral("panelDecorationHandleSide");
+                const bool twin = ArchDock::decorationHiltReach(
+                    candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()) > 0;
+                const QString &layout = candidate.layout.pathType;
+                inactive = inactive || !wearsBlade() || side == twin
+                    || !(rows.contains(layout) || (side && open.contains(layout)));
+            }
             break;
         case ArchDock::EditorCapability::DecorationColours:
             // Which colours a decoration takes is its own: Panel Studio

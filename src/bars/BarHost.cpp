@@ -572,20 +572,22 @@ void BarHost::layoutBars()
                                              [&](const BarRecord *bar) { return bar->id == placement.id; });
             if (record == edge.bars.cend())
                 continue;
-            // Edit mode: room for the bar's + outside it, past its end, or
-            // past its start where the edge has none after it.
+            BarWindow *bar = m_bars.value(placement.id);
+            // Edit mode: room for the bar's + outside it, past the end its
+            // widgets run to, or past the other where the edge has none there.
             BarWindow::EndRoom ends;
             if (m_corona->isEditMode())
             {
                 const auto at = std::find(along.cbegin(), along.cend(), placement);
                 const int previousEnd = at == along.cbegin() ? taken.start : std::prev(at)->start + std::prev(at)->length;
                 const int nextStart = std::next(at) == along.cend() ? edgeLength - taken.end : std::next(at)->start;
-                if (nextStart - (placement.start + placement.length) >= EditRoom)
-                    ends.editAfter = EditRoom;
-                else if (placement.start - previousEnd >= EditRoom)
+                const bool roomAfter = nextStart - (placement.start + placement.length) >= EditRoom;
+                const bool roomBefore = placement.start - previousEnd >= EditRoom;
+                if (roomBefore && (!roomAfter || bar->runsBack()))
                     ends.editBefore = EditRoom;
+                else if (roomAfter)
+                    ends.editAfter = EditRoom;
             }
-            BarWindow *bar = m_bars.value(placement.id);
             // Past its ends the bar's glow shines to the screen's end, over
             // a bar beside it too.
             const int start = freeStart + placement.start;

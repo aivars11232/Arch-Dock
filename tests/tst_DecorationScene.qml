@@ -297,6 +297,165 @@ TestCase {
         compare(DecorationScene.freePlace([[0, 443]], room, 800), 503, "a place far off is given up")
         compare(DecorationScene.freePlace([[0, 1000]], room, 500), -1, "no room")
         compare(DecorationScene.freePlace([], { from: 0, to: 100, half: 60 }, -1), -1, "too short")
+        // Or nearest the place wanted.
+        const wanted = { from: 0, to: 1000, half: 60, wanted: 700 }
+        compare(DecorationScene.freePlace([], wanted, -1), 700)
+        compare(DecorationScene.freePlace([[600, 730]], wanted, -1), 790)
+        compare(DecorationScene.freePlace([], { from: 0, to: 1000, half: 60, wanted: 990 }, -1), 940, "inside the room")
+    }
+
+    // Panel Studio names a panel's two ends by where its line starts and ends,
+    // which is where the layout engine draws them.
+    function test_theEndsOfALine() {
+        for (const layout of ["horizontal", "vertical", "adaptive", "diagonal", "arc", "semicircle", "fan", "radial", "ribbon",
+                              "horizontal-curve", "vertical-curve"])
+            for (const vertical of [false, true])
+                for (const angle of [0, 20, 90, 160, 180, 200, 270, 340, -30]) {
+                    const drawn = LayoutEngine.surface(layout,
+                        LayoutEngine.metrics(layout, 6, 48, 8, 1, 200, 1, 12, vertical, angle, 6), angle, 6).points
+                    const x = drawn[drawn.length - 1].x - drawn[0].x, y = drawn[drawn.length - 1].y - drawn[0].y
+                    const ends = DecorationScene.lineEnds(layout, vertical, angle), tag = layout + " " + vertical + " " + angle
+                    compare(ends.down, Math.abs(y) > Math.abs(x) + 1, tag)
+                    compare(ends.back, (ends.down ? y : x) < 0, tag)
+                }
+    }
+
+    // A blade of light with its hilt at the panel's other end is the same one
+    // the other way round.
+    function test_aHiltAtThePanelsOtherEnd() {
+        const blade = DecorationCatalogue.decoration("plasma-blade-blue"), before = JSON.stringify(blade)
+        const turned = DecorationScene.turned(blade, { hiltEnd: "end" })
+        compare(DecorationScene.turned(blade, { hiltEnd: "start" }), blade)
+        compare(DecorationScene.turned(blade, null), blade)
+        compare(JSON.stringify(blade), before, "the catalogue's own is not touched")
+        compare(turned.hilt.at, "end")
+        compare(turned.room, [blade.room[1], blade.room[0]])
+        compare(turned.contour.parts.length, blade.contour.parts.length)
+        for (const id of ["twin-plasma-blade", "raptor-hull"]) {
+            const other = DecorationCatalogue.decoration(id)
+            compare(DecorationScene.turned(other, { hiltEnd: "end" }), other, id)
+        }
+        const there = DecorationScene.blades(blade, bar(), 26)[0], back = DecorationScene.blades(turned, bar(), 26)[0]
+        compare(back.x, 840)
+        compare(back.dx, -1)
+        fuzzyCompare(back.length, there.length, 1e-6)
+        // Drawn, it is the mirror image of the other: the panel's middle, 440,
+        // is as far from its one end as from the other's.
+        const drawn = function(choices) {
+            const input = { decoration: "plasma-blade-blue", path: bar(), halfWidth: 26, icons: [], choices: choices,
+                            options: { step: 4 } }
+            return DecorationScene.scene(DecorationJob.decorationOf(input), bar(), 26, [], { step: 4 }).bounds
+        }
+        const one = drawn({}), two = drawn({ hiltEnd: "end" })
+        verify(one.x < 40 - 4 * 26, "its hilt lies before the start: " + one.x)
+        fuzzyCompare(two.x + two.width, 880 - one.x, 3)
+        fuzzyCompare(two.x, 880 - one.x - one.width, 3)
+    }
+
+    // Where a hilt lies, to be taken hold of.
+    function test_whereAHiltLies() {
+        const single = DecorationCatalogue.decoration("plasma-blade-blue"), twin = DecorationCatalogue.decoration("twin-plasma-blade")
+        const lies = function(decoration, path) { return DecorationScene.hiltOnPath(decoration, path, 26) }
+        const start = lies(single, bar())
+        compare(start.to.x, 40)
+        fuzzyCompare(start.from.x, 40 - single.room[0] * 26, 1e-6)
+        compare(start.across, 26)
+        compare(start.last.x, 840)
+        const end = lies(DecorationScene.turned(single, { hiltEnd: "end" }), bar())
+        compare(Math.min(end.from.x, end.to.x), 840)
+        fuzzyCompare(Math.max(end.from.x, end.to.x), 840 + single.room[0] * 26, 1e-6)
+        const middle = lies(twin, bar())
+        fuzzyCompare(middle.from.x, 440 - 2.1 * 26, 1e-6)
+        fuzzyCompare(middle.to.x, 440 + 2.1 * 26, 1e-6)
+        const slid = lies(twin, Object.assign(bar(), { middleAt: 205 }))
+        fuzzyCompare(slid.from.x, 245 - 2.1 * 26, 1e-6)
+        fuzzyCompare(slid.to.x, 245 + 2.1 * 26, 1e-6)
+        compare(lies(twin, ring()), null)
+        compare(lies(DecorationCatalogue.decoration("raptor-hull"), bar()), null)
+        // Half way between the icons it is slid between.
+        const centres = [100, 160, 360, 420].map(function(x) { return { x: x, y: 100 } })
+        compare(DecorationScene.hiltAmongIcons(bar(), centres, 2), 220)
+        compare(DecorationScene.hiltAmongIcons(bar(), centres, -1), -1)
+        compare(DecorationScene.hiltAmongIcons(bar(), centres, 4), -1)
+    }
+
+    // A hilt slid by hand along a bar full of icons: it goes with the pointer
+    // over free room and into the gaps between the icons, and wherever it is
+    // held still it stays.
+    function test_aHiltSlidAlongABar() {
+        const size = 40, slot = 48, half = 90, room = 2 * 86 + 44, length = 1200
+        // The groups as they stand with the hilt where `now` says: one that is
+        // parted is longer, and those after it stand further on.
+        const groups = function(now) {
+            const out = []
+            let from = 300
+            for (const run of [{ id: "a", count: 6 }, { id: "b", count: 1 }, { id: "c", count: 4 }]) {
+                const span = size + (run.count - 1) * slot + (now && now.group === run.id
+                    ? (run.count > 1 ? room - slot : room) : 0)
+                out.push({ id: run.id, from: from, to: from + span, count: run.count, slot: slot })
+                from += span + 20
+            }
+            return out
+        }
+        let widgets = [], parts = true
+        const settle = function(at, now) {
+            const seen = []
+            for (let pass = 0; pass < 8; ++pass) {
+                const next = DecorationScene.hiltPlaceOnBar(at, groups(now), widgets, size, room, half, length,
+                                                            parts, now)
+                if (now && JSON.stringify(next) === JSON.stringify(now)) return next
+                seen.push(JSON.stringify(next))
+                now = next
+            }
+            fail("no rest at " + at + ": " + seen.slice(-3).join(" "))
+            return now
+        }
+        const free = settle(150, null)
+        compare(free.group, "")
+        compare(free.at, 150)
+        const among = settle(440, free)
+        compare(among.group, "a")
+        verify(among.before >= 1 && among.before <= 5)
+        verify(Math.abs(among.at - 440) <= room / 2, among.at)
+        // It stops beside a widget, or among the icons where there is no free
+        // room nearer, and stands under it only with no room to part them.
+        widgets = [[1040, 1200]]
+        compare(settle(1100, free).at, 1040 - half)
+        compare(settle(960, free).at, 1040 - half)
+        widgets = [[830, 1200]]
+        compare(settle(1000, free).group, "c")
+        parts = false
+        compare(settle(440, free).at, 300 - half, "beside the icons, not among them")
+        widgets = [[0, 290], [830, 1200]]
+        fuzzyCompare(settle(1000, free).at, 1000, 0.01)
+        parts = true
+        // All along the bar, there and back, held at every place.
+        for (const some of [[], [[1000, 1200]], [[1040, 1200]], [[830, 1200]], [[0, 90], [1100, 1200]]]) {
+            widgets = some
+            let now = null
+            for (const way of [1, -1]) {
+                for (let step = 0; step <= 100; ++step) {
+                    const at = half + (length - 2 * half) * (way > 0 ? step : 100 - step) / 100
+                    now = settle(at, now)
+                    verify(now.at >= half - 1 && now.at <= length - half + 1, at + ": " + now.at)
+                    // It is clear of every icon.
+                    for (const group of groups(now)) {
+                        if (group.id === now.group) {
+                            verify(now.at - 86 >= group.from + size - 1 && now.at <= group.to, at + ": in its gap")
+                            continue
+                        }
+                        verify(now.at + 86 <= group.from + 1 || now.at - 86 >= group.to - 1,
+                               at + ": over " + group.id + " " + JSON.stringify(now))
+                    }
+                }
+            }
+        }
+        // Where the icons fill the bar it stays in the nearest gap.
+        const full = [{ id: "a", from: 0, to: size + 19 * slot, count: 20, slot: slot }]
+        const last = DecorationScene.hiltPlaceOnBar(length - half, full, [], size, room, half, size + 19 * slot + 20,
+                                                    true, null)
+        compare(last.group, "a")
+        compare(last.before, 19)
     }
 
     // An icon rides the blade: inside the hilt it is not seen, on the way out

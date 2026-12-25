@@ -33,6 +33,10 @@ import org.kde.plasma.plasmoid
 //   `planMove` works out where the moved place lands and `applyPlan` keeps
 //   it. In edit mode each widget also has its remove and settings buttons
 //   in the strip after it, and the bar's + outside the bar adds widgets.
+// - A bar whose look starts at its other end (a blade of light with its hilt
+//   there) runs from that end back (`flipped`): first, before and after are
+//   all counted from where the bar starts (`along`, `nearEnd`), and only what
+//   is drawn is turned to the bar's own coordinates (`drawnAt`).
 ContainmentItem {
     id: root
 
@@ -72,7 +76,7 @@ ContainmentItem {
         const places = {}
         for (const child of row.children)
             if (child.group && child.visible)
-                places[child.groupId] = (root.vertical ? child.y : child.x) + child.dragShift
+                places[child.groupId] = (root.vertical ? child.y : child.x) + child.drawnShift
         return places
     }
     Binding {
@@ -234,15 +238,34 @@ ContainmentItem {
     // farther on, and then no room is kept for it at the bar's start.
     readonly property var launcherPlace: dockApplet && dockApplet.barLauncherPlace ? dockApplet.barLauncherPlace : null
     readonly property bool launcherAtStart: launcherSlot !== null && endCaps.start > 0
-    // Where along the bar its place ends.
-    readonly property real launcherEnd: launcherPlace ? launcherPlace.at + launcherPlace.size / 2 : endCaps.start
+    // The bar runs from its end back to its start (a bottom bar from right to
+    // left): a blade's hilt is there, and the hilt is where a bar starts.
+    readonly property bool flipped: dockApplet !== null && dockApplet.barRunsBack === true
+    readonly property real barLong: vertical ? height : width
+    // How far along the bar from where it starts: a point of it, and an item's
+    // side nearer the start.
+    function along(point) {
+        const at = root.vertical ? point.y : point.x
+        return root.flipped ? root.barLong - at : at
+    }
+    function nearEnd(item) {
+        const at = root.vertical ? item.y : item.x
+        return root.flipped ? root.barLong - at - (root.vertical ? item.height : item.width) : at
+    }
+    // Where something `length` long that stands so far along is drawn.
+    function drawnAt(along, length) { return root.flipped ? root.barLong - along - length : along }
+    // Where the menu's buttons stand in edit mode: right after it.
+    readonly property real launcherStrip: drawnAt((launcherPlace
+        ? root.along(Qt.point(launcherPlace.at, launcherPlace.at)) + launcherPlace.size / 2 : endCaps.start) + 2, 18)
     // Edit mode: the strip after a widget that holds its buttons.
     readonly property real editStrip: editing ? 22 : 0
     // Icons stand on a blade's light, not on the hilt at the bar's start
-    // (`hiltSpan`): the first group starts after it, whatever widgets stand
-    // there before it.
+    // (`hiltSpan`, as it is drawn; `hiltEnd`): the first group starts after
+    // it, whatever widgets stand there before it. Of the widgets only a small
+    // one stands on it too (`keepsOffHilt`).
     readonly property var hiltSpan: dockApplet && dockApplet.barHiltSpan ? dockApplet.barHiltSpan : null
-    readonly property real hiltEnd: hiltSpan && Number(hiltSpan[0]) <= 0 ? Number(hiltSpan[1]) : 0
+    readonly property real hiltEnd: hiltSpan && (flipped || Number(hiltSpan[0]) <= 0)
+        ? Number(hiltSpan[1]) - Math.max(0, Number(hiltSpan[0])) : 0
     // What stands at `from` along the bar, `length` long, shows as a blade
     // coming out of its hilt reaches it (0 to 1).
     function lightReach(from, length) {
@@ -271,9 +294,15 @@ ContainmentItem {
             lead = Math.max(lead, root.groupLead)
         if (slot.group && (!first || capHeld))
             lead += root.iconGap
-        if (slot.group && root.hiltEnd > 0)
+        if (root.hiltEnd > 0 && root.keepsOffHilt(slot, before + lead, root.hiltEnd))
             lead = Math.max(lead, root.hiltEnd + root.iconGap - before)
         return lead
+    }
+    // Whether what would stand `from` the bar's start keeps off a hilt `length`
+    // long there: anything but a small widget with room for it on the hilt. A
+    // spacer shows nothing, so it may lie anywhere.
+    function keepsOffHilt(slot, from, length) {
+        return !slot.spacer && (!slot.smallWidget || from + slot.preferredAlong > length)
     }
     // A spacer widget takes the bar's free room; without one it lies after
     // the last widget, as on Plasma's panels.
@@ -348,6 +377,43 @@ ContainmentItem {
         anchors.fill: parent
     }
 
+    // What the pointer takes hold of a blade's hilt by, over the dock's
+    // drawing and under the bar's widgets.
+    Item {
+        id: hiltGrip
+        objectName: "hilt-grip"
+        visible: root.hiltSlides
+        readonly property real from: root.hiltSpan ? Number(root.hiltSpan[0]) : 0
+        readonly property real length: root.hiltSpan ? Math.max(0, Number(root.hiltSpan[1]) - from) : 0
+        x: root.vertical ? 0 : from
+        y: root.vertical ? from : 0
+        width: root.vertical ? root.width : length
+        height: root.vertical ? length : root.height
+        // The arrows that say it can be slid. It takes no press, and the dock
+        // under it still feels the pointer.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            cursorShape: root.vertical ? Qt.SizeVerCursor : Qt.SizeHorCursor
+        }
+        DragHandler {
+            target: null
+            acceptedButtons: Qt.LeftButton
+            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+            function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
+            onActiveChanged: {
+                if (active)
+                    root.takeHilt(point(centroid.scenePressPosition))
+                else if (root.slidingHilt)
+                    root.letHiltGo()
+            }
+            onCentroidChanged: {
+                if (active && root.slidingHilt)
+                    root.slideHilt(point(centroid.scenePosition))
+            }
+        }
+    }
+
     GridLayout {
         id: row
         anchors.fill: parent
@@ -358,8 +424,9 @@ ContainmentItem {
         Item {
             id: tailSpacer
             visible: !root.hasSpacer
-            Layout.column: root.vertical ? 0 : 9998
-            Layout.row: root.vertical ? 9998 : 0
+            readonly property int inRow: root.flipped ? 1 : 9998
+            Layout.column: root.vertical ? 0 : inRow
+            Layout.row: root.vertical ? inRow : 0
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
@@ -369,8 +436,9 @@ ContainmentItem {
         Item {
             id: addSpot
             visible: root.editing && !root.addOutside
-            Layout.column: root.vertical ? 0 : 9999
-            Layout.row: root.vertical ? 9999 : 0
+            readonly property int inRow: root.flipped ? 0 : 9999
+            Layout.column: root.vertical ? 0 : inRow
+            Layout.row: root.vertical ? inRow : 0
             Layout.preferredWidth: root.vertical ? -1 : 32
             Layout.preferredHeight: root.vertical ? 32 : -1
             Layout.fillWidth: root.vertical
@@ -440,6 +508,31 @@ ContainmentItem {
             Plasmoid.corona.dropWidget(Plasmoid, plugin, root.appletOrder.length)
     }
 
+    // The viewer takes hold of a blade's hilt and slides it along the bar, on
+    // the desktop as it is (PanelScene.holdHilt): on the hilt itself, on the
+    // menu standing in it, and where a spacer lies over it.
+    readonly property bool hiltSlides: !editing && hiltSpan !== null && dockApplet.barHiltSlides === true
+    property bool slidingHilt: false
+    property real hiltPressedAt: 0
+    // Whether a press at `point` took hold of it.
+    function takeHilt(point) {
+        const at = root.vertical ? point.y : point.x
+        slidingHilt = hiltSlides && at >= Number(hiltSpan[0]) && at <= Number(hiltSpan[1])
+        if (slidingHilt) {
+            hiltPressedAt = at
+            dockApplet.holdBarHilt()
+        }
+        return slidingHilt
+    }
+    function slideHilt(point) {
+        if (dockApplet)
+            dockApplet.slideBarHilt((root.vertical ? point.y : point.x) - hiltPressedAt)
+    }
+    function letHiltGo() {
+        slidingHilt = false
+        if (dockApplet)
+            dockApplet.dropBarHilt()
+    }
     // The look's end pieces are the bar's application menu and the system
     // tray's button for the icons it hides (^): each stands in the middle of
     // its piece, half as large as the bar is deep, the menu with its own
@@ -450,16 +543,16 @@ ContainmentItem {
     Item {
         id: startCap
         visible: root.launcherSlot !== null
-        readonly property real along: Math.max(0, (root.launcherPlace ? 2 * root.launcherPlace.at
-                                                                      : root.endCaps.start) / 2 - width / 2)
+        readonly property real along: Math.max(0, root.launcherPlace ? root.launcherPlace.at - width / 2
+            : root.drawnAt((root.endCaps.start - width) / 2, width))
         width: root.launcherPlace ? Math.round(root.launcherPlace.size) : root.capButton
         height: width
         x: root.vertical ? (root.width - width) / 2 : along
         y: root.vertical ? along : (root.height - height) / 2
         z: root.movingSlot !== null && root.movingSlot === root.launcherSlot ? 10 : 0
         transform: Translate {
-            x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.dragShift
-            y: root.vertical && root.launcherSlot ? root.launcherSlot.dragShift : 0
+            x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.drawnShift
+            y: root.vertical && root.launcherSlot ? root.launcherSlot.drawnShift : 0
         }
         HoverHandler {
             id: startCapHover
@@ -472,6 +565,7 @@ ContainmentItem {
         // Out of edit mode the menu is dragged like any widget too, its click
         // staying its own. The drop may take it off the start piece, so the
         // drag keeps hold of the place it began with.
+        // On a blade's hilt it is a part of that, and slides it.
         DragHandler {
             target: null
             enabled: !root.editing && root.launcherSlot !== null
@@ -480,9 +574,13 @@ ContainmentItem {
             property Item dragged: null
             function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
             onActiveChanged: {
-                if (active) {
+                if (active && root.takeHilt(point(centroid.scenePressPosition))) {
+                    dragged = null
+                } else if (active) {
                     dragged = root.launcherSlot
                     root.beginMove(dragged, point(centroid.scenePressPosition))
+                } else if (root.slidingHilt) {
+                    root.letHiltGo()
                 } else if (dragged) {
                     root.endMove(dragged, point(centroid.scenePosition))
                 } else {
@@ -490,7 +588,9 @@ ContainmentItem {
                 }
             }
             onCentroidChanged: {
-                if (active && dragged)
+                if (active && root.slidingHilt)
+                    root.slideHilt(point(centroid.scenePosition))
+                else if (active && dragged)
                     root.dragMove(dragged, point(centroid.scenePosition))
             }
         }
@@ -512,16 +612,16 @@ ContainmentItem {
     EditButton {
         visible: root.editing && root.launcherSlot !== null && root.launcherSlot.settingsAction !== null
             && root.launcherSlot.settingsAction.enabled
-        x: root.vertical ? root.width / 2 + 2 : root.launcherEnd + 2
-        y: root.vertical ? root.launcherEnd + 2 : root.height / 2 + 2
+        x: root.vertical ? root.width / 2 + 2 : root.launcherStrip
+        y: root.vertical ? root.launcherStrip : root.height / 2 + 2
         color: Kirigami.Theme.highlightColor
         iconName: "configure"
         onClicked: root.launcherSlot.settingsAction.trigger()
     }
     EditButton {
         visible: root.editing && root.launcherSlot !== null
-        x: root.vertical ? root.width / 2 - 20 : root.launcherEnd + 2
-        y: root.vertical ? root.launcherEnd + 2 : root.height / 2 - 20
+        x: root.vertical ? root.width / 2 - 20 : root.launcherStrip
+        y: root.vertical ? root.launcherStrip : root.height / 2 - 20
         color: Kirigami.Theme.negativeTextColor
         iconName: "window-close"
         onClicked: root.removeSlot(root.launcherSlot)
@@ -531,8 +631,9 @@ ContainmentItem {
         visible: root.trayApplet !== null
         width: root.capButton
         height: root.capButton
-        x: root.vertical ? (root.width - width) / 2 : root.width - (root.endCaps.end + width) / 2
-        y: root.vertical ? root.height - (root.endCaps.end + height) / 2 : (root.height - height) / 2
+        readonly property real along: root.drawnAt(root.barLong - (root.endCaps.end + width) / 2, width)
+        x: root.vertical ? (root.width - width) / 2 : along
+        y: root.vertical ? along : (root.height - height) / 2
         opacity: root.lightReach(root.vertical ? y : x, width)
         // The button on it follows its size, and the tray's icons'.
         onWidthChanged: root.resizeTrayExpander()
@@ -687,6 +788,11 @@ ContainmentItem {
             property bool dying: false
             // A group with no icons, and a place about to go, take no room.
             readonly property bool takesNoRoom: dying || (group && !(groupLength > 0))
+            // A widget that may stand on a blade's hilt: no longer than the
+            // bar is deep, and none that shows application icons.
+            readonly property bool smallWidget: !group && preferredAlong <= (root.vertical ? root.width : root.height)
+                && !["org.kde.plasma.systemtray", "org.kde.plasma.icontasks", "org.kde.plasma.taskmanager",
+                     "org.kde.plasma.icon"].includes(String(plasmaApplet ? plasmaApplet.pluginName : ""))
             // On a blade's hilt, dark metal, a widget is drawn light.
             readonly property bool onHilt: !group && root.hiltSpan !== null
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
@@ -740,10 +846,13 @@ ContainmentItem {
             // pointer as on Plasma's panels, and stands where it is let go;
             // its own menu (the right button) stays.
             property real dragShift: 0
+            readonly property real drawnShift: root.flipped ? -dragShift : dragShift
             transform: Translate {
-                x: root.vertical ? 0 : slot.dragShift
-                y: root.vertical ? slot.dragShift : 0
+                x: root.vertical ? 0 : slot.drawnShift
+                y: root.vertical ? slot.drawnShift : 0
             }
+            // Where a button of its strip, 18 pixels long, stands: after it.
+            function strip(own) { return root.flipped ? -20 : own + 2 }
             MouseArea {
                 anchors.fill: parent
                 z: 1000
@@ -757,7 +866,8 @@ ContainmentItem {
             }
             // Out of edit mode a widget is dragged to a new place too: a
             // click stays the widget's own, and once the pointer moves the
-            // bar takes the drag over from it.
+            // bar takes the drag over from it. A spacer shows nothing to
+            // drag: a hilt lying under it is what is slid there.
             DragHandler {
                 target: null
                 enabled: !root.editing && !slot.group
@@ -765,13 +875,19 @@ ContainmentItem {
                 grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
                 function point(scene) { return root.mapFromItem(null, scene.x, scene.y) }
                 onActiveChanged: {
+                    if (active && slot.spacer && root.takeHilt(point(centroid.scenePressPosition)))
+                        return
                     if (active)
                         root.beginMove(slot, point(centroid.scenePressPosition))
+                    else if (root.slidingHilt)
+                        root.letHiltGo()
                     else
                         root.endMove(slot, point(centroid.scenePosition))
                 }
                 onCentroidChanged: {
-                    if (active)
+                    if (active && root.slidingHilt)
+                        root.slideHilt(point(centroid.scenePosition))
+                    else if (active)
                         root.dragMove(slot, point(centroid.scenePosition))
                 }
             }
@@ -783,8 +899,8 @@ ContainmentItem {
                 width: 18
                 height: 18
                 radius: 9
-                x: root.vertical ? parent.width / 2 - 9 : parent.width + 2
-                y: root.vertical ? parent.height + 2 : parent.height / 2 - 9
+                x: root.vertical ? parent.width / 2 - 9 : slot.strip(parent.width)
+                y: root.vertical ? slot.strip(parent.height) : parent.height / 2 - 9
                 color: Kirigami.Theme.highlightColor
                 Kirigami.Icon {
                     anchors.fill: parent
@@ -820,21 +936,19 @@ ContainmentItem {
                 visible: root.editing && slot.spacer
                 width: root.vertical ? parent.width : 10
                 height: root.vertical ? 10 : parent.height
-                x: root.vertical ? 0 : parent.width - width
-                y: root.vertical ? parent.height - height : 0
+                x: root.vertical || root.flipped ? 0 : parent.width - width
+                y: root.vertical && !root.flipped ? parent.height - height : 0
                 cursorShape: root.vertical ? Qt.SizeVerCursor : Qt.SizeHorCursor
                 property real startAlong: 0
                 property real startLength: 0
                 onPressed: function(mouse) {
-                    const point = mapToItem(root, mouse.x, mouse.y)
-                    startAlong = root.vertical ? point.y : point.x
+                    startAlong = root.along(mapToItem(root, mouse.x, mouse.y))
                     startLength = root.vertical ? slot.height : slot.width
                 }
                 onPositionChanged: function(mouse) {
-                    const point = mapToItem(root, mouse.x, mouse.y)
                     const settings = slot.plasmaApplet.configuration
                     settings.expanding = false
-                    settings.length = Math.max(4, Math.round(startLength + (root.vertical ? point.y : point.x) - startAlong))
+                    settings.length = Math.max(4, Math.round(startLength + root.along(mapToItem(root, mouse.x, mouse.y)) - startAlong))
                 }
                 Rectangle {
                     anchors.centerIn: parent
@@ -851,8 +965,8 @@ ContainmentItem {
             // side bar).
             EditButton {
                 visible: root.editing && !slot.group && slot.settingsAction !== null && slot.settingsAction.enabled
-                x: root.vertical ? parent.width / 2 + 2 : parent.width + 2
-                y: root.vertical ? parent.height + 2 : parent.height / 2 + 2
+                x: root.vertical ? parent.width / 2 + 2 : slot.strip(parent.width)
+                y: root.vertical ? slot.strip(parent.height) : parent.height / 2 + 2
                 color: Kirigami.Theme.highlightColor
                 iconName: "configure"
                 onClicked: slot.settingsAction.trigger()
@@ -861,8 +975,8 @@ ContainmentItem {
             // strip, above its settings button (before it on a side bar).
             EditButton {
                 visible: root.editing && !slot.group
-                x: root.vertical ? parent.width / 2 - 20 : parent.width + 2
-                y: root.vertical ? parent.height + 2 : parent.height / 2 - 20
+                x: root.vertical ? parent.width / 2 - 20 : slot.strip(parent.width)
+                y: root.vertical ? slot.strip(parent.height) : parent.height / 2 - 20
                 color: Kirigami.Theme.negativeTextColor
                 iconName: "window-close"
                 onClicked: root.removeSlot(slot)
@@ -875,8 +989,9 @@ ContainmentItem {
                 const index = root.sequence.indexOf(slot.token)
                 return index >= 0 ? index : root.sequence.length + arrival
             }
-            Layout.column: root.vertical ? 0 : place
-            Layout.row: root.vertical ? place : 0
+            readonly property int inRow: root.flipped ? 9997 - place : place + 2
+            Layout.column: root.vertical ? 0 : inRow
+            Layout.row: root.vertical ? inRow : 0
             // The application menu on the look's start is out of the row, and
             // so is a group with no icons.
             visible: !takesNoRoom && root.launcherSlot !== slot
@@ -890,10 +1005,13 @@ ContainmentItem {
             // Inside the panel the dock draws: clear of its ends (a group of
             // icons too: its place is as long as its icons, with no padding
             // of the dock's own), and a widget clear of its sides. The tray's
-            // button on the panel's end keeps its room there.
+            // button on the panel's end keeps its room there, and so does the
+            // dock before its first icon where that is the bar's left or top
+            // end (as in `leadOf`).
             readonly property var room: root.widgetRoom
             readonly property real roomAfter: root.lastSlot !== slot ? 0
-                : Math.max(Number(room.end || 0), root.trayApplet ? Number(root.endCaps.end || 0) : 0)
+                : Math.max(Number(room.end || 0), root.trayApplet ? Number(root.endCaps.end || 0) : 0,
+                           group && root.flipped ? root.groupLead : 0)
             readonly property real roomSideStart: group ? 0 : Number(room.sideStart || 0)
             readonly property real roomSideEnd: group ? 0 : Number(room.sideEnd || 0)
             // Edit mode: a strip beside each widget (after it along the
@@ -903,12 +1021,14 @@ ContainmentItem {
             // from where it was dropped.
             readonly property real gap: Number(root.appletGaps[token] || 0)
             readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherAtStart,
-                slot.group && root.hiltEnd > 0 ? root.lengthBefore(slot) : 0) + gap
-            readonly property real trail: roomAfter + editRoom
-            Layout.leftMargin: root.vertical ? roomSideStart : lead
-            Layout.rightMargin: root.vertical ? roomSideEnd : trail
-            Layout.topMargin: root.vertical ? lead : roomSideStart
-            Layout.bottomMargin: root.vertical ? trail : roomSideEnd
+                root.hiltEnd > 0 ? root.lengthBefore(slot) : 0) + gap
+            readonly property real trail: editRoom + roomAfter
+            readonly property real marginStart: root.flipped ? trail : lead
+            readonly property real marginEnd: root.flipped ? lead : trail
+            Layout.leftMargin: root.vertical ? roomSideStart : marginStart
+            Layout.rightMargin: root.vertical ? roomSideEnd : marginEnd
+            Layout.topMargin: root.vertical ? marginStart : roomSideStart
+            Layout.bottomMargin: root.vertical ? marginEnd : roomSideEnd
             readonly property var hints: applet ? applet.Layout : null
             // As on Plasma's panels, a widget that asks for no length of its
             // own has at least a square of the bar's depth: a launcher sizes
@@ -1065,21 +1185,19 @@ ContainmentItem {
     // Where a widget dropped at `point` goes: how many of the bar's widgets
     // stand before it, and where along the bar the line between them is.
     function dropPlace(point) {
-        const along = root.vertical ? point.y : point.x
+        const along = root.along(point)
         const spans = []
         for (const child of row.children) {
             if (!child.token || !child.visible && child !== root.launcherSlot)
                 continue
             if (child === root.launcherSlot) {
                 spans.push({ slot: child, start: -Infinity,
-                             end: !root.launcherAtStart ? 0
-                                 : root.vertical ? startCap.y + startCap.height : startCap.x + startCap.width })
+                             end: root.launcherAtStart ? root.nearEnd(startCap) + startCap.width : 0 })
                 continue
             }
             if (!child.visible)
                 continue
-            const corner = child.mapToItem(root, 0, 0)
-            const start = root.vertical ? corner.y : corner.x
+            const start = root.nearEnd(child)
             spans.push({ slot: child, start: start, end: start + (root.vertical ? child.height : child.width) })
         }
         spans.sort((a, b) => a.start - b.start)
@@ -1087,7 +1205,7 @@ ContainmentItem {
         while (index < spans.length && (spans[index].start + spans[index].end) / 2 < along)
             ++index
         const before = index > 0 ? spans[index - 1].end : 0
-        const after = index < spans.length ? spans[index].start : (root.vertical ? root.height : root.width)
+        const after = index < spans.length ? spans[index].start : root.barLong
         // The place in the bar's record: the record's order is not the
         // drawn one (the application menu is drawn on the start cap
         // wherever it stands, and the dock's groups stand for the dock), so
@@ -1106,7 +1224,7 @@ ContainmentItem {
     // and the tray's button on the panel's ends.
     readonly property real alongStart: Math.max(Number(widgetRoom.start || 0),
         launcherAtStart ? Number(endCaps.start || 0) + editStrip : 0)
-    readonly property real alongEnd: (vertical ? row.height : row.width)
+    readonly property real alongEnd: barLong
         - Math.max(Number(widgetRoom.end || 0), trayApplet ? Number(endCaps.end || 0) : 0)
     // The bar's widgets and groups of icons but `moving` where they stand
     // along it, each with its edit strip.
@@ -1115,7 +1233,7 @@ ContainmentItem {
         for (const child of row.children) {
             if (!child.token || child === moving || child === root.launcherSlot || !child.visible)
                 continue
-            const start = root.vertical ? child.y : child.x
+            const start = root.nearEnd(child)
             const length = (root.vertical ? child.height : child.width) + child.editRoom
             spans.push({ slot: child, start: start, end: start + length })
         }
@@ -1130,7 +1248,6 @@ ContainmentItem {
     property Item movingSlot: null
     property var movePlan: null
     property real pressedAt: 0
-    function along(point) { return root.vertical ? point.y : point.x }
     function beginMove(slot, point) {
         slot.dragShift = 0
         root.pressedAt = root.along(point)
@@ -1182,14 +1299,18 @@ ContainmentItem {
         // among the widgets.
         const onCap = moving === root.launcherSlot
         const size = (onCap ? moving.preferredAlong : root.vertical ? moving.height : moving.width) + moving.editRoom
-        const fits = start => start >= root.alongStart - 0.5 && start + size <= root.alongEnd + 0.5
+        // A large widget keeps off a hilt at the bar's start.
+        const low = moving.smallWidget || moving.spacer ? root.alongStart
+            : Math.max(root.alongStart, root.hiltEnd > 0 ? root.hiltEnd + root.iconGap : 0)
+        const high = moving.group && root.flipped ? Math.min(root.alongEnd, root.barLong - root.groupLead) : root.alongEnd
+        const fits = start => start >= low - 0.5 && start + size <= high + 0.5
             && !spans.some(span => start < span.end - 0.5 && start + size > span.start + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
-        let start = (onCap ? root.along(Qt.point(startCap.x, startCap.y)) : root.vertical ? moving.y : moving.x) + shift
+        let start = root.nearEnd(onCap ? startCap : moving) + shift
         if (under) {
             start = pointer < (under.start + under.end) / 2 ? under.start - size : under.end
         } else {
-            let before = root.alongStart, after = root.alongEnd
+            let before = low, after = high
             for (const span of spans) {
                 if (span.end <= pointer)
                     before = Math.max(before, span.end)
@@ -1290,8 +1411,7 @@ ContainmentItem {
             if (!slot)
                 return
             const length = root.vertical ? slot.height : slot.width
-            const from = root.vertical ? slot.y : slot.x
-            root.applyPlan(slot, root.planMove(slot, drop.along - length / 2 - from, drop.along))
+            root.applyPlan(slot, root.planMove(slot, drop.along - length / 2 - root.nearEnd(slot), drop.along))
         }
     }
 
@@ -1313,7 +1433,7 @@ ContainmentItem {
         visible: widgetDrop.containsDrag || (root.movePlan !== null && !root.movePlan.free)
         enabled: false
         color: Kirigami.Theme.highlightColor
-        readonly property real at: root.movePlan !== null ? root.movePlan.at : widgetDrop.lineAt
+        readonly property real at: root.drawnAt(root.movePlan !== null ? root.movePlan.at : widgetDrop.lineAt, 0)
         width: root.vertical ? root.width - 8 : 3
         height: root.vertical ? 3 : root.height - 8
         x: root.vertical ? 4 : at - width / 2
@@ -1327,8 +1447,9 @@ ContainmentItem {
         color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
         border.color: Kirigami.Theme.highlightColor
         border.width: 1
-        x: root.vertical ? 4 : root.landsFree ? root.movePlan.at : 0
-        y: root.vertical ? (root.landsFree ? root.movePlan.at : 0) : 4
+        readonly property real at: root.landsFree ? root.drawnAt(root.movePlan.at, root.movePlan.length) : 0
+        x: root.vertical ? 4 : at
+        y: root.vertical ? at : 4
         width: root.vertical ? root.width - 8 : root.landsFree ? root.movePlan.length : 0
         height: root.vertical ? (root.landsFree ? root.movePlan.length : 0) : root.height - 8
     }
@@ -1344,7 +1465,7 @@ ContainmentItem {
             const plugin = String(drop.getDataAsString("text/x-plasmoidservicename") || "").trim()
             if (!plugin.length || !Plasmoid.corona || typeof Plasmoid.corona.dropWidget !== "function")
                 return
-            root.droppedAt = { plugin: plugin, along: root.vertical ? drop.y : drop.x, arrivals: root.arrivals }
+            root.droppedAt = { plugin: plugin, along: root.along(Qt.point(drop.x, drop.y)), arrivals: root.arrivals }
             dropForgotten.restart()
             Plasmoid.corona.dropWidget(Plasmoid, plugin, root.dropPlace(Qt.point(drop.x, drop.y)).index)
             drop.acceptProposedAction()

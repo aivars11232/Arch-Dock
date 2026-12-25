@@ -33,8 +33,10 @@ function inputOf(text) {
 }
 
 function decorationOf(input) {
-    if (typeof input.decoration === "string") return Catalogue.decoration(input.decoration) || null
-    return input.decoration && typeof input.decoration === "object" && input.decoration.contour ? input.decoration : null
+    if (typeof input.decoration === "string")
+        return Scene.turned(Catalogue.decoration(input.decoration) || null, input.choices)
+    return input.decoration && typeof input.decoration === "object" && input.decoration.contour
+        ? Scene.turned(input.decoration, input.choices) : null
 }
 
 // An open path run on straight past both its ends by `extra` pixels, and
@@ -261,7 +263,13 @@ function sceneText(text, phase, halfWidth) {
     const scene = Scene.scene(decoration, layout.path, Number(halfWidth), layout.slots, options)
     if (input.clip) scene.clip = input.clip
     if (input.relief) scene.iconPoints = (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
-    scene.blades = Scene.blades(decoration, layout.path, Number(halfWidth))
+    // Its blades of light, and how far each starts from the end of the path
+    // asked for that lies behind it (`behind`): how long a hilt at that end is.
+    const ends = input.path.closed === true ? [] : [input.path.points[0], input.path.points[input.path.points.length - 1]]
+    scene.blades = Scene.blades(decoration, layout.path, Number(halfWidth)).map(function(blade) {
+        const behind = ends.map(function(end) { return (blade.x - end.x) * blade.dx + (blade.y - end.y) * blade.dy })
+        return Object.assign(blade, { behind: ends.length ? Math.max(behind[0], behind[1]) : 0 })
+    })
     // Where its round lights (lenses) are, which brighten under the pointer.
     scene.lightSpots = scene.elements.filter(function(e) { return e.lens }).map(function(e) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,

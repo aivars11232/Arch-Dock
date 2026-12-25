@@ -46,6 +46,8 @@ Item {
         ? Math.max(0, Math.ceil(Number(containment.wantedEdgeReach))) : 0
     readonly property int wantedEndReach: containment && containment.wantedEndReach !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedEndReach))) : 0
+    // Whether the bar runs from its end back to its start.
+    readonly property bool flipped: containment !== null && containment.flipped === true
     // A bar that opens where the pointer touches it takes the pointer at the
     // screen's edge too, off which it stands.
     readonly property bool wantsEdgePointer: containment !== null && containment.wantsEdgePointer === true

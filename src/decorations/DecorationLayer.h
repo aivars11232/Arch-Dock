@@ -23,6 +23,10 @@ class DecorationLayer : public QQuickItem
     // is out of the hilt, 0 to 1: each is drawn slid back into it, so its
     // tip comes out first, and what of it is still inside is not drawn.
     Q_PROPERTY(qreal bladesOut READ bladesOut WRITE setBladesOut NOTIFY bladesOutChanged)
+    // How far a hilt in the middle of two blades is drawn from where it was
+    // made, along the panel in the picture's pixels: the hilt moved, one blade
+    // drawn longer and the other shorter, their tips where they are.
+    Q_PROPERTY(qreal hiltSlide READ hiltSlide WRITE setHiltSlide NOTIFY hiltSlideChanged)
     // Whether the baker has that picture in this frame.
     Q_PROPERTY(bool present READ present NOTIFY presentChanged)
 
@@ -37,6 +41,8 @@ public:
     void setFrame(int frame);
     qreal bladesOut() const { return m_bladesOut; }
     void setBladesOut(qreal share);
+    qreal hiltSlide() const { return m_hiltSlide; }
+    void setHiltSlide(qreal slide);
     bool present() const { return m_present; }
 
 signals:
@@ -44,6 +50,7 @@ signals:
     void pictureChanged();
     void frameChanged();
     void bladesOutChanged();
+    void hiltSlideChanged();
     void presentChanged();
 
 protected:
@@ -59,6 +66,7 @@ private:
     QString m_picture = QStringLiteral("base");
     int m_frame = 0;
     qreal m_bladesOut = 1;
+    qreal m_hiltSlide = 0;
     QImage m_image;
     QRectF m_rect;
     QList<qint64> m_keys;

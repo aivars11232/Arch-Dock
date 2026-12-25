@@ -72,7 +72,10 @@ Item {
     // How much of its blades of light is out of their hilt, 0 to 1
     // (PanelScene.bladesOut), and where they are in this item's pixels.
     property real bladesOut: 1
-    readonly property var blades: decorationBaker.blades
+    readonly property var blades: hiltSlide === 0 ? decorationBaker.blades : decorationBaker.blades.map(function(blade) {
+        return Object.assign({}, blade, { x: blade.x + hiltSlide * Math.abs(blade.dx), y: blade.y + hiltSlide * Math.abs(blade.dy),
+                                          length: Math.max(0, blade.length - hiltSlide * (blade.dx + blade.dy)) })
+    })
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool rendererReady: width > 0 && height > 0 && decorationBaker.frames > 0
@@ -133,19 +136,47 @@ Item {
         return points
     }
     // Where a hilt stands along the line when that is not its middle (-1).
+    property real barHiltAt: -1
     readonly property real hiltAlong: {
-        const line = !inBar && geometry ? geometry.decorationLine : null
-        const at = inBar ? barWindow.hiltAt : line ? line.hiltAt : -1
-        return at >= 0 ? Math.max(0, at - (inBar ? barMargin : 0)) : -1
+        if (inBar) return barHiltAt >= 0 ? Math.max(0, barHiltAt - barMargin) : -1
+        const line = geometry ? geometry.decorationLine : null
+        return line ? line.hiltAt : DecorationScene.hiltAmongIcons(plainPath, iconCentres, Number(geometry.hiltBefore))
     }
-    readonly property var decorationPath: Object.assign({
+    // While the viewer slides the hilt by hand its picture goes with it, the
+    // blades growing and shrinking (DecorationLayer.hiltSlide); the decoration
+    // is made anew where it is let go.
+    property bool hiltHeld: false
+    property real hiltMadeAlong: -1
+    onHiltAlongChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
+    onHiltHeldChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
+    readonly property real pathMiddle: hiltHeld ? hiltMadeAlong : hiltAlong
+    readonly property var plainPath: ({
         points: inBar ? barLine : surfacePath.points,
         closed: !inBar && surfacePath.closed === true,
         outward: outward,
         // The band's own ends at the path's ends (a bar's), not past them.
         within: inBar
-    }, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({}))
-    readonly property var iconPlaces: DecorationScene.slotsOnPath(decorationPath, iconCentres)
+    })
+    readonly property var decorationPath: pathMiddle >= 0 ? Object.assign({ middleAt: pathMiddle }, plainPath) : plainPath
+    readonly property var iconPlaces: DecorationScene.slotsOnPath(plainPath, iconCentres)
+    // How far from where it was made the hilt is drawn, along the panel, until
+    // it is made there.
+    readonly property real hiltSlide: {
+        const made = decorationBaker.blades, points = plainPath.points
+        if (made.length !== 2 || points.length < 2) return 0
+        const down = Math.abs(made[0].dy) > Math.abs(made[0].dx)
+        const start = down ? points[0].y : points[0].x
+        const wanted = hiltAlong >= 0 ? hiltAlong : DecorationScene.pathLength(points) / 2
+        const away = start + wanted - (down ? made[0].y + made[1].y : made[0].x + made[1].x) / 2
+        return Math.abs(away) < 0.75 ? 0 : away
+    }
+    // Where it lies, for the pointer to take hold of it
+    // (DecorationScene.hiltOnPath).
+    readonly property var hilt: rendererReady && !inBar && entry && entry.hilt && !DecorationScene.wornOn(entry, layout)
+        ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices),
+              Object.assign({}, plainPath, hiltAlong >= 0 ? { middleAt: hiltAlong } : ({})), shownHalfWidth) : null
+    // The band's half width as drawn: no wider than an edge panel holds.
+    readonly property real shownHalfWidth: inPlasmaPanel ? setBand : halfWidth
 
     // ---- A Plasma-held panel's thickness --------------------------------
     // The decoration the reach below was measured on.
@@ -418,6 +449,7 @@ Item {
                     baker: decorationBaker
                     picture: "base"
                     bladesOut: root.bladesOut
+                    hiltSlide: root.hiltSlide
                     frame: root.frameA
                 }
                 DecorationLayer {
@@ -425,6 +457,7 @@ Item {
                     baker: decorationBaker
                     picture: "base"
                     bladesOut: root.bladesOut
+                    hiltSlide: root.hiltSlide
                     frame: root.frameB
                     visible: root.looping
                     opacity: root.blend
@@ -444,6 +477,7 @@ Item {
                             baker: decorationBaker
                             picture: lightLayer.modelData
                             bladesOut: root.bladesOut
+                            hiltSlide: root.hiltSlide
                             frame: root.frameA
                             opacity: lightLayer.level * (root.looping ? 1 - root.blend : 1)
                         }
@@ -452,6 +486,7 @@ Item {
                             baker: decorationBaker
                             picture: lightLayer.modelData
                             bladesOut: root.bladesOut
+                            hiltSlide: root.hiltSlide
                             frame: root.frameB
                             visible: root.looping
                             opacity: lightLayer.level * root.blend

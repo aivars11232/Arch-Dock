@@ -2,6 +2,7 @@ import QtQuick
 import ArchDock.Rendering 1.0
 import "ThemeStateSelection.js" as ThemeStates
 import "HologramLook.js" as HologramLook
+import "DecorationScene.js" as DecorationScene
 
 // Chooses and loads the renderer for a panel's surface: the theme's skin
 // (skinned 2D), its baked 2.5D platform or its 3D scene when they are
@@ -155,6 +156,10 @@ Item {
     // the decoration keeps inside (PanelScene.barDecorationWindow); null
     // elsewhere.
     property var decorationWindow: null
+    // Where along that bar a hilt stands (-1: in the middle), and whether the
+    // viewer is sliding it now (PanelScene.holdHilt).
+    property real decorationHiltAt: -1
+    property bool decorationHiltHeld: false
     // On a Plasma-held edge panel, how thick the panel is across its edge,
     // which the decoration fits inside; 0 elsewhere.
     property real decorationPanelThickness: 0
@@ -175,7 +180,9 @@ Item {
         if (segmentedDecorationLine) return segmentedDecorationLine
         const points = LayoutEngine.surface(layout, geometry, 0, polygonSides).points
         const from = points[0], to = points[points.length - 1]
-        return points.length > 1 && Math.hypot(to.x - from.x, to.y - from.y) > 1 ? ({ from: from, to: to }) : null
+        return points.length > 1 && Math.hypot(to.x - from.x, to.y - from.y) > 1
+            ? ({ from: from, to: to, hiltAt: DecorationScene.hiltAmongIcons({ points: points },
+                                                                            iconCentres, Number(geometry.hiltBefore)) }) : null
     }
     // The icons' places at rest, in the scene's pixels, for a 3D panel's
     // decoration (PanelScene.restEntryCentres).
@@ -383,6 +390,10 @@ Item {
     // Its blades of light, in this item's pixels (DecorationBaker.blades).
     readonly property var decorationBlades: true3DReady && true3DItem ? true3DItem.decorationBlades || []
         : decorationActive && decorationItem ? decorationItem.blades : []
+    // Where its hilt lies, in this item's pixels (DecorationScene.hiltOnPath);
+    // null for none.
+    readonly property var decorationHilt: true3DReady && true3DItem ? true3DItem.decorationHilt || null
+        : decorationActive && decorationItem ? decorationItem.hilt : null
     readonly property var surfaceItem:
         true3DReady ? true3DItem : bakedReady ? bakedItem
         : skinnedReady ? skinnedItem
@@ -545,6 +556,7 @@ Item {
                     : root.decorationSetThickness > 0 ? root.decorationSetThickness : root.decorationPanelThickness
             }),
             decorationLine: Qt.binding(function() { return root.edgeDecorationLine }),
+            hiltBefore: Qt.binding(function() { return Number(root.geometry.hiltBefore || -1) }),
             appearance: Qt.binding(function() { return root.appearance }),
             customColor: Qt.binding(function() { return root.customColor }),
             entryVisuals: Qt.binding(function() { return root.entryVisuals }),
@@ -706,6 +718,8 @@ Item {
             bladesOut: root.bladesOut
             edge: root.decorationEdge
             barWindow: root.decorationWindow
+            barHiltAt: root.decorationHiltAt
+            hiltHeld: root.decorationHiltHeld
             panelThickness: root.decorationPanelThickness
             setThickness: root.decorationSetThickness
             iconCentres: root.iconCentres

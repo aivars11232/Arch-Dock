@@ -94,6 +94,15 @@ PlasmoidItem {
     // Read by the bar: where its application launcher stands as a part of that
     // hilt ({ at, size } along it, null for no hilt).
     readonly property var barLauncherPlace: barScene ? barScene.barLauncherPlace : null
+    // Read by the bar: whether it runs from its end back to its start, as its
+    // hilt is there.
+    readonly property bool barRunsBack: barScene ? barScene.runsBack === true : false
+    // Read by the bar: whether the hilt can be slid along it by hand now; it
+    // is held, slid `by` so far along the bar in all, and let go.
+    readonly property bool barHiltSlides: barScene ? barScene.hiltSlides : false
+    function holdBarHilt() { if (barScene) barScene.holdHilt() }
+    function slideBarHilt(by) { if (barScene) barScene.slideHilt(by, barScene.barLength) }
+    function dropBarHilt() { if (barScene) barScene.dropHilt() }
     // Read by the bar: how far a blade of light coming out of its hilt has
     // reached the widget standing there along it (0 to 1).
     function barLightReach(from, length) { return barScene ? barScene.barLightReach(from, length) : 1 }
@@ -1050,6 +1059,20 @@ PlasmoidItem {
             callDock("setPanelDecorationSeat", [panelId, String(appId || "")], function(reply) {
                 seatAnswered(reply, 0);
             });
+    }
+    // The hilt of the panel's blade of light, slid by hand to a new place.
+    // Where the panel does not take it, it goes back.
+    function setDecorationHandle(scene, place) {
+        if (!dockService.registered) {
+            scene.returnHilt();
+            return;
+        }
+        callDock("setPanelDecorationHandle", [panelId, String(place)], function(reply) {
+            if (normalizeReply(reply) === false) scene.returnHilt();
+            refresh();
+        }, function() {
+            scene.returnHilt();
+        });
     }
     // The seat is kept in the panel's own settings, whatever its icons are.
     function seatAnswered(reply, added) {
@@ -2287,10 +2310,17 @@ PlasmoidItem {
                             ? (root.barWidgetPlaces || []).find(function(place) { return place.cap === true }) : null
                         return cap ? String(cap.icon || "") : ""
                     }
+                    // The viewer takes hold of the hilt and slides it, on the
+                    // desktop as it is; in edit mode the pointer moves the
+                    // panel and its widgets.
+                    hiltSlidable: root.panelId.length > 0 && dockService.registered && root.sceneInputEnabled
+                        && !root.plasmaEditMode && !Boolean(root.configuration.sceneEditActive)
+                    onHiltPlaced: function(place) { root.setDecorationHandle(panelScene, place) }
                     // A launcher standing in a middle hilt goes where that
-                    // goes, so it is not in the hilt's way.
+                    // goes, so it is not in the hilt's way; nor is a spacer,
+                    // which is the bar's free room.
                     barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).filter(function(place) {
-                        return !middleHilt || place.cap !== true
+                        return !middleHilt || (place.cap !== true && place.plugin !== "org.kde.plasma.panelspacer")
                     }).map(function(place) {
                         const from = root.vertical ? place.rect.y : place.rect.x
                         return [from, from + (root.vertical ? place.rect.height : place.rect.width), Number(place.asks || 0)]

@@ -66,6 +66,7 @@ Item {
     readonly property var decorationBlades: decorationWanted ? platformDecoration.blades.map(function(blade) {
         return Object.assign({}, blade, { x: blade.x + root.width / 2, y: blade.y + root.height / 2 })
     }) : []
+    readonly property var decorationHilt: decorationShown ? platformDecoration.hiltSeen : null
     readonly property bool motionAllowed: rendererReady && !sceneConcealed && !sceneResting && visible
         && panelOpacity > 0
     readonly property bool inputAllowed: rendererReady && !sceneConcealed && visible && panelOpacity > 0
@@ -516,6 +517,9 @@ Item {
     // (entryGeometry) move every frame and would start the bake over each
     // time, so it never ended while the dock turned.
     property var restEntryCentres: []
+    // How many of them stand before a hilt slid out of the middle of a
+    // straight row, -1 with it in the middle.
+    property int hiltBefore: -1
     readonly property var decorationIconPoints: decorationWanted && generatedPlatform ? restEntryCentres.map(function(centre) {
         return platformPlace(Number(centre.x) - width / 2, height / 2 - Number(centre.y))
     }) : []
@@ -5141,6 +5145,7 @@ Item {
                 iconPoints: root.decorationIconPoints
                 hiltAt: root.edgePanel && root.decorationLine && root.decorationLine.hiltAt >= 0
                     ? Number(root.decorationLine.hiltAt) : -1
+                hiltBefore: root.edgePanel ? -1 : root.hiltBefore
                 unit: root.platformScale
                 depthScale: root.decorationThickness / root.platformThickness
                 halfWidth: root.decorationHalfWidth

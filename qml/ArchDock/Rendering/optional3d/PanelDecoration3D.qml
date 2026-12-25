@@ -37,6 +37,8 @@ Node {
     // Where a hilt stands along that line when it is not its middle (the
     // scene's pixels, -1: its middle).
     property real hiltAt: -1
+    // Or after how many of the icons, on a free panel's row.
+    property int hiltBefore: -1
     property real unit: 100
     // How much deeper it is drawn than the platform it is worn by.
     property real depthScale: 1
@@ -152,12 +154,25 @@ Node {
             for (let k = 0; k < count; ++k)
                 points.push({ x: samples[k].c[0] * unit, y: -samples[k].c[1] * unit })
         }
-        return Object.assign({ points: points, closed: closed }, outward ? { outward: outward } : ({}),
-                             hiltAt >= 0 ? { middleAt: hiltAt } : ({}))
+        const line = { points: points, closed: closed }
+        const at = hiltAt >= 0 ? hiltAt : DecorationScene.hiltAmongIcons(line, iconCentres, hiltBefore)
+        return Object.assign(line, outward ? { outward: outward } : ({}), at >= 0 ? { middleAt: at } : ({}))
     }
-    readonly property var iconPlaces: DecorationScene.slotsOnPath(path, (iconPoints || []).map(function(p) {
-        return { x: p[0] * unit, y: -p[1] * unit }
-    }))
+    readonly property var iconCentres: (iconPoints || []).map(function(p) { return { x: p[0] * unit, y: -p[1] * unit } })
+    readonly property var iconPlaces: DecorationScene.slotsOnPath(path, iconCentres)
+    // Where its hilt lies in the view (DecorationScene.hiltOnPath), as the
+    // panel stands now; null for none.
+    readonly property var hiltSeen: {
+        solid.sceneTransform
+        cameraTransform
+        const hilt = ready && project ? DecorationScene.hiltOnPath(DecorationScene.turned(entry, choices), path, halfWidth) : null
+        if (!hilt) return null
+        const seen = function(point) { return project(solid.mapPositionToScene(Qt.vector3d(point.x, -point.y, 0))) }
+        const from = seen(hilt.from), to = seen(hilt.to)
+        const size = Math.hypot(to.x - from.x, to.y - from.y)
+            / Math.max(1, Math.hypot(hilt.to.x - hilt.from.x, hilt.to.y - hilt.from.y))
+        return { from: from, to: to, across: hilt.across * size, first: seen(hilt.first), last: seen(hilt.last) }
+    }
 
     DecorationBaker {
         id: decorationBaker

@@ -374,6 +374,9 @@ public slots:
     // it is not on it yet. A free panel too full for an icon leaving the seat
     // grows to hold it.
     bool setPanelDecorationSeat(const QString &panelId, const QString &entryId);
+    // Where the viewer slid the hilt of the panel's blade of light: "start" or
+    // "end", or how far along the panel as a number from 0 to 1.
+    bool setPanelDecorationHandle(const QString &panelId, const QString &place);
     bool seatPanelUrl(const QString &panelId, const QString &url);
     // How many icons a panel holds: side by side on its shape, or at most on
     // an edge panel (`capacity`, -1 for a shape that grows with its icons) and how many it has (`count`), with

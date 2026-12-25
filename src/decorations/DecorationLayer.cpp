@@ -26,12 +26,11 @@ public:
     bool shadowEndsMade = false;
 };
 
-// A piece of the layer's picture and how far it is drawn from its place, in
-// the bounds' pixels.
+// A piece of the layer's picture and where it is drawn, in the bounds' pixels.
 struct Piece
 {
     QRectF from;
-    QPointF moved;
+    QRectF to;
 };
 
 // The hilt's soft shadow is cut with the picture at the blade's mouth. While
@@ -127,9 +126,58 @@ QList<Piece> piecesOf(const QRectF &whole, const QVariantList &blades, QPointF c
             hilt.setLeft(std::clamp(mouth.x(), hilt.left(), hilt.right()));
             shown.setRight(std::min(shown.right(), mouth.x() - back));
         }
-        if (shown.width() > 0 && shown.height() > 0) pieces.append({shown, -way * back});
+        if (shown.width() > 0 && shown.height() > 0) pieces.append({shown, shown.translated(-way * back)});
     }
-    pieces.prepend({hilt, {}});
+    pieces.prepend({hilt, hilt});
+    return pieces;
+}
+
+// The same picture with its hilt moved by `slide` along the panel: each blade
+// from the hilt's mouth to where it always ends. Its last part, with the
+// round tip, keeps its shape; the even part before it is drawn as long as the
+// blade now is.
+QList<Piece> slidPieces(const QRectF &whole, const QVariantList &blades, QPointF corner, qreal slide)
+{
+    const QList<Piece> made = piecesOf(whole, blades, corner, 1);
+    const QVariantMap first = blades.first().toMap();
+    const bool down = std::abs(first.value(QLatin1String("dy")).toDouble())
+        > std::abs(first.value(QLatin1String("dx")).toDouble());
+    // The part of `piece` from `start` to `end` along the panel.
+    const auto part = [down](QRectF piece, qreal start, qreal end) {
+        if (down)
+        {
+            piece.setTop(start);
+            piece.setBottom(end);
+        }
+        else
+        {
+            piece.setLeft(start);
+            piece.setRight(end);
+        }
+        return piece;
+    };
+    const QRectF &hilt = made.first().from;
+    QList<Piece> pieces{{hilt, hilt.translated(down ? 0 : slide, down ? slide : 0)}};
+    const qreal middle = down ? hilt.center().y() : hilt.center().x();
+    for (qsizetype index = 1; index < made.size(); ++index)
+    {
+        const QRectF &blade = made.at(index).from;
+        const qreal start = down ? blade.top() : blade.left(), end = down ? blade.bottom() : blade.right();
+        const bool forward = (start + end) / 2 > middle;
+        const qreal length = end - start, now = length + (forward ? -slide : slide);
+        if (now <= 0) continue;
+        const qreal tip = std::min({now, length / 2, (down ? blade.width() : blade.height()) * 2});
+        if (forward)
+        {
+            pieces.append({part(blade, end - tip, end), part(blade, end - tip, end)});
+            if (now > tip) pieces.append({part(blade, start, end - tip), part(blade, end - now, end - tip)});
+        }
+        else
+        {
+            pieces.append({part(blade, start, start + tip), part(blade, start, start + tip)});
+            if (now > tip) pieces.append({part(blade, start + tip, end), part(blade, start + tip, start + now)});
+        }
+    }
     return pieces;
 }
 
@@ -173,6 +221,14 @@ void DecorationLayer::setBladesOut(qreal share)
     if (qFuzzyCompare(m_bladesOut + 1, share + 1)) return;
     m_bladesOut = share;
     emit bladesOutChanged();
+    update();
+}
+
+void DecorationLayer::setHiltSlide(qreal slide)
+{
+    if (qFuzzyCompare(m_hiltSlide + 1, slide + 1)) return;
+    m_hiltSlide = slide;
+    emit hiltSlideChanged();
     update();
 }
 
@@ -261,8 +317,9 @@ QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
         return QRectF(part.x() * sx, part.y() * sy, part.width() * sx, part.height() * sy);
     };
     const QVariantList blades = m_bladesOut < 1 ? m_baker->blades() : QVariantList();
-    const QList<Piece> pieces = blades.isEmpty() ? QList<Piece>{{m_rect, {}}}
-                                                 : piecesOf(m_rect, blades, bounds.topLeft(), m_bladesOut);
+    const QVariantList slid = blades.isEmpty() && m_hiltSlide != 0 ? m_baker->blades() : QVariantList();
+    const QList<Piece> pieces = !blades.isEmpty() ? piecesOf(m_rect, blades, bounds.topLeft(), m_bladesOut)
+        : slid.size() == 2 ? slidPieces(m_rect, slid, bounds.topLeft(), m_hiltSlide) : QList<Piece>{{m_rect, m_rect}};
     updateShadowEnds(node, blades, bounds.topLeft(), sx, sy);
     while (node->blades.size() >= pieces.size()) delete node->blades.takeLast();
     while (node->blades.size() < pieces.size() - 1)
@@ -281,7 +338,7 @@ QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
         const Piece &piece = pieces.at(index);
         QSGSimpleTextureNode *each = index == 0 ? node : node->blades.at(index - 1);
         each->setTexture(texture);
-        each->setRect(shown(piece.from.translated(piece.moved)));
+        each->setRect(shown(piece.to));
         each->setSourceRect(pieces.size() == 1 || m_rect.isEmpty() ? QRectF()
             : QRectF((piece.from.x() - m_rect.x()) / m_rect.width() * size.width(),
                      (piece.from.y() - m_rect.y()) / m_rect.height() * size.height(),

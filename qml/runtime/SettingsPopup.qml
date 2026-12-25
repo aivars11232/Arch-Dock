@@ -1749,6 +1749,17 @@ Window {
             || decorationControls(String(panelValue("panelDecoration", ""))).plasma === true;
     }
 
+    // The panel's two ends by where they are on the screen, the one its icons
+    // start at first.
+    function handleSideOptions() {
+        const line = DecorationScene.lineEnds(String(panelValue("layout", "adaptive")),
+            ["left", "right"].includes(String(panelValue("edge", "bottom"))), Number(panelValue("layoutAngle", 0)) || 0);
+        const names = line.down ? [qsTr("Top"), qsTr("Bottom")] : [qsTr("Left"), qsTr("Right")];
+        if (line.back)
+            names.reverse();
+        return [{ value: "start", label: names[0] }, { value: "end", label: names[1] }];
+    }
+
     // The panel's decoration: chosen from its tree, then only the settings
     // the chosen one has, since a setting that cannot apply is not shown:
     // its lights' and body's colours and finishes, its palette, its trims'
@@ -1774,6 +1785,10 @@ Window {
                 rows.push(Object.assign({}, byKey[key], extra || ({})));
         };
         add("panelDecorationShape", { description: qsTr("Flat lies on the panel and tilts with it. Round is as round as the real thing and has no tilt.") });
+        add("panelDecorationHandleSide", { options: handleSideOptions(),
+            description: qsTr("The end the handle is at. The panel starts there, with its first icon next to the handle. You can also take hold of the handle on the panel and slide it to the other end.") });
+        add("panelDecorationHandlePlace", { label: qsTr("Handle place"),
+            description: qsTr("How far along the panel its handle is, which makes one blade longer and the other shorter; 0.5 is the middle. You can also take hold of the handle on the panel and slide it.") });
         const finishes = { solid: qsTr("Solid"), chameleon: qsTr("Chameleon"), iridescent: qsTr("Iridescent"),
                            rainbow: qsTr("Rainbow"), "metallic-rainbow": qsTr("Metallic rainbow") };
         const finishOptions = function(field) {

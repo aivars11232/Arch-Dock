@@ -233,10 +233,15 @@ function hiltPlacement(result, travelled, count, length, closed, size, gap, refe
 // one's middle to its own, and how long the row is that way (`span`): a slot
 // each, and `hiltRoom` between the two either side of a hilt in the middle,
 // which has as many places on one side as on the other (the last stays empty
-// with an odd count).
-function rowAlong(index, count, slot, hiltRoom) {
+// with an odd count). `before`: how many entries stand before a hilt slid out
+// of the middle, with no place left empty then.
+function rowAlong(index, count, slot, hiltRoom, before) {
     const hilt = Math.max(0, finite(hiltRoom, 0));
     if (hilt <= slot) return { along: index * slot, span: Math.max(0, count - 1) * slot };
+    if (count > 1 && finite(before, -1) > 0) {
+        const own = Math.min(count - 1, Math.round(before));
+        return { along: index * slot + (index >= own ? hilt - slot : 0), span: (count - 2) * slot + hilt };
+    }
     const half = Math.ceil(count / 2);
     return { along: index * slot + (index >= half ? hilt - slot : 0),
              span: (2 * half - 2) * slot + hilt };
@@ -435,9 +440,10 @@ function edgeCellSize(iconSize) {
 // caller names another (an edge panel's row drawn to fit its panel).
 // `hiltRoom`: a decoration's hilt stands in the middle of the entries' path,
 // and keeps that much free of them, from the middle of one neighbour to the
-// other's (rowAlong, trackPlacement).
+// other's (rowAlong, trackPlacement). `hiltBefore`: how many entries of a
+// straight row stand before one slid out of the middle.
 function metrics(layout, count, iconSize, spacing, scale, radius, rows,
-                 padding, vertical, angle, polygonSides, smallest, hiltRoom) {
+                 padding, vertical, angle, polygonSides, smallest, hiltRoom, hiltBefore) {
     const resolvedLayout = normalizedLayout(layout, vertical);
     const safeCount = Math.max(1, Math.round(finite(count, 0)));
     const safeScale = finiteAtLeast(scale, 0.05, 1);
@@ -451,7 +457,8 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
     const safeRows = clamp(Math.round(finite(rows, 1)), 1, 8);
     const slot = size + gap;
     const hilt = Math.max(0, finite(hiltRoom, 0));
-    const linearLength = size + rowAlong(0, safeCount, slot, hilt).span;
+    const before = finite(hiltBefore, -1);
+    const linearLength = size + rowAlong(0, safeCount, slot, hilt, before).span;
     let width = linearLength + safePadding * 2;
     let height = size + safePadding * 2;
 
@@ -517,6 +524,7 @@ function metrics(layout, count, iconSize, spacing, scale, radius, rows,
         // path that many entries stand on.
         count: safeCount,
         hiltRoom: hilt,
+        hiltBefore: before,
         layout: resolvedLayout
     };
 }
@@ -546,6 +554,7 @@ function safeGeometry(geometry, layout) {
         count: Math.max(0, Math.round(finite(source.count, 0))),
         padding: Math.max(0, finite(source.padding, 0)),
         hiltRoom: Math.max(0, finite(source.hiltRoom, 0)),
+        hiltBefore: finite(source.hiltBefore, -1),
         // The box before a layout angle turned it, 0 where it is not known.
         plainWidth: Math.max(0, finite(source.plainWidth, 0)),
         plainHeight: Math.max(0, finite(source.plainHeight, 0)),
@@ -822,7 +831,8 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
                          track.spacing, track.spacingReference, geometry.travel, track.hiltRoom)
         : null;
     const row = rowAlong(safeIndex, safeCount, slot,
-        geometry.hiltRoom / (resolvedLayout === "diagonal" ? diagonalStep : 1));
+        geometry.hiltRoom / (resolvedLayout === "diagonal" ? diagonalStep : 1),
+        resolvedLayout === "diagonal" ? -1 : geometry.hiltBefore);
     const progress = placement && !track.closed ? placement.progress
         : row.span > 0 ? row.along / row.span : 0.5;
     let closedProgress = placement && track.closed ? placement.progress
@@ -1037,15 +1047,37 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
 // seat); no place is laid out for it and it has no output.
 function segmentGeometry(segments, entries, layout, size, spacing, scale,
                          padding, vertical, angle, orientation, profile, edge,
-                         places, smallest, hilt, skip) {
-    // `hilt` ({ room, segment }): a decoration's hilt stands in the middle of
-    // one segment's icons and keeps `room` free there (rowAlong): of the
-    // segment named, or of the one the row's middle lies in. `hiltAt` says
-    // where along the row its middle is.
+                         places, smallest, hilt, skip, back) {
+    // `back`: the row runs from the panel's end to its start, its first
+    // segment and first icon at the end.
+    // `hilt` ({ room, segment, before }): a decoration's hilt stands in the
+    // middle of one segment's icons and keeps `room` free there (rowAlong): of
+    // the segment named, or of the one the row's middle lies in. Slid out of
+    // the middle it stands after `before` of its icons - of the segment's
+    // named, or counted along the whole row. `hiltAt` says where along the row
+    // its middle is.
     const hiltRoom = hilt ? Math.max(0, finite(hilt.room, 0)) : 0;
+    if (hiltRoom > 0 && !hilt.segment && finite(hilt.before, -1) > 0) {
+        const plain = segmentGeometry(segments, entries, layout, size, spacing, scale,
+            padding, vertical, angle, orientation, profile, edge, places, smallest, null, skip, back);
+        // The segment that icon stands in, or the next one with two icons.
+        let left = Math.round(hilt.before), found = null, own = -1;
+        for (const run of plain.segments) {
+            const count = run.indices.length;
+            if (count > 1 && (left < count || !found)) {
+                found = run;
+                own = clamp(left, 1, count - 1);
+            }
+            left -= count;
+            if (found && left <= 0) break;
+        }
+        if (found) return segmentGeometry(segments, entries, layout, size, spacing, scale,
+            padding, vertical, angle, orientation, profile, edge, places, smallest,
+            { room: hiltRoom, segment: found.id, before: own }, skip, back);
+    }
     if (hiltRoom > 0 && !hilt.segment) {
         const plain = segmentGeometry(segments, entries, layout, size, spacing, scale,
-            padding, vertical, angle, orientation, profile, edge, places, smallest, null, skip);
+            padding, vertical, angle, orientation, profile, edge, places, smallest, null, skip, back);
         const middle = Number(vertical ? plain.geometry.height : plain.geometry.width) / 2;
         let nearest = "", distance = Infinity;
         for (const run of plain.segments) {
@@ -1055,7 +1087,7 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         }
         return nearest.length ? segmentGeometry(segments, entries, layout, size, spacing, scale,
             padding, vertical, angle, orientation, profile, edge, places, smallest,
-            { room: hiltRoom, segment: nearest }, skip) : plain;
+            { room: hiltRoom, segment: nearest }, skip, back) : plain;
     }
     let hiltAt = -1;
     // `places`: where along the panel each segment's first icon stands, by
@@ -1068,16 +1100,19 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         return isFinite(value) ? value : Infinity;
     };
     const records = (segments || []).slice(0, 16).sort(function(a, b) {
-        const first = placeOf(a), second = placeOf(b);
-        if (first !== second) return first < second ? -1 : 1;
         return Number(a.order || 0) - Number(b.order || 0);
+    });
+    if (back) records.reverse();
+    records.sort(function(a, b) {
+        const first = placeOf(a), second = placeOf(b);
+        return first === second ? 0 : first < second ? -1 : 1;
     });
     const members = records.map(function(segment) {
         const indices = [];
         for (let i = 0; i < entries.length; ++i)
             if (i !== skip && String(entries[i].segmentId || "main") === String(segment.id))
                 indices.push(i);
-        return indices;
+        return back ? indices.reverse() : indices;
     });
     // A bar gives a segment with no entries no place, so it is laid out with
     // no length there. With no entry in any of them they keep theirs: the
@@ -1097,7 +1132,8 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
             Number(segment.spacing) >= 0 ? segment.spacing : spacing, scale,
             0, 1, Number(segment.padding) >= 0 ? segment.padding : padding,
             vertical, angle, 6, smallest,
-            hiltRoom > 0 && String(segment.id) === String(hilt.segment) ? hiltRoom : 0);
+            hiltRoom > 0 && String(segment.id) === String(hilt.segment) ? hiltRoom : 0,
+            hiltRoom > 0 ? hilt.before : -1);
         if (onlyFilled && indices.length === 0) {
             runs.push({ id: String(segment.id), definition: segment, geometry: local,
                 indices: indices, x: vertical ? 0 : extent, y: vertical ? extent : 0,
@@ -1114,7 +1150,12 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
             if (!isFinite(base)) { base = place; baseInner = inner; }
             along = Math.max(0, place - base + baseInner - inner);
         }
-        if (local.hiltRoom > 0) hiltAt = along + (vertical ? local.height : local.width) / 2;
+        if (local.hiltRoom > 0) {
+            const own = Math.min(indices.length - 1, finite(local.hiltBefore, -1));
+            hiltAt = own > 0 ? along + inner + local.iconSize / 2 + local.hiltRoom / 2
+                    + (own - 1) * (local.iconSize + local.spacing)
+                : along + (vertical ? local.height : local.width) / 2;
+        }
         runs.push({ id: String(segment.id), definition: segment, geometry: local,
             indices: indices, x: vertical ? 0 : along, y: vertical ? along : 0,
             width: local.width, height: local.height });

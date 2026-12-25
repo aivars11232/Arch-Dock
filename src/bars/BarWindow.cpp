@@ -113,6 +113,12 @@ int BarWindow::wantedEndReach() const
     return root ? std::max(0, root->property("wantedEndReach").toInt()) : 0;
 }
 
+bool BarWindow::runsBack() const
+{
+    const QQuickItem *root = rootObject();
+    return root && root->property("flipped").toBool();
+}
+
 QRect BarWindow::barGeometry() const
 {
     const QRect window = geometry();
