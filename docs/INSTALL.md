@@ -575,9 +575,11 @@ were not applied yet.
 Panel Studio > **Updates** shows the version you are using. With **Look for
 updates by itself** on (the default), Arch Dock asks GitHub once a day whether
 a newer version is out (while GitHub cannot be reached, or the release cannot
-be checked on this PC, it tries again every hour). It sends nothing about you or your panels and installs
-nothing by itself. When one is out, a quiet notice says so, and the page shows
-what it fixes.
+be checked on this PC, it tries again every hour), and when it is switched on
+or this page is opened with an answer from an hour ago or more. **Check for
+Updates** asks at any time, right after an update too. It sends nothing about
+you or your panels and installs nothing by itself. When one is out, a quiet
+notice says so, and the page shows what it fixes.
 
 **Update Now** then does this, in order:
 

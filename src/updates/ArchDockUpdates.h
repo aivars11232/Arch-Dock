@@ -115,6 +115,8 @@ public:
         // How long the finisher may take to stop this process, and how long a
         // change under way is waited for before the restart.
         int waitLimitMs = 30000;
+        // How long "up to date" counts for a page that is opened again.
+        qint64 pageAnswerMs = 3600 * 1000;
         [[nodiscard]] static Environment system();
     };
 #ifdef ARCHDOCK_TESTING
@@ -151,8 +153,8 @@ public:
     void setCheckAutomatically(bool on);
     [[nodiscard]] bool attention() const;
 
-    // The page was opened: a look when nothing is known yet and the daily
-    // look is on.
+    // The page was opened: with the daily look on, a look when nothing is
+    // known yet, or only what may have changed since.
     Q_INVOKABLE void pageOpened();
     Q_INVOKABLE void check();
     // Update Now, once unapplied Studio changes were applied or discarded.
@@ -198,7 +200,7 @@ private:
     // `state`, and a Quit that waited for a Stop goes on.
     void endUpdate(const QString &state, const QString &line = {}, const QString &details = {});
     void quitAfterStop();
-    bool answerFresh() const;
+    bool answerNewerThan(qint64 ms) const;
     void lookedAt(const LookResult &result);
     void readAfterRestart();
     void waitForFinisher();
@@ -253,6 +255,7 @@ private:
     QTimer m_resultWatch;
     bool m_offered = false;
     bool m_checkAutomatically = true;
+    bool m_doneShown = false;
     QString m_state = QStringLiteral("not-looked");
     QString m_step;
     QString m_line;

@@ -371,6 +371,12 @@ void ArchDockUpdates::setCheckAutomatically(bool on)
     m_checkAutomatically = on;
     QSettings().setValue(QStringLiteral("updates/checkAutomatically"), on);
     Q_EMIT changed();
+    // Switched on, it looks now, not at the next hour. What was found, and a
+    // restart still to do, stays.
+    static const QStringList looks = {QStringLiteral("not-looked"), QStringLiteral("up-to-date"),
+                                      QStringLiteral("done"), QStringLiteral("problem")};
+    if (on && looks.contains(m_state))
+        check();
 }
 
 bool ArchDockUpdates::attention() const
@@ -477,22 +483,25 @@ void ArchDockUpdates::quitAfterStop()
         std::exchange(m_afterStop, {})(false);
 }
 
-// For the daily look by itself the last answer counts for a day. One dated in
-// the future (the clock was set back since) counts as old.
-bool ArchDockUpdates::answerFresh() const
+// One dated in the future (the clock was set back since) counts as old.
+bool ArchDockUpdates::answerNewerThan(qint64 ms) const
 {
     if (!m_lastAnswer.isValid())
         return false;
     const qint64 age = m_lastAnswer.msecsTo(QDateTime::currentDateTimeUtc());
-    return age >= 0 && age < DayMs;
+    return age >= 0 && age < ms;
 }
 
 void ArchDockUpdates::pageOpened()
 {
     checkRestartNeeded();
     // What an earlier look found is not kept over a new start, so while
-    // nothing is known the page looks, however new the last answer is.
-    if (m_checkAutomatically && m_state == QLatin1String("not-looked"))
+    // nothing is known the page looks, however new the last answer is. That
+    // an update was made is told once; opened again, the page looks for the
+    // next one, as it does when "up to date" is an old answer.
+    const bool told = m_state == QLatin1String("done") && std::exchange(m_doneShown, true);
+    const bool old = m_state == QLatin1String("up-to-date") && !answerNewerThan(m_env.pageAnswerMs);
+    if (m_checkAutomatically && (told || old || m_state == QLatin1String("not-looked")))
         check();
 }
 
@@ -616,7 +625,8 @@ void ArchDockUpdates::dailyTick()
     checkRestartNeeded();
     if (!m_checkAutomatically || m_updateRunning || m_restarting)
         return;
-    if (answerFresh())
+    // By itself it looks once a day.
+    if (answerNewerThan(DayMs))
         return;
     if (m_retryAfter.isValid() && QDateTime::currentDateTimeUtc() < m_retryAfter)
         return;

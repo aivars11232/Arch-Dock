@@ -331,7 +331,7 @@ ColumnLayout {
 
                 Button {
                     objectName: "updates-check"
-                    visible: root.state === "not-looked" || root.state === "up-to-date" || root.checkNamed
+                    visible: ["not-looked", "up-to-date", "done"].includes(root.state) || root.checkNamed
                     text: qsTr("Check for Updates")
                     onClicked: root.updates.check()
                 }

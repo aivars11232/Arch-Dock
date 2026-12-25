@@ -550,6 +550,9 @@ private Q_SLOTS:
     void theRestartStepShowsWhileItWaits();
     void openingStudioChecksRestartNeeded();
     void aLaterInstallShowsAfterDone();
+    void aReleaseAfterDoneIsFoundFromThePage();
+    void upToDateIsNotShownForHours();
+    void switchingTheLookOnLooks();
     void theRestartLineNamesTheLastInstall();
     void aReleaseTheSystemCannotTakeIsAProblem();
     void aStopDuringTheSecondLookIsQuiet();
@@ -1841,6 +1844,89 @@ void UpdateInstallerTest::aLaterInstallShowsAfterDone()
     QVERIFY(QMetaObject::invokeMethod(updates.get(), "dailyTick"));
     QCOMPARE(m_notices.size(), 1);
     QVERIFY(m_server.requests.isEmpty());
+}
+
+// After an update made here the page says so once, when Studio opens on it.
+// Opened again it looks, however new the last answer is: a release may be
+// out since. Its button looks at any time.
+void UpdateInstallerTest::aReleaseAfterDoneIsFoundFromThePage()
+{
+    const QString next = QStringLiteral("0.1.1-57");
+    const auto justUpdated = [this]
+    {
+        QSettings().setValue(QStringLiteral("updates/lastAnswer"), QDateTime::currentDateTimeUtc().addSecs(-60));
+        m_runner.installedVersion = Newer;
+        writeMarker(QStringLiteral("installed"), Newer);
+        writeResult(QStringLiteral("done"), Newer);
+        ArchDockUpdates::Environment setup = environment();
+        setup.release = Newer;
+        return updater(std::move(setup));
+    };
+    const auto foundNext = [&next](const ArchDockUpdates &updates)
+    { return updates.state() == QLatin1String("found") && updates.foundVersion() == next; };
+    publish(release(next));
+    {
+        auto updates = justUpdated();
+        updates->pageOpened();
+        QTest::qWait(200);
+        QCOMPARE(updates->state(), QStringLiteral("done"));
+        QVERIFY(m_server.requests.isEmpty());
+        updates->pageOpened();
+        QVERIFY(waitFor([&] { return foundNext(*updates); }));
+    }
+    auto updates = justUpdated();
+    QCOMPARE(updates->state(), QStringLiteral("done"));
+    updates->check();
+    QVERIFY(waitFor([&] { return foundNext(*updates); }));
+}
+
+// "Up to date" was true when Arch Dock last looked: a page opened an hour
+// later or more looks again.
+void UpdateInstallerTest::upToDateIsNotShownForHours()
+{
+    for (const bool old : {false, true})
+    {
+        publish(release(environment().release));
+        ArchDockUpdates::Environment setup = environment();
+        if (old)
+            setup.pageAnswerMs = 0;
+        auto updates = updater(std::move(setup));
+        updates->pageOpened();
+        QVERIFY(waitFor([&] { return updates->state() == QLatin1String("up-to-date"); }));
+        publish(release(Newer));
+        const qsizetype asked = m_server.requests.size();
+        updates->pageOpened();
+        if (old)
+        {
+            QVERIFY(waitFor([&] { return found(*updates); }));
+            continue;
+        }
+        QTest::qWait(200);
+        QCOMPARE(m_server.requests.size(), asked);
+        QCOMPARE(updates->state(), QStringLiteral("up-to-date"));
+    }
+}
+
+// "Look for updates by itself" looks as soon as it is switched on, not at
+// the next hour's tick, and off it does not.
+void UpdateInstallerTest::switchingTheLookOnLooks()
+{
+    publish(release(Newer));
+    QSettings().setValue(QStringLiteral("updates/lastAnswer"), QDateTime::currentDateTimeUtc().addSecs(-60));
+    auto updates = updater();
+    updates->setCheckAutomatically(false);
+    QTest::qWait(200);
+    QCOMPARE(updates->state(), QStringLiteral("not-looked"));
+    QVERIFY(m_server.requests.isEmpty());
+    updates->setCheckAutomatically(true);
+    QVERIFY(waitFor([&] { return found(*updates); }));
+    // What was found stays when it is switched off and on again.
+    const qsizetype asked = m_server.requests.size();
+    updates->setCheckAutomatically(false);
+    updates->setCheckAutomatically(true);
+    QTest::qWait(200);
+    QCOMPARE(updates->state(), QStringLiteral("found"));
+    QCOMPARE(m_server.requests.size(), asked);
 }
 
 // Two newer versions installed one after the other: the page names the last
