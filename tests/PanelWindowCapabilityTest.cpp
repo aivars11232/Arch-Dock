@@ -21309,7 +21309,31 @@ return done.join(", ");
         QVERIFY2(!moved.isError(), qPrintable(moved.toString()));
         QCOMPARE(barState(), QStringLiteral(
             R"(["9;10;group:a","10:12",[["remove",9],["move",9,0,"10;group:a;9","9:30"]]])"));
+
+        // A group without icons just now is not in the plan: it keeps its
+        // place and its free room, whatever is moved round it.
+        const QJSValue emptied = script.evaluate(QStringLiteral(
+            "(function(bar, moving, sequence, planned) { bar.sequence = sequence;"
+            " bar.appletGaps = { 'group:b': 40, '10': 99 };"
+            " return { sequence: planned.map(token => token === moving.token ? moving : { token: token }), gaps: { '10': 12 } } })"));
+        const auto movedRound = [&](const QStringList &sequence, const QStringList &planned)
+        {
+            const QJSValue result = barFunction(QStringLiteral("applyPlan"))
+                .call({slot, emptied.call({bar, slot, script.toScriptValue(sequence), script.toScriptValue(planned)})});
+            return result.isError() ? result.toString()
+                                    : plasmoid.property(QStringLiteral("configuration")).property(QStringLiteral("Arrangement")).toString()
+                    + QLatin1Char(' ') + plasmoid.property(QStringLiteral("configuration")).property(QStringLiteral("AppletGaps")).toString();
+        };
+        QCOMPARE(movedRound({"10", "group:b", "group:a", "9"}, {"10", "9", "group:a"}),
+                 QStringLiteral("10;group:b;9;group:a 10:12;group:b:40"));
+        QCOMPARE(movedRound({"9", "group:b", "10", "group:a"}, {"10", "group:a", "9"}),
+                 QStringLiteral("group:b;10;group:a;9 group:b:40;10:12"));
+        QCOMPARE(movedRound({"group:b", "10", "9"}, {"9", "10"}), QStringLiteral("9;group:b;10 group:b:40;10:12"));
+        QCOMPARE(movedRound({"10", "9", "group:b"}, {"9", "10"}), QStringLiteral("9;10;group:b 10:12;group:b:40"));
     }
+    // The outline of where a dragged widget lands goes with the widget, also
+    // when that is taken off the bar meanwhile.
+    QVERIFY(barItem.contains(QStringLiteral("onMovingSlotChanged: { if (!movingSlot) movePlan = null }")));
 
     // The dock reads Visible as saved: a Panel Studio draft that switches the
     // panel off leaves the dock where it is drawn until Apply saves it.

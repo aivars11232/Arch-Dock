@@ -280,6 +280,9 @@ TestCase {
         verify(canvas !== null)
         const mask = canvas.parent
         const original = mask.source
+        // Its picture is loaded in its own time, on a slow machine after the
+        // first frame.
+        tryVerify(function() { return mask.ready }, 3000)
         verify(canvas.isImageLoaded(original))
         const replacement = Qt.resolvedUrl(
             "../assets/themes/sci-fi-chassis-blue/masks/input.svg")

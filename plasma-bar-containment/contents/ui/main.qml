@@ -1361,6 +1361,11 @@ ContainmentItem {
     // the others make room.
     property Item movingSlot: null
     property var movePlan: null
+    // Also when the widget is taken off the bar while it is dragged.
+    onMovingSlotChanged: {
+        if (!movingSlot)
+            movePlan = null
+    }
     property real pressedAt: 0
     function beginMove(slot, point) {
         slot.dragShift = 0
@@ -1386,7 +1391,6 @@ ContainmentItem {
         if (root.movingSlot)
             root.movingSlot.dragShift = 0
         root.movingSlot = null
-        root.movePlan = null
     }
     // Arch Dock may refuse to take a widget out, so it keeps its place in the
     // arrangement; the name of a widget that is gone draws nothing there.
@@ -1399,7 +1403,8 @@ ContainmentItem {
     function planMove(moving, shift, pointer, spans = root.drawnSpans(moving)) {
         const capHeld = root.launcherAtStart && root.launcherSlot !== moving
         // The free room kept now. What was saved before a spacer that fills
-        // came beside it is not, and does not come back when that goes.
+        // came beside it is not, and once something was moved it does not come
+        // back when that goes.
         const kept = Object.assign({}, root.appletGaps)
         for (const token in root.rowRoom)
             kept[token] = root.rowRoom[token].gap
@@ -1511,21 +1516,28 @@ ContainmentItem {
     function applyPlan(moving, plan) {
         if (!plan)
             return
-        // The menu on the start cap stays first; what the plan left out keeps
-        // its place after the rest.
+        // The menu on the start cap stays first. What the plan left out, as a
+        // group without icons just now, keeps its free room and its place
+        // after what it stood behind, or else before what it stood in front of.
         const tokens = []
         if (root.launcherSlot && root.launcherSlot !== moving)
             tokens.push(root.launcherSlot.token)
         for (const slot of plan.sequence)
             if (!tokens.includes(slot.token))
                 tokens.push(slot.token)
-        for (const token of root.sequence)
-            if (!tokens.includes(token))
-                tokens.push(token)
+        const gaps = Object.assign({}, plan.gaps)
+        const stood = root.sequence.filter(token => token !== moving.token)
+        stood.forEach((token, k) => {
+            if (tokens.includes(token))
+                return
+            gaps[token] = root.appletGaps[token]
+            const next = stood.slice(k + 1).find(other => tokens.includes(other))
+            tokens.splice(k > 0 ? tokens.indexOf(stood[k - 1]) + 1 : next ? tokens.indexOf(next) : tokens.length, 0, token)
+        })
         const entries = []
         for (const token of tokens)
-            if (Number(plan.gaps[token] || 0) > 0)
-                entries.push(token + ":" + Math.round(plan.gaps[token]))
+            if (Number(gaps[token] || 0) > 0)
+                entries.push(token + ":" + Math.round(gaps[token]))
         const placesBefore = String(Plasmoid.configuration.Arrangement || "")
         const gapsBefore = String(Plasmoid.configuration.AppletGaps || "")
         Plasmoid.configuration.Arrangement = tokens.join(";")
