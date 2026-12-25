@@ -21145,10 +21145,29 @@ Object.assign(row.children[1], { width: 300, preferredAlong: 300 });
 plans.push(root.lengthPastHilt(row.children[0], 47));
 row.children[2].place = 1.5;
 plans.push(root.lengthPastHilt(row.children[0], 47));
+// Small ones alone after it: none where they fit on the hilt, or nothing is there, else past it, so that none
+// of them keeps a hole before it.
+const clocks = count => Array.from({ length: count }, (_, k) => slot("clock" + k, 2 + k, 0, 48, { smallWidget: true }));
+for (const [count, from] of [[0, 47], [0, 155], [2, 47], [3, 47]]) {
+    row.children = [slot("fills", 1, 0, 0, { spacer: true, fillsAlong: true })].concat(clocks(count));
+    plans.push(root.lengthPastHilt(row.children[0], from));
+}
+// At the bar's far end the tray keeps the room that clears the hilt where the spacer is short: let go over its
+// own place, a clock before it leaves that room as it is.
+root.alongEnd = 1200;
+row.children = [slot("fills", 1, 0, 915, { spacer: true, fillsAlong: true, preferredAlong: 101 }),
+                slot("clock", 2, 915, 50, { smallWidget: true }), slot("tray", 3, 973, 120)];
+// Moved right up to the tray, it leaves none after the spacer, which fills it.
+for (const shift of [0, 14]) {
+    const again = root.planMove(row.children[1], shift, 940 + shift);
+    plans.push(again.free + " " + again.at + " " + again.sequence.map(slot => slot.token + " " + again.gaps[slot.token]).join(", "));
+}
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
              taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt"))));
-        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26 / 0 / 56"));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26 / 0 / 56"
+                                                 " / 0 / 0 / 0 / 112 / true 915 fills 0, clock 0, tray 0"
+                                                 " / true 923 fills 0, clock 0, tray 0"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

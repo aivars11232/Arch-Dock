@@ -321,7 +321,8 @@ ContainmentItem {
     // What follows then starts where the spacer ends, wherever that is, and
     // needs no room of its own to clear the hilt. Small widgets standing
     // between the two stay on the hilt, up to its end, where they all fit; so
-    // does a spacer of a set length.
+    // does a spacer of a set length. With only small ones after it, it needs
+    // no length for them where they all fit.
     function lengthPastHilt(spacer, from) {
         if (!(root.hiltEnd > 0))
             return 0
@@ -331,17 +332,19 @@ ContainmentItem {
                 after.push(child)
         after.sort((a, b) => a.place - b.place)
         const off = after.findIndex(child => !child.smallWidget && !child.spacer)
-        if (off < 0)
-            return 0
-        let small = 0
-        for (const child of after.slice(0, off)) {
+        let small = 0, shown = 0
+        for (const child of off < 0 ? after : after.slice(0, off)) {
             const length = child.gap + child.preferredAlong + child.trail
             // A spacer of a set length that reaches past the hilt's end itself
             // carries what follows clear of it.
             if (child.spacer && from + small <= root.hiltEnd && from + small + length > root.hiltEnd)
-                return small > 0 ? root.hiltEnd - small - from : 0
+                return small > 0 && off >= 0 ? root.hiltEnd - small - from : 0
             small += length
+            if (!child.spacer)
+                shown = small
         }
+        if (off < 0 && (shown <= 0 || from + shown <= root.hiltEnd))
+            return 0
         return Math.max(0, small > 0 && from + small <= root.hiltEnd ? root.hiltEnd - small - from
             : root.hiltEnd + root.iconGap - from)
     }
@@ -1334,6 +1337,22 @@ ContainmentItem {
     }
     function planMove(moving, shift, pointer) {
         const spans = root.drawnSpans(moving)
+        // The free room before place `k` of what stands along the bar: what is
+        // left past the fixed room there. That goes by the places as they are
+        // reckoned (`lengthBefore`), with no more of a spacer that fills than
+        // it needs: by where it is drawn, room to clear a hilt would be taken
+        // for free room and kept twice, more with every drag. Right after such
+        // a spacer there is none: the room there is the spacer's.
+        const fills = span => span.slot.spacer && span.slot.fillsAlong
+        const freeRoom = function(sequence, k, capHeld) {
+            if (k > 0 && fills(sequence[k - 1]))
+                return 0
+            const before = k > 0 ? sequence[k - 1].end : 0
+            const filled = sequence.slice(0, k).filter(fills).reduce((sum, span) =>
+                sum + Math.max(0, span.end - span.start - span.slot.editRoom - span.slot.preferredAlong), 0)
+            return Math.max(0, Math.round(sequence[k].start - before
+                - root.leadOf(sequence[k].slot, k === 0, capHeld, before - filled)))
+        }
         // A launcher that comes first stands on the look's start piece, or in
         // a blade's hilt (`launcherSlot`), wherever before the others it was
         // dropped. Dropped on free room it leaves them where they stand;
@@ -1345,11 +1364,7 @@ ContainmentItem {
         const atStart = function(onFreeRoom) {
             const kept = Object.assign({}, root.appletGaps)
             if (onFreeRoom && moving !== root.launcherSlot)
-                spans.forEach((span, k) => {
-                    const before = k > 0 ? spans[k - 1].end : 0
-                    kept[span.slot.token] = Math.max(0, Math.round(span.start - before
-                        - root.leadOf(span.slot, k === 0, Number(root.endCaps.start || 0) > 0, before)))
-                })
+                spans.forEach((span, k) => { kept[span.slot.token] = freeRoom(spans, k, Number(root.endCaps.start || 0) > 0) })
             kept[moving.token] = 0
             return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: kept,
                      at: root.launcherPlace ? root.along(Qt.point(root.launcherPlace.at, root.launcherPlace.at))
@@ -1386,18 +1401,14 @@ ContainmentItem {
         if (root.clearOfMouth(moving, start) !== start)
             start = pointer < root.hiltEnd && root.hiltEnd - size >= low ? root.hiltEnd - size : root.hiltEnd + root.iconGap
         if (fits(start)) {
-            // Everything's free room from where they all stand: what is left
-            // before it past the fixed room there.
+            // Everything's free room from where they all stand.
             const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
                 .sort((a, b) => a.start - b.start)
             if (startsBar && sequence[0].slot === moving)
                 return atStart(true)
             const capHeld = root.launcherAtStart && root.launcherSlot !== moving
             const gaps = {}
-            sequence.forEach((span, k) => {
-                const before = k > 0 ? sequence[k - 1].end : 0
-                gaps[span.slot.token] = Math.max(0, Math.round(span.start - before - root.leadOf(span.slot, k === 0, capHeld, before)))
-            })
+            sequence.forEach((span, k) => { gaps[span.slot.token] = freeRoom(sequence, k, capHeld) })
             return { free: true, sequence: sequence.map(span => span.slot), gaps: gaps,
                      at: start, length: size - moving.editRoom }
         }
