@@ -465,7 +465,8 @@ qt_add_qml_module(archdock-decorations SHARED
           src/decorations/RecentlyUsed.h src/decorations/IconSolidSource.h
           src/decorations/IconPicture.h src/decorations/IconPicture.cpp
           src/decorations/IconModel.h src/decorations/IconModel.cpp
-          src/decorations/IconCutter.h src/decorations/IconCutter.cpp)
+          src/decorations/IconCutter.h src/decorations/IconCutter.cpp
+          src/decorations/ItemPicture.h src/decorations/ItemPicture.cpp)
 target_link_libraries(archdock-decorations PRIVATE Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml Qt6::Quick archdock-iconobject)
 # Where the icon helper is installed, for the icons to find it.
 target_compile_definitions(archdock-decorations PRIVATE
@@ -2430,6 +2431,8 @@ if(BUILD_TESTING)
 
   # Panel decorations on 3D panels, drawn by a private compositor's real
   # graphics backend: their shaders build and each stands as a solid.
+  # About 180 s; a slow machine without a graphics card takes twice that. The
+  # private session ends itself at 600 s.
   add_test(NAME decoration-3d-smoke
     COMMAND ${CMAKE_COMMAND} -E env
             ARCHDOCK_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
@@ -2438,7 +2441,7 @@ if(BUILD_TESTING)
             ARCHDOCK_RENDERING_DECORATIONS=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(decoration-3d-smoke
-    PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 360)
+    PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 660)
 
   # 3D views made anew when their window changes (never carried into another
   # window) and let go in two steps, with real graphics.

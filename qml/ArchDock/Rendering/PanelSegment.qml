@@ -139,7 +139,7 @@ Item {
                 sparkleIntensity: root.sparkleIntensity
                 reducedMotion: root.reducedMotion
                 sceneConcealed: root.concealed
-                sceneResting: root.resting
+                sceneResting: root.resting || root.collapseProgress >= 1
             }
         }
     }

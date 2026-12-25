@@ -534,7 +534,7 @@ Item {
     // shown window, and not being taken apart: a grab hooks into its
     // window's drawing, and one taken while the icon (or the Studio page
     // holding it) was being destroyed crashed Arch Dock. The answer to a
-    // grab is dropped when the icon went meanwhile.
+    // grab is dropped when the icon went meanwhile (ItemPicture).
     property bool pictureTakingAllowed: false
     // Set first thing when the icon is being destroyed, while its layers
     // still exist: no picture is taken of it any more, and a 3D panel lets
@@ -549,12 +549,10 @@ Item {
             glyphGrabWaiting = true
             return
         }
-        const owner = root
-        if (!glyphLayer.grabToImage(function(result) {
-                if (owner && owner.pictureTakingAllowed) done(result)
-            }, size))
+        if (!glyphPicture.take(glyphLayer, size, function(result) { if (pictureTakingAllowed) done(result) }))
             glyphGrabWaiting = true
     }
+    ItemPicture { id: glyphPicture }
     function takeWaitingGrab() {
         const window = Window.window
         if (!glyphGrabWaiting || !window || !window.visible)

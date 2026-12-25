@@ -41,8 +41,11 @@ Item {
     readonly property var panelHologram: HologramLook.settings(sceneParameters, "Panel")
     readonly property var panelHologramColours: HologramLook.colours(sceneParameters, "Panel")
     readonly property bool panelHologramDrawn: panelHologram.on && !true3DReady
+    // It rests on a closed panel that has faded out (its Split collapse).
+    readonly property bool panelFadedOut: motionTracks && motionTracks.surface
+        ? Number(motionTracks.surface.opacity) <= 0 : false
     readonly property bool panelHologramMoving: panelHologramDrawn && visible && !reducedMotion && !sceneConcealed
-        && !sceneResting
+        && !sceneResting && !panelFadedOut
     property bool holdingHologramClock: false
     // The halo the panel's glow draws round its look, in pixels, as the
     // effects draw it (GlowEffect: a blur of 8 to 64 px; HologramEffect: 16

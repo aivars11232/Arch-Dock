@@ -307,7 +307,8 @@ Item {
     readonly property real motionPace: bounded("lookMotionSpeed", 1, 0.1, 3)
     SteadyPhase {
         id: flow
-        running: root.materialAnimationActive
+        // Without a texture there is nothing to flow.
+        running: root.materialAnimationActive && root.textureMaterial.length > 0
         // Lava creeps; the other looks flow.
         duration: (root.moltenFlow ? 26000 : 9000) / root.motionPace
     }
@@ -337,9 +338,10 @@ Item {
     readonly property real materialPulse: breath.beat
     SteadyPhase {
         id: breath
-        // Stands in a glowing look of their own breathe with it as well
-        // (energyStrength), under a decoration too.
-        running: root.materialAnimationActive || (root.lookAnimated && root.pedestalOwnMaterial && root.standsSeen
+        // The looks whose light it is (energyStrength). Stands in a glowing
+        // look of their own breathe with it as well, under a decoration too.
+        running: (root.materialAnimationActive && ["neon", "plasma", "aurora", "futuristic"].includes(root.effectiveMaterialLook))
+            || (root.lookAnimated && root.pedestalOwnMaterial && root.standsSeen
             && ["neon", "plasma", "aurora", "futuristic", "magma"].includes(root.pedestalMaterialLook))
         duration: 4800 / root.motionPace
     }
@@ -1119,35 +1121,6 @@ Item {
         // Its face beats a little with its glow: it hides as much of what is
         // behind it when dark, and would be a dark patch.
         brightness: (0.85 + 0.15 * root.standHologram.glow) * (0.75 + 0.25 * root.standHologramShine)
-    }
-    // A holographic stand's surface drawn as that light, as its look has it;
-    // and a holographic platform's, and its rim's.
-    HologramLookSurface {
-        id: standHologramLook
-        light: standLight
-        values: root.pedestalMaterialData || ({})
-        surface: root.pedestalTexture
-        surfaceNormal: standShape.tangentsReady ? root.pedestalNormalTexture : null
-        vertexColoured: standShape.coloured
-        emissionScale: root.emissionScale
-    }
-    HologramLookSurface {
-        id: platformHologramLook
-        lightShowsBehind: true
-        light: platformLight
-        values: root.platformMaterial || ({})
-        surface: root.themeTexture
-        surfaceNormal: platform.reliefReady ? root.themeNormalTexture : null
-        vertexColoured: platform.vertexColoured
-        emissionScale: root.emissionScale
-    }
-    HologramLookSurface {
-        id: platformHologramRimLook
-        lightShowsBehind: true
-        light: platformLight
-        values: platform.rimValues
-        vertexColoured: platform.vertexColoured
-        emissionScale: root.emissionScale
     }
     LookLight {
         id: platformLight
@@ -3282,6 +3255,38 @@ Item {
         MeshShape {
             id: bubbleShape
             meshData: root.sharedBubble
+        }
+        // A holographic stand's surface drawn as light, as its look has it; and
+        // a holographic platform's, and its rim's. They must be in the scene
+        // even while nothing wears them: a material outside it that lets go of
+        // a texture makes Qt free that texture under all the others wearing
+        // it, and the next picture crashes.
+        HologramLookSurface {
+            id: standHologramLook
+            light: standLight
+            values: root.pedestalMaterialData || ({})
+            surface: root.pedestalTexture
+            surfaceNormal: standShape.tangentsReady ? root.pedestalNormalTexture : null
+            vertexColoured: standShape.coloured
+            emissionScale: root.emissionScale
+        }
+        HologramLookSurface {
+            id: platformHologramLook
+            lightShowsBehind: true
+            light: platformLight
+            values: root.platformMaterial || ({})
+            surface: root.themeTexture
+            surfaceNormal: platform.reliefReady ? root.themeNormalTexture : null
+            vertexColoured: platform.vertexColoured
+            emissionScale: root.emissionScale
+        }
+        HologramLookSurface {
+            id: platformHologramRimLook
+            lightShowsBehind: true
+            light: platformLight
+            values: platform.rimValues
+            vertexColoured: platform.vertexColoured
+            emissionScale: root.emissionScale
         }
         PrincipledMaterial {
             id: standGlowMaterial

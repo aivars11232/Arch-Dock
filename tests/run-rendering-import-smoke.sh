@@ -522,6 +522,8 @@ run_private_session() {
     wait_for_wayland_socket
 
     if [[ "${ARCHDOCK_RENDERING_DECORATIONS:-}" == '1' ]]; then
+        # Freed memory is filled, so that using it again fails at once.
+        export GLIBC_TUNABLES=glibc.malloc.perturb=165:glibc.malloc.tcache_count=0
         printf 'Checking panel decorations standing as solids on 3D panels under private KWin.\n'
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_DECORATIONS=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
             "$ARCHDOCK_RENDERING_CAPABILITY_TEST" decorationsStandAsSolids \
@@ -534,7 +536,7 @@ run_private_session() {
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_DECORATIONS=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
             "$ARCHDOCK_RENDERING_CAPABILITY_TEST" hologramsDrawAsLight hologramsKeepTheirLook \
                 aHolographicPanelIsBehindItsIcons holographicStandsWearTheirOwnLook aPanelInItsHiltHoldsStill \
-                aNewIconThemeReachesSolidIcons \
+                aNewIconThemeReachesSolidIcons changedLooksKeepTheirTextures aPictureOfAnItemThatGoes \
                 >"$ARCHDOCK_RENDERING_LOG_DIR/hologram-3d.log" 2>&1 || {
                     tail -n 100 "$ARCHDOCK_RENDERING_LOG_DIR/hologram-3d.log" >&2
                     return 1

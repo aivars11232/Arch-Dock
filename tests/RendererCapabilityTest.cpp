@@ -4325,6 +4325,103 @@ private slots:
         QTRY_VERIFY(renderer->property("hologramMoving").toBool() && renderer->property("pedestalMotionActive").toBool());
     }
 
+    // A panel changing from one look to another keeps every texture that is
+    // still worn: Qt freed the platform's under it when a hologram's material
+    // no panel wore let go of it, and the next picture crashed.
+    // (run-rendering-import-smoke.sh has freed memory filled, so that this
+    // crashes at once and not now and then.)
+    void changedLooksKeepTheirTextures()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        const QVariantMap edge{{QStringLiteral("layout"), QStringLiteral("horizontal")}, {QStringLiteral("edge"), QStringLiteral("bottom")},
+            {QStringLiteral("screenEdge"), QStringLiteral("bottom")}, {QStringLiteral("presentationMode"), QStringLiteral("collapsed")},
+            {QStringLiteral("collapseMechanism"), QStringLiteral("collapse-horizontal")}};
+        const auto look = [&edge](const QVariantMap &own) {
+            QVariantMap whole = edge;
+            whole.insert(own);
+            return whole;
+        };
+        const QVariantMap hull = look({{QStringLiteral("panelDecoration"), QStringLiteral("collective-hull")},
+                                       {QStringLiteral("pedestalShape"), QStringLiteral("disc")}});
+        const QVariantMap oak = look({{QStringLiteral("scene3DMaterial"), QStringLiteral("oak")}});
+        const QVariantMap light = look({{QStringLiteral("scene3DMaterial"), QStringLiteral("oak")}, {QStringLiteral("hologramPanel"), true},
+                                        {QStringLiteral("pedestalShape"), QStringLiteral("disc")}, {QStringLiteral("hologramPedestals"), true}});
+        std::unique_ptr<HologramScene> scene = hologramScene(hull, QString(), 3);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        const auto show = [&scene](const char *state) {
+            scene->object->setProperty("runtimeState", QVariantMap{{QStringLiteral("presentationState"), QString::fromLatin1(state)}});
+        };
+        for (int round = 0; round < 3; ++round)
+            for (const QVariantMap &next : {oak, hull, light, look({}), hull})
+            {
+                show("collapsed");
+                QTest::qWait(300);
+                scene->object->setProperty("look", next);
+                show("open");
+                QTest::qWait(250);
+                QVERIFY(!scene->window.grabWindow().isNull());
+            }
+    }
+
+    // An item that goes in the moment after its picture was asked for: the
+    // answer comes, and no frame looks at a freed one.
+    void aPictureOfAnItemThatGoes()
+    {
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Decorations 1.0
+            Item {
+                id: root
+                property int answers: 0
+                property int pictures: 0
+                function ask(goes) {
+                    const item = piece.createObject(root)
+                    const asked = taker.take(item, Qt.size(64, 64), function(result) {
+                        ++root.answers
+                        if (Math.abs(taker.lightness(result.image, Qt.rect(8, 8, 48, 48)) - 0.2126) < 0.01) ++root.pictures
+                        if (!goes) item.destroy()
+                    })
+                    if (goes) item.destroy()
+                    return asked
+                }
+                ItemPicture { id: taker }
+                Component { id: piece; Rectangle { width: 64; height: 64; color: "red" } }
+            }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        auto *item = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(item != nullptr);
+        QQuickWindow window;
+        window.resize(120, 90);
+        item->setParentItem(window.contentItem());
+        const auto ask = [&item](bool goes) {
+            QVariant asked;
+            QMetaObject::invokeMethod(item, "ask", Q_RETURN_ARG(QVariant, asked), Q_ARG(QVariant, goes));
+            return asked.toBool();
+        };
+        QVERIFY2(!ask(false), "no picture is taken in a window not shown");
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(ask(false));
+        QTRY_COMPARE(item->property("answers").toInt(), 1);
+        QCOMPARE(item->property("pictures").toInt(), 1);
+        for (int asked = 0; asked < 120; ++asked)
+        {
+            QVERIFY(ask(true));
+            QTest::qWait(asked % 4 * 8);
+        }
+        QTRY_COMPARE(item->property("answers").toInt(), 121);
+        // The asker itself goes too: nobody is told.
+        QVERIFY(ask(true));
+        object.reset();
+        QTest::qWait(2300);
+    }
+
     // On a light desktop a holographic panel, decorated or plain, and
     // holographic stands show their colour as on a dark one. Their light,
     // added to a desktop that is nearly white itself, burnt to white.

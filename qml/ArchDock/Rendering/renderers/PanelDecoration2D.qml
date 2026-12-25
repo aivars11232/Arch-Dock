@@ -330,7 +330,7 @@ Item {
         && (DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
             || DecorationScene.standsLit(entry, choices, false))
     readonly property bool playing: animated && !reducedMotion && !sceneConcealed && visible
-        && panelOpacity > 0 && rendererReady && (looping || lightsAnimated)
+        && panelOpacity > 0 && motionOpacity > 0 && rendererReady && (looping || lightsAnimated)
         // A blade drawn back into its hilt shows no light.
         && (blades.length === 0 || bladesOut > 0)
     property bool holdingClock: false

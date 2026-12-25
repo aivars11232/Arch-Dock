@@ -320,16 +320,17 @@ ContainmentItem {
     // start, `from` where it begins, if anything after it keeps off the hilt.
     // What follows then starts where the spacer ends, wherever that is, and
     // needs no room of its own to clear the hilt. Small widgets standing
-    // between the two stay on the hilt, up to its end, where they all fit.
+    // between the two stay on the hilt, up to its end, where they all fit; so
+    // does a spacer of a set length.
     function lengthPastHilt(spacer, from) {
         if (!(root.hiltEnd > 0))
             return 0
         const after = []
         for (const child of row.children)
-            if (child.token && child.visible && child.place > spacer.place && !child.spacer)
+            if (child.token && child.visible && child.place > spacer.place && !(child.spacer && child.fillsAlong))
                 after.push(child)
         after.sort((a, b) => a.place - b.place)
-        const off = after.findIndex(child => !child.smallWidget)
+        const off = after.findIndex(child => !child.smallWidget && !child.spacer)
         if (off < 0)
             return 0
         const small = after.slice(0, off).reduce((sum, child) => sum + child.gap + child.preferredAlong + child.trail, 0)
@@ -1327,14 +1328,15 @@ ContainmentItem {
         const spans = root.drawnSpans(moving)
         // A launcher that comes first stands on the look's start piece, or in
         // a blade's hilt (`launcherSlot`), wherever before the others it was
-        // dropped; they stay where they stand. One dropped on a hilt in the
-        // bar's middle comes first by that.
+        // dropped. Dropped on free room it leaves them where they stand;
+        // dropped on one of them, or on a hilt in the bar's middle, by which
+        // it comes first too, it is taken away from among them.
         const startsBar = (!root.launcherSlot || root.launcherSlot === moving)
             && (root.launcherPlace !== null || Number(root.endCaps.start || 0) > 0)
             && moving.plasmaApplet && root.launcherPlugins.includes(String(moving.plasmaApplet.pluginName))
-        const atStart = function() {
+        const atStart = function(onFreeRoom) {
             const kept = Object.assign({}, root.appletGaps)
-            if (moving !== root.launcherSlot)
+            if (onFreeRoom && moving !== root.launcherSlot)
                 spans.forEach((span, k) => {
                     const before = k > 0 ? spans[k - 1].end : 0
                     kept[span.slot.token] = Math.max(0, Math.round(span.start - before
@@ -1347,7 +1349,7 @@ ContainmentItem {
         }
         if (startsBar && root.launcherPlace !== null && root.hiltSpan !== null && root.hiltEnd <= 0
                 && pointer >= Number(root.hiltSpan[0]) && pointer <= Number(root.hiltSpan[1]))
-            return atStart()
+            return atStart(false)
         // The menu on the start piece takes its own length once it stands
         // among the widgets.
         const onCap = moving === root.launcherSlot
@@ -1381,7 +1383,7 @@ ContainmentItem {
             const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
                 .sort((a, b) => a.start - b.start)
             if (startsBar && sequence[0].slot === moving)
-                return atStart()
+                return atStart(true)
             const capHeld = root.launcherAtStart && root.launcherSlot !== moving
             const gaps = {}
             sequence.forEach((span, k) => {
@@ -1395,7 +1397,7 @@ ContainmentItem {
         if (index < 0)
             index = spans.length
         if (startsBar && index === 0)
-            return atStart()
+            return atStart(false)
         const sequence = spans.map(span => span.slot)
         sequence.splice(index, 0, moving)
         const gaps = Object.assign({}, root.appletGaps)

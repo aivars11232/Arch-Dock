@@ -2654,7 +2654,8 @@ PlasmoidItem {
                             showReflection: root.configuration.showReflections
                             showIndicator: false
                             reducedMotion: root.configuration.reducedMotion === true
-                            shown: !root.barScene || root.barScene.entriesAnimatable
+                            // At rest with the bar, and while the closed bar hides it.
+                            shown: (!root.barScene || root.barScene.entriesAnimatable) && widgetIconPlace.opacity > 0
                             solidOnFlat: root.barWidgetIconSolid
                             solidDepth: root.barWidgetIconSolid && root.barScene ? Number(root.barScene.flatIconDepth) : 0
                             solidRelief: root.barScene ? String(root.barScene.flatIconRelief || "auto") : "auto"

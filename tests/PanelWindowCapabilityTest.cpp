@@ -20907,6 +20907,9 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // A bar's look ends at the bar's end, also inside the room the
              // dock keeps after its last icon.
              QStringLiteral("? Math.max(-barRoomAtEnd, root.barSurfaceAfter + "),
+             // A widget drawn as one of its icons rests while the closed bar
+             // hides it.
+             QStringLiteral("shown: (!root.barScene || root.barScene.entriesAnimatable) && widgetIconPlace.opacity > 0"),
              // An icon let go finds the panel's other icons, each in a
              // place of its own in the scene, and the decoration's seat.
              QStringLiteral("const place = scene.entryItemAt(index) if (place && place.delegateItem) "
@@ -21100,6 +21103,46 @@ return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
                  QStringLiteral("- group:a 2, - group:a 2, - group:a 2"));
         // The same decides whether a place is shown.
         QVERIFY(barItem.contains(QStringLiteral("visible: !takesNoRoom && root.launcherSlot !== slot")));
+    }
+    // The launcher dragged to the look's start piece: dropped on another
+    // widget it is taken away from among them, and its old place closes up;
+    // dropped on free room it leaves them where they stand. And a spacer that
+    // fills ends where the small widgets after it still fit on the hilt, a
+    // spacer of a set length among them.
+    {
+        const auto taken = [&barSource](const QString &name)
+        {
+            return QRegularExpression(QStringLiteral("\\n    (function %1\\(.*?\\n    \\})\\n").arg(name),
+                                      QRegularExpression::DotMatchesEverythingOption).match(barSource).captured(1);
+        };
+        QJSEngine script;
+        const QJSValue bar = script.evaluate(QStringLiteral(R"JS((function() {
+const slot = (token, place, x, width, own) => Object.assign({ token: token, place: place, x: x, width: width, visible: true,
+    preferredAlong: width, editRoom: 0, gap: 0, trail: 0, spacer: false, fillsAlong: false, smallWidget: false, group: false,
+    plasmaApplet: { pluginName: token } }, own || {});
+const row = { children: [] }, startCap = null;
+const root = { launcherPlugins: ["menu"], endCaps: { start: 52 }, launcherPlace: null, launcherSlot: null, launcherAtStart: false,
+    hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
+    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), nearEnd: slot => slot.x };
+root.drawnSpans = moving => row.children.filter(child => child !== moving)
+    .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
+root.leadOf = %1; root.keepsOffHilt = %2; root.clearOfMouth = %3; root.planMove = %4; root.lengthPastHilt = %5;
+const dropped = function(iconsAt, pointer) {
+    const icons = slot("icons", 0, iconsAt, 160, { group: true, plasmaApplet: null });
+    const menu = slot("menu", 1, iconsAt + 160, 52), clock = slot("clock", 2, iconsAt + 212, 60);
+    row.children = [icons, menu, clock];
+    const plan = root.planMove(menu, pointer - (menu.x + 26), pointer);
+    return plan.sequence.map(slot => slot.token + " " + (plan.gaps[slot.token] || 0)).join(", ");
+};
+root.hiltEnd = 0;
+const plans = [dropped(20, 40), dropped(400, 200)];
+root.hiltEnd = 151;
+row.children = [slot("fills", 1, 0, 0, { spacer: true, fillsAlong: true }), slot("set", 2, 0, 30, { spacer: true }),
+                slot("clock", 3, 0, 48, { smallWidget: true }), slot("icons", 4, 0, 160, { group: true })];
+return plans.concat([root.lengthPastHilt(row.children[0], 47)]).join(" / ");
+})())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
+             taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt"))));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

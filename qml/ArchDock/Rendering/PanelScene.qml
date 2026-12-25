@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ArchDock.Rendering 1.0
+import ArchDock.Decorations 1.0
 import ArchDock.Input 1.0
 import "PlatformGeometry.js" as PlatformGeometry
 import "LayoutEngine.js" as LayoutEngine
@@ -50,9 +51,10 @@ Item {
     readonly property bool sceneShown: !sceneConcealed && visible && opacity > 0
         && (!Window.window || Window.window.visible)
     readonly property bool entriesAnimatable: sceneShown && !sceneResting
-    // What moves on the icons themselves rests also while they are all in
-    // their blade's hilt.
+    // What moves on the icons themselves rests also while none of them can be
+    // seen: all in their blade's hilt, or clipped away on a closed panel.
     readonly property bool entriesMoving: entriesAnimatable && !(bladeClosed && bladesOut <= 0)
+        && !(entryClipActive && (entryClipRect.width <= 0 || entryClipRect.height <= 0))
     // Set by the host while the panel is away at its screen edge: hidden by
     // Plasma, or in a bar that has hidden itself.
     property bool hiddenAway: false
@@ -348,24 +350,34 @@ Item {
         && (inBar ? barHiltSpan !== null : surfaceLoader.decorationHilt !== null)
     property bool hiltHeld: false
     property real hiltHeldFrom: 0
+    property real hiltHeldSlot: 1
     signal hiltPlaced(string place)
     // Where the hilt stands, from the middle of its row or along its bar.
     function hiltStands() {
         if (!middleHilt) return 0
         if (inBar) return barHiltAt >= 0 ? barHiltAt : barLength / 2
         let before = hiltBefore
-        // In a row of segments a hilt in the middle parts the icons of the
-        // one nearest the middle.
-        if (before < 0 && segmentLayout && segmentLayout.hiltAt >= 0)
+        // In a row of segments it stands inside one of them, so not always
+        // where it was asked to: after as many icons as are really before it.
+        if (segmentLayout && segmentLayout.hiltAt >= 0)
             before = segmentLayout.entries.filter(function(entry) {
                 return entry && Number(verticalLayout ? entry.y : entry.x) < segmentLayout.hiltAt
             }).length
         return before > 0 ? (before - rowEntryCount / 2) * hiltRowSlot : 0
     }
-    readonly property real hiltRowSlot: Number(layoutGeometry.iconSize || 0) + Number(layoutGeometry.spacing || 0)
+    // From one icon to the next, where the hilt stands: a segment may have a
+    // spacing of its own.
+    readonly property real hiltRowSlot: {
+        const run = segmentLayout ? segmentLayout.segments.find(function(own) { return Number(own.geometry.hiltRoom) > 0 }) : null
+        const row = run ? run.geometry : layoutGeometry
+        return Number(row.iconSize || 0) + Number(row.spacing || 0)
+    }
     function holdHilt() {
         if (!hiltSlides) return
         hiltHeldFrom = hiltStands()
+        // Kept while it is held: the hilt may cross into another segment,
+        // and must not jump under the pointer there.
+        hiltHeldSlot = Math.max(1, hiltRowSlot)
         hiltHeld = true
     }
     // `by`: how far along the panel it was slid since it was held, in the
@@ -387,8 +399,8 @@ Item {
         }
         const count = rowEntryCount
         if (count < 2) return
-        const before = Math.max(1, Math.min(count - 1, Math.round(at / hiltRowSlot + count / 2)))
-        const away = Math.abs(at - (before - count / 2) * hiltRowSlot)
+        const before = Math.max(1, Math.min(count - 1, Math.round(at / hiltHeldSlot + count / 2)))
+        const away = Math.abs(at - (before - count / 2) * hiltHeldSlot)
         // (A row of segments may have none in its middle: there it goes
         // between the icons as anywhere else.)
         hiltSlid = { place: segmentLayout ? before / count - (2 * before === count ? 0.0005 : 0)
@@ -2262,7 +2274,8 @@ Item {
     // place an odd group parted for a hilt leaves empty (LayoutEngine.rowAlong).
     // A group's place in the bar ends with its icons, so where it stands last
     // the bar ends inside that room. The room after one icon alone that a
-    // hilt stands beside is the hilt's.
+    // hilt stands beside is the hilt's. Without an icon it is what the scene
+    // keeps after the one icon's place that invites drops (barGroups).
     readonly property real barRoomAtEnd: {
         if (!inBar) return 0
         if (barHiltParts && barGroups.some(function(group) { return group.hiltAlone === true })) return barGroupsStart
@@ -2271,7 +2284,7 @@ Item {
             if (!rect || rect.x < -1000) continue
             end = Math.max(end, Number(barVertical ? rect.y + rect.height : rect.x + rect.width))
         }
-        return isFinite(end) ? Math.max(0, (barVertical ? height : width) - end) : 0
+        return Math.max(0, (barVertical ? height : width) - (isFinite(end) ? end : barGroupsStart + iconSize))
     }
     // How far a decoration reaches past the panel. A bar's panel spans the
     // whole bar and holds the decoration's ends: no reach adds to the scene
@@ -2484,57 +2497,13 @@ Item {
         const area = verticalLayout
             ? Qt.rect(near * scale, from * scale, (far - near) * scale, (to - from) * scale)
             : Qt.rect(from * scale, near * scale, (to - from) * scale, (far - near) * scale)
-        const scene = root
-        item.grabToImage(function(result) { if (!scene.sceneGoingAway) surfaceToneProbe.measure(result, area) },
-                         Qt.size(Math.max(1, Math.round(item.width * scale)),
-                                 Math.max(1, Math.round(item.height * scale))))
+        surfacePicture.take(item, Qt.size(Math.max(1, Math.round(item.width * scale)), Math.max(1, Math.round(item.height * scale))),
+            function(result) {
+                const light = sceneGoingAway ? -1 : surfacePicture.lightness(result.image, area)
+                if (light >= 0) surfaceLightness = light
+            })
     }
-    Canvas {
-        id: surfaceToneProbe
-        // The grab being measured, kept until its picture is read.
-        property var grab: null
-        property rect area
-        visible: false
-        width: 32
-        height: 8
-        renderTarget: Canvas.Image
-        renderStrategy: Canvas.Immediate
-        function measure(result, rect) {
-            grab = result
-            area = rect
-            if (!isImageLoaded(result.url))
-                loadImage(result.url)
-            // A grabbed picture is already in the engine's cache, so it
-            // loads at once and no loaded signal follows (IconScene's solid
-            // is read the same way).
-            if (isImageLoaded(result.url))
-                requestPaint()
-        }
-        onImageLoaded: if (grab && isImageLoaded(grab.url)) requestPaint()
-        onPaint: {
-            if (!grab || !isImageLoaded(grab.url))
-                return
-            const url = grab.url
-            const context = getContext("2d")
-            context.clearRect(0, 0, width, height)
-            context.drawImage(url, area.x, area.y, area.width, area.height, 0, 0, width, height)
-            const pixels = context.getImageData(0, 0, width, height).data
-            let sum = 0
-            let weight = 0
-            for (let index = 0; index < pixels.length; index += 4) {
-                const alpha = pixels[index + 3] / 255
-                if (alpha < 0.3)
-                    continue
-                sum += alpha * (0.2126 * pixels[index] + 0.7152 * pixels[index + 1]
-                                + 0.0722 * pixels[index + 2]) / 255
-                weight += alpha
-            }
-            unloadImage(url)
-            grab = null
-            if (weight > 0)
-                root.surfaceLightness = sum / weight
-        }
-    }
+    ItemPicture { id: surfacePicture }
     readonly property var spannedRendererGeometry: Object.assign({}, rendererGeometry, {
         width: surfaceBox.width, height: surfaceBox.height, bandWidth: surfaceBand
     })
@@ -3530,7 +3499,7 @@ Item {
             readonly property bool sceneInputEnabled:
                 root.entryInteractionEnabled && segmentOpen && onTrack
             readonly property bool sceneVisible:
-                root.entriesAnimatable && segmentOpen && onTrack
+                root.entriesMoving && segmentOpen && onTrack
             readonly property var sceneGeometry: geometryOutput
             readonly property var sceneRuntimeState: root.runtimeState
             readonly property var scenePanelDefinition: root.settings
@@ -3598,7 +3567,7 @@ Item {
                         catalog: root.motionCatalog
                         entryIndex: parent.sceneIndex
                         reducedMotion: root.reducedMotion
-                        sceneVisible: root.entriesAnimatable
+                        sceneVisible: root.entriesMoving
                         intensity: Number(root.motionSettings.animationIntensity
                             || root.settings.animationIntensity || 1)
                         speed: 170 / Math.max(80, Math.min(1200,

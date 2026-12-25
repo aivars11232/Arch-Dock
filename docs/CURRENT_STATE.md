@@ -2,11 +2,12 @@
 
 ## Bug scan of the changes since 0.1.1-57 — 2026-12-25
 
-The changes since the release were read twice more for faults, part by part,
-each finding checked by a second reader. The first time 37 were real, the
-second time, with the corrections in, 17; all but one are corrected here (the
-slower saving path of a saved profile's panels waits). Worth knowing when
-changing this code:
+The changes since the release were read three times more for faults, part by
+part, each finding checked by a second reader. The first time 37 were real, the
+second time, with the corrections in, 17, the third time 13; all but one are
+corrected (the slower saving path of a saved profile's panels waits). Two
+crashes were found and corrected besides. Worth knowing when changing this
+code:
 
 - **Resting collapsed.** A panel that rests collapsed hides from windows only,
   so its record says `dodge` whatever was saved with it
@@ -57,6 +58,25 @@ changing this code:
 - Theme packages may carry the parts a launcher makes of a hilt (`launcher`,
   `opens`, the kind `icon`); the built-in lightsabers were refused by the
   package checks.
+- **Textures and materials in 3D.** A material that reads a texture must be
+  inside the `View3D`, also while nothing wears it. Qt Quick 3D counts the
+  users of a texture: one outside the scene is never counted when it takes the
+  texture and is counted off when it lets go, so the texture is freed under
+  the others wearing it, and the next picture crashes
+  (`changedLooksKeepTheirTextures`).
+- **Pictures of items are taken with `ItemPicture.take`**, not with QML's
+  `grabToImage`: that frees its answer at once, and when the item goes in the
+  moment between the asking and the next frame, the drawing thread still looks
+  at it (`aPictureOfAnItemThatGoes`). `ItemPicture.lightness` reads how light a
+  bar's look is, in place of a hidden Canvas.
+- **Looking for memory faults.** With
+  `GLIBC_TUNABLES=glibc.malloc.perturb=165:glibc.malloc.tcache_count=0` freed
+  memory is filled, so a use of it fails at once instead of now and then. The
+  3D checks of `run-rendering-import-smoke.sh` run so.
+- **What moves rests when it cannot be seen**: `PanelScene.entriesMoving` is
+  false also while a closed panel's clip shows none of its icons, and the icons'
+  own motions follow it (`sceneVisible`); a closed segment's look, a faded out
+  panel's hologram and lights, and a 3D look without its texture rest too.
 
 ## A hologram keeps its look: colours, pattern, relief, motion — 2026-12-25 (after 0.1.1-57)
 

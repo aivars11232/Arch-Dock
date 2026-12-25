@@ -798,6 +798,9 @@ TestCase {
             // odd row: a bar ending with its icons is told how much that is.
             fuzzyCompare(bar.barRoomAtEnd, bar.barGroupsStart + (count === 9 || count === 3 ? 42 : 0), 1.01, count + " icons")
         }
+        // Holding nothing it has one icon's place in the bar.
+        bar.orderedEntries = []
+        fuzzyCompare(bar.barGroupsStart + bar.barGroups[0].length + bar.barRoomAtEnd, bar.width, 1.01, "no icon")
 
         // In a group with a spacing of its own as well.
         const members = row(4).map(function(entry, index) {
@@ -904,6 +907,48 @@ TestCase {
             verify(Math.abs(before() - (from + away)) <= (from + away === 4 ? 1 : 0), from + away)
             verify(scene.hiltSlid.place !== 0.5)
         }
+        // Let go between the segments and held again, it goes on from where
+        // it stands beside them.
+        scene.slideHilt((4 - from) * slot, 800)
+        const beside = before()
+        verify(beside !== 4)
+        scene.dropHilt()
+        scene.holdHilt()
+        scene.slideHilt(-slot, 800)
+        compare(before(), beside - 1)
+        scene.dropHilt()
+        // In a segment with a spacing of its own it goes along with the
+        // pointer as well.
+        const wide = segment("main", 0)
+        wide.spacing = 48
+        const spaced = segmentedEdgeScene("bottom", { panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false,
+            segments: [wide] }, { orderedEntries: row(8), hiltSlidable: true })
+        tryVerify(function() { return spaced.hiltSlides }, 5000)
+        const step = Math.abs(spaced.entryRects[1].x - spaced.entryRects[0].x)
+        const at = spaced.segmentLayout.hiltAt
+        spaced.holdHilt()
+        spaced.slideHilt(2 * step, 1000)
+        fuzzyCompare(spaced.segmentLayout.hiltAt - at, 2 * step, 0.5)
+    }
+
+    // On a closed panel nothing of its icons can be seen: what moves on them
+    // rests, their own motions too, in a blade's hilt as behind a shut clip.
+    function test_iconsOfAClosedPanelRest_data() {
+        return [{ tag: "blade", look: { collapseMechanism: "collapse-horizontal", panelDecoration: "plasma-blade-blue",
+                                         panelDecorationAnimation: false } },
+                { tag: "clip", look: { collapseMechanism: "collapse-horizontal" } },
+                { tag: "split", look: { collapseMechanism: "split" } }]
+    }
+    function test_iconsOfAClosedPanelRest(data) {
+        const scene = createScene({ panelDefinition: definition(Object.assign({ presentationMode: "collapsed" }, data.look)),
+            orderedEntries: row(3), runtimeState: { presentationState: "open" } }, shownParent())
+        const entry = function() { return scene.entryItemAt(0) }
+        tryVerify(function() { return scene.entriesMoving && entry() && entry().sceneVisible }, 5000)
+        scene.runtimeState = { presentationState: "collapsed" }
+        tryVerify(function() { return !scene.entriesMoving && !entry().sceneVisible }, 5000)
+        verify(scene.entriesAnimatable, "the panel itself is there")
+        scene.runtimeState = { presentationState: "open" }
+        tryVerify(function() { return scene.entriesMoving && entry().sceneVisible }, 5000)
     }
 
     // The viewer slides a hilt by hand: in a row it goes from gap to gap, the

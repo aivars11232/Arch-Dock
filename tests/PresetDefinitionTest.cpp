@@ -105,7 +105,9 @@ void PresetDefinitionTest::panelPresetExposesNormativeFields()
     QVERIFY(panel.placement.dynamic);
     QCOMPARE(panel.placement.width, 860);
     QCOMPARE(panel.placement.height, 88);
-    QCOMPARE(panel.visibility.hostMode, QStringLiteral("auto-hide"));
+    // The preset says auto-hide, but a panel that rests collapsed hides from
+    // windows only.
+    QCOMPARE(panel.visibility.hostMode, QStringLiteral("dodge"));
     QCOMPARE(panel.presentation.mode, QStringLiteral("collapsed"));
     QCOMPARE(panel.presentation.trigger, QStringLiteral("hover"));
     QCOMPARE(panel.presentation.collapseMechanism, QStringLiteral("split"));

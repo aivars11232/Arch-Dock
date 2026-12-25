@@ -28,6 +28,7 @@ Item {
     property string loadError: "mask-source-missing"
     property var alphaBytes: null
     property int loadPolls: 0
+    property int paintAsks: 0
     property url cachedSource: ""
     property size cachedDecodeSize: Qt.size(0, 0)
 
@@ -35,6 +36,7 @@ Item {
         cacheReady = false
         alphaBytes = null
         loadPolls = 0
+        paintAsks = 0
         const value = String(source || "")
         if (String(cachedSource) !== value || cachedDecodeSize.width !== decodeSize.width
                 || cachedDecodeSize.height !== decodeSize.height) {
@@ -117,8 +119,10 @@ Item {
         if (String(cachedSource).length > 0) cache.unloadImage(cachedSource)
     }
 
+    // Once the picture is there it waits to be painted, which happens only in
+    // a window that is drawn: asked for ever more seldom while it is not.
     Timer {
-        interval: 20
+        interval: Math.min(1000, 20 * Math.pow(2, Math.min(6, root.paintAsks)))
         repeat: true
         running: String(root.source || "").length > 0
             && !root.cacheReady && root.loadError.length === 0
@@ -129,6 +133,7 @@ Item {
                 return
             }
             if (cache.isImageLoaded(root.source)) {
+                ++root.paintAsks
                 cache.requestPaint()
                 return
             }
