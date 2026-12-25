@@ -616,6 +616,39 @@ TestCase {
         tryVerify(function() { return Math.abs(scene.width + scene.madeDecorationAlong - 720) < 1 }, 5000)
     }
 
+    // A bar's icons keep off a blade's hilt in its picture as on the desktop:
+    // after one at the bar's start or end, on both sides of a twin one.
+    function test_barPictureKeepsItsIconsOffAHilt_data() {
+        return [{ tag: "at the start", edge: "bottom", look: "plasma-blade-blue", side: "start" },
+                { tag: "at the end", edge: "bottom", look: "plasma-blade-blue", side: "end" },
+                { tag: "at a side bar's start", edge: "left", look: "plasma-blade-blue", side: "start" },
+                { tag: "in the middle", edge: "bottom", look: "twin-plasma-blade", side: "start" }]
+    }
+    function test_barPictureKeepsItsIconsOffAHilt(data) {
+        failOnWarning(/Binding loop detected/)
+        const preview = createEdgePreview(data.edge, "bar", { panelDecoration: data.look, magnificationEnabled: false,
+                                                              panelDecorationHandleSide: data.side })
+        const scene = preview.panelSceneItem, side = data.edge === "left"
+        tryVerify(function() { return scene.decorationDrawn && scene.barHiltSpan !== null }, 30000)
+        // The hilt's place inside the scene, and the icons' along it.
+        const free = function() {
+            const span = scene.barHiltSpan
+            if (!span) return false
+            const from = Number(span[0]) - scene.surfaceSpanBefore, to = Number(span[1]) - scene.surfaceSpanBefore
+            return to - from > 20 && scene.entryRects.every(function(rect) {
+                const start = side ? rect.y : rect.x, end = start + (side ? rect.height : rect.width)
+                return end <= from + 1 || start >= to - 1
+            })
+        }
+        tryVerify(free, 8000, "no icon stands on the hilt")
+        wait(400)
+        verify(free(), "and none does once it has settled")
+        const span = scene.barHiltSpan, box = scene.surfaceSpanBefore
+        const hilt = side ? Qt.rect(scene.width / 2 - 4, span[0] - box, 8, span[1] - span[0])
+                          : Qt.rect(span[0] - box, scene.height / 2 - 4, span[1] - span[0], 8)
+        insidePreview(preview, scene, hilt, "the hilt")
+    }
+
     // The chassis skin, as Arch Dock hands a theme to its scenes.
     function chassisTheme() {
         const whole = { x: 0, y: 0, width: 1200, height: 160 }

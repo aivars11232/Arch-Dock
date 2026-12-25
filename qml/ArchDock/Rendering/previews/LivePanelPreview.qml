@@ -118,6 +118,30 @@ Item {
                   motionRoom: reach + cell * Math.max(0, swell - 1) / 2 })
     }
 
+    // A bar keeps its icons off a blade's hilt, and so does its picture: they
+    // start after one at the bar's end, which takes this much more of the bar
+    // there, and part round one in the middle, for which the scene is told
+    // where each group of them stands.
+    readonly property bool drawsBar: drawsEdgePanel && edgeHost === "bar"
+    readonly property real barHiltRoom: {
+        if (!drawsBar || !panelScene.bladeHilt || panelScene.middleHilt)
+            return 0
+        const span = panelScene.hiltDrawnAtEnd ? null : panelScene.barHiltSpan
+        const length = panelScene.hiltDrawnAtEnd ? panelScene.barHiltAtEnd : span ? Number(span[1]) : 0
+        return length > 0 ? Math.max(0, length + panelScene.iconSpacing - dockRow.padding) : 0
+    }
+    readonly property var barGroupPlaces: {
+        const places = ({})
+        if (!drawsBar || !panelScene.middleHilt)
+            return places
+        let at = dockRow.padding
+        for (const group of panelScene.barGroups) {
+            places[group.id] = at
+            at += Number(group.length || 0) + 2 * dockRow.padding + panelScene.iconSpacing
+        }
+        return places
+    }
+
     readonly property var resolvedPanelDefinition:
         definitionForMode(panelDefinition, previewMode)
     readonly property var previewRuntimeState:
@@ -174,6 +198,15 @@ Item {
         let right = side ? middle + thick / 2 : Number(effect.x) + Number(effect.width)
         let top = side ? Number(effect.y) : middle - thick / 2
         let bottom = side ? Number(effect.y) + Number(effect.height) : middle + thick / 2
+        // A bar runs on to a hilt at its end.
+        const before = panelScene.surfaceSpanBefore, after = panelScene.surfaceSpanAfter
+        if (side) {
+            top = Math.min(top, -before)
+            bottom = Math.max(bottom, panelScene.height + after)
+        } else {
+            left = Math.min(left, -before)
+            right = Math.max(right, panelScene.width + after)
+        }
         const room = panelScene.pedestalHeadroom
         const motion = Number(dockRow.motionRoom) || 0
         const cells = panelScene.entryRects || []
@@ -428,6 +461,9 @@ Item {
                 && (root.panelDefinition || ({})).dynamic === false
                 ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
+            surfaceSpanBefore: hiltDrawnAtEnd ? 0 : root.barHiltRoom
+            surfaceSpanAfter: hiltDrawnAtEnd ? root.barHiltRoom : 0
+            segmentPlaces: root.barGroupPlaces
             barVertical: root.drawsEdgePanel && root.drawnMode === "vertical"
             entryDelegateContext: ({
                 preview: true,

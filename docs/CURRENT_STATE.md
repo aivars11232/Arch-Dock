@@ -59,12 +59,16 @@ Handle place (`panelDecorationHandlePlace`: 0 to 1 along the panel).
   icons (`smallWidget`, `keepsOffHilt`).
 - The sides are offered for a single blade on a layout with two ends, the place
   for a twin one on a straight row.
+- Panel Studio's picture of a bar (`LivePanelPreview`: `barHiltRoom`,
+  `barGroupPlaces`) leaves the hilt its room as the bar does: before the icons,
+  after them, or between them.
 
 Tests: `test_aHiltAtThePanelsOtherEnd`, `test_theEndsOfALine`,
 `test_whereAHiltLies`, `test_aHiltSlidAlongABar` (tst_DecorationScene),
 `test_aRowPartedRoundASlidHilt`, `test_segmentsRunningBack` (tst_DockGeometry),
 `test_aHiltSlidThroughARow`, `test_aHiltSlidToTheOtherEnd`,
 `test_aBarRunsFromItsHilt`, `test_aHiltSlidAlongABar` (tst_PanelScene),
+`test_barPictureKeepsItsIconsOffAHilt` (tst_LivePanelPreview),
 `aHiltStandsWhereItIsSlid` (PanelWindowCapabilityTest).
 
 ## 3D holograms keep their colour on a light desktop — 2026-12-25 (after 0.1.1-57)
