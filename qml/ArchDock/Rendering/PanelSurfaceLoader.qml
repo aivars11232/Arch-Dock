@@ -393,6 +393,9 @@ Item {
     // Its blades of light, in this item's pixels (DecorationBaker.blades).
     readonly property var decorationBlades: true3DReady && true3DItem ? true3DItem.decorationBlades || []
         : decorationActive && decorationItem ? decorationItem.blades : []
+    // Where a bar's launcher and power button are drawn on it, in this item's
+    // pixels (DecorationScene.buttonPlaces); null for none.
+    readonly property var decorationButtons: decorationActive && decorationItem ? decorationItem.buttons || null : null
     // Where its hilt lies, in this item's pixels (DecorationScene.hiltOnPath);
     // null for none.
     readonly property var decorationHilt: true3DReady && true3DItem ? true3DItem.decorationHilt || null

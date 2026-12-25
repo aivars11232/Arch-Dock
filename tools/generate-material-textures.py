@@ -39,7 +39,8 @@ realistic decorations' materials: barks for branches, trunks and woody
 vines, straw and rope for a broom, rubber for a hilt's grip, old building
 stone, worn paint for starship hulls, glossy plastic, river pebbles, and
 the end grain of sawn logs (`deco-log-end*.png`, cut from inside the disc
-so it fills a log's end).
+so it fills a log's end), and single leaves hanging by their stalks, cut out
+by their own outlines (`deco-leaf-*.png`).
 
 A fifth stage, `--nebulae <folder> [out]`, makes the galactic decorations'
 strips from the James Webb Space Telescope's pictures (NASA, ESA, CSA,
@@ -1239,6 +1240,8 @@ def write_decorations(assets, directory=ROOT, only=None):
         print(f"deco-{name}")
     if not only or any(name in only for name in LOG_ENDS):
         write_log_ends(assets, directory)
+    if not only or any(name in only for name in LEAVES):
+        write_leaves(assets, directory)
     print("decoration materials written to", directory)
 
 
@@ -1282,6 +1285,16 @@ LOG_ENDS = {
     "log-end": ("TreeEnd004", (60, 60, 888, 896)),
     "log-end-pale": ("TreeEnd001", (28, 8, 972, 996)),
 }
+# Leaves: one leaf's box (x, y, w, h) in its 1K set, which has its stalk at
+# the foot.
+LEAVES = {
+    "leaf-oak": ("LeafSet016", (37, 573, 289, 394)),
+    "leaf-round": ("LeafSet024", (48, 7, 249, 329)),
+    "leaf-plane": ("LeafSet010", (68, 49, 411, 423)),
+    "leaf-vine": ("LeafSet027", (379, 22, 267, 302)),
+    "leaf-ivy": ("LeafSet017", (65, 378, 350, 317)),
+}
+LEAF_HEIGHT = 288
 # The nebulae: picture, the band through it (x, y, width, height in the
 # 2000-pixel rendition), whether the picture is turned a quarter first
 # (the Pillars of Creation stand upright; turned, they run along a panel),
@@ -1340,6 +1353,23 @@ def write_log_ends(assets, directory=ROOT):
                          for b in (clamp(r * 255), clamp(g * 255), clamp(b_ * 255), clamp(a * 255)))
                    for row, alpha in zip(colour, opacity)])
         write_grey_png(Path(directory) / f"deco-{name}-height.png", height_bytes(height))
+        print(f"deco-{name}")
+
+
+def write_leaves(assets, directory=ROOT):
+    """Each leaf as it hangs, its stalk at the top."""
+    def hanging(rows):
+        return [row[::-1] for row in rows[::-1]]
+    for name, (set_id, box) in LEAVES.items():
+        width, tall = round(LEAF_HEIGHT * box[2] / box[3]), LEAF_HEIGHT
+        picture = lambda kind, w, h: hanging(load_box(assets / set_id / f"{set_id}_1K-JPG_{kind}.jpg", box, w, h))
+        colour, opacity = picture("Color", width, tall), picture("Opacity", width, tall)
+        write_png(Path(directory) / f"deco-{name}.png",
+                  [bytes(b for (r, g, b_), (a, _, _) in zip(row, alpha)
+                         for b in (clamp(r * 255), clamp(g * 255), clamp(b_ * 255), clamp(a * 255)))
+                   for row, alpha in zip(colour, opacity)])
+        write_grey_png(Path(directory) / f"deco-{name}-height.png",
+                       height_bytes(picture("Displacement", width // 2, tall // 2)))
         print(f"deco-{name}")
 
 

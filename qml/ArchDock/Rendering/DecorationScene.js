@@ -1,6 +1,7 @@
 .pragma library
 .import "ContourFrames.js" as Frames
 .import "DecorationCatalogue.js" as Catalogue
+.import "PanelButtons.js" as Buttons
 
 // A panel decoration as the scene the decoration lighting draws: every
 // element in drawing order, each with its outline or stroke, its albedo (a
@@ -141,6 +142,7 @@ function neck(at, s) {
 function withPieces(decoration, choices) {
     const pieces = choices && choices.hiltPieces || []
     const hilt = decoration ? decoration.hilt : null, place = hilt ? hilt.launcher : null
+    if (!hilt) return Buttons.put(decoration, choices)
     if (!pieces.length || !place) return decoration
     const step = pieceStep(decoration), longer = (pieces.length - 1) * step, middle = hilt.at === "middle"
     const parts = []
@@ -185,6 +187,7 @@ function partsFor(decoration) {
 // to the hilt's, along a path starting at the middle of the hilt's.
 function buttonsOut(decoration, choices) {
     const buttons = choices && choices.hiltButtons || [], step = pieceStep(decoration)
+    if (decoration && !decoration.hilt) return Buttons.comingOut(decoration, choices)
     if (!buttons.length || !(step > 0)) return decoration
     const parts = []
     buttons.forEach(function(button, k) {
@@ -195,6 +198,52 @@ function buttonsOut(decoration, choices) {
              contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
                         colours: decoration.contour.colours } }
 }
+// How far apart the middles of those are, in half-widths, `radius` large and
+// one over another (`down`) or side by side; and whether a wand makes them.
+function buttonStep(decoration, radius, down) {
+    return decoration && !decoration.hilt ? Buttons.outStep(decoration, radius, down) : pieceStep(decoration)
+}
+// Where a bar's launcher and its power button stand on a decoration that is no
+// blade (`hold` as PanelButtons.placesFor has it): { at, conjures }; null for
+// a blade and for none.
+function buttonsOn(decoration, hold) {
+    const pieces = [{ kind: "symbol", button: false }, { kind: "symbol", button: true }]
+    const hilt = decoration && !decoration.hilt ? Buttons.put(decoration, { hiltPieces: pieces, hiltHold: hold }).hilt : null
+    return hilt ? { at: hilt.at, conjures: hilt.conjures === true } : null
+}
+// The same on a skin along a bar (its theme's `slice` and `region` for what
+// stands on it), as the hilt of a decoration that has them.
+function buttonsOnSkin(skin, slice, region, choices) {
+    const half = Number(slice.sourceRect.height) / 2, start = Number(region.rect.x) - Number(slice.sourceRect.x || 0)
+    return Buttons.onSkin(skin, Number(slice.fixedStart || 0) / half, start / half, choices)
+}
+function conjuresButtons(decoration) { return Buttons.conjures(decoration) }
+// Where a bar's buttons are drawn (PanelButtons.put) on the path a decoration
+// was laid on, which lies on `asked`, the bar's own: each in the bar's order
+// as { at, away, x, y, size }, `away` along the bar from that end of it, or
+// from the hilt's place in its middle; and how far in from each end (`hold`),
+// and to either side of the middle, they reach. In pixels. Null for none.
+function buttonPlaces(decoration, laid, asked, halfWidth) {
+    const hilt = decoration ? decoration.hilt : null, points = laid && laid.points || []
+    if (!hilt || !hilt.handle || laid.closed === true || points.length < 2) return null
+    const first = points[0], last = points[points.length - 1], ends = asked.points
+    const total = Math.hypot(last.x - first.x, last.y - first.y)
+    if (!(total > 0)) return null
+    const dx = (last.x - first.x) / total, dy = (last.y - first.y) / total
+    const cut = { start: Math.hypot(first.x - ends[0].x, first.y - ends[0].y),
+                  end: Math.hypot(last.x - ends[ends.length - 1].x, last.y - ends[ends.length - 1].y) }
+    const middle = laid.middleAt >= 0 ? Math.min(total, laid.middleAt) : total / 2
+    return {
+        pieces: hilt.pieces.map(function(piece) {
+            const s = piece.s * halfWidth, along = piece.at === "start" ? s : piece.at === "end" ? total - s : middle + s
+            return { at: piece.at, away: piece.at === "middle" ? s : s + cut[piece.at], size: piece.size * halfWidth,
+                     x: first.x + dx * along + piece.aside * halfWidth, y: first.y + dy * along + piece.drop * halfWidth }
+        }),
+        hold: { start: hilt.hold.start !== null ? hilt.hold.start * halfWidth + cut.start : 0,
+                end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + cut.end : 0, middle: hilt.mouth * halfWidth }
+    }
+}
+
 // The decoration as its hilt is asked for.
 function hiltAsAsked(decoration, choices) { return turned(withPieces(decoration, choices), choices) }
 
@@ -496,7 +545,7 @@ function scene(decoration, path, halfWidth, slots, options) {
                 let tint = spec.tint || m.tint || null
                 if (extraTint) tint = tint ? mix(tint, extraTint) : paint(extraTint).c
                 return { texture: m.texture, tint: tint, relief: spec.relief !== undefined ? spec.relief : m.relief,
-                         strip: !!m.strip, fit: !!spec.fit, grain: !decoration.classic && m.grain === "vertical",
+                         strip: !!m.strip, fit: !!spec.fit, cut: spec.cut === true ? true : undefined, grain: !decoration.classic && m.grain === "vertical",
                          scale: decoration.classic ? 1 : (spec.scale || m.scale || 1),
                          surface: { metal: m.metal || 0, rough: m.rough === undefined ? 0.55 : m.rough, coat: m.coat || 0 } }
             }
@@ -548,14 +597,27 @@ function scene(decoration, path, halfWidth, slots, options) {
         // symbol, which has none, made of the metal round it, or light on
         // its dark plate.
         if (part.kind === "icon") {
+            // A button's symbol is of what its look has it in.
+            if (part.symbol) {
+                const made = part.symbol.material ? albedoOf(part.symbol.material, part.symbol.fill) : albedoOf(null, part.symbol.fill)
+                const lit = part.symbol.glow ? paint(part.symbol.glow).c : null
+                return { type: "fill", role: "part", kind: "icon", rings: rings(part.rings), icon: "shape", albedo: made,
+                         profile: "bevel", height: 0.16, bevel: 0.08, stack: true, metal: made.surface.metal,
+                         rough: made.surface.rough, coat: made.surface.coat || 0, piece: part.piece, opacity: 1, covers: true,
+                         emissive: lit ? 0.85 : part.symbol.shine || 0, glow: lit, glowGain: 0.7, group: lit ? lightGroup("icon", index, false) : "" }
+            }
             const symbol = part.pieceKind === "symbol" || part.pieceKind === "shape", plate = !isPiece(part.pieceKind)
             const albedo = plate ? { colour: "#eef3fa", alpha: 1 } : albedoOf(part.material, part.fill)
             const metal = symbol && !plate ? albedo.surface : { metal: 0.12, rough: 0.3, coat: 0.6 }
+            // A picture gives light of its own, so its colours are those it has
+            // on the desktop and not the darker ones of a lit thing. As a button
+            // on a plate it lies flat there, its fine lines kept from its edge.
+            const flat = plate || part.button === true
             return { type: "fill", role: "part", kind: "icon", rings: rings(part.rings), icon: symbol ? "shape" : "picture",
-                     albedo: albedo, profile: "bevel", height: plate ? 0.12 : 0.3, bevel: plate ? 0.08 : 0.2,
+                     albedo: albedo, profile: "bevel", height: flat ? 0.12 : 0.3, bevel: flat ? 0.06 : 0.2,
                      lift: plate ? undefined : 0.25, stack: plate, metal: metal.metal, rough: metal.rough, coat: metal.coat,
                      piece: part.piece, fills: part.pieceKind === "round" ? true : undefined,
-                     opacity: 1, emissive: 0, covers: true }
+                     opacity: 1, emissive: symbol ? 0 : part.dark ? 0.5 : 0.24, covers: true }
         }
         if (part.launcher === "plate")
             part = Object.assign({}, part, { fill: part.pieceKind === "light" ? "#dfe5ee" : "#16191f" })
@@ -592,12 +654,13 @@ function scene(decoration, path, halfWidth, slots, options) {
                  glow: part.glow ? paint(part.glow).c : part.kind === "lens" ? paint(part.colour).c : null,
                  lens: part.kind === "lens" ? { colour: paint(part.colour).c, centre: [round1(part.centre.x), round1(part.centre.y)],
                                                 radius: part.radius } : null,
-                 flame: part.kind === "flame", glowGain: part.kind === "flame" ? 3.0 : part.kind === "star" ? 3.5 : 1,
+                 flame: part.kind === "flame", glowGain: part.gain || (part.kind === "flame" ? 3.0 : part.kind === "star" ? 3.5 : 1),
                  bodyMaterial: bodyMaterial, solid: tube ? "round" : undefined,
                  // In a blade seen round it is turned on a lathe, each part of
-                 // it as high as it is thick, wherever it lies on another.
+                 // it as high as it is thick, wherever it lies on another. (A
+                 // part with a height of its own lies level at that.)
                  axis: turned ? part.axis.map(function(p) { return [round1(p.x), round1(p.y)] }) : undefined,
-                 lift: turned ? 0 : undefined,
+                 lift: turned ? 0 : part.lift,
                  covers: part.covers === true ? true : undefined,
                  // A light resting dim, lit up under the pointer.
                  lit: part.dim !== undefined ? Math.max(0, Math.min(1, Number(part.dim) || 0)) : undefined }
@@ -1171,7 +1234,7 @@ function edgeRowShift(out, inward, margin, thickness) {
 function blades(decoration, path, halfWidth) {
     const hilt = decoration ? decoration.hilt : null
     const points = path && path.points || []
-    if (!hilt || !path.outward || path.closed === true || points.length < 2) return []
+    if (!hilt || hilt.handle || !path.outward || path.closed === true || points.length < 2) return []
     const first = points[0], last = points[points.length - 1]
     const total = Math.hypot(last.x - first.x, last.y - first.y)
     if (!(total > 0)) return []

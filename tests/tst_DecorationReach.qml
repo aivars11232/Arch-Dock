@@ -1,0 +1,120 @@
+import QtQuick
+import QtTest
+import ArchDock.Rendering 1.0
+import "../qml/ArchDock/Rendering/DecorationJob.js" as DecorationJob
+import "../qml/ArchDock/Rendering/ContourFrames.js" as ContourFrames
+
+// How much of a bar each decoration takes, as DecorationReach.js has it,
+// against what is drawn.
+TestCase {
+    name: "DecorationReach"
+
+    function drawn(id, thick, halfWidth) {
+        const points = [], middle = thick / 2
+        for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * 992, y: middle })
+        return JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 } },
+                                slots: [200, 268, 336, 404, 472], halfWidth: halfWidth, ends: 0,
+                                fit: { out: middle - 4, in: middle - 4 }, choices: ({}) })
+    }
+    // Half the largest icon inside the outline round it, its middle `up` from
+    // the line (half-widths): a square with its corners cut by a quarter, for
+    // the pictures of icons seldom reach their corners.
+    function largest(outline, up) {
+        let half = 0
+        for (let a = 0.1; a < 2.5; a += 0.02) {
+            const holds = outline.every(function(at) {
+                if (at.off > a) return true
+                const tall = at.off <= 0.65 * a ? a : a * (1 - (at.off / a - 0.65) / 0.35 * 0.5)
+                return at.outer >= up + tall && at.inner >= tall - up })
+            if (!holds) break
+            half = a
+        }
+        return half
+    }
+    function measured(id) {
+        const told = JSON.parse(DecorationJob.prepare(drawn(id, 76, 30)))
+        const contour = DecorationCatalogue.decoration(id).contour, outline = []
+        for (let u = -2.4; u <= 2.4; u += 0.06) {
+            const edges = ContourFrames.edgesAt(contour, 1500 + u * 30, null, 3000, false, [1500], 30, true)
+            outline.push({ off: Math.abs(u), outer: edges.outer, inner: edges.inner })
+        }
+        // An icon stands in the middle of the arch or step drawn for it, from
+        // its foot to its top; under a point only as near to it as leaves the
+        // icon nearly as large as it can be there. On a plain band it stands
+        // where it can be largest.
+        let bay = 0
+        for (const side of [contour.outer, contour.inner])
+            for (const feature of (side && side.features) || [])
+                if (feature.anchor === "icons" && feature.depth > 0.12) bay = Math.max(bay, feature.length / 2)
+        const at = outline.reduce(function(best, one) { return one.off < best.off ? one : best })
+        const middle = (at.outer - at.inner) / 2, places = [middle]
+        for (let step = -30; step <= 30; ++step) places.push(step * 0.04)
+        const sizes = places.map(function(up) { return largest(outline, up) }), most = Math.max.apply(null, sizes)
+        let best = -1
+        for (let k = 0; k < places.length; ++k)
+            if (sizes[k] >= (bay > 0 ? 0.92 : 0.99) * most && (best < 0 || Math.abs(places[k] - middle) < Math.abs(places[best] - middle))) best = k
+        return [told.designedOut, told.designedIn, sizes[best], places[best], bay].map(function(value) { return Math.round(value * 100) / 100 })
+    }
+
+    function test_reaches_data() {
+        const ids = DecorationCatalogue.decorations.map(function(own) { return own.id }), rows = []
+        for (let from = 0; from < ids.length; from += 10) rows.push({ tag: String(from), ids: ids.slice(from, from + 10) })
+        return rows
+    }
+    function test_reaches(data) {
+        const wrong = []
+        for (const id of data.ids) {
+            const now = measured(id), had = DecorationReach.reaches[id]
+            if (!had || now.some(function(value, k) { return Math.abs(value - had[k]) > 0.021 }))
+                wrong.push("    \"" + id + "\": [" + now.join(", ") + "],")
+        }
+        compare(wrong.join("\n"), "")
+    }
+
+    // An arch or a step the band rises in stands round an icon, never between
+    // two of them.
+    function test_noArchStandsBetweenIcons() {
+        const wrong = []
+        for (const own of DecorationCatalogue.decorations)
+            for (const side of [own.contour.outer, own.contour.inner])
+                for (const feature of (side && side.features) || [])
+                    if (feature.anchor === "between" && feature.depth > 0 && ["arch", "step", "round"].includes(feature.kind)) wrong.push(own.id)
+        compare(wrong.join(", "), "")
+    }
+
+    function test_eachIconHasItsOwnArch_data() {
+        return DecorationCatalogue.decorations.filter(function(own) { return DecorationReach.reaches[own.id][4] > 0 })
+            .map(function(own) { return { tag: own.id } })
+    }
+    // On a row and on a ring: one for each icon, as many as there are, each
+    // whole (the first and the last too) and highest over its own icon, which
+    // stands in its middle.
+    function test_eachIconHasItsOwnArch(data) {
+        const half = 24, own = DecorationReach.reaches[data.tag], contour = DecorationCatalogue.decoration(data.tag).contour
+        const row = [], ring = []
+        for (let k = 0; k <= 60; ++k) row.push({ x: 100 + k * 8, y: 200 })
+        for (let k = 0; k < 90; ++k) ring.push({ x: 300 + 240 * Math.cos(k / 45 * Math.PI), y: 300 + 240 * Math.sin(k / 45 * Math.PI) })
+        for (const count of [1, 5, 6]) for (const round of [false, true]) {
+            const slots = []
+            for (let k = 0; k < count; ++k) slots.push(round ? k * 240 : k * 80)
+            const laid = DecorationJob.laidOut({ decoration: data.tag, path: { points: round ? ring : row, closed: round }, slots: slots,
+                                                 ends: 2.5, choices: ({}) }, half)
+            const line = ContourFrames.ribbon(laid.path)
+            compare(laid.slots.length, count)
+            for (let k = 0; k < count; ++k) {
+                const foot = line.point(laid.slots[k], own[3] * half)
+                fuzzyCompare(foot.x, laid.seats[k][0], 0.6)
+                fuzzyCompare(foot.y, laid.seats[k][1], 0.6)
+                const over = ContourFrames.edgesAt(contour, laid.slots[k], null, line.length, round, laid.slots, half, true)
+                verify(Math.abs((over.outer - over.inner) / 2 - own[3]) < 0.21, "in the middle")
+                const next = laid.slots[k] + 40 * (k + 1 < count || round ? 1 : -1)
+                const beside = ContourFrames.edgesAt(contour, next, null, line.length, round, laid.slots, half, true)
+                verify(over.outer + over.inner > beside.outer + beside.inner + 0.1, k + ": " + (over.outer + over.inner))
+            }
+            if (round) continue
+            const ends = ContourFrames.normalizedContour(contour).ends
+            verify(laid.slots[0] >= (own[4] + ends.start.size) * half - 0.01, "the first one whole")
+            verify(line.length - laid.slots[count - 1] >= (own[4] + ends.end.size) * half - 0.01, "the last one whole")
+        }
+    }
+}

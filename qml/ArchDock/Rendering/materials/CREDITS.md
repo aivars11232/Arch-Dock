@@ -71,6 +71,11 @@ colour; a cut stone's facets are computed (Worley's cellular basis, 1996).
 | `deco-hull-metal` | Metal032 |
 | `deco-ice-crystal` | Ice002 |
 | `deco-iridescent` | ChristmasTreeOrnament019 |
+| `deco-leaf-ivy` | LeafSet017 (one leaf, cut out) |
+| `deco-leaf-oak` | LeafSet016 (one leaf, cut out) |
+| `deco-leaf-plane` | LeafSet010 (one leaf, cut out) |
+| `deco-leaf-round` | LeafSet024 (one leaf, cut out) |
+| `deco-leaf-vine` | LeafSet027 (one leaf, cut out) |
 | `deco-leather-brown` | Leather030 |
 | `deco-leather-red` | Leather037 |
 | `deco-malachite` | Onyx011 |

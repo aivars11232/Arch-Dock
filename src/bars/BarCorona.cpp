@@ -26,6 +26,8 @@ namespace
 constexpr const char *BarIdKey = "archDockBar";
 // Where a widget keeps the key its bar's record knows it by.
 constexpr const char *WidgetKeyEntry = "archDockWidget";
+// Where the system tray keeps that its icons were once set to grow with the bar.
+constexpr const char *TrayGrowsEntry = "archDockTrayGrows";
 // The group in a widget's settings that keeps the icons chosen for its buttons.
 constexpr const char *OwnIconsGroup = "ArchDockIcons";
 // Where the layout keeps what the bars taken away held, and the widgets taken
@@ -134,6 +136,22 @@ void giveSettings(Plasma::Applet *applet, const QVariantMap &groups)
     }
     if (KConfigLoader *settings = applet->configScheme())
         settings->load();
+}
+
+// The clock is as high as its panel, but the system tray's icons are small in
+// any, and stand in rows in a thick one: on a bar they grow with it too, as the
+// tray's own setting has them do. Set once, so that whoever wants them small
+// can set that back there. True where it was set now.
+bool growTrayIcons(Plasma::Applet *applet)
+{
+    KConfigGroup settings = applet->config();
+    if (applet->pluginName() != QLatin1String("org.kde.plasma.systemtray") || settings.readEntry(TrayGrowsEntry, false))
+        return false;
+    settings.writeEntry(TrayGrowsEntry, true);
+    settings.group(QStringLiteral("General")).writeEntry("scaleIconsToFit", true);
+    if (KConfigLoader *scheme = applet->configScheme())
+        scheme->load();
+    return true;
 }
 
 KConfigGroup keptBars(const Plasma::Corona *corona)
@@ -544,6 +562,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
             order.append(QString::number(applet->id()));
             ids.insert(widget.key, order.constLast());
             trimMenus(applet);
+            if (growTrayIcons(applet))
+                requireConfigSync();
         }
     }
 

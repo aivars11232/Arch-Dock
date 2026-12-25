@@ -8,8 +8,9 @@ import ArchDock.Input 1.0
 import ArchDock.Rendering 1.0
 
 // The buttons of a bar's power widget, come out of its one button on a blade's
-// hilt into the screen, as round pieces of the hilt (HiltButtons2D). They go
-// back when the hilt's button is pressed again, with Escape, and as soon as
+// hilt, or on any other panel decoration, into the screen, as pieces of that
+// (HiltButtons2D); or all the buttons a wand's light makes. They go back when
+// the button on the panel is pressed again, with Escape, and as soon as
 // something else is clicked.
 // It is a popup of the bar's window, as a menu is, for KWin keeps any other
 // window clear of the strip the bar reserves, and these start inside the bar.
@@ -18,11 +19,14 @@ Window {
 
     // The hilt's button, the screen edge the bar stands on, how the hilt is
     // drawn (PanelScene.barLauncherPlace, `look`), and the buttons: {key,
-    // title, text, icon, own}, `own` where that is an icon of the viewer's.
+    // title, text, icon, own}, `own` where that is an icon of the viewer's,
+    // `launcher` for the application menu, `opens` for one that more come out
+    // of, past the last (there is room for `most`).
     property Item handle: null
     property int edge: PlasmaCore.Types.BottomEdge
     property var look: null
     property var buttons: []
+    property int most: 0
     signal pressed(string key)
     signal iconWanted(string key, string title)
     signal iconDropped(string key)
@@ -106,9 +110,12 @@ Window {
     Item {
         id: content
         property alias drawing: drawing
+        // How far a wand's light had come when the last of them was made.
+        property real lightWas: 0
         // The one the keyboard stands on.
         property int chosen: -1
         readonly property real far: Math.ceil(drawing.reach - drawing.rim) + root.margin
+            + Math.max(0, root.most - root.buttons.length) * drawing.step
         readonly property real wide: Math.ceil(drawing.size) + 2 * root.margin
         width: root.sideways ? far : wide
         height: root.sideways ? wide : far
@@ -117,41 +124,86 @@ Window {
             const button = root.buttons[index]
             if (!root.open || !button)
                 return
-            root.closeNow()
+            if (button.opens !== true)
+                root.closeNow()
             root.pressed(button.key)
         }
         // Out once they are drawn, and back in.
         function move() {
             slide.stop()
-            slide.to = root.open && drawing.ready ? 1 : 0
-            if (root.leaving || drawing.ready)
+            slide.to = root.open && drawing.allDrawn ? 1 : 0
+            if (root.leaving || drawing.allDrawn)
                 slide.start()
+        }
+        // More of them: a wand's light goes on from where it was.
+        function goOn() {
+            if (!root.open || !drawing.conjured)
+                return
+            slide.stop()
+            drawing.outFrom = lightWas
+            drawing.out = 0
+            if (drawing.allDrawn)
+                move()
         }
         function stop() {
             slide.stop()
+            drawing.outFrom = 0
             drawing.out = 0
+            lightWas = 0
         }
         NumberAnimation {
             id: slide
             target: drawing
             property: "out"
-            duration: Kirigami.Units.longDuration * 1.2
-            easing.type: root.leaving ? Easing.InCubic : Easing.OutCubic
-            onFinished: if (root.leaving) root.closeNow()
+            duration: Kirigami.Units.longDuration * (drawing.conjured && !root.leaving ? 2.4 : 1.2)
+            easing.type: root.leaving ? Easing.InCubic : drawing.conjured ? Easing.InOutSine : Easing.OutCubic
+            onFinished: {
+                if (root.leaving)
+                    root.closeNow()
+                else
+                    content.lightWas = drawing.lightAt
+            }
+        }
+        // A press beside them puts them back. Qt tells an open popup of it
+        // before the window under it, and then of all the pointer's moves, that
+        // window of none: so they are gone at once, and a drag that begins on
+        // the bar is the bar's. A click on the button they came out of is taken
+        // here, or that would bring them out again.
+        MouseArea {
+            readonly property real far: 100000
+            x: -far
+            y: -far
+            width: 2 * far
+            height: 2 * far
+            z: -1
+            acceptedButtons: Qt.AllButtons
+            onPressed: mouse => {
+                const at = Qt.point(mouse.x - far, mouse.y - far)
+                mouse.accepted = mouse.button === Qt.LeftButton && drawing.over(at)
+                if (!mouse.accepted && !content.contains(at))
+                    root.closeNow()
+            }
+            onClicked: root.close()
         }
         HiltButtons2D {
             id: drawing
             anchors.fill: parent
+            // Whether a point is on the button they come out of.
+            function over(at: point): bool {
+                return Math.max(Math.abs(at.x - origin.x), Math.abs(at.y - origin.y)) <= size / 2
+            }
             decoration: root.look ? String(root.look.decoration) : ""
             choices: root.look ? root.look.choices : ({})
             halfWidth: root.look ? Number(root.look.halfWidth) : 1
+            buttonSize: root.look && root.look.size !== undefined ? Number(root.look.size) : 0
             opacity: root.look && root.look.opacity !== undefined ? Number(root.look.opacity) : 1
-            icons: root.buttons.map(button => button.icon)
+            icons: root.buttons.map(button => ({ icon: button.icon, button: button.launcher !== true }))
             way: root.way
             // Wherever the window has landed.
             origin: Qt.point(root.middle.x - root.x, root.middle.y - root.y)
             out: 0
-            onReadyChanged: if (ready && root.open) content.move()
+            onAllDrawnChanged: if (allDrawn && root.open && out < 1) content.move()
+            onIconsChanged: if (out > 0) content.goOn()
         }
         Repeater {
             model: root.buttons.length
@@ -163,9 +215,10 @@ Window {
                 objectName: "hilt-button-" + button.key
                 x: middle.x - width / 2
                 y: middle.y - height / 2
-                width: drawing.size
-                height: drawing.size
-                enabled: root.open && drawing.out > 0.6
+                // (Small ones are still easy to hit.)
+                width: Math.max(drawing.size, Math.min(drawing.step, 30))
+                height: width
+                enabled: root.open && (drawing.out > 0.6 || (index + 0.5) * drawing.step < drawing.outFrom)
                 mainText: button.title
                 subText: button.text
                 location: root.namesAt
@@ -175,7 +228,9 @@ Window {
                 Accessible.onPressAction: content.press(index)
                 // Lighter under the pointer, as a round light on a panel is.
                 Rectangle {
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: drawing.size
+                    height: width
                     radius: width / 2
                     color: "white"
                     opacity: area.pressed ? 0.22 : area.containsMouse || content.chosen === piece.index ? 0.12 : 0
@@ -189,7 +244,7 @@ Window {
                     onClicked: mouse => {
                         if (mouse.button === Qt.LeftButton) {
                             content.press(piece.index)
-                        } else {
+                        } else if (piece.button.launcher !== true) {
                             iconMenu.button = piece.button
                             iconMenu.visualParent = piece
                             iconMenu.openRelative()

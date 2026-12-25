@@ -76,5 +76,8 @@ QString hiltPieceOf(const QImage &picture);
 // itself, "whole", a symbol without colours of its own its "shape" in the
 // hilt's metal; one in loose pieces stands on a plate.
 QString launcherPieceOf(const QImage &picture, bool symbolic);
+// Whether it is a disc, as wide as high: a button of its own, whatever is
+// drawn on it.
+bool isDisc(const QImage &picture);
 
 } // namespace ArchDock

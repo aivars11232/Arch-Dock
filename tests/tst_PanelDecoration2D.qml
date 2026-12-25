@@ -312,9 +312,10 @@ TestCase {
         const line = renderer.decorationPath.points[0].y
         const edgeward = data.toEdge > 0 ? renderer.windowFar - line : line - renderer.windowNear
         const inward = data.toEdge > 0 ? line - renderer.windowNear : renderer.windowFar - line
-        verify(edgeward >= renderer.baker.reachIn + renderer.barMargin - 1
-               && inward >= renderer.baker.reachOut + renderer.barMargin - 1,
-               [edgeward, renderer.baker.reachIn, inward, renderer.baker.reachOut].join(" "))
+        const drawn = renderer.baker.drawnHalfWidth
+        const reachIn = drawn * renderer.baker.designedIn, reachOut = drawn * renderer.baker.designedOut
+        verify(edgeward >= reachIn + renderer.barMargin - 1 && inward >= reachOut + renderer.barMargin - 1,
+               [edgeward, reachIn, inward, reachOut].join(" "))
         verify(edgeward >= renderer.iconSize / 2, "its icons inside the panel too")
 
         // In a panel set thick enough it asks for nothing, the hull as wide
@@ -1072,9 +1073,11 @@ TestCase {
                 && Math.abs(middle().y - seat.y - scene.surfaceBox.y) < 0.5
         }, 5000, "the seated icon stands in the hull's seat")
         verify(scene.surfaceBox[along] < 0, "the bar starts before the scene")
-        // Five icons of 36 px, 6 apart, though the seat stands off them.
+        // Five icons of 36 px, 6 apart, as large as the hull holds them, though
+        // the seat stands off them.
         compare(scene.barGroups.length, 1)
-        fuzzyCompare(scene.barGroups[0].length, 5 * 36 + 4 * 6, 0.01)
+        verify(scene.lookIconFit > 0.7 && scene.lookIconFit < 1, scene.lookIconFit)
+        fuzzyCompare(scene.barGroups[0].length, (5 * 36 + 4 * 6) * scene.lookIconFit, 0.01)
         fuzzyCompare(scene.barGroupsStart, scene.entryGeometryAt(1).entryBounds[along], 0.01)
         // Its rectangle is still the seat's, for the pointer.
         fuzzyCompare(scene.entryRects[0].x, scene.entryGeometryAt(0).entryBounds.x, 0.01)

@@ -244,6 +244,16 @@ write_records "[
    \"widgets\": [{\"key\": \"dock\"}, {\"key\": \"wclock\", \"plugin\": \"org.kde.plasma.digitalclock\"}]}
 ]"
 expect 'the widget moved after the dock' 'org.archdock.dock:-,org.kde.plasma.digitalclock:wclock' bar_b_holds
+# The system tray's icons are set to grow with the bar, once.
+write_records '[
+  {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "center", "thickness": 60,
+   "lengthMode": "fixed", "fixedLength": 500},
+  {"id": "bar-b", "type": "launcher", "edge": "bottom", "alignment": "end", "thickness": 76,
+   "lengthMode": "fixed", "fixedLength": 400, "offset": 40,
+   "widgets": [{"key": "dock"}, {"key": "wtray", "plugin": "org.kde.plasma.systemtray"}]}
+]'
+tray_grows() { grep -cE '^(archDockTrayGrows|scaleIconsToFit)=true$' "$layout" || true; }
+expect 'the system tray grows with its bar' '2' tray_grows
 write_records '[
   {"id": "bar-a", "type": "empty", "edge": "bottom", "alignment": "center", "thickness": 60,
    "lengthMode": "fixed", "fixedLength": 500},

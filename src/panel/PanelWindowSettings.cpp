@@ -977,6 +977,19 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             && ArchDock::decorationHasHilt(
                 candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString());
     };
+    // Which of the widgets that any other decoration, and a skin, has a place
+    // of its own for in a bar (PanelButtons.js) the bar holds: an application launcher, and a
+    // power widget or a user switcher.
+    const auto barHolds = [&](const QStringList &plugins) {
+        return candidate.host.edgeHost == QLatin1String("bar")
+            && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)
+            && std::any_of(candidate.content.barWidgets.cbegin(), candidate.content.barWidgets.cend(), [&](const QString &widget) {
+                   return plugins.contains(widget.section(QLatin1Char(':'), 1));
+               });
+    };
+    const bool barLauncher = barHolds({QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
+                                       QStringLiteral("org.kde.plasma.kickerdash")});
+    const bool barPower = barHolds({QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")});
     // Whether the icons stand bare on the panel's decoration, as IconScene
     // decides it (tilePicked): no custom tile, no icon style with a tile of
     // its own, no texture or thickness on a flat panel, and no icon with its
@@ -1624,6 +1637,15 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 inactive = !panelWearsDecoration(candidate, tier, generatedPlatform)
                     || (key == QStringLiteral("panelDecorationSpeed")
                         && !candidate.surface.parameters3D.value(QStringLiteral("panelDecorationAnimation"), true).toBool());
+            // A skin along a bar has the launcher and the power button on its
+            // end pieces.
+            if (candidate.host.edgeHost == QLatin1String("bar") && tier == ArchDock::RendererTier::Skinned2D
+                && (key == QStringLiteral("panelDecorationHandleSide") || key == QStringLiteral("panelDecorationButtons")))
+            {
+                available = true;
+                inactive = key == QStringLiteral("panelDecorationButtons") ? !barLauncher || !barPower : !barLauncher && !barPower;
+                break;
+            }
             // Only an edge panel in 3D presses what it wears flat.
             if (key == QStringLiteral("panelDecorationShape"))
             {
@@ -1643,8 +1665,16 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 const bool twin = ArchDock::decorationHiltReach(
                     candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()) > 0;
                 const QString &layout = candidate.layout.pathType;
-                inactive = inactive || !wearsBlade() || side == twin
-                    || !(rows.contains(layout) || (side && open.contains(layout)));
+                // On another decoration they move a bar's launcher and power
+                // button; Panel Studio offers the one of the two that moves
+                // those of the look worn (DecorationScene.buttonsOn).
+                inactive = inactive || (wearsBlade() ? side == twin || !(rows.contains(layout) || (side && open.contains(layout)))
+                                                     : !barLauncher && !barPower);
+            }
+            if (key == QStringLiteral("panelDecorationButtons"))
+            {
+                available = available && candidate.host.edgeHost == QLatin1String("bar");
+                inactive = inactive || wearsBlade() || !barLauncher || !barPower;
             }
             break;
         case ArchDock::EditorCapability::DecorationColours:

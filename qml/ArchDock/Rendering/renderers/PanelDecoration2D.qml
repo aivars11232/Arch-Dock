@@ -53,11 +53,13 @@ Item {
     // ({x, y, width, height}), or null. Along a bar the band runs down the
     // bar's middle from one end of the bar to the other and stays inside
     // it: its own ends land on the bar's ends, and it is as deep as the bar
-    // but for a little room at its sides, as the flat band keeps.
+    // but for a little room at its sides, as the flat band keeps. `toEdge`:
+    // how far from the bar's middle towards the screen's edge its line runs
+    // (DecorationReach.barFit).
     property var barWindow: null
     readonly property bool inBar: barWindow !== null && barWindow !== undefined
         && Number(barWindow.width) > 0 && Number(barWindow.height) > 0
-    readonly property real barMargin: 4
+    readonly property real barMargin: DecorationReach.barMargin
     // On a Plasma-held edge panel, how thick the panel is across its edge;
     // this item is deeper (room for magnification) and centred across it,
     // and the band fits inside the panel. 0: the item's own thickness.
@@ -111,8 +113,9 @@ Item {
         return { points: points, closed: false }
     }
     readonly property real iconSize: Number(geometry.iconSize || 40)
-    // The band is as wide as the decorations were designed round an icon.
-    readonly property real halfWidth: Math.max(6, iconSize / 1.7)
+    // The band is as wide as the decorations were designed round an icon: in a
+    // bar round one as large as was set (`bandIcon`), whatever fits in it.
+    readonly property real halfWidth: Math.max(6, Number(geometry.bandIcon || iconSize) / 1.7)
     // Into the screen, from an edge panel.
     readonly property var outward: {
         if (edge === "bottom") return ({ x: 0, y: -1 })
@@ -127,11 +130,13 @@ Item {
         if (!inBar) return []
         const w = barWindow, m = barMargin
         const down = outward ? outward.x !== 0 : Number(w.height) > Number(w.width)
-        const points = []
+        const points = [], aside = Number(w.toEdge) || 0
+        const x = w.x + w.width / 2 - (outward ? outward.x * aside : 0)
+        const y = w.y + w.height / 2 - (outward ? outward.y * aside : 0)
         for (let index = 0; index < 72; ++index) {
             const t = index / 71
-            points.push(down ? ({ x: w.x + w.width / 2, y: w.y + m + t * Math.max(1, w.height - 2 * m) })
-                             : ({ x: w.x + m + t * Math.max(1, w.width - 2 * m), y: w.y + w.height / 2 }))
+            points.push(down ? ({ x: x, y: w.y + m + t * Math.max(1, w.height - 2 * m) })
+                             : ({ x: w.x + m + t * Math.max(1, w.width - 2 * m), y: y }))
         }
         return points
     }
@@ -144,11 +149,20 @@ Item {
     }
     // While the viewer slides the hilt by hand its picture goes with it, the
     // blades growing and shrinking (DecorationLayer.hiltSlide); the decoration
-    // is made anew where it is let go.
+    // is made anew where it is let go. Buttons in the middle of any other look
+    // are made anew on the way, a few times a second.
     property bool hiltHeld: false
     property real hiltMadeAlong: -1
-    onHiltAlongChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
+    onHiltAlongChanged: {
+        if (!hiltHeld) hiltMadeAlong = hiltAlong
+        else if (decorationBaker.blades.length === 0 && !hiltFollows.running) hiltFollows.start()
+    }
     onHiltHeldChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
+    Timer {
+        id: hiltFollows
+        interval: 140
+        onTriggered: root.hiltMadeAlong = root.hiltAlong
+    }
     // A free panel's has no blades to draw longer and shorter (`outward`): it
     // is made anew for each gap the hilt comes to.
     readonly property real pathMiddle: hiltHeld && outward !== null ? hiltMadeAlong : hiltAlong
@@ -283,6 +297,9 @@ Item {
     // Where the decoration's launcher seat is, in this item's pixels, or
     // null.
     readonly property var launcherSeat: decorationBaker.launcher
+    // Where a bar's application launcher and power button are drawn on it, in
+    // this item's pixels (DecorationScene.buttonPlaces), or null.
+    readonly property var buttons: decorationBaker.buttons || null
     // Its round lights (lenses), each brightening while the pointer is over
     // it.
     readonly property var lightSpots: decorationBaker.lightSpots

@@ -65,15 +65,14 @@ struct Request
     QPointer<DecorationBaker> baker;
 };
 
-void deliver(const Request &request, int index, int count, qreal loop, qreal halfWidth, QPointF reach, QPointF designed,
+void deliver(const Request &request, int index, int count, qreal loop, const DecorationBaker::Fitted &fitted,
              const DecorationBaker::Places &places, const ArchDock::DecorationBake &bake)
 {
     QMetaObject::invokeMethod(
         QCoreApplication::instance(),
-        [request, index, count, loop, halfWidth, reach, designed, places, bake]() {
+        [request, index, count, loop, fitted, places, bake]() {
             if (request.baker)
-                request.baker->acceptFrame(request.generation, index, count, loop, halfWidth, reach, designed, places,
-                                           bake);
+                request.baker->acceptFrame(request.generation, index, count, loop, fitted, places, bake);
         },
         Qt::QueuedConnection);
 }
@@ -90,7 +89,7 @@ void fail(const Request &request, const QString &error)
 {
     ArchDock::DecorationBake failed;
     failed.error = error;
-    deliver(request, 0, 1, 0, 0, QPointF(), QPointF(), {}, failed);
+    deliver(request, 0, 1, 0, {}, {}, failed);
 }
 
 void deliverSolid(const Request &request, qreal halfWidth, const DecorationBaker::Places &places,
@@ -112,7 +111,8 @@ DecorationBaker::Places placesIn(const QJsonObject &scene)
 {
     return {scene.value(QLatin1String("launcher")).toVariant(),
             scene.value(QLatin1String("lightSpots")).toArray().toVariantList(),
-            scene.value(QLatin1String("blades")).toArray().toVariantList()};
+            scene.value(QLatin1String("blades")).toArray().toVariantList(),
+            scene.value(QLatin1String("buttons")).toVariant()};
 }
 
 // How high a surface stands round a point (path pixels): the highest it is
@@ -390,6 +390,9 @@ void tellOfIcons(QString &input, const QList<QImage> &icons)
         piece.insert(QStringLiteral("kind"),
                      piece.value(QLatin1String("button")).toBool() ? ArchDock::hiltPieceOf(icons.value(k))
                          : ArchDock::launcherPieceOf(icons.value(k), piece.value(QLatin1String("icon")).toString().contains(symbol)));
+        // A dark picture needs light behind it, and a disc is a button already.
+        piece.insert(QStringLiteral("dark"), ArchDock::lightnessOf(icons.value(k)) < 0.35f);
+        piece.insert(QStringLiteral("disc"), ArchDock::isDisc(icons.value(k)));
         pieces.replace(k, piece);
     }
     choices.insert(list, pieces);
@@ -405,8 +408,8 @@ struct Loop
     QList<QImage> icons;
     QPainterPath outline;
     int frames = 0, next = 0;
-    qreal length = 0, halfWidth = 0;
-    QPointF reach, designed;
+    qreal length = 0;
+    DecorationBaker::Fitted fitted;
     QJsonValue bounds;
 };
 
@@ -423,7 +426,7 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
     if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
     const QJSValue text = job.property(QStringLiteral("sceneText"))
                               .call({QJSValue(request.input), QJSValue(loop.frames ? double(loop.next) / loop.frames : -1.0),
-                                     QJSValue(loop.halfWidth)});
+                                     QJSValue(loop.fitted.halfWidth)});
     if (text.isError()) return fail(request, QStringLiteral("scripts-failed: ") + text.toString());
     QJsonObject scene = QJsonDocument::fromJson(text.toString().toUtf8()).object();
     if (scene.isEmpty()) return fail(request, QStringLiteral("scripts-failed"));
@@ -434,7 +437,7 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
         if (loop.next == 0)
         {
             QJsonObject box = scene.value(QLatin1String("bounds")).toObject();
-            const double room = std::ceil(loop.halfWidth);
+            const double room = std::ceil(loop.fitted.halfWidth);
             box.insert(QStringLiteral("x"), box.value(QLatin1String("x")).toDouble() - room);
             box.insert(QStringLiteral("y"), box.value(QLatin1String("y")).toDouble() - room);
             box.insert(QStringLiteral("width"), box.value(QLatin1String("width")).toDouble() + 2 * room);
@@ -450,7 +453,7 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
     if (lit.error == QLatin1String("cancelled")) return;
     if (!loop.outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, loop.outline);
     const int count = std::max(1, loop.frames);
-    deliver(request, loop.next, count, loop.length, loop.halfWidth, loop.reach, loop.designed, places, lit);
+    deliver(request, loop.next, count, loop.length, loop.fitted, places, lit);
     if (++loop.next >= count || !lit.error.isEmpty()) return;
     ArchDock::DecorationWorker::post([loop](ArchDock::DecorationScripts &later) { bakeFrame(later, loop); });
 }
@@ -477,15 +480,12 @@ void bake(ArchDock::DecorationScripts &scripts, Request request)
         return fail(request, prepared.value(QLatin1String("error")).toString(QStringLiteral("scripts-failed")));
     loop.frames = prepared.value(QLatin1String("frames")).toInt();
     loop.length = prepared.value(QLatin1String("loop")).toDouble();
-    loop.halfWidth = prepared.value(QLatin1String("halfWidth")).toDouble();
-    // How far the band reaches from its line towards the screen's edge and
-    // into the screen, as fitted to an edge panel (none on a free panel).
-    loop.reach = QPointF(prepared.value(QLatin1String("reachIn")).toDouble(),
-                         prepared.value(QLatin1String("reachOut")).toDouble());
-    // The same as designed, in half-widths of the band.
-    loop.designed = QPointF(prepared.value(QLatin1String("designedIn")).toDouble(),
-                            prepared.value(QLatin1String("designedOut")).toDouble());
-    if (request.relief) return makeSolid(job, request, loop.halfWidth, cancelled);
+    loop.fitted = {prepared.value(QLatin1String("halfWidth")).toDouble(),
+                   prepared.value(QLatin1String("reachIn")).toDouble(), prepared.value(QLatin1String("reachOut")).toDouble(),
+                   prepared.value(QLatin1String("clearStart")).toDouble(), prepared.value(QLatin1String("clearEnd")).toDouble(),
+                   prepared.value(QLatin1String("designedIn")).toDouble(),
+                   prepared.value(QLatin1String("designedOut")).toDouble()};
+    if (request.relief) return makeSolid(job, request, loop.fitted.halfWidth, cancelled);
     loop.outline = outlineOf(
         QJsonDocument::fromJson(request.input.toUtf8()).object().value(QLatin1String("outline")));
     loop.request = std::move(request);
@@ -657,11 +657,7 @@ void DecorationBaker::clearPictures(const QString &error)
     m_layers.clear();
     m_frameCount = 0;
     m_loop = 0;
-    m_drawnHalfWidth = 0;
-    m_reachIn = 0;
-    m_reachOut = 0;
-    m_designedIn = 0;
-    m_designedOut = 0;
+    m_fitted = {};
     m_places = {};
     m_surface.reset();
     m_solid.reset();
@@ -747,9 +743,8 @@ void DecorationBaker::start()
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }
 
-void DecorationBaker::acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach,
-                                  QPointF designed, const Places &places,
-                                  const ArchDock::DecorationBake &bake)
+void DecorationBaker::acceptFrame(int generation, int index, int count, qreal loop, const Fitted &fitted,
+                                  const Places &places, const ArchDock::DecorationBake &bake)
 {
     // Only the newest settings' pictures are kept.
     takeNewSettings();
@@ -771,11 +766,7 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
         m_pictureScale = bake.scale;
         m_frameCount = count;
         m_loop = loop;
-        m_drawnHalfWidth = halfWidth;
-        m_reachIn = reach.x();
-        m_reachOut = reach.y();
-        m_designedIn = designed.x();
-        m_designedOut = designed.y();
+        m_fitted = fitted;
         m_places = places;
         m_error.clear();
     }
@@ -827,11 +818,8 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const Places 
     m_pictureScale = surface->scale;
     m_frameCount = 1;
     m_loop = 0;
-    m_drawnHalfWidth = halfWidth;
-    m_reachIn = 0;
-    m_reachOut = 0;
-    m_designedIn = 0;
-    m_designedOut = 0;
+    m_fitted = {};
+    m_fitted.halfWidth = halfWidth;
     m_places = places;
     m_error.clear();
     QStringList names = surface->lights.keys();

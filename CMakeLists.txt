@@ -183,6 +183,8 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     IconJob.js
     ContourFrames.js
     DecorationCatalogue.js
+    PanelButtons.js
+    DecorationReach.js
     DecorationScene.js
     DecorationJob.js
     StandFrames.js
@@ -268,7 +270,7 @@ foreach(texture agate alien-metal alien-plastic amber-band azure-tiles bamboo ba
   list(APPEND ARCHDOCK_RENDERING_MODULE_FILES materials/deco-${texture}.jpg
               materials/deco-${texture}-height.png)
 endforeach()
-foreach(texture log-end log-end-pale)
+foreach(texture log-end log-end-pale leaf-oak leaf-round leaf-plane leaf-vine leaf-ivy)
   list(APPEND ARCHDOCK_RENDERING_MODULE_FILES materials/deco-${texture}.png
               materials/deco-${texture}-height.png)
 endforeach()
@@ -2045,6 +2047,16 @@ if(BUILD_TESTING)
             -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_PanelDecoration2D.qml)
   set_tests_properties(panel-decoration-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME decoration-reach-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_DecorationReach.qml)
+  set_tests_properties(decoration-reach-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME panel-buttons-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_PanelButtons.qml)
+  set_tests_properties(panel-buttons-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_test(NAME icon-tiles-test
     COMMAND $<TARGET_FILE:Qt6::qmltestrunner>

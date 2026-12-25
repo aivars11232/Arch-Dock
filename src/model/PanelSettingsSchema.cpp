@@ -1182,6 +1182,13 @@ const QVector<Descriptor> &schemaFields()
               0.5, "surface.parameters3D.panelDecorationHandlePlace", 0.0, 1.0, {}, true, true,
               editor("panels-appearance", "Handle place", "slider", {"studio"}, "decoration",
                      {}, {{QStringLiteral("step"), 0.01}, {QStringLiteral("decimals"), 2}})),
+        // Where a bar's application launcher and its power widget's button
+        // stand on any other decoration (PanelButtons.js): as the look has
+        // them, side by side, or one at each end.
+        panel("panelDecorationButtons", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("designed"), "surface.parameters3D.panelDecorationButtons", {}, {},
+              {"designed", "together", "both"}, true, true,
+              editor("panels-appearance", "Launcher and power button", "combo", {"studio"}, "decoration")),
         // Its colours, as designed when empty: its lights' colour and finish
         // (a rainbow), its body's main colour (the material's grain kept)
         // and finish, the colours of a many-coloured one, the metal of its

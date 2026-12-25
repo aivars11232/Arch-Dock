@@ -160,6 +160,13 @@ private slots:
         QCOMPARE(launcherPieceOf(drawn(loose, Qt::white), true), QStringLiteral("symbol"));
         QCOMPARE(launcherPieceOf(drawn(loose, Qt::white), false), QStringLiteral("dark"));
         QCOMPARE(launcherPieceOf(drawn(loose, QColor(20, 20, 120)), false), QStringLiteral("light"));
+        // A disc is a button already; a square, a sign and an oval are not.
+        QVERIFY(isDisc(round(QColor(20, 20, 20), QColor(0, 90, 0))));
+        QVERIFY(isDisc(round(Qt::white, Qt::black).scaled(300, 290)));
+        QVERIFY(!isDisc(round(Qt::white, Qt::black).scaled(300, 200)));
+        QVERIFY(!isDisc(photo.copy(0, 0, 160, 160)));
+        QVERIFY(!isDisc(drawn({{0, 0, 200, 60}, {70, 0, 60, 200}}, Qt::red)));
+        QVERIFY(!isDisc({}));
 
         const QString file = picture(QStringLiteral("own.png"), Qt::red);
         for (const QString &icon : {file, QUrl::fromLocalFile(file).toString()})

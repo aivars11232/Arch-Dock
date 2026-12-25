@@ -1761,6 +1761,42 @@ Window {
         return [{ value: "start", label: names[0] }, { value: "end", label: names[1] }];
     }
 
+    // How a bar's application launcher and power button stand on its look
+    // (`buttons`, DecorationScene.buttonsOn), and where.
+    function buttonRows(byKey, buttons) {
+        const rows = [], sides = handleSideOptions();
+        const slide = qsTr("You can also take hold of them on the panel and slide them.");
+        const add = function(key, extra) {
+            if (byKey[key])
+                rows.push(Object.assign({}, byKey[key], extra));
+        };
+        if (buttons.conjures) {
+            // Nobody has to guess where they went.
+            if (byKey.panelDecorationButtons)
+                rows.push(readOnlyRow(qsTr("Launcher and power button"), qsTr("In the wand's light"),
+                    qsTr("They are not gone: click the light at the wand's tip and it makes them, then click the one you want. Click the light again and they go back.")));
+            else if (byKey.panelDecorationHandleSide)
+                rows.push(readOnlyRow(qsTr("Launcher or power button"), qsTr("The wand's light"),
+                    qsTr("It is not gone: the light at the wand's tip is the button. Click the light to use it.")));
+            add("panelDecorationHandleSide", { label: qsTr("Light at"),
+                options: [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }],
+                description: qsTr("The end the wand's light is at. You can also take hold of it on the panel and slide it to the other end.") });
+            return rows;
+        }
+        add("panelDecorationButtons", {
+            options: [{ value: "designed", label: qsTr("As designed") }, { value: "together", label: qsTr("Side by side") },
+                      { value: "both", label: qsTr("One at each end") }],
+            description: qsTr("How the application launcher and the power button stand on the panel, as parts of its decoration.") });
+        if (buttons.at === "middle")
+            add("panelDecorationHandlePlace", { label: qsTr("Buttons' place"),
+                description: qsTr("How far along the panel the application launcher and the power button are; 0.5 is the middle.") + " " + slide });
+        else
+            add("panelDecorationHandleSide", { label: buttons.at === "both" ? qsTr("Launcher at") : qsTr("Buttons at"), options: sides,
+                description: (buttons.at === "both" ? qsTr("The end the application launcher is at; the power button is at the other.")
+                                                    : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
+        return rows;
+    }
+
     // The panel's decoration: chosen from its tree, then only the settings
     // the chosen one has, since a setting that cannot apply is not shown:
     // its lights' and body's colours and finishes, its palette, its trims'
@@ -1770,8 +1806,9 @@ Window {
         const byKey = ({});
         for (const field of fields)
             byKey[field.key] = field;
+        // A skin along a bar has them on its end pieces.
         if (!byKey.panelDecoration)
-            return [];
+            return buttonRows(byKey, { at: String(panelValue("panelDecorationButtons", "")) === "together" ? "start" : "both" });
         const rows = [Object.assign({}, byKey.panelDecoration, {
             label: qsTr("Decoration"),
             description: qsTr("Remakes the panel's outline: a starship's hull, a nebula, a branch, a wand. None wears the panelpaper again.")
@@ -1786,9 +1823,14 @@ Window {
                 rows.push(Object.assign({}, byKey[key], extra || ({})));
         };
         add("panelDecorationShape", { description: qsTr("Flat lies on the panel and tilts with it. Round is as round as the real thing and has no tilt.") });
-        add("panelDecorationHandleSide", { options: handleSideOptions(),
+        // On a bar whose look is no blade they are where its launcher and its
+        // power button stand.
+        const holds = String(panelValue("panelDecorationButtons", "designed"));
+        const buttons = DecorationScene.buttonsOn(decoration, holds === "designed" ? "" : holds);
+        rows.push.apply(rows, buttons ? buttonRows(byKey, buttons) : []);
+        if (!buttons) add("panelDecorationHandleSide", { options: handleSideOptions(),
             description: qsTr("The end the handle is at. The panel starts there, with its first icon next to the handle. You can also take hold of the handle on the panel and slide it to the other end.") });
-        add("panelDecorationHandlePlace", { label: qsTr("Handle place"),
+        if (!buttons) add("panelDecorationHandlePlace", { label: qsTr("Handle place"),
             description: qsTr("How far along the panel its handle is, which makes one blade longer and the other shorter; 0.5 is the middle. You can also take hold of the handle on the panel and slide it.") });
         const finishes = { solid: qsTr("Solid"), chameleon: qsTr("Chameleon"), iridescent: qsTr("Iridescent"),
                            rainbow: qsTr("Rainbow"), "metallic-rainbow": qsTr("Metallic rainbow") };

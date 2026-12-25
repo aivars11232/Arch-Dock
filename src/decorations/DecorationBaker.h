@@ -88,12 +88,17 @@ class DecorationBaker : public QObject
     // to fit an edge panel).
     Q_PROPERTY(qreal drawnHalfWidth READ drawnHalfWidth NOTIFY baked)
     // How far the drawn band reaches from its line towards the screen's edge
-    // and into the screen, on an edge panel (a decoration may lean to one
-    // side of its line); 0 on a free panel.
+    // and into the screen, on an edge panel, clear of its icons and its ends:
+    // where a bar's widgets stand (a decoration may lean to one side of its
+    // line); 0 on a free panel.
     Q_PROPERTY(qreal reachIn READ reachIn NOTIFY baked)
     Q_PROPERTY(qreal reachOut READ reachOut NOTIFY baked)
-    // The same as designed, before the band was drawn smaller to fit, in
-    // half-widths of the band.
+    // How far in from its line's ends that band is as wide as that: past its
+    // pointed ends, and past what a bar's buttons take of it.
+    Q_PROPERTY(qreal clearStart READ clearStart NOTIFY baked)
+    Q_PROPERTY(qreal clearEnd READ clearEnd NOTIFY baked)
+    // How far the whole decoration reaches, as designed, before the band was
+    // drawn smaller to fit, in half-widths of the band.
     Q_PROPERTY(qreal designedIn READ designedIn NOTIFY baked)
     Q_PROPERTY(qreal designedOut READ designedOut NOTIFY baked)
     // Where the decoration's launcher seat is, in the path's pixels:
@@ -105,6 +110,9 @@ class DecorationBaker : public QObject
     // The blades of light its hilt lets out on an edge panel, in the path's
     // pixels: [{ x, y, dx, dy, length }] (DecorationScene.blades).
     Q_PROPERTY(QVariantList blades READ blades NOTIFY baked)
+    // Where a bar's application launcher and power button are drawn on it, in
+    // the path's pixels (DecorationScene.buttonPlaces), or null.
+    Q_PROPERTY(QVariant buttons READ buttons NOTIFY baked)
     Q_PROPERTY(QString error READ error NOTIFY baked)
     // As a solid: how high the decoration stands under each icon (path
     // pixels above its ground), and how many triangles its mesh has.
@@ -138,6 +146,16 @@ public:
     {
         QVariant launcher;
         QVariantList lightSpots, blades;
+        QVariant buttons;
+    };
+    // How large the decoration was drawn, as DecorationJob.prepare has it (the
+    // properties of these names).
+    struct Fitted
+    {
+        qreal halfWidth = 0;
+        qreal reachIn = 0, reachOut = 0;
+        qreal clearStart = 0, clearEnd = 0;
+        qreal designedIn = 0, designedOut = 0;
     };
 
     explicit DecorationBaker(QObject *parent = nullptr);
@@ -183,14 +201,17 @@ public:
     int frames() const { return m_solid ? 1 : int(m_frames.size()); }
     int frameCount() const { return m_frameCount; }
     qreal loop() const { return m_loop; }
-    qreal drawnHalfWidth() const { return m_drawnHalfWidth; }
-    qreal reachIn() const { return m_reachIn; }
-    qreal reachOut() const { return m_reachOut; }
-    qreal designedIn() const { return m_designedIn; }
-    qreal designedOut() const { return m_designedOut; }
+    qreal drawnHalfWidth() const { return m_fitted.halfWidth; }
+    qreal reachIn() const { return m_fitted.reachIn; }
+    qreal reachOut() const { return m_fitted.reachOut; }
+    qreal clearStart() const { return m_fitted.clearStart; }
+    qreal clearEnd() const { return m_fitted.clearEnd; }
+    qreal designedIn() const { return m_fitted.designedIn; }
+    qreal designedOut() const { return m_fitted.designedOut; }
     QVariant launcher() const { return m_places.launcher; }
     QVariantList lightSpots() const { return m_places.lightSpots; }
     QVariantList blades() const { return m_places.blades; }
+    QVariant buttons() const { return m_places.buttons; }
     QString error() const { return m_error; }
     QVariantList iconHeights() const { return m_iconHeights; }
     qreal reliefBase() const { return m_reliefBase; }
@@ -235,8 +256,8 @@ public:
     Q_INVOKABLE QRectF lightRect(const QString &name) const;
 
     // A frame lit on the worker's thread.
-    void acceptFrame(int generation, int index, int count, qreal loop, qreal halfWidth, QPointF reach, QPointF designed,
-                     const Places &places, const ArchDock::DecorationBake &bake);
+    void acceptFrame(int generation, int index, int count, qreal loop, const Fitted &fitted, const Places &places,
+                     const ArchDock::DecorationBake &bake);
     // A solid made on the worker's thread.
     void acceptSolid(int generation, qreal halfWidth, const Places &places,
                      const std::shared_ptr<const ArchDock::DecorationSurface> &surface,
@@ -281,11 +302,7 @@ private:
     QStringList m_layers;
     int m_frameCount = 0;
     qreal m_loop = 0;
-    qreal m_drawnHalfWidth = 0;
-    qreal m_reachIn = 0;
-    qreal m_reachOut = 0;
-    qreal m_designedIn = 0;
-    qreal m_designedOut = 0;
+    Fitted m_fitted;
     Places m_places;
     QString m_error;
     QList<ArchDock::DecorationBake> m_frames;

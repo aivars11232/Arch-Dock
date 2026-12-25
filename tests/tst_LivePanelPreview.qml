@@ -344,7 +344,11 @@ TestCase {
             compare(preview.drawnThickness, scene.thicknessWanted)
             compare(scene.panelThickness, scene.thicknessWanted)
             const across = side ? scene.rowShift.x : scene.rowShift.y
-            verify(data.edge === "bottom" || data.edge === "right" ? across > 0 : across < 0, "row " + across)
+            // The row stands off the panel's middle to the side the look
+            // reaches less far; its arches rise into the screen.
+            const outward = decoration.item.outward, into = side ? outward.x : outward.y
+            compare(into, data.edge === "bottom" || data.edge === "right" ? -1 : 1)
+            verify(across !== 0 && across * into * (decoration.item.risesIn - decoration.item.risesOut) > 0, "row " + across)
             const shown = preview.edgeShownArea, middle = (side ? scene.width : scene.height) / 2 - across
             verify((side ? shown.x : shown.y) <= middle - scene.panelThickness / 2 + 0.5
                    && (side ? shown.x + shown.width : shown.y + shown.height) >= middle + scene.panelThickness / 2 - 0.5,

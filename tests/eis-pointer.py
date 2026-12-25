@@ -10,6 +10,7 @@ Usage: eis-pointer.py X Y [X Y ...]
        eis-pointer.py click X Y [left|right]
        eis-pointer.py dclick X Y
        eis-pointer.py drag X1 Y1 X2 Y2 [STEPS]
+       eis-pointer.py wheel X Y NOTCHES
        eis-pointer.py type TEXT
        eis-pointer.py key NAME [NAME ...]
        eis-pointer.py hold
@@ -20,9 +21,10 @@ against a screen edge. The third moves it to X Y and clicks there with the
 left button, or the right one; "dclick" clicks twice there, quickly, as
 a double click. The fourth presses the left button at X1 Y1,
 moves to X2 Y2 in STEPS steps (twenty unless told) and lets go there, as a
-hand drags something across the screen. The fifth types TEXT (small
-letters, digits, spaces, "-" and ".") on the keyboard, and the sixth presses
-the named keys one after another: escape, backspace, tab, enter or ctrl+a.
+hand drags something across the screen. "wheel" moves it to X Y and turns the
+wheel there by so many notches, down the page (a negative number: up). "type"
+types TEXT (small letters, digits, spaces, "-" and ".") on the keyboard, and
+"key" presses the named keys one after another: escape, backspace, tab, enter or ctrl+a.
 Each of these plugs a mouse and a keyboard into that KWin and takes them away
 again when it ends. The last keeps one of each plugged in, moving nothing,
 until it is stopped; it says "held" when they are there.
@@ -88,6 +90,7 @@ def main(arguments):
     button = None
     drag = None
     chords = None
+    notches = 0
     clicks = 1
     hold = arguments == ["hold"]
     if hold:
@@ -104,6 +107,11 @@ def main(arguments):
         steps = max(1, int(arguments[5])) if len(arguments) == 6 else 20
         drag = [(x1 + (x2 - x1) * step / steps, y1 + (y2 - y1) * step / steps) for step in range(1, steps + 1)]
         points = [(x1, y1)]
+    elif arguments and arguments[0] == "wheel":
+        if len(arguments) != 4:
+            sys.exit(__doc__)
+        notches = int(arguments[3])
+        points = [(float(arguments[1]), float(arguments[2]))]
     elif arguments and arguments[0] == "dclick":
         if len(arguments) != 3:
             sys.exit(__doc__)
@@ -150,6 +158,7 @@ def main(arguments):
         "device_ref": (pointer, [pointer]), "device_start_emulating": (None, [pointer, c.c_uint32]),
         "device_pointer_motion_absolute": (None, [pointer, c.c_double, c.c_double]),
         "device_pointer_motion": (None, [pointer, c.c_double, c.c_double]),
+        "device_scroll_discrete": (None, [pointer, c.c_int32, c.c_int32]),
         "device_button_button": (None, [pointer, c.c_uint32, c.c_bool]),
         "device_keyboard_key": (None, [pointer, c.c_uint32, c.c_bool]),
         "device_frame": (None, [pointer, c.c_uint64]), "now": (c.c_uint64, [pointer]),
@@ -179,8 +188,8 @@ def main(arguments):
             if kind == 8:
                 device = lib.ei_event_get_device(event)
                 started = False
-                # Relative pointer, absolute pointer, keyboard, buttons.
-                for capability in (1, 2, 4, 32):
+                # Relative pointer, absolute pointer, keyboard, scroll, buttons.
+                for capability in (1, 2, 4, 16, 32):
                     if lib.ei_device_has_capability(device, capability) and capability not in devices:
                         devices[capability] = lib.ei_device_ref(device)
                         started = True
@@ -223,6 +232,13 @@ def main(arguments):
         for pressed in (True, False) * clicks:
             lib.ei_device_button_button(devices[32], button, pressed)
             lib.ei_device_frame(devices[32], lib.ei_now(context))
+            taken()
+            time.sleep(0.05)
+    if notches:
+        wait_for(lambda: 16 in devices, "wheel from KWin")
+        for _ in range(abs(notches)):
+            lib.ei_device_scroll_discrete(devices[16], 0, 120 if notches > 0 else -120)
+            lib.ei_device_frame(devices[16], lib.ei_now(context))
             taken()
             time.sleep(0.05)
     if drag:

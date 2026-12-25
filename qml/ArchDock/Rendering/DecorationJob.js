@@ -1,6 +1,8 @@
 .pragma library
 .import "DecorationScene.js" as Scene
 .import "DecorationCatalogue.js" as Catalogue
+.import "ContourFrames.js" as Frames
+.import "DecorationReach.js" as Reach
 
 // What the decoration baker (the ArchDock.Decorations plugin) asks for on
 // its own thread, so the panel never waits while a decoration's scenes are
@@ -32,11 +34,17 @@ function inputOf(text) {
     }
 }
 
-function decorationOf(input) {
+// (`halfWidth`: the band's, where it is known, by which a bar's buttons are
+// made to fit the room across it.)
+function decorationOf(input, halfWidth) {
+    const own = input.path && input.path.outward, fit = input.fit
+    const choices = halfWidth > 0 && fit && own
+        ? Object.assign({ down: own.x !== 0, out: own, room: { out: Number(fit.out) / halfWidth, in: Number(fit.in) / halfWidth } }, input.choices)
+        : input.choices
     if (typeof input.decoration === "string")
-        return Scene.hiltAsAsked(Scene.buttonsOut(Catalogue.decoration(input.decoration) || null, input.choices), input.choices)
+        return Scene.hiltAsAsked(Scene.buttonsOut(Catalogue.decoration(input.decoration) || null, choices), choices)
     return input.decoration && typeof input.decoration === "object" && input.decoration.contour
-        ? Scene.hiltAsAsked(input.decoration, input.choices) : null
+        ? Scene.hiltAsAsked(input.decoration, choices) : null
 }
 
 // An open path run on straight past both its ends by `extra` pixels, and
@@ -92,8 +100,9 @@ function extended(path, slots, extra, halfWidth) {
 }
 
 // How far a scene reaches past its open path's first and last points, along
-// the path (pixels): the band's own end shapes and any parts at its ends.
-function reachAlong(scene, path) {
+// the path (pixels): the band's own end shapes and any parts at its ends, a
+// star of light with what it shines round it.
+function reachAlong(scene, path, halfWidth) {
     const points = path && path.points
     if (!points || points.length < 2) return { start: 0, end: 0 }
     const away = function(from, to) {
@@ -108,7 +117,8 @@ function reachAlong(scene, path) {
         end = Math.max(end, (x - last.x) * tail.x + (y - last.y) * tail.y + r)
     }
     for (const e of scene.elements) {
-        if (e.type === "fill") { for (const ring of e.rings) for (const p of ring) see(p[0], p[1], 0) }
+        const shine = e.kind === "star" && e.glow ? 0.6 * halfWidth : 0
+        if (e.type === "fill") { for (const ring of e.rings) for (const p of ring) see(p[0], p[1], shine) }
         else if (e.type === "stroke") { for (const p of e.points) see(p[0], p[1], e.width / 2) }
         else see(e.centre[0], e.centre[1], e.radius)
     }
@@ -146,9 +156,18 @@ function cutBack(path, slots, start, end) {
              slots: (slots || []).map(function(s) { return Number(s) - from }) }
 }
 
-// A decoration's every frame is laid out the same, so a path's ends are
-// measured once for each path, size and decoration.
-var withinMeasure = { key: "", start: 0, end: 0 }
+// What was measured last, by what it was measured for: a decoration's every
+// frame is laid out the same, and so it is in any other colours.
+const colourChoices = ["main", "light", "mainFinish", "lightFinish", "hue", "saturation", "brightness", "colour", "symbolColour"]
+var measurements = []
+function measured(kind, input, halfWidth, measure) {
+    const key = JSON.stringify([kind, halfWidth, input.decoration, input.path, input.slots, input.ends, input.fit])
+        + JSON.stringify(input.choices || ({}), function(name, value) {
+            return value === null || colourChoices.indexOf(name) >= 0 ? undefined : value })
+    const known = measurements.filter(function(m) { return m.key === key })[0] || { key: key, value: measure() }
+    measurements = [known].concat(measurements.filter(function(m) { return m !== known })).slice(0, 12)
+    return known.value
+}
 
 // The path and icon places a decoration is drawn on, at a half-width. A path
 // marked `within` is cut back by as far as the band's own ends reach past
@@ -156,17 +175,49 @@ var withinMeasure = { key: "", start: 0, end: 0 }
 function laidOut(input, halfWidth) {
     const path = input.path
     if (path && path.within === true && path.closed !== true && path.points && path.points.length > 1) {
-        const decoration = decorationOf(input)
-        const key = JSON.stringify([input.decoration, path.points, input.slots, input.choices]) + "|" + halfWidth
-        if (decoration && withinMeasure.key !== key) {
-            const probe = Scene.scene(decoration, path, halfWidth, input.slots || [], { choices: input.choices || ({}) })
-            const reach = reachAlong(probe, path)
-            withinMeasure = { key: key, start: reach.start, end: reach.end }
-        }
-        return withinMeasure.key === key ? cutBack(path, input.slots || [], withinMeasure.start, withinMeasure.end)
-            : { path: path, slots: input.slots || [] }
+        const decoration = decorationOf(input, halfWidth)
+        if (!decoration) return { path: path, slots: input.slots || [] }
+        const past = measured("ends", input, halfWidth, function() {
+            return reachAlong(Scene.scene(decoration, path, halfWidth, input.slots || [], { choices: input.choices || ({}) }), path, halfWidth) })
+        return cutBack(path, input.slots || [], past.start, past.end)
     }
-    return extended(path, input.slots || [], Math.max(0, Number(input.ends) || 0) * halfWidth, halfWidth)
+    const slots = input.slots || [], named = input.decoration, measures = Reach.reaches[named && named.id || named]
+    const bay = slots.length && measures ? measures[4] : 0
+    if (!(bay > 0)) return extended(path, slots, Math.max(0, Number(input.ends) || 0) * halfWidth, halfWidth)
+    // Its ends are run on far enough for the first and the last icon's arch or
+    // step to be whole.
+    const ends = Frames.normalizedContour((decorationOf(input) || ({})).contour).ends
+    const past = Math.max(Number(input.ends) || 0, bay + Math.max(ends.start.size, ends.end.size))
+    return leaning(extended(path, slots, past * halfWidth, halfWidth), measures[3] * halfWidth)
+}
+
+// Laid `by` pixels to the inner side of the line the icons stand on, so that
+// each stands in the middle of its own arch or step (DecorationReach), with
+// where on the new line they are and, as `seats`, where they stand. A line
+// that crosses itself has no one inner side, and is left as it is.
+function leaning(laid, by) {
+    const path = laid.path, points = path.points, line = Frames.ribbon(path)
+    const along = [0], moved = []
+    let before = null
+    for (let k = 0; k < points.length; ++k) {
+        if (k > 0) along.push(along[k - 1] + Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y))
+        const at = line.frame(along[k])
+        if (before && before.nx * at.nx + before.ny * at.ny < 0) return laid
+        before = at
+        moved.push({ x: points[k].x - at.nx * by, y: points[k].y - at.ny * by })
+    }
+    if (path.closed === true) { along.push(line.length); moved.push(moved[0]) }
+    const lengths = [0]
+    for (let k = 1; k < moved.length; ++k)
+        lengths.push(lengths[k - 1] + Math.hypot(moved[k].x - moved[k - 1].x, moved[k].y - moved[k - 1].y))
+    const carried = function(s) {
+        let k = 1
+        while (k < along.length - 1 && along[k] < s) ++k
+        return lengths[k - 1] + (s - along[k - 1]) / Math.max(1e-9, along[k] - along[k - 1]) * (lengths[k] - lengths[k - 1])
+    }
+    return { path: Object.assign({}, path, { points: path.closed === true ? moved.slice(0, -1) : moved },
+                                 path.middleAt >= 0 ? { middleAt: carried(path.middleAt) } : ({})),
+             slots: laid.slots.map(carried), seats: laid.slots.map(function(s) { return pointAlong(path, s) }) }
 }
 
 // How far a scene reaches out from its path, toward the outward side and
@@ -192,42 +243,114 @@ function reachAcross(scene, path) {
     return { out: out, in: inward }
 }
 
+// How far the band itself reaches out from its path where neither an icon nor
+// one of its ends widens it, each way (pixels): where a bar's widgets stand,
+// which are no higher than that. Of a band that is wider in some places than
+// in others, a narrow place. And how far in from the line's first point
+// (`start`) and its last (`end`) the band is as wide as that, past ends that
+// come to a point. Null for a look with no band of its own. (Across, clear of
+// the rim most of them have.)
+function bandAcross(scene, laid, path, halfWidth) {
+    const outward = path && path.outward, points = laid.path && laid.path.points
+    if (!outward || !points || points.length < 2) return null
+    const first = points[0], last = points[points.length - 1]
+    const long = Math.hypot(last.x - first.x, last.y - first.y), off = Math.hypot(outward.x, outward.y) || 1
+    if (!(long > 0)) return null
+    const tx = (last.x - first.x) / long, ty = (last.y - first.y) / long, nx = outward.x / off, ny = outward.y / off
+    const step = 3, count = Math.floor(long / step) + 1
+    const out = new Array(count).fill(-Infinity), inward = new Array(count).fill(-Infinity)
+    for (const e of scene.elements) {
+        if (e.role !== "body") continue
+        for (const ring of e.rings) for (let i = 0; i < ring.length; ++i) {
+            const a = ring[i], b = ring[(i + 1) % ring.length]
+            const sa = (a[0] - first.x) * tx + (a[1] - first.y) * ty, sb = (b[0] - first.x) * tx + (b[1] - first.y) * ty
+            const da = (a[0] - first.x) * nx + (a[1] - first.y) * ny, db = (b[0] - first.x) * nx + (b[1] - first.y) * ny
+            const to = Math.min(count - 1, Math.floor(Math.max(sa, sb) / step))
+            for (let k = Math.max(0, Math.ceil(Math.min(sa, sb) / step)); k <= to; ++k) {
+                const d = sb === sa ? da : da + (db - da) * (k * step - sa) / (sb - sa)
+                out[k] = Math.max(out[k], d)
+                inward[k] = Math.max(inward[k], -d)
+            }
+        }
+    }
+    const measured = function(clear) {
+        const kept = []
+        for (let k = 0; k < count; ++k) {
+            const s = k * step
+            if (!isFinite(out[k]) || Math.min(s, long - s) < 2.5 * halfWidth) continue
+            if (clear && laid.slots.some(function(slot) { return Math.abs(s - slot) < 1.7 * halfWidth })) continue
+            kept.push(k)
+        }
+        return kept
+    }
+    let kept = measured(true)
+    if (kept.length < 4) kept = measured(false)
+    if (kept.length < 4) return null
+    const narrow = function(list) {
+        return Math.max(0, kept.map(function(k) { return list[k] }).sort(function(a, b) { return a - b })[Math.floor(kept.length / 10)])
+    }
+    const across = { out: narrow(out), in: narrow(inward) }
+    const pointed = function(way) {
+        const most = Math.min(count, Math.ceil(2.5 * halfWidth / step))
+        for (let k = 0; k < most; ++k) {
+            const at = way > 0 ? k : count - 1 - k
+            if (out[at] >= 0.95 * across.out && inward[at] >= 0.95 * across.in) return k * step
+        }
+        return most * step
+    }
+    const rim = 0.1 * halfWidth
+    return { out: Math.max(0, across.out - rim), in: Math.max(0, across.in - rim), start: pointed(1), end: pointed(-1) }
+}
+
+// How a band is drawn where there is only so much room across it (`fit`), as
+// on an edge panel or a bar: the half-width it gets, smaller than asked where
+// the panel is too thin; how far it reaches from its line each way where a
+// bar's widgets stand (bandAcross) and how far in from the bar's ends that is
+// so (`clearStart`, `clearEnd`); and how far the whole decoration reaches as
+// designed, in half-widths of its band: a Plasma panel is made as thick as that.
+function fitted(input, halfWidth) {
+    // As with no launcher on it, nor any other button: they are made to fit
+    // the band, never the band to fit them.
+    const plain = Object.assign({}, input, { choices: Object.assign({}, input.choices, { hiltPieces: null }) })
+    const layout = laidOut(plain, halfWidth)
+    const probe = Scene.scene(decorationOf(plain), layout.path, halfWidth, layout.slots, { choices: plain.choices })
+    // A decoration may lean to one side of its line.
+    const reach = reachAcross(probe, input.path)
+    const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
+    const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
+    const drawn = Math.max(4, halfWidth * share)
+    const band = bandAcross(probe, layout, input.path, halfWidth) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
+    const points = input.path.points, plainly = layout.path.points
+    const laid = input.path.within === true ? laidOut(input, drawn).path.points : null
+    const clear = function(to, end) {
+        if (!laid) return 0
+        const cut = function(list) {
+            const from = end ? points[points.length - 1] : points[0], at = end ? list[list.length - 1] : list[0]
+            return Math.hypot(from.x - at.x, from.y - at.y)
+        }
+        const taken = cut(laid)
+        // They may stand on a part as large as a broom's bristles.
+        if (cut(plainly) > 4 * halfWidth && taken < cut(plainly) + 1) return 0
+        return taken + to / halfWidth * drawn
+    }
+    return { halfWidth: drawn,
+             reachOut: Math.min(reach.out, band.out) / halfWidth * drawn, reachIn: Math.min(reach.in, band.in) / halfWidth * drawn,
+             clearStart: clear(band.start, false), clearEnd: clear(band.end, true),
+             designedOut: reach.out / halfWidth, designedIn: reach.in / halfWidth }
+}
+
 // What the baker needs before the frames: how many there are (0 for a still
-// decoration), the loop's length in seconds, and the half-width the band is
-// drawn at - smaller than asked when an edge panel is too thin to hold it.
-// For an edge panel also how far the decoration reaches from its line each
-// way as designed, in half-widths of its band: a Plasma panel is made as
-// thick as that asks.
+// decoration), the loop's length in seconds, and how it is drawn there.
 function prepare(text) {
     const input = inputOf(text)
     const decoration = decorationOf(input)
     if (!decoration) return JSON.stringify({ error: "unknown-decoration" })
     if (!input.path || !input.path.points || input.path.points.length < 2) return JSON.stringify({ error: "no-path" })
-    let halfWidth = Math.max(1, Number(input.halfWidth) || 24)
-    // How far the fitted band reaches from its line, each way: a decoration
-    // may lean to one side of it.
-    let reachOut = 0, reachIn = 0
-    let designedOut = 0, designedIn = 0
-    if (input.fit) {
-        // As with nothing on its hilt: a launcher's icon there, higher than the
-        // rest but never past the band, changes no other widget's room.
-        const plain = Object.assign({}, input, { choices: Object.assign({}, input.choices, { hiltPieces: [] }) })
-        const probeLayout = laidOut(plain, halfWidth)
-        const probe = Scene.scene(decorationOf(plain), probeLayout.path, halfWidth, probeLayout.slots, { choices: plain.choices })
-        const reach = reachAcross(probe, input.path)
-        const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
-        const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
-        const fitted = Math.max(4, halfWidth * share)
-        designedOut = reach.out / halfWidth
-        designedIn = reach.in / halfWidth
-        reachOut = designedOut * fitted
-        reachIn = designedIn * fitted
-        halfWidth = fitted
-    }
+    const halfWidth = Math.max(1, Number(input.halfWidth) || 24)
     const frames = input.animated ? Scene.motionFrames(decoration) : 0
-    return JSON.stringify({ frames: frames, loop: frames ? Scene.motionLoop(decoration) : 0, halfWidth: halfWidth,
-                            reachOut: reachOut, reachIn: reachIn,
-                            designedOut: designedOut, designedIn: designedIn })
+    return JSON.stringify(Object.assign({ frames: frames, loop: frames ? Scene.motionLoop(decoration) : 0 },
+        input.fit ? measured("fit", input, halfWidth, function() { return fitted(input, halfWidth) })
+            : { halfWidth: halfWidth, reachOut: 0, reachIn: 0, clearStart: 0, clearEnd: 0, designedOut: 0, designedIn: 0 }))
 }
 
 // The point `distance` pixels along a path from its first point.
@@ -254,14 +377,14 @@ function pointAlong(path, distance) {
 // icons stand, so they can stand on it.
 function sceneText(text, phase, halfWidth) {
     const input = inputOf(text)
-    const decoration = decorationOf(input)
+    const decoration = decorationOf(input, Number(halfWidth))
     if (!decoration) return ""
     const options = { choices: input.choices || ({}), solids: !!input.relief }
     if (Number(phase) >= 0) options.phase = Number(phase)
     const layout = laidOut(input, Number(halfWidth))
     const scene = Scene.scene(decoration, layout.path, Number(halfWidth), layout.slots, options)
     if (input.clip) scene.clip = input.clip
-    if (input.relief) scene.iconPoints = (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
+    if (input.relief) scene.iconPoints = layout.seats || (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
     // Its blades of light, and how far each starts from the end of the path
     // asked for that lies behind it (`behind`): how long a hilt at that end is.
     const ends = input.path.closed === true ? [] : [input.path.points[0], input.path.points[input.path.points.length - 1]]
@@ -269,6 +392,8 @@ function sceneText(text, phase, halfWidth) {
         const behind = ends.map(function(end) { return (blade.x - end.x) * blade.dx + (blade.y - end.y) * blade.dy })
         return Object.assign(blade, { behind: ends.length ? Math.max(behind[0], behind[1]) : 0 })
     })
+    // Where a bar's launcher and power button are drawn on it.
+    scene.buttons = Scene.buttonPlaces(decoration, layout.path, input.path, Number(halfWidth))
     // Where its round lights (lenses) are, which brighten under the pointer.
     scene.lightSpots = scene.elements.filter(function(e) { return e.lens }).map(function(e) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,

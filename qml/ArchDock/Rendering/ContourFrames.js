@@ -796,14 +796,20 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
             } else if (line.kind === "spiral" && run.open) {
                 // A scroll curling off each pointed end: a logarithmic
                 // spiral starting at the tip, rising outward and turning back
-                // over the band, and its mirror on the inner side.
-                const turns = finite(line.turns, 1.25), size = finite(line.size, 0.9)
+                // over the band, and its mirror on the inner side. (`longer`:
+                // how much further out it curls at either end, running
+                // straight for that from its highest point. `innerSize`: the
+                // mirror's, where it is smaller or larger.)
+                const turns = finite(line.turns, 1.25), outerSize = finite(line.size, 0.9)
                 for (const atStart of [true, false]) {
                     if (atStart ? run.startCut : run.endCut) continue
                     if ((line.at === "start" && !atStart) || (line.at === "end" && atStart)) continue
                     const dir = atStart ? -1 : 1
                     const tip = atStart ? run.from : run.to
+                    const longer = line.longer ? finite(line.longer[atStart ? "start" : "end"], 0) : 0
                     for (const up of [1, -1]) {
+                        let highest = 0
+                        const size = up > 0 ? outerSize : finite(line.innerSize, outerSize)
                         const centre = [0.55 * size, 0.75 * size * up]
                         const r0 = Math.hypot(centre[0], centre[1])
                         const phi0 = Math.atan2(-centre[1], -centre[0])
@@ -815,6 +821,11 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                             const angle = phi0 - up * theta
                             const a = centre[0] + r * Math.cos(angle), b = centre[1] + r * Math.sin(angle)
                             points.push([tip + dir * a * halfWidth, b])
+                            if (b * up > points[highest][1] * up) highest = index
+                        }
+                        if (longer > 0) {
+                            const curl = points.slice(highest).map(function(p) { return [p[0] + dir * longer * halfWidth, p[1]] })
+                            points.splice(highest + 1, points.length, ...curl)
                         }
                         result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash })
                     }
@@ -1728,7 +1739,8 @@ function partRings(part) {
 }
 
 // The parts laid along the band in screen space.
-function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
+// (`still`: the band as it lies when nothing sways, for its buttons.)
+function placedParts(decoration, runs, moving, still, length, closed, slots, halfWidth) {
     const result = []
     const motion = decoration.motion
     const spin = motion && motion.spin !== undefined ? motion.spin * 180 / Math.PI : 0
@@ -1737,6 +1749,7 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
     const floating = motion && motion.sway !== undefined && motion.swayMode === "float"
     for (let partIndex = 0; partIndex < decoration.parts.length; ++partIndex) {
         const part = decoration.parts[partIndex]
+        const lay = part.button === true ? still : moving
         for (const anchor of partAnchors(part, runs, length, closed, slots, halfWidth, lay.middleAt)) {
             // The edge a part stands on is measured where the part stands,
             // its own place along the band, not at the anchor (a band's
@@ -1753,6 +1766,9 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
             const cos = Math.cos(turn), sin = Math.sin(turn)
             const sOff = finite(part.s, 0)
             const tOff = finite(part.t, 0) + (floating ? motion.swayAmount * 2.5 * Math.sin(motion.sway + anchor.index * 1.7) : 0)
+            // A part standing upright lies as the screen does, whichever way
+            // the band runs: `dx` right and `dy` up from its place on it.
+            const seat = part.upright === true ? lay.point(anchor.s + anchor.dir * sOff * halfWidth, tOff * halfWidth) : null
             const place = function(p) {
                 let x = p[0], y = p[1]
                 if (turn) {
@@ -1760,6 +1776,8 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                     x = rx
                     y = ry
                 }
+                if (seat)
+                    return { x: seat.x + (x + finite(part.dx, 0)) * halfWidth, y: seat.y - (y + finite(part.dy, 0)) * halfWidth }
                 const s = anchor.s + anchor.dir * (sOff + x) * halfWidth
                 const t = on === "outer" ? e.outer + tOff + y : on === "inner" ? -(e.inner + tOff + y) : tOff + y
                 return lay.point(s, t * halfWidth)
@@ -1796,11 +1814,18 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                 sheen: part.sheen === true,
                 // no light under it shines through or round it
                 covers: part.covers === true,
+                lift: part.lift,
+                // how strong its glow is, where it is not the usual
+                gain: part.gain,
                 // an opening through everything under it
                 opens: part.opens === true,
                 launcher: part.launcher,
                 piece: part.piece,
                 pieceKind: part.pieceKind,
+                // a picture so dark that it needs more light of its own
+                dark: part.dark === true,
+                button: part.button === true,
+                symbol: part.symbol,
                 gradient: gradient ? { inner: colourOf(decoration, gradient[0], "#ffffff"), outer: colourOf(decoration, gradient[1], "#000000") } : null,
                 opacity: clamp(finite(part.opacity, 1), 0, 1),
                 shade: String(part.shade || ""),
@@ -2104,7 +2129,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
             outlineWidth: line.outlineWidth !== undefined ? line.outlineWidth * halfWidth : undefined
         })
     })
-    const parts = placedParts(decoration, runs, swaying ? swayingRibbon(lay, decoration.motion, halfWidth, false) : lay,
+    const parts = placedParts(decoration, runs, swaying ? swayingRibbon(lay, decoration.motion, halfWidth, false) : lay, lay,
                               length, lay.closed, slots, halfWidth)
     // The launcher's seat, where the decoration has one.
     let launcher = null

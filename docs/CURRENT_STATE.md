@@ -1,5 +1,102 @@
 # Arch Dock current state
 
+## Every look has its own place for the menu and the power button — 2026-12-25 (after 0.1.1-58)
+
+On Arch Dock's own bars the application menu and the power widget's one button
+are parts of whatever the bar wears, as they are on a lightsaber's handle
+(below), in that look's own nature: buttons hung from a branch where a leaf
+would be, pieces broken off a shard, plates on a machine, pearls, coins and
+crests, the heads of the raptor hull, plates on the end pieces of the chassis
+and energy-frame skins. Without either widget a look is as it was, its leaf on
+the branch.
+
+- `qml/ArchDock/Rendering/PanelButtons.js` holds all of it: how one button of
+  each nature is drawn (`shapes`), which look has which and where (`looks` by
+  its name, `families` by its kind), how it grows with the bar's edge
+  (`growth`: up into the screen on a bottom bar, down on a top one), and the
+  parts put into the decoration (`put`, `onSkin`, `comingOut`).
+  `DecorationScene` only hands over to it (`buttonsOn`, `buttonPlaces`,
+  `buttonsOut`).
+- One at each end or side by side (`panelDecorationButtons`: designed,
+  together, both), and which end is the launcher's
+  (`panelDecorationHandleSide`). Both are offered only where they do something:
+  `barHolds` in PanelWindowSettings.cpp, `buttonRows` in SettingsPopup. They
+  are slid along the bar as a hilt is.
+- `PanelScene.barLauncherPlace` says where they stand and how large they are
+  (`places`, `size`, `handle`, `both`, `conjures`); the bar puts the widgets'
+  items there and keeps its row clear of them (`barWidgetRoom`, `barEndCaps`).
+- **A wand makes them**: nothing stands on the bar but the light at the wand's
+  tip, a small star; a click there brings the launcher and the power button out
+  (`HiltButtons`, `conjurer`), the power button the rest. The application menu
+  is opened a moment after they are gone, for Plasma closes a menu whenever
+  another window takes the keyboard. Panel Studio says where they are, and so
+  does the light's tooltip. In edit mode each is a dark orb beside the tip, to
+  be moved or removed like any widget.
+- **Skins** (complete themes, `skinned2d`) have plates on their end pieces,
+  drawn by `HiltButtons2D` over the skin (`skin-button-0`, `-1`).
+- **Icons of one's own**: a picture is as large as the button itself and gives
+  light of its own, so its colours are those it has on the desktop; lit like
+  the panel's metal it lost nearly all of its bright ones. Behind a dark one
+  the plate shines, and a round one (`isDisc`) lies on the plate up to its rim.
+- **While they are out** Qt tells an open popup of a press beside it before the
+  window under it, and then of all the pointer's moves, that window of none. So
+  `HiltButtons` closes itself at that press, or sliding the launcher then would
+  do nothing. Only an item lying under the point is told of it, however far
+  outside the window; a pointer handler's margin is not enough.
+- The leaves are photographs (materials/CREDITS.md), cut out by
+  `tools/generate-material-textures.py`.
+
+**What stands on a bar stands inside its look**, and grows with the bar:
+
+- `qml/ArchDock/Rendering/DecorationReach.js` holds, for every decoration, how
+  far all it draws reaches from its line either way, how large an icon stands
+  inside it and how far off its line, and how far along an icon's own arch
+  reaches, measured by `tests/tst_DecorationReach.qml`, which prints the line
+  to write when a look has changed. `barFit` works out of it,
+  before anything is drawn: how wide the band is, how far beside the bar's
+  middle its line runs (`toEdge`: a look that rises farther into the screen
+  uses the whole depth so, drawn up to half as large again), how large the
+  icons are and where they stand. `PanelScene.barFit` hands it on: `lookIconFit`
+  (how large the icons are), `rowShift` (the row, which the host
+  places the scene by), `surfaceBox` (round the bar's middle all the same) and
+  `barDecorationWindow.toEdge` (the line). The band is still asked for round
+  icons as large as set (`bandIcon`): it must not shrink with them.
+- On a look meant to be thinner than what stands on it (a branch, a wand, a
+  blade of light) the icons keep their size (`leastIconShare`).
+- **An arch, step or tooth is an icon's own**: there are as many as icons
+  (`anchor: "icons"`; "between" is for notches and for ornaments such as a
+  starship's lamps), and each icon stands in the middle of its own, between
+  its top and the band's other side; under a point as near to that as leaves
+  it nearly as large as it can be. On a bar the icons stand off the line for
+  it (`iconToEdge`) and a group of icons at a bar's end starts where the first
+  arch is whole (`iconStart`, `iconEnd` of `barWidgetRoom`); on every other
+  panel, flat or 3D, the band is laid to the inner side of the icons' line
+  (`DecorationJob.leaning`), and its ends run on until the first and last
+  arch are whole.
+- **Widgets** stand in the band itself (`DecorationJob.bandAcross`: a narrow
+  place of its body, away from icons and ends, clear of its rim), not as high
+  as its arches or curls reach, and end where it comes to a point (`clearStart`,
+  `clearEnd`); on a thin look as high as they can still be read
+  (`leastWidgetRoom`). The clock fills that; the system tray's icons grow with
+  it (`BarCorona::growTrayIcons` turns on Plasma's own setting for it, once for
+  each tray, so that whoever turns it off keeps it off). The tray's arrow on
+  the bar's end is no higher than the band and stands where that is as high as
+  elsewhere (`trayCapMiddle`).
+- The buttons' holds are whole pixels, kept until they are out by more than one
+  (`buttonHolds`): a look drawn anew round icons a tenth of a pixel away held
+  them a tenth of a pixel differently, and the bar drew itself for ever.
+
+Tests: tst_PanelButtons (every look: places, nothing cut off, edges, one at
+each end or together, wands, the buttons coming out), tst_DecorationReach,
+`test_noArchStandsBetweenIcons`, `test_eachIconHasItsOwnArch`,
+`test_aBarsIconsStandInsideItsLook`, `test_iconsOnAThinLookKeepTheirSize`,
+`test_barWidgetsStandInsideTheBandItself`, `test_barWidgetsEndBeforeAPointedEnd`,
+`test_aBarsIconsAndButtonsComeToRest` (tst_PanelScene), the tray's check in
+`bar-host-smoke`,
+`test_aBarsButtonsAreItsEnds`, `test_barSkinHoldsTheButtonsOnItsEnds`
+(tst_PanelScene), `aBarsButtonsHaveTheirPlaces` (PanelWindowCapabilityTest),
+`whatAnIconsPictureShows` (IconModelTest).
+
 ## The power button on a lightsaber's handle — 2026-12-25 (after 0.1.1-58)
 
 On an Arch Dock bar wearing a blade of light, Plasma's power widget
@@ -8,8 +105,7 @@ launcher, next to each other as round pieces that are its end (on the twin
 blade its middle); the hilt is longer by a step for each past the first. They
 stand there wherever they are in the bar's order, which only says which comes
 first, and nothing else ever does. The power widget is one button there: a
-click lets its others come out of it, in a line into the screen. In any other
-look all are widgets in the row as before.
+click lets its others come out of it, in a line into the screen.
 
 - **Which stand there**: `pieceSlots` in the bar's `main.qml`, by the bar's
   order: the first launcher, power widget and user switcher. Each such widget
@@ -1950,11 +2046,11 @@ A skin on a top or bottom panel Plasma holds is exactly as thick as the panel
 same scale), as long as its row and its ends. `skinSizeFor` takes its depth
 from the panel there, not from the row's box, which holds the icons' room to
 grow; that box stands centred on the content region and counts in
-`drawnBounds` (`edgeIconRoom`). `skinIconFit` draws the icons small enough for
+`drawnBounds` (`edgeIconRoom`). `lookIconFit` draws the icons small enough for
 the content region less 2 px above and below, and `skinThicknessWanted` asks
 for the thickness at which they keep their size (`thicknessWanted`, by
 `DecorationScene.edgeThickness`), so the panel grows as for a decoration.
-`rowFit` (`edgeLengthFit` times `skinIconFit`) is what the icons are told
+`rowFit` (`edgeLengthFit` times `lookIconFit`) is what the icons are told
 (`sceneRowFit`) and what the room for stands and holograms counts with, in a
 bar too. What the panel wears is one string, made by `PanelWindow::wornLook`
 from its decoration and theme: the dock gets it with its settings
@@ -3083,8 +3179,8 @@ Plasma widgets in bars.
   bar containment keeps widgets inside, puts the application menu and the
   tray's hidden-icons button on the ends and sets the widgets' text colour.
   A skin along a bar is drawn whole (`skinSpansBar`, icons fitted by
-  `skinIconFit`); a decoration's lean comes from the baker (`reachIn`,
-  `reachOut`). Panel Studio's Widgets page (`StudioWidgetsPage.qml`, Panels
+  `lookIconFit`); a decoration's lean comes from the baker (`reachIn`,
+  `reachOut`) and from `barFit`. Panel Studio's Widgets page (`StudioWidgetsPage.qml`, Panels
   tab 12, bars only). `moveEdgePanelIntoBar` makes an edge panel Plasma holds
   for Arch Dock a bar with its widgets and their settings
   (`barWidgetSettings`, given to the new widgets by `BarCorona`); the dock's

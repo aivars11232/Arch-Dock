@@ -3,7 +3,8 @@ import QtQuick
 import org.kde.plasma.core as PlasmaCore
 
 // The buttons of Plasma's power widget (Lock/Logout), or its user switcher as
-// one button, on an Arch Dock bar. On a blade's hilt there is room for one:
+// one button, on an Arch Dock bar. On a blade's hilt, and in the place any other
+// decoration has for it (PanelScene.barLauncherPlace), there is room for one:
 // where the widget has several, one opens them (`folds`), and they come out of
 // it (HiltButtons). And icons of the viewer's own for them, which those widgets
 // have no setting for: an icon is chosen from the widget's menu, for the button
@@ -117,6 +118,7 @@ Item {
             window.item.show()
         }
     }
+    function chooseIcon(key) { chooser.choose(key) }
     function press(key) {
         for (const child of buttonRow ? buttonRow.children : [])
             if (child.configKey === key)
@@ -135,7 +137,7 @@ Item {
         Connections {
             target: window.item
             function onPressed(key) { root.press(key) }
-            function onIconWanted(key, title) { chooser.choose(key) }
+            function onIconWanted(key, title) { root.chooseIcon(key) }
             function onIconDropped(key) { root.setIcon(key, "") }
         }
     }

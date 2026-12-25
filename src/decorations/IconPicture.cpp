@@ -6,6 +6,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace ArchDock
@@ -196,6 +197,27 @@ QString launcherPieceOf(const QImage &picture, bool symbolic)
     if (isOnePiece(picture)) return symbolic ? QStringLiteral("shape") : QStringLiteral("whole");
     if (symbolic) return QStringLiteral("symbol");
     return lightnessOf(picture) > 0.6f ? QStringLiteral("dark") : QStringLiteral("light");
+}
+
+bool isDisc(const QImage &picture)
+{
+    if (picture.isNull()) return false;
+    const double sides = double(picture.width()) / picture.height();
+    if (sides < 0.93 || sides > 1.07) return false;
+    // Seen all the way round just inside its rim, and not in its box's corners.
+    const QImage small = picture.scaled(64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_Alpha8);
+    int rim = 0;
+    for (int k = 0; k < 64; ++k)
+    {
+        const double a = 2 * M_PI * k / 64;
+        const int x = std::clamp(int(32 + 28 * std::cos(a)), 0, 63), y = std::clamp(int(32 + 28 * std::sin(a)), 0, 63);
+        rim += small.constScanLine(y)[x] > 127;
+    }
+    int corners = 0;
+    for (const int x : {2, 61})
+        for (const int y : {2, 61}) corners += small.constScanLine(y)[x] > 127;
+    return rim >= 60 && corners == 0;
 }
 
 } // namespace ArchDock

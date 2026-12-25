@@ -91,9 +91,11 @@ PlasmoidItem {
     // null for none), which its icons start after when it is at the bar's
     // start and on which its widgets stand light, the hilt being dark metal.
     readonly property var barHiltSpan: barScene ? barScene.barHiltSpan : null
+    // The same of the look's other end, where that has one of the two there.
+    readonly property var barHiltEndSpan: barScene ? barScene.barHiltEndSpan : null
     // Read by the bar: where its application launcher and its power widget's
-    // button stand as pieces of that hilt ({ places, size } along it, null for
-    // no hilt).
+    // button stand as pieces of that hilt, or as parts of any other decoration
+    // ({ places, size } along it, null for neither).
     readonly property var barLauncherPlace: barScene ? barScene.barLauncherPlace : null
     // Read by the bar: whether it runs from its end back to its start, as its
     // hilt is there.
@@ -101,9 +103,11 @@ PlasmoidItem {
     // Read by the bar: whether the hilt can be slid along it by hand now; it
     // is held, slid `by` so far along the bar in all, and let go.
     readonly property bool barHiltSlides: barScene ? barScene.hiltSlides : false
-    function holdBarHilt() { if (barScene) barScene.holdHilt() }
+    function holdBarHilt(atEnd) { if (barScene) barScene.holdHilt(atEnd) }
     function slideBarHilt(by) { if (barScene) barScene.slideHilt(by, barScene.barLength) }
     function dropBarHilt() { if (barScene) barScene.dropHilt() }
+    // Its launcher and its power button, one at each end, each to the other's.
+    function changeBarEnds() { if (barScene) barScene.changeEnds() }
     // Read by the bar: how far a blade of light coming out of its hilt has
     // reached the widget standing there along it (0 to 1).
     function barLightReach(from, length) { return barScene ? barScene.barLightReach(from, length) : 1 }
@@ -2322,12 +2326,13 @@ PlasmoidItem {
                     // in a bar it spans the whole bar already, and the bar's
                     // reach is measured from where the scene stands. In a bar
                     // its groups of icons stand where the bar laid them out
-                    // among its widgets.
+                    // among its widgets, and across it where the look it wears
+                    // holds them (rowShift).
                     anchors.horizontalCenterOffset: root.freeSurface ? 0
-                        : root.drawsBarSurface ? (root.vertical ? 0 : root.barSceneOffset(parent.width, width, barGroupsStart))
+                        : root.drawsBarSurface ? (root.vertical ? rowShift.x : root.barSceneOffset(parent.width, width, barGroupsStart))
                         : Number(decorationAlongRoom.offsetX || 0) + rowShift.x + (root.vertical ? 0 : representation.growthShift)
                     anchors.verticalCenterOffset: root.freeSurface ? 0
-                        : root.drawsBarSurface ? (root.vertical ? root.barSceneOffset(parent.height, height, barGroupsStart) : 0)
+                        : root.drawsBarSurface ? (root.vertical ? root.barSceneOffset(parent.height, height, barGroupsStart) : rowShift.y)
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})

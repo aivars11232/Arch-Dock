@@ -1293,6 +1293,7 @@ private slots:
     void edgePanelIn3DOffersItsOwnSettings();
     void roundBladeIsOfferedWhereItShows();
     void aHiltStandsWhereItIsSlid();
+    void aBarsButtonsHaveTheirPlaces();
     void edgePanelIn3DWearsItsOwnPanelpaper();
     void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
@@ -4322,6 +4323,59 @@ void PanelWindowCapabilityTest::aHiltStandsWhereItIsSlid()
         QVERIFY2(shown(free, side) == each.side, each.layout);
         QVERIFY2(shown(free, place) == each.place, each.layout);
     }
+}
+
+// On any other look a bar's launcher and power button are parts of it too, and
+// so they are on a skin's end pieces: at which end the launcher is can be
+// picked while it has either, and whether they stand together while it has
+// both. Nothing but a bar holds them.
+void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
+{
+    QQmlApplicationEngine engine;
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    const auto shown = [&](const QString &id, const QString &key) {
+        const QVariantMap field = fieldByKey(backend.panelSettingsEditorSnapshot(id, "studio")
+            .value("panelFields").toList(), key);
+        return !field.isEmpty() && !field.value("inactive").toBool();
+    };
+    const QString side = QStringLiteral("panelDecorationHandleSide"), buttons = QStringLiteral("panelDecorationButtons");
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const QString menu = QStringLiteral("w1:org.kde.plasma.kickoff"), power = QStringLiteral("w2:org.kde.plasma.lock_logout");
+    struct Case { QStringList widgets; bool side, buttons; };
+    const QList<Case> cases{{{QStringLiteral("dock")}, false, false}, {{menu, QStringLiteral("dock")}, true, false},
+                            {{QStringLiteral("dock"), power}, true, false}, {{menu, power, QStringLiteral("dock")}, true, true}};
+    const auto check = [&](const char *look) {
+        for (const Case &each : cases)
+        {
+            QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", each.widgets}}));
+            QVERIFY2(shown(bar, side) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
+            QVERIFY2(shown(bar, buttons) == each.buttons, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
+        }
+    };
+    QVERIFY(apply(bar, {{"panelDecoration", "wizard-emerald"}}));
+    check("wizard-emerald ");
+    QVERIFY(apply(bar, {{buttons, "together"}}));
+    QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(buttons).toString(), QStringLiteral("together"));
+    apply(bar, {{buttons, "nowhere"}});
+    QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(buttons).toString(), QStringLiteral("designed"));
+    // A blade of light has both in its hilt.
+    QVERIFY(apply(bar, {{"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(shown(bar, side));
+    QVERIFY(!shown(bar, buttons));
+    QVERIFY(apply(bar, backend.panelThemeCandidate(bar, QStringLiteral("sci-fi-chassis-blue")).value("values").toMap()));
+    check("sci-fi-chassis-blue ");
+
+    QVERIFY(apply(QStringLiteral("bottom"), {{"panelDecoration", "wizard-emerald"}}));
+    QVERIFY(!shown(QStringLiteral("bottom"), side));
+    QVERIFY(!shown(QStringLiteral("bottom"), buttons));
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears
@@ -21149,12 +21203,12 @@ const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, pref
 const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
 const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
-    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayApplet: null, nearEnd: slot => slot.x,
+    editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayCapRoom: 0, addSpotLong: 0, nearEnd: slot => slot.x,
     along: point => point.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
-root.isLauncher = %8; root.planPiece = %9;
+root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
 const dropped = function(iconsAt, pointer) {
@@ -21175,7 +21229,7 @@ for (const after of [[], [set(2, 30), clock(3, 0), icons(4, 0)], [set(2, 300), c
     plans.push(root.rowRoom.fills.pastHilt);
 }
 // The clock let go over its own place, and moved toward what follows it.
-root.alongEnd = 1200;
+root.alongEnd = root.barLong = 1200;
 const again = function(next, shift) {
     row.children = [slot("fills", 1, 0, 915, filler), clock(2, 915), next];
     const plan = root.planMove(row.children[1], shift, 940 + shift);
@@ -21214,6 +21268,15 @@ for (const [least, most] of [[1, 150], [1, Infinity], [48, Infinity], [500, 600]
     const lengths = root.fillLengths;
     plans.push(lengths.one + " " + lengths.two + " " + lengths.media);
 }
+// At the ends of a panel that comes to a point a widget stands where it is wide
+// enough, a group of icons where the first one's arch is whole, a spacer at the
+// very end.
+root.widgetRoom = { clearStart: 30, iconStart: 24, clearEnd: 40, iconEnd: 26 };
+for (const first of [clock(0, 0), icons(0, 0), slot("gap", 0, 0, 10, { spacer: true })]) {
+    row.children = [first];
+    plans.push(root.leadOf(first, true, false) + " " + root.clearOf(first, "End"));
+}
+root.widgetRoom = {};
 // The launcher and the power widget on a blade's hilt change places with each
 // other there, whatever stands between them in the bar's order, and leave it for
 // no other place.
@@ -21228,7 +21291,8 @@ for (const [moving, pointer] of [[hilt[0], 85], [hilt[1], 10], [hilt[0], 40], [h
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")),
              taken(QStringLiteral("roomAfter")), taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")),
-             worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece"))));
+             worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece")))
+            .arg(taken(QStringLiteral("clearOf"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -21236,6 +21300,7 @@ return plans.join(" / ");
                                                  " / fills clock tray new / fills clock new tray / fills clock tray new"
                                                  " / 48 clock 0, tray 0, note 20 / 48.4 clock 0, tray 0, note 20"
                                                  " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"
+                                                 " / 30 40 / 24 26 / 0 0"
                                                  " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"));
     }
     // The place a widget was dropped at waits for that widget, and only for a

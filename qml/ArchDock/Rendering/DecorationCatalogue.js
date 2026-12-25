@@ -112,7 +112,7 @@ var decorations = [
       material: {id: "obsidian", relief: 0.3},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "tooth", length: 1.6, depth: 0.6, anchor: "between"}]},
+        outer: {features: [{kind: "tooth", length: 1.6, depth: 0.6, anchor: "icons"}]},
         ends: {kind: "point", size: 1.6},
         lines: [
             {kind: "edge", side: "outer", width: 0.08},
@@ -151,7 +151,7 @@ var decorations = [
       material: {id: "carbon-weave", tint: "#6f9aa6", relief: 0.4},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2.4, depth: 0.35, chamfer: 0.35, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2.4, depth: 0.35, chamfer: 0.35, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
         lines: [
             {kind: "brackets", inset: 0.12, width: 0.07, long: 3, short: 0.9},
@@ -489,8 +489,8 @@ var decorations = [
       material: {id: "obsidian", relief: 0.25},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
-        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
+        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
         ends: {kind: "chamfer", size: 0.5},
         lines: [
             {kind: "edge", side: "outer", width: 0.06},
@@ -762,8 +762,8 @@ var decorations = [
       material: {id: "black-gold"},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
-        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
+        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
         ends: {kind: "chamfer", size: 0.5},
         lines: [{kind: "edge", side: "outer", width: 0.05}, {kind: "edge", side: "inner", width: 0.05}],
         colours: {body: "#000000", edge: "#00000055", light: "#d9b25f", accent: "#d9b25f"}
@@ -786,7 +786,7 @@ var decorations = [
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
         ends: {kind: "chamfer", size: 0.9},
-        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "icons"}]},
         lines: [{kind: "middle", offset: -0.62, width: 0.08, margin: 0.8}],
         colours: {body: "#000000", edge: "#00000055", light: "#ffb38a", accent: "#ffb38a"}
       } },
@@ -794,7 +794,7 @@ var decorations = [
       material: {id: "grey-gold"},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
         lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 0.9}],
         colours: {body: "#000000", edge: "#00000055", light: "#ffffff", accent: "#ffffff"}
@@ -815,7 +815,7 @@ var decorations = [
       material: {id: "brushed-platinum"},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
         lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 0.9}],
         colours: {body: "#000000", edge: "#00000055", light: "#dff6ff", accent: "#dff6ff"}
@@ -1009,7 +1009,7 @@ var decorations = [
       material: {id: "honey-onyx"},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "tooth", length: 1.6, depth: 0.6, anchor: "between"}]},
+        outer: {features: [{kind: "tooth", length: 1.6, depth: 0.6, anchor: "icons"}]},
         ends: {kind: "point", size: 1.6},
         lines: [{kind: "edge", side: "outer", width: 0.05}],
         colours: {body: "#000000", edge: "#00000055", light: "#fff0c8", accent: "#fff0c8"}
@@ -1040,8 +1040,8 @@ var decorations = [
       material: {id: "black-and-gold-marble"},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
-        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "between"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "between"}]},
+        outer: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
+        inner: {features: [{kind: "step", length: 2, depth: 0.3, chamfer: 0, anchor: "icons"}, {kind: "step", length: 1, depth: 0.6, chamfer: 0, anchor: "icons"}]},
         ends: {kind: "chamfer", size: 0.5},
         lines: [{kind: "edge", side: "outer", width: 0.05}, {kind: "edge", side: "inner", width: 0.05}],
         colours: {body: "#000000", edge: "#00000055", light: "#e6c26e", accent: "#e6c26e"}
@@ -2938,6 +2938,11 @@ var materials = [
     {id: "brown-bark", name: "Brown Bark", texture: "bark-brown", group: "natural", relief: 0.7, metal: 0, rough: 0.75, grain: "vertical"},
     {id: "sawn-log-end", name: "Sawn Log End", texture: "log-end", group: "natural", relief: 0.5, metal: 0, rough: 0.55},
     {id: "pale-log-end", name: "Pale Log End", texture: "log-end-pale", group: "natural", relief: 0.45, metal: 0, rough: 0.55},
+    {id: "oak-leaf", name: "Oak Leaf", texture: "leaf-oak", group: "natural", relief: 0.5, metal: 0, rough: 0.5},
+    {id: "round-leaf", name: "Round Leaf", texture: "leaf-round", group: "natural", relief: 0.5, metal: 0, rough: 0.5},
+    {id: "plane-leaf", name: "Plane Leaf", texture: "leaf-plane", group: "natural", relief: 0.5, metal: 0, rough: 0.5},
+    {id: "vine-leaf", name: "Vine Leaf", texture: "leaf-vine", group: "natural", relief: 0.5, metal: 0, rough: 0.5},
+    {id: "ivy-leaf", name: "Ivy Leaf", texture: "leaf-ivy", group: "natural", relief: 0.5, metal: 0, rough: 0.45},
     {id: "straw", name: "Straw", texture: "straw", group: "natural", relief: 0.7, metal: 0, rough: 0.75, grain: "vertical"},
     {id: "old-straw", name: "Old Straw", texture: "straw-grey", group: "natural", relief: 0.7, metal: 0, rough: 0.75, grain: "vertical"},
     {id: "hemp-rope", name: "Hemp Rope", texture: "rope", group: "natural", relief: 0.85, metal: 0, rough: 0.75},
@@ -3212,9 +3217,23 @@ var materialGroups = [
     }
 ]
 
+// What a complete theme's skin is made of, for the buttons a bar it is drawn
+// along has on its end pieces (PanelButtons.onSkin), by the theme's id. They
+// are no decorations to choose. The last is any other theme's.
+const skins = [
+    ["sci-fi-chassis-blue", "#0d2532", "#38b3dc", "#42d5ff"], ["sci-fi-chassis-dark", "#171f2e", "#7689ad", "#9aaeff"],
+    ["sci-fi-chassis-red", "#321723", "#c04962", "#ff4f70"], ["energy-frame-cyan", "#07131b", "#2abfd2", "#66f4ff"],
+    ["energy-frame-green", "#071610", "#35c98a", "#72ffc0"], ["energy-frame-orange", "#190b06", "#e46029", "#ffad55"],
+    ["energy-frame-purple", "#13081b", "#a95bd8", "#e29aff"], ["skin", "#101418", "#8a97a5", "#dfe8f2"]
+].map(function(own) {
+    return { id: own[0], family: "skin", contour: { colours: { body: own[1], edge: own[2], light: own[3] } } } })
+
 var byId = ({})
 for (var index = 0; index < decorations.length; ++index)
     byId[decorations[index].id] = decorations[index]
+var skinById = ({})
+for (var s = 0; s < skins.length; ++s)
+    skinById[skins[s].id] = byId[skins[s].id] = skins[s]
 var materialById = ({})
 for (var k = 0; k < materials.length; ++k)
     materialById[materials[k].id] = materials[k]
@@ -3222,6 +3241,11 @@ for (var k = 0; k < materials.length; ++k)
 // The decoration with this id, or null.
 function decoration(id) {
     return byId[String(id || "")] || null
+}
+
+// What the skin of the theme with this id is made of.
+function skin(id) {
+    return skinById[String(id || "")] || skinById.skin
 }
 
 // The named material with this id, or null.

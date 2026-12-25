@@ -670,10 +670,10 @@ TestCase {
                 verify(list.some(function(e) { return e.opens }), name)
             }
         }
-        // Another decoration has no part to stand it in.
+        // Another decoration has places of its own for them (tst_PanelButtons).
         const hull = DecorationCatalogue.decoration("raptor-hull")
-        compare(DecorationScene.hiltAsAsked(hull, { hiltPieces: [{ icon: "a" }] }), hull)
         compare(DecorationScene.pieceStep(hull), 0)
+        verify(DecorationScene.hiltAsAsked(hull, { hiltPieces: [{ icon: "a" }] }).hilt.handle)
     }
 
     // Two of them stand next to each other, from where the bar starts on, the
@@ -748,7 +748,7 @@ TestCase {
             fuzzyCompare(reachOf(necks[0], 1)[0], -step + size / 2 - 0.1 * 26, 0.3, name)
         }
         const hull = DecorationCatalogue.decoration("raptor-hull")
-        compare(DecorationScene.buttonsOut(hull, { hiltButtons: [{ icon: "a" }] }), hull)
+        compare(DecorationScene.buttonsOut(hull, { hiltButtons: [] }), hull)
     }
 
     // The gas of a blade with its hilt in the middle ends inside the hilt's

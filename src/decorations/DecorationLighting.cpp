@@ -555,7 +555,9 @@ struct Element
     QPointF centre;
     // albedo
     QString texture;
-    bool strip = false, fit = false, grain = false;
+    // `cut`: a picture fitted to the shape and cut out by its own outline
+    // (a leaf).
+    bool strip = false, fit = false, grain = false, cut = false;
     // How far a picture laid along the band has drifted along it (pixels).
     float shift = 0;
     std::optional<Rgb> tint;
@@ -643,6 +645,7 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
         e.texture = albedo.value(QLatin1String("texture")).toString();
         e.strip = albedo.value(QLatin1String("strip")).toBool();
         e.fit = albedo.value(QLatin1String("fit")).toBool();
+        e.cut = e.fit && albedo.value(QLatin1String("cut")).toBool();
         e.grain = albedo.value(QLatin1String("grain")).toBool();
         if (albedo.value(QLatin1String("tint")).isString()) e.tint = colourOf(albedo.value(QLatin1String("tint")).toString());
         e.relief = number(albedo, "relief", 0.4f);
@@ -778,8 +781,8 @@ QImage drawIcon(int w, int h, const Element &e, QPointF origin, const QImage &ic
     // Made small first, each pixel the mean of those it stands for.
     const QImage small = icon.scaled(size.toSize().expandedTo(QSize(1, 1)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     QPainter painter(&image);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(QRectF(place.center() - QPointF(size.width(), size.height()) / 2, size), small);
+    // On whole pixels, or it would be blurred a second time.
+    painter.drawImage(QPoint(qRound(place.center().x() - small.width() / 2.0), qRound(place.center().y() - small.height() / 2.0)), small);
     return image;
 }
 
@@ -1138,6 +1141,27 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                 const QRgb *line = reinterpret_cast<const QRgb *>(iconImage.constScanLine(y));
                 for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] *= float(qAlpha(line[x])) / 255.0f;
             }
+        // A fitted picture lies over the element's whole box, one cut out by
+        // its own outline just over its shape.
+        const QRectF fitted = e.cut ? e.shape.boundingRect() : QRectF(x0, y0, w, h);
+        const auto fittedBrush = [&fitted](const QImage &picture) {
+            QBrush brush(picture);
+            brush.setTransform(QTransform::fromTranslate(fitted.x(), fitted.y())
+                                   .scale(fitted.width() / std::max(1, picture.width()),
+                                          fitted.height() / std::max(1, picture.height())));
+            return brush;
+        };
+        if (e.cut)
+        {
+            const QImage whole = materialPicture(materialDirectory, e.texture, false);
+            const QImage outline = drawInto(w, h, e, origin, fittedBrush(drawnAt(whole,
+                std::max(fitted.width() / std::max(1, whole.width()), fitted.height() / std::max(1, whole.height())))));
+            for (int y = 0; y < h; ++y)
+            {
+                const QRgb *line = reinterpret_cast<const QRgb *>(outline.constScanLine(y));
+                for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] = float(qAlpha(line[x])) / 255.0f;
+            }
+        }
         std::vector<uint8_t> inside(n);
         for (std::size_t i = 0; i < n; ++i) inside[i] = cover[i] > 0.5f;
         if (e.opens)
@@ -1192,7 +1216,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                 const QImage whole = materialPicture(materialDirectory, e.texture, relief);
                 if (whole.isNull()) return whole;
                 const double worn = alongBand && e.strip ? 2.7 * hw / whole.height()
-                    : e.fit && !alongBand ? std::max(double(w) / whole.width(), double(h) / whole.height())
+                    : e.fit && !alongBand ? std::max(fitted.width() / whole.width(), fitted.height() / whole.height())
                     : 128.0 * (hw / 24.0) * e.textureScale / whole.width();
                 QImage &kept = wornPictures[QStringLiteral("%1|%2|%3").arg(e.texture).arg(relief).arg(worn)];
                 if (kept.isNull()) kept = drawnAt(whole, worn);
@@ -1201,19 +1225,12 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             const QImage picture = wornPicture(false);
             const QImage heights = wornPicture(true);
             auto tiled = [&](const QImage &source) {
+                if (e.fit) return fittedBrush(source);
                 QBrush brush(source);
                 QTransform t;
-                if (e.fit)
-                {
-                    t.translate(x0, y0);
-                    t.scale(double(w) / std::max(1, source.width()), double(h) / std::max(1, source.height()));
-                }
-                else
-                {
-                    const double size = 128.0 * (hw / 24.0) * e.textureScale;
-                    if (e.grain && band.horizontal) t.rotate(90);
-                    t.scale(size / std::max(1, source.width()), size / std::max(1, source.width()));
-                }
+                const double size = 128.0 * (hw / 24.0) * e.textureScale;
+                if (e.grain && band.horizontal) t.rotate(90);
+                t.scale(size / std::max(1, source.width()), size / std::max(1, source.width()));
                 brush.setTransform(t);
                 return brush;
             };
