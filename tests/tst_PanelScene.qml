@@ -949,6 +949,16 @@ TestCase {
         verify(scene.entriesAnimatable, "the panel itself is there")
         scene.runtimeState = { presentationState: "open" }
         tryVerify(function() { return scene.entriesMoving && entry().sceneVisible }, 5000)
+        // As it begins to close it is told closed for a moment, before its
+        // progress starts: no motion begins anew for that.
+        if (data.tag === "blade") return
+        scene.animationProfiles = { reducedMotion: false }
+        let rests = 0
+        entry().sceneVisibleChanged.connect(function() { ++rests })
+        scene.runtimeState = { presentationState: "collapsed", transitionState: "closing", presentationProgress: -1 }
+        scene.runtimeState = { presentationState: "collapsed", transitionState: "closing", presentationProgress: 0 }
+        wait(50)
+        compare(rests, 0)
     }
 
     // The viewer slides a hilt by hand: in a row it goes from gap to gap, the
@@ -1936,7 +1946,7 @@ TestCase {
             hostCapabilities: { available: true, renderer: { effectiveTier: "skinned2d", fallbackApplied: false } },
             themeDefinition: chassisThemeDefinition(),
             surfaceSpanBefore: 100, surfaceSpanAfter: 400, surfaceSpanThickness: 76
-        })
+        }, shownParent())
         tryVerify(function() { return scene.effectiveRendererTier === "skinned2d" }, 3000)
         verify(waitForRendering(scene))
         verify(scene.skinSpansBar)
@@ -1962,6 +1972,19 @@ TestCase {
         fuzzyCompare(scene.visualPanel.fixedEndPixels, 152 * scale, 0.001)
         tryVerify(function() { return scene.surfaceLightness >= 0 }, 5000)
         verify(scene.surfaceLightness < 0.42, "the chassis measured " + scene.surfaceLightness)
+        // Resting closed by its split nothing of it is seen to measure; it is
+        // once it opens.
+        scene.panelDefinition = Object.assign({}, scene.panelDefinition,
+            { presentationMode: "collapsed", collapseMechanism: "split" })
+        scene.runtimeState = { presentationState: "collapsed" }
+        tryCompare(scene, "collapseProgress", 1)
+        scene.surfaceLightness = -1
+        scene.measureSurfaceTone()
+        tryVerify(function() { return scene.surfaceToneAwaited }, 5000)
+        wait(700)
+        compare(scene.surfaceLightness, -1)
+        scene.runtimeState = { presentationState: "open" }
+        tryVerify(function() { return scene.surfaceLightness >= 0 && scene.surfaceLightness < 0.42 }, 5000)
     }
 
     // An edge panel that holds its icons whole lets them move across its row

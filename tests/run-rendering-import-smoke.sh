@@ -536,7 +536,8 @@ run_private_session() {
         ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_DECORATIONS=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" \
             "$ARCHDOCK_RENDERING_CAPABILITY_TEST" hologramsDrawAsLight hologramsKeepTheirLook \
                 aHolographicPanelIsBehindItsIcons holographicStandsWearTheirOwnLook aPanelInItsHiltHoldsStill \
-                aNewIconThemeReachesSolidIcons changedLooksKeepTheirTextures aPictureOfAnItemThatGoes \
+                aNewIconThemeReachesSolidIcons changedLooksKeepTheirTextures \
+                standsMadeOfLightKeepThePanelsTexture aPictureOfAnItemThatGoes \
                 >"$ARCHDOCK_RENDERING_LOG_DIR/hologram-3d.log" 2>&1 || {
                     tail -n 100 "$ARCHDOCK_RENDERING_LOG_DIR/hologram-3d.log" >&2
                     return 1

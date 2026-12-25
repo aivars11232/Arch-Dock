@@ -2,12 +2,12 @@
 
 ## Bug scan of the changes since 0.1.1-57 — 2026-12-25
 
-The changes since the release were read three times more for faults, part by
+The changes since the release were read four times more for faults, part by
 part, each finding checked by a second reader. The first time 37 were real, the
-second time, with the corrections in, 17, the third time 13; all but one are
-corrected (the slower saving path of a saved profile's panels waits). Two
-crashes were found and corrected besides. Worth knowing when changing this
-code:
+second time, with the corrections in, 17, the third time 13 and the last time
+4, none of them common; all but one are corrected (the slower saving path of a
+saved profile's panels waits). Two crashes were found and corrected besides.
+Worth knowing when changing this code:
 
 - **Resting collapsed.** A panel that rests collapsed hides from windows only,
   so its record says `dodge` whatever was saved with it
@@ -63,7 +63,10 @@ code:
   users of a texture: one outside the scene is never counted when it takes the
   texture and is counted off when it lets go, so the texture is freed under
   the others wearing it, and the next picture crashes
-  (`changedLooksKeepTheirTextures`).
+  (`changedLooksKeepTheirTextures`). A material given as a property's value
+  counts as outside until a model wears it for the first time, so one whose
+  texture changes is a child of its model instead (`IconStyle3D.bodyMaterial`,
+  `standsMadeOfLightKeepThePanelsTexture`).
 - **Pictures of items are taken with `ItemPicture.take`**, not with QML's
   `grabToImage`: that frees its answer at once, and when the item goes in the
   moment between the asking and the next frame, the drawing thread still looks

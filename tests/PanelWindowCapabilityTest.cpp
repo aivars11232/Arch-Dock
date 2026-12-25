@@ -21139,10 +21139,16 @@ const plans = [dropped(20, 40), dropped(400, 200)];
 root.hiltEnd = 151;
 row.children = [slot("fills", 1, 0, 0, { spacer: true, fillsAlong: true }), slot("set", 2, 0, 30, { spacer: true }),
                 slot("clock", 3, 0, 48, { smallWidget: true }), slot("icons", 4, 0, 160, { group: true })];
-return plans.concat([root.lengthPastHilt(row.children[0], 47)]).join(" / ");
+plans.push(root.lengthPastHilt(row.children[0], 47));
+// A long one carries what follows past the hilt itself: a clock before it stays on the hilt.
+Object.assign(row.children[1], { width: 300, preferredAlong: 300 });
+plans.push(root.lengthPastHilt(row.children[0], 47));
+row.children[2].place = 1.5;
+plans.push(root.lengthPastHilt(row.children[0], 47));
+return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("keepsOffHilt")), taken(QStringLiteral("clearOfMouth")),
              taken(QStringLiteral("planMove")), taken(QStringLiteral("lengthPastHilt"))));
-        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26"));
+        QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 26 / 0 / 56"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

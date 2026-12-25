@@ -333,7 +333,15 @@ ContainmentItem {
         const off = after.findIndex(child => !child.smallWidget && !child.spacer)
         if (off < 0)
             return 0
-        const small = after.slice(0, off).reduce((sum, child) => sum + child.gap + child.preferredAlong + child.trail, 0)
+        let small = 0
+        for (const child of after.slice(0, off)) {
+            const length = child.gap + child.preferredAlong + child.trail
+            // A spacer of a set length that reaches past the hilt's end itself
+            // carries what follows clear of it.
+            if (child.spacer && from + small <= root.hiltEnd && from + small + length > root.hiltEnd)
+                return small > 0 ? root.hiltEnd - small - from : 0
+            small += length
+        }
         return Math.max(0, small > 0 && from + small <= root.hiltEnd ? root.hiltEnd - small - from
             : root.hiltEnd + root.iconGap - from)
     }

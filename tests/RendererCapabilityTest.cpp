@@ -4364,6 +4364,42 @@ private slots:
             }
     }
 
+    // Stands made while they are drawn as light have never worn their own
+    // body. It takes and lets go of the panel's texture like a worn one, or
+    // that would be freed while the platform still wears it.
+    void standsMadeOfLightKeepThePanelsTexture()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        const QVariantMap storm{{QStringLiteral("scene3DMaterial"), QStringLiteral("aurora")},
+            {QStringLiteral("pedestalShape"), QStringLiteral("disc")}, {QStringLiteral("hologramPedestals"), true}};
+        QVariantMap bare = storm;
+        bare.insert(QStringLiteral("pedestalTexture"), QStringLiteral("none"));
+        std::unique_ptr<HologramScene> scene = hologramScene(storm, QString(), 2);
+        QVERIFY2(scene != nullptr, "the scene did not load");
+        QQuickItem *renderer = scene->renderer;
+        QTRY_VERIFY(renderer->property("standHologramShown").toBool());
+        QTRY_VERIFY(!renderer->property("pedestalTexture").isNull() && objectValue(renderer->property("pedestalTexture")));
+        for (int round = 0; round < 4; ++round)
+        {
+            scene->object->setProperty("count", 9);
+            QTRY_VERIFY(renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-8")));
+            // In the scene, though it was never worn.
+            const QObject *body = objectValue(renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-8"))->property("bodyMaterial"));
+            QVERIFY(body && objectValue(body->property("baseColorMap")));
+            QVERIFY2(objectValue(body->property("parent")), "the stand's own material reads the panel's texture from outside the scene");
+            for (const QVariantMap &next : {bare, storm, bare, storm})
+            {
+                scene->object->setProperty("look", next);
+                QTRY_COMPARE(objectValue(renderer->property("pedestalTexture")) == nullptr, next == bare);
+                QTest::qWait(150);
+                QVERIFY(!scene->window.grabWindow().isNull());
+            }
+            scene->object->setProperty("count", 2);
+            QTRY_VERIFY(!renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-8")));
+        }
+    }
+
     // An item that goes in the moment after its picture was asked for: the
     // answer comes, and no frame looks at a freed one.
     void aPictureOfAnItemThatGoes()

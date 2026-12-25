@@ -82,7 +82,13 @@ Model {
     materials: shellMaterial ? (rimShellMaterial && rimCount > 0 ? [shellMaterial, rimShellMaterial] : [shellMaterial])
         : faceOffset > 0 ? [shownBodyMaterial, faceMaterial]
         : rimCount > 0 ? [shownBodyMaterial, rimMaterial] : [shownBodyMaterial]
-    readonly property PrincipledMaterial bodyMaterial: PrincipledMaterial {
+    readonly property PrincipledMaterial bodyMaterial: body
+    // Stands in the scene also while a shell is drawn in its place: Qt counts
+    // a texture's users, and a material outside the scene is never counted as
+    // it takes one, only off as it lets go, so the texture would be freed
+    // under the others wearing it.
+    PrincipledMaterial {
+        id: body
         readonly property var values: root.materialData || ({})
         readonly property color emission: values.emissiveColor || "#000000"
         readonly property real strength: Math.max(0, Math.min(2,

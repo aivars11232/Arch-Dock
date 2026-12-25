@@ -53,8 +53,15 @@ Item {
     readonly property bool entriesAnimatable: sceneShown && !sceneResting
     // What moves on the icons themselves rests also while none of them can be
     // seen: all in their blade's hilt, or clipped away on a closed panel.
-    readonly property bool entriesMoving: entriesAnimatable && !(bladeClosed && bladesOut <= 0)
-        && !(entryClipActive && (entryClipRect.width <= 0 || entryClipRect.height <= 0))
+    readonly property bool entriesMoving: entriesAnimatable && !(bladeClosed && bladesOut <= 0) && !entriesClippedAway
+    // Read once the state has settled: as a panel begins to close it counts as
+    // closed for a moment, before its progress starts, and every motion would
+    // begin anew.
+    property bool entriesClippedAway: false
+    function settleClip() {
+        entriesClippedAway = entryClipActive && (entryClipRect.width <= 0 || entryClipRect.height <= 0)
+    }
+    onEntryClipRectChanged: Qt.callLater(settleClip)
     // Set by the host while the panel is away at its screen edge: hidden by
     // Plasma, or in a bar that has hidden itself.
     property bool hiddenAway: false
@@ -70,7 +77,7 @@ Item {
     readonly property bool bladeCollapses: collapseMechanism !== "open" && surfaceLoader.decorationBlades.length > 0
     readonly property bool bladeClosed: bladeCollapses && presentationState === "collapsed"
     property real bladesOut: 1
-    onBladesOutChanged: if (bladesOut >= 1 && surfaceToneAwaitsBlade) surfaceToneTimer.restart()
+    onBladesOutChanged: if (bladesOut >= 1 && surfaceToneAwaited) surfaceToneTimer.restart()
     onHiddenAwayChanged: {
         if (!hiddenAway) hiltShownAt = Date.now()
         openBlades()
@@ -1629,6 +1636,7 @@ Item {
     readonly property string mechanismRequiredRendererTier:
         motionController.requiresRendererTier
     readonly property real collapseProgress: motionController.collapseProgress
+    onCollapseProgressChanged: if (collapseProgress <= 0 && surfaceToneAwaited) surfaceToneTimer.restart()
     // Where entries may still be drawn. While the panel is open this is the
     // whole scene box, so magnification and motion headroom are untouched.
     readonly property var entryClipRect: entryClipActive
@@ -2467,7 +2475,8 @@ Item {
     // destroyed crashed the bars).
     property bool sceneGoingAway: false
     Component.onDestruction: sceneGoingAway = true
-    property bool surfaceToneAwaitsBlade: false
+    // Set while there was nothing of the look to measure.
+    property bool surfaceToneAwaited: false
     function measureSurfaceTone() {
         const item = surfaceLoader
         if (!inBar || !surfaceSpanned || item.width <= 0 || item.height <= 0 || sceneGoingAway)
@@ -2479,8 +2488,8 @@ Item {
             return
         }
         // Nor while a blade of light is in its hilt: measured once it is out.
-        surfaceToneAwaitsBlade = bladesOut < 1
-        if (surfaceToneAwaitsBlade)
+        surfaceToneAwaited = bladesOut < 1
+        if (surfaceToneAwaited)
             return
         const room = barWidgetRoom
         const along = verticalLayout ? item.height : item.width
@@ -2499,8 +2508,12 @@ Item {
             : Qt.rect(from * scale, near * scale, (to - from) * scale, (far - near) * scale)
         surfacePicture.take(item, Qt.size(Math.max(1, Math.round(item.width * scale)), Math.max(1, Math.round(item.height * scale))),
             function(result) {
-                const light = sceneGoingAway ? -1 : surfacePicture.lightness(result.image, area)
+                if (sceneGoingAway) return
+                const light = surfacePicture.lightness(result.image, area)
                 if (light >= 0) surfaceLightness = light
+                // A bar resting closed may be drawn all clear: measured once
+                // it is open.
+                else surfaceToneAwaited = true
             })
     }
     ItemPicture { id: surfacePicture }
