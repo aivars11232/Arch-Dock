@@ -23,6 +23,8 @@ Model {
     property Material faceMaterial: null
     // A glow shell (PanelScene3D) draws the whole mesh in this one material.
     property Material shellMaterial: null
+    // A shell's own material for the rim; without one the shell draws it too.
+    property Material rimShellMaterial: null
     // A glow shell wraps this model: it is drawn before the shell and writes
     // depth even where it is see-through, so the shell's light shows round
     // it and never through it (a lightning band turned white).
@@ -57,7 +59,7 @@ Model {
         meshData: root.shape === root.ownShape ? root.meshData : null
         tangentsWanted: root.surfaceNormalTexture !== null || root.reliefMaterial !== null
         risesWanted: root.reliefMaterial !== null
-        parting: root.shellMaterial ? 0 : root.faceOffset > 0 ? root.faceOffset : root.rimCount > 0 ? root.rimOffset : 0
+        parting: root.shellMaterial && !root.rimShellMaterial ? 0 : root.faceOffset > 0 ? root.faceOffset : root.rimCount > 0 ? root.rimOffset : 0
     }
 
     // A generated platform (PlatformGeometry) also carries a colour per vertex,
@@ -77,7 +79,8 @@ Model {
     pickable: false // Input and accessibility stay with the 2D entry delegates.
     geometry: shape
     readonly property Material shownBodyMaterial: reliefMaterial !== null ? reliefMaterial : bodyMaterial
-    materials: shellMaterial ? [shellMaterial] : faceOffset > 0 ? [shownBodyMaterial, faceMaterial]
+    materials: shellMaterial ? (rimShellMaterial && rimCount > 0 ? [shellMaterial, rimShellMaterial] : [shellMaterial])
+        : faceOffset > 0 ? [shownBodyMaterial, faceMaterial]
         : rimCount > 0 ? [shownBodyMaterial, rimMaterial] : [shownBodyMaterial]
     readonly property PrincipledMaterial bodyMaterial: PrincipledMaterial {
         readonly property var values: root.materialData || ({})
@@ -105,22 +108,30 @@ Model {
                                    emission.g * strength, emission.b * strength)
         cullMode: Material.BackFaceCulling
     }
-    // The rim keeps its vertex colour and glows in the look's glow colour.
+    // The rim keeps its vertex colour and glows in the look's glow colour. A
+    // lightning platform's rim shows as much as its storm does.
+    readonly property var rimValues: {
+        const values = materialData || ({})
+        return {
+            emissiveColor: values.rimEmissiveColor || values.emissiveColor,
+            emissiveStrength: values.rimEmissiveStrength !== undefined ? values.rimEmissiveStrength : values.emissiveStrength,
+            metalness: values.metalness, roughness: values.roughness, specular: values.specular,
+            opacity: values.rimOpacity
+        }
+    }
     readonly property PrincipledMaterial rimMaterial: PrincipledMaterial {
-        readonly property var values: root.materialData || ({})
-        readonly property color emission: values.rimEmissiveColor || values.emissiveColor || "#000000"
+        readonly property var values: root.rimValues
+        readonly property color emission: values.emissiveColor || "#000000"
         readonly property real strength: Math.max(0, Math.min(2,
-            Number(values.rimEmissiveStrength !== undefined ? values.rimEmissiveStrength
-                   : values.emissiveStrength || 0) * root.emissionScale))
+            Number(values.emissiveStrength || 0) * root.emissionScale))
         baseColor: "#ffffff"
         vertexColorsEnabled: root.vertexColoured
-        metalness: Math.max(0, Math.min(1, Number(values.metalness || 0)))
-        roughness: Math.max(0, Math.min(1, Number(values.roughness || 0)))
+        metalness: root.bodyMaterial.metalness
+        roughness: root.bodyMaterial.roughness
         specularAmount: root.bodyMaterial.specularAmount
         emissiveFactor: Qt.vector3d(emission.r * strength,
                                    emission.g * strength, emission.b * strength)
-        // A lightning platform's rim shows as much as its storm does.
-        opacity: Math.max(0, Math.min(1, Number(values.rimOpacity === undefined ? 1 : values.rimOpacity)))
+        opacity: Math.max(0, Math.min(1, Number(values.opacity === undefined ? 1 : values.opacity)))
         alphaMode: opacity < 1 ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
         depthDrawMode: root.underGlow ? Material.AlwaysDepthDraw : Material.OpaqueOnlyDepthDraw
         cullMode: Material.BackFaceCulling

@@ -60,6 +60,8 @@ float studio(vec3 r)
     return 0.02 + 3.2 * softbox + 1.4 * strip + 0.16 * clamp(-r.y - 0.2, 0.0, 1.0);
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     vec2 uv = mapUv;
@@ -243,4 +245,5 @@ void POST_PROCESS()
     COLOR_SUM.rgb = reflections > 0.5
         ? min(COLOR_SUM.rgb, max(DIFFUSE.rgb + SHARED.ownLight, vec3(1.0)))
         : DIFFUSE.rgb + EMISSIVE + SPECULAR * SHARED.metal;
+    if (hologram > 0.5) COLOR_SUM = asLight(COLOR_SUM.rgb, 1.0, lightRim(VAR_WORLD_NORMAL, worldPoint));
 }

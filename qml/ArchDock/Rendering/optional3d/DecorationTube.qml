@@ -6,7 +6,7 @@ import QtQuick3D
 // (decoration-tube.frag): the bark wrapped round them in its own colours, its
 // finer grain bending the light and its cracks darker, a cut end showing the
 // design's cut face, the marks drawn on it (a knot hole) in their colours.
-CustomMaterial {
+LookMaterial {
     property TextureInput barkMap: TextureInput {}
     property TextureInput reliefMap: TextureInput {}
     property TextureInput capMap: TextureInput {}
@@ -21,8 +21,6 @@ CustomMaterial {
     // The platform folded (radians): its far half turned about its middle.
     property real foldTurn: 0
 
-    shadingMode: CustomMaterial.Shaded
-    cullMode: Material.BackFaceCulling
     vertexShader: "decoration-tube.vert"
     fragmentShader: "decoration-tube.frag"
 }

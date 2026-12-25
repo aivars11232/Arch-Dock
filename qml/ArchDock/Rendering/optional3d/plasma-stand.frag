@@ -13,6 +13,8 @@ vec2 noise(float x, float t, float seed)
     return textureLod(noiseMap, (at + seed * 71.0 + 0.5 + f) / vec2(256.0, 64.0), 0.0).rg * 2.0 - 1.0;
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     float r = min(length(place), 1.0);
@@ -63,4 +65,5 @@ void POST_PROCESS()
 {
     vec3 matt = DIFFUSE.rgb + EMISSIVE;
     COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
+    if (hologram > 0.5) COLOR_SUM = asLight(COLOR_SUM.rgb, 1.0, lightRim(VAR_WORLD_NORMAL, VAR_WORLD_POSITION));
 }

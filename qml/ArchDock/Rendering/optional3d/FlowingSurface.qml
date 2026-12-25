@@ -12,7 +12,7 @@ import QtQuick3D
 // a slow shimmer, a second layer of lava showing dimly through the crust.
 // The surface and its relief come in `surfaceMap` and `reliefMap`, the
 // look's own texture and relief map.
-CustomMaterial {
+LookMaterial {
     property TextureInput surfaceMap: TextureInput {}
     property TextureInput reliefMap: TextureInput {}
     // Lava instead of water.
@@ -34,8 +34,6 @@ CustomMaterial {
     // Reflections), 1 or 0.
     property real reflections: 1
 
-    shadingMode: CustomMaterial.Shaded
-    cullMode: Material.BackFaceCulling
     vertexShader: "flowing-surface.vert"
     fragmentShader: "flowing-surface.frag"
 }

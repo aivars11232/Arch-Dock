@@ -95,7 +95,7 @@ Item {
             glowReach: root.panelHologram.glowReach
             lineSpacing: 2.2
             seed: 0.37
-            body: 0.75
+            keep: 1
         }
     }
     property bool reducedMotion: false

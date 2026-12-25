@@ -218,11 +218,10 @@ bool panelWearsDecoration(const ArchDock::PanelDefinition &candidate,
 // itself (on an edge panel or bar only a flat panel's own stands do; its
 // opened folders' and a 3D edge panel's keep their own look):
 // their Look Same as the panel on a panel wearing one, flat or 3D (as
-// PanelScene3D's standsWearDecoration and, made light,
-// standHologramWearsDecoration; PanelScene's flatStandsWearDecoration; the
-// folder window's piece). They are then in the decoration's own colours,
-// solid or as light, so a stand colour and opacity change nothing. A
-// projector keeps its own finish.
+// PanelScene3D's standsWearDecoration; PanelScene's
+// flatStandsWearDecoration; the folder window's piece). They are then in the
+// decoration's own colours, solid or as light, so a stand colour and opacity
+// change nothing. A projector keeps its own finish.
 bool standsWearDecoration(const ArchDock::PanelDefinition &candidate,
                           const std::optional<ArchDock::RendererTier> &tier, bool generatedPlatform, bool freeHost,
                           const QString &prefix = QStringLiteral("pedestal"))

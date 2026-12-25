@@ -40,6 +40,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -3844,6 +3845,178 @@ private slots:
         }
     }
 
+    // A holographic panel keeps its look: in its original colours (the
+    // default) every part of it is as light or dark, and as coloured, as on
+    // the solid panel, by which its pattern and its relief are told; and
+    // what moves on the solid panel moves on it.
+    void hologramsKeepTheirLook_data()
+    {
+        QTest::addColumn<QVariantMap>("look");
+        QTest::addColumn<bool>("stands");
+        QTest::addColumn<bool>("moves");
+        const auto look = [](const char *name) {
+            return QVariantMap{{QStringLiteral("scene3DMaterial"), QString::fromLatin1(name)},
+                               {QStringLiteral("scene3DTexture"), QString::fromLatin1(name)}};
+        };
+        const auto decoration = [](const char *name) {
+            return QVariantMap{{QStringLiteral("panelDecoration"), QString::fromLatin1(name)}};
+        };
+        QTest::newRow("theme") << QVariantMap() << false << false;
+        QTest::newRow("magma") << look("magma") << false << true;
+        QTest::newRow("river") << look("river") << false << false;
+        QTest::newRow("organic") << look("organic") << false << false;
+        QTest::newRow("decorated") << decoration("collective-hull") << false << false;
+        QTest::newRow("plasma decoration") << decoration("plasma-conduit") << false << true;
+        QVariantMap stands = decoration("collective-hull");
+        stands.insert(QStringLiteral("pedestalShape"), QStringLiteral("disc"));
+        QTest::newRow("stands") << stands << true << false;
+    }
+
+    void hologramsKeepTheirLook()
+    {
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_RHI") || !ARCHDOCK_SCENE3D_BUILT)
+            return; // Needs the private RHI session, like the scene gates above.
+        if (!qEnvironmentVariableIsSet("ARCHDOCK_TEST_DECORATIONS"))
+            QSKIP("Runs in its own private session (ARCHDOCK_RENDERING_DECORATIONS).");
+        QFETCH(QVariantMap, look);
+        QFETCH(bool, stands);
+        QFETCH(bool, moves);
+        QTest::failOnWarning(QRegularExpression(
+            QStringLiteral("Failed to compile|Failed to parse shader|Failed to build graphics pipeline")));
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            PanelScene {
+                property var look: ({})
+                property bool holographic: false
+                property bool still: true
+                panelDefinition: Object.assign({rendererTier: "true3d", layout: "ring", layoutRadius: 150,
+                    iconTilesEnabled: false, scene3DQuality: "medium", iconSize: 56, spacing: 8, layoutPadding: 14,
+                    scene3DTransitions: false, scene3DIconDepth: 0, scene3DCameraPitch: 25,
+                    hologramPanel: holographic, hologramPanelGlow: 0, hologramPanelFlicker: 0, hologramPanelSpeed: 0.1,
+                    hologramPedestals: holographic, hologramPedestalGlow: 0, hologramPedestalFlicker: 0,
+                    hologramPedestalSpeed: 0.1}, look)
+                animationProfiles: ({reducedMotion: still})
+                entryDelegateContext: ({hostKind: "free"})
+                orderedEntries: [0, 1, 2, 3].map(function(index) {
+                    return {id: "entry-" + index, displayName: "Entry " + index, iconName: ""}
+                })
+            }
+        )", QUrl::fromLocalFile(importRoot() + QStringLiteral("/HologramLookConsumer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        const QColor ground(24, 32, 48);
+        QQuickWindow window;
+        window.setColor(ground);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("themeDefinition"), proceduralLookTheme()}, {QStringLiteral("look"), look}}));
+        QVERIFY2(object != nullptr, qPrintable(component.errorString()));
+        auto *scene = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(scene);
+        scene->setParentItem(window.contentItem());
+        window.resize(qCeil(scene->width()), qCeil(scene->height()));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(scene->property("effectiveRendererTier").toString(), QStringLiteral("true3d"), 5000);
+        auto *renderer = objectValue(scene->property("activeSurfaceRenderer"));
+        QVERIFY(renderer);
+        if (look.contains(QStringLiteral("panelDecoration")))
+            QTRY_VERIFY_WITH_TIMEOUT(renderer->property("decorationShown").toBool(), 60000);
+        if (stands)
+            QTRY_VERIFY_WITH_TIMEOUT(renderer->property("standDecorationShown").toBool(), 60000);
+        const QString frames = qEnvironmentVariable("ARCHDOCK_SCENE_EVIDENCE_DIR");
+        // Its colours over squares of 8 pixels, which even the scan lines out.
+        using Square = std::array<double, 3>;
+        const auto squaresOf = [&](const char *name) {
+            const QImage frame = window.grabWindow().convertToFormat(QImage::Format_RGB32);
+            if (!frames.isEmpty())
+                frame.save(QStringLiteral("%1/holo-look-%2-%3.png").arg(frames,
+                    QString::fromLatin1(QTest::currentDataTag()).replace(QLatin1Char(' '), QLatin1Char('-')),
+                    QString::fromLatin1(name)));
+            std::vector<Square> squares;
+            for (int y = 0; y + 8 <= frame.height(); y += 8)
+                for (int x = 0; x + 8 <= frame.width(); x += 8) {
+                    Square sum{};
+                    for (int dy = 0; dy < 8; ++dy)
+                        for (int dx = 0; dx < 8; ++dx) {
+                            const QRgb pixel = frame.pixel(x + dx, y + dy);
+                            sum[0] += qRed(pixel) / 64.0;
+                            sum[1] += qGreen(pixel) / 64.0;
+                            sum[2] += qBlue(pixel) / 64.0;
+                        }
+                    squares.push_back(sum);
+                }
+            return squares;
+        };
+        // How many squares change over a second and a half, by more than the
+        // hologram's scan lines, all but still here, make them.
+        const auto moving = [&](const char *first, const char *second) {
+            object->setProperty("still", false);
+            QTest::qWait(700);
+            const std::vector<Square> before = squaresOf(first);
+            QTest::qWait(1500);
+            const std::vector<Square> after = squaresOf(second);
+            object->setProperty("still", true);
+            int count = 0;
+            for (std::size_t k = 0; k < std::min(before.size(), after.size()); ++k)
+                count += std::max({std::abs(after[k][0] - before[k][0]), std::abs(after[k][1] - before[k][1]),
+                                   std::abs(after[k][2] - before[k][2])}) > 3 ? 1 : 0;
+            return count;
+        };
+        const int solidMoves = moves ? moving("solid-moving-1", "solid-moving-2") : 0;
+        QTest::qWait(900);
+        const std::vector<Square> solid = squaresOf("solid");
+        object->setProperty("holographic", true);
+        QTRY_VERIFY(renderer->property("panelHologramShown").toBool());
+        QTest::qWait(900);
+        const std::vector<Square> light = squaresOf("hologram");
+        QCOMPARE(light.size(), solid.size());
+        // Where the solid panel is seen: how alike the two run, light and
+        // dark (1 alike, 0 unlike), and how far their mean hues lie apart.
+        const Square empty = solid.front();
+        std::vector<std::array<double, 2>> pairs;
+        Square meanSolid{}, meanLight{};
+        for (std::size_t k = 0; k < solid.size(); ++k) {
+            double away = 0;
+            for (int c = 0; c < 3; ++c)
+                away = std::max(away, std::abs(solid[k][c] - empty[c]));
+            if (away <= 14)
+                continue;
+            const auto brightness = [](const Square &s) { return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]; };
+            pairs.push_back({brightness(solid[k]), brightness(light[k])});
+            for (int c = 0; c < 3; ++c) {
+                meanSolid[c] += solid[k][c];
+                meanLight[c] += light[k][c];
+            }
+        }
+        QVERIFY(pairs.size() > 200);
+        std::array<double, 2> mean{};
+        for (const auto &pair : pairs)
+            for (int c = 0; c < 2; ++c)
+                mean[c] += pair[c] / double(pairs.size());
+        double both = 0, first = 0, second = 0;
+        for (const auto &pair : pairs) {
+            both += (pair[0] - mean[0]) * (pair[1] - mean[1]);
+            first += (pair[0] - mean[0]) * (pair[0] - mean[0]);
+            second += (pair[1] - mean[1]) * (pair[1] - mean[1]);
+        }
+        const double alike = both / std::sqrt(std::max(1e-9, first * second));
+        const double spread = std::sqrt(second / std::max(1e-9, first));
+        double apart = 0;
+        for (int c = 0; c < 3; ++c)
+            apart = std::max(apart, std::abs(meanSolid[c] / (meanSolid[0] + meanSolid[1] + meanSolid[2])
+                                             - meanLight[c] / (meanLight[0] + meanLight[1] + meanLight[2])));
+        const int lightMoves = moves ? moving("moving-1", "moving-2") : 0;
+        const QString measured = QStringLiteral("alike %1, spread %2 of the solid's, hues %3 apart; of %4 squares %5 move, the solid's %6")
+            .arg(alike, 0, 'f', 2).arg(spread, 0, 'f', 2).arg(apart, 0, 'f', 3).arg(pairs.size()).arg(lightMoves).arg(solidMoves);
+        qInfo().noquote() << measured;
+        QVERIFY2(alike > 0.6 && spread > 0.6, qPrintable(measured));
+        QVERIFY2(apart < 0.05, qPrintable(measured));
+        QVERIFY2(!moves || (solidMoves > 20 && lightMoves > solidMoves / 2), qPrintable(measured));
+    }
+
     // On a light desktop a holographic panel, decorated or plain, and
     // holographic stands show their colour as on a dark one. Their light,
     // added to a desktop that is nearly white itself, burnt to white.
@@ -3920,7 +4093,8 @@ private slots:
             }
         const QString measured = QStringLiteral("%1 pixels cyan, %2 white").arg(cyan).arg(white);
         qInfo().noquote() << measured;
-        QVERIFY2(cyan > 2500 && white < 200, qPrintable(measured));
+        // (The set's outline, a thin line, is white itself.)
+        QVERIFY2(cyan > 2500 && white * 50 < cyan, qPrintable(measured));
     }
 
     // A decoration picked after another one of the same shape and size looks
@@ -4231,9 +4405,24 @@ private slots:
         for (const QString &file : {QStringLiteral("PanelScene3D.qml"), QStringLiteral("IconStyle3D.qml"),
                                     QStringLiteral("PictureRelief.qml"), QStringLiteral("picture-relief.vert"),
                                     QStringLiteral("picture-relief.frag"), QStringLiteral("FlowingSurface.qml"),
-                                    QStringLiteral("flowing-surface.vert"), QStringLiteral("flowing-surface.frag")})
+                                    QStringLiteral("flowing-surface.vert"), QStringLiteral("flowing-surface.frag"),
+                                    QStringLiteral("LookMaterial.qml"), QStringLiteral("LookLight.qml"),
+                                    QStringLiteral("HologramLookSurface.qml"), QStringLiteral("hologram-look.vert"),
+                                    QStringLiteral("hologram-look.frag")})
             QCOMPARE(QFileInfo::exists(module + QStringLiteral("optional3d/") + file),
                      ARCHDOCK_SCENE3D_BUILT != 0);
+        // Every shader that can draw its surface as light has the text that
+        // does it written into it (CMakeLists.txt).
+        if (ARCHDOCK_SCENE3D_BUILT)
+            for (const QString &name : {QStringLiteral("flowing-surface"), QStringLiteral("picture-relief"),
+                                        QStringLiteral("decoration-surface"), QStringLiteral("decoration-tube"),
+                                        QStringLiteral("plasma-column"), QStringLiteral("plasma-stand"),
+                                        QStringLiteral("hologram-look")}) {
+                QFile shader(module + QStringLiteral("optional3d/%1.frag").arg(name));
+                QVERIFY2(shader.open(QIODevice::ReadOnly), qPrintable(name));
+                const QByteArray text = shader.readAll();
+                QVERIFY2(text.contains("vec4 asLight(vec3 colour") && !text.contains("@ARCHDOCK"), qPrintable(name));
+            }
     }
 
     void missingSceneInputsFailClosed()
@@ -5100,7 +5289,7 @@ void RendererCapabilityTest::hologramsDrawAsLight()
         QVERIFY(solid);
         QQmlListReference materials(solid, "materials");
         QVERIFY(materials.isValid() && materials.count() == 1);
-        QCOMPARE(materials.at(0)->objectName(), QStringLiteral("mesh-platform-decoration-hologram"));
+        QCOMPARE(materials.at(0)->property("hologram").toDouble(), 1.0);
     }
     const bool rainbow = settings.value(QStringLiteral("panelDecorationLightFinish")).toString() == QLatin1String("rainbow");
     if (rainbow)
@@ -5109,9 +5298,8 @@ void RendererCapabilityTest::hologramsDrawAsLight()
         QVERIFY(column && column->property("visible").toBool());
         QQmlListReference materials(column, "materials");
         QVERIFY(materials.isValid() && materials.count() == 1);
-        QCOMPARE(materials.at(0)->objectName(), QStringLiteral("mesh-platform-decoration-plasma-hologram"));
+        QCOMPARE(materials.at(0)->property("hologram").toDouble(), 1.0);
         QCOMPARE(materials.at(0)->property("rainbow").toDouble(), 1.0);
-        QVERIFY(materials.at(0)->property("rainbowSpan").toDouble() > 0);
     }
     // Each icon stands in its bubble, and bare on a decoration, where no tile
     // was picked for it.
@@ -5844,28 +6032,23 @@ void RendererCapabilityTest::standsWearThePanelsDecoration()
     QVERIFY(!renderer->property("standsWearDecoration").toBool());
     object->setProperty("standTexture", QStringLiteral("material"));
     QTRY_VERIFY_WITH_TIMEOUT(renderer->property("standDecorationShown").toBool(), 20000);
-    // A holographic stand wears the same piece made light, its own colours
-    // kept; until the piece is ready, the decoration's light colour, not
-    // white.
+    // A holographic stand wears the same piece, its colours, pattern, relief
+    // and lights drawn as light. Its glow is in the decoration's own light.
     object->setProperty("standHologram", true);
     QTRY_VERIFY(renderer->property("standHologramShown").toBool());
-    QVERIFY(!renderer->property("standDecorationShown").toBool());
-    QObject *hologram = renderer->findChild<QObject *>(QStringLiteral("stand-hologram-material"));
+    QVERIFY(renderer->property("standDecorationShown").toBool());
+    QObject *hologram = renderer->findChild<QObject *>(QStringLiteral("stand-hologram-light"));
     QVERIFY(hologram);
     const QColor light = hologram->property("ownColour").value<QColor>();
     QVERIFY2(std::abs(light.red() - 0x45) <= 3 && std::abs(light.green() - 0xff) <= 3 && std::abs(light.blue() - 0x6a) <= 3,
              qPrintable(light.name()));
-    QObject *pieceLight = renderer->findChild<QObject *>(QStringLiteral("stand-decoration-hologram"));
-    QVERIFY(pieceLight);
-    QTRY_VERIFY(renderer->property("standHologramWearsDecoration").toBool());
+    QTRY_COMPARE(objectValue(surface->property("light")), hologram);
+    QCOMPARE(surface->property("hologram").toDouble(), 1.0);
     for (int index = 0; index < 6; ++index) {
         QObject *stand = renderer->findChild<QObject *>(QStringLiteral("mesh-pedestal-%1").arg(index));
         QVERIFY(stand);
-        QTRY_COMPARE(objectValue(stand->property("shellMaterial")), pieceLight);
+        QTRY_COMPARE(objectValue(stand->property("reliefMaterial")), surface);
     }
-    QCOMPARE(pieceLight->property("usePicture").toDouble(), 1.0);
-    QCOMPARE(pieceLight->property("keepColour").toDouble(), 1.0);
-    QCOMPARE(pieceLight->property("standWindow").value<QVector4D>(), surface->property("standWindow").value<QVector4D>());
     // The body's own picture is let go while the piece is worn as light too.
     QTRY_COMPARE(renderer->property("pedestalTextureSource").toUrl().toString(), QString());
     // (The picture, kept as evidence: the hull's pattern made light.)
@@ -8791,7 +8974,6 @@ void RendererCapabilityTest::edgeIconMaterialsMatchTheBuiltInLook()
                     scale: Qt.vector3d(0.7, 0.9, 1)
                     materials: HologramSurface {
                         picture.texture: hologramTexture
-                        usePicture: 1
                         own: Qt.vector4d(1, 1, 1, 1)
                     }
                 }

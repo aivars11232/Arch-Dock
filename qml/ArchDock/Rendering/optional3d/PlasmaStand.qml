@@ -4,7 +4,7 @@ import QtQuick3D
 // A stand of a panel whose decoration is plasma (plasma-stand.frag): a disc of
 // dark glass, as a plasma lamp's, the same threads of current running from its
 // middle to its rim.
-CustomMaterial {
+LookMaterial {
     property color plasmaColour: "#2e8dff"
     property color plasmaCore: "#f2fbff"
     property real time: 0
@@ -33,8 +33,6 @@ CustomMaterial {
         }
     }
 
-    shadingMode: CustomMaterial.Shaded
-    cullMode: Material.BackFaceCulling
     vertexShader: "plasma-stand.vert"
     fragmentShader: "plasma-stand.frag"
 }

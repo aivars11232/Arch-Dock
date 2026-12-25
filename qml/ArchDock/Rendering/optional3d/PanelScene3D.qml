@@ -734,20 +734,12 @@ Item {
     // on each, with its plates, details and lights pulsing with the
     // panel's (StandDecoration3D), once that piece is worked out; until then,
     // and on a panel along a screen edge, the decoration's body as worn. A
-    // holographic stand and one wearing a picture keep their own.
+    // stand wearing a picture keeps its own.
     readonly property bool standsWearDecoration: pedestalLikePanel && pedestalTextureLook === "panel"
-        && decorationShown && !edgePanel && !standHologramShown && !pedestalPictureRelief
+        && decorationShown && !edgePanel && !pedestalPictureRelief
     readonly property bool standDecorationShown: standsWearDecoration && standDecoration.ready
-    // Holographic stands (Pedestals > Hologram) in Same as the panel wear the
-    // same piece made light, its own colours kept, as the panel's decoration
-    // is when it is a hologram.
-    readonly property bool standHologramWearsDecoration: pedestalLikePanel && pedestalTextureLook === "panel"
-        && decorationShown && !edgePanel && standHologramShown && !pedestalPictureRelief
-    readonly property Material standShellMaterial: !standHologramShown ? null
-        : standHologramWearsDecoration && standDecoration.ready ? standDecoration.hologramMaterial
-        : standHologramMaterial
     readonly property string pedestalPanelTexture: !pedestalLikePanel || pedestalTextureChoice !== "material"
-            || standDecorationShown || (standHologramWearsDecoration && standDecoration.ready) ? ""
+            || standDecorationShown ? ""
         : pedestalDecorationFinish ? String(pedestalDecorationFinish.texture || "")
         : generatedSpec && textureMaterial.length && textureMaterial !== "picture" && !panelRepainted
             && !clearLooks.includes(textureMaterial)
@@ -1014,7 +1006,7 @@ Item {
         duration: root.pedestalLoops * 4000 / Math.max(0.1, root.pedestalAnimationSpeed)
     }
     // Holograms (the Hologram tabs): the icons' solids, the stands and the
-    // platform drawn as light (HologramSurface), each icon floating over
+    // platform drawn as light (LookMaterial), each icon floating over
     // its projector's light (HologramLight) where that is on, the light
     // leaving a lens (HologramOpening) in the middle of its stand's top or
     // on the platform, the icons turning as Turning says - all on the
@@ -1096,13 +1088,17 @@ Item {
     }
     // The stands and the platform as holograms: in their own material's
     // colour, or their set's.
-    HologramSurface {
-        id: standHologramMaterial
-        objectName: "stand-hologram-material"
-        // In its own colours: a decoration's stand in the decoration's light
-        // (its body's picture tint is white), others in their material's.
-        ownColour: String(root.pedestalDecorationFinish && root.pedestalDecorationFinish.light
-            || (pedestalMaterialData || ({})).baseColor || "#9fb8c8")
+    LookLight {
+        id: standLight
+        objectName: "stand-hologram-light"
+        // Its glow, in its own colours: a decoration's stand's in the
+        // decoration's light, others' in their look's.
+        ownColour: String((standDecoration.plasma && root.standDecorationShown ? standDecoration.disc.plasmaColour : "")
+            || root.pedestalDecorationFinish && root.pedestalDecorationFinish.light
+            || root.pedestalColour || (root.pedestalOwnMaterial
+                ? LayoutEngine.themeStyle(root.pedestalMaterialLook, "", 48).stroke
+                : (root.platformMaterial || ({})).rimEmissiveColor || (root.pedestalMaterialData || ({})).baseColor)
+            || "#9fb8c8")
         outlineColour: root.hologramColour(root.standHologramColours.outline)
         inlineColour: root.hologramColour(root.standHologramColours.inline)
         volumeColour: root.hologramColour(root.standHologramColours.volume)
@@ -1110,12 +1106,45 @@ Item {
         time: root.hologramClock * root.standHologram.speed
         flicker: root.hologramMoving ? root.standHologram.flicker : 0
         seed: 1.7
-        brightness: 0.55 + 0.35 * root.standHologram.glow
-        cullMode: Material.BackFaceCulling
+        brightness: 0.85 + 0.15 * root.standHologram.glow
     }
-    HologramSurface {
-        id: platformHologramMaterial
-        ownColour: String((platformMaterial || ({})).baseColor || "#9fb8c8")
+    // A holographic stand's surface drawn as that light, as its look has it;
+    // and a holographic platform's, and its rim's.
+    HologramLookSurface {
+        id: standHologramLook
+        light: standLight
+        values: Object.assign({}, root.pedestalMaterialData, root.pedestalDecorationFinish
+            ? { baseColor: standLight.ownColour } : ({}))
+        surface: root.pedestalTexture
+        surfaceNormal: standShape.tangentsReady ? root.pedestalNormalTexture : null
+        vertexColoured: standShape.coloured
+        emissionScale: root.emissionScale
+    }
+    HologramLookSurface {
+        id: platformHologramLook
+        lightShowsBehind: true
+        light: platformLight
+        values: root.platformMaterial || ({})
+        surface: root.themeTexture
+        surfaceNormal: platform.reliefReady ? root.themeNormalTexture : null
+        vertexColoured: platform.vertexColoured
+        emissionScale: root.emissionScale
+    }
+    HologramLookSurface {
+        id: platformHologramRimLook
+        lightShowsBehind: true
+        light: platformLight
+        values: platform.rimValues
+        vertexColoured: platform.vertexColoured
+        emissionScale: root.emissionScale
+    }
+    LookLight {
+        id: platformLight
+        // Its glow is in its decoration's own light, else its rim's, or in the
+        // platform's own colour.
+        ownColour: String(root.decorationShown && (platformDecoration.plasmaShown && platformDecoration.plasma.colour
+                || (DecorationScene.standFinish(root.decoration, root.decorationChoices) || ({})).light)
+            || (platformMaterial || ({})).rimEmissiveColor || (platformMaterial || ({})).baseColor || "#9fb8c8")
         outlineColour: root.hologramColour(root.panelHologramColours.outline)
         inlineColour: root.hologramColour(root.panelHologramColours.inline)
         volumeColour: root.hologramColour(root.panelHologramColours.volume)
@@ -1123,12 +1152,10 @@ Item {
         time: root.hologramClock * root.panelHologram.speed
         flicker: root.hologramMoving ? root.panelHologram.flicker : 0
         seed: 0.37
-        body: 0.75
-        brightness: 0.6 + 0.4 * root.panelHologram.glow
+        brightness: 0.85 + 0.15 * root.panelHologram.glow
         // A platform of a theme's own has no rim to light (below).
         glowColour: root.hologramColour(root.panelHologramColours.glow)
         glowStrength: root.platformHologramRim ? 0 : root.hologramGlowStrength(root.panelHologram)
-        cullMode: Material.BackFaceCulling
     }
     // The glow round a holographic platform: its rim drawn once more in the
     // glow's light. Round a holographic stand: the stand, a little larger,
@@ -1148,39 +1175,24 @@ Item {
     HologramHalo {
         id: platformHologramGlow
         glowColour: "#ffffff"
-        light: root.hologramGlowLight(root.panelHologram, root.panelHologramColours, platformHologramMaterial.ownColour)
+        light: root.hologramGlowLight(root.panelHologram, root.panelHologramColours, platformLight.ownColour)
         gathering: 0
         cullMode: Material.NoCulling
     }
     HologramHalo {
         id: standHologramGlow
         glowColour: "#ffffff"
-        light: root.glowLight(root.hologramGlowRgb(root.standHologramColours, standHologramMaterial.ownColour),
+        light: root.glowLight(root.hologramGlowRgb(root.standHologramColours, standLight.ownColour),
                               root.standHologram.glow)
         gathering: 0
-        // Less than round a solid stand: its light is added to the desktop's.
-        strength: 0.7
+        // Less than round a solid stand.
+        strength: 0.74
     }
-    // A stand's light is added to what lies behind it: on a bright desktop
-    // it burnt to white in every colour. Its body, nearly black and drawn
-    // before its light, hides a share of what lies behind, as an icon's does
-    // (HologramInside), so the light keeps its colours there. It hides the
-    // inside of its glow's shell too, as a solid stand does (underGlow): the
-    // glow lies round the stand and its face keeps its own look. What the
-    // stand stands on is drawn before that body (underStandsBias) and still
-    // shows through.
-    HologramInside {
-        id: standHologramBody
-        cullMode: Material.BackFaceCulling
-    }
+    // A holographic stand hides the inside of its glow's shell, as a solid
+    // one does (underGlow): the glow lies round the stand and its face keeps
+    // its own look. What the stand stands on is drawn before it and shows
+    // through.
     readonly property real underStandsBias: standHologramShown ? cameraDistance * 8 : 0
-    // A holographic platform burnt to white there too. Its body hides
-    // nothing but that share: what stands behind it is still seen.
-    HologramInside {
-        id: platformHologramBody
-        depthDrawMode: Material.NeverDepthDraw
-        cullMode: Material.BackFaceCulling
-    }
     // The camera's right and up, seen from the entries' frame: how far an
     // icon turned to face the viewer leans toward the platform. Its stand
     // and icon rise by that much, so no part of them dips into the platform
@@ -3245,7 +3257,7 @@ Item {
         }
         MeshShape {
             id: standShellShape
-            meshData: root.pedestalDrawn && (root.pedestalGlowAmount > 0 || root.standHologramShown)
+            meshData: root.pedestalDrawn && (root.pedestalGlowAmount > 0 || root.standHologramGlows)
                 ? root.pedestalMesh : null
         }
         // The bubble most icons stand in (alike bubbles are one mesh).
@@ -3369,6 +3381,8 @@ Item {
         }
         PictureRelief {
             id: platformRelief
+            lightShowsBehind: true
+            light: root.panelHologramShown ? platformLight : null
             reflections: root.reflections ? 1 : 0
             pictureMap: TextureInput {
                 texture: pictureReliefTexture
@@ -3400,6 +3414,7 @@ Item {
         }
         PictureRelief {
             id: standRelief
+            light: root.standHologramShown ? standLight : null
             reflections: root.reflections ? 1 : 0
             pictureMap: TextureInput {
                 texture: pedestalReliefTexture
@@ -3443,6 +3458,8 @@ Item {
         }
         FlowingSurface {
             id: platformFlow
+            lightShowsBehind: true
+            light: root.panelHologramShown ? platformLight : null
             reflections: root.reflections ? 1 : 0
             surfaceMap: TextureInput {
                 texture: flowSurfaceTexture
@@ -3670,6 +3687,7 @@ Item {
                     : standDecoration.plasma ? standPlasma : standDecoration.material
                 readonly property Material standPlasma: PlasmaStand {
                     objectName: "mesh-stand-plasma-" + entryNode.index
+                    light: standDecoration.light
                     plasmaColour: standDecoration.disc.plasmaColour
                     plasmaCore: standDecoration.disc.plasmaCore
                     rainbow: standDecoration.disc.rainbow
@@ -4200,11 +4218,11 @@ Item {
                         // (IconStyle3D's eulerRotation is a part's); on an edge
                         // panel it takes the slant's.
                         eulerRotation: entryNode.edgeSlant ? entryNode.edgeStandAngles : Qt.vector3d(0, 0, 0)
-                        underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
+                        underGlow: root.standHologramShown ? root.standHologramGlows : root.pedestalGlowAmount > 0
                         meshData: root.pedestalShownMesh
                         shape: standShape
                         materialData: root.pedestalMaterialData
-                        shellMaterial: root.standShellMaterial
+                        shellMaterial: !root.standHologramShown ? null : reliefMaterial ? reliefMaterial : standHologramLook
                         reliefMaterial: root.pedestalPictureRelief ? standRelief
                             : entryNode.standDecorationMaterial
                         surfaceTexture: root.pedestalTexture
@@ -4237,16 +4255,6 @@ Item {
                             opacity: entryNode.pedestalShine
                             position: root.pedestalGlowShift
                             scale: Qt.vector3d(root.pedestalGlowSpread, root.pedestalGlowSpread, root.pedestalGlowSpread)
-                        }
-                        IconStyle3D {
-                            objectName: "mesh-pedestal-hologram-body-" + entryNode.index
-                            visible: root.standHologramShown
-                            meshData: root.pedestalMesh
-                            shape: standShellShape
-                            materialData: ({})
-                            shellMaterial: standHologramBody
-                            // Just before its glow shell.
-                            depthBias: 0.01
                         }
                         IconStyle3D {
                             objectName: "mesh-pedestal-hologram-glow-" + entryNode.index
@@ -4286,11 +4294,11 @@ Item {
                             IconStyle3D {
                                 id: standFacing
                                 objectName: "mesh-pedestal-facing-" + entryNode.index
-                                underGlow: root.pedestalGlowAmount > 0 && !root.standHologramShown
+                                underGlow: root.standHologramShown ? root.standHologramGlows : root.pedestalGlowAmount > 0
                                 meshData: root.pedestalShownMesh
                                 shape: standShape
                                 materialData: root.pedestalMaterialData
-                                shellMaterial: root.standShellMaterial
+                                shellMaterial: !root.standHologramShown ? null : reliefMaterial ? reliefMaterial : standHologramLook
                                 reliefMaterial: root.pedestalPictureRelief ? standRelief
                                     : entryNode.standDecorationMaterial
                                 surfaceTexture: root.pedestalTexture
@@ -4325,16 +4333,6 @@ Item {
                                     position: root.pedestalGlowShift
                                     scale: Qt.vector3d(root.pedestalGlowSpread, root.pedestalGlowSpread,
                                                        root.pedestalGlowSpread)
-                                }
-                                IconStyle3D {
-                                    objectName: "mesh-pedestal-facing-hologram-body-" + entryNode.index
-                                    visible: root.standHologramShown
-                                    meshData: root.pedestalMesh
-                                    shape: standShellShape
-                                    materialData: ({})
-                                    shellMaterial: standHologramBody
-                                    // Just before its glow shell.
-                                    depthBias: 0.01
                                 }
                                 IconStyle3D {
                                     objectName: "mesh-pedestal-facing-hologram-glow-" + entryNode.index
@@ -4805,7 +4803,6 @@ Item {
                             // as light.
                             property Material hologramMaterial: HologramSurface {
                                 picture.texture: glyphTexture
-                                usePicture: 1
                                 outlineColour: root.hologramColour(root.iconHologramColours.outline)
                                 inlineColour: root.hologramColour(root.iconHologramColours.inline)
                                 volumeColour: root.hologramColour(root.iconHologramColours.volume)
@@ -4953,7 +4950,6 @@ Item {
                             // drawn as light, seen from both sides as it turns.
                             property Material hologramMaterial: HologramSurface {
                                 picture.texture: glyphTexture
-                                usePicture: 1
                                 outlineColour: root.hologramColour(root.iconHologramColours.outline)
                                 inlineColour: root.hologramColour(root.iconHologramColours.inline)
                                 volumeColour: root.hologramColour(root.iconHologramColours.volume)
@@ -5064,14 +5060,15 @@ Item {
                 // panel's shape for input.
                 visible: !root.decorationShown
                 underGlow: root.platformGlowMesh !== null
-                depthBias: root.underStandsBias + (underGlow ? 10 : 0)
+                depthBias: root.underStandsBias + (underGlow || root.platformHologramRim ? 10 : 0)
                 meshData: root.platformMesh
                 materialData: root.platformMaterial
                 surfaceTexture: root.themeTexture
                 surfaceNormalTexture: root.themeNormalTexture
                 reliefMaterial: root.pictureRelief ? platformRelief : root.flowingSurface ? platformFlow : null
                 // A holographic panel (Panels > Hologram) is drawn as light.
-                shellMaterial: root.panelHologramShown ? platformHologramMaterial : null
+                shellMaterial: !root.panelHologramShown ? null : reliefMaterial ? reliefMaterial : platformHologramLook
+                rimShellMaterial: root.panelHologramShown ? platformHologramRimLook : null
                 emissionScale: root.emissionScale
                 IconStyle3D {
                     objectName: "mesh-platform-glow"
@@ -5085,15 +5082,6 @@ Item {
                     // never shows through an icon's soft edge in front of it.
                     depthBias: root.generatedPlatform !== null && root.generatedPlatform.shape === "mobius"
                         ? root.cameraDistance * 8 : root.underStandsBias
-                }
-                IconStyle3D {
-                    objectName: "mesh-platform-hologram-body"
-                    visible: root.panelHologramShown
-                    meshData: root.platformMesh
-                    materialData: ({})
-                    shellMaterial: platformHologramBody
-                    // Before its light, as if further away.
-                    depthBias: root.underStandsBias + 10
                 }
                 IconStyle3D {
                     objectName: "mesh-platform-hologram-glow"
@@ -5163,17 +5151,9 @@ Item {
                 plasmaGlow: root.plasmaGlowAmount
                 // A holographic panel's decoration is drawn as light, as its
                 // platform would be.
-                hologram: root.panelHologramShown
-                hologramOutline: platformHologramMaterial.outlineColour
-                hologramInline: platformHologramMaterial.inlineColour
-                hologramVolume: platformHologramMaterial.volumeColour
-                hologramOwn: platformHologramMaterial.own
-                hologramTime: platformHologramMaterial.time
-                hologramFlicker: platformHologramMaterial.flicker
-                hologramBrightness: platformHologramMaterial.brightness
-                hologramGlowColour: platformHologramMaterial.glowColour
+                light: root.panelHologramShown ? platformLight : null
                 // Its outline is thinner than a platform's rim.
-                hologramGlowStrength: 2 * root.hologramGlowStrength(root.panelHologram)
+                lightGlow: root.panelHologramShown ? 2 * root.hologramGlowStrength(root.panelHologram) : 0
                 depthBias: root.underStandsBias
             }
             // The panel's decoration as its stands wear it: one piece of it
@@ -5182,7 +5162,7 @@ Item {
             StandDecoration3D {
                 id: standDecoration
                 objectName: "mesh-stand-decoration"
-                decoration: root.standsWearDecoration || root.standHologramWearsDecoration ? root.decoration : ""
+                decoration: root.standsWearDecoration ? root.decoration : ""
                 choices: root.decorationChoices
                 halfWidth: Math.max(6, root.iconCellSize / 1.7)
                 standUnit: root.iconCellSize * root.pedestalShapeScale * root.pedestalShownSize
@@ -5202,7 +5182,7 @@ Item {
                 pictureScale: platformDecoration.pictureScale
                 emissionScale: root.emissionScale
                 turn: root.pedestalTurn
-                hologramLook: standHologramMaterial
+                light: root.standHologramShown ? standLight : null
             }
         }
         }

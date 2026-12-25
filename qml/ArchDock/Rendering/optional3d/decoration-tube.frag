@@ -15,6 +15,8 @@ vec3 linearColour(vec3 c)
     return c * (c * (c * 0.305306011 + vec3(0.682171111)) + vec3(0.012522878));
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     bool mark = kind > 2.5;
@@ -55,4 +57,5 @@ void POST_PROCESS()
 {
     vec3 matt = DIFFUSE.rgb + EMISSIVE;
     COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt + SPECULAR * metalness;
+    if (hologram > 0.5) COLOR_SUM = asLight(COLOR_SUM.rgb, 1.0, lightRim(VAR_WORLD_NORMAL, worldPoint));
 }

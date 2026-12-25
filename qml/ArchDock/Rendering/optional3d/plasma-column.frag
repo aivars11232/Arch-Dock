@@ -57,6 +57,8 @@ vec2 threadAt(float a, float cells, float k)
     return c * min(1.0, 0.86 / max(far, 1e-3));
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     vec3 way = normalize(columnWay);
@@ -130,5 +132,5 @@ void MAIN()
     // Nothing at its very outline, so that is as smooth as the rest.
     light *= level * emissionScale * smoothstep(0.0, 0.12, deep);
     float cover = clamp(deep * mix(0.8, 0.62, halo) + 0.3 * hot, 0.0, 0.93);
-    FRAGCOLOR = vec4(light, cover);
+    FRAGCOLOR = hologram > 0.5 ? asLight(light / max(cover, 0.05), cover, rim) : vec4(light, cover);
 }

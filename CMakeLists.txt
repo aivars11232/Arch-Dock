@@ -276,6 +276,11 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/RendererImportProbe.qml
     optional3d/PanelScene3D.qml
     optional3d/IconStyle3D.qml
+    optional3d/LookMaterial.qml
+    optional3d/LookLight.qml
+    optional3d/HologramLookSurface.qml
+    optional3d/hologram-look.vert
+    optional3d/hologram-look.frag
     optional3d/IconSolidView.qml
     optional3d/IconSurface.qml
     optional3d/icon-surface.vert
@@ -295,7 +300,6 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/decoration-surface.frag
     optional3d/StandDecoration3D.qml
     optional3d/decoration-stand.vert
-    optional3d/decoration-stand-hologram.vert
     optional3d/DecorationTube.qml
     optional3d/decoration-tube.vert
     optional3d/decoration-tube.frag
@@ -308,7 +312,6 @@ set(ARCHDOCK_OPTIONAL_RENDERING_FILES
     optional3d/plasma-stand.frag
     optional3d/HologramSurface.qml
     optional3d/hologram-surface.vert
-    optional3d/hologram-folded.vert
     optional3d/hologram-surface.frag
     optional3d/HologramSolid.qml
     optional3d/hologram-solid.vert
@@ -344,6 +347,21 @@ configure_file(
   "${ARCHDOCK_RENDERING_SOURCE_DIR}/RendererBuildConfig.qml.in"
   "${ARCHDOCK_RENDERING_BUILD_DIR}/RendererBuildConfig.qml" @ONLY)
 set(ARCHDOCK_RENDERING_COPY_COMMANDS)
+# A 3D material's shader cannot include another file. The text that draws a
+# surface as light is written into every shader that asks for it by name; the
+# others are copied as they are.
+set(ARCHDOCK_AS_LIGHT_FILE "${ARCHDOCK_RENDERING_SOURCE_DIR}/optional3d/as-light.glsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ARCHDOCK_AS_LIGHT_FILE}")
+file(READ "${ARCHDOCK_AS_LIGHT_FILE}" ARCHDOCK_AS_LIGHT)
+string(STRIP "${ARCHDOCK_AS_LIGHT}" ARCHDOCK_AS_LIGHT)
+set(ARCHDOCK_LIGHT_SHADERS
+    optional3d/flowing-surface.frag
+    optional3d/picture-relief.frag
+    optional3d/decoration-surface.frag
+    optional3d/decoration-tube.frag
+    optional3d/plasma-column.frag
+    optional3d/plasma-stand.frag
+    optional3d/hologram-look.frag)
 foreach(rendering_file IN LISTS ARCHDOCK_RENDERING_MODULE_FILES)
   list(
     APPEND ARCHDOCK_RENDERING_MODULE_SOURCES
@@ -351,6 +369,13 @@ foreach(rendering_file IN LISTS ARCHDOCK_RENDERING_MODULE_FILES)
   get_filename_component(rendering_directory "${rendering_file}" DIRECTORY)
   file(MAKE_DIRECTORY
        "${ARCHDOCK_RENDERING_BUILD_DIR}/${rendering_directory}")
+  if(rendering_file IN_LIST ARCHDOCK_LIGHT_SHADERS)
+    configure_file(
+      "${ARCHDOCK_RENDERING_SOURCE_DIR}/${rendering_file}"
+      "${ARCHDOCK_RENDERING_BUILD_DIR}/${rendering_file}"
+      @ONLY)
+    continue()
+  endif()
   configure_file(
     "${ARCHDOCK_RENDERING_SOURCE_DIR}/${rendering_file}"
     "${ARCHDOCK_RENDERING_BUILD_DIR}/${rendering_file}"
@@ -2413,7 +2438,7 @@ if(BUILD_TESTING)
             ARCHDOCK_RENDERING_DECORATIONS=1
             bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-rendering-import-smoke.sh)
   set_tests_properties(decoration-3d-smoke
-    PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 270)
+    PROPERTIES DEPENDS rendering-import-smoke RUN_SERIAL TRUE TIMEOUT 360)
 
   # 3D views made anew when their window changes (never carried into another
   # window) and let go in two steps, with real graphics.
@@ -2743,7 +2768,7 @@ install(FILES "${ARCHDOCK_RENDERING_BUILD_DIR}/RendererBuildConfig.qml"
 foreach(rendering_file IN LISTS ARCHDOCK_RENDERING_MODULE_FILES)
   get_filename_component(rendering_directory "${rendering_file}" DIRECTORY)
   install(
-    FILES "${ARCHDOCK_RENDERING_SOURCE_DIR}/${rendering_file}"
+    FILES "${ARCHDOCK_RENDERING_BUILD_DIR}/${rendering_file}"
     DESTINATION
       "${ARCHDOCK_QML_INSTALL_DIR}/ArchDock/Rendering/${rendering_directory}")
 endforeach()

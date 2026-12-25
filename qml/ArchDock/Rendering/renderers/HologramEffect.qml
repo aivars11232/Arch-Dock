@@ -22,8 +22,9 @@ Item {
     // The scan lines' spacing, in pixels.
     property real lineSpacing: 2
     property real seed: 0
-    // How much of the body shows between the lines (1 an icon's).
-    property real body: 1
+    // 1 keeps its colours and pattern as strong as the item's: a panel's or a
+    // stand's look (0 an icon, a light of its own).
+    property real keep: 0
     readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
 
     function part(name) {
@@ -67,7 +68,7 @@ Item {
         property real flicker: effect.flicker
         property real edges: 0.8
         property real seed: effect.seed
-        property real body: effect.body
+        property real keep: effect.keep
         // The part of the source's picture this item covers. As a layer's
         // effect, the glow's blur widens the layer's picture past the item
         // on every side to make room for itself (MultiEffect's padding), so

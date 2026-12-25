@@ -24,6 +24,8 @@ vec3 flowDirection(vec3 v)
     return squared > 0.0 ? v / sqrt(squared) : vec3(0.0);
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     vec2 flow1 = vec2(flowUv.x + flowOffset, flowUv.y);
@@ -101,4 +103,5 @@ void POST_PROCESS()
 {
     vec3 matt = DIFFUSE.rgb + EMISSIVE;
     COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
+    if (hologram > 0.5) COLOR_SUM = asLight(COLOR_SUM.rgb, 1.0, lightRim(VAR_WORLD_NORMAL, VAR_WORLD_POSITION));
 }

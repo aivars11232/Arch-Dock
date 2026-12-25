@@ -8,7 +8,7 @@ import QtQuick3D
 // light, the photographer's studio of its flat pictures mirrored in its
 // metal and lacquer, and each group of its lights glowing as bright as its
 // level says, so a group can pulse or blink on its own.
-CustomMaterial {
+LookMaterial {
     property TextureInput albedoMap: TextureInput {}
     property TextureInput finishMap: TextureInput {}
     property TextureInput shapeMap: TextureInput {}
@@ -68,8 +68,6 @@ CustomMaterial {
     // Appearance > Reflections), 1 or 0.
     property real reflections: 1
 
-    shadingMode: CustomMaterial.Shaded
-    cullMode: Material.BackFaceCulling
     vertexShader: "decoration-surface.vert"
     fragmentShader: "decoration-surface.frag"
 }

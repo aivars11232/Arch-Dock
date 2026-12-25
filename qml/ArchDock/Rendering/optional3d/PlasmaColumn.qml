@@ -5,7 +5,7 @@ import QtQuick3D
 // column of hot gas (DecorationSolid with part "plasma"), its threads of
 // current white hot, wandering and flickering, in a glow of the plasma's own
 // colour, the cooler gas between them see-through.
-CustomMaterial {
+LookMaterial {
     // The gas's colour and that of its hottest threads.
     property color plasmaColour: "#2e8dff"
     property color plasmaCore: "#f2fbff"

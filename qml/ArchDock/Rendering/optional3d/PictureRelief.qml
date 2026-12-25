@@ -10,7 +10,7 @@ import QtQuick3D
 // mesh says how far each point may rise (uv1's x, none at an open end; see
 // PlatformGeometry.reliefPlatform) and where the picture's v grows (its
 // binormals). The picture itself comes in `pictureMap`.
-CustomMaterial {
+LookMaterial {
     // Repeats of the picture along the band, and the length on the mesh of
     // one unit of its texture coordinates along the band and across it.
     property real repeatU: 1
@@ -45,8 +45,6 @@ CustomMaterial {
     property real reliefSmoothing: 0
     property TextureInput pictureMap: TextureInput {}
 
-    shadingMode: CustomMaterial.Shaded
-    cullMode: Material.BackFaceCulling
     vertexShader: "picture-relief.vert"
     fragmentShader: "picture-relief.frag"
 }

@@ -1,5 +1,34 @@
 # Arch Dock current state
 
+## A hologram keeps its look: colours, pattern, relief, motion — 2026-12-25 (after 0.1.1-57)
+
+A holographic panel, its decoration and holographic stands are their look made
+light. In Original colours, the default, each part is as coloured and as light
+or dark as on the solid panel; its relief is raised and lit; what moves on the
+solid panel (river, magma, lightning, plasma, a decoration's lights) moves on
+the hologram. Another colour set (Hologram > Colours) tints the same pattern.
+
+- One material for both. `LookMaterial` is the base of every surface the 3D
+  scene draws itself (`FlowingSurface`, `PictureRelief`, `DecorationSurface`,
+  `DecorationTube`, `PlasmaColumn`, `PlasmaStand`). With a `LookLight` (the
+  colours, clock, flicker and glow of a holographic panel or of holographic
+  stands) its shader works the surface out as it always does and hands the
+  result to `asLight`. `HologramLookSurface` does the same for looks that a
+  `PrincipledMaterial` draws (`IconStyle3D.values`).
+- `optional3d/as-light.glsl` holds `asLight`, once. A custom material's shader
+  cannot include a file, so CMake writes it into every shader that asks for it
+  (`@ARCHDOCK_AS_LIGHT@`, `ARCHDOCK_LIGHT_SHADERS`); the installed module comes
+  from the build folder for that reason.
+- The light hides 84 % of what lies behind it (`lightCover`), so colours stay
+  on a light desktop; the bodies drawn behind the light for that are gone, and
+  so are the second copies of a decoration.
+- Flat panels, bars and stands: `HologramEffect.keep` does it for an item's
+  picture. Icons, a light of their own, are drawn as before
+  (`HologramSurface`, `HologramSolid`, `HologramObject`, `keep` 0).
+
+Tests: `hologramsKeepTheirLook` (solid and hologram compared square by square,
+and moving), `hologramsKeepTheirColourOnALightDesktop`, `hologramsDrawAsLight`.
+
 ## A lightsaber's hilt slides along its panel — 2026-12-25 (after 0.1.1-57)
 
 The viewer takes hold of a blade's hilt on the desktop as it is and slides it:
@@ -47,12 +76,8 @@ white, whatever their colour. Icons had been given a body for that
 them, so their colours, lines and edges are seen on any desktop. On a dark one
 they look as they did.
 
-- Stands and the plain platform: a nearly black body of their own, drawn just
-  before their light (`mesh-pedestal-(facing-)hologram-body-`,
-  `mesh-platform-hologram-body`). The platform's hides nothing in depth.
-- A decoration drawn as light does both in one go: `HologramSurface.shade`
-  is how much a part hides itself, its light laid over that; nearer parts hide
-  what is behind them (`PanelDecoration3D`'s `HologramPart`).
+How: see the section above; every surface made light hides most of what lies
+behind it.
 
 Test: `hologramsKeepTheirColourOnALightDesktop`.
 
@@ -473,9 +498,8 @@ can be pressed for a moment where the new platform's front then covers it
   part too thin for them keeps the evened-out colour of its edge.
   `decoration-surface.frag` reads the maps sharp there and on the flat
   underside, with the relief's grain and the lights.
-- Stands: `decoration-stand.vert` and `decoration-stand-hologram.vert` fold
-  the piece over the stand's edge (`standFold`: top's height, depth over
-  width, how far in a side may read).
+- Stands: `decoration-stand.vert` folds the piece over the stand's edge
+  (`standFold`: top's height, depth over width, how far in a side may read).
 - Tests: `DecorationLightingTest::mapsRunOnDownTheWalls`,
   `tst_DecorationScene::test_wallsTurnBackUnderOrnaments`.
 
@@ -546,8 +570,8 @@ can be pressed for a moment where the new platform's front then covers it
 - `PanelScene.hiddenAway` is set by the host (`DockWindowPolicy`, the
   window's `concealed`, a bar's own hiding); `bladesOut` runs 0 to 1 after a
   pause of 160 ms, in 380 ms. `DecorationLayer` cuts the blade's piece at
-  the mouth and slides it out; in 3D `decoration-surface.vert` and
-  `hologram-folded.vert` do the same to the blade's vertices.
+  the mouth and slides it out; in 3D `decoration-surface.vert` does the same
+  to the blade's vertices.
 - A middle hilt parts the row: `LayoutEngine.metrics` (`hiltRoom`) and
   `segmentGeometry` (`hilt`), as long as `hiltRoomAt`. In a bar
   `placeBarHilt` looks for free room (`DecorationScene.freePlace`), then
@@ -1901,10 +1925,9 @@ Piece 22 (glow): `PanelScene3D.litPanelReach` is a holographic panel's own
 light brighter than white, which no hologram was, so in 3D none of their glow
 settings showed. The light comes from: `platformHologramRim`, the platform's
 rim a hair larger, drawn evenly bright (`HologramHalo`, `gathering` 0);
-`HologramSurface.glowStrength`, laid along the outline of a decoration drawn
-as light; and for a stand a shell round it (`standHologramGlow`), whose
-inside a body that only writes depth (`standHologramBody`) keeps from shining
-through the see-through stand. What stands under the stands is then drawn
+`LookLight.glowStrength`, laid along the outline of a decoration drawn as
+light; and for a stand a shell round it (`standHologramGlow`), whose inside
+the stand's own light, which writes depth, keeps from shining through. What stands under the stands is then drawn
 first (`underStandsBias`), so it still shows through them. Test:
 `holographicGlowShinesRoundPanelsAndStands`, which measures the light on the
 desktop round them (on the PC's graphics card; llvmpipe spreads none). A bar's
@@ -2062,9 +2085,8 @@ and kind) with `pedestalTop` (DecorationLayer base + groups, affine top
 mapping, turned only for faceted shapes), one `standBody` layer for the
 hologram, Float's phase 0..4. Wired through DockEntry, main.qml's live
 delegate, PanelScene's default delegate, LivePanelPreview and FolderTrack.
-3D holographic stands: StandDecoration3D `hologramMaterial`
-(`decoration-stand-hologram.vert`, usePicture/keepColour), chosen by
-`standShellMaterial` when `standHologramWearsDecoration`. PanelDecoration2D
+3D holographic stands: StandDecoration3D's own material as light (`light`,
+LookMaterial). PanelDecoration2D
 `level(group)`. Studio `standsWearDecoration(..., prefix)` on any tier that
 can wear a decoration, folder rows too. `standFinish` tint adds the
 material's own.
@@ -3087,12 +3109,11 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   renderer's `layer.effect`, a decoration through `panel-decoration-layer`
   (an item covering the decoration's reach), a stand through its canvas's
   layer. 3D (`PanelScene3D`): `optional3d/HologramSurface.qml`
-  (`hologram-surface.vert/.frag`, a Fresnel rim, screen-space scan lines;
-  `keepColour` for a decoration's own colours), `HologramLight.qml`
+  (`hologram-surface.vert/.frag`, a Fresnel rim, screen-space scan lines:
+  the icons), `LookMaterial.qml` (panels and stands), `HologramLight.qml`
   (`hologram-light.frag`, `mesh-hologram-light-N`), `HologramOpening.qml`
-  (`mesh-hologram-opening-*-N`), stand and platform shells, and a 3D
-  decoration's solid and tubes (`PanelDecoration3D.hologram`,
-  `hologram-folded.vert` folding with the platform). A 3D icon (Icons >
+  (`mesh-hologram-opening-*-N`), and a 3D
+  decoration's solid and tubes (`PanelDecoration3D.light`). A 3D icon (Icons >
   3D) as a hologram is its solid made of light, `optional3d/HologramSolid.qml`
   (`hologram-solid.vert/.frag`: drawn from both sides, the far side its
   outline only, a light from above the eye modelling the rounded parts,

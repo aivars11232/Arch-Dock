@@ -1029,6 +1029,7 @@ Item {
                         glowReach: root.standHologram.glowReach
                         lineSpacing: Math.max(1.5, root.logicalSize / 26)
                         seed: root.hologramSeed + 1.7
+                        keep: 1
                     }
                 }
                 property bool textureLoaded: false

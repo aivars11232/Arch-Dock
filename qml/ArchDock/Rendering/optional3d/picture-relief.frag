@@ -21,6 +21,8 @@ float reliefLuma(vec2 uv, vec2 dx, vec2 dy)
     return smoothstep(reliefLevel - span * 0.5, reliefLevel + span * 0.5, mix(luma, 1.0 - luma, reliefInvert));
 }
 
+@ARCHDOCK_AS_LIGHT@
+
 void MAIN()
 {
     vec2 uv = reliefUv;
@@ -93,4 +95,5 @@ void POST_PROCESS()
 {
     vec3 matt = DIFFUSE.rgb + EMISSIVE;
     COLOR_SUM.rgb = reflections > 0.5 ? min(COLOR_SUM.rgb, max(matt, vec3(1.0))) : matt;
+    if (hologram > 0.5) COLOR_SUM = asLight(COLOR_SUM.rgb, 1.0, lightRim(VAR_WORLD_NORMAL, VAR_WORLD_POSITION));
 }

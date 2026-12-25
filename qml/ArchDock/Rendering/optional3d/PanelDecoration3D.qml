@@ -12,8 +12,7 @@ import "../PlatformGeometry.js" as PlatformGeometry
 // other halfway all round its outline), and lit by the scene as it turns
 // (DecorationSurface). Its lights pulse, flicker, twinkle, blink or crackle
 // as on a flat panel; its motion is not drawn. On a holographic panel
-// (Panels > Hologram) it is drawn as light instead, its own colours made
-// light as the platform's would be (HologramSurface).
+// (Panels > Hologram) all of it is drawn as light (LookMaterial).
 // Placed in the platform's own frame (its units, y up, z out of its top),
 // its ground on the platform's top.
 Node {
@@ -61,18 +60,10 @@ Node {
     property real emissionScale: 1
     // Whether it mirrors the lamps and the room round it.
     property bool reflections: true
-    // Drawn as a hologram: HologramSurface's colours and `own`, its time,
-    // flicker and brightness, as the panel's platform wears them.
-    property bool hologram: false
-    property color hologramOutline: "#ffffff"
-    property color hologramInline: "#e6fdff"
-    property color hologramVolume: "#5aeaff"
-    property vector4d hologramOwn: Qt.vector4d(1, 1, 1, 0)
-    property real hologramTime: 0
-    property real hologramFlicker: 0
-    property real hologramBrightness: 1
-    property color hologramGlowColour: "#22d9ff"
-    property real hologramGlowStrength: 0
+    // The light it is drawn as on a holographic panel, the platform's own,
+    // and how bright its glow is.
+    property LookLight light: null
+    property real lightGlow: 0
     // How much of its blades of light is out of their hilt, 0 to 1, and where
     // they are (DecorationBaker.blades: the solid's pixels, y down).
     property real bladesOut: 1
@@ -259,16 +250,12 @@ Node {
     readonly property real plasmaFinish: plasma.finish === "rainbow" ? 1 : 0
     readonly property size mapSize: decorationBaker.mapSize.width > 0 ? decorationBaker.mapSize : Qt.size(1, 1)
 
-    // Its own colours, worn lit or as a hologram's.
-    DecorationTexture {
-        id: albedoTexture
-        baker: decorationBaker
-        map: "albedo"
-    }
     DecorationSurface {
         id: surfaceMaterial
+        light: root.light
+        lightGlowStrength: root.lightGlow
         reflections: root.reflections ? 1 : 0
-        albedoMap: TextureInput { texture: albedoTexture }
+        albedoMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "albedo" } }
         finishMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "finish" } }
         shapeMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "shape" } }
         lightsMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "lights" } }
@@ -328,82 +315,6 @@ Node {
         }
     }
 
-    // The bark of what is round all the way round.
-    DecorationTexture {
-        id: barkTexture
-        baker: decorationBaker
-        map: "tubeBark"
-        repeats: true
-    }
-    // As a hologram: the solid and its tubes see-through, their colours
-    // made light over a nearly black body (what is nearer hides what is
-    // behind it), folded with the platform.
-    component HologramPart: HologramSurface {
-        property real foldTurn: 0
-        property vector4d bladeWay: surfaceMaterial.bladeWay
-        property real bladesBack: surfaceMaterial.bladesBack
-        property real hiltHalfWidth: surfaceMaterial.hiltHalfWidth
-        property vector2d mapPerUnit: surfaceMaterial.mapPerUnit
-        vertexShader: "hologram-folded.vert"
-        usePicture: 1
-        keepColour: 1
-        seed: 0.37
-        body: 0.75
-        shade: 0.85
-        depthDrawMode: Material.AlwaysDepthDraw
-        cullMode: Material.BackFaceCulling
-    }
-    HologramPart {
-        id: hologramSolid
-        objectName: "mesh-platform-decoration-hologram"
-        picture: TextureInput { texture: albedoTexture }
-        foldTurn: surfaceMaterial.foldTurn
-        outlineColour: root.hologramOutline
-        inlineColour: root.hologramInline
-        volumeColour: root.hologramVolume
-        own: root.hologramOwn
-        time: root.hologramTime
-        flicker: root.hologramFlicker
-        brightness: root.hologramBrightness
-        glowColour: root.hologramGlowColour
-        glowStrength: root.hologramGlowStrength
-    }
-    HologramPart {
-        id: hologramTubes
-        objectName: "mesh-platform-decoration-tubes-hologram"
-        picture: TextureInput { texture: barkTexture }
-        foldTurn: hologramSolid.foldTurn
-        outlineColour: hologramSolid.outlineColour
-        inlineColour: hologramSolid.inlineColour
-        volumeColour: hologramSolid.volumeColour
-        own: hologramSolid.own
-        time: hologramSolid.time
-        flicker: hologramSolid.flicker
-        brightness: hologramSolid.brightness
-        glowColour: hologramSolid.glowColour
-        glowStrength: hologramSolid.glowStrength
-    }
-
-    HologramPart {
-        id: hologramPlasma
-        objectName: "mesh-platform-decoration-plasma-hologram"
-        usePicture: 0
-        ownColour: plasmaMaterial.plasmaColour
-        // Along the column, as its gas shows it.
-        rainbow: root.plasmaFinish
-        rainbowSpan: Number(root.plasma.round) || 64
-        foldTurn: hologramSolid.foldTurn
-        outlineColour: hologramSolid.outlineColour
-        inlineColour: hologramSolid.inlineColour
-        volumeColour: hologramSolid.volumeColour
-        own: hologramSolid.own
-        time: hologramSolid.time
-        flicker: hologramSolid.flicker
-        brightness: hologramSolid.brightness
-        glowColour: hologramSolid.glowColour
-        glowStrength: hologramSolid.glowStrength
-    }
-
     // The decoration's pixels are the scene's: the platform's units are
     // `unit` of them; its ground lies on the platform's top.
     Node {
@@ -415,7 +326,7 @@ Node {
             depthBias: root.depthBias
             visible: root.ready
             geometry: DecorationSolid { baker: decorationBaker }
-            materials: root.hologram ? hologramSolid : surfaceMaterial
+            materials: surfaceMaterial
         }
         // What is round all the way round (a trunk and its branches), as
         // tubes wearing their bark.
@@ -424,7 +335,7 @@ Node {
             depthBias: root.depthBias
             visible: root.ready
             geometry: DecorationSolid { baker: decorationBaker; part: "tubes" }
-            materials: root.hologram ? hologramTubes : tubeMaterial
+            materials: tubeMaterial
         }
         // Its blades of plasma.
         Model {
@@ -432,12 +343,14 @@ Node {
             depthBias: root.depthBias
             visible: root.ready && root.plasmaShown
             geometry: DecorationSolid { baker: decorationBaker; part: "plasma" }
-            materials: root.hologram ? hologramPlasma : plasmaMaterial
+            materials: plasmaMaterial
         }
     }
     PlasmaColumn {
         id: plasmaMaterial
         objectName: "platform-decoration-plasma"
+        light: root.light
+        lightGlowStrength: root.lightGlow
         plasmaColour: root.plasma.colour || "#2e8dff"
         plasmaCore: root.plasma.core || "#ffffff"
         columnRound: Number(root.plasma.round) || 0
@@ -452,8 +365,10 @@ Node {
     }
     DecorationTube {
         id: tubeMaterial
+        light: root.light
+        lightGlowStrength: root.lightGlow
         reflections: root.reflections ? 1 : 0
-        barkMap: TextureInput { texture: barkTexture }
+        barkMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeBark"; repeats: true } }
         reliefMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeRelief"; repeats: true } }
         capMap: TextureInput { texture: DecorationTexture { baker: decorationBaker; map: "tubeCap"; repeats: true } }
         hasRelief: decorationBaker.tubeReliefDepth > 0 ? 1 : 0
