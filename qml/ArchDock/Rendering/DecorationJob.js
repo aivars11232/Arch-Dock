@@ -209,7 +209,10 @@ function prepare(text) {
     let designedOut = 0, designedIn = 0
     if (input.fit) {
         const probeLayout = laidOut(input, halfWidth)
-        const probe = Scene.scene(decoration, probeLayout.path, halfWidth, probeLayout.slots, { choices: input.choices || ({}) })
+        // As without a launcher: its icon on the hilt, higher than the rest
+        // but never past the band, changes no other widget's room.
+        const probe = Scene.scene(decoration, probeLayout.path, halfWidth, probeLayout.slots,
+                                  { choices: Object.assign({}, input.choices, { launcher: "" }) })
         const reach = reachAcross(probe, input.path)
         const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
         const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)

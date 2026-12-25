@@ -1,5 +1,45 @@
 # Arch Dock current state
 
+## The application launcher is a part of a lightsaber's hilt — 2026-12-25 (after 0.1.1-57)
+
+On an Arch Dock bar wearing a blade of light, the application launcher's icon
+is the hilt's end piece, or its middle on the twin blade, made as solid as the
+rest of the hilt. Without a launcher there the hilt is as it was. Free panels
+and those Plasma holds have no launcher.
+
+- `DecorationCatalogue`: `hilt.launcher` (`at`, `size`) says where; parts
+  marked `launcher` (`true`, `"whole"`, `"plate"`, `false`) are drawn with a
+  launcher, with one whose icon holds together, with one in loose pieces, or
+  without one only (`DecorationScene.partsFor`). A part marked `opens` leaves
+  nothing of what lies under it.
+- `choices.launcher` carries the icon to `DecorationBaker`, which reads it on
+  the decorations' thread (`IconPicture`, shared with `IconModel`), puts one
+  in loose pieces on a plate (`isOnePiece`; dark under a light icon,
+  `lightnessOf`) and hands it to `bakeDecoration`: an element's `icon`
+  "picture" has its outline and colours, "shape" (a symbolic icon) its outline
+  alone, in the hilt's metal.
+- `PanelScene.hiltLauncherIcon` comes from the dock; only the bar's own
+  surface gets it (`barDecorationChoices`), not its stands. `barLauncherPlace`
+  tells the bar where the button stands. A middle hilt keeps no room for a
+  menu at the bar's start, and a launcher dropped on it stands in it
+  (`planMove`). In edit mode a spacer over it shows only the bar's own
+  see-through mark, not the full block Plasma's spacer draws.
+- `DecorationJob.prepare` measures the decoration as without a launcher: its
+  icon is higher than the hilt and would make the clock and the tray larger.
+
+Fault, since bars rest collapsed: one with a spacer or a tray on it stayed
+open once it had opened. The bar asked its widgets whether one is expanded, and
+those shown whole in the bar always say so. `BarHost` knows which windows are
+open and tells the bar (`BarWindow::setPopupOpen`, Bar.qml `popupOpen`).
+
+The glow's outermost light ended at the 3D view's border with a step of 3.3 of
+255 at full strength; `glow.frag` takes a trace (0.0004) off it: 2.0 (0.1.1-57:
+2.3).
+
+Tests: `test_aLaunchersIconIsAPartOfTheHilt`, `test_iconsStayOffAHilt`,
+`aPartTakesAnIconsShapeAndColours`, `anOpeningClearsWhatLiesUnderIt`,
+`whatAnIconsPictureShows`, `panelGlowShinesRoundThePanelNotThroughIt`.
+
 ## A round lightsaber on 3D edge panels — 2026-12-24 (after 0.1.1-57)
 
 A 3D panel Plasma holds presses all it wears to a quarter of its depth

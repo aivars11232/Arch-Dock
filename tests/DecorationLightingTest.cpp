@@ -97,7 +97,8 @@ private slots:
         const QJsonObject scene = QJsonDocument::fromJson(file.readAll()).object();
         QElapsedTimer timer;
         timer.start();
-        const DecorationBake bake = bakeDecoration(scene, materials(), 1);
+        // A third file: the icon a part of it is shaped as.
+        const DecorationBake bake = bakeDecoration(scene, materials(), 1, 3'000'000, {}, QImage(QString::fromLocal8Bit(parts.value(2))));
         qInfo("lit in %lld ms, layers %s", timer.elapsed(), qPrintable(QStringList(bake.layers.keys()).join(u',')));
         QVERIFY(bake.error.isEmpty());
         // The design pictures' background, the base and every layer over it.
@@ -141,6 +142,70 @@ private slots:
         const QColor top = pixel(bake, QStringLiteral("base"), {160, 41.5});
         const QColor bottom = pixel(bake, QStringLiteral("base"), {160, 78.5});
         QVERIFY(top.lightness() > bottom.lightness());
+    }
+
+    // A part shaped as an icon has the picture's outline and colours, upright
+    // and as large as its place holds; made of a material it keeps that.
+    void aPartTakesAnIconsShapeAndColours()
+    {
+        // Wider than tall: red on the left, blue on the right, with a notch
+        // out of its upper right corner.
+        QImage icon(80, 40, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(QColor(200, 30, 30));
+        QPainter painter(&icon);
+        painter.fillRect(40, 0, 40, 40, QColor(30, 40, 200));
+        painter.setCompositionMode(QPainter::CompositionMode_Clear);
+        painter.fillRect(60, 0, 20, 20, Qt::transparent);
+        painter.end();
+        QJsonObject part = rectangle(80, 40, 80, 80);
+        part.insert(QStringLiteral("role"), QStringLiteral("part"));
+        part.insert(QStringLiteral("icon"), QStringLiteral("picture"));
+        part.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#20c020")}});
+        const auto lit = [&](const QJsonObject &element, const QImage &picture) {
+            return bakeDecoration(sceneOf({element}, QRect(0, 0, 240, 160)), materials(), 1, 3'000'000, {}, picture);
+        };
+        const QString base = QStringLiteral("base");
+        const DecorationBake coloured = lit(part, icon);
+        QVERIFY2(coloured.error.isEmpty(), qPrintable(coloured.error));
+        // In the middle of its place, 80 by 40.
+        const QColor left = pixel(coloured, base, {95, 85}), right = pixel(coloured, base, {130, 90});
+        QVERIFY2(left.alpha() > 240 && left.red() > 2 * left.blue(), qPrintable(left.name(QColor::HexArgb)));
+        QVERIFY2(right.alpha() > 240 && right.blue() > 2 * right.red(), qPrintable(right.name(QColor::HexArgb)));
+        QVERIFY(pixel(coloured, base, {120, 50}).red() < 40 && pixel(coloured, base, {120, 50}).blue() < 40);
+        const QColor notch = pixel(coloured, base, {152, 66});
+        QVERIFY2(notch.red() < 40 && notch.blue() < 40, qPrintable(notch.name(QColor::HexArgb)));
+
+        part.insert(QStringLiteral("icon"), QStringLiteral("shape"));
+        const DecorationBake shaped = lit(part, icon);
+        const QColor metal = pixel(shaped, base, {95, 85});
+        QVERIFY2(metal.alpha() > 240 && metal.green() > 2 * metal.red(), qPrintable(metal.name(QColor::HexArgb)));
+        // Nothing is drawn of an icon that could not be read.
+        QVERIFY(pixel(lit(part, {}), base, {95, 85}).green() < 40);
+    }
+
+    // An opening leaves nothing of what lies under it, nor of its light, and
+    // everything of what comes after it.
+    void anOpeningClearsWhatLiesUnderIt()
+    {
+        QJsonObject under = rectangle(40, 40, 160, 80);
+        under.insert(QStringLiteral("role"), QStringLiteral("part"));
+        under.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#c03030")}});
+        QJsonObject opening = rectangle(80, 60, 80, 40);
+        opening.insert(QStringLiteral("role"), QStringLiteral("part"));
+        opening.insert(QStringLiteral("opens"), true);
+        QJsonObject over = rectangle(130, 60, 30, 40);
+        over.insert(QStringLiteral("role"), QStringLiteral("part"));
+        over.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#30c030")}});
+        const DecorationBake bake = bakeDecoration(
+            sceneOf({under, glowingDot({100, 80}, QStringLiteral("a")), opening, over}, QRect(0, 0, 240, 160)), materials(), 1);
+        QVERIFY2(bake.error.isEmpty(), qPrintable(bake.error));
+        const QString base = QStringLiteral("base");
+        QVERIFY(pixel(bake, base, {60, 80}).red() > 100);
+        const QColor open = pixel(bake, base, {100, 80});
+        QVERIFY2(open.red() < 40 && open.green() < 40, qPrintable(open.name(QColor::HexArgb)));
+        for (auto it = bake.layers.cbegin(); it != bake.layers.cend(); ++it)
+            if (it.key() != base) QVERIFY2(pixel(bake, it.key(), {100, 80}).alpha() < 40, qPrintable(it.key()));
+        QVERIFY(pixel(bake, base, {145, 80}).green() > 100);
     }
 
     void lensGivesItsOwnLightAndAHalo()

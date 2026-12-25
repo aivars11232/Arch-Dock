@@ -60,7 +60,7 @@
 //             s, t, on: "outer" | "inner", align, w, h, top, r, chamfer,
 //             angle, points, from, to, width, length, tip, bend, forks,
 //             fill, material, glow, stroke, gradient, opacity, z, shade, dim,
-//             depth, bevel, colour, ink, sheen, covers }] pieces standing on or round
+//             depth, bevel, colour, ink, sheen, covers, opens }] pieces standing on or round
 //           the band (a nacelle, a dome, a twig, a hilt); a "lens" is a glowing glass
 //           lens in its bezel, drawn by the renderer from its colour (one
 //           resting `dim`, 0 to 1, is darker glass that lights up under the
@@ -1684,7 +1684,7 @@ function partRings(part) {
                     .concat(ellipseArc(-w / 2 + r, y0 + h / 2, r, r, Math.PI / 2, 3 * Math.PI / 2, 12))]
         return [ellipseArc(0, y0 + h - r, r, r, 0, Math.PI, 12).concat(ellipseArc(0, y0 + r, r, r, Math.PI, 2 * Math.PI, 12))]
     }
-    if (kind === "box") {
+    if (kind === "box" || kind === "icon") {
         const x0 = -w / 2, x1 = w / 2, y1 = y0 + h
         const c = Math.min(Math.max(0, finite(part.chamfer, 0)), w / 2, h / 2)
         if (c > 0) return [[[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]]
@@ -1796,6 +1796,9 @@ function placedParts(decoration, runs, lay, length, closed, slots, halfWidth) {
                 sheen: part.sheen === true,
                 // no light under it shines through or round it
                 covers: part.covers === true,
+                // an opening through everything under it
+                opens: part.opens === true,
+                launcher: part.launcher,
                 gradient: gradient ? { inner: colourOf(decoration, gradient[0], "#ffffff"), outer: colourOf(decoration, gradient[1], "#000000") } : null,
                 opacity: clamp(finite(part.opacity, 1), 0, 1),
                 shade: String(part.shade || ""),

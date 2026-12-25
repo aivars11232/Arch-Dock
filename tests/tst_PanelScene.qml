@@ -667,6 +667,27 @@ TestCase {
         compare(one.barHiltSpan[0], 0)
         verify(one.barHiltSpan[1] > 3 * one.barWidgetRoom.start, one.barHiltSpan[1])
         compare(one.hiltRoomAt(1), 0, "its icons are clear of it already")
+        // The bar's launcher stands as that end piece, and only the hilt on
+        // the bar itself is made for it.
+        const half1 = one.barWidgetRoom.start
+        fuzzyCompare(one.barLauncherPlace.at, 0.72 * half1, 0.01)
+        fuzzyCompare(one.barLauncherPlace.size, 1.44 * half1, 0.01)
+        compare(one.barDecorationChoices.launcher, undefined)
+        one.hiltLauncherIcon = "start-here"
+        compare(one.barDecorationChoices.launcher, "start-here")
+        compare(one.decorationChoices.launcher, undefined)
+        compare(one.barEndCaps.start, 1.1 * half1)
+        // In the middle of a hilt there, and then no room is kept for it at
+        // the bar's start.
+        tryVerify(function() { return along.barLauncherPlace !== null }, 5000)
+        fuzzyCompare(along.barLauncherPlace.at, (along.barHiltSpan[0] + along.barHiltSpan[1]) / 2, 0.01)
+        compare(along.barEndCaps.start, 0)
+        compare(edge.barLauncherPlace, null, "no bar, no launcher")
+        const hull = createScene(Object.assign({ panelDefinition: definition({
+            panelDecoration: "raptor-hull", panelDecorationAnimation: false }) }, bar))
+        hull.hiltLauncherIcon = "start-here"
+        compare(hull.barDecorationChoices.launcher, undefined)
+        compare(hull.barLauncherPlace, null)
         // How light the bar is is not measured on the hilt alone.
         tryVerify(function() { return one.surfaceLightness >= 0 }, 5000)
         verify(one.surfaceLightness > 0.42, "a blade of light measured " + one.surfaceLightness)

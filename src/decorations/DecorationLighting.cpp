@@ -528,6 +528,11 @@ struct Element
     // Whether the lights under it give no halo either (a hilt a blade of
     // light runs through).
     bool covers = false;
+    // It leaves nothing of what lies under it.
+    bool opens = false;
+    // Its outline is the icon's, as large as fits in its shape, and so are
+    // its colours unless it is made of a material (`iconShapeOnly`).
+    bool icon = false, iconShapeOnly = false;
     float width = 1, radius = 0, height = 0.3f, bevel = 0.15f, period = 2.6f, feather = 0;
     float metal = 0, rough = 0.5f, coat = 0, opacity = 1, emissive = 0, glowGain = 1, strength = 0.8f;
     // How much of its light it gives at this moment (lights chasing along).
@@ -600,6 +605,9 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.overlay = object.value(QLatin1String("overlay")).toBool();
     e.sheen = object.value(QLatin1String("sheen")).toBool();
     e.covers = object.value(QLatin1String("covers")).toBool();
+    e.opens = object.value(QLatin1String("opens")).toBool();
+    e.icon = !object.value(QLatin1String("icon")).toString().isEmpty();
+    e.iconShapeOnly = object.value(QLatin1String("icon")).toString() == QLatin1String("shape");
     e.flame = object.value(QLatin1String("flame")).toBool();
     e.width = number(object, "width", 1) * float(scale);
     e.radius = number(object, "radius", 0) * float(scale);
@@ -749,6 +757,40 @@ QImage drawInto(int w, int h, const Element &e, QPointF origin, const QBrush &br
         painter.drawPath(e.shape);
     }
     return image;
+}
+
+// The icon as large as fits in the middle of the element's shape, upright,
+// drawn into that box.
+QImage drawIcon(int w, int h, const Element &e, QPointF origin, const QImage &icon)
+{
+    QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    const QRectF place = e.shape.boundingRect().translated(-origin);
+    const QSizeF size = QSizeF(icon.size()).scaled(place.size(), Qt::KeepAspectRatio);
+    if (icon.isNull() || size.isEmpty()) return image;
+    // Made small first, each pixel the mean of those it stands for.
+    const QImage small = icon.scaled(size.toSize().expandedTo(QSize(1, 1)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(place.center() - QPointF(size.width(), size.height()) / 2, size), small);
+    return image;
+}
+
+// A drawn picture's colours, as if nothing of it were see-through.
+std::vector<Rgb> coloursOf(const QImage &image)
+{
+    std::vector<Rgb> colours(std::size_t(image.width()) * image.height());
+    for (int y = 0; y < image.height(); ++y)
+    {
+        const QRgb *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+        {
+            const float al = std::max(1e-4f, float(qAlpha(line[x])) / 255.0f);
+            colours[std::size_t(y) * image.width() + x] = {float(qRed(line[x])) / 255.0f / al, float(qGreen(line[x])) / 255.0f / al,
+                                                           float(qBlue(line[x])) / 255.0f / al};
+        }
+    }
+    return colours;
 }
 
 // The outline a stroke covers, as a shape to fill.
@@ -995,7 +1037,7 @@ struct Field
 // light: "empty-scene", or "cancelled" when `cancelled` says the pictures
 // are no longer wanted.
 QString buildField(Field &field, const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                   qsizetype maximumPixels, const std::function<bool()> &cancelled)
+                   qsizetype maximumPixels, const std::function<bool()> &cancelled, const QImage &icon = {})
 {
     const QJsonObject boundsObject = scene.value(QLatin1String("bounds")).toObject();
     const QRect bounds(int(std::floor(boundsObject.value(QLatin1String("x")).toDouble())),
@@ -1081,8 +1123,33 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             const QRgb *line = reinterpret_cast<const QRgb *>(coverImage.constScanLine(y));
             for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] = float(qAlpha(line[x])) / 255.0f;
         }
+        // An icon's outline inside that, and its colours.
+        const QImage iconImage = e.icon ? drawIcon(w, h, e, origin, icon) : QImage();
+        if (e.icon)
+            for (int y = 0; y < h; ++y)
+            {
+                const QRgb *line = reinterpret_cast<const QRgb *>(iconImage.constScanLine(y));
+                for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] *= float(qAlpha(line[x])) / 255.0f;
+            }
         std::vector<uint8_t> inside(n);
         for (std::size_t i = 0; i < n; ++i) inside[i] = cover[i] > 0.5f;
+        if (e.opens)
+        {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                {
+                    const float left = 1 - cover[std::size_t(y) * w + x];
+                    if (left >= 1) continue;
+                    const std::size_t at = std::size_t(y0 + y) * W + x0 + x;
+                    for (Plane *plane : {&A, &HEIGHT, &METAL, &COAT, &OWN, &BODY, &LIGHT, &LINE}) plane->data[at] *= left;
+                    for (int k = 0; k < 3; ++k) INK.data[at * 3 + k] *= left;
+                    for (LightGroup &each : groups)
+                        for (Plane *under : {&each.emission, &each.glow, &each.halo})
+                            if (!under->data.empty())
+                                for (int k = 0; k < 3; ++k) under->data[at * 3 + k] *= left;
+                }
+            continue;
+        }
         if (e.feather > 0)
         {
             // A soft outline: the coverage fades over `feather` inside the
@@ -1109,7 +1176,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         std::vector<Rgb> colour(n, e.colour);
         std::vector<float> relief;
         float reliefScale = 0;
-        if (!e.texture.isEmpty())
+        if (e.icon && !e.iconShapeOnly) colour = coloursOf(iconImage);
+        else if (!e.texture.isEmpty())
         {
             const bool alongBand = e.strip || (e.grain && e.role != QLatin1String("part"));
             // Each as large as it is drawn (drawAlongBand's and tiled's scale).
@@ -1144,18 +1212,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             };
             const QImage colourImage = alongBand ? drawAlongBand(w, h, e, origin, picture, band, hw, tiled(picture))
                                                  : drawInto(w, h, e, origin, tiled(picture));
-            for (int y = 0; y < h; ++y)
-            {
-                const QRgb *line = reinterpret_cast<const QRgb *>(colourImage.constScanLine(y));
-                for (int x = 0; x < w; ++x)
-                {
-                    const float al = std::max(1e-4f, float(qAlpha(line[x])) / 255.0f);
-                    Rgb c{float(qRed(line[x])) / 255.0f / al, float(qGreen(line[x])) / 255.0f / al,
-                          float(qBlue(line[x])) / 255.0f / al};
-                    if (e.tint) for (int k = 0; k < 3; ++k) c[k] *= (*e.tint)[k];
-                    colour[std::size_t(y) * w + x] = c;
-                }
-            }
+            colour = coloursOf(colourImage);
+            if (e.tint) for (Rgb &c : colour) for (int k = 0; k < 3; ++k) c[k] *= (*e.tint)[k];
             if (!heights.isNull())
             {
                 const QImage reliefImage = alongBand ? drawAlongBand(w, h, e, origin, heights, band, hw, tiled(heights))
@@ -1178,17 +1236,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             QRadialGradient gradient(e.gradientCentre, e.gradientRadius);
             gradient.setColorAt(0, QColor::fromRgbF(e.gradientInner[0], e.gradientInner[1], e.gradientInner[2]));
             gradient.setColorAt(1, QColor::fromRgbF(e.gradientOuter[0], e.gradientOuter[1], e.gradientOuter[2]));
-            const QImage image = drawInto(w, h, e, origin, QBrush(gradient));
-            for (int y = 0; y < h; ++y)
-            {
-                const QRgb *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
-                for (int x = 0; x < w; ++x)
-                {
-                    const float al = std::max(1e-4f, float(qAlpha(line[x])) / 255.0f);
-                    colour[std::size_t(y) * w + x] = {float(qRed(line[x])) / 255.0f / al, float(qGreen(line[x])) / 255.0f / al,
-                                                      float(qBlue(line[x])) / 255.0f / al};
-                }
-            }
+            colour = coloursOf(drawInto(w, h, e, origin, QBrush(gradient)));
         }
 
         // The viewer's colours: a material moved to the chosen colour (its
@@ -1593,11 +1641,11 @@ void smoothNotches(Field &f, float radius)
 } // namespace
 
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                              qsizetype maximumPixels, const std::function<bool()> &cancelled)
+                              qsizetype maximumPixels, const std::function<bool()> &cancelled, const QImage &icon)
 {
     DecorationBake bake;
     Field field;
-    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled);
+    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icon);
     bake.bounds = field.bounds;
     bake.scale = field.scale;
     if (!failed.isEmpty())

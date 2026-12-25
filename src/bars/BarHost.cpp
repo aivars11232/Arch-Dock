@@ -667,6 +667,7 @@ void BarHost::evaluateBars()
         input.dodgeAnyWindow = true;
         input.locks.pointerInside = bar->pointerInside();
         input.locks.popupOpen = popupOpen(bar);
+        bar->setPopupOpen(input.locks.popupOpen);
         // Panel Studio edits this bar: it stays shown, so its changes show.
         input.locks.editMode = record.heldShown;
         const bool conceal = ArchDock::decidePanelVisibility(input) == ArchDock::PanelVisibilityDecision::Conceal;

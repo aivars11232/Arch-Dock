@@ -1,0 +1,111 @@
+#include "IconPicture.h"
+
+#include <QIcon>
+#include <QImageReader>
+#include <QUrl>
+
+#include <algorithm>
+#include <vector>
+
+namespace ArchDock
+{
+
+IconPictureSource iconPictureSource(const QString &icon)
+{
+    if (icon.isEmpty()) return {};
+    const QUrl url(icon);
+    if (url.isLocalFile()) return {url.toLocalFile(), {}};
+    if (url.scheme() == QLatin1String("qrc")) return {QLatin1Char(':') + url.path(), {}};
+    if (icon.startsWith(QLatin1Char('/')) || icon.startsWith(QLatin1Char(':'))) return {icon, {}};
+    if (!url.scheme().isEmpty()) return {};
+    return {{}, QIcon::fromTheme(icon).pixmap(QSize(iconPictureSide, iconPictureSide), 1.0).toImage()};
+}
+
+QImage iconPicture(const IconPictureSource &source)
+{
+    if (source.file.isEmpty()) return source.themed;
+    QImageReader reader(source.file);
+    // A drawing (an SVG) is drawn at the size it is wanted at.
+    const QSize size = reader.size();
+    if (size.isValid() && reader.format().startsWith("svg"))
+        reader.setScaledSize(size.scaled(iconPictureSide, iconPictureSide, Qt::KeepAspectRatio));
+    return reader.read();
+}
+
+QImage withoutEmptyRoom(const QImage &picture)
+{
+    if (picture.isNull()) return {};
+    const QImage whole = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int left = whole.width(), right = -1, top = whole.height(), bottom = -1;
+    for (int y = 0; y < whole.height(); ++y)
+    {
+        const QRgb *line = reinterpret_cast<const QRgb *>(whole.constScanLine(y));
+        for (int x = 0; x < whole.width(); ++x)
+        {
+            // Fainter is a drawing's soft shadow, not the drawing.
+            if (qAlpha(line[x]) < 32) continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = y;
+        }
+    }
+    return right < left ? QImage() : whole.copy(QRect(QPoint(left, top), QPoint(right, bottom)));
+}
+
+bool isOnePiece(const QImage &picture)
+{
+    if (picture.isNull()) return false;
+    const QImage small = picture.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_Alpha8);
+    const int W = small.width(), H = small.height();
+    std::vector<uint8_t> left(std::size_t(W) * H);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) left[std::size_t(y) * W + x] = small.constScanLine(y)[x] > 96;
+    // Each piece filled from its first pixel on, and counted.
+    int whole = 0, largest = 0;
+    std::vector<int> open;
+    for (int start = 0; start < W * H; ++start)
+    {
+        if (!left[std::size_t(start)]) continue;
+        int size = 0;
+        left[std::size_t(start)] = 0;
+        open.push_back(start);
+        while (!open.empty())
+        {
+            const int at = open.back(), x = at % W, y = at / W;
+            open.pop_back();
+            ++size;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    const int X = x + dx, Y = y + dy;
+                    if (X < 0 || Y < 0 || X >= W || Y >= H || !left[std::size_t(Y) * W + X]) continue;
+                    left[std::size_t(Y) * W + X] = 0;
+                    open.push_back(Y * W + X);
+                }
+        }
+        whole += size;
+        largest = std::max(largest, size);
+    }
+    return whole > 0 && largest >= 0.92 * whole;
+}
+
+float lightnessOf(const QImage &picture)
+{
+    const QImage small = picture.scaled(48, 48, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    double light = 0, whole = 0;
+    for (int y = 0; y < small.height(); ++y)
+    {
+        const QRgb *line = reinterpret_cast<const QRgb *>(small.constScanLine(y));
+        for (int x = 0; x < small.width(); ++x)
+        {
+            light += 0.299 * qRed(line[x]) + 0.587 * qGreen(line[x]) + 0.114 * qBlue(line[x]);
+            whole += qAlpha(line[x]);
+        }
+    }
+    return whole > 0 ? float(light / whole) : 0;
+}
+
+} // namespace ArchDock

@@ -438,6 +438,7 @@ qt_add_qml_module(archdock-decorations SHARED
           src/decorations/DecorationBaker.h src/decorations/DecorationBaker.cpp
           src/decorations/DecorationLayer.h src/decorations/DecorationLayer.cpp
           src/decorations/RecentlyUsed.h src/decorations/IconSolidSource.h
+          src/decorations/IconPicture.h src/decorations/IconPicture.cpp
           src/decorations/IconModel.h src/decorations/IconModel.cpp
           src/decorations/IconCutter.h src/decorations/IconCutter.cpp)
 target_link_libraries(archdock-decorations PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick archdock-iconobject)
@@ -828,6 +829,7 @@ if(BUILD_TESTING)
   # stand-in helper, kept in the cache, laid in the picture's frame.
   qt_add_executable(icon-model-test tests/IconModelTest.cpp
     src/decorations/IconSolidSource.h src/decorations/IconModel.h src/decorations/IconModel.cpp
+    src/decorations/IconPicture.h src/decorations/IconPicture.cpp
     src/decorations/IconCutter.h src/decorations/IconCutter.cpp
     src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp)
   target_include_directories(icon-model-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)

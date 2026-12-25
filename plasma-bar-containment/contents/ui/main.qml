@@ -120,10 +120,8 @@ ContainmentItem {
         return places
     }
     function pushWidgetPlaces() {
-        const places = root.widgetPlaces()
-        root.widgetOpen = places.some(place => place.expanded)
         if (root.dockApplet)
-            root.dockApplet.barWidgetPlaces = places
+            root.dockApplet.barWidgetPlaces = root.widgetPlaces()
     }
     function queueWidgetPlaces() { Qt.callLater(root.pushWidgetPlaces) }
     // A bar that rests collapsed opens where the pointer touches it and stays
@@ -131,7 +129,9 @@ ContainmentItem {
     // open: the dock, under the widgets, feels neither on its own.
     readonly property bool wantsEdgePointer: dockApplet !== null && dockApplet.barOpensToPointer === true
     readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
-    property bool widgetOpen: false
+    // Asked of the windows, not of the widgets: one shown whole in the bar (a
+    // spacer, the tray) calls itself expanded all the time.
+    readonly property bool widgetOpen: parent !== null && parent.popupOpen === true
     Binding {
         when: root.dockApplet !== null && root.dockApplet.barPointerInside !== undefined
         target: root.dockApplet
@@ -220,7 +220,7 @@ ContainmentItem {
     // bar's order that takes any room. Moved further along the bar, it is one
     // of its widgets.
     readonly property Item launcherSlot: {
-        if (endCaps.start <= 0)
+        if (endCaps.start <= 0 && !launcherPlace)
             return null
         let first = null
         for (const child of row.children)
@@ -228,6 +228,14 @@ ContainmentItem {
                 first = child
         return first && first.plasmaApplet && launcherPlugins.includes(String(first.plasmaApplet.pluginName)) ? first : null
     }
+    // On a blade of light it stands as a part of the hilt, as large as that is
+    // thick ({ at, size } along the bar, null in any other look): in the place
+    // of the hilt's end piece at the bar's start, or in the middle of a hilt
+    // farther on, and then no room is kept for it at the bar's start.
+    readonly property var launcherPlace: dockApplet && dockApplet.barLauncherPlace ? dockApplet.barLauncherPlace : null
+    readonly property bool launcherAtStart: launcherSlot !== null && endCaps.start > 0
+    // Where along the bar its place ends.
+    readonly property real launcherEnd: launcherPlace ? launcherPlace.at + launcherPlace.size / 2 : endCaps.start
     // Edit mode: the strip after a widget that holds its buttons.
     readonly property real editStrip: editing ? 22 : 0
     // Icons stand on a blade's light, not on the hilt at the bar's start
@@ -435,16 +443,19 @@ ContainmentItem {
     // The look's end pieces are the bar's application menu and the system
     // tray's button for the icons it hides (^): each stands in the middle of
     // its piece, half as large as the bar is deep, the menu with its own
-    // icon, the tray's button the tray's own.
+    // icon, the tray's button the tray's own. On a blade's hilt the menu is
+    // that piece itself (`launcherPlace`).
     readonly property real capButton: Math.round(Math.min(root.vertical ? root.width : root.height,
         Math.max(endCaps.start, endCaps.end)) / 2)
     Item {
         id: startCap
         visible: root.launcherSlot !== null
-        width: root.capButton
-        height: root.capButton
-        x: root.vertical ? (root.width - width) / 2 : Math.max(0, (root.endCaps.start - width) / 2)
-        y: root.vertical ? Math.max(0, (root.endCaps.start - height) / 2) : (root.height - height) / 2
+        readonly property real along: Math.max(0, (root.launcherPlace ? 2 * root.launcherPlace.at
+                                                                      : root.endCaps.start) / 2 - width / 2)
+        width: root.launcherPlace ? Math.round(root.launcherPlace.size) : root.capButton
+        height: width
+        x: root.vertical ? (root.width - width) / 2 : along
+        y: root.vertical ? along : (root.height - height) / 2
         z: root.movingSlot !== null && root.movingSlot === root.launcherSlot ? 10 : 0
         transform: Translate {
             x: root.vertical || !root.launcherSlot ? 0 : root.launcherSlot.dragShift
@@ -501,16 +512,16 @@ ContainmentItem {
     EditButton {
         visible: root.editing && root.launcherSlot !== null && root.launcherSlot.settingsAction !== null
             && root.launcherSlot.settingsAction.enabled
-        x: root.vertical ? root.width / 2 + 2 : root.endCaps.start + 2
-        y: root.vertical ? root.endCaps.start + 2 : root.height / 2 + 2
+        x: root.vertical ? root.width / 2 + 2 : root.launcherEnd + 2
+        y: root.vertical ? root.launcherEnd + 2 : root.height / 2 + 2
         color: Kirigami.Theme.highlightColor
         iconName: "configure"
         onClicked: root.launcherSlot.settingsAction.trigger()
     }
     EditButton {
         visible: root.editing && root.launcherSlot !== null
-        x: root.vertical ? root.width / 2 - 20 : root.endCaps.start + 2
-        y: root.vertical ? root.endCaps.start + 2 : root.height / 2 - 20
+        x: root.vertical ? root.width / 2 - 20 : root.launcherEnd + 2
+        y: root.vertical ? root.launcherEnd + 2 : root.height / 2 - 20
         color: Kirigami.Theme.negativeTextColor
         iconName: "window-close"
         onClicked: root.removeSlot(root.launcherSlot)
@@ -695,7 +706,9 @@ ContainmentItem {
                 when: slot.applet !== null
                 target: slot.applet
                 property: "opacity"
-                value: slot.iconDrawnByDock ? 0 : 1
+                // Nor is the full block a spacer draws in edit mode: it would
+                // hide a hilt under it. The bar marks the spacer itself.
+                value: slot.iconDrawnByDock || (slot.spacer && root.editing) ? 0 : 1
                 restoreMode: Binding.RestoreBindingOrValue
             }
             readonly property bool hovered: slotHover.hovered
@@ -873,7 +886,7 @@ ContainmentItem {
             }
             // Something stands before it: a widget or group, or the menu on
             // the look's start.
-            readonly property bool widgetBefore: root.firstSlot !== slot || root.launcherSlot !== null
+            readonly property bool widgetBefore: root.firstSlot !== slot || root.launcherAtStart
             // Inside the panel the dock draws: clear of its ends (a group of
             // icons too: its place is as long as its icons, with no padding
             // of the dock's own), and a widget clear of its sides. The tray's
@@ -889,7 +902,7 @@ ContainmentItem {
             // Before it: the fixed room there, and the free room it keeps
             // from where it was dropped.
             readonly property real gap: Number(root.appletGaps[token] || 0)
-            readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherSlot !== null,
+            readonly property real lead: root.leadOf(slot, root.firstSlot === slot, root.launcherAtStart,
                 slot.group && root.hiltEnd > 0 ? root.lengthBefore(slot) : 0) + gap
             readonly property real trail: roomAfter + editRoom
             Layout.leftMargin: root.vertical ? roomSideStart : lead
@@ -1059,7 +1072,8 @@ ContainmentItem {
                 continue
             if (child === root.launcherSlot) {
                 spans.push({ slot: child, start: -Infinity,
-                             end: root.vertical ? startCap.y + startCap.height : startCap.x + startCap.width })
+                             end: !root.launcherAtStart ? 0
+                                 : root.vertical ? startCap.y + startCap.height : startCap.x + startCap.width })
                 continue
             }
             if (!child.visible)
@@ -1091,7 +1105,7 @@ ContainmentItem {
     // How far in from the bar's ends its widgets stand: clear of the menu
     // and the tray's button on the panel's ends.
     readonly property real alongStart: Math.max(Number(widgetRoom.start || 0),
-        launcherSlot ? Number(endCaps.start || 0) + editStrip : 0)
+        launcherAtStart ? Number(endCaps.start || 0) + editStrip : 0)
     readonly property real alongEnd: (vertical ? row.height : row.width)
         - Math.max(Number(widgetRoom.end || 0), trayApplet ? Number(endCaps.end || 0) : 0)
     // The bar's widgets and groups of icons but `moving` where they stand
@@ -1152,6 +1166,18 @@ ContainmentItem {
     }
     function planMove(moving, shift, pointer) {
         const spans = root.drawnSpans(moving)
+        // A launcher dropped on a hilt in the bar's middle stands in it, as
+        // one dropped at the bar's start does in a hilt there: first in the
+        // bar's order.
+        if (root.hiltSpan && root.hiltEnd <= 0 && root.launcherPlace
+                && (!root.launcherSlot || root.launcherSlot === moving)
+                && moving.plasmaApplet && root.launcherPlugins.includes(String(moving.plasmaApplet.pluginName))
+                && pointer >= Number(root.hiltSpan[0]) && pointer <= Number(root.hiltSpan[1])) {
+            const kept = Object.assign({}, root.appletGaps)
+            kept[moving.token] = 0
+            return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: kept,
+                     at: root.launcherPlace.at }
+        }
         // The menu on the start piece takes its own length once it stands
         // among the widgets.
         const onCap = moving === root.launcherSlot
@@ -1177,7 +1203,7 @@ ContainmentItem {
             // before it past the fixed room there.
             const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
                 .sort((a, b) => a.start - b.start)
-            const capHeld = root.launcherSlot !== null && root.launcherSlot !== moving
+            const capHeld = root.launcherAtStart && root.launcherSlot !== moving
             const gaps = {}
             sequence.forEach((span, k) => {
                 const before = k > 0 ? sequence[k - 1].end : 0

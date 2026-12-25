@@ -1,6 +1,7 @@
 #include "DecorationBaker.h"
 
 #include "DecorationWorker.h"
+#include "IconPicture.h"
 #include "LightMesh.h"
 
 #include <QCoreApplication>
@@ -55,6 +56,9 @@ struct Request
     int triangles = 60000;
     int generation = 0;
     std::shared_ptr<std::atomic<int>> wanted;
+    // The application launcher's icon, where a part of the decoration is
+    // shaped as it (choices.launcher).
+    ArchDock::IconPictureSource icon;
     QPointer<DecorationBaker> baker;
 };
 
@@ -352,14 +356,32 @@ void cutToOutline(ArchDock::DecorationBake &bake, const QPainterPath &outline)
     }
 }
 
+// What the scripts ask of the launcher's icon: without a picture the
+// decoration is drawn as without a launcher, and an icon in loose pieces
+// stands on a plate (`launcherPlate`), dark for a light one.
+void tellOfIcon(QString &input, const QImage &icon)
+{
+    QJsonObject object = QJsonDocument::fromJson(input.toUtf8()).object();
+    QJsonObject choices = object.value(QLatin1String("choices")).toObject();
+    if (icon.isNull())
+        choices.remove(QStringLiteral("launcher"));
+    else if (!ArchDock::isOnePiece(icon))
+        choices.insert(QStringLiteral("launcherPlate"),
+                       ArchDock::lightnessOf(icon) > 0.6f ? QStringLiteral("dark") : QStringLiteral("light"));
+    object.insert(QStringLiteral("choices"), choices);
+    input = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
 // On the worker's thread: the decoration's frames worked out and lit one
 // after another, each handed back as soon as it is lit.
-void bake(ArchDock::DecorationScripts &scripts, const Request &request)
+void bake(ArchDock::DecorationScripts &scripts, Request request)
 {
-    const auto cancelled = [request]() {
-        return ArchDock::DecorationWorker::stopping() || request.wanted->load() != request.generation;
+    const auto cancelled = [wanted = request.wanted, generation = request.generation]() {
+        return ArchDock::DecorationWorker::stopping() || wanted->load() != generation;
     };
     if (cancelled()) return;
+    const QImage icon = ArchDock::withoutEmptyRoom(ArchDock::iconPicture(request.icon));
+    if (request.input.contains(QLatin1String("\"launcher\""))) tellOfIcon(request.input, icon);
     const auto fail = [&request](const QString &error) {
         ArchDock::DecorationBake failed;
         failed.error = error;
@@ -413,7 +435,7 @@ void bake(ArchDock::DecorationScripts &scripts, const Request &request)
         }
         const DecorationBaker::Places places = placesIn(scene);
         ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
-            scene, request.directory + QStringLiteral("/materials"), request.scale, frames ? framePixels : stillPixels, cancelled);
+            scene, request.directory + QStringLiteral("/materials"), request.scale, frames ? framePixels : stillPixels, cancelled, icon);
         if (lit.error == QLatin1String("cancelled")) return;
         if (!outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, outline);
         deliver(request, index, count, loop, halfWidth, reach, designed, places, lit);
@@ -645,6 +667,8 @@ void DecorationBaker::start()
     request.triangles = m_triangles;
     request.generation = generation;
     request.wanted = m_wanted;
+    request.icon = ArchDock::iconPictureSource(
+        input.value(QLatin1String("choices")).toObject().value(QLatin1String("launcher")).toString());
     request.baker = this;
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }

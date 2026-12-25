@@ -53,6 +53,9 @@ Item {
     // Whatever it points at in the bar, the item round it all feels it.
     readonly property bool pointerOnBar: barHover.hovered
     HoverHandler { id: barHover }
+    // Whether a window the bar opened is open (a widget's popup, a menu), set
+    // by the bar host.
+    property bool popupOpen: false
 
     onContainmentChanged: {
         if (!containment)

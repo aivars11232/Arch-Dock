@@ -526,6 +526,9 @@ private slots:
             QVERIFY(!drives.answers(QStringLiteral("/srv/files")));
         }
         QCOMPARE(drive->asked.load(), 1);
+        // It says no, for which it would be asked again if anyone were left
+        // to tell. (A late yes is asked about once more in any case.)
+        drive->usable = false;
         drive->answers.release(1);
         QTest::qWait(50);
         QCOMPARE(drive->asked.load(), 1);

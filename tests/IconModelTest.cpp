@@ -6,6 +6,7 @@
 #include "DecorationWorker.h"
 #include "IconCutter.h"
 #include "IconModel.h"
+#include "IconPicture.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -104,6 +105,39 @@ private slots:
     // lies: here the scene's middle half, so 40 across becomes 20, the
     // depth 10 becomes 5, and where on the picture each point lies becomes
     // where on the square.
+    // What a decoration asks of an icon it is shaped as: its picture without
+    // the empty room round it, whether it holds together, and how light it is.
+    void whatAnIconsPictureShows()
+    {
+        const auto drawn = [](const QList<QRectF> &pieces, QColor colour) {
+            QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            for (const QRectF &piece : pieces) painter.fillRect(piece, colour);
+            return image;
+        };
+        const QImage one = drawn({{30, 60, 120, 80}}, Qt::white);
+        QCOMPARE(withoutEmptyRoom(one).size(), QSize(120, 80));
+        QVERIFY(withoutEmptyRoom(drawn({}, Qt::white)).isNull());
+        QVERIFY(withoutEmptyRoom({}).isNull());
+        QVERIFY(isOnePiece(one));
+        QVERIFY(isOnePiece(drawn({{30, 60, 120, 80}, {180, 180, 8, 8}}, Qt::white))); // a speck beside it
+        QVERIFY(!isOnePiece(drawn({{10, 10, 60, 60}, {110, 110, 60, 60}}, Qt::white)));
+        QVERIFY(!isOnePiece({}));
+        QVERIFY(lightnessOf(one) > 0.95f);
+        QVERIFY(lightnessOf(drawn({{30, 60, 120, 80}}, Qt::black)) < 0.05f);
+
+        const QString file = picture(QStringLiteral("own.png"), Qt::red);
+        for (const QString &icon : {file, QUrl::fromLocalFile(file).toString()})
+        {
+            const IconPictureSource source = iconPictureSource(icon);
+            QCOMPARE(source.file, file);
+            QCOMPARE(iconPicture(source).size(), QSize(300, 200));
+        }
+        QVERIFY(iconPictureSource({}).isEmpty());
+        QVERIFY(iconPictureSource(QStringLiteral("https://example.org/icon.png")).isEmpty());
+    }
+
     void madeOnceAndLaidInTheFrame()
     {
         IconModel model;

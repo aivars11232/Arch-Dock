@@ -3295,12 +3295,12 @@ private slots:
         QTRY_VERIFY(objectValue(viewport->property("environment"))->property("glowEnabled").toBool());
         QCOMPARE(renderer->property("bloomLevels").toInt(), 6);
         // Only the halvings its reach asks for are drawn: two passes each,
-        // the wide ones' sum (past three), the near ones' and the last.
+        // one that adds it to the next finer, and the last.
         const auto glowPasses = [&] {
             const QQmlListReference effects(objectValue(viewport->property("environment")), "effects");
             return effects.count() == 1 ? QQmlListReference(effects.at(0), "passes").count() : 0;
         };
-        QCOMPARE(glowPasses(), 6 * 2 + 3);
+        QCOMPARE(glowPasses(), 6 * 3);
         QTest::qWait(500);
         const int lit = greenLightPast(unlit * 1.3 + 300);
         QVERIFY2(lit > unlit * 1.3 + 300,
@@ -3310,12 +3310,12 @@ private slots:
         // reaching further out of the stands, and the view leaving room.
         scene->setProperty("reach", 0.0);
         QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 3);
-        QCOMPARE(glowPasses(), 3 * 2 + 2);
+        QCOMPARE(glowPasses(), 3 * 3);
         QTest::qWait(500);
         const int near = greenLight();
         scene->setProperty("reach", 1.0);
         QTRY_COMPARE(renderer->property("bloomLevels").toInt(), 7);
-        QCOMPARE(glowPasses(), 7 * 2 + 3);
+        QCOMPARE(glowPasses(), 7 * 3);
         QTest::qWait(500);
         const int far = greenLightPast(near * 1.2);
         QVERIFY2(far > near * 1.2,

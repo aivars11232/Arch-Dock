@@ -10,10 +10,15 @@
 // the icons at its start and end (a hilt, a broom's straw), in half-widths
 // of the band; `hilt` says where a blade of light leaves its hilt (`mouth`
 // half-widths past the band's start, or either way from its middle), out of
-// which it opens as a hidden panel shows itself, and the length in whose
-// middle a hilt's end piece lies (`cap`, a bar's place for its application
-// menu); `folds` folds a paper body; `classic` marks the first designs,
-// whose textures keep their own grain direction and scale.
+// which it opens as a hidden panel shows itself, the length in whose middle
+// a hilt's end piece lies (`cap`), and where a bar's application launcher
+// is a part of the hilt (`launcher`: `at` from the band's start, or from the
+// middle of a hilt there, and its `size`); parts marked `launcher: true` are
+// drawn with one only, an `icon` as its icon - "whole" alone, "plate" one in
+// loose pieces - and `launcher: false` without one only; a part marked
+// `opens` leaves nothing of what lies under it; `folds` folds a paper body;
+// `classic` marks the first designs, whose textures keep their own grain
+// direction and scale.
 // A material's `metal`, `rough` and `coat` say how it answers light
 // (metalness, roughness, a clear coat); `grain: "vertical"` marks a picture
 // photographed upright, which is turned to run along the band; `strip` a
@@ -36,6 +41,18 @@
 // GMUNK, Territory Studio's work), Alienware's own desktop themes, the
 // Harry Potter films' props, Star Trek's ships. No names, logos or crests
 // of any of them are used.
+
+// The end of a hilt a bar's application launcher is a part of: a neck out of
+// a collar, and its icon on it.
+const launcherPommel = [
+    {kind: "box", at: "start", s: -4.2, w: 1, h: 0.46, r: 0.05, material: {id: "brushed-platinum"}, shade: "cylinder", z: "front", launcher: true},
+    {kind: "box", at: "start", s: -3.86, w: 0.26, h: 1.02, r: 0.06, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", launcher: true},
+    {kind: "ellipse", at: "start", s: -4.68, w: 1.44, h: 1.44, z: "front", opens: true, launcher: "plate"},
+    {kind: "ellipse", at: "start", s: -4.68, w: 1.44, h: 1.44, material: {id: "brushed-platinum"}, z: "front", launcher: "plate"},
+    {kind: "ellipse", at: "start", s: -4.68, w: 1.26, h: 1.26, z: "front", launcher: "plate"},
+    {kind: "icon", at: "start", s: -4.68, w: 0.92, h: 0.92, z: "front", launcher: "plate"},
+    {kind: "icon", at: "start", s: -4.68, w: 1.44, h: 1.44, material: {id: "brushed-platinum"}, z: "front", launcher: "whole"}
+]
 
 var decorations = [
     { id: "alien-pods-green", name: "Alien Pods Green", family: "alien", classic: true,
@@ -1075,7 +1092,7 @@ var decorations = [
       } },
     { id: "plasma-blade-blue", name: "Blue Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1},
+      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1096,13 +1113,13 @@ var decorations = [
             {kind: "box", at: "start", s: -2.81, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -3.23, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -1.25, t: 0.36, w: 0.34, h: 0.18, r: 0.05, fill: "#ff4136", glow: "#ff4136", z: "front"},
-            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front"}
-        ],
+            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", launcher: false}
+        ].concat(launcherPommel),
         colours: {body: "#2e8dff", edge: "#00000000", light: "#f2fbff", accent: "#2e8dff"}
       } },
     { id: "plasma-blade-green", name: "Green Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1},
+      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1123,13 +1140,13 @@ var decorations = [
             {kind: "box", at: "start", s: -2.81, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -3.23, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -1.25, t: 0.36, w: 0.34, h: 0.18, r: 0.05, fill: "#ff4136", glow: "#ff4136", z: "front"},
-            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front"}
-        ],
+            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", launcher: false}
+        ].concat(launcherPommel),
         colours: {body: "#2fd84a", edge: "#00000000", light: "#f4fff2", accent: "#2fd84a"}
       } },
     { id: "plasma-blade-red", name: "Red Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1},
+      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1150,13 +1167,13 @@ var decorations = [
             {kind: "box", at: "start", s: -2.81, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -3.23, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -1.25, t: 0.36, w: 0.34, h: 0.18, r: 0.05, fill: "#ff4136", glow: "#ff4136", z: "front"},
-            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front"}
-        ],
+            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", launcher: false}
+        ].concat(launcherPommel),
         colours: {body: "#ff2a1f", edge: "#00000000", light: "#fff4f2", accent: "#ff2a1f"}
       } },
     { id: "plasma-blade-violet", name: "Violet Plasma Blade", family: "energy",
       room: [4.7, 0.6],
-      hilt: {at: "start", mouth: 0, cap: 1.1},
+      hilt: {at: "start", mouth: 0, cap: 1.1, launcher: {at: 0.72, size: 1.44}},
       animation: [{kind: "flicker", period: 0.09, amount: 0.12}, {kind: "pulse", period: 2.4, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1177,12 +1194,12 @@ var decorations = [
             {kind: "box", at: "start", s: -2.81, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -3.23, w: 0.24, h: 1.02, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front"},
             {kind: "box", at: "start", s: -1.25, t: 0.36, w: 0.34, h: 0.18, r: 0.05, fill: "#ff4136", glow: "#ff4136", z: "front"},
-            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front"}
-        ],
+            {kind: "box", at: "start", s: -4.15, w: 0.95, h: 1.06, r: 0.32, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", launcher: false}
+        ].concat(launcherPommel),
         colours: {body: "#a03cff", edge: "#00000000", light: "#fbf2ff", accent: "#a03cff"}
       } },
     { id: "twin-plasma-blade", name: "Twin Plasma Blade", family: "energy",
-      hilt: {at: "middle", mouth: 2.1},
+      hilt: {at: "middle", mouth: 2.1, launcher: {at: 0, size: 1.6}},
       animation: [{kind: "flicker", period: 0.08, amount: 0.12}, {kind: "pulse", period: 2, amount: 0.15}],
       contour: {
         outer: {base: 0.4},
@@ -1194,7 +1211,16 @@ var decorations = [
             {side: "middle", width: 0.4, fill: "#fff4f2", glow: "#ff2a1f", plasma: true}
         ],
         parts: [
-            {kind: "box", at: "middle", w: 3.6, h: 0.95, r: 0.08, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true},
+            {kind: "box", at: "middle", w: 3.6, h: 0.95, r: 0.08, material: {id: "black-metal"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true, launcher: false},
+            {kind: "box", at: "middle", w: 3, h: 1.3, z: "front", opens: true, launcher: true},
+            {kind: "box", at: "middle", w: 2.6, h: 0.46, r: 0.05, material: {id: "brushed-platinum"}, shade: "cylinder", z: "front", covers: true, launcher: true},
+            {kind: "box", at: "middle", s: -1.35, w: 0.8, h: 0.95, r: 0.08, material: {id: "black-metal"}, shade: "cylinder", z: "front", covers: true, launcher: true},
+            {kind: "box", at: "middle", s: 1.35, w: 0.8, h: 0.95, r: 0.08, material: {id: "black-metal"}, shade: "cylinder", z: "front", covers: true, launcher: true},
+            {kind: "ellipse", at: "middle", w: 1.6, h: 1.6, z: "front", opens: true, launcher: "plate"},
+            {kind: "ellipse", at: "middle", w: 1.6, h: 1.6, material: {id: "brushed-platinum"}, z: "front", launcher: "plate"},
+            {kind: "ellipse", at: "middle", w: 1.4, h: 1.4, z: "front", launcher: "plate"},
+            {kind: "icon", at: "middle", w: 1.02, h: 1.02, z: "front", launcher: "plate"},
+            {kind: "icon", at: "middle", w: 1.6, h: 1.6, material: {id: "brushed-platinum"}, z: "front", launcher: "whole"},
             {kind: "box", at: "middle", s: -1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front", covers: true},
             {kind: "box", at: "middle", s: 1.75, w: 0.7, h: 1.2, r: 0.1, material: {id: "brushed-platinum"}, stroke: "#00000099", shade: "cylinder", z: "front", covers: true},
             {kind: "box", at: "middle", s: -1.18, w: 0.22, h: 1.04, r: 0.05, material: {id: "rubber-grip"}, stroke: "#000000aa", shade: "cylinder", z: "front", covers: true},

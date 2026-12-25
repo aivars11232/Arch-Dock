@@ -98,6 +98,9 @@ public:
     // moment later, so that the pointer passing between the bar and its
     // popups does not make it blink.
     void setConcealWanted(bool conceal);
+    // Something the bar opened is open: a widget's popup, the tray's, a menu
+    // or a tooltip. The bar's content is told: it does not fold up under it.
+    void setPopupOpen(bool open);
     // Hidden now: the dock in it rests its motion, nothing of it being seen.
     [[nodiscard]] bool concealed() const { return m_concealed; }
     // The pointer is on the bar, or something dragged over it, or a finger.

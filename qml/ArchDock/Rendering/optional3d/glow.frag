@@ -93,11 +93,13 @@ vec3 shown(vec3 light)
 }
 
 // The picture as the screen shows it, its glow laid over it. Outside the scene
-// the glow stays light on nothing, so the desktop shows through it.
+// the glow stays light on nothing, so the desktop shows through it. A trace of
+// it less, about one step of the screen's colours, ends it inside the view.
 vec4 finished()
 {
     vec4 scene = sound(texture(INPUT, INPUT_UV));
-    return vec4(shown(scene.rgb) + shown(textureLod(wideLight, INPUT_UV, 0.0).rgb * intensity), scene.a);
+    vec3 light = textureLod(wideLight, INPUT_UV, 0.0).rgb * intensity - 0.0004;
+    return vec4(shown(scene.rgb) + shown(light), scene.a);
 }
 
 void MAIN()

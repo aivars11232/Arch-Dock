@@ -393,6 +393,64 @@ TestCase {
         }
     }
 
+    // A bar's application launcher is a part of the blade's hilt, its end
+    // piece or its middle: its icon in its own colours, a symbol made of the
+    // hilt's metal, an icon in loose pieces on a plate. Without one the hilt
+    // has its own end piece, and a launcher asks for no more room across.
+    function test_aLaunchersIconIsAPartOfTheHilt() {
+        for (const id of ["plasma-blade-blue", "twin-plasma-blade"]) {
+            const blade = DecorationCatalogue.decoration(id)
+            const parts = function(choices) {
+                return DecorationScene.scene(blade, bar(), 26, [], { step: 4, choices: choices })
+                    .elements.filter(function(e) { return e.role === "part" })
+            }
+            const icons = function(list) { return list.filter(function(e) { return e.icon }) }
+            const plain = parts({}), whole = parts({ launcher: "start-here" })
+            compare(icons(plain).length, 0, id)
+            verify(!plain.some(function(e) { return e.opens }), id)
+            compare(JSON.stringify(parts({ launcher: "" })), JSON.stringify(plain), id)
+            compare(icons(whole).length, 1, id)
+            compare(icons(whole)[0].icon, "picture", id)
+            // It stands where the bar has its place for it, as large.
+            const place = blade.hilt.launcher
+            const across = function(ring, axis) {
+                const along = ring.map(function(p) { return p[axis] })
+                return [Math.min(...along), Math.max(...along)]
+            }
+            const own = icons(whole)[0].rings[0], long = across(own, 0), deep = across(own, 1)
+            fuzzyCompare(long[1] - long[0], place.size * 26, 0.1, id)
+            fuzzyCompare(deep[1] - deep[0], place.size * 26, 0.1, id)
+            const start = Math.min(...whole.filter(function(e) { return !e.opens }).map(function(e) {
+                return across(e.rings[0], 0)[0] }))
+            fuzzyCompare((long[0] + long[1]) / 2, blade.hilt.at === "middle" ? 440 : start + place.at * 26, 0.1, id)
+            // A symbol has no colours of its own.
+            const symbol = icons(parts({ launcher: "start-here-symbolic" }))
+            compare(symbol.length, 1, id)
+            compare(symbol[0].icon, "shape", id)
+            verify(symbol[0].metal > 0.5, id + ": metal " + symbol[0].metal)
+            // On a plate, which lets nothing of the hilt under it through.
+            for (const plate of ["light", "dark"]) {
+                const pieces = parts({ launcher: "start-here", launcherPlate: plate })
+                compare(icons(pieces).length, 1, id)
+                compare(pieces.length, whole.length + 3, id)
+                const smaller = across(icons(pieces)[0].rings[0], 0)
+                verify(smaller[1] - smaller[0] < long[1] - long[0], id)
+                verify(pieces.some(function(e) { return e.opens }), id)
+            }
+
+            const input = { decoration: id, path: bar(), slots: [], halfWidth: 40, ends: 5.4, fit: { out: 38, in: 38 } }
+            const asked = function(launcher) {
+                return DecorationJob.prepare(JSON.stringify(Object.assign({ choices: { launcher: launcher } }, input)))
+            }
+            verify(JSON.parse(asked("")).halfWidth > 4, id)
+            compare(asked("start-here"), asked(""), id + ": the bar's band stays as wide")
+        }
+        // Another decoration has no part to stand it in.
+        const hull = DecorationCatalogue.decoration("raptor-hull")
+        compare(JSON.stringify(DecorationScene.scene(hull, bar(), 26, [], { step: 4, choices: { launcher: "start-here" } }).elements),
+                JSON.stringify(DecorationScene.scene(hull, bar(), 26, [], { step: 4, choices: {} }).elements))
+    }
+
     // The gas of a blade with its hilt in the middle ends inside the hilt's
     // mouths, on a straight panel as two lines, on a round one as one with
     // ends, so that it never shines over the hilt.

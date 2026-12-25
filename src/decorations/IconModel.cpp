@@ -1,6 +1,7 @@
 #include "IconModel.h"
 
 #include "DecorationWorker.h"
+#include "IconPicture.h"
 #include "RecentlyUsed.h"
 
 #include <QCoreApplication>
@@ -26,7 +27,7 @@ namespace
 {
 
 // The pictures the helper is given: square, this many pixels a side.
-constexpr int pictureSide = 512;
+constexpr int pictureSide = ArchDock::iconPictureSide;
 // Named into each object's fingerprint, so objects made another way are
 // made anew.
 constexpr char madeHow[] = "triposr two fronts 1";
@@ -121,16 +122,6 @@ QString fingerprint(const QImage &square)
     hash.addData(QByteArrayView(reinterpret_cast<const char *>(square.constBits()), square.sizeInBytes()));
     hash.addData(QByteArrayView(madeHow));
     return QString::fromLatin1(hash.result().toHex());
-}
-
-QImage readPicture(const QString &path)
-{
-    QImageReader reader(path);
-    // A drawing (an SVG) is drawn at the size it is wanted at.
-    const QSize size = reader.size();
-    if (size.isValid() && reader.format().startsWith("svg"))
-        reader.setScaledSize(size.scaled(pictureSide, pictureSide, Qt::KeepAspectRatio));
-    return reader.read();
 }
 
 // The objects read last, by name, each as it is shown (forDisplay: a few
@@ -392,15 +383,8 @@ void IconModel::restart()
     }
     // A theme's icon is drawn here, where its theme is; a file is read off
     // this thread.
-    const QUrl url(m_source);
-    QString file;
-    QImage themed;
-    if (url.isLocalFile()) file = url.toLocalFile();
-    else if (url.scheme() == QLatin1String("qrc")) file = QLatin1Char(':') + url.path();
-    else if (m_source.startsWith(QLatin1Char('/')) || m_source.startsWith(QLatin1Char(':'))) file = m_source;
-    else if (url.scheme().isEmpty())
-        themed = QIcon::fromTheme(m_source).pixmap(QSize(pictureSide, pictureSide), 1.0).toImage();
-    if (file.isEmpty() && themed.isNull())
+    const ArchDock::IconPictureSource source = ArchDock::iconPictureSource(m_source);
+    if (source.isEmpty())
     {
         m_object = nullptr;
         show(nullptr);
@@ -411,7 +395,7 @@ void IconModel::restart()
     m_looking = true;
     ArchDock::DecorationWorker::post([=](ArchDock::DecorationScripts &) {
         if (ArchDock::DecorationWorker::stopping() || wanted->load() != generation) return;
-        const QImage picture = themed.isNull() ? readPicture(file) : themed;
+        const QImage picture = ArchDock::iconPicture(source);
         QString name;
         std::shared_ptr<const ArchDock::IconObjectMesh> object;
         bool waiting = false;

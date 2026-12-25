@@ -280,6 +280,12 @@ void BarWindow::setConcealed(bool concealed)
     Q_EMIT concealedChanged();
 }
 
+void BarWindow::setPopupOpen(bool open)
+{
+    if (QQuickItem *root = rootObject())
+        root->setProperty("popupOpen", open);
+}
+
 void BarWindow::setConcealWanted(bool conceal)
 {
     if (!conceal)

@@ -20884,6 +20884,19 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("floating: root.barReachesPast || Plasmoid.location == PlasmaCore.Types.Floating"),
              QStringLiteral("visualParent: root.barReachesPast ? barAnchor : root.compactRepresentation")})
         QVERIFY2(compact.contains(code), qPrintable(QStringLiteral("CompactApplet.qml no longer has: ") + code));
+    // Whether a bar's menu or popup is open is told by the bar host, which
+    // knows the windows: a widget shown whole (a spacer, the tray) calls
+    // itself expanded all the time, and the bar never closed again.
+    QVERIFY(sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified()
+                .contains(QStringLiteral("readonly property bool widgetOpen: parent !== null && parent.popupOpen === true")));
+    QVERIFY(sourceText(QStringLiteral("plasma-bar-shell/contents/views/Bar.qml")).simplified()
+                .contains(QStringLiteral("property bool popupOpen: false")));
+    QVERIFY(sourceText(QStringLiteral("src/bars/BarHost.cpp")).simplified()
+                .contains(QStringLiteral("bar->setPopupOpen(input.locks.popupOpen);")));
+    // In edit mode a spacer's own full block is not shown: it hid a hilt, and
+    // the launcher in it, under a spacer. The bar's see-through mark is.
+    QVERIFY(sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified()
+                .contains(QStringLiteral("value: slot.iconDrawnByDock || (slot.spacer && root.editing) ? 0 : 1")));
     // The line where a popup meets its bar is placed by the popup's padding,
     // as in Plasma's own popup container (there are no such margins: the
     // line was never drawn), with a pixel of room beside the content.
@@ -20947,7 +20960,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
         QJSEngine script;
         // The bar's places by name, each with its applet's plugin or, for a
         // group, the length of its icons: which are first, last and on the
-        // start piece, of a look that has one and of a look without.
+        // start piece, of a look that has one, of a look without, and of a
+        // blade whose hilt farther along the bar takes the launcher.
         const QJSValue ends = script.evaluate(QStringLiteral(R"JS((function(places) {
 const takesNoRoom = function(dying, group, groupLength) { return %1 };
 const row = { children: places.map(function(it, place) {
@@ -20955,10 +20969,10 @@ const row = { children: places.map(function(it, place) {
     return { token: it[0], place: place, group: group, plasmaApplet: group ? null : { pluginName: it[1] },
              takesNoRoom: takesNoRoom(it[2] === "going", group, group ? it[1] : 0) };
 }).concat([{}]) };
-const launcherOf = function(endCaps, launcherPlugins) %2;
+const launcherOf = function(endCaps, launcherPlace, launcherPlugins) %2;
 const named = function(slot) { return slot ? slot.token : "-" };
-return [40, 0].map(function(start) {
-    const launcherSlot = launcherOf({ start: start }, ["menu"]);
+return [[40, null], [0, null], [0, { at: 200, size: 40 }]].map(function(look) {
+    const launcherSlot = launcherOf({ start: look[0] }, look[1], ["menu"]);
     const endSlot = (%3);
     return [named(launcherSlot), named(endSlot(false)), named(endSlot(true))].join(" ");
 }).join(", ");
@@ -20969,12 +20983,12 @@ return [40, 0].map(function(start) {
             return ends.call({script.evaluate(places)}).toString();
         };
         QCOMPARE(endsOf(QStringLiteral("[['1', 'menu'], ['group:a', 156], ['2', 'clock']]")),
-                 QStringLiteral("1 group:a 2, - 1 2"));
+                 QStringLiteral("1 group:a 2, - 1 2, 1 group:a 2"));
         QCOMPARE(endsOf(QStringLiteral(
                      "[['group:a', 0], ['1', 'menu'], ['group:b', 156], ['2', 'tray'], ['group:c', 0]]")),
-                 QStringLiteral("1 group:b 2, - 1 2"));
+                 QStringLiteral("1 group:b 2, - 1 2, 1 group:b 2"));
         QCOMPARE(endsOf(QStringLiteral("[['group:a', 156], ['2', 'clock'], ['group:b', 48, 'going']]")),
-                 QStringLiteral("- group:a 2, - group:a 2"));
+                 QStringLiteral("- group:a 2, - group:a 2, - group:a 2"));
         // The same decides whether a place is shown.
         QVERIFY(barItem.contains(QStringLiteral("visible: !takesNoRoom && root.launcherSlot !== slot")));
     }

@@ -104,9 +104,22 @@ const METALS = ["polished-gold", "bright-gold", "yellow-gold", "gold-leaf", "whi
                 "silver", "brushed-platinum", "polished-copper"]
 function isMetal(id) { return METALS.indexOf(String(id || "")) >= 0 }
 
+// A decoration's parts with a bar's application launcher (`choices.launcher`,
+// its icon) or without: a hilt is made another way round it, and an icon in
+// loose pieces stands on a plate (`choices.launcherPlate`).
+function partsFor(decoration, choices) {
+    const parts = decoration && decoration.contour && decoration.contour.parts
+    if (!parts || !parts.some(function(part) { return part.launcher !== undefined })) return decoration
+    const drawn = choices && choices.launcher ? [undefined, true, choices.launcherPlate ? "plate" : "whole"] : [undefined, false]
+    return Object.assign({}, decoration, { contour: Object.assign({}, decoration.contour, {
+        parts: parts.filter(function(part) { return drawn.indexOf(part.launcher) >= 0 }) }) })
+}
+function isSymbol(icon) { return /-symbolic(\.svgz?)?$/.test(String(icon)) }
+
 // The decoration with the viewer's palette, metal and body material applied
 // to its data.
 function withChoices(decoration, choices) {
+    decoration = partsFor(decoration, choices)
     if (!choices) return decoration
     if (choices.material && Catalogue.material(choices.material) && decoration.material)
         decoration = Object.assign({}, decoration, { material: { id: String(choices.material) } })
@@ -426,6 +439,23 @@ function scene(decoration, path, halfWidth, slots, options) {
         return element
     }
     const partElementPlain = function(part, index) {
+        // An opening through what lies under it.
+        if (part.opens) return { type: "fill", role: "part", rings: rings(part.rings), opens: true }
+        // The application launcher's icon as a part of the decoration, solid
+        // and lit like the rest of it: in its own colours, polished; a
+        // symbol, which has none, made of the metal round it, or light on
+        // its dark plate.
+        if (part.kind === "icon") {
+            const symbol = isSymbol(choices.launcher), plate = !!choices.launcherPlate
+            const albedo = plate ? { colour: "#eef3fa", alpha: 1 } : albedoOf(part.material, part.fill)
+            const metal = symbol && !plate ? albedo.surface : { metal: 0.12, rough: 0.3, coat: 0.6 }
+            return { type: "fill", role: "part", kind: "icon", rings: rings(part.rings), icon: symbol ? "shape" : "picture",
+                     albedo: albedo, profile: "bevel", height: plate ? 0.12 : 0.3, bevel: plate ? 0.08 : 0.2,
+                     lift: plate ? undefined : 0.25, stack: plate, metal: metal.metal, rough: metal.rough, coat: metal.coat,
+                     opacity: 1, emissive: 0, covers: true }
+        }
+        if (part.launcher === "plate")
+            part = Object.assign({}, part, { fill: isSymbol(choices.launcher) || choices.launcherPlate === "dark" ? "#16191f" : "#dfe5ee" })
         if (part.sheen) {
             const p = paint(part.fill)
             return { type: "fill", role: "part", rings: rings(part.rings), albedo: { colour: p.c, alpha: p.o },
@@ -917,11 +947,12 @@ function scene(decoration, path, halfWidth, slots, options) {
 }
 
 // The decoration as a stand wears a piece of it: without the round things
-// that stand on the band in one place (a hilt, a column's shaft, a broom's
-// body), which are no part of its surface. Null when it has none.
+// that stand on the band in one place (a hilt and the launcher on it, a
+// column's shaft, a broom's body), which are no part of its surface. Null
+// when it has none.
 function withoutRoundParts(decoration) {
     const contour = decoration && decoration.contour
-    const round = function(part) { return part.shade === "cylinder" }
+    const round = function(part) { return part.shade === "cylinder" || part.launcher !== undefined }
     if (!contour || !(contour.parts || []).some(round)) return null
     return Object.assign({}, decoration, { contour: Object.assign({}, contour, {
         parts: contour.parts.filter(function(part) { return !round(part) }) }) })

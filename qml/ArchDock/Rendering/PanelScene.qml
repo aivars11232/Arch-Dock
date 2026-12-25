@@ -124,6 +124,12 @@ Item {
     readonly property bool middleHilt: bladeHilt !== null && bladeHilt.at === "middle"
         && DecorationScene.partsRoundHilt(layoutPath)
         && !(layoutPath === "mobius" && String(resolvedRendererTier) === "true3d")
+    // Set by the dock: the icon of the bar's application launcher where that
+    // stands on the hilt, none where it does not. The icon is a part of the
+    // hilt then, its end piece at the bar's start or its middle in the middle.
+    property string hiltLauncherIcon: ""
+    readonly property var barDecorationChoices: hiltLauncherIcon.length && bladeHilt && bladeHilt.launcher
+        ? Object.assign({}, decorationChoices, { launcher: hiltLauncherIcon }) : decorationChoices
     // Half the hilt's length, with icons `icon` large: the band is as wide as
     // the renderers make it, no wider than an edge panel holds.
     function hiltHalfLength(icon) {
@@ -2209,7 +2215,18 @@ Item {
             return ({ start: Number(activeThemeSlice.fixedStart || 0) * skinScale,
                       end: Number(activeThemeSlice.fixedEnd || 0) * skinScale })
         const end = surfaceLoader.decorationActive ? 2 * barWidgetRoom.start : surfaceBand
-        return ({ start: bladeHilt && bladeHilt.cap > 0 ? bladeHilt.cap * barWidgetRoom.start : end, end: end })
+        return ({ start: barLauncherPlace && middleHilt ? 0
+                      : bladeHilt && bladeHilt.cap > 0 ? bladeHilt.cap * barWidgetRoom.start : end, end: end })
+    }
+    // Where along a bar its application launcher stands as a part of a blade's
+    // hilt, and how large. Null where there is none.
+    readonly property var barLauncherPlace: {
+        const place = inBar && surfaceSpanned && !skinSpansBar && surfaceLoader.decorationActive && bladeHilt
+            ? bladeHilt.launcher : null
+        const half = place ? barWidgetRoom.start : 0
+        if (!(half > 0) || (bladeHilt.at === "middle" && !(middleHilt && barHiltSpan))) return null
+        return ({ at: Number(place.at) * half + (middleHilt ? (barHiltSpan[0] + barHiltSpan[1]) / 2 : 0),
+                  size: Number(place.size) * half })
     }
     // How light the panel drawn along a bar is where its widgets stand (0
     // black to 1 white, -1 not measured yet), measured from what is drawn,
@@ -3001,7 +3018,7 @@ Item {
         lookPalette: String(root.settings.panelLookColour || "")
         reducedMotion: root.reducedMotion
         decoration: root.panelDecoration
-        decorationChoices: root.decorationChoices
+        decorationChoices: root.barDecorationChoices
         decorationAnimated: root.decorationAnimated
         decorationSpeed: root.decorationSpeed
         bladesOut: root.bladesOut

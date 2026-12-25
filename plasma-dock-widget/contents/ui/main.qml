@@ -91,6 +91,9 @@ PlasmoidItem {
     // null for none), which its icons start after when it is at the bar's
     // start and on which its widgets stand light, the hilt being dark metal.
     readonly property var barHiltSpan: barScene ? barScene.barHiltSpan : null
+    // Read by the bar: where its application launcher stands as a part of that
+    // hilt ({ at, size } along it, null for no hilt).
+    readonly property var barLauncherPlace: barScene ? barScene.barLauncherPlace : null
     // Read by the bar: how far a blade of light coming out of its hilt has
     // reached the widget standing there along it (0 to 1).
     function barLightReach(from, length) { return barScene ? barScene.barLightReach(from, length) : 1 }
@@ -2279,7 +2282,16 @@ PlasmoidItem {
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
-                    barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).map(function(place) {
+                    hiltLauncherIcon: {
+                        const cap = root.drawsBarSurface
+                            ? (root.barWidgetPlaces || []).find(function(place) { return place.cap === true }) : null
+                        return cap ? String(cap.icon || "") : ""
+                    }
+                    // A launcher standing in a middle hilt goes where that
+                    // goes, so it is not in the hilt's way.
+                    barWidgetSpans: root.drawsBarSurface ? (root.barWidgetPlaces || []).filter(function(place) {
+                        return !middleHilt || place.cap !== true
+                    }).map(function(place) {
                         const from = root.vertical ? place.rect.y : place.rect.x
                         return [from, from + (root.vertical ? place.rect.height : place.rect.width), Number(place.asks || 0)]
                     }) : []
@@ -2543,6 +2555,8 @@ PlasmoidItem {
                         readonly property var modelData: root.barWidgetIcons[index]
                             || ({ id: "", icon: "", title: "", cap: false, rect: Qt.rect(0, 0, 0, 0) })
                         objectName: "bar-widget-icon-" + modelData.id
+                        // On a blade's hilt it is drawn as a part of that.
+                        visible: !(modelData.cap && root.barLauncherPlace)
                         // On the look's start piece as large as the piece holds
                         // it; along the bar as large as the dock's own icons.
                         readonly property real size: modelData.cap
