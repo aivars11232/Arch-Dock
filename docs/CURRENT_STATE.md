@@ -7,6 +7,13 @@ part, each finding checked by a second reader. The first time 37 were real, the
 second time, with the corrections in, 17, the third time 13 and the last time
 4, none of them common; all but one are corrected (the slower saving path of a
 saved profile's panels waits). Two crashes were found and corrected besides.
+The bars' rows were then read five times more, with further corrections, some
+of faults older than the release; the last reading found nothing.
+The whole test set, 168 tests, passed at the first try on the released code
+(dd87e02; the tagged commit 3e152ee adds only the change list), on three
+machines that draw in software. Released as 0.1.1-58 on 25 December 2026 (tag
+v0.1.1-58), signed with arch-dock-update-1, latest and immutable on GitHub;
+checks in the audit folder's `evidence/PACKAGE-58/`.
 Worth knowing when changing this code:
 
 - **Resting collapsed.** A panel that rests collapsed hides from windows only,
@@ -32,10 +39,19 @@ Worth knowing when changing this code:
   turns with it (`DecorationScene.hiltOnPath`); on a closed row nothing of the
   band runs out past its ends, on an open one 2.5 half widths, on a bar none.
   Only a layout with two ends offers another side (`PanelScene.hasTwoEnds`).
+- **A bar's row** (`plasma-bar-containment/contents/ui/main.qml`): the room
+  everything needs is worked out in one go along the bar (`rowRoom`), never
+  slot by slot: while the order changes, Qt keeps the old answer of some and a
+  hole stays, and is then saved. What fills the free room gets whole pixels in
+  proportion to the least it asks for (`fillLengths`). A move is reckoned from
+  where the layout will draw everything, broken pixels and all (`planMove`,
+  `freeRooms`), and what the plan leaves out, a group without icons, goes back
+  behind what it stood behind (`applyPlan`). Play any change here through with
+  random drags before it goes in: that found faults which reading had missed.
 - **A bar with a lightsaber**: `clearOfMouth` keeps a widget whole on the hilt
   or whole past it, and a spacer counts the room its widgets need past the
-  hilt (`lengthPastHilt`), small widgets between it and those standing up to the
-  hilt's end. A launcher that would come first stands on the look's start
+  hilt (`rowRoom`'s `pastHilt`), small widgets between it and those standing up
+  to the hilt's end. A launcher that would come first stands on the look's start
   piece or in the hilt, and the others stay where they are (`atStart`). In edit
   mode a bar that rests closed is open; a widget dragged holds it open
   (`barWidgetMoving`).

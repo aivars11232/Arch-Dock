@@ -270,7 +270,10 @@ bar on the left or right edge stops at the bars always shown and at Plasma's
 panels along the top and bottom, not at a bar that hides, and is shorter while
 a Plasma panel that hides itself is out; launcher bars share one application list; on a narrow
 decoration a clock's text can reach the decoration's side edge, Plasma's
-clock drawing no smaller than its smallest font. Live window previews in a bar need the installed entry
+clock drawing no smaller than its smallest font. A bar that fits its content
+and holds nothing yet is shorter than a few long looks (racing broom, raptor
+hull, twin lightsaber), which are cut at it until the first icons are on it;
+the knotted wand's star shines only up to the bar's end. Live window previews in a bar need the installed entry
 `org.archdock.ArchDock.Bars.desktop`, by which KWin grants the bar host the
 interfaces they use; a bar host run from a build tree runs without them.
 A bar whose dock has stands or holograms, grown or moving icons or a glow
