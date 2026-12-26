@@ -48,8 +48,14 @@ Item {
     // not a launcher's), and the way they come out.
     property var icons: []
     property var way: ({ x: 0, y: -1 })
+    // Which way one the pointer is on rises: theirs, or out of the bar where
+    // they stand on it (PanelScene's on a skin).
+    property var rises: way
     // The middle of the hilt's button in this item.
     property point origin: Qt.point(0, 0)
+    // How far on from there it is in the bar, where they are smaller than that
+    // one and start at its rim all the same.
+    property real rimmed: 0
     // The part of a pixel by which that is off a whole one: they are drawn that
     // far off too, and so lie on the screen's pixels as the panel's own do.
     property point phase: Qt.point(0, 0)
@@ -97,6 +103,11 @@ Item {
     readonly property real radius: possible ? size / 2 / halfWidth : 0
     readonly property real step: possible ? DecorationScene.buttonStep(entry, radius, way.y !== 0) * halfWidth : 0
     readonly property real reach: icons.length * step + size / 2
+    // How far from one to the next where the hilt's is so large.
+    function stepOf(halfWidth, buttonSize) {
+        const own = blade ? Number(entry.hilt.launcher.size) * halfWidth : buttonSize
+        return entry && own > 0 && halfWidth > 0 ? DecorationScene.buttonStep(entry, own / 2 / halfWidth, way.y !== 0) * halfWidth : 0
+    }
     // How far all that is drawn goes beside their line, and past the last.
     readonly property real beside: scroll ? Math.max(size / 2, scroll.beside * halfWidth) : size / 2
     readonly property real beyond: scroll ? Math.max(0, scroll.past * halfWidth - reach) : 0
@@ -156,7 +167,8 @@ Item {
     // How far from the rim a wand's light has come.
     readonly property real past: size * 0.35
     readonly property real lightAt: outFrom + out * (reach - rim + past - outFrom)
-    readonly property color lightColour: entry && entry.contour.colours ? entry.contour.colours.light || "#ffe6a8" : "#ffe6a8"
+    readonly property color lightColour: DecorationScene.recolourLight(
+        entry && entry.contour.colours && entry.contour.colours.light || "#ffe6a8", choices ? choices.light : "")
     // The middle of one of them, out.
     function middleOf(index) {
         const far = (index + 1) * step
@@ -209,7 +221,7 @@ Item {
                 pressed: root.pressed
                 size: root.size
                 room: Qt.rect(-root.corner.x, -root.corner.y, root.width, root.height)
-                way: root.way
+                way: root.rises
                 lightColour: root.lightColour
                 level: root.levelOf
                 standing: root.standing

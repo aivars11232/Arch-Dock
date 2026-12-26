@@ -88,6 +88,24 @@ private slots:
         QCOMPARE(movedInOrder(order, QStringLiteral("4"), 0), order);
     }
 
+    // Two buttons that change places on a bar are two moves: its record shows
+    // them one by one or both at once.
+    void aBarKnowsItsOwnMoves()
+    {
+        const auto list = [](const char *names) { return QString::fromLatin1(names).split(QLatin1Char(' ')); };
+        const QList<BarMove> moves{{QStringLiteral("1"), 4}, {QStringLiteral("4"), 0}};
+        const QStringList kept = list("1 d 2 3 4");
+        QCOMPARE(movesDone(kept, kept, moves), 0);
+        QCOMPARE(movesDone(kept, list("d 2 3 4 1"), moves), 1);
+        QCOMPARE(movesDone(kept, list("4 d 2 3 1"), moves), 2);
+        QCOMPARE(movesDone(kept, list("1 d 3 2 4"), moves), 0);
+        QCOMPARE(movesDone(list("d 2 3 4 1"), list("4 d 2 3 1"), moves.mid(1)), 1);
+        // One that changed nothing, or was refused, does not hold up the next.
+        QCOMPARE(movesDone(kept, kept, {{QStringLiteral("1"), 0}, moves.at(1)}), 1);
+        QCOMPARE(movesDone(kept, list("4 1 d 2 3"), moves), 2);
+        QCOMPARE(movesDone(kept, kept, {}), 0);
+    }
+
     // A bar arranged by dragging: the dock (applet 2) in two groups with
     // widget 3 between them, widget 1 before and widget 4 after.
     void anArrangedBarFollowsANewOrder_data()

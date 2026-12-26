@@ -118,6 +118,24 @@ QStringList movedInOrder(const QStringList &order, const QString &name, int inde
     return moved;
 }
 
+qsizetype movesDone(const QStringList &kept, const QStringList &order, const QList<BarMove> &moves)
+{
+    for (qsizetype first = 0; first < moves.size(); ++first)
+    {
+        QStringList expected = kept;
+        for (qsizetype k = first; k < moves.size(); ++k)
+        {
+            expected = movedInOrder(expected, moves.at(k).name, moves.at(k).index);
+            if (expected == order)
+                return k + 1;
+            // It has the order it had: the first is still to come.
+            if (order == kept)
+                return 0;
+        }
+    }
+    return 0;
+}
+
 BarArrangement reorderedArrangement(const BarArrangement &kept, const QStringList &order, const QString &dock)
 {
     BarArrangement result{order, kept.places, kept.gaps, kept.groups};

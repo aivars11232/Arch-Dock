@@ -401,6 +401,24 @@ private slots:
         QVERIFY2(most < 1.5, qPrintable(QString::number(most)));
     }
 
+    // A trunk that ends in limbs before its line does is a tube up to there,
+    // closed at its first point of no width: nothing goes on along the line.
+    void aTrunkEndsWhereItsWidthDoes()
+    {
+        const auto trunk = [](bool closed) {
+            QJsonArray points;
+            for (int x = 0; x <= 300; x += 10)
+                points.append(QJsonArray{x, 50, x < 30 || x > 250 ? 0 : x > 230 ? 260 - x : 20});
+            return QJsonObject{{QStringLiteral("points"), points}, {QStringLiteral("body"), true}, {QStringLiteral("closed"), closed},
+                               {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#806040")}}}};
+        };
+        const DecorationTubes made = decorationTubes({trunk(false)}, {}, 20, materials());
+        QCOMPARE(made.spines.size(), std::size_t(1));
+        QCOMPARE(made.spines.front().points.front().x(), 20.0f);
+        QCOMPARE(made.spines.front().points.back().x(), 260.0f);
+        QCOMPARE(decorationTubes({trunk(true)}, {}, 20, materials()).spines.front().points.size(), std::size_t(31));
+    }
+
     // A bevel along a slant is one even slope: as high everywhere as it is
     // far from the edge, with no steps in it.
     void aBevelIsEvenAlongASlant()
@@ -423,6 +441,44 @@ private slots:
                 most = std::max(most, off);
             }
         QVERIFY2(least > -0.1 && most < 0.1, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
+    }
+
+    // A round knob is as round as if turned: it falls straight away from its
+    // middle all round, though its outline is a row of points. So does the end
+    // of a long one, and its straight sides stay straight.
+    void aDomeHasNoRays_data()
+    {
+        QTest::addColumn<int>("longer");
+        QTest::newRow("a disc") << 0;
+        QTest::newRow("a pill") << 60;
+    }
+    void aDomeHasNoRays()
+    {
+        QFETCH(int, longer);
+        QList<QPointF> outline;
+        for (const int end : {0, 1})
+            for (int k = -10; k <= 10; ++k)
+            {
+                const double turn = end * M_PI + k * M_PI / 20;
+                outline.append(QPointF(80.3 + (end ? 0 : longer) + 40 * std::cos(turn), 60.2 + 40 * std::sin(turn)));
+            }
+        QJsonObject knob{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                         {QStringLiteral("rings"), QJsonArray{ring(outline)}},
+                         {QStringLiteral("profile"), QStringLiteral("dome")}, {QStringLiteral("height"), 0.5}};
+        const int width = 160 + longer;
+        const DecorationSurface made = decorationSurface(sceneOf({knob}, QRect(0, 0, width, 120)), materials(), 1);
+        QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+        const auto rise = [&](int x, int y) { return double(made.rise[std::size_t(y) * std::size_t(width) + std::size_t(x)]); };
+        double most = 0;
+        for (int y = 22; y < 98; ++y)
+            for (int x = 42; x < 118 + longer; ++x)
+            {
+                const double middle = std::clamp(x + 0.5, 80.3, 80.3 + longer), dx = x + 0.5 - middle, dy = y + 0.5 - 60.2, away = std::hypot(dx, dy);
+                if (away < 16 || away > 35) continue;
+                const double sx = rise(x - 1, y) - rise(x + 1, y), sy = rise(x, y - 1) - rise(x, y + 1);
+                most = std::max(most, std::abs(sx * dy - sy * dx) / away / std::hypot(sx, sy));
+            }
+        QVERIFY2(most < 0.05, qPrintable(QStringLiteral("%1 degrees aside").arg(std::asin(std::min(1.0, most)) * 180 / M_PI)));
     }
 
     // A thin line has no bump where it starts to curve: along the straight
@@ -669,6 +725,8 @@ private slots:
         QTest::newRow("triangle") << triangle;
         QTest::newRow("star") << star;
         QTest::newRow("small ring") << circle;
+        // (A grid's frame: its long sides lie near each other, its corners do not.)
+        QTest::newRow("long frame") << QList<QPointF>{{20, 175}, {380, 175}, {380, 225}, {20, 225}};
     }
     void aPictureKeepsItsPlaceOnClosedBands()
     {
@@ -714,6 +772,99 @@ private slots:
         }
         QVERIFY(places > 500);
         QVERIFY2(wrong < 0.04 * places, qPrintable(QStringLiteral("%1 of %2 places have another part of the picture").arg(wrong).arg(places)));
+    }
+
+    // A ring cut into pieces has the picture an uncut one has, also where the
+    // band reaches as far in as the ring's middle.
+    void aCutRingKeepsItsPicture_data()
+    {
+        QTest::addColumn<int>("corners");
+        QTest::addColumn<qreal>("radius");
+        QTest::newRow("circle") << 64 << 145.0;
+        QTest::newRow("larger circle") << 64 << 170.0;
+        QTest::newRow("octagon") << 8 << 145.0;
+        QTest::newRow("hexagon") << 6 << 145.0;
+    }
+    void aCutRingKeepsItsPicture()
+    {
+        QFETCH(int, corners);
+        QFETCH(qreal, radius);
+        const qreal hw = 30.6;
+        const QPointF middle(200, 200);
+        const auto around = [middle](double turn, double far) { return middle + QPointF(std::cos(turn), std::sin(turn)) * far; };
+        QList<QPointF> path;
+        for (int k = 0; k < corners; ++k) path << around(2 * M_PI * k / corners, radius);
+        const QJsonObject along{{QStringLiteral("points"), ring(path)}, {QStringLiteral("closed"), true}};
+        const auto worn = [&](const QList<QJsonArray> &pieces) {
+            QJsonArray bodies;
+            for (const QJsonArray &piece : pieces)
+                bodies.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                                          {QStringLiteral("rings"), QJsonArray{piece}},
+                                          {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("nebula-southern-ring")},
+                                                                                 {QStringLiteral("strip"), true}, {QStringLiteral("relief"), 0}}}});
+            return decorationSurface(sceneOf(bodies, QRect(0, 0, 400, 400), hw, along), materials(), 1);
+        };
+        QList<QJsonArray> cut;
+        const int parts = 24;
+        for (int k = 0; k < parts; ++k)
+        {
+            const double from = 2 * M_PI * k / parts, to = 2 * M_PI * (k + 1) / parts;
+            cut << ring({around(from, 60), around(from, 199), around(to, 199), around(to, 60)});
+        }
+        const DecorationSurface whole = worn({ring({{0, 0}, {400, 0}, {400, 400}, {0, 400}})}), pieces = worn(cut);
+        QVERIFY2(whole.error.isEmpty() && pieces.error.isEmpty(), qPrintable(whole.error + pieces.error));
+        int places = 0, wrong = 0;
+        for (int k = 0; k < parts; ++k)
+            for (double turn = 0.2; turn < 0.85; turn += 0.05)
+                for (double far = radius * std::cos(M_PI / corners) - 20; far < radius + 20; far += 2)
+                {
+                    const QPointF at = around(2 * M_PI * (k + turn) / parts, far);
+                    const qsizetype n = 4 * (qsizetype(at.y()) * whole.size.width() + qsizetype(at.x()));
+                    int most = 0;
+                    for (int c = 0; c < 3; ++c) most = std::max(most, std::abs(int(uchar(whole.albedo[n + c])) - int(uchar(pieces.albedo[n + c]))));
+                    ++places;
+                    wrong += most > 12;
+                }
+        QVERIFY(places > 3000);
+        QVERIFY2(wrong < 0.01 * places, qPrintable(QStringLiteral("%1 of %2 places have another part of the picture").arg(wrong).arg(places)));
+    }
+
+    // Where two sides of a frame lie nearer to each other than the band is
+    // wide (a panel of one row), each has its picture as far as the middle
+    // between them, whichever is laid first.
+    void aNarrowFrameIsHalvedBetweenItsSides_data()
+    {
+        QTest::addColumn<bool>("below");
+        QTest::newRow("upper side first") << false;
+        QTest::newRow("lower side first") << true;
+    }
+    void aNarrowFrameIsHalvedBetweenItsSides()
+    {
+        QFETCH(bool, below);
+        const qreal hw = 30.6;
+        QList<QPointF> corners{{60, 80}, {340, 80}, {340, 116}, {60, 116}};
+        if (below) corners = {corners[2], corners[3], corners[0], corners[1]};
+        const auto worn = [&](const QList<QPointF> &path, bool closed) {
+            const QJsonObject body{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                                   {QStringLiteral("rings"), QJsonArray{ring({{20, 40}, {380, 40}, {380, 156}, {20, 156}})}},
+                                   {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("nebula-southern-ring")},
+                                                                          {QStringLiteral("strip"), true}, {QStringLiteral("relief"), 0}}}};
+            return decorationSurface(sceneOf({body}, QRect(0, 0, 400, 200), hw,
+                                             QJsonObject{{QStringLiteral("points"), ring(path)}, {QStringLiteral("closed"), closed}}), materials(), 1);
+        };
+        const DecorationSurface whole = worn(corners, true), side = worn({corners[0], corners[1]}, false);
+        QVERIFY2(whole.error.isEmpty() && side.error.isEmpty(), qPrintable(whole.error + side.error));
+        int places = 0, wrong = 0;
+        for (int far = 1; far < 17; ++far)
+            for (int x = 100; x < 300; ++x)
+            {
+                const qsizetype n = 4 * (qsizetype(below ? 115 - far : 80 + far) * whole.size.width() + x);
+                int most = 0;
+                for (int c = 0; c < 3; ++c) most = std::max(most, std::abs(int(uchar(whole.albedo[n + c])) - int(uchar(side.albedo[n + c]))));
+                ++places;
+                wrong += most > 12;
+            }
+        QVERIFY2(wrong < 0.01 * places, qPrintable(QStringLiteral("%1 of %2 places have the other side's picture").arg(wrong).arg(places)));
     }
 
     // A band thicker than a long picture reaches has no line where that
@@ -857,6 +1008,44 @@ private slots:
         }
         QVERIFY(count > 5);
         QVERIFY2(std::abs(sumHue / count - 220) < 20, "the leather is blue now");
+    }
+
+    // A material without colour of its own, or nearly black, is as strong and as
+    // bright as the chosen colour too, on a panel and for a window that shows it.
+    void recolourReachesGreyAndBlackMaterials()
+    {
+        const auto textured = [](const char *texture) { return QJsonObject{{QStringLiteral("texture"), QLatin1String(texture)}, {QStringLiteral("relief"), 0}}; };
+        const QJsonObject red{{QStringLiteral("hue"), 0}, {QStringLiteral("saturation"), 0.85}, {QStringLiteral("value"), 0.8}};
+        for (const QJsonObject &albedo : {textured("concrete"), textured("marble-polished"), textured("black-marble"), textured("leather-red"),
+                                          QJsonObject{{QStringLiteral("colour"), QStringLiteral("#050806")}}})
+        {
+            const QString name = QString::fromUtf8(QJsonDocument(albedo).toJson(QJsonDocument::Compact));
+            const auto check = [&name](double saturation, double value) {
+                // (Its strongest places cannot be stronger than full.)
+                QVERIFY2(saturation > 0.7 && saturation < 0.93, qPrintable(name + QStringLiteral(": strength %1").arg(saturation)));
+                QVERIFY2(std::abs(value - 0.8) < 0.08, qPrintable(name + QStringLiteral(": brightness %1").arg(value)));
+            };
+            const QImage swatch = materialAlbedo(materials(), albedo, red, {}, true);
+            double saturation = 0, value = 0;
+            int count = 0;
+            for (int y = 0; y < swatch.height(); y += 3)
+                for (int x = 0; x < swatch.width(); x += 3, ++count)
+                {
+                    const QColor c = swatch.pixelColor(x, y);
+                    saturation += c.hsvSaturationF();
+                    value += c.valueF();
+                }
+            check(saturation / count, value / count);
+            // Drawn, with light on it: the colour is as strong.
+            QJsonObject body = rectangle(20, 20, 280, 80);
+            body.insert(QStringLiteral("role"), QStringLiteral("body"));
+            body.insert(QStringLiteral("albedo"), albedo);
+            body.insert(QStringLiteral("recolour"), red);
+            const DecorationBake bake = bakeDecoration(sceneOf({body}, QRect(0, 0, 320, 120)), materials(), 1);
+            saturation = count = 0;
+            for (int x = 60; x < 260; x += 4, ++count) saturation += pixel(bake, QStringLiteral("base"), {double(x), 60}).hsvSaturationF();
+            QVERIFY2(saturation / count > 0.6, qPrintable(name + QStringLiteral(" drawn: strength %1").arg(saturation / count)));
+        }
     }
 
     void largeScenesAreMadeSmaller()

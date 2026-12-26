@@ -4326,10 +4326,6 @@ void PanelWindowCapabilityTest::aHiltStandsWhereItIsSlid()
     }
 }
 
-// On any other look a bar's launcher and power button are parts of it too, and
-// so they are on a skin's end pieces: at which end the launcher is can be
-// picked while it has either, and whether they stand together while it has
-// both. Nothing but a bar holds them.
 // Widgets dragged and dropped on some hundred made-up bars: while the widget
 // window makes the bar shorter, with a look that has places for some of them put
 // on and taken off, in edit mode. They stand where they were shown, and what
@@ -4341,9 +4337,13 @@ void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
     QVERIFY2(model.isCallable(), qPrintable(model.toString()));
     const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"))});
     QVERIFY2(check.isCallable(), qPrintable(check.toString()));
-    QCOMPARE(check.call({400}).toString(), QString());
+    QCOMPARE(check.call({640}).toString(), QString());
 }
 
+// On any other look a bar's launcher and power button are parts of it too, and
+// so they are on a skin's end pieces: at which end the launcher is can be
+// picked while it has either, and whether they stand together while it has
+// both. Nothing but a bar holds them.
 void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
 {
     QQmlApplicationEngine engine;
@@ -21189,7 +21189,7 @@ const row = { children: places.map(function(it, place) {
              plasmaApplet: group ? null : { pluginName: it[1] },
              takesNoRoom: takesNoRoom(it[2] === "going", group, group ? it[1] : 0) };
 }).concat([{}]) };
-const launcherPlugins = ["menu", "other menu"], sessionPlugins = ["power", "people"], root = { launcherPlugins: launcherPlugins };
+const root = { launcherPlugins: ["menu", "other menu"], sessionPlugins: ["power", "people"], buttonKind: %5 }, buttonKind = root.buttonKind;
 const isLauncher = %4;
 const piecesOf = function(endCaps, bladeHilt) %2;
 const named = function(slot) { return slot ? slot.token : "-" };
@@ -21198,7 +21198,8 @@ return [[40, false], [0, false], [0, true]].map(function(look) {
     const endSlot = (%3);
     return [pieceSlots.map(named).join("+") || "-", named(endSlot(false)), named(endSlot(true))].join(" ");
 }).join(", ");
-}))JS").arg(noRoom, pieces, endSlot, captured(QStringLiteral("\\n    (function isLauncher\\(.*?\\n    \\})\\n"))));
+}))JS").arg(noRoom, pieces, endSlot, captured(QStringLiteral("\\n    (function isLauncher\\(.*?\\n    \\})\\n")),
+             captured(QStringLiteral("\\n    (function buttonKind\\(.*?\\n    \\})\\n"))));
         QVERIFY2(ends.isCallable(), qPrintable(ends.toString()));
         const auto endsOf = [&](const QString &places)
         {
@@ -21252,7 +21253,7 @@ const slot = (token, place, x, width, own) => Object.assign({ token: token, plac
     plasmaApplet: { pluginName: token } }, own || {});
 const filler = { spacer: true, fillsAlong: true, filler: true, ownAlong: 1, preferredAlong: 1 };
 const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
-const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
+const root = { launcherPlugins: ["menu"], sessionPlugins: [], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
     editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayCapRoom: 0, addSpotLong: 0, nearEnd: slot => slot.x,
     along: point => point.x };
@@ -21260,7 +21261,8 @@ root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
 root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
-root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18;
+root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18; root.ownGaps = %19;
+root.buttonKind = %20;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -21383,7 +21385,8 @@ return plans.join(" / ");
              worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece")))
             .arg(taken(QStringLiteral("clearOf")), taken(QStringLiteral("pieceOrder")), taken(QStringLiteral("movePiece")),
                  taken(QStringLiteral("atOtherEnds")), taken(QStringLiteral("pieceSize")), taken(QStringLiteral("keptGaps")),
-                 taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps"))));
+                 taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps")))
+            .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -21464,9 +21467,11 @@ return done.join(", ");
         const QJSValue bar = script.evaluate(QStringLiteral(
             "({ pieceSlots: [], firstSlot: { place: 1 }, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
             "   rowRoom: { '10': {}, 'group:a': {}, '9': {} },"
-            "   appletOrder: ['10', '5', '9'], savedGaps() { return Object.assign({}, this.appletGaps) } })"));
+            "   appletOrder: ['10', '5', '9'], savedGaps() { return Object.assign({}, this.appletGaps) },"
+            "   ownGaps() { return this.savedGaps() }, appletGaps: {}, wholeRoom: Math.ceil, widgetRoom: {}, iconGap: 8, stripLong: 22 })"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
             "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
+            "   applets: [1, 2, 3, 4, 5, 9, 10].map(id => ({ id: id })),"
             "   corona: { asked: [], removeWidget(bar, applet) { this.asked.push(['remove', applet.id]) },"
             "             moveWidget(bar, applet, ...rest) { this.asked.push(['move', applet.id, ...rest]) } } })"));
         const auto barFunction = [&](const QString &name)
@@ -21477,6 +21482,7 @@ return done.join(", ");
             return script.evaluate(QStringLiteral("(function(root, Plasmoid) { return (%1) })").arg(source.captured(1)))
                 .call({bar, plasmoid});
         };
+        QJSValue(bar).setProperty(QStringLiteral("withPieces"), barFunction(QStringLiteral("withPieces")));
         const auto barState = [&] {
             return script.evaluate(QStringLiteral(
                 "(function(plasmoid) { const kept = plasmoid.configuration;"
@@ -21528,6 +21534,20 @@ return done.join(", ");
                  QStringLiteral("9;10;group:a"));
         QJSValue(piece).setProperty(QStringLiteral("place"), 2);
         QCOMPARE(movedRound({"group:a", "9", "10"}, {"9", "group:a"}), QStringLiteral("9;group:a;10 10:99"));
+        // Two buttons of a look change places: the bar's record, which holds the
+        // dock (5) among them, is told of both.
+        const QJSValue both = script.evaluate(QStringLiteral(
+            "(function(bar, plasmoid) { const slot = id => ({ token: id, place: Number(id), plasmaApplet: { id: Number(id) } });"
+            " const [one, two, three, four] = ['1', '2', '3', '4'].map(slot);"
+            " Object.assign(bar, { pieceSlots: [one, four], appletOrder: ['1', '5', '2', '3', '4'], appletGaps: {},"
+            "   dockPlasmaApplet: { id: 5 }, sequence: ['1', 'group:a', '2', '3', '4'] });"
+            " plasmoid.corona.asked = [];"
+            " return [four, { sequence: [four, { token: 'group:a' }, two, three, one], gaps: {} }] })")).call({bar, plasmoid});
+        const QJSValue swapped = barFunction(QStringLiteral("applyPlan")).call({both.property(0), both.property(1)});
+        QVERIFY2(!swapped.isError(), qPrintable(swapped.toString()));
+        QCOMPARE(script.evaluate(QStringLiteral("(asked => JSON.stringify(asked.map(one => one.slice(0, 3))))"))
+                     .call({plasmoid.property(QStringLiteral("corona")).property(QStringLiteral("asked"))}).toString(),
+                 QStringLiteral(R"([["move",1,4],["move",4,0]])"));
     }
     // The outline of where a dragged widget lands goes with the widget, also
     // when that is taken off the bar meanwhile.

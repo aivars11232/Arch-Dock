@@ -651,7 +651,8 @@ Item {
                 ButtonNecks {
                     objectName: "panel-decoration-necks"
                     buttons: root.openedPlace && root.buttonsOut.necksUnder ? root.buttonsOut : null
-                    origin: root.openedAt
+                    origin: root.buttonsOut ? Qt.point(root.openedAt.x + root.buttonsOut.way.x * root.buttonsOut.rimmed,
+                                                       root.openedAt.y + root.buttonsOut.way.y * root.buttonsOut.rimmed) : root.openedAt
                     to: root.buttonsOut ? root.buttonsOut.necksFrom : 0
                 }
                 // A bar's buttons, on the hilt while that is slid.
@@ -674,7 +675,8 @@ Item {
                     room: root.panelWindow ? Qt.rect(root.panelWindow.x, root.panelWindow.y, root.panelWindow.width, root.panelWindow.height)
                                            : Qt.rect(-100000, -100000, 200000, 200000)
                     way: root.outward || ({ x: 0, y: -1 })
-                    lightColour: root.entry && root.entry.contour && root.entry.contour.colours && root.entry.contour.colours.light || "#ffffff"
+                    lightColour: DecorationScene.recolourLight(root.entry && root.entry.contour && root.entry.contour.colours
+                        && root.entry.contour.colours.light || "#ffffff", root.choices ? root.choices.light : "")
                     level: root.drawnLevel
                     frames: root.looping ? ({ even: root.evenFrame, odd: root.oddFrame, evenFirst: root.evenFirst, evenShare: root.evenShare }) : null
                 }

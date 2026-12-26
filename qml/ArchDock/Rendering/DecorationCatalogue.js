@@ -2985,6 +2985,28 @@ var materials = [
     {id: "deep-field", name: "Deep Field", texture: "deep-field", group: "space", relief: 0.08, metal: 0, rough: 0.18, strip: true, gloss: true}
 ]
 
+// The colour of each material's picture on average, as it is (a test holds them
+// to the pictures): what is laid on one is to be told from it.
+var textureColours = {
+    "agate": "#757a7a", "alien-metal": "#5b5b5d", "alien-plastic": "#a3a6ab", "amber-band": "#c69767", "azure-tiles": "#627990",
+    "bamboo": "#9d9e3b", "bark-birch": "#a19e85", "bark-brown": "#78654f", "bark-cedar": "#897850", "bark-grey": "#978c83",
+    "bark-mossy": "#928c85", "bark-oak": "#7b7972", "bark-plane": "#cccaab", "battle-plates": "#5a524f", "black-gold-vein": "#181819",
+    "black-marble": "#3d3e3d", "carbon": "#2e2e30", "carnelian": "#bb936e", "castle-stone": "#6f6c5f", "concrete": "#b8b8b8",
+    "console-plastic": "#ede9e8", "copper": "#ae703a", "corrugated": "#818180", "crystal-neutral": "#a3a3a3", "dark-rock": "#0f191d",
+    "deep-field": "#2a2a2a", "diamond-plate": "#6e6255", "gilded-porcelain": "#faf2da", "gold": "#fee29b", "gold-bright": "#e3b007",
+    "gold-foil": "#eed794", "gold-neutral": "#a1a1a1", "gold-polished": "#c4964e", "gravel": "#d9d5cd", "hull-metal": "#7d8893",
+    "ice-crystal": "#617a6f", "iridescent": "#7b7bf6", "leaf-ivy": "#5c744e", "leaf-oak": "#96ba48", "leaf-plane": "#789f25",
+    "leaf-round": "#749643", "leaf-vine": "#9f9414", "leather-brown": "#392620", "leather-red": "#633727", "log-end": "#c1a473",
+    "log-end-pale": "#d8b286", "malachite": "#60655e", "marble": "#acacb5", "marble-polished": "#f3f1ef", "metal-black": "#2d2c34",
+    "mosaic": "#987c56", "moss": "#496418", "moss-agate": "#626157", "nebula-carina": "#605556", "nebula-pillars": "#584a50",
+    "nebula-southern-ring": "#604b51", "nebula-tarantula": "#534541", "obsidian": "#342f2a", "opal": "#a09581", "paint-green": "#3c694e",
+    "paint-hazard": "#6e4d0f", "paint-red": "#f53c3b", "paint-white": "#9b7d6d", "paper-aged": "#a48668", "parchment": "#c8a779",
+    "pebbles": "#85837e", "perforated": "#7b563f", "plaster": "#d6d3cf", "plastic-black": "#060709", "plastic-yellow": "#d7bb29",
+    "platinum": "#929397", "red-jasper": "#907468", "rope": "#79694d", "rubber": "#2a2a31", "rubber-grain": "#1a1b1d", "serpent": "#312f2f",
+    "silver": "#fbfaf6", "steel-rope": "#555450", "straw": "#6d6153", "straw-grey": "#727061", "travertine": "#decaab",
+    "travertine-banded": "#a59881", "travertine-blue": "#8b9eab", "velvet": "#c4bfb6", "volcanic": "#4a373a", "walnut": "#40332d",
+    "warm-wood": "#583313", "wood-pine": "#af723e"
+}
 var materialGroups = [
     {
         "name": "Gems",

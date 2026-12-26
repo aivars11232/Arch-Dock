@@ -47,7 +47,55 @@ function decorationOf(input, halfWidth) {
         ? Scene.hiltAsAsked(input.decoration, choices) : null
 }
 
-// An open path run on straight past both its ends by `extra` pixels, and
+// The points by which an open path runs on past its last one by `extra` pixels:
+// straight on, or, where that would run into its next turn (a spiral's inner
+// end), on round in its own curve.
+function runOn(points, extra, halfWidth) {
+    const count = points.length, last = points[count - 1], far = [0], headings = []
+    for (let k = count - 1; k > 0; --k) {
+        const dx = points[k].x - points[k - 1].x, dy = points[k].y - points[k - 1].y, long = Math.hypot(dx, dy)
+        far.push(far[far.length - 1] + long)
+        if (!(long > 1e-6)) continue
+        const angle = Math.atan2(dy, dx), before = headings.length ? headings[headings.length - 1].angle : angle
+        headings.push({ at: far[far.length - 1] - long / 2, angle: angle + 2 * Math.PI * Math.round((before - angle) / (2 * Math.PI)) })
+    }
+    const straight = Scene.awayFrom(points[count - 2], last), tip = [{ x: last.x + straight.x * extra, y: last.y + straight.y * extra }]
+    // How near to it what lies farther back along the path comes, `on` past its end.
+    const nearest = function(on) {
+        const x = last.x + straight.x * on, y = last.y + straight.y * on
+        let near = Infinity
+        for (let k = 0; k < count; ++k) {
+            const gap = Math.hypot(points[count - 1 - k].x - x, points[count - 1 - k].y - y)
+            if (gap < 0.5 * (far[k] + on)) near = Math.min(near, gap)
+        }
+        return near
+    }
+    let closest = Infinity
+    for (let k = 1; k <= 8; ++k) closest = Math.min(closest, nearest(extra * k / 8))
+    if (headings.length < 3 || closest > 2 * halfWidth || closest > nearest(0) - 1) return tip
+    // How much it turns there, and how much more from place to place.
+    const heading = function(at) {
+        let k = 1
+        while (k < headings.length - 1 && headings[k].at < at) ++k
+        const a = headings[k - 1], b = headings[k]
+        return a.angle + (b.angle - a.angle) * (at - a.at) / (b.at - a.at)
+    }
+    const span = Math.min(1.2 * halfWidth, far[far.length - 1] / 2), now = heading(0)
+    const turn = (now - heading(span)) / span, before = (heading(span) - heading(2 * span)) / span, most = 1 / (1.6 * halfWidth)
+    const steps = Math.max(2, Math.ceil(extra / 4)), step = extra / steps, made = []
+    let angle = now, x = last.x, y = last.y
+    for (let k = 0; k < steps; ++k) {
+        const bend = Math.max(-most, Math.min(most, turn + (turn - before) / span * ((k + 0.5) * step + span / 2)))
+        angle += bend * step / 2
+        x += Math.cos(angle) * step
+        y += Math.sin(angle) * step
+        angle += bend * step / 2
+        made.push({ x: x, y: y })
+    }
+    return made
+}
+
+// An open path run on past both its ends by `extra` pixels (runOn), and
 // the icons' places on it. When the two ends would meet that way (an arc
 // nearly round), the band is joined instead: the gap is bridged by a curve
 // leaving the last point the way the path runs there and arriving at the
@@ -58,12 +106,8 @@ function decorationOf(input, halfWidth) {
 function extended(path, slots, extra, halfWidth) {
     const points = path.points
     if (path.closed || !(extra > 0) || points.length < 2) return { path: path, slots: slots }
-    const along = function(a, b) {
-        const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
-        return { x: (b.x - a.x) / length, y: (b.y - a.y) / length }
-    }
     const first = points[0], last = points[points.length - 1]
-    const head = along(points[1], first), tail = along(points[points.length - 2], last)
+    const head = Scene.awayFrom(points[1], first), tail = Scene.awayFrom(points[points.length - 2], last)
     const gapX = last.x - first.x, gapY = last.y - first.y
     const gap = Math.hypot(gapX, gapY)
     if (Scene.endsMeet(points, extra, halfWidth)) {
@@ -92,8 +136,7 @@ function extended(path, slots, extra, halfWidth) {
         return { path: Object.assign({}, path, { points: joined, closed: true }),
                  slots: (slots || []).map(function(s) { return ((Number(s) - middle) % round + round) % round }) }
     }
-    const longer = [{ x: first.x + head.x * extra, y: first.y + head.y * extra }].concat(points,
-        [{ x: last.x + tail.x * extra, y: last.y + tail.y * extra }])
+    const longer = runOn(points.slice().reverse(), extra, halfWidth).reverse().concat(points, runOn(points, extra, halfWidth))
     return { path: Object.assign({}, path, { points: longer },
                                  path.middleAt >= 0 ? { middleAt: path.middleAt + extra } : ({})),
              slots: (slots || []).map(function(s) { return Number(s) + extra }) }
@@ -105,12 +148,8 @@ function extended(path, slots, extra, halfWidth) {
 function reachAlong(scene, path, halfWidth) {
     const points = path && path.points
     if (!points || points.length < 2) return { start: 0, end: 0 }
-    const away = function(from, to) {
-        const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
-        return { x: (to.x - from.x) / length, y: (to.y - from.y) / length }
-    }
     const first = points[0], last = points[points.length - 1]
-    const head = away(points[1], first), tail = away(points[points.length - 2], last)
+    const head = Scene.awayFrom(points[1], first), tail = Scene.awayFrom(points[points.length - 2], last)
     let start = 0, end = 0
     const see = function(x, y, r) {
         start = Math.max(start, (x - first.x) * head.x + (y - first.y) * head.y + r)
@@ -127,7 +166,8 @@ function reachAlong(scene, path, halfWidth) {
 
 // An open path cut back by `start` pixels at its first end and `end` at its
 // last, and the icons' places on what is left. A path too short for both
-// keeps a sliver in its middle rather than turning inside out.
+// keeps a sliver in its middle rather than turning inside out (`cutBy`: what it
+// was to be cut back by).
 function cutBack(path, slots, start, end) {
     const points = path.points
     const lengths = [0]
@@ -153,7 +193,7 @@ function cutBack(path, slots, start, end) {
     kept.push(at(to))
     return { path: Object.assign({}, path, { points: kept },
                                  path.middleAt >= 0 ? { middleAt: Math.max(0, path.middleAt - from) } : ({})),
-             slots: (slots || []).map(function(s) { return Number(s) - from }) }
+             slots: (slots || []).map(function(s) { return Number(s) - from }), cutBy: { start: start, end: end } }
 }
 
 // What was measured last, by what it was measured for: a decoration's every
@@ -459,7 +499,7 @@ function sceneText(text, phase, halfWidth) {
         return Object.assign(blade, { behind: ends.length ? Math.max(behind[0], behind[1]) : 0 })
     })
     // Where a bar's launcher and power button are drawn on it.
-    scene.buttons = Scene.buttonPlaces(decoration, layout.path, input.path, Number(halfWidth))
+    scene.buttons = Scene.buttonPlaces(decoration, layout.path, input.path, Number(halfWidth), layout.cutBy)
     // Where its round lights (lenses) are, which brighten under the pointer.
     scene.lightSpots = scene.elements.filter(function(e) { return e.lens }).map(function(e) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,

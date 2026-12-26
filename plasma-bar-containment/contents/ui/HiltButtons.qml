@@ -47,8 +47,32 @@ Window {
         : edge === PlasmaCore.Types.LeftEdge ? ({ x: 1, y: 0 })
         : edge === PlasmaCore.Types.RightEdge ? ({ x: -1, y: 0 }) : ({ x: 0, y: -1 })
     readonly property bool sideways: way.x !== 0
-    // Room for the shadow beside and past them.
-    readonly property real margin: Math.ceil(content.drawing.halfWidth * 0.7)
+    // Room for the shadow beside and past them, and for the halo of what draws
+    // them as light, on a holographic panel.
+    readonly property real shade: Math.ceil(content.drawing.halfWidth * 0.7)
+    readonly property real margin: Math.max(shade, look && look.hologram ? Math.ceil(Number(look.halo) || 0) : 0)
+    // How large the button they come out of is, and how far the screen goes on
+    // from its middle. Where so many of them would reach past that they are
+    // smaller (`fit`), the first still at the rim of that one (`rimmed`).
+    readonly property real ownSize: {
+        const own = look && look.stand ? look.stand[piece] : null
+        return own && own.size > 0 ? Number(own.size) : look && look.size !== undefined ? Number(look.size) : 0
+    }
+    readonly property real roomOut: {
+        const bar = handle ? handle.Window.window : null
+        if (!bar || !look)
+            return Infinity
+        // (Read, for this to be asked again when either is another.)
+        void [handle.x, handle.y]
+        const at = handle.mapToItem(null, handle.width / 2, handle.height / 2)
+        const inBar = way.x > 0 ? at.x : way.x < 0 ? bar.width - at.x : way.y > 0 ? at.y : bar.height - at.y
+        return (sideways ? Screen.width : Screen.height) - inBar - 8
+    }
+    readonly property real fit: {
+        const line = Math.max(most, buttons.length) * drawing.stepOf(look ? Number(look.halfWidth) : 1, ownSize)
+        return line > 0 && line + ownSize / 2 > roomOut ? Math.max(0.2, (roomOut - ownSize / 2) / line) : 1
+    }
+    readonly property real rimmed: Math.round(ownSize * (1 - fit) / 2)
     // The middle of the hilt's button on the screen.
     property point middle: Qt.point(0, 0)
     // Where that button stood on the bar as they came out: once the bar has
@@ -106,7 +130,7 @@ Window {
             middle = Qt.point(at.x, at.y)
             stood = Qt.point(handle.x, handle.y)
             // It starts within the rim of the hilt's button.
-            const from = content.drawing.least
+            const from = content.drawing.least + rimmed
             x = Math.round(at.x + (way.x > 0 ? from : way.x < 0 ? -from - width : -width / 2))
             y = Math.round(at.y + (way.y > 0 ? from : way.y < 0 ? -from - height : -height / 2))
         }
@@ -149,6 +173,13 @@ Window {
         readonly property real wide: Math.ceil(2 * drawing.beside) + 2 * root.margin
         width: root.sideways ? far : wide
         height: root.sideways ? wide : far
+        // Whether a point is on them or in their shadow, a halo round that being
+        // none of them.
+        function near(at: point): bool {
+            const past = root.margin - root.shade
+            return content.contains(at) && content.contains(Qt.point(at.x + root.way.x * past, at.y + root.way.y * past))
+                && Math.abs(root.sideways ? at.y - height / 2 : at.x - width / 2) <= wide / 2 - past
+        }
 
         function press(index) {
             const button = root.buttons[index]
@@ -249,7 +280,7 @@ Window {
             onPressed: mouse => {
                 const at = Qt.point(mouse.x - far, mouse.y - far)
                 mouse.accepted = mouse.button === Qt.LeftButton && drawing.over(at)
-                if (!mouse.accepted && !content.contains(at))
+                if (!mouse.accepted && !content.near(at))
                     root.closeNow()
             }
             onClicked: root.close()
@@ -259,18 +290,18 @@ Window {
             anchors.fill: parent
             // Whether a point is on the button they come out of.
             function over(at: point): bool {
-                return Math.max(Math.abs(at.x - origin.x), Math.abs(at.y - origin.y)) <= size / 2
+                return Math.max(Math.abs(at.x - origin.x + root.way.x * root.rimmed),
+                                Math.abs(at.y - origin.y + root.way.y * root.rimmed)) <= (root.ownSize || size) / 2
             }
             decoration: root.look ? String(root.look.decoration) : ""
             choices: root.look ? root.look.choices : ({})
-            halfWidth: root.look ? Number(root.look.halfWidth) : 1
+            halfWidth: (root.look ? Number(root.look.halfWidth) : 1) * root.fit
             // (Like the one they come out of.)
-            buttonSize: {
-                const own = root.look && root.look.stand ? root.look.stand[root.piece] : null
-                return own && own.size > 0 ? Number(own.size) : root.look && root.look.size !== undefined ? Number(root.look.size) : 0
-            }
+            buttonSize: root.ownSize * root.fit
+            // (The scroll over that one is as wide as that, and stays as it is
+            // over smaller ones.)
             scrollOver: {
-                const own = root.look && root.look.scroll ? root.look.stand[root.piece] : null
+                const own = root.look && root.look.scroll && root.fit === 1 ? root.look.stand[root.piece] : null
                 return own && own.at === root.look.scroll.at ? Object.assign({ s: own.s, toEnd: own.toEnd }, root.look.scroll) : null
             }
             phase: {
@@ -278,7 +309,8 @@ Window {
                 const past = function(value) { return value - Math.floor(value * scale) / scale }
                 return own ? Qt.point(past(own.x), past(own.y)) : Qt.point(0, 0)
             }
-            barEdge: root.look && root.look.barEdge !== undefined ? Number(root.look.barEdge) : 0
+            rimmed: root.rimmed
+            barEdge: root.look && root.look.barEdge !== undefined ? Number(root.look.barEdge) - root.rimmed : 0
             opacity: root.look && root.look.opacity !== undefined ? Number(root.look.opacity) : 1
             hologram: root.look && root.look.hologram ? root.look.hologram : null
             levels: root.look && root.look.levels ? root.look.levels : null
@@ -287,7 +319,7 @@ Window {
                                                  colour: button.colour || "", symbolColour: button.symbolColour || "" }))
             way: root.way
             // Wherever the window has landed.
-            origin: Qt.point(root.middle.x - root.x, root.middle.y - root.y)
+            origin: Qt.point(root.middle.x - root.x + root.way.x * root.rimmed, root.middle.y - root.y + root.way.y * root.rimmed)
             out: 0
             motion: root.motion
             pointed: content.pointed >= 0 ? content.pointed : content.chosen

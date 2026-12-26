@@ -28,8 +28,10 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <optional>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace ArchDock
@@ -107,6 +109,16 @@ Rgb hsvToRgb(const Rgb &hsv)
     case 4: return {t, p, v};
     default: return {v, p, q};
     }
+}
+
+// A material's strength of colour, or its brightness, at one place, moved so
+// that it is `asked` on average: how far it lies from its own average (`mean`),
+// the material's grain, stays. What it has next to none of itself, as concrete
+// has no colour, it gets evenly.
+float movedTo(float own, float mean, float asked, float least)
+{
+    const float whole = std::max(0.05f, mean);
+    return clamp01((own * std::max(least, asked) + (whole - mean) * asked) / whole);
 }
 
 // The app's rainbow: a bright spectral colour round the wheel.
@@ -580,13 +592,68 @@ QImage drawnAt(const QImage &picture, double scale)
 // at each, and which way it mostly runs.
 struct BandPath
 {
+    // Its straight pieces, for a picture laid along it: where each begins, how
+    // long it is, and how its two ends run across the band.
+    struct Piece { QPointF a, dir, fromEdge, toEdge; double s0, len; };
     std::vector<QPointF> points;
     std::vector<double> at;
+    std::vector<Piece> pieces;
     bool closed = false;
     double length = 0;
     QRectF box;
     QPointF centre;
     bool horizontal = true;
+    // Whether parts of it lie near each other that are far apart along it, and
+    // how far two long sides lie apart that run back beside each other.
+    bool near = false;
+    double facing = std::numeric_limits<double>::max();
+
+    // Its pieces, each as far as the middle of the turn to the next one.
+    void cut(double hw)
+    {
+        const std::size_t count = points.size();
+        if (count < 2) return;
+        for (std::size_t i = 1; i < at.size(); ++i)
+        {
+            const double s0 = at[i - 1], len = at[i] - s0;
+            if (len < 0.01) continue;
+            const QPointF dir = (points[i % count] - points[i - 1]) / len, across(-dir.y(), dir.x());
+            // A long side the picture turns back on is two pieces.
+            const double turn = closed && len > hw ? length / 2 - s0 : 0;
+            const bool two = turn > 1 && turn < len - 1;
+            pieces.push_back({points[i - 1], dir, across, across, s0, two ? turn : len});
+            if (two) pieces.push_back({points[i - 1] + dir * turn, dir, across, across, s0 + turn, len - turn});
+        }
+        // (Places no farther apart than the band is wide: a long side's ends
+        // may lie far from what its middle lies near to.)
+        std::vector<std::pair<QPointF, double>> places;
+        for (std::size_t i = 0; i < pieces.size(); ++i)
+        {
+            const Piece &piece = pieces[i];
+            const int steps = std::max(1, int(std::ceil(piece.len / std::max(1.0, hw))));
+            for (int k = 0; k < steps; ++k) places.push_back({piece.a + piece.dir * (piece.len * k / steps), piece.s0 + piece.len * k / steps});
+            if (i == 0 && !closed) continue;
+            Piece &one = pieces[(i + pieces.size() - 1) % pieces.size()], &next = pieces[i];
+            const double ahead = QPointF::dotProduct(one.dir, next.dir);
+            if (ahead < -0.98) continue;
+            one.toEdge = next.fromEdge = QPointF(-one.dir.y() - next.dir.y(), one.dir.x() + next.dir.x()) / (1 + ahead);
+        }
+        for (std::size_t i = 0; i < places.size() && !near; ++i)
+            for (std::size_t j = i + 1; j < places.size() && !near; ++j)
+            {
+                const double along = places[j].second - places[i].second, apart = QLineF(places[i].first, places[j].first).length();
+                near = apart < 7.5 * hw && (closed ? std::min(along, length - along) : along) > 1.5 * apart;
+            }
+        for (std::size_t i = 0; i < pieces.size(); ++i)
+            for (std::size_t j = i + 1; j < pieces.size() && pieces[i].len > hw; ++j)
+            {
+                const Piece &one = pieces[i], &other = pieces[j];
+                if (other.len <= hw || QPointF::dotProduct(one.dir, other.dir) > -0.98) continue;
+                const QPointF to = other.a - one.a;
+                const double from = QPointF::dotProduct(to, one.dir);
+                if (from > 0 && from - other.len < one.len) facing = std::min(facing, std::abs(one.dir.x() * to.y() - one.dir.y() * to.x()));
+            }
+    }
 
     float along(float x, float y) const
     {
@@ -926,46 +993,153 @@ std::vector<Rgb> coloursOf(const QImage &image)
     return colours;
 }
 
-// How far in from its edge each pixel near that is (`d`, as distanceInside has
-// it, to whole pixels), measured to the outline itself: a sloping edge's bevel
-// is as smooth as a level one's, and shines so. `reach`: how far in.
-void measureToEdge(std::vector<float> &d, const QPainterPath &shape, QPointF origin, int w, int h, float reach)
+// A ring as the curve its points were taken from: its sides in shorter ones,
+// bent between corners, and as they are at a corner or beside a longer side.
+QPolygonF roundedRing(const QPolygonF &ring)
 {
-    constexpr float none = 1e12f;
-    std::vector<float> nearest(d.size(), none);
-    const double far = reach + 1.5;
-    const auto measure = [&](const QPointF &from, const QPointF &to) {
-        const double ax = from.x() - origin.x() - 0.5, ay = from.y() - origin.y() - 0.5;
-        const double bx = to.x() - from.x(), by = to.y() - from.y(), length2 = bx * bx + by * by;
-        const int x0 = std::max(0, int(std::floor(ax + std::min(0.0, bx) - far))), x1 = std::min(w - 1, int(std::ceil(ax + std::max(0.0, bx) + far)));
-        const int y0 = std::max(0, int(std::floor(ay + std::min(0.0, by) - far))), y1 = std::min(h - 1, int(std::ceil(ay + std::max(0.0, by) + far)));
-        for (int y = y0; y <= y1; ++y)
+    QPolygonF points;
+    for (const QPointF &point : ring)
+        if (points.isEmpty() || QLineF(points.constLast(), point).length() > 1e-6) points.append(point);
+    while (points.size() > 1 && QLineF(points.constFirst(), points.constLast()).length() <= 1e-6) points.removeLast();
+    const qsizetype count = points.size();
+    if (count < 3) return ring;
+    const auto side = [&](qsizetype k) { return QLineF(points[k % count], points[(k + 1) % count]); };
+    // Which way the curve runs through each point, nothing at a corner.
+    std::vector<QPointF> ways(static_cast<std::size_t>(count));
+    for (qsizetype k = 0; k < count; ++k)
+    {
+        const QLineF before = side(k + count - 1), after = side(k);
+        const double one = before.length(), two = after.length();
+        const QPointF from = QPointF(before.dx(), before.dy()) / one, to = QPointF(after.dx(), after.dy()) / two;
+        if (QPointF::dotProduct(from, to) < 0.9) continue;
+        const QPointF way = one > 2.5 * two ? from : two > 2.5 * one ? to : from * two + to * one;
+        ways[std::size_t(k)] = way / std::hypot(way.x(), way.y());
+    }
+    QPolygonF round;
+    for (qsizetype k = 0; k < count; ++k)
+    {
+        const QLineF own = side(k);
+        const double length = own.length();
+        const QPointF along(own.dx() / length, own.dy() / length);
+        const QPointF start = ways[std::size_t(k)].isNull() ? along : ways[std::size_t(k)];
+        const QPointF end = ways[std::size_t((k + 1) % count)].isNull() ? along : ways[std::size_t((k + 1) % count)];
+        const double bend = std::max(std::abs(along.x() * start.y() - along.y() * start.x()), std::abs(along.x() * end.y() - along.y() * end.x()));
+        const int pieces = std::clamp(int(std::ceil(bend / 0.015)), 1, 24);
+        for (int i = 0; i < pieces; ++i)
         {
-            float *row = &nearest[std::size_t(y) * w];
-            for (int x = x0; x <= x1; ++x)
-            {
-                const double px = x - ax, py = y - ay, u = length2 > 0 ? std::clamp((px * bx + py * by) / length2, 0.0, 1.0) : 0.0;
-                const double dx = px - bx * u, dy = py - by * u;
-                row[x] = std::min(row[x], float(dx * dx + dy * dy));
-            }
+            const double u = double(i) / pieces, v = 1 - u;
+            round.append(own.p1() * (v * v * (1 + 2 * u)) + start * (length * u * v * v) + own.p2() * (u * u * (3 - 2 * u)) - end * (length * u * u * v));
         }
-    };
-    for (const QPolygonF &ring : shape.toSubpathPolygons())
+    }
+    round.append(round.constFirst());
+    return round;
+}
+
+// How far in from its edge each pixel is (`d`, as distanceInside has it, to
+// whole pixels), measured to the outline itself: a sloping edge's bevel is as
+// smooth as a level one's, a dome has no rays, and they shine so. `reach`: how
+// far in; `round`: the outline is the curve its points were taken from.
+// Beside the outline a pixel's nearest side is looked for among those near it,
+// and from there on in it is one of its neighbours', or one next to that.
+void measureToEdge(std::vector<float> &d, const QPainterPath &shape, QPointF origin, int w, int h, float reach, bool round)
+{
+    struct Side { double x, y, dx, dy, length2; int before, after; };
+    std::vector<Side> sides;
+    for (const QPolygonF &made : shape.toSubpathPolygons())
+    {
+        const QPolygonF ring = round ? roundedRing(made) : made;
+        const int first = int(sides.size());
         for (qsizetype k = 1; k < ring.size(); ++k)
         {
-            // A long slanting side in short pieces, whose boxes are small.
-            const QPointF a = ring[k - 1], b = ring[k];
-            const int pieces = std::abs(b.x() - a.x()) > 1 && std::abs(b.y() - a.y()) > 1
-                ? std::max(1, int(std::ceil(std::hypot(b.x() - a.x(), b.y() - a.y()) / 24))) : 1;
-            for (int i = 0; i < pieces; ++i) measure(a + (b - a) * i / pieces, a + (b - a) * (i + 1) / pieces);
+            const QPointF by = ring[k] - ring[k - 1];
+            const double length2 = QPointF::dotProduct(by, by);
+            const int own = int(sides.size());
+            if (length2 > 0)
+                sides.push_back({ring[k - 1].x() - origin.x() - 0.5, ring[k - 1].y() - origin.y() - 0.5, by.x(), by.y(), length2, own - 1, own + 1});
         }
+        if (int(sides.size()) == first) continue;
+        sides[std::size_t(first)].before = int(sides.size()) - 1;
+        sides.back().after = first;
+    }
+    if (sides.empty()) return;
+    const auto away2 = [&sides](int k, int x, int y) {
+        const Side &side = sides[std::size_t(k)];
+        const double px = x - side.x, py = y - side.y;
+        const double u = side.length2 > 0 ? std::clamp((px * side.dx + py * side.dy) / side.length2, 0.0, 1.0) : 0.0;
+        const double dx = px - side.dx * u, dy = py - side.dy * u;
+        return float(dx * dx + dy * dy);
+    };
+    constexpr float none = 1e12f;
+    std::vector<float> nearest(d.size(), none);
+    std::vector<int> own(d.size(), -1);
+    constexpr double beside = 2.5;
+    for (int k = 0; k < int(sides.size()); ++k)
+    {
+        // (A long slanting side in short pieces, whose boxes are small.)
+        const Side &side = sides[std::size_t(k)];
+        const int pieces = std::abs(side.dx) > 1 && std::abs(side.dy) > 1 ? std::max(1, int(std::ceil(std::sqrt(side.length2) / 24))) : 1;
+        for (int i = 0; i < pieces; ++i)
+        {
+            const double ax = side.x + side.dx * i / pieces, ay = side.y + side.dy * i / pieces, bx = side.dx / pieces, by = side.dy / pieces;
+            const int x0 = std::max(0, int(std::floor(ax + std::min(0.0, bx) - beside))), x1 = std::min(w - 1, int(std::ceil(ax + std::max(0.0, bx) + beside)));
+            const int y0 = std::max(0, int(std::floor(ay + std::min(0.0, by) - beside))), y1 = std::min(h - 1, int(std::ceil(ay + std::max(0.0, by) + beside)));
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x)
+                {
+                    const std::size_t at = std::size_t(y) * w + x;
+                    if (d[at] <= 0) continue;
+                    if (const float far = away2(k, x, y); far < nearest[at])
+                    {
+                        nearest[at] = far;
+                        own[at] = k;
+                    }
+                }
+        }
+    }
+    const float most = reach + 1.5f;
+    const auto ask = [&](std::size_t at, int x, int y, int nx, int ny) {
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+        int k = own[std::size_t(ny) * w + nx];
+        if (k < 0 || k == own[at]) return;
+        float far = away2(k, x, y);
+        for (const bool on : {false, true})
+            for (;;)
+            {
+                const int next = on ? sides[std::size_t(k)].after : sides[std::size_t(k)].before;
+                const float there = away2(next, x, y);
+                if (!(there < far)) break;
+                far = there;
+                k = next;
+            }
+        if (far < nearest[at])
+        {
+            nearest[at] = far;
+            own[at] = k;
+        }
+    };
+    for (int y = 0; y < h; ++y)
+    {
+        for (int x = 0; x < w; ++x)
+            if (const std::size_t at = std::size_t(y) * w + x; d[at] > 0 && d[at] <= most)
+                for (const auto &[nx, ny] : {std::pair(x - 1, y), std::pair(x - 1, y - 1), std::pair(x, y - 1), std::pair(x + 1, y - 1)}) ask(at, x, y, nx, ny);
+        for (int x = w - 1; x >= 0; --x)
+            if (const std::size_t at = std::size_t(y) * w + x; d[at] > 0 && d[at] <= most) ask(at, x, y, x + 1, y);
+    }
+    for (int y = h - 1; y >= 0; --y)
+    {
+        for (int x = w - 1; x >= 0; --x)
+            if (const std::size_t at = std::size_t(y) * w + x; d[at] > 0 && d[at] <= most)
+                for (const auto &[nx, ny] : {std::pair(x + 1, y), std::pair(x + 1, y + 1), std::pair(x, y + 1), std::pair(x - 1, y + 1)}) ask(at, x, y, nx, ny);
+        for (int x = 0; x < w; ++x)
+            if (const std::size_t at = std::size_t(y) * w + x; d[at] > 0 && d[at] <= most) ask(at, x, y, x - 1, y);
+    }
     for (std::size_t i = 0; i < d.size(); ++i)
     {
-        if (d[i] <= 0 || nearest[i] >= none) continue;
+        if (d[i] <= 0 || d[i] > most || nearest[i] >= none) continue;
         // (A line that lies within the shape, where two of its rings overlap,
         // is no edge of it.)
-        const float own = std::sqrt(nearest[i]) + 1;
-        if (std::abs(own - d[i]) < 1.5f) d[i] = own;
+        const float far = std::sqrt(nearest[i]) + 1;
+        if (std::abs(far - d[i]) < 1.5f) d[i] = far;
     }
 }
 
@@ -1034,13 +1208,10 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
     const QPainterPath shape = e.type == QLatin1String("stroke") ? strokeOutline(e) : e.shape;
     painter.setPen(Qt::NoPen);
     painter.fillPath(shape, underneath);
-    const std::size_t count = band.points.size();
-    if (count < 2 || picture.isNull()) return image;
-    const std::size_t last = band.closed ? count : count - 1;
+    if (band.pieces.empty() || picture.isNull()) return image;
     const double total = band.length;
     const float k = e.strip ? 2.7f * hw / float(picture.height())
                             : 128.0f * (hw / 24.0f) * e.textureScale / float(picture.width());
-    const QRectF reach = shape.boundingRect().adjusted(-hw, -hw, hw, hw);
     painter.setClipPath(shape);
     // Where the band is thicker than a long picture reaches, that turns back:
     // its other side would begin there along a line.
@@ -1054,59 +1225,59 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
             std::copy_n(picture.constScanLine(y), picture.bytesPerLine(), laid.scanLine(laid.height() - 1 - y));
         }
     }
-    // `fromEdge` and `toEdge`: how its two ends run across the band.
-    struct Piece { QPointF a, dir, fromEdge, toEdge; double s0, len; };
-    std::vector<Piece> pieces;
-    for (std::size_t i = 1; i <= last; ++i)
-    {
-        const double s0 = band.at[i - 1], len = band.at[i] - s0;
-        if (len < 0.01) continue;
-        const QPointF dir = (band.points[i % count] - band.points[i - 1]) / len, across(-dir.y(), dir.x());
-        // A long side the picture turns back on is two pieces.
-        const double turn = band.closed && len > hw ? total / 2 - s0 : 0;
-        const bool two = turn > 1 && turn < len - 1;
-        pieces.push_back({band.points[i - 1], dir, across, across, s0, two ? turn : len});
-        if (two) pieces.push_back({band.points[i - 1] + dir * turn, dir, across, across, s0 + turn, len - turn});
-    }
-    for (std::size_t i = 0; i < pieces.size(); ++i)
-    {
-        if (i == 0 && !band.closed) continue;
-        Piece &one = pieces[(i + pieces.size() - 1) % pieces.size()], &next = pieces[i];
-        const double ahead = QPointF::dotProduct(one.dir, next.dir);
-        if (ahead < -0.98) continue;
-        const QPointF middle(-one.dir.y() - next.dir.y(), one.dir.x() + next.dir.x());
-        one.toEdge = next.fromEdge = middle / (1 + ahead);
-    }
     // What lies nearest comes last: a piece of a small ring reaches over to the
-    // ring's other side, one of a spiral to its next turn.
-    bool near = false;
-    for (std::size_t i = 0; i < count && !near; ++i)
-        for (std::size_t j = i + 1; j < count && !near; ++j)
-        {
-            const double along = band.at[j] - band.at[i], apart = QLineF(band.points[i], band.points[j]).length();
-            near = apart < 7.5 * hw && (band.closed ? std::min(along, total - along) : along) > 1.5 * apart;
-        }
-    const std::vector<double> reaches = near ? std::vector<double>{6.0 * hw, 2.0 * hw, 1.0 * hw} : std::vector<double>{6.0 * hw};
-    for (const double across : reaches)
-    for (std::size_t i = 0; i < pieces.size(); ++i)
+    // ring's other side, one of a spiral to its next turn. Two sides that lie
+    // nearer to each other than the band is wide meet halfway between them.
+    std::vector<double> reaches{6.0 * hw};
+    if (band.near || band.facing < 2.0 * hw) reaches.insert(reaches.end(), {2.0 * hw, 1.0 * hw});
+    if (band.facing < 2.0 * hw) reaches.push_back(band.facing / 2);
+    const std::vector<BandPath::Piece> &pieces = band.pieces;
+    // From the last one back to the one that covers the whole shape: nothing
+    // is seen of what comes before that. (They are convex.)
+    const QRectF box = shape.boundingRect().adjusted(-1, -1, 1, 1);
+    const QPointF corners[] = {box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
+    std::vector<std::pair<const BandPath::Piece *, QPolygonF>> seen;
+    bool covered = false;
+    for (std::size_t n = reaches.size() * pieces.size(); n > 0 && !covered; --n)
     {
-        const Piece &piece = pieces[i];
-        const QPointF dir = piece.dir, nd(-dir.y(), dir.x());
-        const double s0 = piece.s0, len = piece.len;
+        const std::size_t i = (n - 1) % pieces.size();
+        const double across = reaches[(n - 1) / pieces.size()];
+        const BandPath::Piece &piece = pieces[i];
         const double before = (!band.closed && i == 0) ? 8.0 * hw : 1.0;
         const double after = (!band.closed && i + 1 == pieces.size()) ? 8.0 * hw : 1.0;
-        const QPointF a = piece.a, from = a - dir * before, to = a + dir * (len + after);
+        const QPointF from = piece.a - piece.dir * before, to = piece.a + piece.dir * (piece.len + after);
         // Between the middles of two corners it narrows, to where they meet.
         QPolygonF quad;
         for (const double side : {across, -across})
         {
-            const double narrower = QPointF::dotProduct(piece.fromEdge - piece.toEdge, dir) * side;
-            const double share = narrower > len + before + after ? (len + before + after) / narrower : 1;
+            const double narrower = QPointF::dotProduct(piece.fromEdge - piece.toEdge, piece.dir) * side;
+            const double share = narrower > piece.len + before + after ? (piece.len + before + after) / narrower : 1;
             const QPointF first = from + piece.fromEdge * side * share, second = to + piece.toEdge * side * share;
             if (side > 0) quad << first << second;
             else quad << second << first;
         }
-        if (!reach.intersects(quad.boundingRect())) continue;
+        bool misses = false;
+        covered = true;
+        for (int k = 0; k < 4 && !misses; ++k)
+        {
+            const QPointF a = quad[k], edge = quad[(k + 1) % 4] - a;
+            // (Narrowed to a point, that end is no side: what is left of it by
+            // rounding points anywhere.)
+            if (std::abs(edge.x()) + std::abs(edge.y()) < 1e-6) continue;
+            int out = 0;
+            for (const QPointF &corner : corners) out += edge.x() * (corner.y() - a.y()) - edge.y() * (corner.x() - a.x()) > 0;
+            misses = out == 4;
+            covered = covered && out == 0;
+        }
+        covered = covered && !misses;
+        if (!misses) seen.push_back({&piece, quad});
+    }
+    for (auto one = seen.rbegin(); one != seen.rend(); ++one)
+    {
+        const BandPath::Piece &piece = *one->first;
+        const QPolygonF &quad = one->second;
+        const QPointF a = piece.a, dir = piece.dir, nd(-dir.y(), dir.x());
+        const double s0 = piece.s0, len = piece.len;
         const bool mirrored = band.closed && (s0 + len / 2) > total / 2;
         QTransform t;
         if (e.strip || e.frieze)
@@ -1344,6 +1515,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             band.centre = sum / double(count);
             band.horizontal = band.box.width() >= band.box.height();
         }
+        band.cut(hw);
     }
 
     Plane A(W, H), RGB(W, H, 3), HEIGHT(W, H), METAL(W, H), ROUGH(W, H, 1, 0.5f), COAT(W, H), GLEAM(W, H, 1, 1.0f), OWN(W, H);
@@ -1561,10 +1733,10 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
             }
             if (inner > 0)
             {
-                const float ms = std::max(0.05f, float(meanS / inner)), mv = std::max(0.05f, float(meanV / inner));
+                const float ms = float(meanS / inner), mv = float(meanV / inner);
                 for (std::size_t i = 0; i < n; ++i)
-                    colour[i] = hsvToRgb({e.recolourHue / 360.0f, clamp01(hsv[i][1] / ms * std::max(0.02f, e.recolourSaturation)),
-                                          clamp01(hsv[i][2] / mv * std::max(0.04f, e.recolourValue))});
+                    colour[i] = hsvToRgb({e.recolourHue / 360.0f, movedTo(hsv[i][1], ms, e.recolourSaturation, 0.02f),
+                                          movedTo(hsv[i][2], mv, e.recolourValue, 0.04f)});
             }
         }
         if (e.adjust)
@@ -1707,14 +1879,17 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                 if (!inside[i]) d[i] = 0;
                 dmax = std::max(dmax, d[i]);
             }
-            if (e.profile == QLatin1String("bevel") && e.type == QLatin1String("fill") && !e.cut && !e.icon && e.feather <= 0)
-                measureToEdge(d, e.shape, origin, w, h, std::max(0.8f, e.bevel * hw));
-            // (So is a wire's, that is a few pixels thick all along.)
-            else if (e.profile == QLatin1String("tube") && e.type == QLatin1String("stroke") && dmax < 8)
-                measureToEdge(d, strokeOutline(e), origin, w, h, dmax);
+            const bool round = e.profile == QLatin1String("cylinder") || e.profile == QLatin1String("dome") || e.profile == QLatin1String("tube");
+            if (e.type == QLatin1String("fill") && !e.cut && !e.icon && e.feather <= 0 && !e.limbs
+                && (round ? e.beyond.isEmpty() : e.profile == QLatin1String("bevel")))
+                measureToEdge(d, e.shape, origin, w, h, round ? dmax : std::max(0.8f, e.bevel * hw), round);
+            else if (e.profile == QLatin1String("tube") && e.type == QLatin1String("stroke"))
+                measureToEdge(d, strokeOutline(e), origin, w, h, dmax, false);
+            if (round)
+                dmax = *std::max_element(d.cbegin(), d.cend());
             const float H0 = e.height * hw;
             if (e.limbs) profile = roundHeights(d, w, h, int(std::lround(0.07f * hw)));
-            else if (e.profile == QLatin1String("cylinder") || e.profile == QLatin1String("dome") || e.profile == QLatin1String("tube"))
+            else if (round)
             {
                 const int reach = std::max(3, int(std::min(4.0f * hw, 2.0f * dmax + 3.0f)));
                 // (A shoot is thin close to its thick root.)
@@ -2084,6 +2259,22 @@ QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QR
             for (int x = 0; x < W; ++x)
                 cast.at(x, y) *= smoothstep01(insideOf(*window, x, y) / (0.28f * hw));
     QImage base(W, H, QImage::Format_ARGB32_Premultiplied);
+    // The studio mirrored, as product photographs light glossy things: a large
+    // softbox overhead (arched, so that a bright rim runs on where its edge
+    // slopes, and fades out where that turns down to the side), a strip light at
+    // the left, a dark room, a little bounce from the floor; sharp on polished
+    // surfaces, spread out on rough ones.
+    const auto studio = [](const Rgb &n) {
+        const float ndv = std::max(0.0f, n[2]), rx = 2 * ndv * n[0], ry = 2 * ndv * n[1];
+        const auto soft = [](float v, float lo, float hi, float width) {
+            return clamp01((v - lo) / width) * clamp01((hi - v) / width);
+        };
+        const float lean = std::hypot(rx, ry), up = lean > 1e-4f ? -ry / lean : 0.0f;
+        const float arch = clamp01((up - 0.15f) / 0.5f);
+        const float softbox = soft(lean, 0.58f, 1.05f, 0.08f) * arch * arch;
+        const float stripLight = soft(-rx, 0.72f, 1.1f, 0.05f) * soft(-ry, -0.3f, 0.55f, 0.1f);
+        return 0.02f + 3.2f * softbox + 1.4f * stripLight + 0.16f * clamp01(ry - 0.2f);
+    };
     for (int y = 0; y < H; ++y)
     {
         QRgb *out = reinterpret_cast<QRgb *>(base.scanLine(y));
@@ -2092,53 +2283,65 @@ QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QR
             const std::size_t i = std::size_t(y) * W + x;
             // (The maps hold as much of a surface as it covers of the pixel.)
             const float coverage = A.at(x, y), whole = coverage > 1e-3f ? 1 / coverage : 0.0f;
-            const float ndl = std::max(0.0f, nx[i] * L[0] + ny[i] * L[1] + nz[i] * L[2]);
-            const float ndh = std::max(0.0f, nx[i] * Hv[0] + ny[i] * Hv[1] + nz[i] * Hv[2]);
-            const float ndv = std::max(0.0f, nz[i]);
             const float ao = std::clamp(1 - (hollow.at(x, y) - HEIGHT.at(x, y)) * (2.2f / hw), 0.45f, 1.0f);
             const float rough = ROUGH.at(x, y), metal = METAL.at(x, y) * whole;
             const float r2 = std::max(rough, 0.04f) * std::max(rough, 0.04f);
             const float power = std::clamp(2 / r2, 4.0f, 600.0f);
-            const float spec = ndh > 1e-3f ? std::exp(power * std::log(ndh)) * (power + 8) / (8 * float(M_PI)) * 0.12f : 0.0f;
-            // The studio mirrored, as product photographs light glossy
-            // things: a large softbox overhead (arched, so that a bright rim
-            // runs on where its edge slopes, and fades out where that turns
-            // down to the side), a strip light at the left, a
-            // dark room, a little bounce from the floor; sharp on polished
-            // surfaces, spread out on rough ones.
-            const float rx = 2 * ndv * nx[i], ry = 2 * ndv * ny[i];
-            auto soft = [](float v, float lo, float hi, float width) {
-                return clamp01((v - lo) / width) * clamp01((hi - v) / width);
-            };
-            const float lean = std::hypot(rx, ry), up = lean > 1e-4f ? -ry / lean : 0.0f;
-            const float arch = clamp01((up - 0.15f) / 0.5f);
-            const float softbox = soft(lean, 0.58f, 1.05f, 0.08f) * arch * arch;
-            const float stripLight = soft(-rx, 0.72f, 1.1f, 0.05f) * soft(-ry, -0.3f, 0.55f, 0.1f);
-            const float sharp = 0.02f + 3.2f * softbox + 1.4f * stripLight + 0.16f * clamp01(ry - 0.2f);
             const float blur = clamp01(rough * 1.7f);
             // A light tent round shining things fills the dark of the room.
-            const float tent = GLEAM.at(x, y) - 1;
-            const float env = sharp * (1 - blur) + 0.7f * blur + std::max(0.0f, tent) * 0.85f;
-            const float ambient = 0.3f + 0.12f * clamp01(-ny[i]);
-            const float grazing = 1 - ndv, grazing2 = grazing * grazing;
-            const float fresnel = grazing2 * grazing2 * grazing;
-            const float coatShare = (0.05f + 0.95f * fresnel) * COAT.at(x, y) * whole;
+            const float tent = std::max(0.0f, GLEAM.at(x, y) - 1);
             const float lightCover = LIGHT.at(x, y) * whole;
-            float rgb[3];
-            for (int k = 0; k < 3; ++k)
-            {
-                const float albedo = RGB.at(x, y, k) * whole;
-                const float F0 = 0.04f * (1 - metal) + albedo * metal;
-                const float fres = F0 + (1 - F0) * fresnel;
-                const float diffuse = albedo * (1 - metal) * (ambient + 0.95f * ndl * shadow[i]) * ao;
-                const float reflect = env * fres * (0.35f + 0.65f * metal) * ao;
-                const float specular = spec * shadow[i] * fres * 3.0f * (1 + std::max(0.0f, tent) * 0.5f);
-                float surface = diffuse + reflect + specular;
-                surface = surface * (1 - coatShare) + sharp * coatShare * 1.6f * ao;
-                float lit = surface * (1 - lightCover * 0.85f) + held.at(x, y, k) * whole;
-                lit *= 1 - INK.at(x, y, k);
-                rgb[k] = toneMap(lit) * coverage;
-            }
+            float rgb[3] = {0, 0, 0};
+            const auto shade = [&](const Rgb &n, float sharp, float share) {
+                const float ndl = std::max(0.0f, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]);
+                const float ndh = std::max(0.0f, n[0] * Hv[0] + n[1] * Hv[1] + n[2] * Hv[2]);
+                const float spec = ndh > 1e-3f ? std::exp(power * std::log(ndh)) * (power + 8) / (8 * float(M_PI)) * 0.12f : 0.0f;
+                const float env = sharp * (1 - blur) + 0.7f * blur + tent * 0.85f;
+                const float ambient = 0.3f + 0.12f * clamp01(-n[1]);
+                const float grazing = 1 - std::max(0.0f, n[2]), grazing2 = grazing * grazing;
+                const float fresnel = grazing2 * grazing2 * grazing;
+                const float coatShare = (0.05f + 0.95f * fresnel) * COAT.at(x, y) * whole;
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float albedo = RGB.at(x, y, k) * whole;
+                    const float F0 = 0.04f * (1 - metal) + albedo * metal;
+                    const float fres = F0 + (1 - F0) * fresnel;
+                    const float diffuse = albedo * (1 - metal) * (ambient + 0.95f * ndl * shadow[i]) * ao;
+                    const float reflect = env * fres * (0.35f + 0.65f * metal) * ao;
+                    const float specular = spec * shadow[i] * fres * 3.0f * (1 + tent * 0.5f);
+                    float surface = diffuse + reflect + specular;
+                    surface = surface * (1 - coatShare) + sharp * coatShare * 1.6f * ao;
+                    float lit = surface * (1 - lightCover * 0.85f) + held.at(x, y, k) * whole;
+                    lit *= 1 - INK.at(x, y, k);
+                    rgb[k] += toneMap(lit) * coverage * share;
+                }
+            };
+            const Rgb own{nx[i], ny[i], nz[i]};
+            const float mirrored = studio(own);
+            // Where the edge of a light in it runs through the pixel, four
+            // places within that are lit, each turned as far toward its
+            // neighbours as it lies near them: the edge has no steps.
+            std::array<Rgb, 4> turned;
+            std::array<float, 4> seen;
+            float least = mirrored, most = mirrored;
+            if (coverage > 1e-3f && metal * (1 - blur) + COAT.at(x, y) * whole > 0.1f && x > 0 && y > 0 && x + 1 < W && y + 1 < H)
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    const std::size_t beside = k % 2 ? i + 1 : i - 1, over = k / 2 ? i + std::size_t(W) : i - std::size_t(W);
+                    const auto toward = [&](std::size_t to, int at) {
+                        return A.data[to] < 0.5f ? 0.0f : ((at == 0 ? nx : at == 1 ? ny : nz)[to] - own[std::size_t(at)]) * 0.25f; };
+                    Rgb &n = turned[k];
+                    for (int at = 0; at < 3; ++at) n[std::size_t(at)] = own[std::size_t(at)] + toward(beside, at) + toward(over, at);
+                    const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                    for (float &part : n) part /= std::max(1e-6f, length);
+                    seen[k] = studio(n);
+                    least = std::min(least, seen[k]);
+                    most = std::max(most, seen[k]);
+                }
+            if (most - least > 0.1f)
+                for (std::size_t k = 0; k < 4; ++k) shade(turned[k], seen[k], 0.25f);
+            else
+                shade(own, mirrored, 1);
             const float alpha = clamp01(coverage + cast.at(x, y) * 0.6f * (1 - coverage));
             out[x] = qRgba(int(std::lround(std::min(rgb[0], alpha) * 255)), int(std::lround(std::min(rgb[1], alpha) * 255)),
                            int(std::lround(std::min(rgb[2], alpha) * 255)), int(std::lround(alpha * 255)));
@@ -2449,13 +2652,11 @@ QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albed
             meanV += hsv[i][2] * share;
             all += share;
         }
-        const float ms = std::max(0.05f, float(meanS / std::max(1.0, all)));
-        const float mv = std::max(0.05f, float(meanV / std::max(1.0, all)));
+        const float ms = float(meanS / std::max(1.0, all)), mv = float(meanV / std::max(1.0, all));
         const float hue = number(recolour, "hue", 0), saturation = number(recolour, "saturation", 0);
         const float value = number(recolour, "value", 0.5f);
         for (std::size_t i = 0; i < colour.size(); ++i)
-            colour[i] = hsvToRgb({hue / 360.0f, clamp01(hsv[i][1] / ms * std::max(0.02f, saturation)),
-                                  clamp01(hsv[i][2] / mv * std::max(0.04f, value))});
+            colour[i] = hsvToRgb({hue / 360.0f, movedTo(hsv[i][1], ms, saturation, 0.02f), movedTo(hsv[i][2], mv, value, 0.04f)});
     }
     if (!adjust.isEmpty())
     {

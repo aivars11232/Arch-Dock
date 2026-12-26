@@ -73,7 +73,7 @@ const talon = (function() {
 const metalLight = { "silver": "#f3f6fa", "white-gold": "#fbf3e2", "brushed-platinum": "#eef2f7", "polished-copper": "#ffb98a", "rose-gold": "#ffd2c4",
                      "red-gold": "#ffb496", "blue-gold": "#cfe0ff", "purple-gold": "#ecd0ff", "green-gold": "#f0eeb0", "black-gold": "#e2c68a",
                      "grey-gold": "#eeeae2", "hull-metal": "#e8edf2", "battle-plates": "#e6ead8" }
-function inlay(metal) { return { fill: metalLight[metal.id] || "#ffdf8a", shine: 0.45 } }
+function inlay(metal) { return { fill: metalLight[metal.id] || "#ffdf8a", shine: 0.45, metal: metal.id } }
 function mirrored(points) {
     return points.concat(points.slice().reverse().filter(function(p) { return p[0] !== 0 })
                                .map(function(p) { return [-p[0], p[1]] }))
@@ -126,7 +126,7 @@ const shapes = {
         return { parts: [plate(1.86, { material: c.made }), ring(1.62, 0.9, { fill: c.light, glow: c.glow }),
                          dome(1.46, { fill: c.ground || "#0b0c10", shade: "chrome" })]
                      .concat([90, 210, 330].map(function(a) { return shape(talon, { angle: a, fill: c.horn, shade: "chrome", stroke: "#00000088" }) })),
-                 room: 1.14, under: 1.12, symbol: { fill: c.light, glow: c.glow } }
+                 room: 1.14, tall: 1.14, under: 1.12, wide: 1.14, symbol: { fill: c.light, glow: c.glow } }
     },
     // A turbine's grille, the heat behind it.
     turbine: function(c) {
@@ -194,7 +194,7 @@ const shapes = {
     },
     // A console's flat round-ended key, its symbol cut out in black.
     key: function(c) {
-        return { parts: [part("capsule", 2.5, 1.72, { fill: "#050505" }), part("capsule", 2.3, 1.52, { material: { id: "console-plastic", tint: c.accent } })],
+        return { parts: [part("capsule", 2.5, 1.72, { fill: "#050505" }), part("capsule", 2.3, 1.52, { material: { body: true, tint: c.accent, swatch: c.swatch } })],
                  room: 1.3, wide: 1.25, tall: 0.86, under: 0.86, symbol: { fill: "#0a0a0a" } }
     },
     // A crest: a shield in the house's colours, edged in its metal.
@@ -401,7 +401,7 @@ const shapes = {
             const p = outline[n], q = outline[(n + 1) % outline.length]
             stone.push(shape([p, q, [q[0] * 0.74, q[1] * 0.74], [p[0] * 0.74, p[1] * 0.74]], { material: c.made, shade: "chrome", bevel: 0.03 }))
         }
-        return { parts: [crumb(1.24, -0.62, 0.17, 0.2), crumb(-1.2, -0.72, 0.13, 0.6), crumb(1.16, 0.78, 0.1, 0.1)].concat(stone),
+        return { parts: [crumb(1, -0.8, 0.17, 0.2), crumb(-1.04, -0.86, 0.13, 0.6), crumb(1.06, 0.84, 0.1, 0.1)].concat(stone),
                  room: 1.3, wide: 1.12, tall: 1.04, symbol: c.symbol || { fill: c.carved || "#2b2620" } }
     },
     // A snowflake of ice.
@@ -667,6 +667,8 @@ function lookOf(decoration) {
     const look = Object.assign({ at: "start", size: 2.4, light: light, accent: colours.accent || light, edge: colours.edge, body: colours.body || "#10141a",
                                  made: made || trim, stone: made || { id: "diamond" }, k: 0 }, own, { nature: named[0], trim: trim })
     look.glow = own.glow || (own.light ? own.light : light)
+    // Which of the panel's own colours that is, where it has several.
+    look.swatch = ((decoration.contour.segments || {}).colours || []).indexOf(look.accent)
     if (planetSkies[decoration.id]) Object.assign(look, { sky: planetSkies[decoration.id][0], accent: planetSkies[decoration.id][1], glow: planetSkies[decoration.id][1] })
     if (look.nature === "hung" || look.nature === "slice") {
         look.exact = true
@@ -760,6 +762,14 @@ function seated(own, scale, place, drop, trim) {
     if (own.points && own.points.length !== undefined && own.kind === "polygon")
         result.points = own.points.map(function(p) { return [p[0] * scale, p[1] * scale] })
     return result
+}
+
+// What of a button is made of the look's own material is a piece of the panel:
+// it follows the viewer's colour and material for that. (Not where that is the
+// metal of the look's trims, which has a choice of its own.)
+function ofPanel(part, look, decoration) {
+    if (part.material && part.material === decoration.material && look.trim !== decoration.material) part.material = true
+    return part
 }
 
 // ---- On the decoration ----------------------------------------------------
@@ -884,7 +894,7 @@ function put(decoration, choices) {
             const aside = grown ? out.x * grown.hangs : out.x * middle
             for (const loose of d.own.parts) {
                 const each = look.scrolled && loose.hangs && d.k >= 0 ? onWire(look, loose, curl, radius, { s: at, into: into, out: out, room: room }) : loose
-                const part = seated(each, radius, { at: place.at, s: at, button: true, aside: aside }, drop / radius, look.trim)
+                const part = ofPanel(seated(each, radius, { at: place.at, s: at, button: true, aside: aside }, drop / radius, look.trim), look, decoration)
                 if (d.k >= 0) part.piece = d.k
                 // The wire of a scroll runs over its leaves, and over the
                 // stalk that crosses it.
@@ -1097,12 +1107,12 @@ function comingOut(decoration, choices) {
     // (Behind a face that is seen through, from its rim to the next one's
     // only; over each other, from the middle of the ball a crescent holds.)
     if (holds) buttons.forEach(function(button, k) {
-        parts.push(Object.assign({ kind: "box", at: "start", s: (k + 0.5) * step, w: step - 2 * (own.clear || 0) * radius, align: "centre", z: "front",
-                                   upright: true, angle: choices.down === true ? 90 : 0, dx: choices.down === true ? (own.ball || 0) * radius : 0 }, holds))
+        parts.push(ofPanel(Object.assign({ kind: "box", at: "start", s: (k + 0.5) * step, w: step - 2 * (own.clear || 0) * radius, align: "centre", z: "front",
+                                           upright: true, angle: choices.down === true ? 90 : 0, dx: choices.down === true ? (own.ball || 0) * radius : 0 }, holds), look, decoration))
     })
     buttons.forEach(function(button, k) {
         for (const each of drawn(look, button, k + 1).parts)
-            parts.push(Object.assign(seated(each, radius, { at: "start", s: (k + 1) * step }, 0, look.trim), { piece: k }))
+            parts.push(ofPanel(Object.assign(seated(each, radius, { at: "start", s: (k + 1) * step }, 0, look.trim), { piece: k }), look, decoration))
     })
     const scroll = choices.hiltApart ? null : scrollOut(decoration, choices.hiltScroll)
     // A vine's has leaves.
@@ -1113,7 +1123,8 @@ function comingOut(decoration, choices) {
                             down ? side * (62 + 9 * (k % 3)) : side > 0 ? 150 : 30)
         parts.push(Object.assign(seated(leaf, radius, { at: "start", s: scroll.joint + (k + 0.7) * step / 2 }, 0, look.trim), { moves: buttons.length, z: "under" }))
     }
-    return { id: decoration.id, contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
+    return { id: decoration.id, material: decoration.material,
+             contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
                                            lines: scroll ? [Object.assign({}, look.scrolled, { points: scroll.points, moves: buttons.length })] : [],
                                            colours: decoration.contour.colours } }
 }

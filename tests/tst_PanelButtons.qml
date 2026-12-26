@@ -15,21 +15,24 @@ TestCase {
 
     readonly property var both: [{ icon: "a", kind: "symbol", button: false }, { icon: "b", kind: "symbol", button: true }]
     readonly property var looks: DecorationCatalogue.decorations.filter(function(d) { return !d.hilt }).map(function(d) { return d.id })
-    readonly property real thick: 76
+    // The bar's thickness and length, and the half width its icons ask for.
+    property real thick: 76
+    property real half: 24
+    readonly property real long: thick > 100 ? 800 : 400
     readonly property real margin: 5
 
-    // A bar 400 long on an edge of the screen, as PanelDecoration2D has it:
+    // A bar on an edge of the screen, as PanelDecoration2D has it:
     // what is asked of the decoration, then what is drawn.
     function asked(id, edge, choices) {
         const down = edge === "left" || edge === "right", points = []
         const outward = { bottom: { x: 0, y: -1 }, top: { x: 0, y: 1 }, left: { x: 1, y: 0 }, right: { x: -1, y: 0 } }[edge]
-        const toEdge = DecorationReach.barFit(id, 24 * 1.7, thick).toEdge
+        const toEdge = DecorationReach.barFit(id, half * 1.7, thick).toEdge
         for (let k = 0; k <= 24; ++k) {
-            const along = margin + k / 24 * (400 - 2 * margin)
+            const along = margin + k / 24 * (long - 2 * margin)
             points.push(down ? { x: thick / 2 - outward.x * toEdge, y: along } : { x: along, y: thick / 2 - outward.y * toEdge })
         }
         const input = { decoration: id, path: { points: points, closed: false, within: true, outward: outward }, slots: [],
-                        halfWidth: 24, ends: 0, fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: choices }
+                        halfWidth: half, ends: 0, fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: choices }
         const text = JSON.stringify(input)
         return { text: text, half: JSON.parse(DecorationJob.prepare(text)).halfWidth, down: down, outward: outward }
     }
@@ -86,12 +89,32 @@ TestCase {
         for (const e of made.elements.filter(function(e) { return (e.role === "part" || e.kind === "spiral") && pointsOf(e).length })) {
             const lengthwise = reach(e, along), across = reach(e, 1 - along)
             const spare = e.albedo && String(e.albedo.texture || "").indexOf("leaf") >= 0 ? 3 : 1.5
-            verify(lengthwise[0] > -spare && lengthwise[1] < 400 + spare, name + ": cut off at an end " + e.kind + JSON.stringify(lengthwise))
+            verify(lengthwise[0] > -spare && lengthwise[1] < long + spare, name + ": cut off at an end " + e.kind + JSON.stringify(lengthwise))
             verify(across[0] > -low - spare && across[1] < thick + high + spare,
                    name + ": cut off at a side " + e.kind + JSON.stringify(across) + " of " + JSON.stringify([-low, thick + high]))
         }
         made.past = past
         return made
+    }
+    // On a thick bar at a side a button is drawn whole: a claw's tip or a crumb of
+    // concrete lay past the edge there and was cut off.
+    function test_nothingIsCutOffOnAThickBar() {
+        thick = 140
+        half = 96 / 1.7
+        const cut = []
+        for (const id of looks) {
+            const made = bar(id, "left", { hiltPieces: both })
+            const past = DecorationScene.buttonsPastBar(DecorationCatalogue.decoration(id), { hiltPieces: both }, made.out, 1) > 0
+            for (const button of made.apart || [])
+                for (const e of button.elements.filter(function(e) { return e.type === "fill" && pointsOf(e).length })) {
+                    const at = reach(e, 0)
+                    if (at[0] < 0 || at[1] > thick && !past)
+                        cut.push(id + " " + at.map(function(v) { return v.toFixed(1) }))
+                }
+        }
+        thick = 76
+        half = 24
+        compare(cut, [])
     }
     // Only a tree's reach past the bar, and by no more than they are large.
     function test_onlyATreesReachPastTheBar() {
@@ -542,7 +565,13 @@ TestCase {
             verify(owners.includes(1), row.id + ": the second one's symbol")
             compare(owners.filter(function(owner) { return owner !== 0 && owner !== 1 }).length, 0, row.id + ": nothing else")
             verify(different.some(function(k) { return changed[k].owner === 0 && changed[k].recolour }))
-            verify(!different.some(function(k) { return changed[k].owner === 0 && changed[k].kind === "icon" }), "its symbol is as it was")
+            // (But where that could not be told from it.)
+            for (const k of different) if (changed[k].owner === 0 && changed[k].kind === "icon") {
+                const seen = function(e) { return DecorationScene.brightness(DecorationScene.seenColour(e)) }
+                const under = seen(changed.filter(function(e) { return e.owner === 0 && e.recolour }).pop())
+                verify(DecorationScene.contrast(seen(plain[k]), under) < 3.05, "its symbol is as it was")
+                verify(DecorationScene.contrast(seen(changed[k]), under) > 4, "or seen better")
+            }
             const symbol = changed.find(function(e) { return e.kind === "icon" && e.owner === 1 })
             verify(symbol && symbol.albedo.colour === "#20d060", row.id)
         }
@@ -579,6 +608,155 @@ TestCase {
         const coloured = [{ colour: "#c02040" }, { colour: "#20d060" }].map(function(own, k) { return Object.assign({}, both[k], own) })
         for (const e of bar(row.id, "bottom", { hiltPieces: coloured }).elements)
             verify(e.owner !== undefined || !e.recolour, "only the wood it lies on")
+    }
+
+    // What of a button is a piece of the panel takes the colour, the finish and
+    // the material chosen for that: what broke off it, a raptor's head, the shoot
+    // a tree's hangs from, a console's key in one of its colours. On the panel
+    // and come out of the power button.
+    function test_theyFollowThePanelsOwn_data() {
+        return ["cracked-pillar", "broken-concrete-beam", "garnet-shard", "raptor-hull", "oak-branch", "starship-console"]
+            .map(function(id) { return { tag: id, id: id } })
+    }
+    function test_theyFollowThePanelsOwn(row) {
+        const shoot = row.id === "oak-branch"
+        const mine = function(choices, out) {
+            const line = { points: [{ x: 0, y: 0 }, { x: 0, y: -400 }], closed: false }
+            const all = out ? together(JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, slots: [], halfWidth: 24, ends: 0, path: line,
+                    choices: Object.assign({ hiltButtons: both, hiltRadius: 0.9, down: true }, choices) }), -1, 24))).elements
+                : bar(row.id, "bottom", Object.assign({ hiltPieces: both, hiltHold: "together" }, choices)).elements
+            return all.filter(function(e) { return e.bodyMaterial && (shoot ? out || e.grown : e.owner !== undefined) })
+        }
+        for (const out of [false, true]) {
+            const own = mine({}, out)
+            verify(own.length >= (out && shoot ? 1 : 2), row.id + ": " + own.length)
+            verify(own.every(function(e) { return !e.recolour && !e.finish }))
+            for (const e of mine({ main: "#d02020", mainFinish: "iridescent" }, out)) {
+                compare(e.recolour.hue, 0)
+                compare(e.finish, "iridescent")
+            }
+            for (const e of mine({ material: "red-jasper" }, out)) compare(e.albedo.texture, "red-jasper")
+            if (row.id !== "starship-console") continue
+            for (const e of own) compare(e.albedo.tint, "#cc99cc")
+            for (const e of mine({ palette: ["#111111", "#22aa44", "#333333"] }, out)) compare(e.albedo.tint, "#22aa44")
+        }
+        // One with a colour of its own keeps that. (A head's metal round it is the hull's.)
+        const coloured = both.map(function(piece) { return Object.assign({ colour: "#2040c0" }, piece) })
+        for (const e of bar(row.id, "bottom", { hiltPieces: coloured, main: "#d02020" }).elements)
+            if (e.owner !== undefined && e.recolour && !(e.metal > 0.5)) verify(Math.abs(e.recolour.hue - 228) < 8, e.recolour.hue)
+    }
+    // A colour chosen for one, or for its symbol, is that colour also under a
+    // finish of the panel's and on a picture turned to another hue.
+    function test_itsOwnColourIsNoOnesElse_data() {
+        return ["runestone", "starship-console", "wizard-scarlet", "cracked-pillar", "garnet-shard", "sapphire-crown"]
+            .map(function(id) { return { tag: id, id: id } })
+    }
+    function test_itsOwnColourIsNoOnesElse(row) {
+        const own = both.map(function(piece) { return Object.assign({ colour: "#ff0000", symbolColour: "#2060ff" }, piece) })
+        for (const choices of [{ mainFinish: "rainbow", lightFinish: "rainbow" }, { material: "deep-field", hue: 120, saturation: 1.4 }]) {
+            const made = bar(row.id, "bottom", Object.assign({ hiltPieces: own, hiltHold: "together" }, choices)).elements
+                .filter(function(e) { return e.owner !== undefined })
+            verify(made.some(function(e) { return e.recolour }))
+            for (const e of made) {
+                verify(!e.recolour || (!e.finish && !e.adjust), row.id + ": " + JSON.stringify([e.recolour, e.finish, e.adjust]))
+                verify(e.kind !== "icon" || (!e.lightFinish && e.albedo.colour === "#2060ff"), row.id + ": its symbol")
+            }
+        }
+    }
+
+    // The bar is told of all the room they need though it is too short for
+    // them yet: told of what there is, it would stay so.
+    function test_aShortBarIsToldOfTheirRoom() {
+        for (const id of ["spellbook", "gold-leaf-scroll"]) for (const pieces of [both, [both[1]]]) {
+            const hold = [120, 170, 900].map(function(length) {
+                const input = JSON.stringify({ decoration: id, slots: [], halfWidth: 14, ends: 0, choices: { hiltPieces: pieces, hiltHold: "together" },
+                    path: { points: [{ x: 4, y: 80 }, { x: length - 4, y: 80 }], closed: false, within: true, outward: { x: 0, y: -1 } }, fit: { out: 76, in: 76 } })
+                return JSON.parse(DecorationJob.sceneText(input, -1, 60)).buttons.hold
+            })
+            for (const short of hold.slice(0, 2)) for (const end of ["start", "end"])
+                fuzzyCompare(short[end], hold[2][end], 0.5, id + ", " + pieces.length + " at the " + end)
+        }
+    }
+
+    // The metal of a coin's rim is no part of a golden panel's body: it has its
+    // own choice, which what is laid in it follows.
+    function test_aMetalIsChosenForItself() {
+        const gold = bar("golden-throne", "bottom", { hiltPieces: both, main: "#d02020" }).elements
+        verify(gold.filter(function(e) { return e.owner === 0 }).every(function(e) { return !e.recolour }))
+        const symbol = function(choices) { return icons(bar("steampunk-brass", "bottom", Object.assign({ hiltPieces: both }, choices)))[0].albedo.colour }
+        verify(symbol({}) !== symbol({ metal: "silver" }))
+        compare(symbol({ metal: "silver" }), "#f3f6fa")
+    }
+
+    // A colour chosen for a button is that of what its symbol lies on, whatever
+    // is drawn after that (claws) and though it was seen through (a bubble).
+    function test_theColourIsUnderTheSymbol_data() {
+        return ["alien-legend", "alien-talon", "dragon-scale", "honey-onyx-talon", "ocean-tide", "aquamarine-wave", "bamboo-grove", "circuit-trace"]
+            .map(function(id) { return { tag: id, id: id } })
+    }
+    function test_theColourIsUnderTheSymbol(row) {
+        const white = both.map(function(piece) { return Object.assign({ colour: "#f0f0f0" }, piece) })
+        const made = bar(row.id, "bottom", { hiltPieces: white })
+        for (const icon of icons(made)) {
+            const at = middle(icon)
+            const face = made.elements.filter(function(e) { return e.owner === icon.owner && e.recolour && within(e.rings, at.x, at.y) }).pop()
+            verify(face, "it has the colour there")
+            fuzzyCompare(face.recolour.value, 240 / 255, 0.01)
+            verify(!(face.opacity < 0.9), "and shows it: " + face.opacity)
+        }
+    }
+
+    // A symbol of the look's own is to be told from what it lies on in any
+    // colour and material: a light one on dark, a dark one on light.
+    function test_symbolsAreSeenOnAnyColour() {
+        const bright = function(hex) { return DecorationScene.lightness(hex) }
+        const symbol = function(id, choices, own) {
+            const pieces = both.map(function(piece) { return Object.assign({}, piece, own) })
+            return icons(bar(id, "bottom", Object.assign({ hiltPieces: pieces }, choices)))[0] }
+        for (const id of ["broken-concrete-beam", "cracked-pillar", "starship-console"]) {
+            verify(bright(symbol(id, {}).albedo.colour) < 0.2, id + ": dark as designed")
+            verify(bright(symbol(id, { main: "#e8d070" }).albedo.colour) < 0.2, id + ": and on a light one")
+            for (const dark of [{ main: "#202020" }, { material: "obsidian" }])
+                verify(bright(symbol(id, dark).albedo.colour) > 0.8, id + ": light on " + JSON.stringify(dark))
+            verify(bright(symbol(id, {}, { colour: "#101010" }).albedo.colour) > 0.8, id + ": and on a button made dark")
+            compare(symbol(id, { main: "#202020" }, { symbolColour: "#301010" }).albedo.colour, "#301010", "one that was chosen stays")
+        }
+        // Under a finish it is told from the colour that has where it stands.
+        const seen = function(e, along) { return DecorationScene.brightness(DecorationScene.seenColour(e, along)) }
+        compare(DecorationScene.seenColour({ albedo: { colour: "#ffffff" }, finish: "metallic-rainbow" }, 0).map(function(v) { return Math.round(v * 100) }), [100, 15, 15])
+        compare(DecorationScene.seenColour({ albedo: { colour: "#000000" }, finish: "rainbow" }, 0.4), [0, 0, 0])
+        for (const id of ["starship-console", "runestone"]) for (const finish of ["rainbow", "metallic-rainbow"]) {
+            const own = bar(id, "bottom", { hiltPieces: both, main: "#f0f0f0", mainFinish: finish }).elements.filter(function(e) { return e.owner === 0 })
+            const icon = own.find(function(e) { return e.kind === "icon" }), along = (middle(icon).x - margin) / (long - 2 * margin)
+            const face = own.filter(function(e) { return e.finish }).pop()
+            verify(DecorationScene.contrast(seen(icon, along), seen(face, along)) > 2, id + " " + finish)
+        }
+        const rune = symbol("runestone", { material: "concrete" })
+        verify(bright(rune.albedo.colour) < 0.2 && !rune.glow, "a light is not seen on white stone")
+        verify(!!symbol("runestone", { main: "#202020" }).glow, "it is on black stone")
+    }
+    // What the materials look like from afar is as their pictures are.
+    function test_materialsAreTheColoursTheyAreTakenFor() {
+        for (const texture in DecorationCatalogue.textureColours) {
+            const seen = Qt.color(fits.colourOf({ albedo: { texture: texture } })), told = Qt.color(DecorationCatalogue.textureColours[texture])
+            verify(Math.abs(seen.r - told.r) + Math.abs(seen.g - told.g) + Math.abs(seen.b - told.b) < 0.04, texture + ": " + seen + " not " + told)
+        }
+        for (const material of DecorationCatalogue.materials) verify(DecorationCatalogue.textureColours[material.texture], material.id)
+    }
+    DecorationBaker {
+        id: fits
+        directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
+    }
+    // A candle's flame takes the hue of a colour chosen for the symbol, and
+    // burns as bright under a dark one.
+    function test_aFlameTakesTheSymbolsHue() {
+        const flame = function(own) {
+            const pieces = both.map(function(piece) { return Object.assign({}, piece, own) })
+            return bar("floating-candles", "bottom", { hiltPieces: pieces }).elements.find(function(e) { return e.flame && e.owner === 0 }) }
+        compare(flame({}).flameHue, undefined)
+        fuzzyCompare(flame({ symbolColour: "#1a5fa8" }).flameHue, 211, 2)
+        verify(DecorationScene.lightness(flame({ symbolColour: "#1b1408" }).glow) > 0.4)
+        compare(flame({ symbolColour: "#ffffff" }).flameHue, undefined)
     }
 
     // A tree's shoot has its root in the wood, on every edge, leaves the button
@@ -630,6 +808,15 @@ TestCase {
             if (found) return found
         }
         return null
+    }
+    // The light that runs along a wand's buttons, and the ring round one that is
+    // clicked, are of the colour chosen for the look's lights.
+    function test_theRunningLightIsOfTheChosenColour() {
+        const light = function(choices) {
+            return createTemporaryObject(comingOut, testCase, { decoration: "knotted-wand", choices: choices }).lightColour }
+        verify(Qt.colorEqual(light({}), "#ffe6a8"), light({}))
+        const red = light({ light: "#ff0000" })
+        verify(red.r > 0.9 && Math.abs(red.g - red.b) < 0.02 && red.g < 0.9, red)
     }
     // Those come out of one on this look, drawn, the pointer nowhere.
     function out(decoration, motion) {

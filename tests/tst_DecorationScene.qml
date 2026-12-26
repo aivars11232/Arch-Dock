@@ -48,6 +48,86 @@ TestCase {
         }
     }
 
+    // One icon alone in a grid, or two of them in one column: the panel's line is
+    // shorter there than the look is wide, and what waves still finds its way
+    // round, in every picture of the loop.
+    function test_wavesBuildOnTheSmallestGrids_data() {
+        return [{ tag: "one icon", long: 33 }, { tag: "two icons", long: 107 }]
+    }
+    function test_wavesBuildOnTheSmallestGrids(data) {
+        const path = { points: [{ x: 26, y: 26 }, { x: 59, y: 26 }, { x: 59, y: 26 + data.long }, { x: 26, y: 26 + data.long }], closed: true }
+        let seen = 0
+        for (const decoration of DecorationCatalogue.decorations) {
+            if (!(decoration.contour.lines || []).some(function(line) { return line.kind === "wave" || line.kind === "plait" })) continue
+            ++seen
+            for (let phase = 0; phase < (decoration.animation ? 6 : 1); ++phase) {
+                const scene = DecorationScene.scene(decoration, path, 28, [], { step: 4, phase: phase / 6 })
+                verify(scene.elements.length > 0 && scene.bounds.width > 0 && scene.bounds.height > 0, decoration.id)
+            }
+        }
+        verify(seen > 10)
+    }
+
+    // A look runs on past a panel's last icons: straight on, but at a spiral's
+    // inner end, where that would run into its next turn, round with it.
+    function test_aSpiralsInnerEndCurlsOn() {
+        const spiral = [], half = 28, extra = 2.5 * half
+        for (let k = 0; k <= 160; ++k) {
+            const a = k * Math.PI / 32, far = 44 + 60 * a / (2 * Math.PI)
+            spiral.push({ x: 300 + far * Math.cos(a), y: 300 + far * Math.sin(a) })
+        }
+        for (const turned of [false, true]) {
+            const path = { points: turned ? spiral.slice().reverse() : spiral, closed: false }
+            const longer = DecorationJob.extended(path, [0, 90], extra, half)
+            compare(longer.slots[1], 90 + extra)
+            const points = turned ? longer.path.points.slice().reverse() : longer.path.points
+            const from = points.findIndex(function(p) { return Math.hypot(p.x - spiral[0].x, p.y - spiral[0].y) < 0.001 })
+            verify(from > 1)
+            let long = 0
+            for (let k = 0; k < from; ++k) {
+                long += Math.hypot(points[k + 1].x - points[k].x, points[k + 1].y - points[k].y)
+                // From the turn beside it, not from where it sets off.
+                for (const other of spiral.slice(24))
+                    verify(Math.hypot(points[k].x - other.x, points[k].y - other.y) > 1.5 * half, "in the next turn at " + points[k].x.toFixed(0) + ", " + points[k].y.toFixed(0))
+            }
+            fuzzyCompare(long, extra, 0.5)
+            // The outer end has room, and so has a level row.
+            compare(points.length, from + spiral.length + 1)
+        }
+        compare(DecorationJob.extended({ points: [{ x: 0, y: 0 }, { x: 60, y: 0 }], closed: false }, [], extra, half).path.points.length, 4)
+    }
+
+    // The ends of a spiral of one or two turns face each other, but lie side by
+    // side, on different turns: they are not joined, as those of an arc nearly
+    // round are.
+    function test_onlyAnArcsEndsAreJoined() {
+        const round = function(turns, grows) {
+            const points = []
+            for (let k = 0; k <= 160; ++k) {
+                const a = k * turns * 2 * Math.PI / 160, far = 100 + grows * a / (2 * Math.PI)
+                points.push({ x: 300 + far * Math.cos(a), y: 300 + far * Math.sin(a) })
+            }
+            return { points: points, closed: false }
+        }
+        for (const back of [false, true]) {
+            const made = function(path) { return { points: back ? path.points.slice().reverse() : path.points, closed: false } }
+            compare(DecorationJob.extended(made(round(0.85, 0)), [], 76, 31).path.closed, true)
+            compare(DecorationJob.extended(made(round(0.95, 60)), [], 76, 31).path.closed, false)
+            compare(DecorationJob.extended(made(round(1.9, 40)), [], 76, 31).path.closed, false)
+            // One that ends straight ahead of where it began, two turns farther out.
+            compare(DecorationJob.extended(made(round(2.56, 20)), [], 110, 28).path.closed, false)
+        }
+    }
+
+    // A row of two icons, turned: what lies along the panel lies along it, though
+    // its line is short.
+    function test_aShortLineKeepsItsDirection() {
+        const turn = 29 * Math.PI / 180
+        const path = { points: [{ x: 100, y: 100 }, { x: 100 + 3 * Math.cos(turn), y: 100 + 3 * Math.sin(turn) }], closed: false }
+        const line = DecorationScene.scene(DecorationCatalogue.decoration("oak-branch"), path, 26, [], { step: 4 }).path.points
+        fuzzyCompare(Math.atan2(line[1][1] - line[0][1], line[1][0] - line[0][0]), turn, 0.0005)
+    }
+
     // What is round all round in a 3D scene is as thick at a sharp corner as
     // anywhere, and its middle lies on the panel's line.
     function test_roundBodiesKeepTheirWidthAtSharpCorners_data() {

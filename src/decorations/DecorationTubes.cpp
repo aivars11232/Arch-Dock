@@ -237,9 +237,16 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
         std::vector<QVector3D> centre;
         std::vector<float> radius, lift;
         DecorationTubes::Spine spine;
-        for (const QJsonValue &point : tube.value(QLatin1String("points")).toArray())
+        // A body that ends before its line does has no width beyond: it closes at
+        // the first point without any.
+        const QJsonArray points = tube.value(QLatin1String("points")).toArray();
+        const auto none = [&points](qsizetype k) { return points.at(k).toArray().at(2).toDouble() <= 0; };
+        qsizetype first = 0, last = points.size() - 1;
+        while (body && !closed && first < last && none(first) && none(first + 1)) ++first;
+        while (body && !closed && last > first && none(last) && none(last - 1)) --last;
+        for (qsizetype k = first; k <= last; ++k)
         {
-            const QJsonArray p = point.toArray();
+            const QJsonArray p = points.at(k).toArray();
             const float x = float(p.at(0).toDouble()), y = float(p.at(1).toDouble());
             const float r = std::max(0.3f, float(p.at(2).toDouble()));
             const float z = body ? 0.0f : riseAt(x, y);

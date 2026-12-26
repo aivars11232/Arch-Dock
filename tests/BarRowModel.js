@@ -6,18 +6,22 @@
     const body = name => source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{\\n([\\s\\S]*?)\\n    \\}\\n"))
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
-    const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "heldBack", "pieceGaps", "drawnSpans",
-                   "spansBefore", "planMove", "pieceOrder", "applyPlan", "nearEnd"]
+    const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
+                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd"]
 
-    // `widgets`: { token, ownAlong, group, piece, launcher }; a piece is one the
-    // look has a place for, while `look` is on.
+    // `widgets`: { token, ownAlong, group, piece, launcher, takesNoRoom }; a piece
+    // is one the look has a place for, while `look` is on, of the launchers only
+    // the first there is.
     function bar(length, arrangement, gaps, widgets) {
         const kept = { Arrangement: arrangement, AppletGaps: gaps, writeConfig: function() {} }
         const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) }
         const root = { look: false, barLong: length, mostLong: length, vertical: false, flipped: false, endCaps: { start: 0, end: 0 },
-                       iconGap: 8, groupLead: 0, hiltEnd: 0, launcherAtStart: false, editStrip: 0, trayCapRoom: 0, addSpotLong: 0,
-                       alongStart: 0, bladeHilt: true, launcherPlace: { both: false }, widgetRoom: { start: 0, end: 0 }, appletOrder: [] }
-        const Plasmoid = { configuration: kept, corona: { moveWidget: function(own, applet, index) {
+                       iconGap: 8, groupLead: 0, hiltEnd: 0, launcherAtStart: false, editStrip: 0, stripLong: 22, trayCapRoom: 0, addSpotLong: 0,
+                       alongStart: 0, bladeHilt: true, launcherPlace: { both: false }, widgetRoom: { start: 0, end: 0 }, appletOrder: [],
+                       dockPlasmaApplet: { id: 900 }, moves: 0 }
+        const Plasmoid = { configuration: kept, applets: [root.dockPlasmaApplet], corona: { moveWidget: function(own, applet, index, places, gaps) {
+            ++root.moves
+            root.takenBack = places + " " + gaps
             root.appletOrder = root.appletOrder.filter(id => id !== String(applet.id))
             root.appletOrder.splice(index, 0, String(applet.id))
         } } }
@@ -34,8 +38,15 @@
             return own
         })
         const inOrder = slots => slots.sort((a, b) => a.place - b.place)
-        get("pieceSlots", () => root.look ? inOrder(row.children.filter(slot => slot.piece)) : [])
-        root.inRow = () => inOrder(row.children.filter(slot => !root.pieceSlots.includes(slot)))
+        root.buttonKind = slot => slot.launcher ? 0 : slot.piece ? Number(slot.token) : -1
+        get("pieceSlots", () => {
+            const shown = inOrder(row.children.filter(slot => !slot.takesNoRoom))
+            if (root.look && !root.bladeHilt)
+                return root.isLauncher(shown[0]) ? [shown[0]] : []
+            return shown.filter((slot, k) => root.look && root.buttonKind(slot) >= 0
+                                             && k === shown.findIndex(other => root.buttonKind(other) === root.buttonKind(slot)))
+        })
+        root.inRow = () => inOrder(row.children.filter(slot => !slot.takesNoRoom && !root.pieceSlots.includes(slot)))
         get("firstSlot", () => root.inRow()[0])
         for (const name of names)
             root[name] = new Function("root", "row", "Plasmoid", "Qt", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, Plasmoid, Qt)
@@ -49,15 +60,18 @@
                                          plasmaApplet: widget.group ? null : { id: Number(widget.token) } }, widget)
             Object.defineProperty(slot, "place", { get: () => root.sequence.indexOf(slot.token) })
             row.children.push(slot)
-            if (!slot.group)
-                root.appletOrder.push(slot.token)
+            if (slot.plasmaApplet)
+                Plasmoid.applets.push(slot.plasmaApplet)
+            const id = slot.group ? "900" : slot.token
+            if (!root.appletOrder.includes(id))
+                root.appletOrder.push(id)
             return slot
         }
         // Lays them out: `from` is where each starts along the bar, `end` where
         // the row does.
         root.lay = function() {
             for (const slot of row.children) {
-                slot.visible = !root.pieceSlots.includes(slot)
+                slot.visible = !slot.takesNoRoom && !root.pieceSlots.includes(slot)
                 slot.editRoom = slot.trail = root.editStrip
                 slot.preferredAlong = slot.width = slot.ownAlong
                 slot.height = 0
@@ -74,6 +88,12 @@
                 root.end += takes
             }
             return shown.map(slot => slot.token + "@" + Math.round(slot.from)).join(" ")
+        }
+        root.remove = function(token) {
+            row.children.splice(row.children.indexOf(root.slot(token)), 1)
+            root.appletOrder = root.appletOrder.filter(id => id !== token)
+            kept.Arrangement = kept.Arrangement.split(";").filter(other => other !== token).join(";")
+            root.lay()
         }
         root.resize = function(length) { root.barLong = root.mostLong = length; return root.lay() }
         root.plan = function(slot, shift) { return root.planMove(slot, shift, slot.from + slot.width / 2 + shift) }
@@ -111,6 +131,11 @@
         save()
         return made
     }
+    // The bar's record goes along: its widgets in the order they have on the bar,
+    // and the dock (900) where its first icons stand.
+    const recorded = made => made.appletOrder.join(";") === made.sequence
+        .map(token => token === (made.inRow().find(slot => slot.group) || {}).token ? "900" : token)
+        .filter(token => made.appletOrder.includes(token)).join(";")
     return function(rounds) {
         const wrong = [], tried = {}
         const say = function(what, made, before) { if (wrong.length < 12) wrong.push(what + ": " + before + " -> " + made.state()) }
@@ -120,7 +145,7 @@
         const strays = (row, one, long, shown) => row.filter((slot, k) => slot !== one && Math.abs(slot.from - long[k]) > 1.01
                                                                           && Math.abs(slot.from - shown[k]) > 1.01).map(slot => slot.token)
         for (let round = 0; round < rounds; ++round) {
-            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = round % 6
+            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = round % 9
             const row = made.inRow(), long = row.map(slot => slot.from), last = row[row.length - 1], short = 1920 - 150 - any(400)
             const one = row[any(row.length)]
             tried[kind] = (tried[kind] || 0) + 1
@@ -193,9 +218,9 @@
                 if (!shown.length)
                     continue
                 const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
-                const moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
+                const held = made.heldBack(), moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
                 made.lay()
-                const plan = comes ? made.planMove(moved, at - moved.width / 2 - made.nearEnd(moved), at, made.spansBefore(moved, spans))
+                const plan = comes ? made.planMove(moved, at - moved.width / 2 - made.nearEnd(moved), at, made.spansBefore(moved, spans), held)
                                    : made.planMove(moved, at - moved.width / 2 - moved.from, at)
                 made.applyPlan(moved, plan, comes)
                 made.lay()
@@ -204,8 +229,128 @@
                 made.look = false
                 made.lay()
                 // (Icons that come first in the row on the look keep no gap there.)
-                if (last.piece && plan.free && last.from + last.width < 1918 - (moved.group ? made.iconGap : 0))
+                if (last.piece && plan.free && last.from + last.width < 1918 - (row.some(slot => slot.group) ? made.iconGap : 0))
                     say("the end left, " + moved.token + " to " + at, made, before)
+            } else if (kind === 5) {
+                // On a look the last one of the row is moved away from the others,
+                // and back again: each button before it stands where it did, and so
+                // does one behind it on a bar that is not full, once it is back,
+                // but for one with free room before it that it was put on.
+                if (any(2) === 0) {
+                    made.kept.AppletGaps = made.kept.AppletGaps.split(";").filter(entry => !entry.startsWith(last.token + ":")).join(";")
+                    made.lay()
+                }
+                const was = made.state(), from = row.map(slot => slot.from), open = made.end < 1500, gaps = made.appletGaps
+                const wear = function(on) {
+                    made.look = on
+                    made.widgetRoom = on ? room : { start: 0, end: 0 }
+                    made.lay()
+                }
+                const room = { start: any(50), end: any(110) }
+                wear(true)
+                const shown = made.inRow()
+                if (!shown.length)
+                    continue
+                const moved = shown[shown.length - 1], shift = any(400), pushed = []
+                for (const step of [shift, -shift]) {
+                    const plan = made.plan(moved, step)
+                    if (!plan.free)
+                        break
+                    made.applyPlan(moved, plan)
+                    wear(false)
+                    const gone = row.filter((slot, k) => slot.piece && Math.abs(slot.from - from[k]) > 1.51)
+                    const off = gone.filter(slot => (row.indexOf(slot) < row.indexOf(moved) || step < 0 && open && !pushed.includes(slot))
+                                                    && Math.abs(slot.from - from[row.indexOf(slot)]) > 1.51 + (moved.group ? made.iconGap : 0))
+                    if (step >= 0)
+                        pushed.push(...gone.filter(slot => row.slice(row.indexOf(moved) + 1, row.indexOf(slot) + 1)
+                                                               .some(slot => made.appletGaps[slot.token] > 0 || gaps[slot.token] > 0)))
+                    if (off.length)
+                        say("a button elsewhere, " + moved.token + " by " + step, made, was)
+                    wear(true)
+                }
+            } else if (kind === 6) {
+                // The last one before the power button at the bar's end is moved on a
+                // look that keeps more room there than the button is long, also
+                // beside the widget window: without it the button ends the bar.
+                // (Some of the free room at the end is before that last one.)
+                if (!last.piece || row.length < 2)
+                    continue
+                const ends = row[row.length - 2].token, rooms = Object.assign({}, made.appletGaps), rest = any((rooms[last.token] || 0) + 1)
+                rooms[ends] = (rooms[ends] || 0) + rest
+                rooms[last.token] -= rest
+                made.kept.AppletGaps = made.sequence.filter(token => rooms[token] > 0).map(token => token + ":" + rooms[token]).join(";")
+                made.look = true
+                made.widgetRoom = { start: 0, end: any(110) }
+                made.resize(any(2) ? short : 1920)
+                const shown = made.inRow()
+                if (!shown.length)
+                    continue
+                const moved = shown[shown.length - 1], shift = 100 - any(400), plan = made.plan(moved, shift)
+                made.applyPlan(moved, plan)
+                made.look = false
+                made.widgetRoom = { start: 0, end: 0 }
+                made.resize(1920)
+                // (Icons that come first in the row on the look keep no gap there.)
+                if (plan.free && last.from + last.width < 1918 - (row.some(slot => slot.group) ? made.iconGap : 0))
+                    say("the end left with room there, " + moved.token + " by " + shift, made, before)
+            } else if (kind === 7) {
+                // A bar arranged in edit mode, full or with room to spare, one moved
+                // or come on a look, also one with narrower ends: it stands where it
+                // was shown, the others stand still, and with the look off each
+                // button stands where it did, but for one it was put on or that
+                // stood right against it. One at the bar's end is there again.
+                const ends = 28 * any(2), wide = any(3) === 0, strip = 22 * any(2), rooms = {}
+                made.widgetRoom = { start: ends, end: ends }
+                const order = made.sequence, spare = wide ? 22 * row.length + 32 : 400 + any(900)
+                for (const token of order.slice(1))
+                    if (any(3) === 0)
+                        rooms[token] = 1 + any(150)
+                const save = () => { made.kept.AppletGaps = order.filter(token => rooms[token] > 0).map(token => token + ":" + rooms[token]).join(";"); made.lay() }
+                made.kept.Arrangement = order.join(";")
+                save()
+                rooms[last.token] = (rooms[last.token] || 0) + Math.max(0, Math.floor(1920 - spare - made.end))
+                save()
+                const was = made.state(), from = row.map(slot => slot.from), gaps = made.appletGaps
+                made.look = true
+                made.widgetRoom = { start: any(60), end: any(110) }
+                made.editStrip = strip
+                made.lay()
+                const shown = made.inRow(), comes = any(3) === 0
+                if (!shown.length)
+                    continue
+                const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
+                const held = made.heldBack(), moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
+                const stood = shown.map(slot => slot.from), at = any(1920), index = row.indexOf(moved)
+                made.lay()
+                const plan = comes ? made.planMove(moved, at - moved.width / 2 - made.nearEnd(moved), at, made.spansBefore(moved, spans), held)
+                                   : made.planMove(moved, at - moved.width / 2 - moved.from, at)
+                made.applyPlan(moved, plan, comes)
+                made.lay()
+                if (!plan.free)
+                    continue
+                if (Math.abs(moved.from - plan.at) > 1.01)
+                    say("room to spare: not where it was shown, " + moved.token + " to " + at, made, was)
+                if (shown.some((slot, k) => slot !== moved && Math.abs(slot.from - stood[k]) > 1.01))
+                    say("room to spare: the others moved, " + moved.token + " to " + at, made, was)
+                made.look = false
+                made.widgetRoom = { start: ends, end: ends }
+                made.editStrip = 0
+                made.lay()
+                if (wide && last.piece && last.from + last.width < 1920 - spare - ends - 1.5 - (row.some(slot => slot.group) ? made.iconGap : 0))
+                    say("arranged in edit mode: the end left, " + moved.token + " to " + at, made, was)
+                // (Only buttons before it, it is among the bar's first, which have a
+                // rule of their own. In edit mode a strip goes with the moved one.)
+                const loose = 1.51 + (row.some(slot => slot.group) ? made.iconGap : 0), now = made.inRow()
+                const against = (one, other) => Math.abs(one.from + one.width - other.from) <= loose
+                const toMoved = function(slot) {
+                    const next = now[now.indexOf(slot) + 1]
+                    return Boolean(next) && against(slot, next) && (next === moved || next.piece && toMoved(next))
+                }
+                const strayed = row.filter((slot, k) => slot.piece && Math.abs(slot.from - from[k]) > loose + strip
+                    && [row, now].every(all => all.slice(0, all.indexOf(slot)).some(other => !other.piece))
+                    && !against(now[now.indexOf(slot) - 1], slot) && !toMoved(slot))
+                if (!wide && strayed.length)
+                    say("room to spare: a button elsewhere, " + strayed.map(slot => slot.token) + " for " + moved.token + " to " + at, made, was)
             } else {
                 // More room at the look's end and strips beside each, for the time of
                 // edit mode only.
@@ -220,6 +365,26 @@
                 if (plan.free && stays && !atEnd(made))
                     say("edit mode's room is kept", made, before)
             }
+            if (!recorded(made))
+                say("the record has another order", made, before)
+        }
+        // The clock at the bar's end taken past what a launcher in mid-bar stands
+        // behind: that stays there.
+        const middle = bar(1920, "1;2;3", "1:300;3:1070", [{ token: "1", ownAlong: 300 }, { token: "2", ownAlong: 50, piece: true, launcher: true },
+                                                           { token: "3", ownAlong: 200 }])
+        const first = middle.state()
+        middle.look = true
+        middle.lay()
+        for (const to of [20, 1720]) {
+            const clock = middle.slot("3")
+            middle.applyPlan(clock, middle.plan(clock, to - clock.from))
+            middle.lay()
+            middle.look = false
+            middle.lay()
+            if (Math.abs(middle.slot("2").from - 600) > 1.01 || to === 1720 && middle.kept.Arrangement !== "1;2;3")
+                say("the launcher went along, clock to " + to, middle, first)
+            middle.look = true
+            middle.lay()
         }
         // The launcher, with free room before it, and the power button change places
         // on the look: the clock behind them stands still.
@@ -232,6 +397,139 @@
         swapped.lay()
         if (swapped.slot("4").from !== clock || swapped.kept.Arrangement !== "3;2;1;4")
             say("two buttons changed places", swapped, before)
+        // What stood where with the look off, one moved or come on a look, stands
+        // there afterwards, in the order it had: `stand` names it.
+        const stays = function(what, arrangement, gaps, widgets, stand, step) {
+            const made = bar(1920, arrangement, gaps, widgets), was = made.state(), from = {}
+            for (const token of stand)
+                from[token] = made.slot(token).from
+            made.look = true
+            made.lay()
+            step(made)
+            made.look = false
+            made.lay()
+            const order = made.sequence.filter(token => stand.includes(token)).join(";")
+            if (order !== stand.join(";") || !recorded(made) || stand.some(token => Math.abs(made.slot(token).from - from[token]) > 1.01))
+                say(what, made, was)
+        }
+        const group = { token: "group:t", ownAlong: 400, group: true }, power = { token: "4", ownAlong: 50, piece: true }
+        const launcher = { token: "2", ownAlong: 44, piece: true, launcher: true }, time = { token: "3", ownAlong: 120 }
+        const go = (made, token, by) => { made.applyPlan(made.slot(token), made.plan(made.slot(token), by)); made.lay() }
+        // The clock taken past the two buttons behind it.
+        for (const by of [100, 169, 171, 300, 700])
+            stays("two buttons changed places, clock by " + by, "2;group:t;3;5;4", "4:50",
+                 [launcher, group, time, { token: "5", ownAlong: 50, piece: true }, power], ["2"], made => {
+                     go(made, "3", by)
+                     if (made.pieceSlots.map(slot => slot.token).join(";") !== "2;5;4")
+                         say("two buttons changed places on the look, clock by " + by, made, "2;group:t;3;5;4")
+                 })
+        // One dropped far behind a button that stands against the clock, with
+        // another button at the bar's end.
+        const comes = function(made, widget, at) {
+            const held = made.heldBack(), spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
+            const come = made.add(widget)
+            made.lay()
+            made.applyPlan(come, made.planMove(come, at - come.width / 2 - made.nearEnd(come), at, made.spansBefore(come, spans), held), true)
+            made.lay()
+        }
+        stays("a button went to the bar's end", "group:t;3;5;4", "4:1292", [group, time, { token: "5", ownAlong: 50, piece: true }, power], ["3", "5"],
+             made => comes(made, { token: "99", ownAlong: 100 }, 1300))
+        // The clock taken back past a launcher in mid-bar: the power button that
+        // stood against it stays too.
+        stays("a button went along with one that passed another", "group:t;2;3;4;6", "2:300;3:200;6:100",
+             [group, launcher, time, power, { token: "6", ownAlong: 100 }], ["2", "4", "6"], made => go(made, "3", -480))
+        // A spacer that fills put beside a button's free room and taken away again.
+        stays("free room twice", "group:t;4;3", "4:300", [group, power, time], ["group:t", "4", "3"], made => {
+            comes(made, { token: "9", ownAlong: 900, spacer: true, filler: true }, 740)
+            const row = made.sequence.join(";")
+            if (row !== "group:t;9;4;3" && row !== "group:t;4;9;3")
+                say("the spacer elsewhere", made, "group:t;4;3")
+            made.remove("9")
+        })
+        stays("past a button beside a spacer that fills", "group:t;9;2;3", "2:300",
+             [group, { token: "9", ownAlong: 20, spacer: true, filler: true }, launcher, time], ["group:t", "9"], made => {
+                 go(made, "3", 12)
+                 if (made.sequence.join(";") !== "group:t;9;2;3")
+                     say("past a button beside a spacer that fills", made, "group:t;9;2;3")
+             })
+        // The launcher and the power button in mid-bar change places: the free room
+        // before the one stays there for the other.
+        stays("free room behind a button", "2;group:t;4;3", "4:300", [Object.assign({}, launcher, { ownAlong: 50 }), group, power, time], ["group:t", "3"], made => {
+            const sequence = made.pieceOrder(made.slot("2"), 1, [made.slot("group:t"), made.slot("3")])
+            made.applyPlan(made.slot("2"), { sequence: sequence, gaps: made.pieceGaps(sequence) })
+            if (made.kept.AppletGaps !== "2:300")
+                say("free room behind a button", made, "2;group:t;4;3")
+        })
+        // One button to the place `to` of another, as the window with their order does it.
+        const change = function(made, token, to) {
+            const sequence = made.pieceOrder(made.slot(token), to, made.inRow())
+            made.applyPlan(made.slot(token), { sequence: sequence, gaps: made.pieceGaps(sequence) })
+            made.lay()
+        }
+        // A group without icons, behind a button that goes elsewhere, stays.
+        const none = { token: "group:e", ownAlong: 0, group: true, takesNoRoom: true }, first1 = { token: "1", ownAlong: 44, launcher: true }
+        const user = { token: "5", ownAlong: 50, piece: true }
+        const goes = function(what, widgets, step, wanted, look) {
+            const made = bar(1920, widgets.map(widget => widget.token).join(";"), "", widgets)
+            made.look = true
+            made.bladeHilt = look !== "end piece"
+            made.lay()
+            step(made)
+            if (made.kept.Arrangement !== wanted || !recorded(made))
+                say(what, made, widgets.map(widget => widget.token).join(";"))
+            return made
+        }
+        goes("an empty group behind a button", [first1, none, time, group, power], made => change(made, "1", 1), "4;group:e;3;group:t;1")
+        goes("an empty group behind one of three", [first1, none, time, power, group, user], made => change(made, "5", 0), "5;group:e;3;1;group:t;4")
+        goes("an empty group behind the start piece", [first1, none, time, group, power], made => made.applyPlan(made.slot("1"),
+             { free: true, stay: true, starts: "", sequence: ["3", "group:t", "4", "1"].map(token => made.slot(token)), gaps: { "1": 800 } }),
+             "group:e;3;group:t;4;1", "end piece")
+        // The bar's record is put right by whatever is moved, with no more moves than
+        // that takes: where it had the dock elsewhere than the bar its icons, where
+        // the icons are what is moved, and whichever of two buttons is moved past them.
+        const told = function(what, tokens, record, look, step, moves) {
+            const all = [group, first1, time, { token: "6", ownAlong: 100 }, power]
+            const made = bar(1920, tokens.join(";"), "", tokens.map(token => all.find(widget => widget.token === token)))
+            made.appletOrder = record
+            made.look = look
+            made.lay()
+            step(made)
+            // What passed nothing stays when Arch Dock refuses the move.
+            const kept = made.takenBack === made.kept.Arrangement + " " + made.kept.AppletGaps
+            if (!recorded(made) || made.moves !== moves || kept !== (made.kept.Arrangement === tokens.join(";")))
+                say(what + " (" + made.moves + " moves)", made, tokens.join(";") + " " + record.join(" "))
+        }
+        told("a record with the dock elsewhere", ["3", "group:t", "6"], ["900", "3", "6"], false, made => go(made, "6", 300), 1)
+        told("the icons moved", ["group:t", "3", "6"], ["900", "3", "6"], false, made => go(made, "group:t", 600), 1)
+        told("a widget moved past the icons", ["group:t", "3", "6"], ["900", "3", "6"], false, made => go(made, "3", -350), 1)
+        for (const [token, to] of [["1", 1], ["4", 0]])
+            told("buttons round the icons", ["1", "group:t", "4"], ["1", "900", "4"], true, made => change(made, token, to), 2)
+        // Two launchers on a bar: the one that is the look's button stays that,
+        // whichever is moved, and the row keeps its order.
+        const other = { token: "2", ownAlong: 44, launcher: true }, buttons = made => made.pieceSlots.map(slot => slot.token).join(";")
+        const still = function(what, made, wanted, places) {
+            if (buttons(made) !== wanted || Object.keys(places).some(token => Math.abs(made.slot(token).from - places[token]) > 1.01))
+                say(what + ", buttons " + buttons(made), made, wanted + " " + JSON.stringify(places))
+        }
+        still("two launchers, a button moved", goes("two launchers, a button moved", [first1, group, other, time, power],
+              made => change(made, "1", 1), "4;group:t;1;2;3"), "4;1", { "group:t": 0, "2": 400, "3": 444 })
+        still("two launchers and three buttons", goes("two launchers and three buttons", [first1, other, user, time, power],
+              made => change(made, "1", 2), "5;4;1;2;3"), "5;4;1", { "2": 0, "3": 44 })
+        for (const at of [538, 5]) {
+            const made = bar(1920, "group:t;1;3;2;4", "1:300;2:300;4:500", [group, first1, time, other, power])
+            made.look = true
+            made.lay()
+            const plan = made.plan(made.slot("2"), at - made.slot("2").from - 22)
+            made.applyPlan(made.slot("2"), plan)
+            made.lay()
+            if (!recorded(made) || buttons(made) !== "1;4" || Math.abs(made.slot("2").from - plan.at) > 1.01)
+                say("the other launcher moved to " + at + ", " + plan.at + " meant, buttons " + buttons(made), made, "group:t;1;3;2;4")
+        }
+        // A group without icons that comes first stays first.
+        const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])
+        go(empty, "3", 15)
+        if (empty.kept.Arrangement !== "group:e;3;6")
+            say("an empty group elsewhere", empty, "group:e;3;6")
         return wrong.join("\n")
     }
 })

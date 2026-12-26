@@ -306,10 +306,15 @@ Item {
             return
         }
         const half = hiltHalfLength(iconSize * layoutScale), gap = Math.max(4, iconSpacing / 2)
+        const room = { from: 0, to: barLength, half: half + gap }
+        // The hilt may stand over the sign an empty dock keeps, unless the bar
+        // has no other room for it and grows, as for one icon alone.
+        const noIcons = rowEntryCount === 0
+        const overSign = noIcons && !barHiltParts && DecorationScene.freePlace(barWidgetSpans || [], room, barHiltAt) >= 0
         const groups = []
-        for (const group of barGroups) {
+        for (const group of overSign ? [] : barGroups) {
             const place = Number((segmentPlaces || ({}))[group.id])
-            if (isFinite(place) && orderedEntries.length > 0)
+            if (isFinite(place))
                 groups.push({ id: group.id, from: place, to: place + Number(group.length || 0),
                               count: Number(group.count || 1), slot: Number(group.slot || 1) })
         }
@@ -320,10 +325,9 @@ Item {
         barHiltBefore = -1
         barHiltHeldBy = null
         const icons = groups.map(function(group) { return [group.from, group.to] })
-        const room = { from: 0, to: barLength, half: half + gap }
         let at = DecorationScene.freePlace(icons.concat(barWidgetSpans || []), room, barHiltAt)
         // Under widgets only in a bar that has no room for its icons to part.
-        if (at < 0 && !barRoomToPart(groups)) at = DecorationScene.freePlace(icons, room, barHiltAt)
+        if (at < 0 && !barRoomToPart(groups)) at = DecorationScene.freePlace(noIcons ? [] : icons, room, barHiltAt)
         if (at >= 0) {
             barHiltParts = false
             barHiltAt = at
@@ -356,7 +360,11 @@ Item {
             const away = Math.max(0, group.from - barLength / 2, barLength / 2 - group.to)
             if (away < distance) { nearest = group; distance = away }
         }
-        if (!nearest) return
+        if (!nearest) {
+            // (Not where a longer bar had it.)
+            if (barHiltAt + half > barLength) barHiltAt = -1
+            return
+        }
         barHiltGroup = nearest.id
         // A bar grown by the gap was tried at that length too, and is not
         // tried again for it.
@@ -2314,9 +2322,13 @@ Item {
         if (!inBar) return []
         // Holding nothing, the dock keeps one icon's room among the bar's
         // widgets, where its sign inviting drops stands; the same with its
-        // only icon in the decoration's seat, which is not in the row.
-        if (rowEntryCount === 0)
-            return [{ id: "main", length: iconSize }]
+        // only icon in the decoration's seat, which is not in the row. A hilt
+        // the bar grows for stands beside it, as beside one icon alone.
+        if (rowEntryCount === 0) {
+            const room = hiltRoomAt(layoutScale * lookIconFit)
+            return [Object.assign({ id: "main", length: iconSize + room },
+                                  room > 0 ? { hiltAt: (iconSize + room) / 2, hiltAlone: true, hiltExtra: room } : ({}))]
+        }
         if (!segmentedScene)
             return [barGroup("main", rowRects, null)]
         const packed = LayoutEngine.segmentGeometry(
@@ -2599,7 +2611,7 @@ Item {
                                                                           size: Number(piece.size), toEnd: margin + Number(piece.away) }) }),
                               barEdge: Number((surfaceLoader.decorationItem || ({})).buttonsToEdge || 0),
                               levels: (surfaceLoader.decorationItem || ({})).ownLevels || null,
-                              opacity: panelOpacity, still: reducedMotion, hologram: buttonHologram } })
+                              opacity: panelOpacity, still: reducedMotion, hologram: buttonHologram, halo: buttonHalo } })
         }
         const place = inBar && surfaceSpanned && !skinSpansBar && surfaceLoader.decorationActive && bladeHilt
             ? bladeHilt.launcher : null
@@ -2613,11 +2625,12 @@ Item {
                       return turnedRound ? length - from - at * half : from + at * half }),
                   size: Number(place.size) * half,
                   look: { decoration: panelDecoration, choices: decorationChoices, halfWidth: half, size: Number(place.size) * half, opacity: panelOpacity,
-                          still: reducedMotion, hologram: buttonHologram } })
+                          still: reducedMotion, hologram: buttonHologram, halo: buttonHalo } })
     }
     // What draws a holographic panel as light, for the buttons that come out
-    // of the one on it.
+    // of the one on it, and how far its glow reaches round them.
     readonly property Component buttonHologram: surfaceLoader.panelHologramDrawn ? surfaceLoader.panelHologramLayer : null
+    readonly property real buttonHalo: surfaceLoader.panelHologramDrawn ? surfaceLoader.glowHalo : 0
     // How light the panel drawn along a bar is where its widgets stand (0
     // black to 1 white, -1 not measured yet), measured from what is drawn,
     // whatever draws it: the bar gives its widgets light text on a dark
@@ -3594,6 +3607,7 @@ Item {
                 pressed: root.buttonPressed === index ? 0 : -1
                 joined: false
                 way: ({ x: 1, y: 0 })
+                rises: ({ x: 0, y: root.screenEdge === "top" ? 1 : -1 })
                 origin: Qt.point(along - step, height / 2)
                 opacity: root.panelOpacity * root.barLightReach(along - size / 2, size)
             }

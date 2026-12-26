@@ -3,6 +3,8 @@
 
 #include <KConfigGroup>
 #include <KConfigLoader>
+#include <KPackage/PackageLoader>
+#include <KPluginMetaData>
 #include <LayerShellQt/Window>
 #include <Plasma/Applet>
 #include <Plasma/Containment>
@@ -27,6 +29,8 @@ namespace
 constexpr const char *BarIdKey = "archDockBar";
 // Where a widget keeps the key its bar's record knows it by.
 constexpr const char *WidgetKeyEntry = "archDockWidget";
+// Set on Plasma's sign for a widget that is installed but cannot be shown.
+constexpr const char *FoundEntry = "archDockFound";
 // Where the system tray keeps that its icons were once set to grow with the bar.
 constexpr const char *TrayGrowsEntry = "archDockTrayGrows";
 // The group in a widget's settings that keeps the icons chosen for its buttons.
@@ -35,6 +39,25 @@ constexpr const char *ButtonColoursGroup = "ArchDockColours";
 // How a bar's buttons move, as its settings name it (its main.xml): kept with
 // a bar taken away as its arrangement is.
 constexpr const char *ButtonMovements[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed"};
+
+// Takes a widget off its bar. For one that is not installed Plasma shows a
+// sign, to which its own way of taking a widget off does nothing.
+void takeOff(Plasma::Applet *applet)
+{
+    if (!applet->pluginName().isEmpty())
+    {
+        applet->destroy();
+        return;
+    }
+    applet->config().parent().deleteGroup();
+    applet->deleteLater();
+}
+
+bool installedWidget(const QString &plugin)
+{
+    return KPluginMetaData::findPluginById(QStringLiteral("plasma/applets"), plugin).isValid()
+        || KPackage::PackageLoader::self()->loadPackage(QStringLiteral("Plasma/Applet"), plugin).isValid();
+}
 
 // A colour as the bar keeps it, "#rrggbb"; nothing for anything else.
 QString keptColour(const QString &colour)
@@ -535,18 +558,30 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
         const auto listed = std::find_if(record.widgets.cbegin(), record.widgets.cend(),
                                          [&key](const BarWidget &widget) { return widget.key == key; });
         const bool known = listed != record.widgets.cend();
-        if (known && listed->plugin == applet->pluginName() && !byKey.contains(key))
+        // One that is not installed any more, for which Plasma shows a sign and
+        // which has no plugin's name, keeps its settings and its place until it is.
+        const bool sign = known && applet->pluginName().isEmpty();
+        if (sign && !applet->property(FoundEntry).toBool() && installedWidget(listed->plugin))
+        {
+            if (keepWidget(this, record.id, applet))
+                requireConfigSync();
+            m_removing.insert(applet);
+            releaseShortcut(applet);
+            takeOff(applet);
+            continue;
+        }
+        if (known && (sign || listed->plugin == applet->pluginName()) && !byKey.contains(key))
         {
             byKey.insert(key, applet);
             rememberWidget(applet, key);
             continue;
         }
         // Another profile, or this one again, may list it on this bar later.
-        if (!known && keepWidget(this, record.id, applet))
+        if ((!known && keepWidget(this, record.id, applet)) || applet->pluginName().isEmpty())
             requireConfigSync();
         m_removing.insert(applet);
         releaseShortcut(applet);
-        applet->destroy();
+        takeOff(applet);
     }
 
     // In the record's order: Plasma's panels keep theirs the same way, as
@@ -572,6 +607,15 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
             {
                 KConfigGroup settings = applet->config();
                 settings.writeEntry(WidgetKeyEntry, widget.key);
+                // Plasma writes down no plugin for one that is not installed, and
+                // would not make it again.
+                if (applet->pluginName().isEmpty())
+                {
+                    settings.parent().writeEntry("plugin", widget.plugin);
+                    // One that is there but that Plasma cannot show is not
+                    // tried again at every change.
+                    applet->setProperty(FoundEntry, installedWidget(widget.plugin));
+                }
                 if (keptWidget(this, keptUnder, widget.key).exists())
                 {
                     keptWidget(this, keptUnder, widget.key).copyTo(&settings);
@@ -613,12 +657,20 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
     else if (!returned.isEmpty() || !fresh.isEmpty())
         kept = arrangementWithReturned(kept, order, returned, fresh);
     bool ownMove = false;
-    if (const auto asked = m_ownMoves.constFind(record.id); asked != m_ownMoves.cend())
+    if (const auto asked = m_ownMoves.find(record.id); asked != m_ownMoves.end())
     {
-        const QString moved = ids.value(asked->key);
-        const int index = std::min(asked->index, int(order.size()) - 1);
-        ownMove = order == movedInOrder(kept.order, moved, index);
-        if (order.indexOf(moved) == index || (order != kept.order && kept.order.contains(moved)))
+        QList<BarMove> moves;
+        for (const OwnMove &move : std::as_const(*asked))
+            moves.append({ids.value(move.key), std::min(move.index, int(order.size()) - 1)});
+        const qsizetype done = movesDone(kept.order, order, moves);
+        ownMove = done > 0;
+        asked->remove(0, done);
+        moves.remove(0, done);
+        for (qsizetype k = ownMove ? 0 : moves.size(); k-- > 0;)
+            if (const BarMove &move = moves.at(k); order.indexOf(move.name) == move.index
+                || (order != kept.order && kept.order.contains(move.name)))
+                asked->removeAt(k);
+        if (asked->isEmpty())
             m_ownMoves.erase(asked);
     }
     const QString dockId = dock ? QString::number(dock->id()) : QString();
@@ -647,22 +699,29 @@ void BarCorona::moveWidget(QObject *containment, QObject *applet, int index, con
     if (key.isEmpty())
         return;
     const BarArrangement dragged = arrangementOf(holder);
-    m_ownMoves.insert(bar, {key, std::max(0, index),
+    m_ownMoves[bar].append({key, std::max(0, index),
                             {dragged.order, listFrom(placesBefore), listFrom(gapsBefore), dragged.groups}, dragged});
     Q_EMIT widgetMoved(bar, key, std::max(0, index));
 }
 
 void BarCorona::expectMove(const QString &barId, const QString &key, int index)
 {
-    m_ownMoves.insert(barId, {key, std::max(0, index)});
+    m_ownMoves[barId].append({key, std::max(0, index)});
 }
 
 void BarCorona::takeBackMove(const QString &bar, const QString &key, int index)
 {
-    const auto asked = m_ownMoves.constFind(bar);
-    if (asked == m_ownMoves.cend() || asked->key != key || asked->index != index)
+    QList<OwnMove> asked = m_ownMoves.value(bar);
+    const auto refused = std::find_if(asked.cbegin(), asked.cend(),
+                                      [&](const OwnMove &move) { return move.key == key && move.index == index; });
+    if (refused == asked.cend())
         return;
-    const OwnMove move = m_ownMoves.take(bar);
+    const OwnMove move = *refused;
+    asked.erase(refused);
+    if (asked.isEmpty())
+        m_ownMoves.remove(bar);
+    else
+        m_ownMoves.insert(bar, asked);
     const QList<Plasma::Containment *> bars = barContainments();
     for (Plasma::Containment *containment : bars)
         if (barId(containment) == bar)

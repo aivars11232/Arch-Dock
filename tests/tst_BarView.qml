@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Effects
+import QtQuick.Window
 import QtTest
 import ArchDock.Rendering 1.0
 
@@ -526,6 +528,68 @@ TestCase {
         compare(applet.pressed.length, 1)
         session.onHilt = false
         compare(applet.enabled, true)
+    }
+
+    // More of them than the screen has room for beside a deep bar are smaller, the
+    // first still at the rim of the one they come out of.
+    function test_theyAllFitOnTheScreen() {
+        const made = makePower({ names: ["a", "b", "c", "d", "e", "f", "g"] }), session = made.session
+        const size = 150
+        session.look = { decoration: "starship-console", choices: {}, halfWidth: 72, size: size,
+                         stand: [{ at: "end", s: 1, x: 0, y: 0, size: size, toEnd: 100 }], barEdge: 80 }
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), content = window.contentItem, drawing = find(content, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        verify(window.fit < 1, window.fit)
+        const at = made.handle.mapToGlobal(20, 20), under = 400 - 360
+        const from = name => at.y - window.y - find(content, "hilt-button-" + name).mapToItem(content, 0, 0).y - find(content, "hilt-button-" + name).height / 2
+        const last = from("g") + drawing.size / 2
+        verify(last + under <= Screen.height && last + under > Screen.height - 20, "the last ends on the screen: " + [last, Screen.height])
+        // No nearer than one of the full size would stand there.
+        verify(from("a") - drawing.size / 2 >= (drawing.step - drawing.size / 2) / window.fit - 1,
+               "the first is clear of the button on the bar")
+        verify(from("a") - drawing.size / 2 <= size / 2 + drawing.step - drawing.size + 1, "and next to it")
+        session.toggle()
+        tryCompare(window, "visible", false)
+        // Two of them are as large as that one.
+        session.look = Object.assign({}, session.look, { halfWidth: 24, size: 48, stand: null })
+        compare(window.fit, 1)
+        compare(drawing.size, 48)
+    }
+
+    Component { id: lightComponent; MultiEffect {} }
+
+    // What draws them as light has room for its halo, in which a press is
+    // beside them.
+    function test_theirHaloIsNotCutOff() {
+        const made = makePower(), session = made.session
+        const look = { decoration: "wizard-emerald", choices: {}, halfWidth: 24, size: 40 }
+        session.look = look
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), content = window.contentItem, drawing = find(content, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        const wide = window.width, high = window.height
+        session.toggle()
+        tryCompare(window, "visible", false)
+        session.look = Object.assign({ hologram: lightComponent, halo: 52 }, look)
+        session.toggle()
+        tryCompare(drawing, "out", 1, 20000)
+        compare(window.margin, 52)
+        compare(window.width - wide, 2 * (52 - window.shade))
+        compare(window.height - high, 52 - window.shade)
+        mousePress(content, window.width / 2 + drawing.size / 2 + 4, window.height / 2)
+        compare(session.open, true, "their shadow is theirs")
+        mouseRelease(content, window.width / 2 + drawing.size / 2 + 4, window.height / 2)
+        if (!session.open)
+            session.toggle()
+        tryCompare(drawing, "out", 1, 20000)
+        mousePress(content, 4, window.height / 2)
+        compare(session.open, false)
+        mouseRelease(content, 4, window.height / 2)
     }
 
     // The one the keyboard was on is let go of as they go: nothing of it moves

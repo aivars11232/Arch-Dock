@@ -453,6 +453,59 @@ write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
 expect 'back with its bar, the clock is as it was' 'bar-i - - false' clock_bar_arranged
 expect 'its keyboard shortcut came with it' 'Meta+F7' wiclock_shortcut
 
+# A widget taken off the computer keeps its settings and its place on the bar
+# for when it is back, whether the bar host is started anew or the list changes.
+passing="$XDG_DATA_HOME/plasma/plasmoids/org.archdock.passing"
+mkdir -p "$passing/contents/ui"
+printf '{"KPlugin": {"Id": "org.archdock.passing", "Name": "Passing"}, "KPackageStructure": "Plasma/Applet", "X-Plasma-API-Minimum-Version": "6.0"}\n' \
+    >"$passing/metadata.json"
+printf 'import QtQuick\nimport org.kde.plasma.plasmoid\nPlasmoidItem { Component.onCompleted: console.warn("passing is shown") }\n' \
+    >"$passing/contents/ui/main.qml"
+passing_shown() { grep -c 'passing is shown' "$log_dir/bars.log"; }
+bar_passing() { bar_i wpassing "$1" "${2:-}" | sed 's/org.kde.plasma.digitalclock/org.archdock.passing/'; }
+write_records "[$two_bars, $(bar_passing '["a", "b"]' ', "settings": {"Appearance": {"showDate": "false"}}')]"
+expect 'a bar with a widget that will be gone' 'bar-i false' clock_bar_date
+stop_host
+arrange_bar bar-i wpassing 'group:a;@;group:b' '@:34'
+mv "$passing" "$ROOT/passing"
+start_host
+write_records "[$two_bars, $(bar_passing '["b", "a"]')]"
+expect 'gone, its settings and its place are kept' 'bar-i group:b;wpassing;group:a wpassing:34 false' clock_bar_arranged
+write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
+expect 'and once more when the list changes' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
+stop_host
+mv "$ROOT/passing" "$passing"
+start_host
+write_records "[$two_bars, $(bar_passing '["b", "a"]')]"
+expect 'back again, it is as it was' 'bar-i group:b;wpassing;group:a wpassing:34 false' clock_bar_arranged
+# Installed again while the bars run, it is there with the bar's next change.
+stop_host
+mv "$passing" "$ROOT/passing"
+start_host
+write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
+expect 'gone a second time' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
+shown="$(passing_shown)"
+mv "$ROOT/passing" "$passing"
+write_records "[$two_bars, $(bar_passing '["b", "a"]')]"
+expect 'installed again while the bars run, it is shown' "$((shown + 1))" passing_shown
+expect 'and is as it was' 'bar-i group:b;wpassing;group:a wpassing:34 false' clock_bar_arranged
+# Taken off the bar while it is gone, Plasma's sign for it goes too, for good.
+stop_host
+mv "$passing" "$ROOT/passing"
+start_host
+write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
+expect 'gone a third time' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
+bar_i_widgets() { clock_bar_arranged | awk '$1 == "bar-i" {print $1, split($4, each, ";")}'; }
+write_records "[$two_bars, $(bar_i wiclock '["a", "b"]')]"
+expect 'a clock in its place, and no sign' 'bar-i 1' bar_i_widgets
+stop_host
+start_host
+write_records "[$two_bars, $(bar_i wiclock '["b", "a"]')]"
+expect 'nor when the bar host starts anew' 'bar-i 1' bar_i_widgets
+write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
+expect 'listed again it is as it was' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
+mv "$ROOT/passing" "$passing"
+
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.
 write_records '[

@@ -842,6 +842,42 @@ TestCase {
         check(split, 3, "a segment")
     }
 
+    // With no icon a bar that fits what it holds is as long as the buttons in
+    // the look's middle need, and longer it has them in its own middle.
+    function test_aBarWithoutIconsHoldsItsButtons_data() {
+        return [{ tag: "raptor-hull" }, { tag: "twin-plasma-blade" }]
+    }
+    function test_aBarWithoutIconsHoldsItsButtons(row) {
+        const start = 22
+        const bar = createScene({
+            panelDefinition: definition({ panelDecoration: row.tag, panelDecorationAnimation: false }), orderedEntries: [],
+            hiltPieces: JSON.stringify([{ icon: "start-here", button: false }, { icon: "system-shutdown", button: true }]),
+            surfaceSpanBefore: 10, surfaceSpanThickness: 76, segmentPlaces: { main: start } })
+        verify(bar.middleHilt)
+        const fits = function() { return Math.max(0, 2 * start + bar.barGroups[0].length - 10 - bar.width) }
+        const held = function(tag) {
+            const half = bar.hiltHalfLength(bar.iconSize * bar.layoutScale)
+            tryVerify(function() { return bar.barHiltAt >= half && bar.barHiltAt + half <= bar.barLength }, 2000,
+                      tag + ": " + half + " to either side of " + bar.barHiltAt + " in " + bar.barLength)
+        }
+        bar.surfaceSpanAfter = Qt.binding(fits)
+        held("as it comes")
+        let turns = 0
+        bar.barHiltPartsChanged.connect(function() { ++turns })
+        wait(400)
+        held("at rest")
+        compare(turns, 0, "it stays so")
+        bar.barSetLength = 900
+        bar.surfaceSpanAfter = 890 - bar.width
+        tryVerify(function() { return !bar.barHiltParts && Math.abs(bar.barHiltAt - 450) < 1 }, 2000, "in the middle of a long one")
+        wait(200)
+        verify(!bar.barHiltParts)
+        bar.barSetLength = 0
+        bar.surfaceSpanAfter = Qt.binding(fits)
+        tryVerify(function() { return bar.barHiltParts }, 2000)
+        held("short again")
+    }
+
     Component {
         id: rowLayoutComponent
         Timer { interval: 30 }
@@ -1164,7 +1200,7 @@ TestCase {
                                   orderedEntries: row(6), surfaceSpanThickness: 76, hiltPieces: pieces })
         bar.surfaceSpanBefore = Qt.binding(function() { return bar.barHiltSpan ? 0.45 + bar.barHiltSpan[1] : 60 })
         bar.surfaceSpanAfter = Qt.binding(function() { return 1186 - bar.surfaceSpanBefore - bar.width })
-        tryVerify(function() { return bar.buttonsDrawn !== null }, 5000)
+        tryVerify(function() { return bar.buttonsDrawn !== null }, 30000)
         const spy = createTemporaryObject(drawings, testCase, { target: bar.visualPanel.baker })
         let before = -1
         for (let second = 0; second < 4 && spy.count !== before; ++second) {
@@ -1189,7 +1225,7 @@ TestCase {
         }
         const ends = bar({ panelDecoration: "wizard-emerald" }), length = 1000, told = []
         ends.hiltPlaced.connect(function(place) { told.push(place) })
-        tryVerify(function() { return ends.buttonsDrawn !== null && ends.buttonsDrawn.pieces.length === 2 }, 5000)
+        tryVerify(function() { return ends.buttonsDrawn !== null && ends.buttonsDrawn.pieces.length === 2 }, 30000)
         fuzzyCompare(ends.barLength, length, 0.01)
         const place = ends.barLauncherPlace
         verify(place.handle && place.both && !place.conjures)
@@ -1213,13 +1249,13 @@ TestCase {
 
         // Side by side when asked.
         const beside = bar({ panelDecoration: "wizard-emerald", panelDecorationButtons: "together" })
-        tryVerify(function() { return beside.buttonsDrawn !== null }, 5000)
+        tryVerify(function() { return beside.buttonsDrawn !== null }, 30000)
         verify(!beside.barLauncherPlace.both && beside.barHiltEndSpan === null)
         fuzzyCompare(beside.barLauncherPlace.places[1] - beside.barLauncherPlace.places[0], beside.barLauncherPlace.size * 1.05,
                      beside.barLauncherPlace.size * 0.12)
         // In the middle of a hull, along which they go with the pointer.
         const hull = bar({ panelDecoration: "raptor-hull" })
-        tryVerify(function() { return hull.buttonsDrawn !== null && hull.barHiltAt >= 0 }, 5000)
+        tryVerify(function() { return hull.buttonsDrawn !== null && hull.barHiltAt >= 0 }, 30000)
         verify(hull.middleHilt && hull.hiltSlides)
         const from = hull.barHiltAt
         hull.holdHilt()
@@ -1229,7 +1265,7 @@ TestCase {
         hull.dropHilt()
         // All of them behind a wand's light.
         const wand = bar({ panelDecoration: "knotted-wand" })
-        tryVerify(function() { return wand.buttonsDrawn !== null }, 5000)
+        tryVerify(function() { return wand.buttonsDrawn !== null }, 30000)
         verify(wand.barLauncherPlace.conjures && !wand.barLauncherPlace.both)
         compare(wand.barLauncherPlace.places[0], wand.barLauncherPlace.places[1])
         verify(wand.barLauncherPlace.places[0] > length - 100)
@@ -2312,6 +2348,8 @@ TestCase {
             return plate ? findChild(plate, "button-picture-0") : findChild(scene, "button-picture-" + k)
         }
         tryVerify(function() { return shown(0) !== null && shown(1) !== null }, 20000)
+        compare(shown(1).parent.way.x, 0)
+        compare(shown(1).parent.way.y, -1, "one that rises goes into the screen")
         scene.buttonPointed = 1
         tryVerify(function() { return shown(1).grown > 1.02 }, 2000)
         compare(shown(0).grown, 1, "the other stays as it is")

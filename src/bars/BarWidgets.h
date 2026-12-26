@@ -65,6 +65,17 @@ struct BarArrangement
 // backend moves a widget in a bar's record.
 QStringList movedInOrder(const QStringList &order, const QString &name, int index);
 
+// One such move.
+struct BarMove
+{
+    QString name;
+    int index = 0;
+};
+// Of the moves a bar asked for, one after the other, how many brought its record
+// from the order `kept` to `order`, which may show more than one at once; 0 where
+// none did, but something else.
+qsizetype movesDone(const QStringList &kept, const QStringList &order, const QList<BarMove> &moves);
+
 // A bar's arrangement once its record's order was changed elsewhere than by
 // dragging on the bar (in Panel Studio, by a profile): what was arranged
 // follows the new order, the dock's groups of icons together in the dock's

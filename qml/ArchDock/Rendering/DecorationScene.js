@@ -114,11 +114,36 @@ function lightness(hex) {
 function givesLight(e) { return e.emissive > 0 || !!e.glow || !!e.lens || !!e.flame }
 function takesSymbolColour(e) { return e.kind === "icon" ? e.icon !== "picture" : givesLight(e) }
 function buttonPlates(own) {
-    // (A gloss or a shadow drawn over it, half seen through, is none.)
+    // (A gloss or a shadow drawn over it, half seen through, is none; what all
+    // the rest lies on is, as a bubble.)
     const made = own.filter(function(e) { return e.kind !== "icon" && !givesLight(e) && !e.opens && !(e.albedo && e.albedo.alpha < 0.7)
-        && !(e.opacity <= 0.7) })
+        && !(e.opacity <= 0.7 && e !== own[0]) })
     const plain = made.filter(function(e) { return !(e.metal > 0.5) })
     return plain.length ? plain : made
+}
+// Whether these rings hold a point, one within another being a hole in it.
+function holds(rings, x, y) {
+    let inside = false
+    for (const ring of rings || []) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+        if ((ring[i][1] > y) !== (ring[j][1] > y)
+                && x < (ring[j][0] - ring[i][0]) * (y - ring[i][1]) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside
+    return inside
+}
+// What of these elements lies under the middle of a button's icon, from the
+// lowest up.
+function underIcon(icon, elements) {
+    const points = icon ? [].concat(...icon.rings) : []
+    if (!points.length) return []
+    const middle = [0, 1].map(function(k) {
+        const all = points.map(function(p) { return p[k] })
+        return (Math.min(...all) + Math.max(...all)) / 2 })
+    return elements.filter(function(e) { return e !== icon && !e.opens && holds(e.rings, middle[0], middle[1]) })
+}
+// The one of a button's `plates` its symbol lies on, the uppermost there. (The
+// claws that hold an orb are drawn after it.)
+function buttonFace(own, plates) {
+    const under = underIcon(own.find(function(e) { return e.kind === "icon" }), plates)
+    return under.length ? under[under.length - 1] : plates[plates.length - 1]
 }
 function colourButtons(elements, pieces) {
     pieces.forEach(function(piece, k) {
@@ -126,6 +151,14 @@ function colourButtons(elements, pieces) {
         const own = elements.filter(function(e) { return e.owner === k })
         if (piece.symbolColour) for (const e of own.filter(takesSymbolColour)) {
             const chosen = paint(piece.symbolColour).c
+            // (Not a panel's rainbow over it.)
+            e.lightFinish = undefined
+            // A flame is as bright as it burns, only its hue is another.
+            if (e.flame) {
+                e.glow = recolourLight(e.glow, chosen)
+                if (!colourless(chosen)) e.flameHue = hexToHsl(chosen)[0] * 360
+                continue
+            }
             if (e.glow) e.glow = chosen
             if (e.lens) e.lens.colour = chosen
             e.albedo = { colour: chosen, alpha: e.albedo && e.albedo.alpha !== undefined ? e.albedo.alpha : 1 }
@@ -134,11 +167,77 @@ function colourButtons(elements, pieces) {
         const chosen = mainColour(piece.colour)
         const coloured = buttonPlates(own)
         const light = function(e) { return e.albedo && e.albedo.colour ? lightness(e.albedo.colour) : null }
-        const under = coloured.map(light).filter(function(own) { return own !== null }).pop()
+        const face = buttonFace(own, coloured), plain = coloured.map(light).filter(function(own) { return own !== null })
+        const under = face && light(face) !== null ? light(face) : plain.pop()
         for (const e of coloured) {
+            // One that was seen through shows the colour it was given.
+            if (e.opacity < 0.9) e.opacity = 0.9
+            // No finish or shift of the panel's goes over its own colour.
+            e.finish = e.adjust = undefined
             const other = light(e), share = other === null || under === undefined ? 1 : Math.pow((other + 0.08) / (under + 0.08), 0.5)
             e.recolour = Object.assign({}, chosen, { value: Math.max(0, Math.min(1, chosen.value * Math.max(0.5, Math.min(1.5, share)))) })
         }
+    })
+}
+
+// The colour of an element on average, as the viewer has it, each part 0 to 1:
+// under a finish of all the rainbow's colours the one so far `along` the band
+// (0 to 1), as DecorationLighting lays them.
+function seenColour(e, along) {
+    const parts = function(hex) {
+        const c = paint(hex).c
+        return [1, 3, 5].map(function(at) { return parseInt(c.slice(at, at + 2), 16) / 255 }) }
+    const made = function(hue, saturation, value) {
+        const l = value * (1 - saturation / 2)
+        return parts(hslToHex(hue - Math.floor(hue), l > 0 && l < 1 ? (value - l) / Math.min(l, 1 - l) : 0, l)) }
+    const own = e.albedo.texture ? Catalogue.textureColours[e.albedo.texture] || "#808080" : e.albedo.gradient ? e.albedo.gradient[0] : e.albedo.colour
+    let seen = e.recolour ? made(e.recolour.hue / 360, e.recolour.saturation, e.recolour.value)
+        : parts(e.albedo.texture && e.albedo.tint ? mix(own, e.albedo.tint) : own)
+    if (e.adjust) {
+        const c = mainColour(own)
+        seen = made((c.hue + e.adjust.hue) / 360, Math.min(1, c.saturation * e.adjust.saturation), Math.min(1, c.value * e.adjust.brightness))
+    }
+    const at = along || 0, light = 0.3 * seen[0] + 0.59 * seen[1] + 0.11 * seen[2], level = Math.min(1, light * 1.25)
+    const pale = function(from, most) { return Math.max(0, light - from) / (1 - from) * most }
+    if (e.finish === "rainbow" || e.finish === "metallic-rainbow")
+        return made(at * 1.1 + 0.06 * Math.sin(2 * Math.PI * at), 0.85, 1).map(function(v) {
+            return e.finish === "rainbow" ? (v + (1 - v) * pale(0.8, 0.5)) * level : v * (0.55 + 0.45 * level) })
+    if (e.lightFinish === "rainbow")
+        return made(at * 1.1, 0.85, 1).map(function(v) { return v + (1 - v) * pale(0.85, 0.7) })
+    return seen
+}
+// How bright a colour is to the eye, and how well two such can be told apart
+// (1 not at all, 21 black on white).
+function brightness(parts) {
+    const line = parts.map(function(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) })
+    return 0.2126 * line[0] + 0.7152 * line[1] + 0.0722 * line[2]
+}
+function contrast(a, b) { return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }
+// A button's symbol is to be told from what it lies on, whatever colour or
+// material the viewer has given that: where the look's own no longer is, it is
+// dark on what is light and light on what is dark. (A light on a dark ground is
+// seen in any case; a colour chosen for the symbol stays.)
+function keepSymbolsSeen(elements, pieces, choices, path) {
+    const panel = !!choices.main || !!choices.material || !!(choices.palette && choices.palette.length)
+        || /rainbow$/.test(choices.mainFinish || "")
+    const line = path.points, box = [Math.min, Math.max].map(function(most) {
+        return ["x", "y"].map(function(k) { return line.reduce(function(so, p) { return most(so, p[k]) }, line[0][k]) }) })
+    const wide = box[1][0] - box[0][0], high = box[1][1] - box[0][1], way = wide >= high ? 0 : 1
+    pieces.forEach(function(piece, k) {
+        const own = elements.filter(function(e) { return e.owner === k }), icon = own.find(function(e) { return e.kind === "icon" })
+        if (piece.symbolColour || !icon || icon.icon !== "shape"
+                || !(piece.colour || panel && own.some(function(e) { return e.bodyMaterial }))) return
+        const reach = [].concat(...icon.rings).map(function(p) { return p[way] })
+        const along = ((Math.min(...reach) + Math.max(...reach)) / 2 - box[0][way]) / Math.max(1, wide, high)
+        const ground = underIcon(icon, own).reduce(function(under, e) {
+            const over = seenColour(e, along), share = (e.opacity === undefined ? 1 : e.opacity) * (e.albedo.alpha === undefined ? 1 : e.albedo.alpha)
+            return under ? under.map(function(v, at) { return v + (over[at] - v) * share }) : over }, null)
+        if (!ground) return
+        const under = brightness(ground), light = brightness([0.96, 0.95, 0.92]), dark = brightness([0.09, 0.075, 0.06])
+        if (contrast(brightness(seenColour(icon, along)), under) >= 3 || icon.glow && under < 0.18) return
+        const lighter = contrast(light, under) > contrast(dark, under)
+        Object.assign(icon, { albedo: { colour: lighter ? "#f5f2eb" : "#17130f", alpha: 1 }, metal: 0, rough: 0.45, coat: 0,
+                              emissive: lighter ? 0.45 : 0, glow: null, group: "", lightFinish: undefined })
     })
 }
 
@@ -284,7 +383,7 @@ function buttonSurfaces(id, choices) {
         if (!e || !e.albedo) return null
         return { albedo: e.albedo.gradient ? { colour: e.albedo.gradient[0] } : e.albedo, recolour: e.recolour, adjust: e.adjust }
     }
-    return { button: surface(buttonPlates(made).pop()), symbol: surface(made.filter(function(e) { return e.kind === "icon" }).pop()) }
+    return { button: surface(buttonFace(made, buttonPlates(made))), symbol: surface(made.filter(function(e) { return e.kind === "icon" }).pop()) }
 }
 // Where a bar's buttons are drawn (PanelButtons.put) on the path a decoration
 // was laid on, which lies on `asked`, the bar's own: each in the bar's order
@@ -292,8 +391,10 @@ function buttonSurfaces(id, choices) {
 // from the hilt's place in its middle; the scroll over them that grows with
 // those that come out (`scroll`, as `put` has it, in half-widths, or null); and
 // how far in from each end (`hold`), and to either side of the middle, they
-// reach. In pixels. Null for none.
-function buttonPlaces(decoration, laid, asked, halfWidth) {
+// reach. In pixels. Null for none. (`cutBy`: how far in from the bar's ends the
+// path was to start and end. One too short for that starts sooner, and a bar
+// that held no more room than there is so would never be long enough.)
+function buttonPlaces(decoration, laid, asked, halfWidth, cutBy) {
     const hilt = decoration ? decoration.hilt : null, points = laid && laid.points || []
     if (!hilt || !hilt.handle || laid.closed === true || points.length < 2) return null
     const first = points[0], last = points[points.length - 1], ends = asked.points
@@ -310,8 +411,8 @@ function buttonPlaces(decoration, laid, asked, halfWidth) {
                      x: first.x + dx * along + piece.aside * halfWidth, y: first.y + dy * along + piece.drop * halfWidth }
         }),
         scroll: hilt.scroll || null,
-        hold: { start: hilt.hold.start !== null ? hilt.hold.start * halfWidth + cut.start : 0,
-                end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + cut.end : 0, middle: hilt.mouth * halfWidth }
+        hold: { start: hilt.hold.start !== null ? hilt.hold.start * halfWidth + (cutBy || cut).start : 0,
+                end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + (cutBy || cut).end : 0, middle: hilt.mouth * halfWidth }
     }
 }
 
@@ -350,12 +451,19 @@ function withChoices(decoration, choices) {
     if (choices.palette && choices.palette.length) {
         if (contour.segments && contour.segments.colours) contour.segments.colours = choices.palette.slice()
         for (const line of contour.lines || []) if (line.colours && line.colours.length > 2) line.colours = choices.palette.slice()
+        // (A bar's button in one of those colours.)
+        for (const part of contour.parts || []) if (part.material && part.material.swatch >= 0)
+            part.material.tint = choices.palette[part.material.swatch % choices.palette.length]
     }
     const swapMetal = function(spec) {
         return spec && spec.id && isMetal(spec.id) && choices.metal ? Object.assign({}, spec, { id: choices.metal }) : spec
     }
     if (choices.metal) {
-        for (const part of contour.parts || []) part.material = swapMetal(part.material)
+        for (const part of contour.parts || []) {
+            part.material = swapMetal(part.material)
+            // A symbol laid in the metal of a trim is of the same.
+            if (part.symbol && isMetal(part.symbol.metal)) Object.assign(part.symbol, Buttons.inlay({ id: choices.metal }))
+        }
         for (const layer of contour.layers || []) layer.material = swapMetal(layer.material)
     }
     // A body material chosen on purpose stays what it is; the metal choice
@@ -628,7 +736,10 @@ function scene(decoration, path, halfWidth, slots, options) {
         return list.map(function(ring) { return ring.map(function(p) { return [round2(p.x), round2(p.y)] }) })
     }
     const albedoOf = function(spec, fallback, extraTint) {
-        if (spec && (spec.body || spec === true)) spec = decoration.material
+        if (spec && (spec.body || spec === true)) {
+            extraTint = extraTint || spec.tint
+            spec = decoration.material
+        }
         if (spec && spec.id) {
             const m = Catalogue.material(spec.id)
             if (m) {
@@ -1100,7 +1211,9 @@ function scene(decoration, path, halfWidth, slots, options) {
             element.adjust = { hue: choices.hue || 0, saturation: choices.saturation === undefined ? 1 : choices.saturation,
                                brightness: choices.brightness === undefined ? 1 : choices.brightness }
     }
-    colourButtons(elements, choices.hiltPieces || choices.hiltButtons || [])
+    const buttons = choices.hiltPieces || choices.hiltButtons || []
+    colourButtons(elements, buttons)
+    keepSymbolsSeen(elements, buttons, choices, path)
     // Moving lights and pictures: the colours cycling round the wheel, the
     // picture drifting along the band and back, light chasing along strips
     // and lines (a wave or a plait already flows by its shape).
@@ -1133,7 +1246,9 @@ function scene(decoration, path, halfWidth, slots, options) {
     const bounds = boxOf(elements, hw * haloReach)
     const groups = []
     for (const e of elements) if (e.group && groups.indexOf(e.group) < 0) groups.push(e.group)
-    const result = { hw: hw, path: { points: (path.points || []).map(function(p) { return [round1(p.x), round1(p.y)] }), closed: path.closed === true },
+    // (A picture lies along the path as its points tell, however close they are.)
+    const exact = function(value) { return Math.round(value * 1e5) / 1e5 }
+    const result = { hw: hw, path: { points: (path.points || []).map(function(p) { return [exact(p.x), exact(p.y)] }), closed: path.closed === true },
                      elements: elements, launcher: d.launcher, bounds: bounds, groups: groups }
     if (settings.solids === true) {
         // A picture of what gives its own light (a nebula, a deep field)
@@ -1492,15 +1607,38 @@ function hiltOnPath(decoration, path, halfWidth, ends) {
     return null
 }
 // Whether an open path's two ends meet once it is run on past both by `past`
-// (an arc nearly round): the band is joined there and goes round as one.
+// (an arc nearly round): the band is joined there and goes round as one. Those
+// of a spiral do not, however near and whichever way they face: they lie on
+// different turns, side by side.
 function endsMeet(points, past, halfWidth) {
     if (!(past > 0) || points.length < 3) return false
     const first = points[0], last = points[points.length - 1]
     const gapX = last.x - first.x, gapY = last.y - first.y
     const second = points[1], before = points[points.length - 2]
-    return (first.x - second.x) * gapX + (first.y - second.y) * gapY > 0
+    const setsOff = awayFrom(first, second), arrives = awayFrom(before, last), room = Math.max(0, Number(halfWidth) || 0)
+    // (An arc turns the rest of the way evenly: as far to the one side at the
+    // one end as to the other side at the other.)
+    const aside = ((setsOff.x + arrives.x) * gapY - (setsOff.y + arrives.y) * gapX) / 2
+    return Math.abs(aside) <= room
+        && (first.x - second.x) * gapX + (first.y - second.y) * gapY > 0
         && (last.x - before.x) * -gapX + (last.y - before.y) * -gapY > 0
-        && Math.hypot(gapX, gapY) < 2 * past + Math.max(0, Number(halfWidth) || 0)
+        && Math.hypot(gapX, gapY) < 2 * past + room
+        && Math.abs(turnedAlong(points)) < 1.9 * Math.PI
+}
+// How far a path turns from its first point to its last: a full circle and more
+// where it winds round itself, as a spiral does.
+function turnedAlong(points) {
+    let turned = 0
+    for (let k = 1; k + 1 < points.length; ++k) {
+        const from = awayFrom(points[k - 1], points[k]), to = awayFrom(points[k], points[k + 1])
+        turned += Math.atan2(from.x * to.y - from.y * to.x, from.x * to.x + from.y * to.y)
+    }
+    return turned
+}
+// Which way it is from one point to another.
+function awayFrom(from, to) {
+    const long = Math.hypot(to.x - from.x, to.y - from.y) || 1
+    return { x: (to.x - from.x) / long, y: (to.y - from.y) / long }
 }
 function pathLength(points) {
     let total = 0

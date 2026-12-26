@@ -140,9 +140,9 @@ private:
     // The key each bar widget was made with: a widget's own settings go with
     // it when it is removed.
     QHash<Plasma::Applet *, QString> m_widgetKeys;
-    // The last move asked for from each bar itself, until its record has
-    // followed: the widget's key and its place, and for one dragged there
-    // how the bar stood before the drag and after it.
+    // The moves asked for from each bar itself, one after the other, until its
+    // record has followed: the widget's key and its place, and for one dragged
+    // there how the bar stood before the drag and after it.
     struct OwnMove
     {
         QString key;
@@ -150,7 +150,7 @@ private:
         BarArrangement before = {};
         BarArrangement dragged = {};
     };
-    QHash<QString, OwnMove> m_ownMoves;
+    QHash<QString, QList<OwnMove>> m_ownMoves;
     // A widget this corona is adding to a bar from its record.
     bool m_creating = false;
     // Where a bar's widget window shows, empty while none does, and the

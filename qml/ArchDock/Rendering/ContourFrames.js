@@ -311,7 +311,19 @@ function edgesAt(contour, s, run, length, closed, slots, halfWidth, still) {
         cache.length = length; cache.closed = closed; cache.slots = slots; cache.halfWidth = halfWidth
         cache.centres = ({})
     }
+    // How much of its motion an edge keeps here: where a sharp corner folds its
+    // side of the band over, its two sides go over into each other at one place
+    // through the whole motion only if both lie still there.
+    const movedBy = function(side, fold) {
+        const deep = side.base + side.features.reduce(function(most, feature) { return Math.max(most, feature.depth) }, 0)
+        return (run && run.corners || []).reduce(function(least, corner) {
+            if (corner.fold !== fold) return least
+            const taken = Math.max(0.5, deep * Math.abs(corner.bend))
+            return Math.min(least, clamp(Math.abs(s - corner.s) / halfWidth / taken - 1, 0, 1))
+        }, 1)
+    }
     const sideAt = function(side, name) {
+        const moved = waves !== null ? movedBy(side, name === "outer" ? 1 : -1) : 0
         let offset = side.base
         if (run && run.open && (side.taper[0] !== 1 || side.taper[1] !== 1)) {
             const share = clamp((s - run.from) / Math.max(1e-9, run.to - run.from), 0, 1)
@@ -334,13 +346,13 @@ function edgesAt(contour, s, run, length, closed, slots, halfWidth, still) {
                 }
                 let shape = featureShape(feature, d / halfWidth)
                 if (shape !== 0 && feature.vary > 0) shape *= 1 - feature.vary * hash(k + index * 31, name === "outer" ? 5 : 9)
-                if (shape !== 0 && waves !== null) shape *= 1 + 0.4 * Math.sin(waves - 2 * Math.PI * centres[k] / swell)
+                if (shape !== 0 && waves !== null) shape *= 1 + 0.4 * moved * Math.sin(waves - 2 * Math.PI * centres[k] / swell)
                 if (Math.abs(shape) > Math.abs(best)) best = shape
             }
             offset += feature.depth * best
         }
         if (side.rough.amp > 0)
-            offset += side.rough.amp * roughAt(s / halfWidth + (waves !== null ? 0.5 * Math.sin(waves) : 0),
+            offset += side.rough.amp * roughAt(s / halfWidth + (waves !== null ? 0.5 * moved * Math.sin(waves) : 0),
                                                side.rough, closed ? length / halfWidth : 0)
         return offset
     }
@@ -518,7 +530,9 @@ function straightSides(list, at, closed) {
         const before = sides[(k + sides.length - 1) % sides.length], after = sides[k]
         const ahead = before.dx * after.dx + before.dy * after.dy, turn = before.dx * after.dy - before.dy * after.dx
         // Not one that turns right back: its sides meet nowhere.
-        if (ahead < 0.9 && ahead > -0.98) before.end = after.start = { s: after.from, x: after.x, y: after.y, bend: turn / (1 + ahead), before: before.long, after: after.long }
+        if (ahead < 0.9 && ahead > -0.98)
+            before.end = after.start = { s: after.from, x: after.x, y: after.y, bend: turn / (1 + ahead), before: before.long, after: after.long,
+                                         coming: [before.dx, before.dy], going: [after.dx, after.dy] }
     }
     return sides.filter(function(side) { return side.start || side.end })
 }
@@ -601,8 +615,10 @@ function ontoCorner(p, q) {
 // A line laid beside a path without its way into a corner and back again: where
 // two sides meet, a line that is not everywhere as far from the path goes on
 // from the one to the other at once, from where it reaches the corner's middle.
-function withoutSpurs(all, closed) {
-    const points = withoutLoops(all, closed), count = points.length, result = []
+// (`round`: an open one that goes once round a closed path, from a corner of it
+// back to the same one.)
+function withoutSpurs(all, closed, round) {
+    const points = withoutLoops(all, closed || round), count = points.length, result = []
     for (let k = 0; k < count; ++k) {
         const p = points[k]
         if (p.corner === undefined) { result.push(p); continue }
@@ -621,6 +637,35 @@ function crossing(a, b, c, d) {
     if (Math.abs(across) < 1e-9) return null
     const u = ((c.x - a.x) * vy - (c.y - a.y) * vx) / across, v = ((c.x - a.x) * uy - (c.y - a.y) * ux) / across
     return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { x: a.x + ux * u, y: a.y + uy * u } : null
+}
+
+// The outline of a piece of a band that goes round two corners nearer to each
+// other than the band is wide and so reaches over its own end: without the
+// loops it makes there, which lie on the rest of it.
+function coveredOnce(ring) {
+    let points = ring
+    for (let from = 0; from < points.length - 2;) {
+        const count = points.length, a = points[from], b = points[from + 1]
+        const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x), top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y)
+        let at = null, k = from + 2
+        for (; k < count - (from > 0 ? 0 : 1); ++k) {
+            const c = points[k], d = points[k + 1 < count ? k + 1 : 0]
+            if (c.x < left && d.x < left || c.x > right && d.x > right || c.y < top && d.y < top || c.y > bottom && d.y > bottom) continue
+            at = crossing(a, b, c, d)
+            if (at) break
+        }
+        if (!at) { ++from; continue }
+        const loop = points.slice(from + 1, k + 1).concat([at]), rest = points.slice(0, from + 1).concat([at], points.slice(k + 1))
+        points = Math.abs(areaOf(loop)) < Math.abs(areaOf(rest)) ? rest : loop
+        from = 0
+    }
+    return points
+}
+function areaOf(ring) {
+    return ring.reduce(function(sum, p, k) {
+        const q = ring[(k + 1) % ring.length]
+        return sum + p.x * q.y - q.x * p.y
+    }, 0) / 2
 }
 
 // The edge of a band, or a line along it, through `places` ([s, t] in pixels):
@@ -685,80 +730,137 @@ function edgeRoundCorners(lay, places, closed) {
     return withoutSpurs(points, closed)
 }
 
-// A line waving along the band (a vine) through `places`: where it runs into a
-// sharp corner on the side that is folded away, at another height from either
-// way, a curve takes it round, from `soft` before to as much behind. Of two
-// woven into each other, the other its mirror image about `middle`, each goes on
-// there in the one it meets, if that is much nearer than its own other end: so it
-// is broken there (`cut`: a new line begins).
-function wavesRoundCorners(lay, places, closed, soft, middle) {
-    const laid = function(p, t) { return Object.assign(lay.point(p[0], t), { s: p[0] }) }
-    let list = places.map(function(p) { return laid(p, p[1]) })
-    const other = middle === undefined ? null : places.map(function(p) { return laid(p, 2 * middle - p[1]) })
-    const apart = function(p, q) { return Math.hypot(p.x - q.x, p.y - q.y) }
-    // Its first and its last place in a corner's middle, and where it reaches it.
-    const endsAt = function(points, corner) {
-        const at = [], count = points.length
-        points.forEach(function(p, k) { if (p.corner === corner) at.push(k) })
-        if (!at.length) return null
-        let first = 0
-        for (let k = 1; closed && k < at.length; ++k) if (at[k] - at[k - 1] > count / 2) first = k
-        const from = at[first], to = at[(first + at.length - 1) % at.length]
-        const reached = function(k, way) {
-            const next = points[closed ? (k + way + count) % count : k + way], p = next ? ontoCorner(points[k], next) : points[k]
-            return { x: p.x, y: p.y, s: points[k].s }
-        }
-        return { from: from, to: to, coming: reached(from, -1), going: reached(to, 1) }
+// Whether the band leaves an opening within `points`, a line beside its inner
+// side all round: where its sides reach over each other that runs the wrong way
+// round (`way`: the right one), and what is hardly wider than a slit is none.
+function openInside(points, way, halfWidth) {
+    let all = 0, round = 0
+    points.forEach(function(p, k) {
+        const q = points[(k + 1) % points.length]
+        all += (p.x * q.y - q.x * p.y) / 2
+        round += Math.hypot(q.x - p.x, q.y - p.y)
+    })
+    return all * way > 0.15 * halfWidth * round / 2
+}
+
+// The same for a line all round a piece of the band: its outer side and its
+// inner one each go over into themselves, not into each other.
+function loopRoundCorners(lay, places, closed) {
+    const inner = places.map(function(p) { return p[1] < 0 }), first = closed && lay.corners.length ? inner.findIndex(function(side, k) { return k > 0 && side !== inner[k - 1] }) : -1
+    if (first < 0) return edgeRoundCorners(lay, places, closed)
+    let points = [], side = []
+    for (let k = 0; k < places.length; ++k) {
+        side.push(places[(first + k) % places.length])
+        if (k + 1 < places.length && inner[(first + k) % places.length] === inner[(first + k + 1) % places.length]) continue
+        points = points.concat(edgeRoundCorners(lay, side, false))
+        side = []
     }
-    // `points` in place of what lies between its places `a` and `b`.
-    const replace = function(a, b, points) {
-        list = a < b ? list.slice(0, a + 1).concat(points, list.slice(b)) : list.slice(b, a + 1).concat(points)
+    return lay.narrow ? coveredOnce(points) : points
+}
+
+// Places beside a path with sharp corners for lines that wave along it (a vine,
+// a knot's strands) between `low` and `high`, in pixels across it: beside the
+// path with its corners rounded, so that a line keeps its waves there and moves
+// on as evenly as beside a straight one. What lies deep on the inner side of a
+// corner comes nearer to the path there, and turns round no tighter than by
+// `soft`; on a path too small for that the whole line lies closer to it. `point`:
+// where that is; `evenly`: where along the path what stands at `s` of a run
+// belongs, for its waves to be as far apart in a corner, which the line cuts, as
+// anywhere.
+function roundCorners(lay, low, high, soft) {
+    let share = 1
+    const corners = lay.corners.map(function(corner) {
+        const bend = Math.abs(corner.bend), side = lay.frame(corner.s), half = Math.atan(bend)
+        // Which way is out there: away from the side the path turns to.
+        const turned = corner.bend < 0 ? -1 : 1, left = [corner.coming[1] + corner.going[1], -corner.coming[0] - corner.going[0]]
+        const out = (left[0] * side.nx + left[1] * side.ny < 0 ? -1 : 1) * turned
+        const deep = Math.max(0, -low * out, -high * out), long = Math.hypot(left[0], left[1]) * turned
+        const room = Math.min(corner.before, corner.after) / 2, most = 0.75 * room / bend
+        share = Math.min(share, most / (deep / 2 + soft))
+        return { corner: corner, bend: bend, half: half, turned: turned, out: out, deep: deep, most: most, nx: left[0] / long, ny: left[1] / long }
+    })
+    for (const at of corners) {
+        // (More gently round one that turns less, as far as it still fills it.)
+        at.radius = Math.min(at.most, Math.max(share * (at.deep / 2 + soft), 0.7 * soft / (1 / Math.cos(at.half) - 1)))
+        at.reach = at.radius * at.bend
+        at.gather = at.deep > 0 ? clamp(share * at.deep / (at.radius - share * soft) - 1, 0, 1) : 0
+        at.back = at.radius / Math.cos(at.half)
     }
-    const corners = []
-    for (const p of list) if (p.corner && corners.indexOf(p.corner) < 0) corners.push(p.corner)
-    for (const corner of corners) {
-        const own = endsAt(list, corner), its = other ? endsAt(other, corner) : null, count = list.length
-        if (its && apart(own.coming, own.going) + apart(its.coming, its.going) > 2 * (apart(own.coming, its.going) + apart(its.coming, own.going)) + 0.5) {
-            replace((own.from + count - 1) % count, (own.to + 1) % count, [own.coming, its.going, Object.assign(own.going, { cut: true })])
-            continue
-        }
-        // (At most to the middle of each side, where the next corner's part begins.)
-        const off = function(p) { const over = p.s - corner.s; return lay.closed ? over - lay.length * Math.round(over / lay.length) : over }
-        const beyond = function(way) {
-            const most = (way < 0 ? corner.before : corner.after) / 2
-            let free = NaN
-            for (let k = own.from, steps = 0; steps < count && k >= 0 && k < count; k = closed ? (k + way + count) % count : k + way, ++steps) {
-                const p = list[k], far = off(p) * way
-                if (p.corner || !(far > 0)) free = NaN
-                else if (isNaN(free)) free = far
-                if (far >= Math.min(free + soft, most)) return k
+    // How far that goes on before and after a corner, and how much of it is left
+    // where the next one is so near that it begins there.
+    corners.forEach(function(at, k) {
+        at.sides = [[-1, at.corner.before], [1, at.corner.after]].map(function(side) {
+            const other = lay.closed ? corners[(k + side[0] + corners.length) % corners.length] : corners[k + side[0]]
+            const free = side[1] - at.reach - (other ? other.reach : 0), fade = 2 * share * at.deep
+            return { wide: at.reach + Math.min(other ? free / 2 : free, fade),
+                     rest: other && other.out === at.out && fade > 0 ? Math.min(at.gather, other.gather) * clamp(1 - free / 2 / fade, 0, 1) : 0 }
+        })
+    })
+    const turns = lay.closed ? [-lay.length, 0, lay.length] : [0]
+    // How far the rounded path has come at `s`, at both ends of each corner.
+    const come = function(s) {
+        let far = s
+        for (const at of corners)
+            for (const turn of turns)
+                far -= clamp(s - at.corner.s - turn + at.reach, 0, 2 * at.reach) * (1 - at.radius * at.half / at.reach)
+        return far
+    }
+    const marks = []
+    for (const at of corners) for (const turn of turns) marks.push(at.corner.s + turn - at.reach, at.corner.s + turn + at.reach)
+    marks.sort(function(a, b) { return a - b })
+    const reached = marks.map(come)
+    return {
+        evenly: function(s, run) {
+            const from = come(run.from), far = from + (come(run.to) - from) * (s - run.from) / (run.to - run.from)
+            let k = 0
+            while (k < marks.length && reached[k] < far) ++k
+            if (k === 0) return far - (reached[0] - marks[0])
+            if (k === marks.length) return far - (reached[k - 1] - marks[k - 1])
+            return marks[k - 1] + (marks[k] - marks[k - 1]) * (far - reached[k - 1]) / Math.max(1e-9, reached[k] - reached[k - 1])
+        },
+        point: function(s, t) {
+            for (const at of corners) {
+                const over = s - at.corner.s, off = lay.closed ? over - lay.length * Math.round(over / lay.length) : over
+                const side = at.sides[off < 0 ? 0 : 1]
+                if (Math.abs(off) >= Math.max(side.wide, at.reach)) continue
+                let out = t * at.out * share
+                if (out < 0 && at.gather > 0) {
+                    const near = clamp((side.wide - Math.abs(off)) / Math.max(1e-6, side.wide - at.reach), 0, 1)
+                    out /= 1 - (side.rest + (at.gather - side.rest) * near * near * (3 - 2 * near)) * out / (share * at.deep)
+                }
+                if (Math.abs(off) >= at.reach) {
+                    const way = off < 0 ? at.corner.coming : at.corner.going
+                    return { x: at.corner.x + way[0] * off + way[1] * at.turned * out, y: at.corner.y + way[1] * off - way[0] * at.turned * out }
+                }
+                const angle = at.half * off / at.reach * at.turned, cos = Math.cos(angle), sin = Math.sin(angle)
+                return { x: at.corner.x - at.nx * at.back + (at.radius + out) * (at.nx * cos - at.ny * sin),
+                         y: at.corner.y - at.ny * at.back + (at.radius + out) * (at.nx * sin + at.ny * cos) }
             }
-            return -1
+            return lay.point(s, t * share)
         }
-        const a = beyond(-1), b = beyond(1)
-        if (a < 0 || b < 0) continue
-        const one = list[a], next = list[b], wide = apart(one, next)
-        // Which way it comes, and which way it goes on.
-        const heading = function(k, way) {
-            const p = list[k], q = list[closed ? (k + way + count) % count : clamp(k + way, 0, count - 1)], long = apart(p, q)
-            return long > 0.01 ? { x: (p.x - q.x) / long, y: (p.y - q.y) / long } : null
-        }
-        const coming = heading(a, -1), going = heading(b, 1)
-        if (!coming || !going) continue
-        // As far on as to where the two would cross, and no farther than they are apart.
-        const across = coming.x * going.y - coming.y * going.x, dx = next.x - one.x, dy = next.y - one.y
-        const pull = function(along) { return across && along / across > 0 ? clamp(along / across * 0.65, wide * 0.25, wide) : wide * 0.4 }
-        const first = pull(dx * going.y - dy * going.x), last = pull(dx * coming.y - dy * coming.x)
-        const curve = []
-        for (let k = 1; k < 12; ++k) {
-            const u = k / 12, v = 1 - u, w0 = v * v * v, w1 = 3 * v * v * u, w2 = 3 * v * u * u, w3 = u * u * u
-            curve.push({ x: w0 * one.x + w1 * (one.x + coming.x * first) + w2 * (next.x + going.x * last) + w3 * next.x,
-                         y: w0 * one.y + w1 * (one.y + coming.y * first) + w2 * (next.y + going.y * last) + w3 * next.y,
-                         s: corner.s + off(one) * v + off(next) * u })
-        }
-        replace(a, b, curve)
     }
-    return withoutSpurs(list, closed)
+}
+
+// Where the points of what waves along a path, or winds round others there, lie
+// (`wavesOf`): beside it, and round its sharp corners.
+function wavingAlong(lay, halfWidth) {
+    const rounds = []
+    return function(waves) {
+        if (!lay.corners.length) return function(p) { return lay.point(p[0], p[1] * halfWidth) }
+        let round = rounds.find(function(other) { return other.low === waves.low && other.high === waves.high })
+        if (!round) rounds.push(round = Object.assign({ low: waves.low, high: waves.high }, roundCorners(lay, waves.low * halfWidth, waves.high * halfWidth, 0.35 * halfWidth)))
+        return function(p) { return round.point(round.evenly(p[0], waves), p[1] * halfWidth) }
+    }
+}
+
+// Where something stands that keeps its shape on what waves there
+// (besideWhole), `t` pixels across it: its place, and the way the line runs.
+function standingOn(lay, waves, s, t, halfWidth) {
+    const place = lay.waving(waves), here = place([s, t / halfWidth]), before = place([s - 1, t / halfWidth]), after = place([s + 1, t / halfWidth])
+    const still = lay.frame(s), long = Math.hypot(after.x - before.x, after.y - before.y)
+    if (!(long > 1e-6)) return { s: s, t: t, x: here.x, y: here.y, frame: still }
+    const dx = (after.x - before.x) / long, dy = (after.y - before.y) / long, left = still.nx * still.dy - still.ny * still.dx > 0 ? 1 : -1
+    return { s: s, t: t, x: here.x, y: here.y, frame: { x: here.x, y: here.y, dx: dx, dy: dy, nx: left * dy, ny: -left * dx } }
 }
 
 // The points of a line or an outline with those between them where the path
@@ -1037,9 +1139,21 @@ function roundTheBand(decoration, run, inset, samples, edge, halfWidth) {
 function gathered(line, run, u, long, halfWidth) {
     return run.open ? Math.sin(Math.PI / 2 * clamp(Math.min(u, 1 - u) * long / (finite(line.gather, 1.2) * halfWidth), 0, 1)) : 1
 }
-// Where the strands of a plait lie at `s` along a run, in half-widths across
-// the band, or null where it has none.
-function strandsAt(line, run, s, halfWidth) {
+// Between which places a line waves along a run, in half-widths across the band.
+function wavesOf(line, run, usual) {
+    const amp = Math.abs(finite(line.amp, usual)), offset = finite(line.offset, 0)
+    return { from: run.from, to: run.to, low: offset - amp, high: offset + amp }
+}
+// How far a plait's strands are turned on just now, as `linesOf` draws them:
+// light flowing along it moves them on by one wavelength a turn, a sway rocks
+// them back and forth.
+function plaitTurned(motion) {
+    const flow = motion && motion.flow !== undefined ? motion.flow : 0
+    return (motion && motion.sway !== undefined ? 2 * Math.PI * motion.swayAmount * Math.sin(motion.sway) : 0) - flow
+}
+// Where the strands of a plait lie at `s` along a run, `turned` on so far, in
+// half-widths across the band, or null where it has none.
+function strandsAt(line, run, s, halfWidth, turned) {
     const strands = Math.max(2, Math.min(4, Math.round(finite(line.strands, 2))))
     const period = Math.max(0.5, finite(line.period, 3)) * halfWidth
     const margin = run.open ? finite(line.margin, 0.3) * halfWidth : 0
@@ -1048,15 +1162,21 @@ function strandsAt(line, run, s, halfWidth) {
     const waves = run.open ? long / period : Math.max(1, Math.round(long / period)), u = (s - from) / long
     const amp = finite(line.amp, 0.6) * gathered(line, run, u, long, halfWidth)
     const places = []
-    for (let k = 0; k < strands; ++k) places.push(finite(line.offset, 0) + amp * Math.sin(2 * Math.PI * (waves * u + k / strands)))
+    for (let k = 0; k < strands; ++k) places.push(finite(line.offset, 0) + amp * Math.sin(2 * Math.PI * (waves * u + k / strands) + turned))
     return places
 }
+// The plait of a decoration that is nothing else, or null.
+function onlyPlait(decoration) {
+    return decoration.body.fill === "none" ? decoration.lines.find(function(line) { return line.kind === "plait" }) || null : null
+}
 // The outermost strand on one side of the band (`sign` 1 for its outer one)
-// where a decoration is nothing but a plait, else null.
-function outmostStrand(decoration, run, s, halfWidth, sign) {
-    const plait = decoration.body.fill === "none" ? decoration.lines.find(function(line) { return line.kind === "plait" }) : null
-    const places = plait ? strandsAt(plait, run, s, halfWidth) : null
-    return places ? { t: sign * Math.max.apply(null, places.map(function(t) { return sign * t })), half: finite(plait.width, 0.08) / 2 } : null
+// where a decoration is nothing but a plait, else null. (`waves`: between which
+// places it winds, for what lies on it to go round a sharp corner with it;
+// `still`: as it lies when nothing moves.)
+function outmostStrand(decoration, run, s, halfWidth, sign, still) {
+    const plait = onlyPlait(decoration)
+    const places = plait ? strandsAt(plait, run, s, halfWidth, still ? 0 : plaitTurned(decoration.motion)) : null
+    return places ? { t: sign * Math.max.apply(null, places.map(function(t) { return sign * t })), half: finite(plait.width, 0.08) / 2, waves: wavesOf(plait, run, 0.6) } : null
 }
 // A footprint's strength as a walk passes: it appears as the walker sets
 // foot there and fades over the next strides; `u` is how far the walk has
@@ -1069,10 +1189,8 @@ function footfall(u) {
 function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
     const decoration = normalizedContour(contour)
     const motion = decoration.motion
-    // Light flowing along a wave or a plait moves it on by one wavelength a
-    // turn; a sway rocks a plait's strands back and forth.
-    const flow = motion && motion.flow !== undefined ? motion.flow : 0
-    const rock = motion && motion.sway !== undefined ? 2 * Math.PI * motion.swayAmount * Math.sin(motion.sway) : 0
+    // Light flowing along a wave moves it on by one wavelength a turn.
+    const flow = motion && motion.flow !== undefined ? motion.flow : 0, turned = plaitTurned(motion)
     const result = [], bodiless = decoration.body.fill === "none"
     for (const line of decoration.lines) {
         const before = result.length
@@ -1109,8 +1227,12 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     // each other.
                     if (shift < 0) continue
                     const base = Math.min(decoration.outer.base, decoration.inner.base)
-                    const points = turnedRound(endOf(decoration, run, true), base, shift).map(function(p) { return [run.to - p[0] * halfWidth, p[1]] })
-                        .concat(turnedRound(endOf(decoration, run, false), base, shift).reverse().map(function(p) { return [run.from + p[0] * halfWidth, p[1]] }))
+                    const last = turnedRound(endOf(decoration, run, true), base, shift).map(function(p) { return [run.to - p[0] * halfWidth, p[1]] })
+                    const first = turnedRound(endOf(decoration, run, false), base, shift).reverse().map(function(p) { return [run.from + p[0] * halfWidth, p[1]] })
+                    // (Between the ends it goes with the path, which may bend.)
+                    const between = samples.filter(function(s) { return s > first[0][0] && s < last[0][0] })
+                    const points = last.concat(between.slice().reverse().map(function(s) { return [s, -shift] }), first,
+                                               between.map(function(s) { return [s, shift] }))
                     result.push({ kind: line.kind, points: points, closed: true, width: width, colour: colour, dash: line.dash })
                     continue
                 }
@@ -1124,7 +1246,9 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                         return turnedRound(spec, base, Math.abs(shift)).filter(function(p) { return p[1] > -1e-6 })
                             .map(function(p) { return [at + way * p[0] * halfWidth, shift < 0 ? -p[1] : p[1]] })
                     }
-                    const points = turned(start, run.from, 1).reverse().concat(turned(end, run.to, -1))
+                    const first = turned(start, run.from, 1).reverse(), last = turned(end, run.to, -1)
+                    const points = first.concat(samples.filter(function(s) { return s > first[first.length - 1][0] && s < last[0][0] })
+                                                    .map(function(s) { return [s, shift] }), last)
                     result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash,
                                   cap: line.dash ? undefined : "butt",
                                   fade: line.dash || line.pipe ? undefined : [0.5 * bendOf(start, base), 0.5 * bendOf(end, base)] })
@@ -1198,13 +1322,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     while (points.length > 2 && past(points[0])) points.shift()
                     while (points.length > 2 && past(points[points.length - 1])) points.pop()
                 }
-                // (Two of them, one half a wave behind the other, are woven.)
-                const woven = !run.open && decoration.lines.some(function(other) {
-                    const behind = Math.abs(phase - finite(other.phase, 0)) % 1
-                    return other.kind === "wave" && Math.abs(behind - 0.5) < 1e-6 && finite(other.period, 3) === finite(line.period, 3)
-                        && finite(other.amp, 0.3) === amp && finite(other.offset, 0) === shift
-                })
-                result.push(Object.assign({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash }, woven ? { woven: shift } : {}))
+                result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash,
+                              waves: wavesOf(line, run, 0.3) })
             } else if (line.kind === "scrolls") {
                 // Filigree: the running scroll of classical ornament worked
                 // in wire - a stem waving along the band whose every crest
@@ -1515,8 +1634,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     for (let k = 0; k < strands; ++k)
                         for (let i = 0; i < count; ++i) {
                             const u0 = i / count, u1 = (i + 1) / count
-                            const pa = 2 * Math.PI * (waves * u0 + k / strands) - flow + rock
-                            const pb = 2 * Math.PI * (waves * u1 + k / strands) - flow + rock
+                            const pa = 2 * Math.PI * (waves * u0 + k / strands) + turned
+                            const pb = 2 * Math.PI * (waves * u1 + k / strands) + turned
                             pieces.push({ z: Math.cos((pa + pb) / 2), colour: colours[k % colours.length],
                                           points: [[from + (to - from) * u0 - (i ? 0.4 : 0), offset + amp * gather(u0) * Math.sin(pa)],
                                                    [from + (to - from) * u1 + (i + 1 < count ? 0.4 : 0), offset + amp * gather(u1) * Math.sin(pb)]] })
@@ -1525,7 +1644,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     for (const piece of pieces)
                         result.push({ kind: line.kind, closed: false, points: piece.points, width: width, colour: piece.colour,
                                       outline: line.outline || "#000000aa", outlineWidth: finite(line.outlineWidth, 0.06), cap: "butt",
-                                      z: piece.z, material: line.material || null, shine: line.shine !== false })
+                                      z: piece.z, material: line.material || null, shine: line.shine !== false,
+                                      waves: wavesOf(line, run, 0.6) })
                 }
             } else if (line.kind === "tendrils") {
                 // Thin tendrils springing from the edges, each a short stalk
@@ -1540,7 +1660,9 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     const up = line.side === "outer" ? true : line.side === "inner" ? false : k % 2 === 0
                     const sign = up ? 1 : -1
                     const e = edge(s0), strand = outmostStrand(decoration, run, s0, halfWidth, sign)
-                    const base = [s0, strand ? strand.t + sign * 0.5 * strand.half : sign * Math.max(0, (up ? e.outer : e.inner) - 0.06)]
+                    const root = function(at) { return sign * Math.max(0, (up ? at.outer : at.inner) - 0.06) }
+                    const rooted = function(on) { return on.t + sign * 0.5 * on.half }
+                    const base = [s0, strand ? rooted(strand) : root(e)]
                     const lean = (hash(k, seed) - 0.3) * 0.9
                     const reach = size * (0.7 + 0.6 * hash(k, seed + 1))
                     const turns = 1.4 + hash(k, seed + 2) * 1.2
@@ -1560,7 +1682,9 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                         const a = start - spin * sign * 2 * Math.PI * turns * u
                         points.push([centre[0] + Math.cos(a) * r * halfWidth, centre[1] + Math.sin(a) * r])
                     }
-                    result.push({ kind: line.kind, closed: false, points: points, width: width, colour: colour, cap: "round", stands: base })
+                    result.push({ kind: line.kind, closed: false, points: points, width: width, colour: colour, cap: "round",
+                                  stands: base, rests: strand ? rooted(outmostStrand(decoration, run, s0, halfWidth, sign, true)) : root(stillEdge(s0)),
+                                  on: strand ? strand.waves : null })
                 }
             } else if (line.kind === "bristles" && run.open) {
                 // A broom's bristles: straws fanning out from the band's end,
@@ -1803,8 +1927,10 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                 }
             } else if (line.kind === "fringe") {
                 // A banner's fringe: short threads hanging past an edge, a
-                // cord along the edge they hang from.
+                // cord along the edge they hang from. In a sharp corner a
+                // thread hangs whole or not at all.
                 const outerSide = line.side === "outer"
+                if (run.shut && !outerSide) continue
                 const pitch = Math.max(0.03, finite(line.period, 0.09)) * halfWidth
                 const hang = finite(line.length, 0.45)
                 const seed = finite(line.seed, 59)
@@ -1815,7 +1941,7 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     const e = edge(s), base = sign * (outerSide ? e.outer : e.inner)
                     const drop = hang * (0.85 + 0.3 * hash(k, seed))
                     const sway = (hash(k, seed + 1) - 0.5) * 0.08 * halfWidth
-                    result.push({ kind: line.kind, closed: false, cap: "round", width: width, colour: colour,
+                    result.push({ kind: line.kind, closed: false, cap: "round", width: width, colour: colour, stands: [s, base],
                                   points: [[s, base], [s + sway * 0.5, base + sign * drop * 0.5], [s + sway, base + sign * drop]] })
                 }
                 const cord = runSamples(run, step).filter(function(s) { return s >= run.from + margin && s <= run.to - margin })
@@ -2522,6 +2648,9 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
                     return ring.some(function(p) { const to = spot.apply(null, turned(p)); return still.folded(to[0], to[1]) !== null }) })
                 if (folds) whole = Object.assign({ s: at.s, t: at.t, frame: lay.frame(anchor.fold ? anchor.fold.corner.s : at.s) },
                                                  anchor.fold ? { x: anchor.fold.x, y: anchor.fold.y } : still.beside(at.s, at.t))
+                // What a plait is pinned with goes round a corner with it.
+                const plait = onlyPlait(decoration)
+                if (plait) whole = standingOn(lay, wavesOf(plait, run, 0.6), at.s, at.t, halfWidth)
             }
             const frame = whole ? whole.frame : lay.frame(at.sEdge)
             const spines = local.filter(function(ring) { return ring.spine }).map(function(ring) {
@@ -2595,11 +2724,13 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
 function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, step) {
     const result = []
     for (const layer of decoration.layers) {
+        // (Along the inner edge where there is one: a grid of one row has none.)
+        const lined = layer.side === "inner" ? runs.filter(function(run) { return !run.shut }) : runs
         const inset = finite(layer.inset, 0), width = finite(layer.width, 0.3), offset = finite(layer.offset, 0)
         const margin = finite(layer.margin, 0) * halfWidth
         const avoid = finite(layer.avoid, 0) * halfWidth
         const dash = layer.dash ? [Math.max(0.05, finite(layer.dash[0], 1)) * halfWidth, Math.max(0.01, finite(layer.dash[1], 0.2)) * halfWidth] : null
-        for (const run of runs) {
+        for (const run of lined) {
             let intervals = freeIntervals(run, run.open ? margin : 0, slots, avoid, length, closed)
             if (dash) {
                 const pieces = []
@@ -2680,8 +2811,9 @@ function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, s
                         a = Math.min(a, room)
                         b = Math.max(b, -room)
                     }
-                    top.push(lay.point(s, a * halfWidth))
-                    bottom.push(lay.point(s, b * halfWidth))
+                    const place = strand ? lay.waving(strand.waves) : function(p) { return lay.point(p[0], p[1] * halfWidth) }
+                    top.push(place([s, a]))
+                    bottom.push(place([s, b]))
                     // (A column of gas goes round a sharp corner as wide as anywhere.)
                     if (layer.plasma === true && lay.turns.length && turns.indexOf(s) < 0) {
                         across.top.push(lay.beside(s, a * halfWidth))
@@ -2908,6 +3040,9 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     decoration.motion = settings.motion || null
     const lay = ribbon(path)
     lay.middleAt = path.middleAt
+    lay.waving = wavingAlong(lay, halfWidth)
+    // (Whether two of its corners lie nearer to each other than the band is wide.)
+    lay.narrow = lay.corners.some(function(corner) { return corner.after < 2.5 * halfWidth })
     const length = lay.length
     if (length <= 0) return { shapes: [], lines: [], parts: [], layers: [], shading: [], fades: [], length: 0 }
     const step = finite(settings.step, Math.max(1, halfWidth / 6))
@@ -2921,6 +3056,11 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
             run.corners = corners.concat(corners.map(function(corner) { return Object.assign({}, corner, { s: corner.s + length }) }))
         }
     }
+    // Which way round the path runs.
+    const way = path.points.reduce(function(sum, p, k) {
+        const q = path.points[(k + 1) % path.points.length]
+        return sum + p.x * q.y - q.x * p.y
+    }, 0) < 0 ? -1 : 1
     const shapes = []
     const colours = decoration.segments.colours
     for (const run of runs) {
@@ -2938,7 +3078,15 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
             return [[from, e.outer], [to, e.outer], [to, -e.inner], [from, -e.inner]]
                 .map(function(p) { return lay.point(p[0], p[1] * halfWidth) }) })
         const edges = [edgeRoundCorners(lay, outer, !run.open), edgeRoundCorners(lay, inner, !run.open).reverse()]
-        shapes.push(Object.assign({ rings: run.open ? [edges[0].concat(edges[1])] : edges, colour: fill, index: run.index },
+        if (!run.open && lay.corners.length) {
+            // (As it lies at rest: an opening does not come and go as the band sways.)
+            const rests = !decoration.motion ? edges[1] : edgeRoundCorners(lay, samples.map(function(s) {
+                return [s, -edgesAt(decoration, s, run, length, lay.closed, slots, halfWidth, true).inner * halfWidth]
+            }), true).reverse()
+            run.shut = !openInside(rests, -way, halfWidth)
+            if (run.shut) edges.pop()
+        }
+        shapes.push(Object.assign({ rings: !run.open ? edges : [lay.narrow ? coveredOnce(edges[0].concat(edges[1])) : edges[0].concat(edges[1])], colour: fill, index: run.index },
                                   run.open ? { beyond: beyond } : {}))
         // For a solid that is round all round, on a path with sharp corners:
         // the same with each point straight across from the other edge's.
@@ -2970,43 +3118,37 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     // One that stands by itself (a tendril, a rune) keeps its shape there.
     const standing = function(line) {
         const s = line.stands[0], t = line.stands[1] * halfWidth
-        const whole = Object.assign({ s: s, t: t, frame: lay.frame(s) }, lay.beside(s, t))
+        const whole = line.on ? standingOn(lay, line.on, s, t, halfWidth) : Object.assign({ s: s, t: t, frame: lay.frame(s) }, lay.beside(s, t))
         return line.points.map(function(p) { return besideWhole(lineLay, whole, p[0], p[1] * halfWidth) })
     }
     // (Round a closed path a line may begin before its start and end after it.)
     const turnsAt = (!lay.closed ? lay.turns : [-length, 0, length].reduce(function(all, from) {
         return all.concat(lay.turns.map(function(s) { return s + from }))
     }, [])).slice().sort(function(a, b) { return a - b })
+    const goesRound = function(points) {
+        return lay.closed && points.length > 1 && Math.abs(points[points.length - 1][0] - points[0][0]) > length / 2
+    }
     const lines = linesOf(decoration, runs, length, lay.closed, slots, halfWidth, step).filter(function(line) {
-        const fold = line.stands && lay.turns.length ? lay.folded(line.stands[0], line.stands[1] * halfWidth) : null
+        const fold = line.stands && lay.turns.length ? lay.folded(line.stands[0], (line.rests === undefined ? line.stands[1] : line.rests) * halfWidth) : null
         return !fold || !fold.corner
     }).map(function(line) {
         return Object.assign({}, line, {
             // how far along the band it starts, for lights chasing along it
             along: line.points.length ? shareAlong(line.points[0][0], length, lay.closed) : 0,
+            inside: line.closed && lay.corners.length > 0 && ["edge", "loop", "middle"].indexOf(line.kind) >= 0 && line.points.every(function(p) { return p[1] < 0 }) || undefined,
             points: line.dots && lay.turns.length ? dotted(line) : line.stands && lay.turns.length ? standing(line)
-                : line.kind === "wave" && lay.turns.length
-                    ? wavesRoundCorners(lineLay, line.points.map(function(p) { return [p[0], p[1] * halfWidth] }), line.closed,
-                                        halfWidth * 0.3, line.woven === undefined ? undefined : line.woven * halfWidth)
-                : ["edge", "loop", "wave", "plait"].indexOf(line.kind) >= 0
-                    ? edgeRoundCorners(lineLay, line.points.map(function(p) { return [p[0], p[1] * halfWidth] }), line.closed)
+                : line.waves ? line.points.map(lay.waving(line.waves))
+                : ["edge", "loop"].indexOf(line.kind) >= 0
+                    ? loopRoundCorners(lineLay, line.points.map(function(p) { return [p[0], p[1] * halfWidth] }), line.closed)
                 : withoutSpurs(bentRoundCorners(line.points, line.closed, turnsAt, length)
-                                   .map(function(p) { return lineLay.point(p[0], p[1] * halfWidth) }), line.closed),
+                                   .map(function(p) { return lineLay.point(p[0], p[1] * halfWidth) }), line.closed, goesRound(line.points)),
             width: line.width * halfWidth,
             fade: line.fade ? line.fade.map(function(v) { return v * halfWidth }) : undefined,
             outlineWidth: line.outlineWidth !== undefined ? line.outlineWidth * halfWidth : undefined
         })
-    }).reduce(function(all, line) {
-        // One that is broken at a corner is one line for each of its pieces.
-        const cuts = []
-        if (line.woven !== undefined) line.points.forEach(function(p, k) { if (p.cut) cuts.push(k) })
-        if (!cuts.length) all.push(line)
-        cuts.forEach(function(from, k) {
-            const to = k + 1 < cuts.length ? cuts[k + 1] : cuts[0]
-            all.push(Object.assign({}, line, { closed: false, points: from < to ? line.points.slice(from, to) : line.points.slice(from).concat(line.points.slice(0, to)) }))
-        })
-        return all
-    }, [])
+    }).filter(function(line) {
+        return !line.inside || openInside(line.points, way, halfWidth)
+    })
     const parts = placedParts(decoration, runs, swaying ? swayingRibbon(lay, decoration.motion, halfWidth, false) : lay, lay,
                               length, lay.closed, slots, halfWidth)
     // The launcher's seat, where the decoration has one.

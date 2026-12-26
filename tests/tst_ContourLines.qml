@@ -101,6 +101,8 @@ TestCase {
         const rows = []
         for (const id of ["cyber-frame", "wizard-emerald", "marble-column", "starship-bridge", "white-gold-tiara"])
             for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        // Two corners nearer to each other than the band is wide (one row of icons).
+        for (const id of ["starship-bridge", "alien-area"]) rows.push({ tag: id + ", narrow", id: id, shape: "narrow", slots: [82, 246, 410] })
         // One of the two sides wider there than the other.
         rows.push({ tag: "pods, triangle", id: "alien-pods-green", shape: "triangle", slots: [0, 110, 220, 330, 440, 550, 660, 770] })
         return rows
@@ -109,6 +111,10 @@ TestCase {
         const points = []
         if (shape === "star")
             for (let k = 0; k < 12; ++k) points.push({ x: Math.sin(k * Math.PI / 6) * (k % 2 ? 98 : 170), y: -Math.cos(k * Math.PI / 6) * (k % 2 ? 98 : 170) })
+        else if (shape === "column") points.push({ x: 0, y: 0 }, { x: 28, y: 0 }, { x: 28, y: 91 }, { x: 0, y: 91 })
+        else if (shape === "row") points.push({ x: 0, y: 0 }, { x: 154, y: 0 }, { x: 154, y: 91 }, { x: 0, y: 91 })
+        else if (shape === "narrow") points.push({ x: 0, y: 0 }, { x: 218, y: 0 }, { x: 218, y: 28 }, { x: 0, y: 28 })
+        else if (shape === "hexagon") for (let k = 0; k < 6; ++k) points.push({ x: Math.sin(k * Math.PI / 3) * 94, y: -Math.cos(k * Math.PI / 3) * 94 })
         else points.push({ x: 0, y: -170 }, { x: 147, y: 85 }, { x: -147, y: 85 })
         return { points: points, closed: true }
     }
@@ -232,34 +238,269 @@ TestCase {
         }
     }
 
-    // A vine and a weave go on round such a corner: nowhere do they run along
-    // the line on which the corner's two sides meet.
+    // How far a point is from a line, closed or not.
+    function fromLine(p, points, closed) {
+        let least = Infinity
+        for (let k = closed ? 0 : 1; k < points.length; ++k) {
+            const a = points[(k + points.length - 1) % points.length], x = points[k].x - a.x, y = points[k].y - a.y, long = x * x + y * y
+            const u = long > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.y - a.y) * y) / long)) : 0
+            least = Math.min(least, Math.hypot(p.x - a.x - x * u, p.y - a.y - y * u))
+        }
+        return least
+    }
+
+    // How far a line turns one way and back again on `reach` pixels of its way: a
+    // notch in it, however small each bend is.
+    function wiggle(points, reach) {
+        const turns = []
+        points.forEach(function(p, k) {
+            const q = points[(k + 1) % points.length], long = Math.hypot(q.x - p.x, q.y - p.y)
+            if (long < 0.05) return
+            const angle = Math.atan2(q.y - p.y, q.x - p.x), before = turns.length ? turns[turns.length - 1].angle : angle
+            turns.push({ angle: angle + 2 * Math.PI * Math.round((before - angle) / (2 * Math.PI)), long: long })
+        })
+        let most = 0
+        for (let k = 0; k < turns.length; ++k) {
+            let low = 0, high = 0
+            for (let j = k + 1, far = 0; j < turns.length && far < reach; ++j) {
+                far += turns[j].long
+                const turn = turns[j].angle - turns[k].angle
+                low = Math.min(low, turn)
+                high = Math.max(high, turn)
+                most = Math.max(most, Math.min(high, high - turn), Math.min(-low, turn - low))
+            }
+        }
+        return most * 180 / Math.PI
+    }
+
+    // A vine, a weave and a wave of light go round such a corner in one line
+    // without a bend in it, on the panel, and glide through it as they flow. (On
+    // one row of icons a panel's short sides are hardly longer than it is wide.
+    // A crack zigzags all along.)
     function test_wavesGoRoundSharpCorners_data() {
         const rows = []
-        for (const id of ["elven-vine", "celtic-knot", "plasma-conduit", "green-gold-nouveau"])
-            for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        for (const id of ["elven-vine", "celtic-knot", "plasma-conduit", "green-gold-nouveau", "volcanic-rift", "alien-vortex"])
+            for (const shape of ["triangle", "star", "row", "column"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
         return rows
     }
     function test_wavesGoRoundSharpCorners(data) {
-        const path = pointed(data.shape)
-        const waves = ContourFrames.flatDecoration(DecorationCatalogue.decoration(data.id).contour, path, half, [], { step: 3 })
-            .lines.filter(function(line) { return line.kind === "wave" })
-        verify(waves.length > 0)
-        for (const wave of waves)
-            for (let k = 1; k < wave.points.length; ++k) {
-                const p = wave.points[k - 1], q = wave.points[k], long = Math.hypot(q.x - p.x, q.y - p.y)
-                for (const corner of path.points) {
-                    const far = Math.hypot(corner.x, corner.y), beside = function(at) { return Math.abs(at.x * corner.y - at.y * corner.x) / far }
-                    verify(long < 5 || beside(p) > 0.5 || beside(q) > 0.5 || p.x * corner.x + p.y * corner.y < 0,
-                           "runs along the corner's middle at " + p.x.toFixed(1) + ", " + p.y.toFixed(1))
+        const path = pointed(data.shape), contour = DecorationCatalogue.decoration(data.id).contour
+        let before = null
+        for (let phase = 0; phase < 8; ++phase) {
+            const waves = ContourFrames.flatDecoration(contour, path, half, [], { step: 1.5, motion: { flow: phase * Math.PI / 18 } })
+                .lines.filter(function(line) { return line.kind === "wave" })
+            verify(waves.length > 0)
+            waves.forEach(function(wave, line) {
+                const points = wave.points, count = points.length
+                if (data.id !== "volcanic-rift") verify(wiggle(points, half / 2) < 40, "a notch of " + wiggle(points, half / 2).toFixed(0) + " in phase " + phase)
+                for (let k = 0; k < count; ++k) {
+                    const a = points[(k + count - 1) % count], b = points[k], c = points[(k + 1) % count]
+                    const at = " at " + b.x.toFixed(1) + ", " + b.y.toFixed(1) + " in phase " + phase
+                    verify(fromLine(b, path.points, true) < 1.05 * half, "off the panel" + at)
+                    if (!wave.closed && (k === 0 || k === count - 1)) continue
+                    const x = b.x - a.x, y = b.y - a.y, u = c.x - b.x, v = c.y - b.y
+                    if (Math.hypot(x, y) < 0.3 || Math.hypot(u, v) < 0.3) continue
+                    const bend = Math.abs(Math.atan2(x * v - y * u, x * u + y * v)) * 180 / Math.PI
+                    verify(bend < (data.id === "volcanic-rift" ? 75 : 40), "bent by " + bend.toFixed(0) + at)
+                    verify(Math.hypot(x, y) < 0.8 * half, "a straight piece of " + Math.hypot(x, y).toFixed(1) + at)
+                    if (before && k % 4 === 0) {
+                        const moved = fromLine(b, before[line].points, wave.closed)
+                        verify(moved < 0.2 * half, "jumps by " + moved.toFixed(1) + at)
+                    }
+                }
+            })
+            before = waves
+        }
+    }
+
+    // Two icons in a column: the band's sides reach over each other, so there is
+    // no opening between them and no line round one.
+    function test_noSlitWhereTheSidesOverlap_data() {
+        return [{ tag: "celtic-knot" }, { tag: "gilded-porcelain" }, { tag: "birch-branch" }]
+    }
+    function test_noSlitWhereTheSidesOverlap(data) {
+        const contour = DecorationCatalogue.decoration(data.tag).contour
+        const made = function(shape) { return ContourFrames.flatDecoration(contour, pointed(shape), half, [], { step: 1.5 }) }
+        const rings = function(shape) { return made(shape).shapes[0].rings.length }
+        const edges = function(shape) { return made(shape).lines.filter(function(line) { return line.kind === "edge" }).length }
+        compare(rings("column"), 1)
+        compare(rings("row"), 2)
+        if (edges("row") > 1) verify(edges("column") < edges("row"))
+    }
+    // Nor is there what lies along the edge of an opening: a banner's inner
+    // fringe, a book's inner gold lines.
+    function test_noTrimWhereThereIsNoOpening() {
+        const made = function(id, shape) { return ContourFrames.flatDecoration(DecorationCatalogue.decoration(id).contour, pointed(shape), half, [], { step: 1.5 }) }
+        const fringe = function(shape) { return made("crimson-gold-banner", shape).lines.filter(function(line) { return line.kind === "fringe" }).length }
+        verify(fringe("row") > 20)
+        compare(fringe("column"), 0)
+        compare(made("gilded-grimoire", "row").layers.length, 4)
+        compare(made("gilded-grimoire", "column").layers.length, 2)
+    }
+
+    // An opening in a narrow grid's panel is there while the band sways, or never:
+    // it does not come and go.
+    function test_openingsStayWhileTheBandSways() {
+        for (const id of ["grapevine", "carina-nebula", "oak-branch"])
+            for (const shape of ["row", "column", "star", "triangle"])
+                for (const wide of [0.8, 1.2]) {
+                    const look = DecorationCatalogue.decoration(id), counts = []
+                    for (let phase = 0; phase < 12; phase += 3)
+                        counts.push(ContourFrames.flatDecoration(look.contour, pointed(shape), wide * half, [], { step: 6, motion: DecorationScene.motionAt(look, phase / 12) })
+                            .shapes[0].rings.length)
+                    for (const count of counts) compare(count, counts[0], id + " on a " + shape + ", " + wide + ": " + counts.join(" "))
+                }
+    }
+
+    // Where a sharp corner folds a moving band over, its outline moves as evenly
+    // as elsewhere: nothing comes and goes there from one picture to the next.
+    function test_outlinesHoldStillInCorners_data() {
+        return [{ tag: "hexagon" }, { tag: "star" }]
+    }
+    function test_outlinesHoldStillInCorners(data) {
+        const look = DecorationCatalogue.decoration("carina-nebula"), made = []
+        for (let phase = 0; phase < 12; ++phase)
+            made.push(ContourFrames.flatDecoration(look.contour, pointed(data.tag), half, [], { step: 3, motion: DecorationScene.motionAt(look, phase / 12) }).shapes[0].rings)
+        for (let phase = 0; phase < 12; ++phase) {
+            const next = made[(phase + 1) % 12]
+            compare(made[phase].length, next.length)
+            made[phase].forEach(function(ring, k) {
+                for (const p of ring) {
+                    const moved = fromLine(p, next[k], true)
+                    verify(moved < 0.28 * half, "picture " + phase + " jumps by " + moved.toFixed(1) + " at " + p.x.toFixed(0) + ", " + p.y.toFixed(0))
+                }
+            })
+        }
+    }
+
+    // A swaying banner's fringe: each thread hangs whole, also in a corner.
+    function test_fringesHangWholeInCorners_data() {
+        return [{ tag: "hexagon" }, { tag: "star" }, { tag: "triangle" }]
+    }
+    function test_fringesHangWholeInCorners(data) {
+        const look = DecorationCatalogue.decoration("crimson-gold-banner"), made = []
+        for (let phase = 0; phase < 12; ++phase)
+            made.push(ContourFrames.flatDecoration(look.contour, pointed(data.tag), half, [], { step: 3, motion: DecorationScene.motionAt(look, phase / 12) })
+                .lines.filter(function(line) { return line.kind === "fringe" && line.points.length === 3 }))
+        verify(made[0].length > 50)
+        for (let phase = 0; phase < 12; ++phase) {
+            const next = made[(phase + 1) % 12]
+            compare(made[phase].length, next.length)
+            made[phase].forEach(function(line, k) {
+                line.points.forEach(function(p, n) {
+                    const moved = Math.hypot(p.x - next[k].points[n].x, p.y - next[k].points[n].y)
+                    verify(moved < 0.1 * half, "picture " + phase + ": a thread moves by " + moved.toFixed(1) + " at " + p.x.toFixed(0) + ", " + p.y.toFixed(0))
+                })
+            })
+        }
+    }
+
+    // Along a curved band a line beside its middle bends with it, between the
+    // band's ends as well as round them.
+    function test_middleLinesBendWithTheBand() {
+        const bent = { arc: [], spiral: [] }
+        for (let k = 0; k <= 240; ++k) {
+            bent.arc.push({ x: -300 * Math.cos(Math.PI * k / 240), y: -300 * Math.sin(Math.PI * k / 240) })
+            bent.spiral.push({ x: (90 + k) * Math.cos(Math.PI * k / 60), y: (90 + k) * Math.sin(Math.PI * k / 60) })
+        }
+        let seen = 0
+        const lined = DecorationCatalogue.decorations.filter(function(look) {
+            return look.contour && (look.contour.lines || []).some(function(line) { return line.kind === "middle" })
+        })
+        for (const look of lined)
+            for (const shape in bent) {
+                const path = { points: bent[shape], closed: false, outward: { x: 0, y: -1 } }
+                for (const line of ContourFrames.flatDecoration(look.contour, path, half, [200, 400, 600], { step: 4 }).lines) {
+                    if (line.kind !== "middle") continue
+                    ++seen
+                    for (let k = 1; k < line.points.length; ++k) {
+                        const a = line.points[k - 1], b = line.points[k]
+                        if (Math.hypot(b.x - a.x, b.y - a.y) < half / 2) continue
+                        const off = fromLine({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, path.points) - Math.max(fromLine(a, path.points), fromLine(b, path.points))
+                        verify(off < 0.1 * half, look.id + ", " + shape + ": a line goes " + off.toFixed(0) + " px astray")
+                    }
                 }
             }
-        // Woven ones are whole: each end is where another begins.
-        const open = waves.filter(function(wave) { return !wave.closed })
-        for (const wave of open) {
-            const end = wave.points[wave.points.length - 1]
-            verify(open.some(function(other) { return Math.hypot(other.points[0].x - end.x, other.points[0].y - end.y) < 1.5 }), "ends at " + end.x.toFixed(1) + ", " + end.y.toFixed(1))
+        verify(seen > 40, "lines: " + seen)
+    }
+
+    // What goes once round a frame with sharp corners is there on its inner
+    // side as well: the cord a fringe hangs from, a map's corridor, pipes.
+    function test_linesGoRoundAFrame_data() {
+        return [{ tag: "crimson-gold-banner", kind: "fringe", round: 1 }, { tag: "wizards-map", kind: "plan", round: 2 },
+                { tag: "collective-hull", kind: "pipes", round: 5 }, { tag: "star-cruiser-hull", kind: "pipes", round: 2 },
+                { tag: "starship-viewport", kind: "pipes", round: 4 }]
+    }
+    function test_linesGoRoundAFrame(data) {
+        for (const shape of ["star", "triangle", "hexagon"]) {
+            const made = ContourFrames.flatDecoration(DecorationCatalogue.decoration(data.tag).contour, pointed(shape), half, [], { step: 3 })
+            const round = made.lines.filter(function(line) {
+                let long = 0
+                for (let k = 1; k < line.points.length; ++k)
+                    long += Math.hypot(line.points[k].x - line.points[k - 1].x, line.points[k].y - line.points[k - 1].y)
+                return line.kind === data.kind && long > made.length / 2
+            })
+            compare(round.length, data.round, shape)
         }
+    }
+
+    // What lies on a plait's strands stays on them while they sway.
+    function test_mossSwaysWithItsStrand() {
+        const look = DecorationCatalogue.decoration("jungle-liana")
+        for (const shape of ["straight", "triangle"]) {
+            const path = shape === "straight" ? { points: [{ x: 0, y: 0 }, { x: 900, y: 0 }], closed: false, outward: { x: 0, y: -1 } } : pointed(shape)
+            for (let phase = 0; phase < 12; ++phase) {
+                const made = ContourFrames.flatDecoration(look.contour, path, half, [], { step: 3, motion: DecorationScene.motionAt(look, phase / 12) })
+                const strands = made.lines.filter(function(line) { return line.kind === "plait" })
+                let seen = 0
+                for (const layer of made.layers)
+                    for (const ring of layer.rings)
+                        for (const p of ring) {
+                            ++seen
+                            let near = 1e9
+                            for (const line of strands) near = Math.min(near, fromLine(p, line.points) - line.width / 2)
+                            verify(near < 0.12 * half, shape + ", " + phase + ": " + near.toFixed(1) + " beside it at " + p.x.toFixed(0) + ", " + p.y.toFixed(0))
+                        }
+                verify(seen > 20, shape + " " + seen)
+            }
+        }
+    }
+
+    // Where a band cut between the icons turns a corner, the light line round
+    // the piece there goes along its edge: it is nowhere straight for longer
+    // than across the band.
+    function test_aPiecesLightTurnsWithIt_data() {
+        return [{ tag: "triangle", icons: 7 }, { tag: "star", icons: 8 }, { tag: "row", icons: 4 }]
+    }
+    function test_aPiecesLightTurnsWithIt(data) {
+        const path = pointed(data.tag), slots = []
+        const long = path.points.reduce(function(sum, p, k) {
+            const next = path.points[(k + 1) % path.points.length]
+            return sum + Math.hypot(next.x - p.x, next.y - p.y)
+        }, 0)
+        for (let k = 0; k < data.icons; ++k) slots.push((k + 0.5) * long / data.icons)
+        const loops = ContourFrames.flatDecoration(DecorationCatalogue.decoration("alien-area").contour, path, half, slots, { step: 1.5 })
+            .lines.filter(function(line) { return line.kind === "loop" })
+        compare(loops.length, data.icons)
+        for (const loop of loops)
+            loop.points.forEach(function(p, k) {
+                const q = loop.points[(k + 1) % loop.points.length], straight = Math.hypot(q.x - p.x, q.y - p.y)
+                verify(straight < 1.4 * half, "cuts across at " + p.x.toFixed(1) + ", " + p.y.toFixed(1) + " for " + straight.toFixed(1))
+            })
+    }
+
+    // Tendrils sway on a panel with such corners, and none of them comes or goes
+    // while they do.
+    function test_tendrilsStayWhileTheySway_data() {
+        return [{ tag: "triangle" }, { tag: "star" }, { tag: "row" }]
+    }
+    function test_tendrilsStayWhileTheySway(data) {
+        const vine = DecorationCatalogue.decoration("grapevine"), counts = []
+        for (let phase = 0; phase < 12; ++phase)
+            counts.push(ContourFrames.flatDecoration(vine.contour, pointed(data.tag), half, [], { step: 3, motion: DecorationScene.motionAt(vine, phase / 12) })
+                .lines.filter(function(line) { return line.kind === "tendrils" }).length)
+        verify(counts[0] > 0)
+        for (const count of counts) compare(count, counts[0], counts.join(" "))
     }
 
     // Dots there: each has its size, and none that is shown lies past the corner,

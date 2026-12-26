@@ -109,10 +109,22 @@ the branch.
   row; one that is the bar's last keeps its own for when the look goes. What
   gave way is still saved (`savedGaps`, `heldBack`), each with its own, also
   when something is moved meanwhile: the bar is shorter while the widget window
-  stands beside it, and edit mode needs more room at a wand's light. A button of
-  the look that ends the bar still does when something is moved past all in the
-  row, away from its end or comes new (`applyPlan`). Two buttons that change
-  places leave the free room where it is (`pieceGaps`).
+  stands beside it, and edit mode needs more room at a wand's light. Two buttons
+  that change places leave the free room where it is (`pieceGaps`).
+- **A button the look has a place for keeps its own on the bar** for when the
+  look goes, whatever is moved or comes meanwhile (`withPieces`): it is a place in
+  the row's free room, some way past what it stands behind, and what is moved
+  goes before it or behind it, so the buttons never change places among each
+  other. One right against the moved one goes with it where that passes none of
+  them, and what ends the bar still does, also on a bar filled in edit mode,
+  whose strips count. Where the others make room, each keeps its own free room
+  (`ownGaps`), as without a look. `BarRowModel.js` tries this on made-up bars,
+  full and with room to spare. Of two launchers (`buttonKind`) the first in the
+  bar's order is the button, so `withPieces` keeps it before the other. With
+  every move the bar's record is put in the order along the bar, the dock where
+  its first icons stand, or the next move in Panel Studio would arrange the bar by
+  another order; it takes as few moves as that needs, which Arch Dock may hear of
+  one by one or all at once (`applyPlan`, `m_ownMoves`, `movesDone`).
 - **The buttons in a look's middle, slid along a bar**, go with the pointer
   (`PanelDecoration2D.buttonSlide`), and the look is made anew on the way as
   often as one is ready: one asked for while another was being made took its
@@ -192,6 +204,24 @@ click lets its others come out of it, in a line into the screen.
   button comes out of another (`comesOut`). A widget made again on a bar that
   stands gets its icons and colours after it was taken in:
   `BarCorona::widgetSettingsReturned` has them read again.
+- **They follow the panel's own colours.** What of a button is made of the
+  look's own material is a piece of the panel (`PanelButtons.ofPanel`): a stone
+  broken off it, a raptor's head, the shoot a tree's hangs from take its Main
+  colour, Finish and Made of; a console's key takes its colour of the Palette
+  (`swatch`), a symbol laid in metal the Metal of the trims. A button's own
+  colour goes before that and is the one its symbol lies on (`buttonFace`).
+  Where the look's own symbol could then not be told from that, it is dark on
+  what is light and light on what is dark (`keepSymbolsSeen`); for a material
+  that is judged by the mean colour of its picture
+  (`DecorationCatalogue.textureColours`, held to the pictures by a test). Grey
+  and nearly black materials take a chosen colour in full (`movedTo` in
+  `DecorationLighting.cpp`); red on concrete was grey. A button's own colour,
+  or its symbol's, also goes before a rainbow finish.
+- **They always have room.** On a bar without icons a hilt or hull in the
+  middle stands over the sign of the empty dock, or the bar grows for it as for
+  one icon (`PanelScene.placeBarHilt`). Beside a deep bar on a low screen the row that comes out
+  is drawn smaller until it fits (`fit` in the bar's `HiltButtons.qml`), and
+  its window has room for a hologram's halo.
 - **Each is a picture of its own** (`DecorationScene.buttonsApart`,
   `DecorationBaker::buttonPictures`, drawn by `ButtonPictures.qml` over the
   panel's), lit apart from the panel. Without that one could not grow or turn
@@ -270,16 +300,39 @@ click lets its others come out of it, in a line into the screen.
   each other one stands in it, if it has the room (`rowRoundCorners`), and the
   console's screens, vents and a map's rooms leave it free (`clearOfCorners`).
   A light or a plate across the corner goes round it with the path
-  (`bentRoundCorners`), a vine in a curve, and of two woven waves each goes on
-  in the other (`wavesRoundCorners`). A body or a blade of plasma that is round
-  all round is swept along the path as it is (`across`), not along the
-  shortened edges.
+  (`bentRoundCorners`), and a light line round a piece of the band has its outer
+  and its inner side folded each for itself (`loopRoundCorners`). What waves
+  (vines, woven strands, waves of light) lies beside the path with its corners
+  rounded, nearer to it on the inner side, the same in every picture of a loop:
+  the waves glide through and are as far apart there as elsewhere
+  (`roundCorners`, `wavingAlong`); what stands on such a line follows it
+  (`standingOn`), and what grows on a strand sways with it (`plaitTurned`). A
+  grid of one row or column has no opening in its middle: the band's sides reach
+  over each other there (`openInside`, as the band lies at rest, or the opening
+  would come and go as it sways), and nothing lies along an inner edge
+  (`run.shut`). Where two corners are nearer to each other than the band is wide,
+  the outline of a piece laps over itself and loses the lap (`coveredOnce`). An
+  edge that moves rests on the inner side near a corner (`movedBy`), or the
+  corner's end would jump. A line once round the frame begins and ends in the same
+  corner (`withoutSpurs`' `round`): it is no loop in it. A line that turns round a
+  band's ends still needs its points between them, for a path that bends. After a
+  change here compare the length and the longest stroke of every look's lines with
+  the last release, on straight, bent and closed paths. A body or a blade of
+  plasma that is round all round is swept along the path as it is (`across`), not
+  along the shortened edges.
+- **A look runs on past the last icons** (`DecorationJob.extended`) straight, but
+  at a spiral's inner end in its own curve, where straight on is its next turn
+  (`runOn`). The ends of an arc nearly round are joined; a spiral's never are:
+  they lie side by side (`endsMeet`).
 - **A material laid along the panel** (`grain: "along"`, element `frieze`) runs
   along it on every edge, as a frieze does; it lay across an upright one. Each
   piece of the path paints as far as the middle of the turn to the next one,
   and what lies nearest comes last (`drawAlongBand`): on a triangle, a star, a
   spiral, a Möbius strip or a ring of up to six icons later pieces painted
-  over other sides, whose picture and grain jumped there.
+  over other sides, whose picture and grain jumped there. The pieces are worked
+  out once for a picture (`BandPath::cut`), and only those that are seen on a
+  shape are painted. The path comes to it with all its digits: a turned row of
+  two icons has a line so short that rounded ends gave it another direction.
 - **Finer pictures** (`DecorationBaker.finer`): a flat look is lit at twice the
   size it is shown and averaged (`ArchDock::averaged`), below a scale of 1.5. A
   small one at once; a larger one is shown plain first and replaced when the
@@ -371,7 +424,7 @@ Worth knowing when changing this code:
   proportion to the least it asks for (`fillLengths`). A move is reckoned from
   where the layout will draw everything, broken pixels and all (`planMove`,
   `freeRooms`), and what the plan leaves out, a group without icons, goes back
-  behind what it stood behind (`applyPlan`). Play any change here through with
+  behind what it stood behind (`withPieces`). Play any change here through with
   random drags before it goes in: that found faults which reading had missed.
 - **A bar with a lightsaber**: everything in the row stands past the hilt
   (`leadOf`), and a spacer counts the room what follows it needs for that
@@ -3244,7 +3297,10 @@ Plasma widgets in bars.
   (`BarCorona::keepForLater`). A new bar takes them by its own id, by the id
   it had before it was removed (`BarRecord::formerId`), or by one of its
   widgets' keys (`keptBarFor`); the copy goes once the bar stands under its
-  own id again. One per session: `org.archdock.ArchDock.Bars`, `/Bars`
+  own id again. A widget that is not installed is a stand-in of Plasma's without
+  a plugin's name: it stays as that widget, with its settings and its place,
+  until it is installed again, and the bar's next change makes the real one
+  from those (`followWidgets`). One per session: `org.archdock.ArchDock.Bars`, `/Bars`
   `quit()`.
 - **Backend**: `PanelHost::edgeHost` ("plasma" or "bar"; protected schema
   key `edgeHost`), `PanelRegistry::addPanel(edge, type, edgeHost)`.
