@@ -955,6 +955,25 @@ TestCase {
         half = 24
     }
 
+    // Moss's edge goes up and down and its shoots bend: small icons close
+    // together have their shoots' feet in it all the same.
+    function test_aBentShootsFootIsInTheMoss() {
+        for (const row of [[40, 4], [32, 6], [32, 4]]) {
+            half = row[0] / 1.7
+            thick = Math.min(120, DecorationReach.barDepth("enchanted-moss", 37, row[0], "bottom"))
+            const drawn = DecorationReach.barFit("enchanted-moss", row[0], thick, 37, "bottom"), slots = []
+            for (let at = 180; at < long - 180; at += drawn.icon + row[1]) slots.push(at)
+            const from = asked("enchanted-moss", "bottom", { hiltPieces: both }, slots, 37)
+            const made = together(JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)))
+            const moss = made.elements.filter(function(e) { return e.role === "body" }), shoots = made.elements.filter(function(e) { return e.grown })
+            compare(shoots.length, slots.length + 2)
+            for (const shoot of shoots)
+                verify(moss.some(function(e) { return within(e.rings, shoot.grown.at[0], shoot.grown.at[1]) }), row + ": rooted at " + shoot.grown.at)
+        }
+        thick = 76
+        half = 24
+    }
+
     // ---- How they move ----------------------------------------------------
     Component {
         id: comingOut

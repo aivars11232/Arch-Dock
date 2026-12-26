@@ -199,6 +199,25 @@ TestCase {
         verify(without.includes("plasma-blade-red") && without.includes("raptor-hull"), without.join(", "))
         compare(DecorationScene.withoutRoundParts(null), null)
     }
+    // It has a surface for the stand to wear: a trunk, on the panel a round
+    // tube of its own, lies on the stand, bare of its caps and knot holes.
+    function test_aStandsPieceHasASurface() {
+        const laid = []
+        for (const decoration of DecorationCatalogue.decorations) {
+            const piece = DecorationScene.standPiece(decoration)
+            const scene = DecorationScene.scene(piece || decoration, bar(), 26, [], { step: 4, solids: true })
+            const body = scene.elements.find(function(e) { return e.role === "body" })
+            verify(body || scene.plasma && scene.plasma.lines.length > 0 || decoration.contour.body && decoration.contour.body.fill === "none",
+                   decoration.id)
+            if (!(piece && piece.laid)) continue
+            laid.push(decoration.id)
+            verify(body.solid !== "round" && body.profile === "cylinder", decoration.id)
+            compare(scene.tubeMarks, undefined, decoration.id)
+            verify(!scene.elements.some(function(e) { return e.role === "part" }), decoration.id + ": no cap, no knot hole")
+        }
+        for (const id of ["oak-branch", "old-oak-trunk", "cedar-log", "driftwood", "birch-branch"]) verify(laid.includes(id), id)
+        compare(DecorationScene.standPiece(null), null)
+    }
 
     // A spiral, a grid and a floating panel cannot part their icons round a
     // hilt in the middle: it is left out there, and nothing else is.

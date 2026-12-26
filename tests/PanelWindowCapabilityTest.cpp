@@ -4495,10 +4495,12 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QCOMPARE(named({{"at", "start"}}), QStringList({"Buttons at", "start", "Left", "Right"}));
 
     // The three ways they can slide have the look's own names.
+    const QString look = QStringLiteral("panelDecoration");
+    QVariantMap offered{{slides, QVariantMap{{"key", slides}}}, {look, QVariantMap{{"key", look}}}};
     const auto ways = [&] {
         QVariant rows;
         QMetaObject::invokeMethod(popup.get(), "slideRows", Q_RETURN_ARG(QVariant, rows),
-            Q_ARG(QVariant, QVariantMap({{slides, QVariantMap{{"key", slides}}}})));
+            Q_ARG(QVariant, offered));
         QStringList names;
         for (const QVariant &way : rows.value<QJSValue>().toVariant().toList().value(0).toMap().value("options").toList())
             names << way.toMap().value("value").toString() + ' ' + way.toMap().value("label").toString();
@@ -4510,6 +4512,10 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     popup.reset(opened());
     QCOMPARE(ways(), QStringList({"first Hull wave", "second Rising plates", "third Strike"}));
     QVERIFY(blade != ways());
+    // Under a complete theme's skin, where no decoration is offered, they are
+    // the skin's, whatever decoration was worn before.
+    offered.remove(look);
+    QVERIFY(ways().size() == 3 && !ways().contains(QStringLiteral("first Hull wave")));
 }
 
 // A bar's clock, tray and other widgets stand on bubbles of glass, with
@@ -4584,6 +4590,14 @@ void PanelWindowCapabilityTest::aBarsWidgetsHaveTheirGlassAndLetters()
     QVERIFY(apply(bar, {{"panelDecoration", ""}}));
     QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, dock, spacer, clock}}}));
     QCOMPARE(shown(bar), glass + QStringList({"barGrows", "barSymbolStyle"}));
+    // Plasma's two widgets of applications' own icons stand on glass, and
+    // have no letters or symbols.
+    for (const char *plugin : {"w6:org.kde.plasma.icon", "w6:org.kde.plasma.quicklaunch"})
+    {
+        QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, dock, QString::fromLatin1(plugin)}}}));
+        QCOMPARE(shown(bar), glass + QStringList({"barGrows"}));
+    }
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, dock, spacer, clock}}}));
     // A tinted glass has a colour; no glass has nothing to set.
     QVERIFY(apply(bar, {{"barGlassKind", "tinted"}}));
     QVERIFY(shown(bar).contains(QStringLiteral("barGlassColour")));

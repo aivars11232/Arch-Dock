@@ -470,10 +470,14 @@ little even for a plain band at the default thickness, and one that would need
 more than half the screen runs past the panel.
 A frame theme (a skin) on a Bottom or Top panel is as thick as the panel, which
 grows in the same way until the icons fit inside the frame at their size (76 px
-thick with 52 px icons becomes about 125 px); past half the screen, and on one
-of Arch Dock's own bars, the icons are drawn smaller instead.
-One of Arch Dock's own bars does not grow: there such a decoration
-shrinks to fit the bar's thickness, and its seat with it. A theme
+thick with 52 px icons becomes about 125 px); past half the screen the icons
+are drawn smaller instead.
+One of Arch Dock's own bars grows for its clock, tray and other widgets, and
+for icons that hang from its look (branches, vines, trunks, moss), to at most
+1.7 times the thickness set, or 120 px (135 px at a side) where that is more;
+Panels > Widgets, Grow to hold what is on it, turns that off. It does not grow
+for anything else: there, and past that limit, a decoration with its seat and
+a frame theme's icons are drawn smaller to fit the bar. A theme
 package may carry a decoration's contour, which is checked member by
 member, but only the built-in decorations are drawn so far.
 

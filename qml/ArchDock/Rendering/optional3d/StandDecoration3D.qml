@@ -83,7 +83,7 @@ Node {
         relief: true
         directory: Qt.resolvedUrl("..")
         decoration: root.entry ? root.decoration : ""
-        decorationData: DecorationScene.withoutRoundParts(root.entry)
+        decorationData: DecorationScene.standPiece(root.entry)
         // Along x, its outer side toward -y as the stands lie on the panel
         // (their +y toward the band's inner side); y down as on a flat panel.
         path: root.entry ? ({ points: [{ x: -root.pieceLength / 2, y: 0 }, { x: root.pieceLength / 2, y: 0 }],

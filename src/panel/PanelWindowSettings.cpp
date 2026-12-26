@@ -995,15 +995,23 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     QStringList partsOfLook;
     if (tier == ArchDock::RendererTier::Skinned2D || panelWearsDecoration(candidate, tier, generatedPlatform))
         partsOfLook = {QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")};
-    const bool barShowsWidgets = candidate.host.edgeHost == QLatin1String("bar")
-        && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)
-        && std::any_of(candidate.content.barWidgets.cbegin(), candidate.content.barWidgets.cend(), [&partsOfLook](const QString &widget) {
-               static const QStringList bare{QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
-                                             QStringLiteral("org.kde.plasma.kickerdash"), QStringLiteral("org.kde.plasma.panelspacer"),
-                                             QStringLiteral("org.kde.plasma.marginsseparator")};
-               const QString plugin = widget.section(QLatin1Char(':'), 1);
-               return !plugin.isEmpty() && !bare.contains(plugin) && !partsOfLook.removeOne(plugin);
-           });
+    // Whether the bar holds a widget other than those, its launcher, what shows
+    // nothing there, and `without`.
+    const auto barHoldsMore = [&](const QStringList &without) {
+        static const QStringList bare{QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
+                                      QStringLiteral("org.kde.plasma.kickerdash"), QStringLiteral("org.kde.plasma.panelspacer"),
+                                      QStringLiteral("org.kde.plasma.marginsseparator")};
+        QStringList parts = partsOfLook;
+        return candidate.host.edgeHost == QLatin1String("bar")
+            && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)
+            && std::any_of(candidate.content.barWidgets.cbegin(), candidate.content.barWidgets.cend(), [&](const QString &widget) {
+                   const QString plugin = widget.section(QLatin1Char(':'), 1);
+                   return !plugin.isEmpty() && !bare.contains(plugin) && !without.contains(plugin) && !parts.removeOne(plugin);
+               });
+    };
+    const bool barShowsWidgets = barHoldsMore({});
+    // (The two that show applications' own icons have no letters or symbols.)
+    const bool barShowsLetters = barHoldsMore({QStringLiteral("org.kde.plasma.icon"), QStringLiteral("org.kde.plasma.quicklaunch")});
     const auto glassValue = [&](const char *name, const char *usual) {
         return candidate.surface.parameters3D.value(QLatin1String(name), QLatin1String(usual)).toString();
     };
@@ -1722,8 +1730,11 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 available = available || (candidate.host.edgeHost == QLatin1String("bar") && panelWearsDecoration(candidate, tier, generatedPlatform)
                     && ArchDock::decorationHangsIcons(candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()));
             else if (key.startsWith(QStringLiteral("barSymbol")))
+            {
+                available = barShowsLetters;
                 inactive = key != QStringLiteral("barSymbolStyle") && (glassValue("barSymbolStyle", "plain") == QStringLiteral("plain")
                     || (key == QStringLiteral("barSymbolColour") && glassValue("barSymbolFinish", "own") != QStringLiteral("custom")));
+            }
             else
                 inactive = key != QStringLiteral("barGlass") && (glassValue("barGlass", "together") == QStringLiteral("off")
                     || (key == QStringLiteral("barGlassColour") && glassValue("barGlassKind", "frosted") != QStringLiteral("tinted")));

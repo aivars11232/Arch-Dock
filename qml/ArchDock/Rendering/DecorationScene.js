@@ -681,7 +681,7 @@ function animationShows(decoration, choices, solid) {
 // closed panel has none. What lies past the widest stand is not seen.
 function standsLit(decoration, choices, solid) {
     const half = 24
-    const piece = scene((solid && withoutRoundParts(decoration)) || decoration,
+    const piece = scene((solid && standPiece(decoration)) || decoration,
                         { points: [{ x: -2.5 * half, y: 0 }, { x: 2.5 * half, y: 0 }], closed: false,
                           outward: { x: 0, y: 1 } }, half, [], { step: 4, choices: choices, solids: solid })
     const across = function(e) {
@@ -832,7 +832,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             }
             // A round body that grew (a trunk, a branch, a wand), not a
             // polished band: made solid, it is round all the way round.
-            if (body.round === true) {
+            if (body.round === true && !decoration.laid) {
                 elements[elements.length - 1].solid = "round"
                 if (settings.solids === true && s.across) elements[elements.length - 1].across = rings(s.across)
             }
@@ -1208,7 +1208,7 @@ function scene(decoration, path, halfWidth, slots, options) {
     // Made solid, a round body that grew (a trunk) is a tube of its own: the
     // sawn end drawn on it is its cut end's face instead.
     // A knot hole's lip is made with its hole, of the trunk's own bark.
-    const roundSolid = settings.solids === true && body.round === true, lips = []
+    const roundSolid = settings.solids === true && body.round === true && !decoration.laid, lips = []
     d.parts.forEach(function(part, index) {
         if (part.z !== "front") return
         if (roundSolid && part.kind === "ellipse" && !part.glow && part.material) return
@@ -1461,6 +1461,17 @@ function withoutRoundParts(decoration) {
     if (!contour || !(contour.parts || []).some(round)) return null
     return Object.assign({}, decoration, { contour: Object.assign({}, contour, {
         parts: contour.parts.filter(function(part) { return !round(part) }) }) })
+}
+
+// The piece of the decoration a stand wears in a 3D scene: without its round
+// parts. A round trunk itself lies on the stand (`laid`), not as a tube of its
+// own that the stand's surface has no part of, and bare: a cap or a knot hole
+// is in one place on the panel. Null when it is worn whole.
+function standPiece(decoration) {
+    const contour = decoration && decoration.contour
+    if (!contour || !contour.body || contour.body.round !== true) return withoutRoundParts(decoration)
+    const parts = (contour.parts || []).filter(function(part) { return ["start", "end", "both", "at"].indexOf(part.at) < 0 })
+    return Object.assign({}, decoration, { laid: true, contour: Object.assign({}, contour, { parts: parts }) })
 }
 
 // Whether the icons of a panel laid out so can stand clear of a hilt in the

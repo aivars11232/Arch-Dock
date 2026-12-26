@@ -31,6 +31,12 @@ TestCase {
         }
         for (const id of ["", "sci-fi-chassis-blue", "nothing-of-this-name"])
             compare(ButtonSlides.slidesOf("", DecorationCatalogue.skin(id)).length, 3)
+        // Under a theme's skin it is the skin that slides, whatever look is
+        // still chosen for afterwards.
+        const skin = DecorationCatalogue.skin("sci-fi-chassis-blue")
+        verify(skin)
+        compare(ButtonSlides.slidesOf("oak-branch", skin), ButtonSlides.slidesOf("", skin))
+        compare(ButtonSlides.slideOf("oak-branch", "second", "", skin).id, ButtonSlides.slideOf("", "second", "", skin).id)
         for (const id in ButtonSlides.ways) if (!used[id]) wrong.push(id + " is no look's")
         verify(wrong.length === 0, wrong.join("; "))
     }

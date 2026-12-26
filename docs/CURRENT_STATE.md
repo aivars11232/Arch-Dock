@@ -2546,7 +2546,10 @@ though no tube draws it. It now stays in the solid. Test:
 A stand's piece of the band goes without the round parts, which stand on the
 panel in one place (`DecorationScene.withoutRoundParts`, given to
 `StandDecoration3D`'s baker as `decorationData`): a hilt in it raised the icon
-over every stand (`rise`). Test: `test_aStandsPieceHasNoRoundParts`.
+over every stand (`rise`). Test: `test_aStandsPieceHasNoRoundParts`. A round
+trunk's piece is `laid` on the stand (`DecorationScene.standPiece`): on the
+panel its body is a tube, and without it the stand had no surface to wear and
+was drawn near black. Test: `test_aStandsPieceHasASurface`.
 
 A solid decoration's maps are worn through `optional3d/DecorationTexture.qml`
 (a `Texture` on a `DecorationMap`). Qt Quick 3D 6.12.1 makes a texture's

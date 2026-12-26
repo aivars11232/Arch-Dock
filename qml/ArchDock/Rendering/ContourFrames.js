@@ -2711,11 +2711,22 @@ function placedParts(contour, runs, moving, still, length, closed, slots, halfWi
                     return Math.max(side * (wood.outer - wood.inner) / 2, (side < 0 ? wood.inner : wood.outer) - 0.4)
                 }
                 const least = strand ? 0 : under(s1), root = function(goal) { return (goal - t) / across }
-                if (Math.abs(across) > 0.3)
+                if (Math.abs(across) > 0.3) {
                     // (In moss, whose edge goes up and down, where the root
                     // comes to lie as well.)
                     rooted.root = root(strand ? strand.t + 0.4 * side * strand.half
                         : side * Math.min(least, under(s1 + root(side * least) * run1 * halfWidth)))
+                    // It bends on its way there: where that leaves its foot
+                    // near the edge or past it, what it lacks is added.
+                    for (let k = 0; k < 4 && !strand; ++k) {
+                        const foot = limbRings(Object.assign({}, part, rooted, { forks: [] }), 0)[0].spine[0]
+                        const fx = x + foot[0], fy = y - foot[1]
+                        const deep = side * (tOff + fx * normal.x + fy * normal.y)
+                        const lack = deep - Math.min(least, under(s0 + (fx * (a.x - o.x) + fy * (a.y - o.y)) * halfWidth))
+                        if (lack <= (k ? 0.02 : 0.25)) break
+                        rooted.root -= lack / Math.abs(across)
+                    }
+                }
                 if (strand) reach = 1.5 * strand.half
             }
             const local = partRings(Object.assign({}, part, { on: on }, spun, rooted))

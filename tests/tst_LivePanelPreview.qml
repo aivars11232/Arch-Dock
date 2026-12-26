@@ -502,7 +502,7 @@ TestCase {
     function test_barPictureHoldsATreesShoots() {
         for (const edge of ["top", "bottom", "left", "right"]) {
             const preview = createEdgePreview(edge, "bar", { panelDecoration: "old-oak-trunk" }), scene = preview.panelSceneItem
-            tryVerify(function() { return scene.barButtonsPast > 5 }, 30000, edge)
+            tryVerify(function() { return scene.barButtonsPast > 1 }, 30000, edge)
             const down = edge === "left" || edge === "right", away = edge === "left" || edge === "top" ? 1 : -1
             // Across, the panel and what hangs past it; along, all that is drawn.
             const box = scene.surfaceBox, shown = scene.effectBounds, deep = 76 + scene.barButtonsPast

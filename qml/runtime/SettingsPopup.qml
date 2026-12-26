@@ -1762,8 +1762,10 @@ Window {
     }
 
     // How they look on their way: three ways of the look's own.
+    // (Under a complete theme's skin no decoration is worn, one may still be
+    // chosen for afterwards.)
     function slideRows(byKey) {
-        const id = String(panelValue("panelDecoration", ""));
+        const id = byKey.panelDecoration ? String(panelValue("panelDecoration", "")) : "";
         const skin = id.length === 0 ? DecorationCatalogue.skin(String(panelValue("panelThemeId", ""))) : null;
         return !byKey.panelDecorationSlide ? [] : [Object.assign({}, byKey.panelDecorationSlide, { label: qsTr("Slides like"),
             options: ButtonSlides.slidesOf(id, skin).map(function(way) { return { value: way.place, label: way.name }; }),

@@ -232,10 +232,10 @@ const natures = {
 
 const places = ["first", "second", "third"]
 // The three ways of a look, [{ id, name }] in the order of their places; of a
-// complete theme's skin (`skin`), and of a look not known here, those of its
-// buttons.
+// complete theme's skin (`skin`), worn in place of a look, and of a look not
+// known here, those of its buttons.
 function slidesOf(id, skin) {
-    const list = own[id] || natures[natureOf(skin || Catalogue.decoration(id))] || natures.port
+    const list = (!skin && own[id]) || natures[natureOf(skin || Catalogue.decoration(id))] || natures.port
     return list.map(function(each, k) { return { id: each, name: ways[each].name, place: places[k] } })
 }
 function natureOf(decoration) {
