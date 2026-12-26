@@ -52,8 +52,9 @@ Window {
     readonly property real shade: Math.ceil(content.drawing.halfWidth * 0.7)
     readonly property real margin: Math.max(shade, look && look.hologram ? Math.ceil(Number(look.halo) || 0) : 0)
     // How large the button they come out of is, and how far the screen goes on
-    // from its middle. Where so many of them would reach past that they are
-    // smaller (`fit`), the first still at the rim of that one (`rimmed`).
+    // from its middle (the bar's: this window has none of its own until it is
+    // shown). Where so many of them would reach past that they are smaller
+    // (`fit`), the first still at the rim of that one (`rimmed`).
     readonly property real ownSize: {
         const own = look && look.stand ? look.stand[piece] : null
         return own && own.size > 0 ? Number(own.size) : look && look.size !== undefined ? Number(look.size) : 0
@@ -66,7 +67,7 @@ Window {
         void [handle.x, handle.y]
         const at = handle.mapToItem(null, handle.width / 2, handle.height / 2)
         const inBar = way.x > 0 ? at.x : way.x < 0 ? bar.width - at.x : way.y > 0 ? at.y : bar.height - at.y
-        return (sideways ? Screen.width : Screen.height) - inBar - 8
+        return (sideways ? handle.Screen.width : handle.Screen.height) - inBar - 8
     }
     readonly property real fit: {
         const line = Math.max(most, buttons.length) * drawing.stepOf(look ? Number(look.halfWidth) : 1, ownSize)
@@ -305,7 +306,7 @@ Window {
                 return own && own.at === root.look.scroll.at ? Object.assign({ s: own.s, toEnd: own.toEnd }, root.look.scroll) : null
             }
             phase: {
-                const own = root.look && root.look.stand ? root.look.stand[root.piece] : null, scale = Screen.devicePixelRatio
+                const own = root.look && root.look.stand ? root.look.stand[root.piece] : null, scale = (root.handle || content).Screen.devicePixelRatio
                 const past = function(value) { return value - Math.floor(value * scale) / scale }
                 return own ? Qt.point(past(own.x), past(own.y)) : Qt.point(0, 0)
             }

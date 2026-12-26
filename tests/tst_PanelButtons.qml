@@ -854,12 +854,34 @@ TestCase {
     }
 
     // A picture of one's own keeps its colours on every look, the see-through
-    // ones too.
+    // ones too, and whatever the look's lights are like.
     function test_picturesStaySolid() {
-        for (const id of looks) {
-            const pictures = icons(bar(id, "bottom", { hiltPieces: [{ kind: "whole", button: false }, { kind: "round", button: true }] }))
+        const blades = DecorationCatalogue.decorations.filter(function(d) { return d.hilt }).map(function(d) { return d.id })
+        for (const id of looks.concat(blades)) for (const choices of [{}, { light: "#ff2020", lightFinish: "rainbow", mainFinish: "rainbow" }]) {
+            const pieces = [{ kind: "whole", button: false }, { kind: "round", button: true }]
+            const pictures = icons(bar(id, "bottom", Object.assign({ hiltPieces: pieces }, choices)))
+            verify(pictures.every(function(e) { return !e.lightFinish && !e.finish && !e.recolour }), id + " keeps its colours")
             compare(pictures.length, DecorationScene.conjuresButtons(DecorationCatalogue.decoration(id)) ? 0 : 2, id)
             for (const e of pictures) { compare(e.icon, "picture", id); compare(e.opacity, 1, id); compare(e.albedo.alpha, 1, id) }
+        }
+    }
+
+    // One on a blade's hilt is hardly smaller on a colour chosen for its button,
+    // which is seen round it, and one cut round stays so.
+    function test_picturesStayLargeOnAColour() {
+        const wide = function(e) {
+            const xs = e.rings[0].map(function(p) { return p[0] })
+            return Math.max(...xs) - Math.min(...xs)
+        }
+        for (const d of DecorationCatalogue.decorations.filter(function(d) { return d.hilt })) for (const kind of ["whole", "round"]) {
+            const made = [undefined, "#c02040"].map(function(colour) {
+                return bar(d.id, "bottom", { hiltPieces: [{ kind: kind, button: true, colour: colour }] }) })
+            const plain = icons(made[0])[0], as = icons(made[1])[0]
+            verify(wide(as) > 0.75 * wide(plain), d.id + " " + kind + ": " + [wide(as), wide(plain)])
+            const plate = made[1].elements.filter(function(e) { return e.recolour }).map(wide)
+            verify(Math.max(...plate) > wide(as) + 3, d.id + ": its colour round it, " + [wide(as), plate])
+            compare(as.fills === true, kind === "round", d.id)
+            compare(as.rings[0].length > 8, kind === "round", d.id)
         }
     }
 

@@ -193,8 +193,11 @@ click lets its others come out of it, in a line into the screen.
   `ArchDockColours`) and drawn by `DecorationScene.colourButtons`: a button
   keeps its metal rim and its light and shade. A picture of one's own keeps its
   colours (`takesSymbolColour`): tinted, an application menu's logo was a plain
-  disc. Where a colour for the symbol changes nothing (`signs` of
-  `buttonPictures`) the window does not offer it. The window's themes are nothing but such colours, one pair a button.
+  disc. Nor does it take the panel's light finish. On a hilt one that is the
+  button itself is laid on a plate of the chosen colour, which shows round it
+  (`pieceParts`). Where a colour for the symbol changes nothing (`signs` of
+  `buttonPictures`) the window does not offer it. The window's themes are
+  nothing but such colours, one pair a button.
   Sliding a row there writes the power widget's own order (`actionsOrder`), or
   the bar's for the launcher and the power button (`movePiece`; their ends,
   where they stand one at each). How they move is the bar's own setting

@@ -30,7 +30,13 @@ Window {
     signal iconDropped(var row)
     signal movementChosen(string kind, var value)
 
-    readonly property var designed: drawer.designedColours(look ? String(look.decoration) : "", look ? look.choices : ({}))
+    // (By a text of what they depend on, as the look is another object each
+    // time the panel is drawn.)
+    readonly property string designedFor: JSON.stringify([look ? String(look.decoration) : "", look ? look.choices : ({})])
+    readonly property var designed: {
+        const own = JSON.parse(designedFor)
+        return drawer.designedColours(own[0], own[1])
+    }
     // Those on the panel, then those that come out of one of them.
     readonly property var groups: {
         const on = rows.filter(row => !row.sub), found = [{ title: qsTr("On the panel"), rows: on }]

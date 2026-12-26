@@ -962,6 +962,60 @@ private slots:
         QVERIFY2(std::abs(b[0] / a[0] - 1) < 0.1, qPrintable(QString::number(b[0] / a[0])));
     }
 
+    // The coloured patches of a chameleon or iridescent finish are where they
+    // were once it is lit finer.
+    void finishesHaveTheirPatchesInOnePlace_data()
+    {
+        QTest::addColumn<QString>("finish");
+        QTest::newRow("chameleon") << QStringLiteral("chameleon");
+        QTest::newRow("iridescent") << QStringLiteral("iridescent");
+    }
+    void finishesHaveTheirPatchesInOnePlace()
+    {
+        QFETCH(QString, finish);
+        QJsonObject body = rectangle(10, 10, 580, 80);
+        body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#c0c0c0")}});
+        body.insert(QStringLiteral("finish"), finish);
+        const QJsonObject scene = sceneOf({body}, QRect(0, 0, 600, 101));
+        const DecorationBake once = bakeDecoration(scene, materials(), 1);
+        const DecorationBake fine = averaged(bakeDecoration(scene, materials(), 2, 12'000'000, {}, {}, nullptr, 2), 2);
+        int most = 0;
+        for (int y = 30; y < 71; y += 5)
+            for (int x = 30; x < 571; x += 5)
+            {
+                const QColor a = pixel(once, QStringLiteral("base"), QPointF(x, y)), b = pixel(fine, QStringLiteral("base"), QPointF(x, y));
+                most = std::max({most, std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())});
+            }
+        QVERIFY2(most < 12, qPrintable(QStringLiteral("%1 of 255").arg(most)));
+    }
+
+    // A round part's side too long to be bent is measured to as it is drawn:
+    // along it nothing rises or falls.
+    void aRoundPartWithLongSidesHasNoCreases()
+    {
+        QList<QPointF> outline;
+        for (int k = 0; k < 15; ++k)
+        {
+            const double turn = -M_PI / 2 + (2 * k + 1) * M_PI / 15;
+            outline.append(QPointF(150 + 130 * std::cos(turn), 150 + 130 * std::sin(turn)));
+        }
+        QJsonObject knob{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                         {QStringLiteral("rings"), QJsonArray{ring(outline)}},
+                         {QStringLiteral("profile"), QStringLiteral("dome")}, {QStringLiteral("height"), 0.5}};
+        const DecorationSurface made = decorationSurface(sceneOf({knob}, QRect(0, 0, 300, 300)), materials(), 1);
+        QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+        const auto rise = [&](int x, int y) { return double(made.rise[std::size_t(y) * 300 + std::size_t(x)]); };
+        // Its topmost side, from x 123 to 177 at y 22.8.
+        for (const int y : {28, 32, 38})
+        {
+            const double slope = rise(150, y + 1) - rise(150, y);
+            QVERIFY(slope > 0.01);
+            for (int x = 130; x < 170; ++x)
+                QVERIFY2(std::abs(rise(x + 1, y) - rise(x, y)) < 0.3 * slope,
+                         qPrintable(QStringLiteral("%1, %2: %3 of %4").arg(x).arg(y).arg(rise(x + 1, y) - rise(x, y)).arg(slope)));
+        }
+    }
+
     void driftMovesThePictureAlongTheBand()
     {
         // The same strip of nebula twice, the second drifted 30 pixels on:

@@ -994,7 +994,8 @@ std::vector<Rgb> coloursOf(const QImage &image)
 }
 
 // A ring as the curve its points were taken from: its sides in shorter ones,
-// bent between corners, and as they are at a corner or beside a longer side.
+// bent between corners, and as they are at a corner or beside a longer side. A
+// side the curve would leave by more than a pixel is one drawn straight.
 QPolygonF roundedRing(const QPolygonF &ring)
 {
     QPolygonF points;
@@ -1024,7 +1025,7 @@ QPolygonF roundedRing(const QPolygonF &ring)
         const QPointF start = ways[std::size_t(k)].isNull() ? along : ways[std::size_t(k)];
         const QPointF end = ways[std::size_t((k + 1) % count)].isNull() ? along : ways[std::size_t((k + 1) % count)];
         const double bend = std::max(std::abs(along.x() * start.y() - along.y() * start.x()), std::abs(along.x() * end.y() - along.y() * end.x()));
-        const int pieces = std::clamp(int(std::ceil(bend / 0.015)), 1, 24);
+        const int pieces = length * bend > 4 ? 1 : std::clamp(int(std::ceil(bend / 0.015)), 1, 24);
         for (int i = 0; i < pieces; ++i)
         {
             const double u = double(i) / pieces, v = 1 - u;
@@ -1389,6 +1390,16 @@ Plane filmNoise(int w, int h, float scale)
     return field;
 }
 
+// What a field has at a place `times` as fine as it is.
+float filmAt(const Plane &film, int x, int y, int times)
+{
+    if (times <= 1) return film.at(x, y);
+    const float px = std::clamp((x + 0.5f) / times - 0.5f, 0.0f, float(film.width - 1)), py = std::clamp((y + 0.5f) / times - 0.5f, 0.0f, float(film.height - 1));
+    const int x0 = int(px), y0 = int(py), x1 = std::min(film.width - 1, x0 + 1), y1 = std::min(film.height - 1, y0 + 1);
+    const float u = px - x0, v = py - y0;
+    return (film.at(x0, y0) * (1 - u) + film.at(x1, y0) * u) * (1 - v) + (film.at(x0, y1) * (1 - u) + film.at(x1, y1) * u) * v;
+}
+
 // How bright a light is laid on the picture.
 constexpr float Emitted = 1.4f;
 
@@ -1473,7 +1484,7 @@ struct Field
 // light: "empty-scene", or "cancelled" when `cancelled` says the pictures
 // are no longer wanted.
 QString buildField(Field &field, const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                   qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons = {})
+                   qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons = {}, int times = 1)
 {
     const QJsonObject boundsObject = scene.value(QLatin1String("bounds")).toObject();
     const QRect bounds(int(std::floor(boundsObject.value(QLatin1String("x")).toDouble())),
@@ -1627,7 +1638,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     if (left >= 1) continue;
                     const std::size_t at = std::size_t(y0 + y) * W + x0 + x;
                     for (Plane *plane : {&A, &HEIGHT, &METAL, &COAT, &OWN, &BODY, &LIGHT, &LINE}) plane->data[at] *= left;
-                    for (int k = 0; k < 3; ++k) INK.data[at * 3 + k] *= left;
+                    for (Plane *plane : {&RGB, &INK})
+                        for (int k = 0; k < 3; ++k) plane->data[at * 3 + k] *= left;
                     for (LightGroup &each : groups)
                         for (Plane *under : {&each.held, &each.spill, &each.glow, &each.halo})
                             if (!under->data.empty())
@@ -1753,7 +1765,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         if (!e.finish.isEmpty())
         {
             if ((e.finish == QLatin1String("chameleon") || e.finish == QLatin1String("iridescent")) && !film)
-                film = filmNoise(W, H, hw * 3);
+                film = filmNoise(std::max(1, int(std::ceil(bounds.width() * scale / times))),
+                                 std::max(1, int(std::ceil(bounds.height() * scale / times))), hw * 3 / times);
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x)
                 {
@@ -1762,7 +1775,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     const float light = clamp01(colour[i][0] * 0.3f + colour[i][1] * 0.59f + colour[i][2] * 0.11f);
                     if (e.finish == QLatin1String("chameleon") || e.finish == QLatin1String("iridescent"))
                     {
-                        const float hue = 0.7f + 0.75f * film->at(x0 + x, y0 + y)
+                        const float hue = 0.7f + 0.75f * filmAt(*film, x0 + x, y0 + y, times)
                                           + 0.05f * std::sin(float(2 * M_PI) * (X / W + Y / H));
                         const Rgb f = spectrum(hue);
                         const float share = e.finish == QLatin1String("chameleon") ? 0.08f + 0.12f * light : 0.3f + 0.25f * light;
@@ -2369,11 +2382,11 @@ std::array<std::size_t, 2> keyOf(const Field &field, const Plane &held)
 
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
                               qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons,
-                              DecorationStill *still)
+                              DecorationStill *still, int times)
 {
     DecorationBake bake;
     Field field;
-    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icons);
+    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icons, times);
     bake.bounds = field.bounds;
     bake.scale = field.scale;
     if (!failed.isEmpty())

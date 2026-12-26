@@ -93,6 +93,18 @@ int main(int argc, char **argv)
         qInfo() << "Arch Dock's bars are already shown.";
         return EXIT_SUCCESS;
     }
+    // Asked to stop while the bars are still being made, it stops as soon as they
+    // are: what they hold is saved, and it is no failure.
+    const bool heedsSignals = ::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, stopSignalPipe) == 0;
+    if (heedsSignals)
+    {
+        struct sigaction action = {};
+        action.sa_handler = requestStopFromSignal;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        ::sigaction(SIGTERM, &action, nullptr);
+        ::sigaction(SIGINT, &action, nullptr);
+    }
     qInfo().noquote() << QStringLiteral("Arch Dock's bars %1 start.").arg(ArchDock::Version::displayVersion());
     if (const QString mismatch = ArchDock::qtBuildMismatch(); !mismatch.isEmpty())
         qWarning().noquote() << mismatch;
@@ -117,7 +129,7 @@ int main(int argc, char **argv)
     host.start();
 
     std::unique_ptr<QSocketNotifier> stopNotifier;
-    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, stopSignalPipe) == 0)
+    if (heedsSignals)
     {
         stopNotifier = std::make_unique<QSocketNotifier>(stopSignalPipe[1], QSocketNotifier::Read);
         QObject::connect(stopNotifier.get(), &QSocketNotifier::activated, &app, [&]()
@@ -127,12 +139,6 @@ int main(int argc, char **argv)
             stopNotifier->setEnabled(false);
             QCoreApplication::quit();
         });
-        struct sigaction action = {};
-        action.sa_handler = requestStopFromSignal;
-        sigemptyset(&action.sa_mask);
-        action.sa_flags = SA_RESTART;
-        ::sigaction(SIGTERM, &action, nullptr);
-        ::sigaction(SIGINT, &action, nullptr);
     }
 
     const int result = app.exec();

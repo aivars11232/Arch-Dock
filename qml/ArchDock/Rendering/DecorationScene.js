@@ -265,13 +265,16 @@ function pieceStep(decoration) {
 // The parts that make piece `k`, with the icon that counts to, `away` along the
 // band from where the decoration has its launcher, and the neck joining two.
 function pieceParts(decoration, k, piece, place, away) {
-    // One that is its icon itself is laid on a plate to be given a colour.
+    // One that is its icon itself is laid on a plate to be given a colour, a
+    // picture so large that a ring of that is seen round it.
     const own = String(piece.kind || "light"), kind = !piece.colour || !isPiece(own) ? own : own === "shape" ? "symbol" : "dark"
+    const framed = kind === "dark" && isPiece(own)
     return decoration.contour.parts.filter(function(part) {
         return part.launcher === (isPiece(kind) ? "whole" : "plate")
     }).map(function(part) {
-        return Object.assign({}, part, place, { s: (Number((place || part).s) || 0) + away, piece: k, pieceKind: kind },
-                             kind === "round" && part.kind === "icon" ? { r: Number(part.w) / 2 } : ({}))
+        const picture = part.kind === "icon", size = Number(part.w) * (framed ? 1.2 : 1)
+        return Object.assign({}, part, place, { s: (Number((place || part).s) || 0) + away, piece: k, pieceKind: framed && picture ? own : kind },
+                             framed && picture ? { w: size, h: size } : ({}), own === "round" && picture ? { r: size / 2 } : ({}))
     })
 }
 function neck(at, s) {
@@ -1205,7 +1208,8 @@ function scene(decoration, path, halfWidth, slots, options) {
             element.recolour = mainColour(choices.main)
         if (choices.mainFinish && choices.mainFinish !== "solid" && (element.role === "body" || element.bodyMaterial) && !picture)
             element.finish = choices.mainFinish
-        if (choices.lightFinish && choices.lightFinish !== "solid" && lit && !picture)
+        // (An icon's picture has light of its own, and its own colours.)
+        if (choices.lightFinish && choices.lightFinish !== "solid" && lit && !picture && element.icon !== "picture")
             element.lightFinish = choices.lightFinish
         if (picture && (choices.hue || choices.saturation !== undefined || choices.brightness !== undefined))
             element.adjust = { hue: choices.hue || 0, saturation: choices.saturation === undefined ? 1 : choices.saturation,

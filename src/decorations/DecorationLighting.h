@@ -67,11 +67,12 @@ struct DecorationStill
 // with the error "cancelled". `icons` are the pictures the elements shaped as
 // icons (their `icon`) take their outlines and colours from, each the one its
 // `piece` counts to, or the first. `still` is handed from one frame of a loop
-// to the next.
+// to the next. `times`: how many times finer than they are shown `scale` makes
+// them; the chance patches of a finish are those they have at the size shown.
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal scale,
                               qsizetype maximumPixels = 3'000'000,
                               const std::function<bool()> &cancelled = {}, const QList<QImage> &icons = {},
-                              DecorationStill *still = nullptr);
+                              DecorationStill *still = nullptr, int times = 1);
 
 // The pictures made as many `times` smaller, `times` x `times` of their
 // pixels, and a little of those round them, averaged into each one: lit so much

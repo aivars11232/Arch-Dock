@@ -53,6 +53,9 @@ constexpr int finerTimes = 2;
 constexpr double finePixelsAtOnce = 120'000;
 constexpr double finePixels = 1'600'000;
 constexpr double fineLoopPixels = 16'000'000;
+// How much text of a loop's scenes is kept between its two passes. (A twisted
+// vine's are 29 MB; most are 1 to 5.)
+constexpr qsizetype keptScenes = 40'000'000;
 
 struct Request
 {
@@ -435,6 +438,10 @@ struct Loop
     qreal length = 0;
     DecorationBaker::Fitted fitted;
     QJsonValue bounds;
+    // Each frame's scene from the first pass, for the finer one: a whole loop's
+    // take seconds to work out. Empty where that would be too much to keep.
+    QList<QByteArray> scenes;
+    qsizetype kept = 0;
     // The buttons with pictures of their own as they were last lit, and what of.
     QList<std::pair<QJsonObject, ArchDock::DecorationBake>> buttons;
     ArchDock::DecorationStill still;
@@ -453,7 +460,7 @@ ArchDock::DecorationBake lit(const Loop &loop, const QJsonObject &scene, qreal s
                              const std::function<bool()> &cancelled, ArchDock::DecorationStill *still = nullptr)
 {
     return ArchDock::averaged(ArchDock::bakeDecoration(scene, loop.request.directory + QStringLiteral("/materials"), scale * times,
-                                                       pixels * times * times, cancelled, loop.icons, still), times);
+                                                       pixels * times * times, cancelled, loop.icons, still, times), times);
 }
 
 // A bar's buttons apart from the rest (`apart`, DecorationScene.buttonsApart):
@@ -499,14 +506,20 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
     const Request &request = loop.request;
     const std::function<bool()> cancelled = cancelledFor(request);
     if (cancelled()) return;
-    QString error;
-    const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
-    if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
-    const QJSValue text = job.property(QStringLiteral("sceneText"))
-                              .call({QJSValue(request.input), QJSValue(loop.frames ? double(loop.next) / loop.frames : -1.0),
-                                     QJSValue(loop.fitted.halfWidth)});
-    if (text.isError()) return fail(request, QStringLiteral("scripts-failed: ") + text.toString());
-    QJsonObject scene = QJsonDocument::fromJson(text.toString().toUtf8()).object();
+    QByteArray made;
+    if (loop.pass == DecorationBaker::Pass::Finer && loop.next < loop.scenes.size()) made = std::exchange(loop.scenes[loop.next], {});
+    if (made.isEmpty())
+    {
+        QString error;
+        const QJSValue job = scripts.module(request.directory + QStringLiteral("/DecorationJob.js"), &error);
+        if (job.isUndefined()) return fail(request, QStringLiteral("scripts-unavailable: ") + error);
+        const QJSValue text = job.property(QStringLiteral("sceneText"))
+                                  .call({QJSValue(request.input), QJSValue(loop.frames ? double(loop.next) / loop.frames : -1.0),
+                                         QJSValue(loop.fitted.halfWidth)});
+        if (text.isError()) return fail(request, QStringLiteral("scripts-failed: ") + text.toString());
+        made = text.toString().toUtf8();
+    }
+    QJsonObject scene = QJsonDocument::fromJson(made).object();
     if (scene.isEmpty()) return fail(request, QStringLiteral("scripts-failed"));
     if (loop.frames)
     {
@@ -530,6 +543,12 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
         const double pixels = finerPixelsOf(scene, request.scale), all = pixels * std::max(1, loop.frames);
         if (all <= finePixelsAtOnce) loop.times = finerTimes;
         else if (pixels <= finePixels && all <= fineLoopPixels) loop.pass = DecorationBaker::Pass::First;
+    }
+    if (loop.pass == DecorationBaker::Pass::First)
+    {
+        const bool keep = loop.kept + made.size() <= keptScenes;
+        loop.scenes.append(keep ? made : QByteArray());
+        if (keep) loop.kept += made.size();
     }
     ArchDock::DecorationBake frame = lit(loop, scene, request.scale, loop.times, loop.frames ? framePixels : stillPixels,
                                          cancelled, loop.frames ? &loop.still : nullptr);

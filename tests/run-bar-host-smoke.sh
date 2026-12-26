@@ -506,6 +506,19 @@ write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
 expect 'listed again it is as it was' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
 mv "$ROOT/passing" "$passing"
 
+# Asked to stop while it is still making its bars, it stops as it does later.
+starts() { grep -c "^Arch Dock's bars .* start\.$" "$log_dir/bars.log"; }
+stop_host
+before="$(starts)"
+start_host
+for ((attempt = 0; attempt < 500; ++attempt)); do
+    [[ "$(starts)" -gt "$before" ]] && break
+    sleep 0.01
+done
+stop_host
+printf 'PASS: stopped as it starts, without a failure\n'
+start_host
+
 # A deeper bar: its edge's strip reserves its depth, and the maximised window
 # makes room for it.
 write_records '[
