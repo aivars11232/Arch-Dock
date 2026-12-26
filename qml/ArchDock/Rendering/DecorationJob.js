@@ -338,8 +338,9 @@ function reachAcross(scene, path) {
 // in others, a narrow place. And how far in from the line's first point
 // (`start`) and its last (`end`) the band is as wide as that, past ends that
 // come to a point. Null for a look with no band of its own. (Across, clear of
-// the rim most of them have.)
-function bandAcross(scene, laid, path, halfWidth) {
+// the rim most of them have, and inside a line that runs round `inside`
+// half-widths in from the edge: a clock would lie across it.)
+function bandAcross(scene, laid, path, halfWidth, inside) {
     const outward = path && path.outward, points = laid.path && laid.path.points
     if (!outward || !points || points.length < 2) return null
     const first = points[0], last = points[points.length - 1]
@@ -375,8 +376,13 @@ function bandAcross(scene, laid, path, halfWidth) {
     let kept = measured(true)
     if (kept.length < 4) kept = measured(false)
     if (kept.length < 4) return null
-    const narrow = function(list) {
-        return Math.max(0, kept.map(function(k) { return list[k] }).sort(function(a, b) { return a - b })[Math.floor(kept.length / 10)])
+    const ranked = function(list) { return kept.map(function(k) { return list[k] }).sort(function(a, b) { return a - b }) }
+    const narrow = function(list) { return Math.max(0, ranked(list)[Math.floor(kept.length / 10)]) }
+    // (A band of pods has such a line round each: only a level one's runs
+    // along what stands on it.)
+    const free = function(list) {
+        const least = narrow(list), level = least > 0.9 * ranked(list)[Math.floor(kept.length / 2)]
+        return Math.max(0, least - Math.max(0.1, level ? inside : 0) * halfWidth)
     }
     const across = { out: narrow(out), in: narrow(inward) }
     const pointed = function(way) {
@@ -387,8 +393,16 @@ function bandAcross(scene, laid, path, halfWidth) {
         }
         return most * step
     }
-    const rim = 0.1 * halfWidth
-    return { out: Math.max(0, across.out - rim), in: Math.max(0, across.in - rim), start: pointed(1), end: pointed(-1) }
+    return { out: free(out), in: free(inward), start: pointed(1), end: pointed(-1) }
+}
+
+// How far in from its edges a decoration's line runs round inside it, with the
+// line's own width and a little air (half-widths; 0 for one without).
+function lineInside(decoration) {
+    const lines = ((decoration || ({})).contour || ({})).lines || []
+    return lines.reduce(function(most, line) {
+        return line.kind === "loop" ? Math.max(most, Number(line.inset ?? 0.3) + Number(line.width ?? 0.08) / 2 + 0.05) : most
+    }, 0)
 }
 
 // How a band is drawn where there is only so much room across it (`fit`), as
@@ -408,7 +422,7 @@ function fitted(input, halfWidth) {
     const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
     const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
     const drawn = Math.max(4, halfWidth * share)
-    const band = bandAcross(probe, layout, input.path, halfWidth) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
+    const band = bandAcross(probe, layout, input.path, halfWidth, lineInside(decorationOf(plain))) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
     const points = input.path.points, plainly = layout.path.points
     const laid = input.path.within === true ? laidOut(input, drawn).path.points : null
     // (Its buttons may have turned the look round: `other`, the end of it that

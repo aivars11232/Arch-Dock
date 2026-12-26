@@ -547,8 +547,13 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
     if (loop.pass == DecorationBaker::Pass::First)
     {
         const bool keep = loop.kept + made.size() <= keptScenes;
+        if (keep)
+        {
+            // toUtf8() takes room for three bytes a character.
+            made.squeeze();
+            loop.kept += made.size();
+        }
         loop.scenes.append(keep ? made : QByteArray());
-        if (keep) loop.kept += made.size();
     }
     ArchDock::DecorationBake frame = lit(loop, scene, request.scale, loop.times, loop.frames ? framePixels : stillPixels,
                                          cancelled, loop.frames ? &loop.still : nullptr);

@@ -82,7 +82,8 @@ the branch.
   A line that bends more tightly than it would be moved (a small spiral's outer
   end) stays where it is.
 - **Widgets** stand in the band itself (`DecorationJob.bandAcross`: a narrow
-  place of its body, away from icons and ends, clear of its rim), not as high
+  place of its body, away from icons and ends, clear of its rim, and inside a
+  line of light that runs round within a level band, `lineInside`), not as high
   as its arches or curls reach, and end where it comes to a point (`clearStart`,
   `clearEnd`); on a thin look as high as they can still be read
   (`leastWidgetRoom`). The clock fills that; the system tray's icons grow with

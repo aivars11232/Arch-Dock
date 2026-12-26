@@ -2498,9 +2498,11 @@ PlasmoidItem {
                     objectName: "dock-empty-hint"
                     anchors.centerIn: parent
                     // In a bar, in the room the bar keeps for the dock's icons
-                    // among its widgets.
-                    anchors.horizontalCenterOffset: root.drawsBarSurface && !root.vertical ? barSlotOffset(parent.width) : 0
-                    anchors.verticalCenterOffset: root.drawsBarSurface && root.vertical ? barSlotOffset(parent.height) : 0
+                    // among its widgets; and across a bar or an edge panel
+                    // where its look holds them.
+                    readonly property point iconShift: compact ? representation.scene.rowShift : Qt.point(0, 0)
+                    anchors.horizontalCenterOffset: root.vertical ? iconShift.x : root.drawsBarSurface ? barSlotOffset(parent.width) : 0
+                    anchors.verticalCenterOffset: !root.vertical ? iconShift.y : root.drawsBarSurface ? barSlotOffset(parent.height) : 0
                     z: 20
                     spacing: Kirigami.Units.smallSpacing
                     // On an empty panel; on a free panel with icons also while

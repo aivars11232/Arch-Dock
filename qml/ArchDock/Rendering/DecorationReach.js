@@ -19,7 +19,7 @@ const reaches = {
     "alien-pods-green": [1, 1, 0.98, 0, 0],
     "alien-pods-white": [1, 1, 0.98, 0, 0],
     "alien-pods-black": [1, 1, 0.98, 0, 0],
-    "alien-legend": [1.14, 1.13, 0.98, 0, 0],
+    "alien-legend": [1, 1, 0.98, 0, 0],
     "alien-area": [1, 1, 0.98, 0, 0],
     "alien-talon": [1.64, 1, 0.94, 0.2, 0.8],
     "alien-vents": [1, 1, 0.98, 0, 0],

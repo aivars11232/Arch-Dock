@@ -20975,6 +20975,12 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("panelThickness: root.freeSurface ? 0 : root.bandCrossSize"),
              QStringLiteral(": Number(decorationAlongRoom.offsetX || 0) + rowShift.x + "),
              QStringLiteral(": Number(decorationAlongRoom.offsetY || 0) + rowShift.y + "),
+             // The sign of a dock without icons stands where they would.
+             QStringLiteral("iconShift: compact ? representation.scene.rowShift : Qt.point(0, 0) "
+                            "anchors.horizontalCenterOffset: root.vertical ? iconShift.x "
+                            ": root.drawsBarSurface ? barSlotOffset(parent.width) : 0 "
+                            "anchors.verticalCenterOffset: !root.vertical ? iconShift.y "
+                            ": root.drawsBarSurface ? barSlotOffset(parent.height) : 0"),
              QStringLiteral("motionKeptInPanel: root.growthKeptInPanel"),
              QStringLiteral("clipsAlong: !root.standsOrHolograms && !root.panelGlowsPast"),
              QStringLiteral("readonly property rect panelWindowRect: Window.window "

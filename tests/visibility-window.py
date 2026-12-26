@@ -1775,13 +1775,17 @@ def run_interaction_matrix(free_panel):
         # does not commit that to its surface, and KWin goes on keeping it; a
         # window unmaximized and maximized again has Plasma commit it.
         def whole_frame():
-            for attempt in range(4):
+            attempts = 6
+            for attempt in range(attempts):
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     frame = settled_frame()
                     if frame and frame[2:] == (screen_width, screen_height):
                         return frame
                     pump()
+                # What the last one brought is looked at too.
+                if attempt == attempts - 1:
+                    break
                 print(f"Plasma kept the hidden panel's room (window at {settled_frame()}); maximized anew", flush=True)
                 test.unmaximize()
                 wait_for(lambda: hiding() == "none", "with no maximized window the panel shows")

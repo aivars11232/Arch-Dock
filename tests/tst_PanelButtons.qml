@@ -272,6 +272,22 @@ TestCase {
         }
     }
 
+    // Where a line runs round inside a level look's edge, a bar's clock and
+    // tray stay inside it.
+    function test_widgetsStandInsideALineInTheLook() {
+        for (const id of ["alien-legend", "alien-hud"]) {
+            const loop = DecorationCatalogue.decoration(id).contour.lines.find(function(line) { return line.kind === "loop" })
+            const made = bar(id, "bottom", ({})), free = JSON.parse(DecorationJob.prepare(asked(id, "bottom", ({})).text))
+            const lines = made.elements.filter(function(e) { return e.type === "stroke" && e.kind === "loop" })
+            verify(lines.length > 0, id)
+            // Between its two long sides, and not much less than that.
+            const ys = [].concat.apply([], lines.map(function(e) { return e.points.map(function(p) { return p[1] }) }))
+            const depth = Math.max.apply(null, ys) - Math.min.apply(null, ys) - loop.width * made.half
+            verify(free.reachIn + free.reachOut < depth && free.reachIn + free.reachOut > 0.85 * depth,
+                   id + ": " + [free.reachIn + free.reachOut, depth])
+        }
+    }
+
     // A broom's stand on its brush, whichever end that is at, and one at the
     // handle's end is the golden cap there, grown to hold it.
     function test_aBroomHasThemOnItsBrush() {

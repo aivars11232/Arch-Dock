@@ -93,8 +93,6 @@ var decorations = [
       material: {id: "hull-metal", tint: "#5d6672", relief: 0.35},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
       contour: {
-        outer: {taper: [1.15, 0.85]},
-        inner: {taper: [0.85, 1.15]},
         ends: {start: {kind: "chamfer", size: 1.2}, end: {kind: "point", size: 2}},
         lines: [{kind: "loop", inset: 0.25, width: 0.1}],
         colours: {body: "#1c2127", edge: "#3b444f", light: "#00e5ff", accent: "#b2f5ff"}

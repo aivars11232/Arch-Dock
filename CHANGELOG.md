@@ -1,5 +1,109 @@
 # Changelog
 
+## 0.1.1-59 — 2026-12-26
+
+On Arch Dock's own bars the application menu and the power button become parts
+of the look you wear, and everything on the bar stands inside it.
+
+**Application menu and power button**
+
+- **They are the end of a lightsaber's handle.** Both stand on the handle as
+  its round end pieces, with Plasma's user switcher if the bar has one, and
+  nothing else does. The power button is one button: click it and Lock,
+  Restart, Shut down and the others come out of it, made like the handle.
+- **Every other look has its own.** Slices of wood hanging from shoots that grow
+  out of the branch, pieces of ice or crystal, a raptor's head, or round ends
+  like a handle's. Within scrolls the scroll grows taller with the buttons that
+  come out. A wand has them in the light at its tip: click the light and it
+  makes them.
+- **Together or one at each end.** Panel Studio, Panels > Appearance: Launcher
+  and power button, and at which end they are. On the panel you can take hold
+  of them and slide them there.
+- **Your own icons.** Right-click a power button, Choose Icon. The application
+  menu's icon is its own setting; both fill their button and keep their own
+  colours, whatever theme the buttons wear.
+- **Your own colours and order.** Right-click any of them, Colours, Order and
+  Movement of the Buttons: sixteen themes, or a colour for each button and for
+  its symbol; take hold of a row and slide it to change which comes first.
+- **They go with the panel.** Give the panel another colour, material, metal or
+  palette and the pieces of it that are buttons change too. Their symbols turn
+  light or dark where they could not be seen otherwise.
+- **They move.** A button grows, rises, lights up, wobbles, breathes or turns
+  when you point at it, sinks in, bounces, turns, flashes or sends out a ring
+  of light when you click it, and there are five ways for the others to come
+  out. Each can be chosen, with its speed, or turned off.
+- The panel's own lines no longer run across the buttons.
+- **They always have room.** They stand in the look on a bar without icons too,
+  and beside a thick bar on a low screen they are drawn smaller until all of
+  them fit.
+- **On the racing broom** they are on its brush. With one at each end, the gold
+  end of the handle grows and holds the other.
+
+**On a bar**
+
+- **The clock, the tray and the icons stand inside the look** and grow with it
+  when you make the bar thicker.
+- **An arch, step or tooth for each icon**, with the icon in its middle, on
+  bars, edge panels and free panels. Add an icon and there is one more.
+- **The clock at the end stays on the bar.** Room you left free between two
+  widgets gives way when the others need it. The last widget was pushed past
+  the bar's end, or the bar grew longer than you had set it.
+- **Panel Studio lists what stands on a bar in the order it stands there**, also
+  after you drag the icons past a widget. The next move in that list put them
+  back.
+- **A widget you uninstall keeps its settings and its place on the bar** and is
+  back with both once it is installed again. It lost them. The sign that stands
+  for it can be taken off the bar too.
+- **The clock and the tray are light on half-dark looks** and on holograms,
+  where they were dark and hard to read.
+- **The plus sign of an empty bar** or edge panel stands inside the look, where
+  the first icon will be.
+- Changing a colour of a look on a bar is drawn in about a third of the time.
+
+**Finer drawing**
+
+- **Lines meet.** In every look the lines along the panel now follow its ends:
+  round them, into their points, up to a clasp or a shield. Many stopped short,
+  ran out past the edge or crossed each other there.
+- **Whole corners.** On triangles, stars and grids every look left a small hole
+  at the inner corners, with lines crossing there, and its tips were many-sided.
+  The two sides now meet in one line, and the tips are round. Vines, ribbons
+  and rows of lights go round the corner with the panel. A spiral's inner end
+  curls on instead of running into its next turn, and with five or ten icons
+  its two ends are no longer joined across it. A grid of one row or column no
+  longer has a slit down its middle.
+- **Pictures stay in place.** On small rings, polygons, stars, spirals and
+  Möbius strips a material's picture and grain jumped where one side was
+  painted over another. Each side now keeps its own.
+- **Finer edges.** Below 150 % display scaling flat looks are drawn with twice
+  the detail and smoothed, so edges and thin lines are less stepped. Light on
+  a round end or a dome is even all the way round, and the edges of
+  reflections in metal, glass and lacquer are smooth.
+- **Glows fade out** before the panel's window ends. Candle flames, halos and
+  nebulae were cut off with a straight line.
+- **The marble column's scrolls are carved** in its capital, and a tree's
+  branch ends divide as they do in nature.
+- **Patterns run along the panel on every edge.** The marks of quantum waves,
+  gilded porcelain and iridescent shells lay across a panel on the left or
+  right.
+- **The vine on a leaf ends in the leaf's tip.** It ran out past the leaf, and
+  while it moved it was seen twice. The vine itself is finer.
+- **Alien Legend is level.** The whole band ran down to its right end.
+- **Grey and black materials take the colour you choose.** Red on concrete
+  only made it a lighter grey, and polished marble and silver took a quarter to
+  half of it.
+
+**Scaled displays**
+
+- **3D panels are sharp at display scaling.** At 125 to 200 % they were drawn
+  at the size of 100 % and enlarged, so they looked soft. At 100 % nothing
+  changes.
+
+**Updates**
+
+- After an update the Updates page can look for the next one. It kept waiting
+  for the old one to end.
+
 ## 0.1.1-58 — 2026-12-25
 
 Arch Dock asks far less of your computer, settings answer at once, and a

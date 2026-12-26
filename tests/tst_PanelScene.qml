@@ -1445,7 +1445,7 @@ TestCase {
         return [{ tag: "arches over the icons, curls at the ends", look: "wizard-emerald", from: 24, to: 34 },
                 { tag: "spires", look: "gothic-cathedral", from: 26, to: 36 },
                 { tag: "a hull that rises over the icons", look: "royal-crown", from: 34, to: 46 },
-                { tag: "a plain band", look: "alien-pods-white", from: 36, to: 40 },
+                { tag: "a plain band, inside the line round it", look: "alien-pods-white", from: 28, to: 31 },
                 { tag: "a branch, too thin to read on", look: "oak-branch", from: 24, to: 24 },
                 { tag: "a blade", look: "plasma-blade-blue", from: 24, to: 28 }]
     }
