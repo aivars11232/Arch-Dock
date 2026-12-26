@@ -64,6 +64,12 @@ class DecorationBaker : public QObject
     Q_PROPERTY(QVariant outline READ outline WRITE setOutline NOTIFY inputChanged)
     // Device pixels per path pixel to make the pictures at.
     Q_PROPERTY(qreal scale READ scale WRITE setScale NOTIFY inputChanged)
+    // Light the flat pictures at twice that and average them, so that glints
+    // and outlines come out even. What takes a while that way is shown as it
+    // is at first, and again when its finer pictures are made; a long loop's
+    // would take too long. A screen with several pixels to the path's one
+    // needs none.
+    Q_PROPERTY(bool finer READ finer WRITE setFiner NOTIFY inputChanged)
     // Make the decoration a solid for a 3D scene: its surface maps and its
     // mesh (ReliefMesh), its underside `underside` path pixels below its
     // ground, with at most about `triangles` triangles. Its motion is not
@@ -73,6 +79,8 @@ class DecorationBaker : public QObject
     Q_PROPERTY(int triangles READ triangles WRITE setTriangles NOTIFY inputChanged)
 
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // Whether finer pictures than those shown are still being made.
+    Q_PROPERTY(bool refining READ refining NOTIFY baked)
     // Counts what was lit, so a layer knows its pictures changed.
     Q_PROPERTY(int revision READ revision NOTIFY baked)
     // Where the pictures lie, in the path's pixels.
@@ -113,6 +121,14 @@ class DecorationBaker : public QObject
     // Where a bar's application launcher and power button are drawn on it, in
     // the path's pixels (DecorationScene.buttonPlaces), or null.
     Q_PROPERTY(QVariant buttons READ buttons NOTIFY baked)
+    // Those and the ones that come out of them, each with pictures of its own
+    // (DecorationScene.buttonsApart): [{ picture, lights, moving, box, x,
+    // y, signs }], the picture's name, the groups of lights that have one too
+    // ("<picture>:<group>", and "<picture>:shine" to light it up by), whether
+    // they are others from frame to frame, the box it fills and where the
+    // middle of its symbol is, in the path's pixels, and whether a colour for
+    // its symbol changes it.
+    Q_PROPERTY(QVariantList buttonPictures READ buttonPictures NOTIFY baked)
     Q_PROPERTY(QString error READ error NOTIFY baked)
     // As a solid: how high the decoration stands under each icon (path
     // pixels above its ground), and how many triangles its mesh has.
@@ -147,6 +163,7 @@ public:
         QVariant launcher;
         QVariantList lightSpots, blades;
         QVariant buttons;
+        QVariantList apart;
     };
     // How large the decoration was drawn, as DecorationJob.prepare has it (the
     // properties of these names).
@@ -194,7 +211,11 @@ public:
     int triangles() const { return m_triangles; }
     void setTriangles(int triangles);
 
+    bool finer() const { return m_finer; }
+    void setFiner(bool finer);
+
     bool busy() const { return m_busy; }
+    bool refining() const { return m_refining; }
     int revision() const { return m_revision; }
     QRectF bounds() const { return m_bounds; }
     QStringList layers() const { return m_layers; }
@@ -212,6 +233,7 @@ public:
     QVariantList lightSpots() const { return m_places.lightSpots; }
     QVariantList blades() const { return m_places.blades; }
     QVariant buttons() const { return m_places.buttons; }
+    QVariantList buttonPictures() const { return m_buttonPictures; }
     QString error() const { return m_error; }
     QVariantList iconHeights() const { return m_iconHeights; }
     qreal reliefBase() const { return m_reliefBase; }
@@ -254,10 +276,16 @@ public:
     // Where a group's light map lies on the surface maps, 0 to 1 across
     // them; empty when the group has none.
     Q_INVOKABLE QRectF lightRect(const QString &name) const;
+    // The colour a surface of a scene ({ albedo, recolour, adjust }) has as a
+    // whole, its material's grain evened out: "#rrggbb".
+    Q_INVOKABLE QString colourOf(const QVariantMap &surface) const;
 
+    // Which pictures of the settings a frame is one of: the only ones, or the
+    // first, with finer ones to follow, or those.
+    enum class Pass { Only, First, Finer };
     // A frame lit on the worker's thread.
     void acceptFrame(int generation, int index, int count, qreal loop, const Fitted &fitted, const Places &places,
-                     const ArchDock::DecorationBake &bake);
+                     const ArchDock::DecorationBake &bake, Pass pass);
     // A solid made on the worker's thread.
     void acceptSolid(int generation, qreal halfWidth, const Places &places,
                      const std::shared_ptr<const ArchDock::DecorationSurface> &surface,
@@ -286,12 +314,14 @@ private:
     bool m_animated = true;
     qreal m_ends = 0;
     qreal m_scale = 1;
+    bool m_finer = false;
     bool m_relief = false;
     qreal m_underside = 0;
     int m_triangles = 60000;
 
     QString m_input;
     bool m_busy = false;
+    bool m_refining = false;
     bool m_followsIconTheme = false;
     int m_revision = 0;
     int m_generation = 0;
@@ -304,8 +334,11 @@ private:
     qreal m_loop = 0;
     Fitted m_fitted;
     Places m_places;
+    QVariantList m_buttonPictures;
     QString m_error;
     QList<ArchDock::DecorationBake> m_frames;
+    // The finer ones, until all of them are there.
+    QList<ArchDock::DecorationBake> m_finerFrames;
     std::shared_ptr<const ArchDock::DecorationSurface> m_surface;
     std::shared_ptr<const ArchDock::ReliefMesh> m_solid;
     std::shared_ptr<const ArchDock::DecorationTubes> m_tubes;

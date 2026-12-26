@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeySequence>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QWindow>
@@ -30,6 +31,17 @@ constexpr const char *WidgetKeyEntry = "archDockWidget";
 constexpr const char *TrayGrowsEntry = "archDockTrayGrows";
 // The group in a widget's settings that keeps the icons chosen for its buttons.
 constexpr const char *OwnIconsGroup = "ArchDockIcons";
+constexpr const char *ButtonColoursGroup = "ArchDockColours";
+// How a bar's buttons move, as its settings name it (its main.xml): kept with
+// a bar taken away as its arrangement is.
+constexpr const char *ButtonMovements[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed"};
+
+// A colour as the bar keeps it, "#rrggbb"; nothing for anything else.
+QString keptColour(const QString &colour)
+{
+    static const QRegularExpression named(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    return named.match(colour).hasMatch() ? colour.toLower() : QString();
+}
 // Where the layout keeps what the bars taken away held, and the widgets taken
 // out of bars that stay: a group for each bar by its id, and there the bars'
 // ids, the last kept last. In a bar's group its widgets' settings are kept by
@@ -221,8 +233,12 @@ void forgetKeptArrangement(const Plasma::Corona *corona, const QString &bar)
 {
     KConfigGroup kept = keptBars(corona).group(bar);
     if (kept.hasKey("Order"))
+    {
         for (const char *entry : {"Order", "Places", "Gaps", "Groups"})
             kept.deleteEntry(entry);
+        for (const char *entry : ButtonMovements)
+            kept.deleteEntry(entry);
+    }
     if (kept.readEntry(KeptWidgetsList, QStringList()).isEmpty())
         forgetKeptBar(corona, bar);
 }
@@ -321,7 +337,25 @@ void keepBar(const Plasma::Corona *corona, const Plasma::Containment *containmen
     kept.writeEntry("Places", arrangement.places);
     kept.writeEntry("Gaps", arrangement.gaps);
     kept.writeEntry("Groups", arrangement.groups);
+    const KConfigLoader *settings = containment->configScheme();
+    for (const char *entry : ButtonMovements)
+        if (const KConfigSkeletonItem *item = settings ? settings->findItemByName(QLatin1String(entry)) : nullptr;
+            item && !item->isDefault())
+            kept.writeEntry(entry, item->property().toString());
     listKeptBar(corona, bar);
+}
+
+// How the buttons of a bar now made again moved when it was taken away.
+void giveMovements(const Plasma::Corona *corona, const QString &bar, const Plasma::Containment *containment)
+{
+    const KConfigGroup kept = keptBars(corona).group(bar);
+    KConfigLoader *settings = containment->configScheme();
+    bool changed = false;
+    for (const char *entry : ButtonMovements)
+        if (kept.hasKey(entry) && changeSetting(settings, QLatin1String(entry), kept.readEntry(entry, QString())))
+            changed = true;
+    if (changed)
+        settings->save();
 }
 
 // The id under which what a bar about to be made held was kept: its own; for
@@ -448,6 +482,8 @@ Plasma::Containment *BarCorona::barContainment(const BarRecord &record)
         }
         KConfigGroup settings = found->config();
         settings.writeEntry(BarIdKey, record.id);
+        if (!keptAs.isEmpty())
+            giveMovements(this, keptAs, found);
     }
     followRecord(found, record, keptAs);
     // What was kept under another bar's id stays: a saved profile may still
@@ -541,6 +577,8 @@ void BarCorona::followWidgets(Plasma::Containment *containment, Plasma::Applet *
                     keptWidget(this, keptUnder, widget.key).copyTo(&settings);
                     if (KConfigLoader *scheme = applet->configScheme())
                         scheme->load();
+                    // The bar that stands has taken it in already.
+                    Q_EMIT widgetSettingsReturned(applet);
                 }
                 else
                     giveSettings(applet, widget.settings);
@@ -685,6 +723,38 @@ void BarCorona::setOwnIcon(QObject *applet, const QString &button, const QString
         kept.deleteEntry(button);
     else
         kept.writeEntry(button, icon);
+    requireConfigSync();
+}
+
+QVariantMap BarCorona::buttonColours(QObject *applet) const
+{
+    QVariantMap colours;
+    const auto *widget = qobject_cast<Plasma::Applet *>(applet);
+    if (!widget)
+        return colours;
+    const KConfigGroup kept = widget->config().group(QString::fromLatin1(ButtonColoursGroup));
+    const QStringList keys = kept.keyList();
+    for (const QString &key : keys)
+    {
+        const QStringList chosen = kept.readEntry(key, QStringList());
+        const QString button = keptColour(chosen.value(0)), symbol = keptColour(chosen.value(1));
+        if (!button.isEmpty() || !symbol.isEmpty())
+            colours.insert(key, QVariantMap{{QStringLiteral("button"), button}, {QStringLiteral("symbol"), symbol}});
+    }
+    return colours;
+}
+
+void BarCorona::setButtonColours(QObject *applet, const QString &key, const QString &button, const QString &symbol)
+{
+    const auto *widget = qobject_cast<Plasma::Applet *>(applet);
+    if (!widget || key.isEmpty())
+        return;
+    KConfigGroup kept = widget->config().group(QString::fromLatin1(ButtonColoursGroup));
+    const QStringList chosen{keptColour(button), keptColour(symbol)};
+    if (chosen.first().isEmpty() && chosen.last().isEmpty())
+        kept.deleteEntry(key);
+    else
+        kept.writeEntry(key, chosen);
     requireConfigSync();
 }
 

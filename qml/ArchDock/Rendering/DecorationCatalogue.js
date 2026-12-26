@@ -21,8 +21,9 @@
 // direction and scale.
 // A material's `metal`, `rough` and `coat` say how it answers light
 // (metalness, roughness, a clear coat); `grain: "vertical"` marks a picture
-// photographed upright, which is turned to run along the band; `strip` a
-// long picture laid along the band (the nebulae).
+// photographed upright, which is turned to run along the band, "along" one
+// drawn like a frieze, which runs along it with its middle in the band's;
+// `strip` a long picture laid along the band (the nebulae).
 // `animation` lists what moves by default: lights pulse, flicker, twinkle,
 // blink, crackle or cycle through colours; the outline waves, the picture
 // drifts, light flows, parts sway (or float, with `mode: "float"`: rise and
@@ -154,8 +155,8 @@ var decorations = [
         outer: {features: [{kind: "step", length: 2.4, depth: 0.35, chamfer: 0.35, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
         lines: [
-            {kind: "brackets", inset: 0.12, width: 0.07, long: 3, short: 0.9},
-            {kind: "edge", side: "inner", width: 0.05, dash: [0.5, 0.35]}
+            {kind: "brackets", inset: 0, width: 0.07, long: 3, short: 1.2},
+            {kind: "edge", side: "inner", width: 0.07, dash: [0.5, 0.35]}
         ],
         pattern: "grid",
         colours: {body: "#06141a", edge: "#0f3a44", light: "#00f0ff", accent: "#9ff8ff"}
@@ -205,8 +206,8 @@ var decorations = [
         outer: {features: [{kind: "step", length: 1.1, depth: 0.35, chamfer: 0, period: 2.2, anchor: "period"}]},
         inner: {features: [{kind: "step", length: 1.1, depth: 0.35, chamfer: 0, period: 2.2, phase: 0.5, anchor: "period"}]},
         lines: [
-            {kind: "middle", offset: 0.5, width: 0.05},
-            {kind: "middle", offset: -0.5, width: 0.05},
+            {kind: "middle", offset: 0.5, width: 0.05, margin: 0},
+            {kind: "middle", offset: -0.5, width: 0.05, margin: 0},
             {kind: "dots", side: "middle", period: 2.2, width: 0.13, colour: "#e8c547"}
         ],
         pattern: "grid",
@@ -308,7 +309,7 @@ var decorations = [
         lines: [
             {kind: "edge", side: "outer", width: 0.07},
             {kind: "edge", side: "inner", width: 0.07},
-            {kind: "ends", inset: 0.6, width: 0.4, colour: "#ff3b30"}
+            {kind: "ends", inset: 0.7, width: 0.4, colour: "#ff3b30"}
         ],
         colours: {body: "#1b2430", edge: "#2d3b4d", light: "#4fc3ff", accent: "#ff3b30"}
       } },
@@ -796,7 +797,7 @@ var decorations = [
       contour: {
         outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
-        lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 0.9}],
+        lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 1.02}],
         colours: {body: "#000000", edge: "#00000055", light: "#ffffff", accent: "#ffffff"}
       } },
     { id: "silver-moon", name: "Silver Moon", family: "precious", classic: true,
@@ -817,7 +818,7 @@ var decorations = [
       contour: {
         outer: {features: [{kind: "step", length: 2.4, depth: 0.3, chamfer: 0.3, anchor: "icons"}]},
         ends: {start: {kind: "chamfer", size: 0.8, inner: false}, end: {kind: "chamfer", size: 0.8, outer: false}},
-        lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 0.9}],
+        lines: [{kind: "brackets", inset: 0.12, width: 0.06, long: 3, short: 1.02}],
         colours: {body: "#000000", edge: "#00000055", light: "#dff6ff", accent: "#dff6ff"}
       } },
     { id: "gold-leaf-scroll", name: "Gold Leaf Scroll", family: "precious", classic: true,
@@ -1255,7 +1256,7 @@ var decorations = [
         inner: {base: 0.9},
         ends: {kind: "pill"},
         body: {fill: "none"},
-        layers: [{side: "middle", width: 1.7, fill: "#3b7bff", opacity: 0.12}],
+        layers: [{side: "middle", width: 1.8, fill: "#3b7bff", opacity: 0.16, feather: 0.6}],
         parts: [
             {kind: "box", at: "both", s: -0.45, on: "inner", t: -0.2, w: 0.36, h: 1.35, material: {id: "black-metal"}, stroke: "#00000099", z: "front"},
             {kind: "ellipse", at: "both", s: -0.45, w: 1.6, h: 1.6, material: {id: "brushed-platinum"}, stroke: "#00000088", shade: "dome", z: "front"}
@@ -1421,7 +1422,7 @@ var decorations = [
         inner: {base: 0.95},
         ends: {kind: "pill"},
         body: {fill: "none"},
-        layers: [{side: "middle", offset: 0.35, width: 0.22, material: {id: "moss"}, dash: [1.4, 2.6], opacity: 0.9}],
+        layers: [{side: "middle", offset: 0.14, width: 0.24, strand: true, z: "over", margin: 0.7, material: {id: "moss"}, dash: [1.4, 2.6], opacity: 0.9}],
         lines: [{kind: "plait", strands: 2, amp: 0.45, period: 9, width: 0.6, material: {id: "grey-bark"}, colour: "#6d6a5e", outline: "#1d1c18", outlineWidth: 0.05, margin: 0.2, gather: 3}],
         colours: {body: "#55524a", edge: "#00000000", light: "#6d6a5e", accent: "#6d6a5e"}
       } },
@@ -1432,12 +1433,15 @@ var decorations = [
       contour: {
         outer: {base: 0.62, taper: [1, 0.9], rough: {amp: 0.06, scale: 1.6}},
         inner: {base: 0.62, taper: [1, 0.9], rough: {amp: 0.06, scale: 1.9, seed: 7}},
-        ends: {start: {kind: "square"}, end: {kind: "point", size: 1.4}},
+        ends: {start: {kind: "square"}, end: {kind: "limbs", size: 2}},
         body: {round: true},
         parts: [
             {kind: "branch", at: "between", on: "outer", alternate: true, angle: 48, length: 2.6, width: 0.32, tip: 0.04, bend: 18, wobble: 1, material: true, stroke: "#00000066", forks: [{at: 0.55, angle: -40, length: 1}, {at: 0.8, angle: 30, length: 0.7}]},
-            {kind: "branch", at: "end", s: 0.4, angle: -75, length: 2.3, width: 0.3, tip: 0.03, bend: -20, wobble: 1, material: true, stroke: "#00000066"},
-            {kind: "branch", at: "end", s: 0.4, angle: -110, length: 1.8, width: 0.26, tip: 0.03, bend: 25, wobble: 1, material: true, stroke: "#00000066"},
+            {kind: "branch", at: "end", s: 1.5, t: 0.05, angle: -76, length: 3.4, width: 0.84, tip: 0.04, bend: -12, wobble: 1.3, knots: 0.12, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.3, angle: 46, length: 1.9, width: 0.34, bend: -30, forks: [{at: 0.45, angle: -40, length: 0.8, width: 0.13}]},
+                     {at: 0.5, angle: -36, length: 1.3, width: 0.22, bend: 18}, {at: 0.72, angle: 34, length: 0.8, width: 0.13}]},
+            {kind: "branch", at: "end", s: 1.5, t: -0.19, angle: -106, length: 2.9, width: 0.62, tip: 0.04, bend: 16, wobble: 1.3, knots: 0.12, seed: 4, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.4, angle: -38, length: 1.3, width: 0.24, bend: 24}, {at: 0.66, angle: 32, length: 0.8, width: 0.14}]},
             {kind: "ellipse", at: "start", s: 0.02, w: 0.5, h: 1.24, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
             {kind: "ellipse", at: "at", where: [0.31, 0.64], t: 0.15, w: 0.55, h: 0.38, fill: "#2d2116", stroke: "#6b5440", strokeWidth: 0.05, z: "front"}
         ],
@@ -1450,11 +1454,15 @@ var decorations = [
       contour: {
         outer: {base: 0.55, taper: [1, 0.9], rough: {amp: 0.03, scale: 2}},
         inner: {base: 0.55, taper: [1, 0.9], rough: {amp: 0.03, scale: 2.2, seed: 8}},
-        ends: {start: {kind: "square"}, end: {kind: "point", size: 1.4}},
+        ends: {start: {kind: "square"}, end: {kind: "limbs", size: 1.8}},
         body: {round: true},
         parts: [
             {kind: "branch", at: "between", on: "outer", alternate: true, angle: 52, length: 2.4, width: 0.18, tip: 0.02, bend: 22, wobble: 1.4, fill: "#4a3b2e", stroke: "#00000066", forks: [{at: 0.5, angle: -45, length: 0.9}, {at: 0.75, angle: 35, length: 0.6}]},
-            {kind: "branch", at: "end", s: 0.3, angle: -80, length: 2.2, width: 0.2, tip: 0.02, bend: -15, wobble: 1.4, fill: "#4a3b2e", stroke: "#00000066"},
+            {kind: "branch", at: "end", s: 1.5, t: 0.03, angle: -79, length: 3.4, width: 0.76, tip: 0.03, bend: -12, wobble: 1.4, knots: 0.06, material: true, ofBody: true, seat: 0.3, slim: 0.7,
+             forks: [{at: 0.32, angle: 40, length: 1.8, width: 0.26, bend: -24, forks: [{at: 0.5, angle: -34, length: 0.7, width: 0.1}]},
+                     {at: 0.52, angle: -34, length: 1.3, width: 0.18, bend: 18}, {at: 0.74, angle: 30, length: 0.7, width: 0.1}]},
+            {kind: "branch", at: "end", s: 1.5, t: -0.21, angle: -117, length: 2.7, width: 0.5, tip: 0.03, bend: 22, wobble: 1.4, knots: 0.06, seed: 6, material: true, ofBody: true, seat: 0.3, slim: 0.7,
+             forks: [{at: 0.5, angle: -32, length: 1, width: 0.15, bend: 16}]},
             {kind: "ellipse", at: "start", s: 0.02, w: 0.45, h: 1.1, material: {id: "pale-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
             {kind: "ellipse", at: "at", where: [0.2, 0.47, 0.78], t: -0.1, w: 0.9, h: 0.22, fill: "#1e1a17", opacity: 0.85, z: "front"}
         ],
@@ -1471,11 +1479,14 @@ var decorations = [
       contour: {
         outer: {base: 0.6, taper: [1, 0.9], rough: {amp: 0.04, scale: 1.8}},
         inner: {base: 0.6, taper: [1, 0.9], rough: {amp: 0.04, scale: 2.1, seed: 2}},
-        ends: {start: {kind: "broken", size: 0.9}, end: {kind: "point", size: 1.4}},
+        ends: {start: {kind: "broken", size: 0.9}, end: {kind: "limbs", size: 2}},
         body: {round: true},
         parts: [
             {kind: "branch", at: "between", on: "outer", alternate: true, angle: 40, length: 2.2, width: 0.3, tip: 0.04, bend: 14, wobble: 0.8, material: true, stroke: "#00000055", forks: [{at: 0.6, angle: 38, length: 0.9}]},
-            {kind: "branch", at: "end", s: 0.4, angle: -85, length: 2, width: 0.3, tip: 0.03, bend: 18, wobble: 1, material: true, stroke: "#00000055"}
+            {kind: "branch", at: "end", s: 1.5, t: -0.06, angle: -100, length: 3.4, width: 0.84, tip: 0.04, bend: 16, wobble: 1.3, knots: 0.1, seed: 3, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.32, angle: -40, length: 1.6, width: 0.3, bend: 26}, {at: 0.52, angle: 38, length: 1.3, width: 0.2, bend: -22}, {at: 0.74, angle: -32, length: 0.7, width: 0.12}]},
+            {kind: "branch", at: "end", s: 1.5, t: 0.24, angle: -68, length: 2.8, width: 0.52, tip: 0.04, bend: -20, wobble: 1.3, knots: 0.1, seed: 8, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.45, angle: 34, length: 1.1, width: 0.18, bend: -18}]}
         ],
         colours: {body: "#b9b48e", edge: "#00000066", light: "#7a7350", accent: "#7a7350"}
       } },
@@ -1502,13 +1513,13 @@ var decorations = [
         inner: {base: 1.15, rough: {amp: 0.07, scale: 2.3, seed: 3}, features: [{kind: "wave", anchor: "at", at: [0], length: 5, depth: 0.35}]},
         ends: {kind: "square"},
         body: {round: true},
-        layers: [{side: "outer", inset: -0.06, width: 0.32, material: {id: "moss"}, dash: [2.5, 1.2], free: true}],
+        layers: [{side: "outer", inset: -0.06, width: 0.32, material: {id: "moss"}, dash: [2.5, 1.2], free: true, thins: 0.6}],
         parts: [
             {kind: "branch", at: "start", s: 0.9, on: "inner", angle: -35, length: 2.1, width: 0.6, tip: 0.05, bend: -40, wobble: 1, material: true, stroke: "#00000066"},
             {kind: "branch", at: "start", s: 1.7, on: "inner", angle: -8, length: 1.5, width: 0.5, tip: 0.05, bend: -50, wobble: 1, material: true, stroke: "#00000066"},
             {kind: "branch", at: "start", s: 0.5, on: "outer", angle: -55, length: 1.4, width: 0.5, tip: 0.05, bend: -30, wobble: 1, material: true, stroke: "#00000066"},
             {kind: "branch", at: "start", s: 0.2, angle: -90, length: 1.2, width: 0.9, tip: 0.1, bend: 0, material: true, stroke: "#00000066"},
-            {kind: "ellipse", at: "end", s: 0.3, w: 0.8, h: 2.35, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"}
+            {kind: "ellipse", at: "end", s: 0, w: 0.8, h: 2.35, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"}
         ],
         colours: {body: "#5d6250", edge: "#00000088", light: "#7a8a50", accent: "#7a8a50"}
       } },
@@ -1582,7 +1593,7 @@ var decorations = [
       contour: {
         outer: {base: 0.9},
         inner: {base: 0.9},
-        ends: {kind: "square"},
+        ends: {kind: "square", runsOn: true},
         body: {round: true},
         layers: [
             {side: "middle", offset: -0.6, width: 0.07, fill: "#00000022", margin: 0.2},
@@ -1593,10 +1604,11 @@ var decorations = [
         ],
         parts: [
             {kind: "box", at: "start", s: -0.5, w: 1, h: 3, r: 0.04, material: true, stroke: "#00000044", shade: "cylinder"},
-            {kind: "box", at: "end", s: -0.35, w: 0.7, h: 2.3, r: 0.25, material: true, stroke: "#00000044", shade: "cylinder"},
-            {kind: "box", at: "end", s: -0.95, w: 0.5, h: 2.7, r: 0.04, material: true, stroke: "#00000044", shade: "cylinder"}
+            {kind: "box", at: "end", s: -0.95, w: 0.5, h: 2.7, r: 0.04, align: "centre", lift: 0, material: true, stroke: "#00000044", shade: "cylinder", z: "front"},
+            {kind: "box", at: "end", s: -0.35, w: 0.82, h: 2.3, r: 0.25, align: "centre", lift: 0.2, material: true, stroke: "#00000044", shade: "cylinder", z: "front"}
         ],
-        lines: [{kind: "spiral", at: "start", width: 0.07, turns: 1.6, size: 1.2, colour: "#bdb6a8"}],
+        // The capital's two scrolls, carved on it in one.
+        lines: [{kind: "spiral", at: "start", width: 0.11, pipe: true, material: {id: "polished-white-marble"}, points: [[-0.5, 1.04], [-0.483, 1.04], [-0.467, 1.035], [-0.452, 1.025], [-0.439, 1.012], [-0.431, 0.995], [-0.427, 0.976], [-0.428, 0.955], [-0.435, 0.935], [-0.448, 0.918], [-0.466, 0.903], [-0.487, 0.894], [-0.511, 0.891], [-0.536, 0.894], [-0.559, 0.904], [-0.58, 0.921], [-0.596, 0.943], [-0.606, 0.97], [-0.608, 1], [-0.603, 1.03], [-0.588, 1.058], [-0.566, 1.082], [-0.538, 1.101], [-0.504, 1.111], [-0.468, 1.111], [-0.431, 1.102], [-0.398, 1.082], [-0.37, 1.054], [-0.35, 1.017], [-0.34, 0.975], [-0.342, 0.931], [-0.356, 0.887], [-0.382, 0.847], [-0.42, 0.815], [-0.466, 0.793], [-0.518, 0.784], [-0.572, 0.79], [-0.625, 0.811], [-0.671, 0.846], [-0.708, 0.894], [-0.731, 0.952], [-0.738, 1.016], [-0.727, 1.082], [-0.698, 1.145], [-0.651, 1.199], [-0.59, 1.241], [-0.517, 1.265], [-0.438, 1.269], [-0.358, 1.251], [-0.283, 1.21], [-0.22, 1.149], [-0.174, 1.071], [-0.15, 0.98], [-0.15, -0.98], [-0.174, -1.071], [-0.22, -1.149], [-0.283, -1.21], [-0.358, -1.251], [-0.438, -1.269], [-0.517, -1.265], [-0.59, -1.241], [-0.651, -1.199], [-0.698, -1.145], [-0.727, -1.082], [-0.738, -1.016], [-0.731, -0.952], [-0.708, -0.894], [-0.671, -0.846], [-0.625, -0.811], [-0.572, -0.79], [-0.518, -0.784], [-0.466, -0.793], [-0.42, -0.815], [-0.382, -0.847], [-0.356, -0.887], [-0.342, -0.931], [-0.34, -0.975], [-0.35, -1.017], [-0.37, -1.054], [-0.398, -1.082], [-0.431, -1.102], [-0.468, -1.111], [-0.504, -1.111], [-0.538, -1.101], [-0.566, -1.082], [-0.588, -1.058], [-0.603, -1.03], [-0.608, -1], [-0.606, -0.97], [-0.596, -0.943], [-0.58, -0.921], [-0.559, -0.904], [-0.536, -0.894], [-0.511, -0.891], [-0.487, -0.894], [-0.466, -0.903], [-0.448, -0.918], [-0.435, -0.935], [-0.428, -0.955], [-0.427, -0.976], [-0.431, -0.995], [-0.439, -1.012], [-0.452, -1.025], [-0.467, -1.035], [-0.483, -1.04], [-0.5, -1.04]]}],
         colours: {body: "#f2f0ec", edge: "#00000044", light: "#bdb6a8", accent: "#bdb6a8"}
       } },
     { id: "broken-concrete-beam", name: "Broken Concrete Beam", family: "stone",
@@ -1668,7 +1680,7 @@ var decorations = [
             {align: "centre", z: "front", at: "between", kind: "lens", w: 0.68, h: 0.68, colour: "#e3170a"},
             {align: "centre", z: "front", at: "both", s: -0.4, kind: "ellipse", w: 2, h: 2, material: {id: "silver"}, stroke: "#00000099", shade: "chrome", bevel: 0.05},
             {align: "centre", z: "front", at: "both", s: -0.4, kind: "lens", w: 1.36, h: 1.36, colour: "#e3170a"},
-            {kind: "box", at: "period", period: 1.3, w: 0.13, h: 1.25, r: 0.05, align: "centre", material: {id: "silver"}, shade: "chrome", z: "front"}
+            {kind: "box", at: "period", period: 1.3, margin: 1.5, w: 0.13, h: 1.25, r: 0.05, align: "centre", material: {id: "silver"}, shade: "chrome", z: "front"}
         ],
         lines: [{kind: "plait", strands: 2, amp: 0.5, period: 5.2, width: 0.55, colour: "#1a1a1e", material: {id: "black-gloss-plastic"}, outline: "#000000", outlineWidth: 0.05, margin: 0.1, gather: 2}],
         colours: {body: "#0b0b0d", edge: "#00000000", light: "#ff2a1f", accent: "#ff5a3c"},
@@ -1734,11 +1746,11 @@ var decorations = [
         ends: {kind: "chamfer", size: 0.9},
         body: {round: "chrome"},
         layers: [
-            {side: "middle", width: 1.5, material: {id: "black-gloss-plastic"}, margin: 0.6},
-            {side: "outer", inset: 0.1, width: 0.05, fill: "#ff3b2f", glow: "#e3170a", margin: 0.9},
-            {side: "inner", inset: 0.1, width: 0.03, fill: "#ff3b2f", glow: "#e3170a", margin: 0.9, opacity: 0.7}
+            {side: "middle", width: 1.5, material: {id: "black-gloss-plastic"}},
+            {side: "outer", inset: 0.1, width: 0.05, fill: "#ff3b2f", glow: "#e3170a"},
+            {side: "inner", inset: 0.1, width: 0.05, fill: "#ff3b2f", glow: "#e3170a"}
         ],
-        parts: [{kind: "box", at: "both", s: 0.95, w: 0.9, h: 1.3, r: 0.08, align: "centre", material: {id: "dark-honeycomb"}, stroke: "#000000cc", z: "front"}],
+        parts: [{kind: "box", at: "both", s: 1.3, w: 0.9, h: 1.3, r: 0.08, align: "centre", material: {id: "dark-honeycomb"}, stroke: "#000000cc", z: "front"}],
         lines: [{kind: "ends", inset: 0.35, width: 0.12, colour: "#ff3b2f"}],
         colours: {body: "#1a1b1e", edge: "#000000cc", light: "#ff3b2f", accent: "#e3170a"}
       } },
@@ -1866,7 +1878,7 @@ var decorations = [
             {kind: "panels", rows: 6, lengths: [0.25, 1.1], shades: ["#00000000"], seam: "#000000aa", width: 0.016},
             {kind: "greebles", rows: 4, sizes: [0.15, 0.9], shades: ["#ffffff10", "#00000030", "#00000012", "#ffffff06"], gap: 0.04},
             {kind: "greebles", rows: 2, sizes: [0.5, 1.7], shades: ["#00000025", "#ffffff08", "#00000040"], gap: 0.14, seed: 89},
-            {kind: "middle", offset: 0.55, width: 0.035, colour: "#45ff6a", dash: [0.7, 1.9], margin: 0.2},
+            {kind: "middle", offset: 0.48, width: 0.035, colour: "#45ff6a", dash: [0.7, 1.9], margin: 0.2},
             {kind: "middle", offset: -0.48, width: 0.035, colour: "#45ff6a", dash: [0.4, 2.6], margin: 0.2},
             {kind: "stars", period: 0.7, width: 0.035, colour: "#6dff86", seed: 5},
             {kind: "pipes", count: 3, offset: 0.62, width: 0.05, gap: 0.02, period: 0.9, material: {id: "black-metal"}},
@@ -1966,14 +1978,14 @@ var decorations = [
       contour: {
         outer: {base: 0.42, taper: [0.72, 1]},
         inner: {base: 0.42, taper: [0.72, 1]},
-        ends: {start: {kind: "pill"}, end: {kind: "square"}},
+        ends: {start: {kind: "pill"}, end: {kind: "square", runsOn: true}},
         body: {round: "chrome", bevel: 0.03},
         parts: [
             {kind: "polygon", at: "end", h: 2.1, points: [[0.2, -0.6], [0.2, 0.6], [-1.6, 1], [-3.6, 0.9], [-5.7, 0.5], [-7.1, 0.1], [-7.2, -0.08], [-5.7, -0.46], [-3.6, -0.88], [-1.6, -0.98]], material: {id: "brown-bark", tint: "#6a5440"}, shade: "cylinder"},
             {kind: "box", at: "end", s: -0.1, w: 0.12, h: 1.28, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
             {kind: "box", at: "end", s: -0.3, w: 0.12, h: 1.28, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
             {kind: "box", at: "end", s: -0.5, w: 0.12, h: 1.28, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
-            {kind: "capsule", at: "start", s: 0.12, w: 0.85, h: 0.62, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
+            {kind: "capsule", at: "start", s: 0.12, w: 0.85, h: 0.62, align: "centre", lift: 0, material: {id: "polished-gold"}, shade: "chrome", z: "front"},
             {kind: "box", at: "start", s: 0.68, w: 0.07, h: 0.66, r: 0.03, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"}
         ],
         lines: [{kind: "twigs", at: "end", count: 130, length: 7, root: 0.6, bulge: 0.98, tip: 0.08, width: 0.045, colours: ["#3a2a1c", "#5a4430", "#6e5538", "#2a1e14", "#7a6244", "#4a3826", "#8a7050"], inset: 0.55}],
@@ -2047,8 +2059,8 @@ var decorations = [
             {side: "outer", inset: -0.14, width: 0.2, free: true, material: {id: "polished-gold"}}
         ],
         parts: [
-            {kind: "ellipse", at: "both", on: "outer", s: -0.35, t: -0.14, w: 0.5, h: 0.5, align: "centre", material: {id: "polished-gold"}, shade: "chrome", bevel: 0.04, z: "front"},
-            {kind: "crystal", at: "both", on: "outer", s: -0.85, t: -0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"}
+            {kind: "ellipse", at: "both", on: "outer", s: -0.2, t: 0.04, w: 0.5, h: 0.5, align: "centre", material: {id: "polished-gold"}, shade: "chrome", bevel: 0.04, z: "front"},
+            {kind: "crystal", at: "both", on: "outer", s: -0.8, t: 0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"}
         ],
         lines: [
             {kind: "fringe", side: "inner", length: 0.42, period: 0.075, width: 0.024, colour: "#e6be5a", cord: "#e6be5a"},
@@ -2071,8 +2083,8 @@ var decorations = [
             {side: "outer", inset: -0.14, width: 0.2, free: true, material: {id: "silver"}}
         ],
         parts: [
-            {kind: "ellipse", at: "both", on: "outer", s: -0.35, t: -0.14, w: 0.5, h: 0.5, align: "centre", material: {id: "silver"}, shade: "chrome", bevel: 0.04, z: "front"},
-            {kind: "crystal", at: "both", on: "outer", s: -0.85, t: -0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "silver"}, shade: "chrome", z: "front"}
+            {kind: "ellipse", at: "both", on: "outer", s: -0.2, t: 0.04, w: 0.5, h: 0.5, align: "centre", material: {id: "silver"}, shade: "chrome", bevel: 0.04, z: "front"},
+            {kind: "crystal", at: "both", on: "outer", s: -0.8, t: 0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "silver"}, shade: "chrome", z: "front"}
         ],
         lines: [
             {kind: "fringe", side: "inner", length: 0.42, period: 0.075, width: 0.024, colour: "#d8dde3", cord: "#d8dde3"},
@@ -2095,8 +2107,8 @@ var decorations = [
             {side: "outer", inset: -0.14, width: 0.2, free: true, material: {id: "polished-copper"}}
         ],
         parts: [
-            {kind: "ellipse", at: "both", on: "outer", s: -0.35, t: -0.14, w: 0.5, h: 0.5, align: "centre", material: {id: "polished-copper"}, shade: "chrome", bevel: 0.04, z: "front"},
-            {kind: "crystal", at: "both", on: "outer", s: -0.85, t: -0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "polished-copper"}, shade: "chrome", z: "front"}
+            {kind: "ellipse", at: "both", on: "outer", s: -0.2, t: 0.04, w: 0.5, h: 0.5, align: "centre", material: {id: "polished-copper"}, shade: "chrome", bevel: 0.04, z: "front"},
+            {kind: "crystal", at: "both", on: "outer", s: -0.8, t: 0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "polished-copper"}, shade: "chrome", z: "front"}
         ],
         lines: [
             {kind: "fringe", side: "inner", length: 0.42, period: 0.075, width: 0.024, colour: "#c8925a", cord: "#c8925a"},
@@ -2119,8 +2131,8 @@ var decorations = [
             {side: "outer", inset: -0.14, width: 0.2, free: true, material: {id: "black-metal"}}
         ],
         parts: [
-            {kind: "ellipse", at: "both", on: "outer", s: -0.35, t: -0.14, w: 0.5, h: 0.5, align: "centre", material: {id: "black-metal"}, shade: "chrome", bevel: 0.04, z: "front"},
-            {kind: "crystal", at: "both", on: "outer", s: -0.85, t: -0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "black-metal"}, shade: "chrome", z: "front"}
+            {kind: "ellipse", at: "both", on: "outer", s: -0.2, t: 0.04, w: 0.5, h: 0.5, align: "centre", material: {id: "black-metal"}, shade: "chrome", bevel: 0.04, z: "front"},
+            {kind: "crystal", at: "both", on: "outer", s: -0.8, t: 0.04, angle: 90, w: 0.32, h: 0.8, align: "centre", material: {id: "black-metal"}, shade: "chrome", z: "front"}
         ],
         lines: [
             {kind: "fringe", side: "inner", length: 0.42, period: 0.075, width: 0.024, colour: "#202020", cord: "#202020"},
@@ -2150,9 +2162,9 @@ var decorations = [
             {kind: "ellipse", at: "both", on: "inner", s: 0.3, t: -0.32, w: 0.3, h: 0.3, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
             {kind: "ring", at: "between", w: 0.95, h: 0.95, hole: 0.84, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
             {kind: "ellipse", at: "between", w: 0.62, h: 0.62, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
-            {kind: "box", at: "end", s: 1, w: 0.75, h: 2.7, r: 0.1, align: "centre", material: {id: "brown-leather"}, z: "front"},
-            {kind: "box", at: "end", s: 1, w: 0.62, h: 0.78, r: 0.12, align: "centre", material: {id: "polished-gold"}, shade: "chrome", bevel: 0.05, z: "front"},
-            {kind: "lens", at: "end", s: 1, w: 0.42, h: 0.42, align: "centre", colour: "#1fa85a", z: "front"}
+            {kind: "box", at: "end", s: 1.1, w: 0.75, h: 2.7, r: 0.1, align: "centre", material: {id: "brown-leather"}, z: "front"},
+            {kind: "box", at: "end", s: 1.1, w: 0.62, h: 0.78, r: 0.12, align: "centre", material: {id: "polished-gold"}, shade: "chrome", bevel: 0.05, z: "front"},
+            {kind: "lens", at: "end", s: 1.1, w: 0.42, h: 0.42, align: "centre", colour: "#1fa85a", z: "front"}
         ],
         colours: {body: "#7a2a20", edge: "#000000aa", light: "#e3c46a", accent: "#e3c46a"}
       } },
@@ -2271,8 +2283,8 @@ var decorations = [
             {kind: "gem", at: "between", w: 0.52, h: 0.52, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         lines: [
-            {kind: "slats", period: 0.11, amp: 0.28, size: 0.66, width: 0.016, engrave: true, colour: "#6b4c10"},
-            {kind: "slats", period: 0.11, amp: -0.28, size: 0.66, width: 0.016, engrave: true, colour: "#6b4c10"},
+            {kind: "slats", period: 0.11, amp: 0.28, size: 0.64, width: 0.016, engrave: true, colour: "#6b4c10", margin: 0},
+            {kind: "slats", period: 0.11, amp: -0.28, size: 0.64, width: 0.016, engrave: true, colour: "#6b4c10", margin: 0},
             {kind: "wave", period: 0.9, amp: 0.42, width: 0.026, engrave: true, colour: "#6b4c10"},
             {kind: "dots", side: "outer", inset: 0.13, period: 0.13, width: 0.06, colour: "#f6f0e4", metal: 0},
             {kind: "dots", side: "inner", inset: 0.13, period: 0.13, width: 0.06, colour: "#f6f0e4", metal: 0}
@@ -2293,7 +2305,7 @@ var decorations = [
             {kind: "gem", at: "period", period: 0.26, on: "outer", t: -0.1, w: 0.2, h: 0.2, align: "centre", material: {id: "diamond"}, z: "front"},
             {kind: "gem", at: "icons", on: "outer", t: 0.06, w: 0.38, h: 0.38, align: "base", material: {id: "diamond"}, z: "front"},
             {kind: "gem", at: "icons", on: "outer", t: 0.46, w: 0.2, h: 0.2, align: "base", material: {id: "diamond"}, z: "front"},
-            {kind: "gem", at: "both", on: "inner", t: 0.3, w: 0.32, h: 0.32, align: "centre", material: {id: "diamond"}, z: "front"}
+            {kind: "gem", at: "both", on: "inner", t: -0.02, w: 0.32, h: 0.32, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         lines: [
             {kind: "edge", side: "inner", pipe: true, width: 0.07, material: {id: "white-gold"}, gleam: 1.6},
@@ -2312,7 +2324,7 @@ var decorations = [
         body: {fill: "none"},
         parts: [
             {kind: "ring", at: "period", period: 0.62, w: 0.86, h: 0.92, hole: 0.6, align: "centre", material: {id: "gold-leaf"}, shade: "chrome", gleam: 1.9, z: "front"},
-            {kind: "capsule", at: "period", period: 0.62, phase: 0.5, w: 0.5, h: 0.22, align: "centre", material: {id: "polished-gold"}, shade: "chrome", gleam: 2, z: "front"}
+            {kind: "capsule", at: "period", period: 0.62, phase: 0.5, joins: true, w: 0.5, h: 0.22, align: "centre", material: {id: "polished-gold"}, shade: "chrome", gleam: 2, z: "front"}
         ],
         colours: {body: "#c9a54a", edge: "#00000055", light: "#fff2cc", accent: "#f2cf6a"}
       } },
@@ -2332,7 +2344,7 @@ var decorations = [
             {kind: "gem", at: "between", s: -0.52, w: 0.2, h: 0.2, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         lines: [
-            {kind: "slats", period: 0.3, amp: 0.42, size: 0.68, width: 0.035, engrave: true, colour: "#6a3a2e", margin: 0.4}
+            {kind: "slats", period: 0.3, amp: 0.42, size: 0.68, width: 0.035, engrave: true, colour: "#6a3a2e", margin: 0}
         ],
         colours: {body: "#d89a86", edge: "#00000055", light: "#ffe2da", accent: "#f2b8a8"}
       } },
@@ -2388,7 +2400,7 @@ var decorations = [
         ends: {kind: "pill"},
         body: {round: "chrome", coat: 0, gleam: 1.7},
         parts: [
-            {kind: "gem", at: "period", period: 0.46, cut: "baguette", w: 0.4, h: 0.86, align: "centre", material: {id: "sapphire"}, z: "front"}
+            {kind: "gem", at: "period", period: 0.46, margin: 0.9, cut: "baguette", w: 0.4, h: 0.86, align: "centre", material: {id: "sapphire"}, z: "front"}
         ],
         lines: [
             {kind: "middle", offset: 0.5, pipe: true, width: 0.1, material: {id: "blue-gold"}, gleam: 1.9},
@@ -2430,8 +2442,8 @@ var decorations = [
             {side: "middle", width: 1.1, material: {id: "obsidian"}, gloss: true}
         ],
         parts: [
-            {kind: "gem", at: "period", period: 0.22, on: "outer", t: -0.12, w: 0.16, h: 0.16, align: "centre", material: {id: "diamond"}, z: "front"},
-            {kind: "gem", at: "period", period: 0.22, on: "inner", t: -0.12, w: 0.16, h: 0.16, align: "centre", material: {id: "diamond"}, z: "front"},
+            {kind: "gem", at: "period", period: 0.22, margin: 0.62, on: "outer", t: -0.12, w: 0.16, h: 0.16, align: "centre", material: {id: "diamond"}, z: "front"},
+            {kind: "gem", at: "period", period: 0.22, margin: 0.62, on: "inner", t: -0.12, w: 0.16, h: 0.16, align: "centre", material: {id: "diamond"}, z: "front"},
             {kind: "gem", at: "between", cut: "princess", w: 0.46, h: 0.46, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         colours: {body: "#4d4743", edge: "#00000088", light: "#ffffff", accent: "#e8e4dc"}
@@ -2450,8 +2462,8 @@ var decorations = [
             {kind: "gem", at: "between", w: 0.5, h: 0.5, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         lines: [
-            {kind: "slats", period: 0.12, amp: 0.3, size: 0.68, width: 0.02, engrave: true, colour: "#4a4236"},
-            {kind: "slats", period: 0.12, amp: -0.3, size: 0.68, width: 0.02, engrave: true, colour: "#4a4236"},
+            {kind: "slats", period: 0.12, amp: 0.3, size: 0.68, width: 0.02, engrave: true, colour: "#4a4236", margin: 0},
+            {kind: "slats", period: 0.12, amp: -0.3, size: 0.68, width: 0.02, engrave: true, colour: "#4a4236", margin: 0},
             {kind: "wave", period: 0.9, amp: 0.42, width: 0.03, engrave: true, colour: "#4a4236"},
             {kind: "dots", side: "outer", inset: 0.13, period: 0.13, width: 0.055, colour: "#f4eee2", metal: 0},
             {kind: "dots", side: "inner", inset: 0.13, period: 0.13, width: 0.055, colour: "#f4eee2", metal: 0}
@@ -2488,9 +2500,9 @@ var decorations = [
         ends: {kind: "chamfer", size: 0.5},
         body: {round: "chrome", coat: 0, gleam: 1.4, bevel: 0.1},
         parts: [
-            {kind: "gem", at: "period", period: 0.6, cut: "baguette", w: 0.24, h: 0.7, align: "centre", material: {id: "diamond"}, z: "front"},
-            {kind: "gem", at: "period", period: 0.6, phase: 0.5, w: 0.36, h: 0.36, align: "centre", material: {id: "diamond"}, z: "front"},
-            {kind: "gem", at: "both", s: 0.34, cut: "princess", w: 0.62, h: 0.62, align: "centre", material: {id: "diamond"}, z: "front"}
+            {kind: "gem", at: "period", period: 0.6, margin: 1.32, cut: "baguette", w: 0.24, h: 0.7, align: "centre", material: {id: "diamond"}, z: "front"},
+            {kind: "gem", at: "period", period: 0.6, phase: 0.5, margin: 1.38, w: 0.36, h: 0.36, align: "centre", material: {id: "diamond"}, z: "front"},
+            {kind: "gem", at: "both", s: 0.86, cut: "princess", w: 0.62, h: 0.62, align: "centre", material: {id: "diamond"}, z: "front"}
         ],
         lines: [
             {kind: "middle", offset: 0.45, pipe: true, width: 0.07, material: {id: "brushed-platinum"}, gleam: 1.6},
@@ -2916,7 +2928,7 @@ var materials = [
     {id: "perforated-deck", name: "Perforated Deck", texture: "perforated", group: "metal", relief: 0.7, metal: 1, rough: 0.55},
     {id: "carbon-weave", name: "Carbon Weave", texture: "carbon", group: "metal", relief: 0.45, metal: 0.25, rough: 0.35, coat: 1},
     {id: "console-plastic", name: "Console Plastic", texture: "console-plastic", group: "metal", relief: 0.2, metal: 0, rough: 0.18},
-    {id: "iridescent-shell", name: "Iridescent Shell", texture: "iridescent", group: "metal", relief: 0.4, metal: 0, rough: 0.55},
+    {id: "iridescent-shell", name: "Iridescent Shell", texture: "iridescent", group: "metal", relief: 0.4, metal: 0, rough: 0.55, grain: "along"},
     {id: "dark-walnut", name: "Dark Walnut", texture: "walnut", group: "natural", relief: 0.45, metal: 0, rough: 0.75, grain: "vertical"},
     {id: "cherry-wood", name: "Cherry Wood", texture: "warm-wood", group: "natural", relief: 0.45, metal: 0, rough: 0.75, grain: "vertical"},
     {id: "bamboo", name: "Bamboo", texture: "bamboo", group: "natural", relief: 0.6, metal: 0, rough: 0.75, grain: "vertical"},
@@ -2926,7 +2938,7 @@ var materials = [
     {id: "parchment", name: "Parchment", texture: "parchment", group: "natural", relief: 0.5, metal: 0, rough: 0.75},
     {id: "velvet", name: "Velvet", texture: "velvet", group: "natural", relief: 0.4, metal: 0, rough: 0.75},
     {id: "moss", name: "Moss", texture: "moss", group: "natural", relief: 0.7, metal: 0, rough: 0.75},
-    {id: "gilded-porcelain", name: "Gilded Porcelain", texture: "gilded-porcelain", group: "natural", relief: 0.35, metal: 0, rough: 0.55},
+    {id: "gilded-porcelain", name: "Gilded Porcelain", texture: "gilded-porcelain", group: "natural", relief: 0.35, metal: 0, rough: 0.55, grain: "along"},
     {id: "moroccan-mosaic", name: "Moroccan Mosaic", texture: "mosaic", group: "natural", relief: 0.45, metal: 0, rough: 0.85},
     {id: "azure-tiles", name: "Azure Tiles", texture: "azure-tiles", group: "natural", relief: 0.5, metal: 0, rough: 0.85},
     {id: "oak-bark", name: "Oak Bark", texture: "bark-oak", group: "natural", relief: 0.85, metal: 0, rough: 0.75, grain: "vertical"},

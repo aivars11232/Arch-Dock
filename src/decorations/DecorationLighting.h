@@ -10,6 +10,7 @@
 #include <QVector2D>
 #include <QVector3D>
 
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -27,14 +28,25 @@ struct DecorationBake
     // "base" (the decoration's surfaces, lit, with the shadow it casts) and
     // one picture per group of lights ("lights", "stars", "starsB",
     // "blinkA", "blinkB", "arcs") holding that group's light and halo, so a
-    // group can pulse or blink on its own over the base.
+    // group can pulse or blink on its own over the base. And "shine" where the
+    // scene asks for it: a veil of light over all it covers, to light it up by.
     QHash<QString, QImage> layers;
     // Where each picture lies in the whole (device pixels from the bounds'
     // corner): the base covers it all (cut to an outline, only the
     // outline's box: DecorationBaker), a group's lights only as far as
-    // their halo reaches.
-    QHash<QString, QRect> rects;
+    // their halo reaches. A part's own pictures laid into the whole's
+    // (DecorationBaker) may lie between its pixels.
+    QHash<QString, QRectF> rects;
     QString error;
+};
+
+// The base a loop's last frame got, and what it was lit from: the next one's is
+// the same where nothing but lights have moved (a light that `streams` leaves
+// what it runs over as it is).
+struct DecorationStill
+{
+    std::array<std::size_t, 2> key{};
+    QImage base;
 };
 
 // Lights a decoration's scene, as DecorationScene.js makes it, per pixel:
@@ -54,10 +66,18 @@ struct DecorationBake
 // whether the pictures are still wanted; when it says no, the bake stops
 // with the error "cancelled". `icons` are the pictures the elements shaped as
 // icons (their `icon`) take their outlines and colours from, each the one its
-// `piece` counts to, or the first.
+// `piece` counts to, or the first. `still` is handed from one frame of a loop
+// to the next.
 DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal scale,
                               qsizetype maximumPixels = 3'000'000,
-                              const std::function<bool()> &cancelled = {}, const QList<QImage> &icons = {});
+                              const std::function<bool()> &cancelled = {}, const QList<QImage> &icons = {},
+                              DecorationStill *still = nullptr);
+
+// The pictures made as many `times` smaller, `times` x `times` of their
+// pixels, and a little of those round them, averaged into each one: lit so much
+// finer than they are shown, the glints and the outlines have no steps and no
+// loose pixels. Each keeps its place, on whole pixels.
+DecorationBake averaged(DecorationBake bake, int times);
 
 // A decoration's surfaces before any light, for a renderer that lights them
 // itself (a 3D scene, as it turns): the same stacked field bakeDecoration
@@ -120,8 +140,10 @@ struct DecorationSurface
 // changed (`adjust`), as bakeDecoration colours an element. An albedo with
 // no picture is its plain colour. And the material's heights
 // (deco-<texture>-height.png), grey, or a null picture when it has none.
+// What a picture leaves clear is black, or clear still when it is wanted cut
+// out.
 QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albedo, const QJsonObject &recolour,
-                      const QJsonObject &adjust);
+                      const QJsonObject &adjust, bool cutOut = false);
 QImage materialHeights(const QString &materialDirectory, const QString &texture);
 
 // The decoration's surfaces as bakeDecoration stacks them, unlit; for a solid

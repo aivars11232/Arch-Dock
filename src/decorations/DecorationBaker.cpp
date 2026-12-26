@@ -46,12 +46,20 @@ QString folderOf(const QUrl &url)
 // one, so a whole loop stays a few megabytes.
 constexpr qsizetype stillPixels = 3'000'000;
 constexpr qsizetype framePixels = 1'200'000;
+// Pictures are lit this many times finer than shown, to be averaged, up to so
+// many pixels: the few of a small one at once; a larger one's after its plain
+// one has shown, and a whole loop's as long as that is a few seconds' work.
+constexpr int finerTimes = 2;
+constexpr double finePixelsAtOnce = 120'000;
+constexpr double finePixels = 1'600'000;
+constexpr double fineLoopPixels = 16'000'000;
 
 struct Request
 {
     QString input;
     QString directory;
     qreal scale = 1;
+    bool finer = false;
     bool relief = false;
     qreal underside = 0;
     int triangles = 60000;
@@ -66,13 +74,14 @@ struct Request
 };
 
 void deliver(const Request &request, int index, int count, qreal loop, const DecorationBaker::Fitted &fitted,
-             const DecorationBaker::Places &places, const ArchDock::DecorationBake &bake)
+             const DecorationBaker::Places &places, const ArchDock::DecorationBake &bake,
+             DecorationBaker::Pass pass = DecorationBaker::Pass::Only)
 {
     QMetaObject::invokeMethod(
         QCoreApplication::instance(),
-        [request, index, count, loop, fitted, places, bake]() {
+        [request, index, count, loop, fitted, places, bake, pass]() {
             if (request.baker)
-                request.baker->acceptFrame(request.generation, index, count, loop, fitted, places, bake);
+                request.baker->acceptFrame(request.generation, index, count, loop, fitted, places, bake, pass);
         },
         Qt::QueuedConnection);
 }
@@ -109,11 +118,23 @@ void deliverSolid(const Request &request, qreal halfWidth, const DecorationBaker
 // The places a scene names (DecorationScene.js).
 DecorationBaker::Places placesIn(const QJsonObject &scene)
 {
+    QVariantList buttons;
+    for (const QJsonValue &value : scene.value(QLatin1String("apart")).toArray())
+    {
+        QJsonObject button = value.toObject();
+        button.remove(QLatin1String("elements"));
+        buttons.append(button.toVariantMap());
+    }
     return {scene.value(QLatin1String("launcher")).toVariant(),
             scene.value(QLatin1String("lightSpots")).toArray().toVariantList(),
             scene.value(QLatin1String("blades")).toArray().toVariantList(),
-            scene.value(QLatin1String("buttons")).toVariant()};
+            scene.value(QLatin1String("buttons")).toVariant(),
+            buttons};
 }
+
+// The names of the pictures of a bar's button that has its own (`button-0`,
+// and `button-0:lights` for a group of its lights).
+const QLatin1String buttonPicture("button-");
 
 // How high a surface stands round a point (path pixels): the highest it is
 // within a third of the band's half width, where an icon's foot rests.
@@ -319,7 +340,7 @@ void cutToOutline(ArchDock::DecorationBake &bake, const QPainterPath &outline)
         if (picture.isNull()) continue;
         if (picture.format() != QImage::Format_ARGB32_Premultiplied)
             picture = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        const QRect rect = bake.rects.value(layer.key());
+        const QRect rect = bake.rects.value(layer.key()).toRect();
         // Path pixels to this picture's own: from the bounds' corner, at the
         // pictures' scale, less where the picture lies in the whole.
         const QTransform toPicture = QTransform::fromTranslate(-bake.bounds.x(), -bake.bounds.y())
@@ -408,10 +429,67 @@ struct Loop
     QList<QImage> icons;
     QPainterPath outline;
     int frames = 0, next = 0;
+    // How many times finer than shown its pictures are lit, and which these are.
+    int times = 1;
+    DecorationBaker::Pass pass = DecorationBaker::Pass::Only;
     qreal length = 0;
     DecorationBaker::Fitted fitted;
     QJsonValue bounds;
+    // The buttons with pictures of their own as they were last lit, and what of.
+    QList<std::pair<QJsonObject, ArchDock::DecorationBake>> buttons;
+    ArchDock::DecorationStill still;
 };
+
+// How many pixels a scene has, lit the finer way.
+double finerPixelsOf(const QJsonObject &scene, qreal scale)
+{
+    const QJsonObject box = scene.value(QLatin1String("bounds")).toObject();
+    return box.value(QLatin1String("width")).toDouble() * box.value(QLatin1String("height")).toDouble()
+        * scale * scale * finerTimes * finerTimes;
+}
+
+// A scene lit `times` finer than it is shown, and averaged.
+ArchDock::DecorationBake lit(const Loop &loop, const QJsonObject &scene, qreal scale, int times, qsizetype pixels,
+                             const std::function<bool()> &cancelled, ArchDock::DecorationStill *still = nullptr)
+{
+    return ArchDock::averaged(ArchDock::bakeDecoration(scene, loop.request.directory + QStringLiteral("/materials"), scale * times,
+                                                       pixels * times * times, cancelled, loop.icons, still), times);
+}
+
+// A bar's buttons apart from the rest (`apart`, DecorationScene.buttonsApart):
+// each lit by itself into pictures of its own, which move under the pointer,
+// and laid into the whole's. One that stays as it is through a loop is lit once.
+bool bakeButtons(Loop &loop, QJsonObject scene, ArchDock::DecorationBake &whole, const std::function<bool()> &cancelled)
+{
+    const QJsonArray apart = scene.take(QLatin1String("apart")).toArray();
+    scene.insert(QStringLiteral("shine"), true);
+    for (qsizetype k = 0; k < apart.size(); ++k)
+    {
+        const QJsonObject own = apart.at(k).toObject();
+        if (k == loop.buttons.size()) loop.buttons.append(std::pair(QJsonObject(), ArchDock::DecorationBake()));
+        auto &[made, bake] = loop.buttons[k];
+        if (made != own)
+        {
+            scene.insert(QStringLiteral("elements"), own.value(QLatin1String("elements")));
+            scene.insert(QStringLiteral("bounds"), own.value(QLatin1String("bounds")));
+            const bool finer = loop.request.finer && finerPixelsOf(scene, whole.scale) <= finePixelsAtOnce;
+            bake = lit(loop, scene, whole.scale, finer ? finerTimes : loop.times, framePixels, cancelled);
+            made = own;
+        }
+        if (bake.error == QLatin1String("cancelled")) return false;
+        const QPointF corner = QPointF(bake.bounds.topLeft() - whole.bounds.topLeft()) * whole.scale;
+        const qreal larger = whole.scale / bake.scale;
+        for (auto it = bake.layers.cbegin(); it != bake.layers.cend(); ++it)
+        {
+            const QString name = buttonPicture + QString::number(k)
+                + (it.key() == QLatin1String("base") ? QString() : QLatin1Char(':') + it.key());
+            const QRectF rect = bake.rects.value(it.key());
+            whole.layers.insert(name, it.value());
+            whole.rects.insert(name, QRectF(rect.topLeft() * larger + corner, rect.size() * larger));
+        }
+    }
+    return true;
+}
 
 // One frame, handed back as soon as it is lit. The next is a job of its own,
 // at the end of the queue: another panel's first picture, or an icon, does
@@ -447,14 +525,30 @@ void bakeFrame(ArchDock::DecorationScripts &scripts, Loop loop)
         scene.insert(QStringLiteral("bounds"), loop.bounds);
     }
     const DecorationBaker::Places places = placesIn(scene);
-    ArchDock::DecorationBake lit = ArchDock::bakeDecoration(
-        scene, request.directory + QStringLiteral("/materials"), request.scale, loop.frames ? framePixels : stillPixels,
-        cancelled, loop.icons);
-    if (lit.error == QLatin1String("cancelled")) return;
-    if (!loop.outline.isEmpty() && lit.error.isEmpty()) cutToOutline(lit, loop.outline);
+    if (request.finer && loop.next == 0 && loop.pass == DecorationBaker::Pass::Only)
+    {
+        const double pixels = finerPixelsOf(scene, request.scale), all = pixels * std::max(1, loop.frames);
+        if (all <= finePixelsAtOnce) loop.times = finerTimes;
+        else if (pixels <= finePixels && all <= fineLoopPixels) loop.pass = DecorationBaker::Pass::First;
+    }
+    ArchDock::DecorationBake frame = lit(loop, scene, request.scale, loop.times, loop.frames ? framePixels : stillPixels,
+                                         cancelled, loop.frames ? &loop.still : nullptr);
+    if (frame.error == QLatin1String("cancelled")) return;
+    if (frame.error.isEmpty() && !bakeButtons(loop, scene, frame, cancelled)) return;
+    if (!loop.outline.isEmpty() && frame.error.isEmpty()) cutToOutline(frame, loop.outline);
     const int count = std::max(1, loop.frames);
-    deliver(request, loop.next, count, loop.length, loop.fitted, places, lit);
-    if (++loop.next >= count || !lit.error.isEmpty()) return;
+    deliver(request, loop.next, count, loop.length, loop.fitted, places, frame, loop.pass);
+    if (!frame.error.isEmpty()) return;
+    if (++loop.next >= count)
+    {
+        if (loop.pass != DecorationBaker::Pass::First) return;
+        // All of them once more, finer.
+        loop.pass = DecorationBaker::Pass::Finer;
+        loop.times = finerTimes;
+        loop.next = 0;
+        loop.buttons.clear();
+        loop.still = {};
+    }
     ArchDock::DecorationWorker::post([loop](ArchDock::DecorationScripts &later) { bakeFrame(later, loop); });
 }
 
@@ -607,6 +701,14 @@ void DecorationBaker::setScale(qreal scale)
     schedule();
 }
 
+void DecorationBaker::setFiner(bool finer)
+{
+    if (m_finer == finer) return;
+    m_finer = finer;
+    emit inputChanged();
+    schedule();
+}
+
 void DecorationBaker::setRelief(bool relief)
 {
     if (m_relief == relief) return;
@@ -653,8 +755,11 @@ void DecorationBaker::setBusy(bool busy)
 void DecorationBaker::clearPictures(const QString &error)
 {
     m_frames.clear();
+    m_finerFrames.clear();
+    m_refining = false;
     m_bounds = QRectF();
     m_layers.clear();
+    m_buttonPictures.clear();
     m_frameCount = 0;
     m_loop = 0;
     m_fitted = {};
@@ -701,6 +806,7 @@ void DecorationBaker::start()
     }
     const QString text = QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))
                          + QLatin1Char('|') + QString::number(m_scale) + QLatin1Char('|') + m_directory.toString()
+                         + (m_finer ? QStringLiteral("|finer") : QString())
                          + (m_relief ? QStringLiteral("|solid|%1|%2").arg(m_underside).arg(m_triangles) : QString())
                          + (themed ? QStringLiteral("|icons|%1").arg(ArchDock::IconThemeWatch::instance().revision())
                                    : QString());
@@ -721,6 +827,7 @@ void DecorationBaker::start()
     request.input = QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact));
     request.directory = folderOf(m_directory);
     request.scale = m_scale;
+    request.finer = m_finer && m_scale < 1.5;
     request.relief = m_relief;
     request.underside = m_underside;
     request.triangles = m_triangles;
@@ -744,7 +851,7 @@ void DecorationBaker::start()
 }
 
 void DecorationBaker::acceptFrame(int generation, int index, int count, qreal loop, const Fitted &fitted,
-                                  const Places &places, const ArchDock::DecorationBake &bake)
+                                  const Places &places, const ArchDock::DecorationBake &bake, Pass pass)
 {
     // Only the newest settings' pictures are kept.
     takeNewSettings();
@@ -755,9 +862,12 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
         clearPictures(bake.error);
         return;
     }
-    if (index == 0)
+    QList<ArchDock::DecorationBake> &frames = pass == Pass::Finer ? m_finerFrames : m_frames;
+    if (index == 0) m_finerFrames.clear();
+    if (index == 0 && pass != Pass::Finer)
     {
         m_frames.clear();
+        m_refining = pass == Pass::First;
         m_surface.reset();
         m_solid.reset();
         m_tubes.reset();
@@ -770,31 +880,53 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
         m_places = places;
         m_error.clear();
     }
-    else if (index != m_frames.size())
+    else if (index != frames.size())
     {
         return;
     }
     ArchDock::DecorationBake frame = bake;
     // A picture no different from the first frame's is the first frame's,
     // so a loop keeps one copy of what does not move.
-    if (!m_frames.isEmpty())
+    if (!frames.isEmpty())
         for (auto it = frame.layers.begin(); it != frame.layers.end(); ++it)
         {
-            const ArchDock::DecorationBake &first = m_frames.constFirst();
+            const ArchDock::DecorationBake &first = frames.constFirst();
             const auto same = first.layers.constFind(it.key());
             if (same != first.layers.constEnd() && first.rects.value(it.key()) == frame.rects.value(it.key()) && *same == *it)
                 *it = *same;
         }
-    m_frames.append(frame);
-    const bool complete = m_frames.size() >= m_frameCount;
-    // The first frame shows at once; the others when the loop is whole.
-    if (index != 0 && !complete) return;
+    frames.append(frame);
+    const bool complete = frames.size() >= m_frameCount;
+    // The first frame shows at once; the others when the loop is whole, and
+    // finer ones when all of them are.
+    if ((index != 0 || pass == Pass::Finer) && !complete) return;
+    if (pass == Pass::Finer)
+    {
+        m_frames = std::exchange(m_finerFrames, {});
+        m_pictureScale = bake.scale;
+        m_refining = false;
+    }
     QStringList names;
     for (const ArchDock::DecorationBake &each : std::as_const(m_frames))
         for (auto it = each.layers.cbegin(); it != each.layers.cend(); ++it)
             if (it.key() != QLatin1String("base") && !names.contains(it.key())) names.append(it.key());
     names.sort();
-    m_layers = names;
+    // A button's own pictures go with that button.
+    m_layers = names.filter(QRegularExpression(QStringLiteral("^(?!%1)").arg(buttonPicture)));
+    m_buttonPictures.clear();
+    for (qsizetype k = 0; k < m_places.apart.size(); ++k)
+    {
+        const QString picture = buttonPicture + QString::number(k);
+        QStringList lights;
+        for (const QString &name : std::as_const(names))
+            if (name.startsWith(picture + QLatin1Char(':')) && !name.endsWith(QLatin1String(":shine")))
+                lights.append(name.mid(picture.size() + 1));
+        const bool moving = std::any_of(names.cbegin(), names.cend(), [this, &picture](const QString &name) {
+            return name.startsWith(picture) && layerKeys(name).size() > 1; });
+        QVariantMap own = m_places.apart.at(k).toMap();
+        own.insert({{QStringLiteral("picture"), picture}, {QStringLiteral("lights"), lights}, {QStringLiteral("moving"), moving}});
+        m_buttonPictures.append(own);
+    }
     if (complete) setBusy(false);
     ++m_revision;
     emit baked();
@@ -811,6 +943,8 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const Places 
     m_surface = surface;
     m_solid = solid;
     m_tubes = tubes;
+    m_refining = false;
+    m_finerFrames.clear();
     m_iconHeights = iconHeights;
     m_reliefBase = surface->levelMost;
     m_reliefTop = surface->levelTop;
@@ -821,6 +955,7 @@ void DecorationBaker::acceptSolid(int generation, qreal halfWidth, const Places 
     m_fitted = {};
     m_fitted.halfWidth = halfWidth;
     m_places = places;
+    m_buttonPictures.clear();
     m_error.clear();
     QStringList names = surface->lights.keys();
     names.sort();
@@ -878,6 +1013,25 @@ QRectF DecorationBaker::lightRect(const QString &name) const
     return QRectF(light->rect.x() / w, light->rect.y() / h, light->rect.width() / w, light->rect.height() / h);
 }
 
+QString DecorationBaker::colourOf(const QVariantMap &surface) const
+{
+    const QJsonObject asked = QJsonObject::fromVariantMap(surface);
+    const QImage picture = ArchDock::materialAlbedo(folderOf(m_directory) + QStringLiteral("/materials"),
+                                                    asked.value(QLatin1String("albedo")).toObject(),
+                                                    asked.value(QLatin1String("recolour")).toObject(),
+                                                    asked.value(QLatin1String("adjust")).toObject(), true);
+    // The mean of what is seen of it.
+    qint64 sum[3] = {0, 0, 0}, seen = 0;
+    for (int y = 0; y < picture.height(); ++y)
+        for (const uchar *pixel = picture.constScanLine(y), *end = pixel + picture.width() * 4; pixel != end; pixel += 4)
+        {
+            for (int k = 0; k < 3; ++k) sum[k] += pixel[k] * pixel[3];
+            seen += pixel[3];
+        }
+    seen = std::max<qint64>(1, seen);
+    return QColor(int(sum[0] / seen), int(sum[1] / seen), int(sum[2] / seen)).name();
+}
+
 QImage DecorationBaker::layerImage(const QString &name, int frame) const
 {
     if (m_frames.isEmpty()) return {};
@@ -887,7 +1041,7 @@ QImage DecorationBaker::layerImage(const QString &name, int frame) const
 QRectF DecorationBaker::layerRect(const QString &name, int frame) const
 {
     if (m_frames.isEmpty() || m_pictureScale <= 0) return {};
-    const QRect rect = m_frames.at(std::clamp(frame, 0, int(m_frames.size()) - 1)).rects.value(name);
+    const QRectF rect = m_frames.at(std::clamp(frame, 0, int(m_frames.size()) - 1)).rects.value(name);
     return QRectF(rect.x() / m_pictureScale, rect.y() / m_pictureScale, rect.width() / m_pictureScale,
                   rect.height() / m_pictureScale);
 }

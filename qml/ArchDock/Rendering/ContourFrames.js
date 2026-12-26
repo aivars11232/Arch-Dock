@@ -33,10 +33,13 @@
 //              anchor: "period" | "icons" | "between" | "middle" | "ends" |
 //              "at", at: [fractions] }
 //   ends: { kind: "square" | "chamfer" | "pill" | "point" | "block" |
-//           "broken", size, depth, outer: true, inner: true, start, end,
-//           cut } how an open band ends; `start` and `end` may each say
+//           "broken" | "limbs", size, depth, outer: true, inner: true, start,
+//           end, cut } how an open band ends; `start` and `end` may each say
 //           otherwise for one end, `cut` for the ends where the band is cut
-//           into segments
+//           into segments; "limbs": it goes on in the branches of its parts
+//           that are `ofBody`. `runsOn`: a round body goes on as it is
+//           into what stands at that end (a shaft into its base), its end
+//           not rounded off
 //   segments: { kind: "none" | "icons", gap, colours } the band cut between
 //             icons
 //   sway: { amp, period, phase } the band's middle swinging from side to
@@ -58,7 +61,8 @@
 //             at: "middle" | "start" | "end" | "both" | "icons" |
 //             "between" | "at" | "period", where, period, every, alternate,
 //             s, t, on: "outer" | "inner", align, w, h, top, r, chamfer,
-//             angle, points, from, to, width, length, tip, bend, forks,
+//             angle, points, from, to, width, length, tip, bend, slim, forks,
+//             ofBody, seat,
 //             fill, material, glow, stroke, gradient, opacity, z, shade, dim,
 //             depth, bevel, colour, ink, sheen, covers, opens }] pieces standing on or round
 //           the band (a nacelle, a dome, a twig, a hilt); a "lens" is a glowing glass
@@ -68,7 +72,8 @@
 //           "gem" a cut stone, its facets drawn from its colour (or its
 //           material's): `cut` "brilliant" (round), "princess" (square),
 //           "baguette" (a long step cut) or "cabochon" (a polished dome),
-//           and `halo` a ring of that many small diamonds round it
+//           and `halo` a ring of that many small diamonds round it; a
+//           "branch" that is `ofBody` is of one piece with the band
 //   lines: [{ kind: "loop" | "middle" | "edge" | "brackets" | "spiral" |
 //             "wave" | "dots" | "stars" | "slats" | "ends" | "windows" |
 //             "chips" | "streaks" | "plait" | "tendrils" | "bristles" |
@@ -154,7 +159,7 @@ function normalizedContour(raw) {
     const endSpec = function(value, fallback) {
         const source = Object.assign({}, fallback, value || ({}))
         return { kind: String(source.kind || "square"), size: clamp(finite(source.size, 1), 0, 20),
-                 depth: clamp(finite(source.depth, 1.6), 0, 4),
+                 depth: clamp(finite(source.depth, 1.6), 0, 4), runsOn: source.runsOn === true,
                  outer: source.outer !== false, inner: source.inner !== false }
     }
     const both = endSpec(ends, {})
@@ -360,6 +365,8 @@ function edgesAt(contour, s, run, length, closed, slots, halfWidth, still) {
             const shaped = function(offset, applies) {
                 if (!applies) return offset
                 if (spec.kind === "chamfer") return Math.min(offset, Math.max(0, offset - spec.size + e))
+                // Dividing into limbs, its own end round between them.
+                if (spec.kind === "limbs") return offset * Math.sqrt(1 - Math.pow(clamp(2 * (1 - e / Math.max(0.05, spec.size)), 0, 1), 2))
                 if (spec.kind === "point") return Math.min(offset, offset * clamp(e / Math.max(0.05, spec.size), 0, 1))
                 if (spec.kind === "pill") {
                     // A half circle as wide as the band at its end.
@@ -479,12 +486,27 @@ function ribbon(path) {
     }
 }
 
-// Sample positions along a run, no further apart than `step`.
-function runSamples(run, step) {
+// Sample positions along a run, no further apart than `step`. With the
+// decoration given, as close together round a round end as its edge turns
+// there, and one at the very corner of a slanted or pointed one.
+function runSamples(run, step, decoration, halfWidth) {
     const count = Math.max(2, Math.ceil((run.to - run.from) / Math.max(0.25, step)) + 1)
     const samples = []
     for (let index = 0; index < count; ++index) samples.push(run.from + (run.to - run.from) * index / (count - 1))
-    return samples
+    if (!decoration || !run.open) return samples
+    const more = []
+    for (const atEnd of [false, true]) {
+        const spec = endOf(decoration, run, atEnd), place = function(from) { return atEnd ? run.to - from * halfWidth : run.from + from * halfWidth }
+        if (spec.kind === "pill") {
+            const base = Math.max(decoration.outer.base, decoration.inner.base)
+            for (let k = 1; k < 12; ++k) more.push(place(base * (1 - Math.cos(Math.PI / 24 * k))))
+        } else if (spec.kind === "chamfer" || spec.kind === "point") {
+            more.push(place(spec.size))
+        }
+    }
+    return samples.concat(more).filter(function(s) { return s >= run.from && s <= run.to })
+        .sort(function(a, b) { return a - b })
+        .filter(function(s, k, all) { return k === 0 || s - all[k - 1] > 1e-3 })
 }
 
 // Whether `s` lies within `radius` of an icon's place.
@@ -595,8 +617,109 @@ const RUNES = [
 // The lines a decoration draws, in (s, t) for each run: [{ points: [[s, t]],
 // closed, width, colour, kind, dash, ... }], s in path units, t and widths
 // in half-widths. `fill` marks a closed shape to fill (a window, a display
-// block), `clip` one to keep inside the band, `fade` one that fades out
-// along its length, `outline` a strand's darker rim.
+// block), `clip` one to keep inside the band, `fade` how far from its start
+// and its end one draws out to a point ([start, end], half-widths), `outline`
+// a strand's darker rim.
+
+// How the end of an open run is shaped (`ends` of the contour).
+function endOf(decoration, run, atEnd) {
+    const ends = decoration.ends
+    return atEnd ? (run.endCut ? ends.cut : ends.end) : run.startCut ? ends.cut : ends.start
+}
+// Whether the band's two edges run on into each other round that end.
+function endsRound(spec) { return spec.outer && spec.inner && (spec.kind === "pill" || spec.kind === "chamfer" || spec.kind === "point") }
+// The line a decoration draws like this one on the band's other side, or null.
+function otherSide(decoration, line) {
+    if (line.dash) return null
+    const mirrored = function(other) {
+        if (line.kind === "dots" && (line.side || "middle") + (other.side || "middle") !== "middlemiddle")
+            return line.side === "outer" && other.side === "inner" || line.side === "inner" && other.side === "outer"
+        return line.kind === "edge" ? (line.side === "inner") !== (other.side === "inner")
+                                    : finite(line.offset, 0) !== 0 && finite(line.offset, 0) === -finite(other.offset, 0) }
+    const same = ["width", "colour", "material", "pipe", "engrave", "gleam", "dash", "margin", "inset", "period", "avoid"]
+    return decoration.lines.find(function(other) {
+        return other !== line && other.kind === line.kind && mirrored(other)
+            && same.every(function(key) { return JSON.stringify(other[key]) === JSON.stringify(line[key]) }) }) || null
+}
+// How far in from an end shaped so, `halfDeep` of the band there, a line on its
+// edge bends round it: where that draws out to a point, having none to run on to.
+function bendOf(spec, halfDeep) {
+    return spec.kind === "pill" ? 1.4 * halfDeep : spec.kind === "chamfer" ? 1.4 * spec.size : spec.kind === "point" ? Math.min(0.8, spec.size) : 0
+}
+// A line `t` from the band's middle turned round an end of the band to the
+// other side, as that is shaped: its points from the one to the other, [how far
+// in from the end, t], in half-widths.
+function turnedRound(spec, base, t) {
+    const inset = Math.max(0, base - t), points = []
+    if (spec.kind === "pill") {
+        for (let k = 0; k <= 16; ++k) points.push([base - t * Math.sin(Math.PI * k / 16), t * Math.cos(Math.PI * k / 16)])
+    } else if (spec.kind === "chamfer") {
+        const across = base - spec.size - 0.414 * inset
+        points.push([spec.size + 0.414 * inset, t])
+        if (across > 0) points.push([inset, across], [inset, -across])
+        else points.push([inset - across, 0])
+        points.push([spec.size + 0.414 * inset, -t])
+    } else {
+        const drop = inset * Math.hypot(1, base / Math.max(0.05, spec.size))
+        points.push([spec.size * (t + drop) / base, t], [spec.size * drop / base, 0], [spec.size * (t + drop) / base, -t])
+    }
+    return points
+}
+// How far from its middle a band reaches that lies `inset` within the outline,
+// `from` in from an end shaped so: below 0 where it has ended.
+function roomInside(spec, base, inset, from) {
+    const deep = base - inset
+    if (spec.kind === "pill") return from >= base ? deep : from < inset ? -1 : Math.sqrt(Math.max(0, deep * deep - (base - from) * (base - from)))
+    if (spec.kind === "chamfer") return from < inset ? -1 : Math.min(deep, base - spec.size + from - 1.414 * inset)
+    return deep
+}
+// How far from its middle a field `span` wide of an engraved open band reaches
+// at a place along it: it ends as the band does.
+function roomInField(start, end, run, base, span, s, halfWidth) {
+    return Math.min(roomInside(start, base, base - span, (s - run.from) / halfWidth), roomInside(end, base, base - span, (run.to - s) / halfWidth))
+}
+// The points of a line `inset` within the band's outline all the way round it,
+// from the middle of its start by the outer edge to its end and back.
+function roundTheBand(decoration, run, inset, samples, edge, halfWidth) {
+    const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+    const turned = function(spec) { return turnedRound(spec, Math.min(decoration.outer.base, decoration.inner.base),
+                                                       Math.min(decoration.outer.base, decoration.inner.base) - inset) }
+    const first = turned(start), last = turned(end)
+    const from = run.from + first[0][0] * halfWidth, to = run.to - last[0][0] * halfWidth
+    const between = samples.filter(function(s) { return s > from && s < to })
+    const upper = first.filter(function(p) { return p[1] > 0 }).reverse(), lower = first.filter(function(p) { return p[1] < 0 }).reverse()
+    const tip = [run.from + Math.min.apply(null, first.map(function(p) { return p[0] })) * halfWidth, 0]
+    const at = function(p) { return [run.from + p[0] * halfWidth, p[1]] }
+    return [tip].concat(upper.map(at), between.map(function(s) { return [s, edge(s).outer - inset] }),
+                        last.map(function(p) { return [run.to - p[0] * halfWidth, p[1]] }),
+                        between.slice().reverse().map(function(s) { return [s, inset - edge(s).inner] }), lower.map(at))
+}
+// How much of a plait's swing its strands have at `u` (0 to 1) along a run
+// `long`: at an open one's ends they gather, and open out from there evenly.
+function gathered(line, run, u, long, halfWidth) {
+    return run.open ? Math.sin(Math.PI / 2 * clamp(Math.min(u, 1 - u) * long / (finite(line.gather, 1.2) * halfWidth), 0, 1)) : 1
+}
+// Where the strands of a plait lie at `s` along a run, in half-widths across
+// the band, or null where it has none.
+function strandsAt(line, run, s, halfWidth) {
+    const strands = Math.max(2, Math.min(4, Math.round(finite(line.strands, 2))))
+    const period = Math.max(0.5, finite(line.period, 3)) * halfWidth
+    const margin = run.open ? finite(line.margin, 0.3) * halfWidth : 0
+    const from = run.from + margin, long = run.to - margin - from
+    if (!(long > 1) || s < from || s > from + long) return null
+    const waves = run.open ? long / period : Math.max(1, Math.round(long / period)), u = (s - from) / long
+    const amp = finite(line.amp, 0.6) * gathered(line, run, u, long, halfWidth)
+    const places = []
+    for (let k = 0; k < strands; ++k) places.push(finite(line.offset, 0) + amp * Math.sin(2 * Math.PI * (waves * u + k / strands)))
+    return places
+}
+// The outermost strand on one side of the band (`sign` 1 for its outer one)
+// where a decoration is nothing but a plait, else null.
+function outmostStrand(decoration, run, s, halfWidth, sign) {
+    const plait = decoration.body.fill === "none" ? decoration.lines.find(function(line) { return line.kind === "plait" }) : null
+    const places = plait ? strandsAt(plait, run, s, halfWidth) : null
+    return places ? { t: sign * Math.max.apply(null, places.map(function(t) { return sign * t })), half: finite(plait.width, 0.08) / 2 } : null
+}
 // A footprint's strength as a walk passes: it appears as the walker sets
 // foot there and fades over the next strides; `u` is how far the walk has
 // gone past it, in its share of the strides shown at once.
@@ -612,14 +735,14 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
     // turn; a sway rocks a plait's strands back and forth.
     const flow = motion && motion.flow !== undefined ? motion.flow : 0
     const rock = motion && motion.sway !== undefined ? 2 * Math.PI * motion.swayAmount * Math.sin(motion.sway) : 0
-    const result = []
+    const result = [], bodiless = decoration.body.fill === "none"
     for (const line of decoration.lines) {
         const before = result.length
         const width = finite(line.width, 0.08)
         const colour = line.colour || (line.kind === "spiral" || line.kind === "wave" ? decoration.colours.accent : decoration.colours.light)
         const inset = finite(line.inset, 0.3)
         for (const run of runs) {
-            const samples = runSamples(run, step)
+            const samples = runSamples(run, step, decoration, halfWidth)
             const edge = function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth) }
             const stillEdge = function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth, true) }
             const across = function(s) {
@@ -641,26 +764,102 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                 }
             } else if (line.kind === "middle") {
                 const shift = finite(line.offset, 0)
+                const other = run.open && endsRound(endOf(decoration, run, false)) && endsRound(endOf(decoration, run, true))
+                    ? otherSide(decoration, line) : null
+                if (other) {
+                    // One either side: they turn round the band's ends into
+                    // each other.
+                    if (shift < 0) continue
+                    const base = Math.min(decoration.outer.base, decoration.inner.base)
+                    const points = turnedRound(endOf(decoration, run, true), base, shift).map(function(p) { return [run.to - p[0] * halfWidth, p[1]] })
+                        .concat(turnedRound(endOf(decoration, run, false), base, shift).reverse().map(function(p) { return [run.from + p[0] * halfWidth, p[1]] }))
+                    result.push({ kind: line.kind, points: points, closed: true, width: width, colour: colour, dash: line.dash })
+                    continue
+                }
+                const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+                const side = shift < 0 ? "inner" : "outer", base = decoration[side].base
+                const shaped = function(spec) { return spec[side] && (spec.kind === "pill" || spec.kind === "chamfer" || spec.kind === "point") }
+                if (run.open && shift !== 0 && !bodiless && Math.abs(shift) < base && shaped(start) && shaped(end)) {
+                    // Beside the middle it keeps as far from the band's edge
+                    // round its ends, to their middles.
+                    const turned = function(spec, at, way) {
+                        return turnedRound(spec, base, Math.abs(shift)).filter(function(p) { return p[1] > -1e-6 })
+                            .map(function(p) { return [at + way * p[0] * halfWidth, shift < 0 ? -p[1] : p[1]] })
+                    }
+                    const points = turned(start, run.from, 1).reverse().concat(turned(end, run.to, -1))
+                    result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash,
+                                  cap: line.dash ? undefined : "butt",
+                                  fade: line.dash || line.pipe ? undefined : [0.5 * bendOf(start, base), 0.5 * bendOf(end, base)] })
+                    continue
+                }
                 const from = run.open ? finite(line.margin, 0.6) * halfWidth : 0
                 const points = samples.filter(function(s) { return s - run.from >= from && run.to - s >= from })
                     .map(function(s) { return [s, shift] })
-                result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash })
+                // Nor past the band's edge, where that comes in at its end.
+                if (run.open && !bodiless) {
+                    const past = function(p) { const e = edge(p[0]); return (shift < 0 ? e.inner : e.outer) < Math.abs(shift) + width / 2 }
+                    while (points.length > 2 && past(points[0])) points.shift()
+                    while (points.length > 2 && past(points[points.length - 1])) points.pop()
+                }
+                result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash,
+                              cap: run.open && from === 0 && !line.dash && !line.pipe ? "butt" : undefined,
+                              fade: run.open && from > 0 && !line.dash && !line.pipe ? [1.2, 1.2] : undefined })
             } else if (line.kind === "edge") {
                 const outerSide = line.side !== "inner"
                 const points = samples.map(function(s) {
                     const e = edge(s)
                     return [s, outerSide ? e.outer : -e.inner]
                 })
-                result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash })
+                const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+                if (run.open && endsRound(start) && endsRound(end) && otherSide(decoration, line)) {
+                    // Both edges have one: it runs round the whole band.
+                    if (!outerSide) continue
+                    result.push({ kind: line.kind, points: points.concat(samples.slice().reverse().map(function(s) { return [s, -edge(s).inner] })),
+                                  closed: true, width: width, colour: colour })
+                    continue
+                }
+                const bend = function(spec) { return outerSide ? spec.outer ? bendOf(spec, decoration.outer.base) : 0
+                                                               : spec.inner ? bendOf(spec, decoration.inner.base) : 0 }
+                const fade = run.open && !line.dash ? [bend(start), bend(end)] : [0, 0]
+                result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash,
+                              cap: run.open && !line.dash ? "butt" : undefined, fade: fade[0] + fade[1] > 0 ? fade : undefined })
             } else if (line.kind === "wave") {
                 const period = finite(line.period, 3) * halfWidth
                 const amp = finite(line.amp, 0.3), phase = finite(line.phase, 0)
                 const shift = finite(line.offset, 0)
-                // A closed band takes a whole number of waves round it.
-                const waves = run.open ? (run.to - run.from) / period : Math.max(1, Math.round((run.to - run.from) / period))
+                // A closed band takes a whole number of waves round it, one
+                // with round ends whole halves of them: there they meet in
+                // the middle of its ends.
+                const round = endOf(decoration, run, false).kind === "pill" && endOf(decoration, run, true).kind === "pill"
+                const waves = !run.open ? Math.max(1, Math.round((run.to - run.from) / period))
+                    : round ? Math.max(1, Math.round(2 * (run.to - run.from) / period)) / 2 : (run.to - run.from) / period
+                // Where the band runs to a point the line draws together with
+                // it, and ends in its tip.
+                const gather = function(spec, cut, away) {
+                    if (!run.open || cut || !spec || spec.kind !== "point") return 1
+                    const share = clamp(away / halfWidth / Math.max(0.05, spec.size), 0, 1)
+                    return share * share * (3 - 2 * share)
+                }
+                const ends = decoration.ends
                 const points = samples.map(function(s) {
-                    return [s, shift + amp * Math.sin(2 * Math.PI * (waves * (s - run.from) / (run.to - run.from) + phase) - flow)]
+                    const wave = shift + amp * Math.sin(2 * Math.PI * (waves * (s - run.from) / (run.to - run.from) + phase) - flow)
+                    return [s, wave * gather(ends.start, run.startCut, s - run.from) * gather(ends.end, run.endCut, run.to - s)]
                 })
+                // Of a band that is nothing but its wires it ends at those,
+                // and engraved in a field of slats where that ends.
+                const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+                const field = run.open && line.engrave && endsRound(start) && endsRound(end)
+                    ? decoration.lines.find(function(other) { return other.kind === "slats" && other.engrave && other.margin === 0 }) : null
+                if (run.open && (bodiless || field)) {
+                    const base = Math.min(decoration.outer.base, decoration.inner.base)
+                    const past = function(p) {
+                        if (field) return Math.abs(p[1] - finite(field.offset, 0)) > roomInField(start, end, run, base, finite(field.size, 0.55), p[0], halfWidth)
+                        const e = edge(p[0])
+                        return p[1] > e.outer || p[1] < -e.inner
+                    }
+                    while (points.length > 2 && past(points[0])) points.shift()
+                    while (points.length > 2 && past(points[points.length - 1])) points.pop()
+                }
                 result.push({ kind: line.kind, points: points, closed: !run.open, width: width, colour: colour, dash: line.dash })
             } else if (line.kind === "scrolls") {
                 // Filigree: the running scroll of classical ornament worked
@@ -721,6 +920,28 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                                        : Math.max(1, Math.round((run.to - run.from) / period))
                 const spacing = (run.to - run.from) / count
                 const margin = run.open ? spacing / 2 : 0
+                if (run.open && endsRound(endOf(decoration, run, false)) && endsRound(endOf(decoration, run, true))
+                    && (line.side === "both" || otherSide(decoration, line))) {
+                    // On both sides: one row round the whole band, as far
+                    // apart round its ends as along it.
+                    if (line.side === "inner" || line.side !== "both" && line.side !== "outer" && finite(line.offset, 0) < 0) continue
+                    const base = Math.min(decoration.outer.base, decoration.inner.base)
+                    const path = roundTheBand(decoration, run, line.side === "both" || line.side === "outer" ? inset : base - finite(line.offset, 0),
+                                              samples, edge, halfWidth)
+                    const pieces = path.map(function(p, k) { const q = path[(k + 1) % path.length]; return Math.hypot(q[0] - p[0], (q[1] - p[1]) * halfWidth) })
+                    const total = pieces.reduce(function(sum, piece) { return sum + piece }, 0)
+                    const beads = 2 * Math.max(1, Math.round(total / period / 2)), points = []
+                    for (let index = 0, k = 0, passed = 0; index < beads; ++index) {
+                        const goal = index * total / beads
+                        while (k + 1 < pieces.length && passed + pieces[k] < goal) passed += pieces[k++]
+                        const p = path[k], q = path[(k + 1) % path.length], u = pieces[k] > 0 ? (goal - passed) / pieces[k] : 0
+                        const bead = [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]
+                        if (line.avoid && nearIcon(bead[0], slots, finite(line.avoid, 0) * halfWidth, length, closed)) continue
+                        points.push(bead)
+                    }
+                    result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dots: true })
+                    continue
+                }
                 const rows = line.side === "both" ? ["outer", "inner"] : [line.side || "middle"]
                 for (const row of rows) {
                     const points = []
@@ -731,6 +952,10 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                         const e = edge(s)
                         const t = row === "outer" ? Math.max(0, e.outer - inset)
                                 : row === "inner" ? -Math.max(0, e.inner - inset) : finite(line.offset, 0)
+                        // One that lies on the band does so at its ends too.
+                        const room = row !== "middle" ? 1 : t > 0 ? e.outer - t : e.inner + t
+                        const wide = t > 0 ? decoration.outer.base - t : decoration.inner.base + t
+                        if (run.open && !bodiless && room < width && wide >= width) continue
                         points.push([s, t])
                     }
                     result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dots: true })
@@ -758,12 +983,29 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                 const offset = finite(line.offset, 0)
                 const margin = run.open ? finite(line.margin, 0.8) * halfWidth : 0
                 const count = Math.max(1, Math.floor((run.to - run.from - 2 * margin) / period))
-                for (let index = 0; index <= count; ++index) {
-                    const s = run.from + margin + index * period
-                    if (s > run.to - margin) break
+                // (With no margin the field they make ends as the band does,
+                // as far from its outline all the way round.)
+                const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+                const field = run.open && margin === 0 && endsRound(start) && endsRound(end)
+                const base = Math.min(decoration.outer.base, decoration.inner.base)
+                const beyond = field ? Math.ceil(Math.abs(lean) / period) : 0
+                const spare = field ? (run.to - run.from - count * period) / 2 : 0
+                for (let index = -beyond; index <= count + beyond; ++index) {
+                    const s = run.from + margin + spare + index * period
+                    if (!field && s > run.to - margin) break
                     if (line.avoid && nearIcon(s, slots, finite(line.avoid, 0) * halfWidth, length, closed)) continue
-                    result.push({ kind: line.kind, points: [[s - lean, offset - span], [s + lean, offset + span]], closed: false,
-                                  width: width, colour: colour })
+                    let points = [[s - lean, offset - span], [s + lean, offset + span]]
+                    if (field) {
+                        const within = []
+                        for (let k = 0; k <= 48; ++k) {
+                            const at = s - lean + 2 * lean * k / 48, t = offset - span + 2 * span * k / 48
+                            const room = roomInField(start, end, run, base, span, at, halfWidth)
+                            if (Math.abs(t - offset) <= room + 1e-6) within.push([at, t])
+                        }
+                        if (within.length < 3) continue
+                        points = [within[0], within[within.length - 1]]
+                    }
+                    result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour })
                 }
             } else if (line.kind === "ends" && run.open) {
                 // A round light at each end of the band (not at the cuts);
@@ -781,52 +1023,58 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                 // the outer edge, round the cut corner (Arwes' Nefrex).
                 const long = finite(line.long, 4) * halfWidth, short = finite(line.short, 0.6)
                 for (const atStart of [true, false]) {
+                    const spec = endOf(decoration, run, atStart ? false : true), base = decoration.outer.base
+                    // As far within the band's outline all along: round the
+                    // end the way that is shaped, or down a straight one (one
+                    // shaped at its outer corner only is straight below that).
+                    const shaped = spec.outer && (spec.kind === "pill" || spec.kind === "chamfer" || spec.kind === "point")
+                    let turn = shaped ? turnedRound(spec, base, base - inset) : [[inset, base - inset], [inset, -base]]
+                    if (shaped && !spec.inner) turn = turn.slice(0, spec.kind === "pill" ? 9 : 2).concat([[inset, inset - decoration.inner.base]])
+                    const place = function(p) { return [atStart ? run.from + p[0] * halfWidth : run.to - p[0] * halfWidth, p[1]] }
                     const points = []
-                    const span = Math.min(long, (run.to - run.from) / 2)
+                    const near = turn[0][0] * halfWidth, span = Math.max(near, Math.min(long, (run.to - run.from) / 2))
                     const count = Math.max(4, Math.ceil(span / Math.max(0.5, step)))
-                    for (let index = count; index >= 0; --index) {
-                        const s = atStart ? run.from + span * index / count : run.to - span * index / count
+                    for (let index = count; index > 0; --index) {
+                        const from = near + (span - near) * index / count, s = atStart ? run.from + from : run.to - from
                         points.push([s, Math.max(0, edge(s).outer - inset)])
                     }
-                    const endS = atStart ? run.from + inset * halfWidth * 0.5 : run.to - inset * halfWidth * 0.5
-                    const top = points[points.length - 1][1]
-                    points.push([endS, Math.max(-1, top - short)])
+                    // The short run counts from where the end is reached.
+                    let left = short
+                    for (let k = 0; k < turn.length; ++k) {
+                        const p = turn[k], q = k > 0 ? turn[k - 1] : p, piece = Math.hypot(p[0] - q[0], p[1] - q[1])
+                        const past = k > (turn.length > 2 && spec.kind !== "pill" ? 1 : spec.kind === "pill" ? 8 : 0)
+                        if (past && piece > left) {
+                            points.push(place([q[0] + (p[0] - q[0]) * left / piece, q[1] + (p[1] - q[1]) * left / piece]))
+                            break
+                        }
+                        if (past) left -= piece
+                        points.push(place(p))
+                    }
                     result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash })
                 }
             } else if (line.kind === "spiral" && run.open) {
-                // A scroll curling off each pointed end: a logarithmic
-                // spiral starting at the tip, rising outward and turning back
-                // over the band, and its mirror on the inner side. (`longer`:
-                // how much further out it curls at either end, running
-                // straight for that from its highest point. `innerSize`: the
-                // mirror's, where it is smaller or larger.)
-                const turns = finite(line.turns, 1.25), outerSize = finite(line.size, 0.9)
+                // A scroll curling off each pointed end (scrollPoints), and its
+                // mirror on the inner side. (`longer`: how much further out it
+                // curls at either end. `outerOnly`, `noOuter`: that end's outer
+                // one alone, or all but that. `points`: one drawn already, from
+                // the band's start.)
+                if (line.points) {
+                    result.push({ kind: line.kind, points: line.points.map(function(p) { return [run.from + p[0] * halfWidth, p[1]] }),
+                                  closed: false, width: width, colour: colour })
+                    continue
+                }
                 for (const atStart of [true, false]) {
                     if (atStart ? run.startCut : run.endCut) continue
+                    const end = atStart ? "start" : "end"
                     if ((line.at === "start" && !atStart) || (line.at === "end" && atStart)) continue
                     const dir = atStart ? -1 : 1
                     const tip = atStart ? run.from : run.to
-                    const longer = line.longer ? finite(line.longer[atStart ? "start" : "end"], 0) : 0
                     for (const up of [1, -1]) {
-                        let highest = 0
-                        const size = up > 0 ? outerSize : finite(line.innerSize, outerSize)
-                        const centre = [0.55 * size, 0.75 * size * up]
-                        const r0 = Math.hypot(centre[0], centre[1])
-                        const phi0 = Math.atan2(-centre[1], -centre[0])
-                        const points = []
-                        const count = 56
-                        for (let index = 0; index <= count; ++index) {
-                            const theta = index / count * turns * 2 * Math.PI
-                            const r = r0 * Math.exp(-0.42 * theta)
-                            const angle = phi0 - up * theta
-                            const a = centre[0] + r * Math.cos(angle), b = centre[1] + r * Math.sin(angle)
-                            points.push([tip + dir * a * halfWidth, b])
-                            if (b * up > points[highest][1] * up) highest = index
-                        }
-                        if (longer > 0) {
-                            const curl = points.slice(highest).map(function(p) { return [p[0] + dir * longer * halfWidth, p[1]] })
-                            points.splice(highest + 1, points.length, ...curl)
-                        }
+                        if (up > 0 ? line.noOuter === end || (line.outerOnly && line.outerOnly !== end) : line.outerOnly) continue
+                        const points = scrollPoints(finite(line.size, 0.9), finite(line.turns, 1.25),
+                                                    line.longer ? finite(line.longer[end], 0) : 0, 0,
+                                                    flatEnd(decoration.ends[end], up > 0 ? decoration.outer.base : decoration.inner.base)).points
+                            .map(function(p) { return [tip + dir * p[0] * halfWidth, up * p[1]] })
                         result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash })
                     }
                 }
@@ -918,9 +1166,7 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     const waves = run.open ? (to - from) / period : Math.max(1, Math.round((to - from) / period))
                     const count = Math.max(8, Math.ceil((to - from) / Math.max(1, step)))
                     const colours = line.colours && line.colours.length ? line.colours : [colour]
-                    const gather = function(u) {
-                        return run.open ? Math.min(1, Math.min(u, 1 - u) * (to - from) / (finite(line.gather, 1.2) * halfWidth)) : 1
-                    }
+                    const gather = function(u) { return gathered(line, run, u, to - from, halfWidth) }
                     const pieces = []
                     for (let k = 0; k < strands; ++k)
                         for (let i = 0; i < count; ++i) {
@@ -949,8 +1195,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     if (line.avoid && nearIcon(s0, slots, finite(line.avoid, 0) * halfWidth, length, closed)) continue
                     const up = line.side === "outer" ? true : line.side === "inner" ? false : k % 2 === 0
                     const sign = up ? 1 : -1
-                    const e = edge(s0)
-                    const base = [s0, sign * Math.max(0, (up ? e.outer : e.inner) - 0.06)]
+                    const e = edge(s0), strand = outmostStrand(decoration, run, s0, halfWidth, sign)
+                    const base = [s0, strand ? strand.t + sign * 0.5 * strand.half : sign * Math.max(0, (up ? e.outer : e.inner) - 0.06)]
                     const lean = (hash(k, seed) - 0.3) * 0.9
                     const reach = size * (0.7 + 0.6 * hash(k, seed + 1))
                     const turns = 1.4 + hash(k, seed + 2) * 1.2
@@ -1003,12 +1249,14 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
             } else if (line.kind === "runes") {
                 // Runes carved between the icons: the Elder Futhark's
                 // letters, picked by a hash, `size` tall, `period` apart.
+                // (`held`: how far in from each end a bar's buttons reach.)
                 const size = finite(line.size, 0.9)
                 const pitch = Math.max(0.2, finite(line.period, 0.8)) * halfWidth
                 const margin = run.open ? finite(line.margin, 0.9) * halfWidth : 0
-                const seed = finite(line.seed, 29)
+                const seed = finite(line.seed, 29), held = run.open && line.held || ({})
+                const clear = { from: run.from + Math.max(0, finite(held.start, 0) * halfWidth - margin), to: run.to - Math.max(0, finite(held.end, 0) * halfWidth - margin) }
                 let index = 0
-                for (const interval of freeIntervals(run, margin, slots, avoidOf(line, 1.0) * halfWidth, length, closed)) {
+                for (const interval of freeIntervals(clear, margin, slots, avoidOf(line, 1.0) * halfWidth, length, closed)) {
                     const room = interval[1] - interval[0]
                     const count = Math.floor(room / pitch)
                     if (count < 1) continue
@@ -1149,7 +1397,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     for (let k = 0; k < count; ++k) {
                         const lane = (hash(k, seed) * 2 - 1) * (0.55 + 0.45 * Math.sqrt(hash(k, seed + 1)))
                         const stray = hash(k, seed + 2) < 0.06
-                        const span = (0.72 + 0.3 * hash(k, seed + 3)) * (stray ? 1.08 : 1)
+                        // (Drawn into a point they stand out no farther along.)
+                        const span = (0.72 + 0.3 * hash(k, seed + 3)) * (stray && tip > 0.2 ? 1.08 : 1)
                         const wobble = (hash(k, seed + 4) - 0.5) * 0.12
                         const points = []
                         for (let i = 0; i <= 8; ++i) {
@@ -1537,6 +1786,20 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
             const made = result[index]
             if (made.material === undefined && line.material && plain.indexOf(line.kind) >= 0) made.material = line.material
             if (made.pipe === undefined && line.pipe) made.pipe = true
+            if (line.moves !== undefined) made.moves = line.moves
+            // Dashes come out even, none of them a stump at the end.
+            if (made.dash && made.points && made.points.length > 1) {
+                let long = 0
+                for (let k = made.closed ? 0 : 1; k < made.points.length; ++k) {
+                    const p = made.points[k], q = made.points[(k || made.points.length) - 1]
+                    long += Math.hypot((p[0] - q[0]) / halfWidth, p[1] - q[1])
+                }
+                const dash = finite(made.dash[0], 1), gap = finite(made.dash[1], 1), last = made.closed ? 0 : dash
+                const fits = long / (Math.max(1, Math.round((long - last) / (dash + gap))) * (dash + gap) + last)
+                made.dash = [dash * fits, gap * fits]
+            }
+            // What lies on the band ends where that does.
+            if (!bodiless && ["wave", "slats", "plates", "greebles"].indexOf(line.kind) >= 0) made.clip = true
             if (made.engrave === undefined && line.engrave) made.engrave = true
             if (made.metal === undefined && line.metal !== undefined) made.metal = finite(line.metal, 0.8)
             if (made.gleam === undefined && line.gleam !== undefined) made.gleam = clamp(finite(line.gleam, 1), 0.5, 3)
@@ -1578,6 +1841,11 @@ function partAnchors(part, runs, length, closed, slots, halfWidth, middle) {
         // is, so a part can stand on every merlon or between them.
         list = featureCentres({ anchor: "period", period: Math.max(0.5, finite(part.period, 4)), phase: finite(part.phase, 0) },
                               length, closed, slots, halfWidth).map(function(s) { return { s: s, dir: 1 } })
+        // (None nearer to an open band's ends than its `margin`.)
+        const margin = closed ? 0 : finite(part.margin, 0) * halfWidth
+        list = list.filter(function(anchor) { return anchor.s >= first + margin && anchor.s <= last - margin })
+        // One that joins two of the others has none past the last of them.
+        if (part.joins && !closed) list.pop()
     }
     const every = Math.max(1, Math.round(finite(part.every, 1)))
     const skip = Math.max(0, Math.round(finite(part.skip, 0)))
@@ -1595,50 +1863,111 @@ function ellipseArc(cx, cy, rx, ry, from, to, count) {
     return points
 }
 
+// A scroll of this size from (0, 0), as [along, up]: a logarithmic spiral
+// rising outward and turning back over where it began. `longer`: it runs
+// straight for that from its highest point, and `taller`: from where it is
+// steepest, `joint` (a number of `points`). `flat` (as flatEnd has it): the end
+// it curls off is no point it could rise from, so it runs straight across that
+// first, as far as to its corner.
+function scrollPoints(size, turns, longer, taller, flat) {
+    const centre = [0.55 * size, 0.75 * size], r0 = Math.hypot(centre[0], centre[1]), phi0 = Math.atan2(-centre[1], -centre[0])
+    const count = 56, points = []
+    let highest = 0
+    for (let index = 0; index <= count; ++index) {
+        const theta = index / count * turns * 2 * Math.PI, r = r0 * Math.exp(-0.42 * theta)
+        points.push([centre[0] + r * Math.cos(phi0 - theta), centre[1] + r * Math.sin(phi0 - theta)])
+        if (points[index][1] > points[highest][1]) highest = index
+    }
+    let joint = 0
+    for (let index = 1; index < highest; ++index) if (points[index][0] < points[joint][0]) joint = index
+    if (flat > points[joint][1] && flat < points[highest][1]) {
+        const low = points[joint][1], high = points[highest][1]
+        for (let k = joint; k < highest; ++k) points[k][1] = flat + (points[k][1] - low) * (high - flat) / (high - low)
+    }
+    const moved = function(from, along, up) {
+        points.splice(from + 1, points.length, ...points.slice(from).map(function(p) { return [p[0] + along, p[1] + up] })) }
+    if (longer > 0) moved(highest, longer, 0)
+    if (taller > 0) moved(joint, 0, taller)
+    if (flat) {
+        const back = points[joint][0]
+        points.forEach(function(p, k) { p[0] = k < joint ? 0 : p[0] - back })
+    }
+    return { points: points, joint: joint }
+}
+
+// How far to either side of the band's line an end of it that is no point
+// (`end`, as `ends` has it) is straight, `base` its half thickness; 0 for one
+// that is.
+function flatEnd(end, base) {
+    return end.kind === "point" ? 0 : end.kind === "square" ? base : 0.001
+}
+
 // A limb growing from (x, y): heading `angle` degrees from straight out
 // (+y) toward +x and turning by `bend` degrees along its `length`, its width
 // tapering from `width` to `tip`, its root sinking a little into whatever it
-// grows from. `forks` grow from it the same way: a branch's twigs, a
-// trunk's roots, a dragon's spines.
+// grows from, and that much wider there as `flare` says. `forks` grow from it
+// the same way: a branch's twigs, a trunk's roots, a dragon's spines. `knots`:
+// how uneven its sides are.
 function limbRings(spec, depth) {
     const length = Math.max(0.05, finite(spec.length, 2))
     const width = Math.max(0.01, finite(spec.width, 0.4)), tip = Math.max(0, finite(spec.tip, 0.05))
     const angle = finite(spec.angle, 30) * Math.PI / 180, bend = finite(spec.bend, 0) * Math.PI / 180
     const wobble = finite(spec.wobble, 0)
     const seed = finite(spec.seed, 1)
-    const steps = 16
+    // (`root`: how much farther along it starts, or farther back below 0.)
+    const steps = 16, skip = clamp(finite(spec.root, 0) / length, -0.5, 0.5)
     const centre = [], headings = []
     let x = finite(spec.x, 0), y = finite(spec.y, 0)
+    const headingAt = function(u) { return angle + bend * u + wobble * valueNoise(Math.max(0, u) * 3, 0, seed) * 0.35 }
+    if (skip !== 0)
+        for (let k = 0; k < 8; ++k) {
+            const heading = headingAt(skip * (k + 0.5) / 8)
+            x += Math.sin(heading) * length * skip / 8
+            y += Math.cos(heading) * length * skip / 8
+        }
+    const share = (1 - skip) / steps
     for (let k = 0; k <= steps; ++k) {
-        const u = k / steps
-        const heading = angle + bend * u + wobble * valueNoise(u * 3, 0, seed) * 0.35
+        const heading = headingAt(skip + k * share)
         centre.push([x, y])
         headings.push(heading)
-        x += Math.sin(heading) * length / steps
-        y += Math.cos(heading) * length / steps
+        x += Math.sin(heading) * length * share
+        y += Math.cos(heading) * length * share
     }
     const left = [], right = []
+    const flare = Math.max(0, finite(spec.flare, 0)), knots = finite(spec.knots, 0)
+    // (`slim`: the lower, the sooner it is thin.)
+    const slim = clamp(finite(spec.slim, 0.85), 0.2, 3)
+    const wide = centre.map(function(p, k) {
+        const u = Math.max(0, skip + k * share)
+        return (width + (tip - width) * Math.pow(u, slim)) * (1 + knots * valueNoise(u * 7 + 0.5, 0, seed + 2))
+            + (flare > 0 ? 2 * flare * Math.exp(-k * share * length / (0.55 * flare)) : 0) })
     for (let k = 0; k <= steps; ++k) {
-        const u = k / steps
-        const half = (width + (tip - width) * Math.pow(u, 0.85)) / 2
+        const half = wide[k] / 2
         const nx = Math.cos(headings[k]), ny = -Math.sin(headings[k])
         left.push([centre[k][0] - nx * half, centre[k][1] - ny * half])
         right.push([centre[k][0] + nx * half, centre[k][1] + ny * half])
     }
-    const h0 = headings[0], back = 0.12 + width * 0.3
+    // (One of one piece with what it grows from sinks into its middle only,
+    // `seat`: it has no root of its own to show on the other side.)
+    const h0 = headings[0], seated = spec.seat !== undefined
+    const back = seated ? finite(spec.seat, 0) : 0.12 + width * 0.3, collar = seated ? 0 : width * 0.22
     const root = function(point, side) {
-        return [point[0] - Math.sin(h0) * back + side * Math.cos(h0) * width * 0.22,
-                point[1] - Math.cos(h0) * back - side * Math.sin(h0) * width * 0.22]
+        return [point[0] - Math.sin(h0) * back + side * Math.cos(h0) * collar,
+                point[1] - Math.cos(h0) * back - side * Math.sin(h0) * collar]
     }
     let rings = [[root(left[0], -1)].concat(left, right.slice().reverse(), [root(right[0], 1)])]
-    rings[0].spine = centre.map(function(p, k) { return [p[0], p[1], width + (tip - width) * Math.pow(k / steps, 0.85)] })
+    rings[0].spine = centre.map(function(p, k) { return [p[0], p[1], wide[k]] })
     if (depth > 0)
         for (const fork of spec.forks || []) {
-            const k = Math.round(clamp(finite(fork.at, 0.6), 0.05, 0.95) * steps)
-            const u = k / steps
-            rings = rings.concat(limbRings(Object.assign({ seed: seed + 5, tip: tip }, fork, {
-                x: centre[k][0], y: centre[k][1],
-                angle: headings[k] * 180 / Math.PI + finite(fork.angle, 35),
+            const at = Math.round(clamp(finite(fork.at, 0.6), 0.05, 0.95) * steps), u = at / steps
+            // (Where it was on the whole of it, when that starts elsewhere.)
+            const along = clamp((u - skip) / share, 0, steps), k = Math.min(steps - 1, Math.floor(along)), past = along - k
+            const between = function(a, b) { return a + (b - a) * past }
+            const own = spec.ofBody ? { ofBody: true, wobble: 1.5 * wobble, slim: 0.8 * slim, seat: 0.12 * between(wide[k], wide[k + 1]),
+                                        flare: 0.16 * between(wide[k], wide[k + 1]) } : ({})
+            rings = rings.concat(limbRings(Object.assign({ seed: seed + 5, tip: tip, knots: knots }, own, fork, {
+                x: between(centre[k][0], centre[k + 1][0]), y: between(centre[k][1], centre[k + 1][1]),
+                angle: headingAt(u) * 180 / Math.PI + finite(fork.angle, 35),
                 width: finite(fork.width, (width + (tip - width) * u) * 0.7),
                 length: finite(fork.length, length * 0.45)
             }), depth - 1))
@@ -1791,7 +2120,25 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
             const turned = spin && part.kind === "arc"
                 ? { from: finite(part.from, 0) + (partIndex % 2 ? -spin : spin), to: finite(part.to, 90) + (partIndex % 2 ? -spin : spin) }
                 : ({})
-            const local = partRings(Object.assign({}, part, { on: on }, turned))
+            // A shoot's root lies in the wood where that is: in the middle of
+            // a branch that swings to a side, not far under a trunk's bark, in
+            // the nearest strand of a plait.
+            const rooted = ({})
+            let reach = finite(part.grown, 0)
+            if (seat && part.kind === "branch" && part.grown > 0) {
+                const s0 = anchor.s + anchor.dir * sOff * halfWidth, o = lay.point(s0, 0), a = lay.point(s0 + 1, 0), n = lay.point(s0, halfWidth)
+                const x = finite(part.dx, 0), y = -finite(part.dy, 0), heading = finite(part.angle, 30) * Math.PI / 180
+                const normal = { x: (n.x - o.x) / halfWidth, y: (n.y - o.y) / halfWidth }
+                const s1 = clamp(s0 + (x * (a.x - o.x) + y * (a.y - o.y)) * halfWidth, run.from, run.to), t = tOff + x * normal.x + y * normal.y
+                const across = Math.sin(heading) * normal.x - Math.cos(heading) * normal.y
+                const side = across < 0 ? -1 : 1
+                const strand = outmostStrand(decoration, run, s1, halfWidth, side), wood = edgesAt(decoration, s1, run, length, closed, slots, halfWidth)
+                const goal = strand ? strand.t + 0.4 * side * strand.half
+                    : side * Math.max(side * (wood.outer - wood.inner) / 2, (side < 0 ? wood.inner : wood.outer) - 0.4)
+                if (Math.abs(across) > 0.3) rooted.root = (goal - t) / across
+                if (strand) reach = 1.5 * strand.half
+            }
+            const local = partRings(Object.assign({}, part, { on: on }, turned, rooted))
             const spines = local.filter(function(ring) { return ring.spine }).map(function(ring) {
                 return ring.spine.map(function(p) { const q = place([p[0], p[1]]); return { x: q.x, y: q.y, width: p[2] * halfWidth } })
             })
@@ -1822,6 +2169,13 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
                 launcher: part.launcher,
                 piece: part.piece,
                 pieceKind: part.pieceKind,
+                // what a button hangs by, no part of it; and what moves as one
+                twig: part.twig === true,
+                // of one piece with the body: its end dividing into limbs
+                ofBody: part.ofBody === true,
+                // how far it takes to be out of what it grew from
+                grown: part.grown > 0 ? reach * halfWidth : 0,
+                moves: part.moves,
                 // a picture so dark that it needs more light of its own
                 dark: part.dark === true,
                 button: part.button === true,
@@ -1872,16 +2226,70 @@ function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, s
             for (const interval of intervals) {
                 const count = Math.max(2, Math.ceil((interval[1] - interval[0]) / Math.max(0.25, step)) + 1)
                 const top = [], bottom = []
-                for (let k = 0; k < count; ++k) {
+                const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
+                const base = Math.min(decoration.outer.base, decoration.inner.base)
+                const whole = run.open && margin === 0 && avoid === 0 && !dash && layer.free !== true && layer.plasma !== true
+                    && [start, end].every(function(spec) { return endsRound(spec) && spec.kind !== "point" })
+                const edging = whole && layer.side !== "middle" && inset >= 0
+                    && decoration.layers.some(function(other) { return other.side !== "middle" && other.side !== layer.side && finite(other.inset, 0) === inset })
+                if (edging) {
+                    // An edging on both sides runs round the band's ends, the
+                    // outer one to where the inner one takes over from it.
+                    const samples = runSamples(run, step, decoration, halfWidth), edge = function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth) }
+                    const side = function(deep) {
+                        const points = roundTheBand(decoration, run, deep, samples, edge, halfWidth)
+                        const corner = function(spec) { return spec.kind === "chamfer" ? -Math.max(0, base - spec.size - 0.414 * deep) - 1e-6 : 0 }
+                        // (From one end's place where they meet to the other's.)
+                        const halves = turnedRound(start, base, base - deep), ends = turnedRound(end, base, base - deep)
+                        const outer = layer.side === "outer"
+                        const mine = function(spec, p) { return outer ? p[1] >= corner(spec) : p[1] <= corner(spec) + 2e-6 }
+                        const upper = halves.filter(function(p) { return mine(start, p) }).map(function(p) { return [run.from + p[0] * halfWidth, p[1]] })
+                        const lower = ends.filter(function(p) { return mine(end, p) }).map(function(p) { return [run.to - p[0] * halfWidth, p[1]] })
+                        const from = run.from + halves[0][0] * halfWidth, to = run.to - ends[0][0] * halfWidth
+                        const middle = samples.filter(function(s) { return s > from && s < to })
+                            .map(function(s) { return [s, outer ? edge(s).outer - deep : deep - edge(s).inner] })
+                        return outer ? upper.reverse().concat(middle, lower) : upper.concat(middle, lower.reverse())
+                    }
+                    const place = function(p) { return lay.point(p[0], p[1] * halfWidth) }
+                    top.push.apply(top, side(inset).map(place))
+                    bottom.push.apply(bottom, side(inset + width).map(place))
+                }
+                // (A field in the middle ends as the band does, as far from
+                // its outline all the way round.)
+                const field = whole && layer.side === "middle" && offset === 0 && width / 2 < base ? base - width / 2 : -1
+                for (let k = 0; k < count && !edging; ++k) {
                     const s = interval[0] + (interval[1] - interval[0]) * k / (count - 1)
                     const e = edgesAt(decoration, s, run, length, closed, slots, halfWidth)
                     let a, b
                     if (layer.side === "outer") { a = e.outer - inset; b = e.outer - inset - width }
                     else if (layer.side === "inner") { a = -e.inner + inset + width; b = -e.inner + inset }
                     else { a = offset + width / 2; b = offset - width / 2 }
+                    // What grows on a plait lies along its outer strand, and
+                    // thins out towards its ends.
+                    const strand = layer.strand === true ? outmostStrand(decoration, run, s, halfWidth, 1) : null
+                    if (layer.strand === true && !strand) continue
+                    if (strand) {
+                        const near = clamp(Math.min(s - interval[0], interval[1] - s) / halfWidth / 0.45, 0, 1), half = width / 2 * Math.sqrt(1 - (1 - near) * (1 - near))
+                        a = strand.t + offset + half
+                        b = strand.t + offset - half
+                    }
+                    // What grows along an edge in patches (`thins`: how long
+                    // their ends are) does as well.
+                    if (layer.thins > 0) {
+                        const near = clamp(Math.min(s - interval[0], interval[1] - s) / halfWidth / layer.thins, 0, 1), share = Math.sqrt(1 - (1 - near) * (1 - near))
+                        const rim = layer.side === "inner" ? -e.inner : e.outer
+                        a = rim + (a - rim) * share
+                        b = rim + (b - rim) * share
+                    }
                     if (layer.free !== true) {
                         a = clamp(a, -e.inner, e.outer)
                         b = clamp(b, -e.inner, e.outer)
+                    }
+                    if (field >= 0) {
+                        const room = Math.min(roomInside(start, base, field, (s - run.from) / halfWidth), roomInside(end, base, field, (run.to - s) / halfWidth))
+                        if (room < 0) continue
+                        a = Math.min(a, room)
+                        b = Math.max(b, -room)
                     }
                     top.push(lay.point(s, a * halfWidth))
                     bottom.push(lay.point(s, b * halfWidth))
@@ -1900,6 +2308,8 @@ function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, s
                               gloss: layer.gloss === true,
                               // glowing gas, a round column of its own in a 3D scene: how wide it is
                               plasma: layer.plasma === true ? width : 0,
+                              // how far in from its outline it fades out, in half-widths
+                              feather: Math.max(0, finite(layer.feather, 0)),
                               gleam: clamp(finite(layer.gleam, 1), 0.5, 3),
                               // how far along the band its middle is, for lights chasing along it
                               along: shareAlong((interval[0] + interval[1]) / 2, length, closed) })
@@ -1921,7 +2331,7 @@ function roundShading(decoration, runs, lay, length, closed, slots, halfWidth, s
     const flat = 0.38 + 0.85 * light[2]
     const result = []
     for (const run of runs) {
-        const samples = runSamples(run, step)
+        const samples = runSamples(run, step, decoration, halfWidth)
         const edges = samples.map(function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth) })
         const facing = samples.map(function(s) { const f = lay.frame(s); return f.nx * light[0] + f.ny * light[1] })
         let start = 0
@@ -1970,7 +2380,7 @@ function featherStrips(decoration, runs, lay, length, closed, slots, halfWidth, 
     const levels = 8
     const result = []
     for (const run of runs) {
-        const samples = runSamples(run, step)
+        const samples = runSamples(run, step, decoration, halfWidth)
         const edges = samples.map(function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth) })
         for (let k = 0; k < levels; ++k) {
             const a = feather * k / levels, b = feather * (k + 1) / levels
@@ -2107,7 +2517,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     const shapes = []
     const colours = decoration.segments.colours
     for (const run of runs) {
-        const samples = runSamples(run, step)
+        const samples = runSamples(run, step, decoration, halfWidth)
         const outer = [], inner = []
         for (const s of samples) {
             const e = edgesAt(decoration, s, run, length, lay.closed, slots, halfWidth)
@@ -2115,7 +2525,12 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
             inner.push(lay.point(s, -e.inner * halfWidth))
         }
         const fill = colours.length ? colours[run.index % colours.length] : decoration.colours.body
-        if (run.open) shapes.push({ rings: [outer.concat(inner.reverse())], colour: fill, index: run.index })
+        const beyond = [false, true].filter(function(atEnd) { return run.open && endOf(decoration, run, atEnd).runsOn }).map(function(atEnd) {
+            const s = atEnd ? run.to : run.from, e = edgesAt(decoration, s, run, length, lay.closed, slots, halfWidth)
+            const from = s - (atEnd ? 0.1 : -0.1) * halfWidth, to = s + (atEnd ? halfWidth : -halfWidth)
+            return [[from, e.outer], [to, e.outer], [to, -e.inner], [from, -e.inner]]
+                .map(function(p) { return lay.point(p[0], p[1] * halfWidth) }) })
+        if (run.open) shapes.push({ rings: [outer.concat(inner.reverse())], colour: fill, index: run.index, beyond: beyond })
         else shapes.push({ rings: [outer, inner.reverse()], colour: fill, index: run.index })
     }
     const swaying = decoration.motion && decoration.motion.sway !== undefined
@@ -2126,6 +2541,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
             along: line.points.length ? shareAlong(line.points[0][0], length, lay.closed) : 0,
             points: line.points.map(function(p) { return lineLay.point(p[0], p[1] * halfWidth) }),
             width: line.width * halfWidth,
+            fade: line.fade ? line.fade.map(function(v) { return v * halfWidth }) : undefined,
             outlineWidth: line.outlineWidth !== undefined ? line.outlineWidth * halfWidth : undefined
         })
     })

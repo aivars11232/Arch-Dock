@@ -43,6 +43,9 @@ PanelProcedural2D 1.0 renderers/PanelProcedural2D.qml
 PanelDecoration2D 1.0 renderers/PanelDecoration2D.qml
 StandPiece2D 1.0 renderers/StandPiece2D.qml
 HiltButtons2D 1.0 renderers/HiltButtons2D.qml
+ButtonPictures 1.0 renderers/ButtonPictures.qml
+ButtonNecks 1.0 renderers/ButtonNecks.qml
+GrowingScroll 1.0 renderers/GrowingScroll.qml
 PanelSkin2D 1.0 renderers/PanelSkin2D.qml
 PanelSkinLayer2D 1.0 renderers/PanelSkinLayer2D.qml
 PanelBaked25D 1.0 renderers/PanelBaked25D.qml

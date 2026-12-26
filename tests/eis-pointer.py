@@ -82,7 +82,7 @@ KEYS.update(zip("qwertyuiop", range(16, 26)))
 KEYS.update(zip("asdfghjkl", range(30, 39)))
 KEYS.update(zip("zxcvbnm", range(44, 51)))
 KEYS.update({" ": 57, "-": 12, ".": 52})
-NAMED_KEYS = {"escape": [1], "backspace": [14], "tab": [15], "enter": [28], "ctrl+a": [29, 30]}
+NAMED_KEYS = {"escape": [1], "backspace": [14], "tab": [15], "enter": [28], "up": [103], "down": [108], "ctrl+a": [29, 30]}
 
 
 def main(arguments):

@@ -4376,6 +4376,27 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QVERIFY(apply(QStringLiteral("bottom"), {{"panelDecoration", "wizard-emerald"}}));
     QVERIFY(!shown(QStringLiteral("bottom"), side));
     QVERIFY(!shown(QStringLiteral("bottom"), buttons));
+
+    // Studio names the end they are seen at: a broom's are on its brush, at
+    // the end across from where a panel starts.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar}, {"visible", false}}));
+    QVERIFY(popup);
+    const auto row = [&](const QVariantMap &where) -> QVariantMap {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "buttonRows", Q_RETURN_ARG(QVariant, rows),
+            Q_ARG(QVariant, QVariantMap({{side, QVariantMap{{"key", side}}}})), Q_ARG(QVariant, where));
+        return rows.value<QJSValue>().toVariant().toList().value(0).toMap();
+    };
+    const auto named = [&](const QVariantMap &where) {
+        const QVariantList options = row(where).value("options").toList();
+        return QStringList{row(where).value("label").toString(), options.value(0).toMap().value("value").toString(),
+                           options.value(0).toMap().value("label").toString(), options.value(1).toMap().value("label").toString()};
+    };
+    QCOMPARE(named({{"at", "start"}}), QStringList({"Buttons at", "start", "Left", "Right"}));
+    QCOMPARE(named({{"at", "both"}}), QStringList({"Launcher at", "start", "Left", "Right"}));
+    QCOMPARE(named({{"at", "both"}, {"far", true}}), QStringList({"Buttons at", "start", "Right", "Left"}));
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears
@@ -21208,7 +21229,8 @@ const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, bladeH
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
-root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10;
+root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13;
+with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
 const dropped = function(iconsAt, pointer) {
@@ -21288,11 +21310,31 @@ for (const [moving, pointer] of [[hilt[0], 85], [hilt[1], 10], [hilt[0], 40], [h
     const plan = root.planMove(moving, 0, pointer);
     plans.push(plan ? plan.at + " " + plan.sequence.map(slot => slot.token).join(" ") : "stays");
 }
+// The same from the window with their order, where they are seen the other way
+// round at the bar's end; the last goes no further. One at each end they change
+// ends.
+row.children = [hilt[0], icons(1, 400), clock(2, 700), hilt[1]];
+root.applyPlan = (moving, plan) => plans.push(plan.changeEnds ? "ends" : plan.sequence.map(slot => slot.token).join(" "));
+for (root.seenPieces of [hilt, [hilt[1], hilt[0]]]) {
+    root.movePiece(hilt[0], 1);
+    root.movePiece(hilt[0], -1);
+}
+root.launcherPlace.both = true;
+root.movePiece(hilt[1], 1);
+// Two at the same one change places there.
+const user = slot("user", 4, 0, 44);
+row.children.push(user);
+root.pieceSlots = root.seenPieces = hilt.concat([user]);
+root.movePiece(user, -1);
+// The line stands past the one it goes over, whichever way they stand.
+root.launcherPlace = { places: [80, 30], size: 44 };
+plans.push(String(root.planMove(hilt[0], 0, 25).at));
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")),
              taken(QStringLiteral("roomAfter")), taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")),
              worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece")))
-            .arg(taken(QStringLiteral("clearOf"))));
+            .arg(taken(QStringLiteral("clearOf")), taken(QStringLiteral("pieceOrder")), taken(QStringLiteral("movePiece")),
+                 taken(QStringLiteral("atOtherEnds"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -21301,7 +21343,9 @@ return plans.join(" / ");
                                                  " / 48 clock 0, tray 0, note 20 / 48.4 clock 0, tray 0, note 20"
                                                  " / 277 276 150 / 234 235 234 / 15 15 720 / 301 301 600"
                                                  " / 30 40 / 24 26 / 0 0"
-                                                 " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"));
+                                                 " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"
+                                                 " / power icons clock menu / power icons clock menu / ends"
+                                                 " / menu icons clock user power / 8"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

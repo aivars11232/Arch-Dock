@@ -1295,6 +1295,10 @@ LEAVES = {
     "leaf-ivy": ("LeafSet017", (65, 378, 350, 317)),
 }
 LEAF_HEIGHT = 288
+# A long thin stalk, as the leaf hangs: from and to which share of its width, and
+# down to which of its height. It is left out: what the leaf hangs from there is
+# what holds it.
+LEAF_STALKS = {"leaf-plane": (0.49, 0.7, 0.235), "leaf-vine": (0.4, 0.52, 0.262)}
 # The nebulae: picture, the band through it (x, y, width, height in the
 # 2000-pixel rendition), whether the picture is turned a quarter first
 # (the Pillars of Creation stand upright; turned, they run along a panel),
@@ -1356,6 +1360,13 @@ def write_log_ends(assets, directory=ROOT):
         print(f"deco-{name}")
 
 
+def without_stalk(name, opacity):
+    """A leaf's outline without the stalk it has over it (LEAF_STALKS)."""
+    left, right, down = LEAF_STALKS.get(name, (0, 0, 0))
+    return [[(0.0, 0.0, 0.0) if y < down * len(opacity) and left <= x / len(row) < right else value
+             for x, value in enumerate(row)] for y, row in enumerate(opacity)]
+
+
 def write_leaves(assets, directory=ROOT):
     """Each leaf as it hangs, its stalk at the top."""
     def hanging(rows):
@@ -1364,6 +1375,7 @@ def write_leaves(assets, directory=ROOT):
         width, tall = round(LEAF_HEIGHT * box[2] / box[3]), LEAF_HEIGHT
         picture = lambda kind, w, h: hanging(load_box(assets / set_id / f"{set_id}_1K-JPG_{kind}.jpg", box, w, h))
         colour, opacity = picture("Color", width, tall), picture("Opacity", width, tall)
+        opacity = without_stalk(name, opacity)
         write_png(Path(directory) / f"deco-{name}.png",
                   [bytes(b for (r, g, b_), (a, _, _) in zip(row, alpha)
                          for b in (clamp(r * 255), clamp(g * 255), clamp(b_ * 255), clamp(a * 255)))

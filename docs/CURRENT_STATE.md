@@ -129,6 +129,96 @@ click lets its others come out of it, in a line into the screen.
   not over the next button.
 - **Icons of one's own** for them: from the right-click menu, kept with the
   widget's settings (`BarCorona::ownIcons`, group `ArchDockIcons`).
+- **Colours of one's own, their order and how they move**, on every look:
+  "Colours, Order and Movement of the Buttons…" in the right-click menu of any
+  of them opens `ButtonSettings.qml`. A button's colour and its symbol's are
+  kept with the widget's settings (`BarCorona::buttonColours`, group
+  `ArchDockColours`) and drawn by `DecorationScene.colourButtons`: a button
+  keeps its metal rim and its light and shade. A picture of one's own keeps its
+  colours (`takesSymbolColour`): tinted, an application menu's logo was a plain
+  disc. Where a colour for the symbol changes nothing (`signs` of
+  `buttonPictures`) the window does not offer it. The window's themes are nothing but such colours, one pair a button.
+  Sliding a row there writes the power widget's own order (`actionsOrder`), or
+  the bar's for the launcher and the power button (`movePiece`; their ends,
+  where they stand one at each). How they move is the bar's own setting
+  (`ButtonHover`, `ButtonClick`, `ButtonOpening`, `ButtonSpeed`), kept with
+  the arrangement of a bar taken away (`BarCorona::keepBar`), and with
+  Plasma's animations off nothing moves. A widget made again on a bar that
+  stands gets its icons and colours after it was taken in:
+  `BarCorona::widgetSettingsReturned` has them read again.
+- **Each is a picture of its own** (`DecorationScene.buttonsApart`,
+  `DecorationBaker::buttonPictures`, drawn by `ButtonPictures.qml` over the
+  panel's), lit apart from the panel. Without that one could not grow or turn
+  under the pointer without the whole panel being drawn again; it also keeps
+  the panel's lines, ropes and honeycomb from running across the symbols. Not
+  on a solid (3D) panel or a relief, where they are part of the body. On a
+  holographic panel they are light as it is, those that come out too
+  (`PanelScene.buttonHologram`).
+- **A tree's buttons hang on shoots that grew out of it** (`PanelButtons.shootOf`):
+  a limb with twigs and leaves, its root in the wood where that is as thick as
+  it gets (`fullFrom`). The two are lit as one piece (`grown`,
+  DecorationLighting.cpp): the higher of their surfaces shows, and one runs into
+  the other where they meet. A bar too thin for that shows them past its edge:
+  `PanelDecoration2D.buttonsPast` makes its window reach that far
+  (`BarWindow`, `reachesPastPanel`), and the pointer is taken there only over the
+  buttons (`shownPastRects`).
+- **A scroll grows with the buttons** that come out under it, one line from the
+  panel to its curl. The half of it over the power button is a picture of its
+  own in the bar (`hilt.scroll`, `buttonPictures` after the buttons); the
+  buttons' window bakes the same scroll at its tallest
+  (`PanelButtons.scrollOut`), and `GrowingScroll.qml` draws that picture in both
+  windows, each as far as it reaches: below the place where the line runs
+  straight it stands still, above it it moves. It is baked at the panel's own
+  part of a pixel (`HiltButtons2D.phase`), so closed the two are the same, and
+  the two windows meet at a whole pixel (`PanelDecoration2D.buttonsToEdge`).
+  A light that chases along the panel goes through both halves: `levels`
+  (`PanelDecoration2D.ownLevels`, `DecorationScene.chasing`) says how bright
+  each is, for the buttons that come out too.
+- **What they are joined by starts at a button's real edge** (`DecorationScene.rimsOf`,
+  `HiltButtons2D.edge`), not at a circle round it: a shield is no circle.
+- **Seen through as one**: with the panel's opacity below 1 the panel's drawing,
+  and the buttons that come out, are laid down as one picture (`layer.enabled`),
+  or the panel would show through the buttons on it.
+- **A line of light in waves** (a vine on a leaf) draws together where the
+  panel runs to a point and ends in its tip (`ContourFrames.linesOf`). It is
+  drawn in up to 36 frames (`DecorationScene.motionFrames`), shown one after
+  another (`PanelDecoration2D.stepped`): two of twelve laid over each other
+  showed it twice. Such a light `streams`: it leaves the panel's own picture as
+  it is, so that is lit once for the loop (`DecorationStill`), and a light's
+  picture is cut to where it is seen. A cut-out photo has a clear frame round
+  it, or its one side shows at the other, and a bar's shadow is gone before its
+  window's edge.
+- **The bar and the buttons' window meet at the bar's side** on a whole pixel.
+  The widget centres its scene across the bar, and Qt counts an odd size as one
+  more there (`alignWhenCentered`), so the bar's side is half a pixel from
+  where halving the sizes puts it: `PanelScene.barSide` and `barNear` reckon as
+  Qt does, and the surface's box, the buttons' places and
+  `PanelDecoration2D.buttonsToEdge` go by them. The scroll's halo goes out at
+  the bar's end in both windows (`toEnd`, the baker's `clip`).
+- **What joins them** (`ButtonNecks.qml`) is drawn by the bar under its own
+  button and by their window from there on, no farther in the bar than to where
+  the first of them starts (`necksFrom`): seen through, that would show it.
+- **On a broom** they stand on its brush (`look.far` in PanelButtons.js), at the
+  panel's other end; with one at each end the gold cap of the handle grows
+  round the other (nature "pommel"). With none there nothing else stands on
+  that cap either, at whichever end of the panel it is (`hilt.cap` and
+  `hilt.turned` for DecorationJob's `clearStart` and `clearEnd`).
+- **What is on a button can be read**: a picture of one's own is solid however
+  see-through the panel is (glass, a holo rail), and nothing that gives light
+  itself lies right under a sign.
+- **Lines follow the band's ends** (`ContourFrames.linesOf`): beside the middle
+  they turn round an end as far from its edge as along the band
+  (`turnedRound`), an engraved field runs up to them, beads and links are laid
+  out from end to end, and none runs past the edge or under a clasp. A rod
+  whose end lies under a coin or a cap runs on there as it is
+  (DecorationLighting.cpp, `roundHeights`).
+- **A material laid along the panel** (`grain: "along"`, element `frieze`) runs
+  along it on every edge, as a frieze does; it lay across an upright one.
+- **Finer pictures** (`DecorationBaker.finer`): a flat look is lit at twice the
+  size it is shown and averaged (`ArchDock::averaged`), below a scale of 1.5. A
+  small one at once; a larger one is shown plain first and replaced when the
+  finer one is there (`refining`); a loop of more than 16 million pixels stays
+  as it is.
 - **Right-click on a bar's widget** opened the dock's menu on every Arch Dock
   bar: Plasma opens that of the first widget it finds under the pointer, and
   the dock lies under the whole bar. It now has a mask with the other widgets
@@ -141,7 +231,24 @@ Tests: `test_whatStandsOnAHiltIsAPartOfIt`,
 `test_theHiltIsLongerForAnotherPiece`, `test_buttonsComeOutOfAHilt`
 (tst_DecorationScene), `test_iconsStayOffAHilt` (tst_PanelScene),
 `test_thePowerButtonOpensTheOthers`, `test_aSinglePowerButtonIsItself`,
-`test_powerButtonsTakeIconsOfOnesOwn` (tst_BarView), `whatAnIconsPictureShows`
+`test_powerButtonsTakeIconsOfOnesOwn`, `test_powerButtonsTakeAnotherOrder`,
+`test_powerButtonsTakeColoursOfOnesOwn`, `test_theButtonsWindow`
+(tst_BarView), `test_theyTakeColoursOfOnesOwn`,
+`test_eachIsAPictureOfItsOwn`, `test_oneMovesUnderThePointer`,
+`test_theyComeOutAsChosen`, `test_aShootGrowsOutOfTheWood`,
+`test_theScrollGrowsWithThem`, `test_theGrownScrollIsWhole`,
+`test_theOneTheyComeOutOfStaysFree`, `test_theGrownScrollGoesWithTheLight`,
+`test_theWindowsMeetOnAPixel`, `test_theFirstHidesNoBar`, `test_someHoldToNothing`,
+`test_aBroomHasThemOnItsBrush`, `test_onlyATreesReachPastTheBar`,
+`test_seenThroughAsOne`, `test_picturesStaySolid`,
+`test_noLightLiesUnderASign` (tst_PanelButtons), `test_aWaveEndsInTheTip`
+(tst_DecorationScene), `test_aWaveIsSeenOnce`, `test_plainFirstThenFiner`
+(tst_PanelDecoration2D), all of tst_ContourLines, `aFriezeRunsAlongThePanel`,
+`aThickBandShowsNoLineInItsPicture`, `aRodRunsOnWhereItsEndIsHidden`,
+`averagedPicturesStayWhereTheyAre`,
+`aCutOutPictureEndsAtItsSides`, `lightRunsOverWhatStaysAsItIs`,
+`aShadowIsGoneBeforeTheWindowEnds` (DecorationLightingTest),
+`aShootIsOnePieceWithItsTrunk` (DecorationLightingTest), `whatAnIconsPictureShows`
 (IconModelTest), `dockWindowsAndBarPopupsFollowTheirRules`
 (PanelWindowCapabilityTest).
 

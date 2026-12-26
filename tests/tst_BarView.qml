@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import ArchDock.Rendering 1.0
 
 // An Arch Dock bar's view (the bar shell's Bar.qml): the bar's containment
 // fills the window, but for the room the window reaches past the bar's inner
@@ -368,11 +369,18 @@ TestCase {
             property var pressed: []
             property int madeAnew: 0
             property var names: ["lockScreen", "requestLogout", "requestShutDown"]
+            property var unshown: ["switchUser"]
             readonly property var plasmoid: QtObject {
                 property string pluginName: "org.kde.plasma.lock_logout"
                 property string title: "Lock/Logout"
                 property string icon: "system-shutdown"
                 property var contextualActions: []
+                readonly property var configuration: QtObject {
+                    property var actionsOrder: []
+                    property int written: 0
+                    function writeConfig() { ++written }
+                    onActionsOrderChanged: power.fullRepresentationItem.buildOrderedModel()
+                }
                 signal activated()
                 signal contextualActionsAboutToShow()
             }
@@ -381,18 +389,26 @@ TestCase {
                 width: 120
                 height: 40
                 function performOperation(operation) { power.pressed = power.pressed.concat([operation]) }
-                function buildOrderedModel() { ++power.madeAnew }
+                // Its list has every button it knows, those not shown too.
+                function buildOrderedModel() {
+                    ++power.madeAnew
+                    const order = power.plasmoid.configuration.actionsOrder
+                    buttonList.clear()
+                    order.concat(power.names.concat(power.unshown).filter(name => !order.includes(name)))
+                        .forEach(name => buttonList.append({ configKey: name, icon: "icon-of-" + name }))
+                }
+                Component.onCompleted: buildOrderedModel()
                 Repeater {
-                    model: power.names
+                    model: ListModel { id: buttonList }
                     Item {
                         required property int index
-                        required property string modelData
-                        readonly property string configKey: modelData
-                        readonly property string operation: "do-" + modelData
-                        readonly property string mainText: "Name of " + modelData
+                        required property var model
+                        readonly property string configKey: model.configKey
+                        readonly property string operation: "do-" + configKey
+                        readonly property string mainText: "Name of " + configKey
                         readonly property string subText: "What it does"
-                        readonly property var model: ({ icon: "icon-of-" + modelData })
                         readonly property bool containsMouse: index === 1
+                        visible: !power.unshown.includes(configKey)
                     }
                 }
             }
@@ -538,8 +554,150 @@ TestCase {
         compare(session.hiltIcon, "system-shutdown")
         session.setIcon("lockScreen", "moon")
         compare(session.buttons[0].own, true)
+        const before = made.applet.madeAnew
         session.setIcon("lockScreen", "")
         compare(session.buttons[0].own, false)
-        verify(made.applet.madeAnew >= 1, "the widget's own icons are put back")
+        verify(made.applet.madeAnew > before, "the widget's own icons are put back")
+    }
+
+    // Their order is the widget's own setting, the buttons not shown kept in it.
+    function test_powerButtonsTakeAnotherOrder() {
+        const made = makePower(), session = made.session, settings = made.applet.plasmoid.configuration
+        const keys = () => session.buttons.map(button => button.key).join(" ")
+        session.onHilt = true
+        compare(keys(), "lockScreen requestLogout requestShutDown")
+        session.moveButton("lockScreen", -1)
+        compare(settings.actionsOrder.length, 0, "the first goes no further")
+        session.moveButton("requestShutDown", 1)
+        compare(settings.actionsOrder.length, 0, "nor the last")
+        session.moveButton("requestShutDown", -1)
+        tryVerify(() => keys() === "lockScreen requestShutDown requestLogout")
+        compare(settings.written, 1)
+        compare(Array.from(settings.actionsOrder).sort(), made.applet.names.concat(made.applet.unshown).sort())
+        session.moveButton("lockScreen", 1)
+        tryVerify(() => keys() === "requestShutDown lockScreen requestLogout")
+        session.setIcon("requestLogout", "door")
+        session.moveButton("requestLogout", -1)
+        tryVerify(() => keys() === "requestShutDown requestLogout lockScreen")
+        compare(session.buttons[1].icon, "door", "one with an icon of the viewer's own keeps it")
+    }
+
+    // The colours chosen for them reach what is drawn.
+    function test_powerButtonsTakeColoursOfOnesOwn() {
+        const made = makePower(), session = made.session
+        session.onHilt = true
+        compare(session.buttons[1].colour, "")
+        session.colours = { requestLogout: { button: "#aa3311", symbol: "" }, open: { button: "", symbol: "#22cc44" } }
+        compare(session.buttons.map(button => button.colour).join(), ",#aa3311,")
+        session.toggle()
+        const content = windowOf(session).contentItem, drawing = find(content, "hilt-buttons")
+        compare(drawing.icons.map(icon => icon.colour).join(), ",#aa3311,")
+        tryCompare(drawing, "ready", true, 20000)
+        // The menu of one of them leads to all their colours and their order.
+        const asked = createTemporaryObject(spyComponent, testCase, { target: session, signalName: "settingsWanted" })
+        windowOf(session).settingsWanted()
+        compare(asked.count, 1)
+    }
+    Component { id: spyComponent; SignalSpy { } }
+
+    // The window with the buttons' colours, their order and how they move: what
+    // is chosen for one, or for all, is told with the other colour as it was.
+    function test_theButtonsWindow() {
+        const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/ButtonSettings.qml"))
+        verify(component.status === Component.Ready, component.errorString())
+        const row = (key, more) => Object.assign({ token: "one", key: key, title: "Title " + key, icon: "system-shutdown", launcher: false,
+                                                   own: false, sub: false, colour: "", symbolColour: "" }, more || {})
+        const rows = [row("launcher", { token: "menu", launcher: true, own: true }), row("open", { colour: "#112233" }),
+                      row("lockScreen", { sub: true }), row("requestShutDown", { sub: true })]
+        const window = createTemporaryObject(component, null, {
+            look: { decoration: "wizard-emerald", choices: {}, halfWidth: 24, size: 40 }, rows: rows,
+            movement: { hover: "grow", click: "none", opening: "", speed: 1 } })
+        verify(window)
+        const told = []
+        window.coloured.connect((row, colour, symbol) => told.push([row.key, colour, symbol].join("|")))
+        window.moved.connect((row, by) => told.push(row.key + " " + by))
+        window.iconWanted.connect(row => told.push("icon " + row.key))
+        window.iconDropped.connect(row => told.push("no icon " + row.key))
+        window.movementChosen.connect((kind, value) => told.push(kind + " " + value))
+        const tells = (act, all) => { told.length = 0; act(); compare(told, all) }
+        window.show()
+        const line = key => find(window.contentItem, "button-row-" + key)
+        tryVerify(() => line("requestShutDown") !== null)
+        tells(() => find(line("open"), "symbol-colour").accepted("#00ff7f"), ["open|#112233|#00ff7f"])
+        const swatch = find(line("open"), "button-colour"), dialog = Array.from(swatch.resources).find(own => own.selectedColor !== undefined)
+        compare(swatch.color, "#112233")
+        // A colour looked at in KDE's colour window and not taken.
+        dialog.selectedColor = "#445566"
+        compare(swatch.color, "#445566")
+        tells(() => dialog.rejected(), [])
+        compare(swatch.color, "#112233")
+        // As designed it is green, and its symbol nearly white.
+        const green = find(line("launcher"), "button-colour").color, light = find(line("launcher"), "symbol-colour").color
+        verify(green.g > 1.3 * green.r && green.g > 1.1 * green.b, green)
+        verify(Math.min(light.r, light.g, light.b) > 0.7, light)
+        window.look = { decoration: "plasma-blade-blue", choices: {}, halfWidth: 24, size: 40 }
+        const dark = find(line("launcher"), "button-colour").color
+        verify(Math.max(dark.r, dark.g, dark.b) < 0.3, dark)
+        // (A slice of wood: what its picture leaves clear is no part of it.)
+        window.look = { decoration: "oak-branch", choices: {}, halfWidth: 24, size: 40 }
+        const wood = find(line("launcher"), "button-colour").color
+        verify(wood.r > 0.7 && wood.r > wood.b, wood)
+        tells(() => find(window.contentItem, "all-button-colours").accepted("#ff0000"),
+              ["launcher|#ff0000|", "open|#ff0000|", "lockScreen|#ff0000|", "requestShutDown|#ff0000|"])
+
+        // A picture of one's own keeps its colours, and nothing is offered for
+        // them; a sign has its own.
+        window.look = { decoration: "wizard-emerald", choices: {}, halfWidth: 24, size: 40 }
+        window.rows = [Object.assign({}, rows[0], { icon: Qt.resolvedUrl("data/truth-glyph-logo.svg").toString() })].concat(rows.slice(1))
+        tryVerify(() => !find(line("launcher"), "symbol-colour").enabled, 10000)
+        compare(find(line("launcher"), "symbol-colour").opacity, 0)
+        verify(find(line("launcher"), "button-colour").enabled && find(line("open"), "symbol-colour").enabled)
+        window.rows = rows
+
+        // A place on or back, not past the others it stands among.
+        tells(() => { line("launcher").stepped(-1); line("open").stepped(1); line("lockScreen").stepped(-1) }, [])
+        tells(() => { line("launcher").stepped(1); line("requestShutDown").stepped(-1) }, ["launcher 1", "requestShutDown -1"])
+        // They follow the order on the panel.
+        const above = (one, other) => line(one).mapToItem(null, 0, 0).y < line(other).mapToItem(null, 0, 0).y
+        verify(above("launcher", "open") && above("open", "lockScreen"))
+        const moved = line("open")
+        window.rows = [rows[1], rows[0], rows[3], rows[2]]
+        compare(line("open"), moved, "the same one, for the keyboard to go on with")
+        tryVerify(() => above("open", "launcher") && above("launcher", "requestShutDown") && above("requestShutDown", "lockScreen"))
+
+        // Its own icon and colours again, only where there are others.
+        compare(find(line("lockScreen"), "as-designed").enabled, false)
+        tells(() => find(line("open"), "as-designed").clicked(), ["open||"])
+        tells(() => find(line("launcher"), "as-designed").clicked(), ["no icon launcher"])
+        tells(() => find(line("launcher"), "icon").clicked(), ["icon launcher"])
+
+        // A theme gives every one its colours; the one worn is marked.
+        const themes = window.themes, theme = k => find(window.contentItem, "theme-" + k)
+        verify(themes.length >= 12)
+        compare(theme(0).worn, false)
+        tells(() => theme(0).clicked(), ["open||"])
+        for (let k = 1; k < themes.length; ++k) {
+            const given = window.rows.map((row, n) => [row.key].concat(themes[k].of(row.key, n)))
+            verify(given.every(own => /^#[0-9a-f]{6}$/.test(own[1]) && /^#[0-9a-f]{6}$/.test(own[2])), themes[k].name)
+            tells(() => theme(k).clicked(), given.map(own => own.join("|")))
+            window.rows = window.rows.map((row, n) => Object.assign({}, row, { colour: given[n][1], symbolColour: given[n][2] }))
+            compare(themes.filter((own, n) => theme(n).worn).length, 1)
+            compare(theme(k).worn, true)
+        }
+
+        // How they move.
+        compare(find(window.contentItem, "movement-hover").currentText, "Grows")
+        for (const kind of ["hover", "click", "opening"]) {
+            const box = find(window.contentItem, "movement-" + kind), ways = window.movements.find(own => own.kind === kind).ways
+            compare(box.count, ways.length)
+            tells(() => box.activated(2), [kind + " " + ways[2][0]])
+        }
+        const speed = find(window.contentItem, "movement-speed")
+        verify(speed.visible)
+        window.movement = { hover: "none", click: "none", opening: "none", speed: 1 }
+        verify(!speed.visible, "nothing moves")
+        window.pace = 0
+        compare(find(window.contentItem, "movements").visible, false, "nor can it, with the animations off")
+        window.close()
     }
 }

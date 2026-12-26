@@ -117,4 +117,32 @@ TestCase {
             verify(line.length - laid.slots[count - 1] >= (own[4] + ends.end.size) * half - 0.01, "the last one whole")
         }
     }
+
+    // On a square, a triangle or a grid's frame every side is moved by as much,
+    // at any size and angle, so that each icon stands in its arch's middle there
+    // too.
+    function test_everySideIsMovedByAsMuch() {
+        const id = DecorationCatalogue.decorations.map(function(own) { return own.id }).find(function(own) { return DecorationReach.reaches[own][4] > 0
+            && Math.abs(DecorationReach.reaches[own][3]) > 0.1 })
+        const by = DecorationReach.reaches[id][3] * 24
+        for (const corners of [3, 4, 6]) for (const radius of [90, 101.3, 140, 177.7, 220]) for (let angle = 0; angle < 90; angle += 7.5) {
+            const points = []
+            const corner = function(k) { const a = (k / corners * 360 + angle) * Math.PI / 180; return { x: 300 + radius * Math.cos(a), y: 300 + radius * Math.sin(a) } }
+            for (let k = 0; k < corners; ++k) for (let n = 0; n < 12; ++n) {
+                const a = corner(k), b = corner(k + 1)
+                points.push({ x: a.x + (b.x - a.x) * n / 12, y: a.y + (b.y - a.y) * n / 12 })
+            }
+            const side = Math.hypot(corner(0).x - corner(1).x, corner(0).y - corner(1).y), slots = []
+            for (let k = 0; k < corners; ++k) slots.push((k + 0.5) * side)
+            const laid = DecorationJob.laidOut({ decoration: id, path: { points: points, closed: true }, slots: slots, ends: 0, choices: ({}) }, 24)
+            const name = corners + " " + radius + " " + angle
+            verify(laid.seats, name)
+            compare(laid.path.points.length, points.length, name)
+            const inner = radius * Math.cos(Math.PI / corners) - by
+            laid.path.points.forEach(function(p, k) {
+                const n = Math.floor(k / 12), a = ((n + 0.5) / corners * 360 + angle) * Math.PI / 180
+                fuzzyCompare((p.x - 300) * Math.cos(a) + (p.y - 300) * Math.sin(a), inner, 0.01, name + " " + k)
+            })
+        }
+    }
 }

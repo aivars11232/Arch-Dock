@@ -459,6 +459,89 @@ std::vector<float> partHalfWidth(const std::vector<float> &distance, int w, int 
     return widest;
 }
 
+// How high a shape stands that is round everywhere as thick as it is there
+// (a trunk dividing into limbs, those into twigs): the top of all the balls
+// that just fit inside its outline, one about every pixel, as high as they are
+// wide. It has no step where a thin part leaves a thick one. The squares of
+// those heights are the highest of parabolas standing on the pixels, found as
+// distanceInside finds the lowest of them, along the columns and then the rows.
+// `soft`: how far about where two of them meet is rounded off, in pixels.
+std::vector<float> roundHeights(const std::vector<float> &distance, int w, int h, int soft)
+{
+    std::vector<double> square(distance.size());
+    for (std::size_t i = 0; i < distance.size(); ++i) square[i] = double(distance[i]) * distance[i];
+    const std::size_t most = std::size_t(std::max(w, h));
+    std::vector<double> line(most), from(most + 1);
+    std::vector<int> foot(most);
+    const auto highest = [&](std::size_t start, std::size_t step, int count) {
+        int k = -1;
+        for (int q = 0; q < count; ++q)
+        {
+            line[std::size_t(q)] = square[start + std::size_t(q) * step];
+            if (line[std::size_t(q)] <= 0) continue;
+            double s = -1e20;
+            while (k >= 0)
+            {
+                const int v = foot[std::size_t(k)];
+                s = ((double(q) * q - line[std::size_t(q)]) - (double(v) * v - line[std::size_t(v)])) / (2.0 * q - 2.0 * v);
+                if (s > from[std::size_t(k)]) break;
+                --k;
+            }
+            if (k < 0) s = -1e20;
+            ++k;
+            foot[std::size_t(k)] = q;
+            from[std::size_t(k)] = s;
+        }
+        for (int q = 0, at = 0; q < count && k >= 0; ++q)
+        {
+            while (at < k && from[std::size_t(at) + 1] < q) ++at;
+            const int v = foot[std::size_t(at)];
+            square[start + std::size_t(q) * step] = std::max(0.0, line[std::size_t(v)] - double(q - v) * (q - v));
+        }
+    };
+    for (int x = 0; x < w; ++x) highest(std::size_t(x), std::size_t(w), h);
+    for (int y = 0; y < h; ++y) highest(std::size_t(y) * std::size_t(w), 1, w);
+    std::vector<float> top(distance.size());
+    for (std::size_t i = 0; i < top.size(); ++i) top[i] = distance[i] > 0 ? float(std::sqrt(square[i])) : 0.0f;
+    if (soft < 1) return top;
+    // The bark runs on from the one into the other: the crease between them is
+    // evened out, less and less toward the outline.
+    std::vector<float> even(top), weight(distance.size());
+    for (std::size_t i = 0; i < weight.size(); ++i) weight[i] = distance[i] > 0 ? 1.0f : 0.0f;
+    for (int pass = 0; pass < 2; ++pass)
+        for (const bool along : {true, false})
+        {
+            const int lines = along ? h : w, count = along ? w : h;
+            const std::size_t step = along ? 1 : std::size_t(w);
+            std::vector<float> one(static_cast<std::size_t>(count));
+            for (int l = 0; l < lines; ++l)
+            {
+                const std::size_t start = along ? std::size_t(l) * std::size_t(w) : std::size_t(l);
+                double sum = 0, all = 0;
+                const auto take = [&](int q, double sign) {
+                    if (q < 0 || q >= count) return;
+                    const std::size_t i = start + std::size_t(q) * step;
+                    sum += sign * even[i] * weight[i];
+                    all += sign * weight[i];
+                };
+                for (int q = 0; q < soft; ++q) take(q, 1);
+                for (int q = 0; q < count; ++q)
+                {
+                    take(q + soft, 1);
+                    take(q - soft - 1, -1);
+                    one[std::size_t(q)] = all > 0.5 ? float(sum / all) : 0.0f;
+                }
+                for (int q = 0; q < count; ++q) even[start + std::size_t(q) * step] = one[std::size_t(q)];
+            }
+        }
+    for (std::size_t i = 0; i < top.size(); ++i)
+    {
+        const float share = smoothstep01(distance[i] / (3.0f * float(soft)));
+        top[i] += (even[i] - top[i]) * share;
+    }
+    return top;
+}
+
 // The materials' pictures, read once.
 QImage materialPicture(const QString &directory, const QString &texture, bool heights)
 {
@@ -522,6 +605,7 @@ struct Element
 {
     QString type, role, kind, profile, group, cap, finish, lightFinish;
     QPainterPath shape;          // a fill's rings, a stroke's line, a dot's circle
+    QPainterPath beyond;         // where it goes on, hidden, as round as it is
     std::vector<QPointF> points; // a stroke's points
     bool closed = false, evenOdd = false, taper = false, clip = false, stack = false;
     bool ink = false, overlay = false, sheen = false, flame = false, hasLens = false;
@@ -530,6 +614,8 @@ struct Element
     bool covers = false;
     // It leaves nothing of what lies under it.
     bool opens = false;
+    // Light that runs over what lies under it and leaves that as it is.
+    bool streams = false;
     // Its outline is the icon's, as large as fits in its shape, and so are
     // its colours unless it is made of a material (`iconShapeOnly`).
     bool icon = false, iconShapeOnly = false;
@@ -549,15 +635,26 @@ struct Element
     // 3D scene's lights only shade a little.
     float own = 0;
     std::optional<float> lift;
+    // It grew out of what lies under it (a tree's shoot out of its trunk) from
+    // `rootAt`, risen to its own height `rootReach` from there (0: it did not).
+    QPointF rootAt;
+    float rootReach = 0;
+    // A trunk with the limbs its end divides into, as one shape: each part of
+    // it as round as it is thick there.
+    bool limbs = false;
     // The middle line of a part turned on a lathe, end to end.
     QLineF axis;
     std::vector<qreal> dash;
+    // How far from its start and its end a line draws out to a point.
+    double fadeStart = 0, fadeEnd = 0;
     QPointF centre;
     // albedo
     QString texture;
     // `cut`: a picture fitted to the shape and cut out by its own outline
     // (a leaf).
     bool strip = false, fit = false, grain = false, cut = false;
+    // A picture drawn like a frieze, its middle on the band's middle.
+    bool frieze = false;
     // How far a picture laid along the band has drifted along it (pixels).
     float shift = 0;
     std::optional<Rgb> tint;
@@ -612,11 +709,13 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.sheen = object.value(QLatin1String("sheen")).toBool();
     e.covers = object.value(QLatin1String("covers")).toBool();
     e.opens = object.value(QLatin1String("opens")).toBool();
+    e.streams = object.value(QLatin1String("streams")).toBool();
     e.icon = !object.value(QLatin1String("icon")).toString().isEmpty();
     e.iconShapeOnly = object.value(QLatin1String("icon")).toString() == QLatin1String("shape");
     e.iconIndex = object.value(QLatin1String("piece")).toInt();
     e.iconFills = object.value(QLatin1String("fills")).toBool();
     e.flame = object.value(QLatin1String("flame")).toBool();
+    e.limbs = object.value(QLatin1String("limbs")).toBool();
     e.width = number(object, "width", 1) * float(scale);
     e.radius = number(object, "radius", 0) * float(scale);
     e.height = number(object, "height", 0.3f);
@@ -634,9 +733,17 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     e.gleam = std::clamp(number(object, "gleam", 1), 0.5f, 3.0f);
     e.own = std::clamp(number(object, "ownLight", 0), 0.0f, 1.0f);
     if (object.value(QLatin1String("lift")).isDouble()) e.lift = float(object.value(QLatin1String("lift")).toDouble());
+    if (const QJsonObject root = object.value(QLatin1String("grown")).toObject(); !root.isEmpty())
+    {
+        e.rootAt = pointOf(root.value(QLatin1String("at")), toPicture);
+        e.rootReach = std::max(0.0f, number(root, "reach", 0)) * float(scale);
+    }
     if (const QJsonArray ends = object.value(QLatin1String("axis")).toArray(); ends.size() == 2)
         e.axis = QLineF(pointOf(ends.at(0), toPicture), pointOf(ends.at(1), toPicture));
     for (const QJsonValue &v : object.value(QLatin1String("dash")).toArray()) e.dash.push_back(v.toDouble() * scale);
+    const QJsonArray fade = object.value(QLatin1String("fade")).toArray();
+    e.fadeStart = std::max(0.0, fade.at(0).toDouble()) * scale;
+    e.fadeEnd = std::max(0.0, fade.at(1).toDouble()) * scale;
     if (object.value(QLatin1String("glow")).isString()) e.glow = colourOf(object.value(QLatin1String("glow")).toString());
 
     const QJsonObject albedo = object.value(QLatin1String("albedo")).toObject();
@@ -647,6 +754,7 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
         e.fit = albedo.value(QLatin1String("fit")).toBool();
         e.cut = e.fit && albedo.value(QLatin1String("cut")).toBool();
         e.grain = albedo.value(QLatin1String("grain")).toBool();
+        e.frieze = albedo.value(QLatin1String("frieze")).toBool();
         if (albedo.value(QLatin1String("tint")).isString()) e.tint = colourOf(albedo.value(QLatin1String("tint")).toString());
         e.relief = number(albedo, "relief", 0.4f);
         e.textureScale = number(albedo, "scale", 1);
@@ -693,16 +801,20 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     }
 
     e.shape.setFillRule(e.evenOdd ? Qt::OddEvenFill : Qt::WindingFill);
-    if (e.type == QLatin1String("fill"))
-    {
-        for (const QJsonValue &ringValue : object.value(QLatin1String("rings")).toArray())
+    const auto addRings = [&](QPainterPath &path, QLatin1String name) {
+        for (const QJsonValue &ringValue : object.value(name).toArray())
         {
             const QJsonArray ring = ringValue.toArray();
             if (ring.size() < 3) continue;
-            e.shape.moveTo(pointOf(ring.at(0), toPicture));
-            for (qsizetype i = 1; i < ring.size(); ++i) e.shape.lineTo(pointOf(ring.at(i), toPicture));
-            e.shape.closeSubpath();
+            path.moveTo(pointOf(ring.at(0), toPicture));
+            for (qsizetype i = 1; i < ring.size(); ++i) path.lineTo(pointOf(ring.at(i), toPicture));
+            path.closeSubpath();
         }
+    };
+    if (e.type == QLatin1String("fill"))
+    {
+        addRings(e.shape, QLatin1String("rings"));
+        addRings(e.beyond, QLatin1String("beyond"));
     }
     else if (e.type == QLatin1String("stroke"))
     {
@@ -723,49 +835,60 @@ Element readElement(const QJsonObject &object, const QTransform &toPicture, doub
     return e;
 }
 
-// The element painted with `brush` into a box `w` x `h` whose origin lies
-// at `origin` in the pictures.
-QImage drawInto(int w, int h, const Element &e, QPointF origin, const QBrush &brush)
+// The shape of a line that draws out to a point at its ends, thinner and
+// thinner over the last of its way, or that thins all along (`taper`, to a
+// third) between two round ends.
+QPainterPath drawnOut(const Element &e)
 {
-    QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.translate(-origin);
-    if (e.type == QLatin1String("stroke"))
+    double total = 0;
+    for (std::size_t k = 1; k < e.points.size(); ++k) total += QLineF(e.points[k - 1], e.points[k]).length();
+    const double both = e.fadeStart + e.fadeEnd, share = both > total ? total / both : 1;
+    const double start = e.fadeStart * share, end = e.fadeEnd * share;
+    // Its middle line, a point at least every pixel where it thins, and how
+    // far it goes to either side there.
+    std::vector<QPointF> middle;
+    std::vector<double> half;
+    double at = 0;
+    const auto add = [&](const QPointF &point, double along) {
+        const double u = std::min(start > 0 ? along / start : 1.0, end > 0 ? (total - along) / end : 1.0);
+        middle.push_back(point);
+        half.push_back(e.taper ? e.width / 2 * (1 - 0.7 * along / total) : e.width / 2 * std::pow(std::clamp(u, 0.0, 1.0), 0.7));
+    };
+    for (std::size_t k = 1; k < e.points.size(); ++k)
     {
-        const Qt::PenCapStyle cap = e.cap == QLatin1String("butt") ? Qt::FlatCap : Qt::RoundCap;
-        if (e.taper && e.points.size() > 1)
-        {
-            const std::size_t n = e.points.size();
-            for (std::size_t k = 0; k + 1 < n; ++k)
-            {
-                const float width = e.width * (1 - 0.7f * float(k) / float(std::max<std::size_t>(1, n - 1)));
-                painter.setPen(QPen(brush, std::max(0.4f, width), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                painter.drawLine(e.points[k], e.points[k + 1]);
-            }
-        }
-        else
-        {
-            QPen pen(brush, std::max(0.4f, e.width), Qt::SolidLine, cap, Qt::RoundJoin);
-            if (!e.dash.empty())
-            {
-                QList<qreal> pattern;
-                for (qreal v : e.dash) pattern.append(std::max<qreal>(0.1, v / std::max<qreal>(0.4, e.width)));
-                pen.setDashPattern(pattern);
-            }
-            painter.setPen(pen);
-            painter.setBrush(Qt::NoBrush);
-            painter.drawPath(e.shape);
-        }
+        const QLineF piece(e.points[k - 1], e.points[k]);
+        const double length = piece.length();
+        if (length < 1e-6) continue;
+        const int steps = at < start || at + length > total - end ? std::max(1, int(std::ceil(length))) : 1;
+        for (int i = 0; i < steps; ++i) add(piece.pointAt(double(i) / steps), at + length * i / steps);
+        at += length;
     }
-    else
+    if (middle.empty()) return {};
+    add(e.points.back(), total);
+    // Up the one side of it and back down the other.
+    QPolygonF outline, other;
+    for (std::size_t k = 0; k < middle.size(); ++k)
     {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(brush);
-        painter.drawPath(e.shape);
+        QPointF way = middle[std::min(k + 1, middle.size() - 1)] - middle[k > 0 ? k - 1 : 0];
+        const double length = std::hypot(way.x(), way.y());
+        way = length > 1e-6 ? way / length : QPointF(1, 0);
+        const QPointF side = QPointF(-way.y(), way.x()) * half[k];
+        outline.append(middle[k] + side);
+        other.prepend(middle[k] - side);
+        // Round the end it goes on to, from its one side to its other.
+        if (!e.taper || (k > 0 && k + 1 < middle.size())) continue;
+        const double turn = k > 0 ? 0 : M_PI, from = std::atan2(side.y(), side.x()) + turn;
+        QPolygonF cap;
+        for (int i = 1; i < 12; ++i)
+            cap.append(middle[k] + QPointF(std::cos(from - M_PI * i / 12), std::sin(from - M_PI * i / 12)) * half[k]);
+        if (k > 0) outline += cap;
+        else outline = cap + outline;
     }
-    return image;
+    QPainterPath shape;
+    shape.setFillRule(Qt::WindingFill);
+    shape.addPolygon(outline + other);
+    shape.closeSubpath();
+    return shape;
 }
 
 // The icon as large as fits in the middle of the element's shape, or as fills
@@ -803,20 +926,90 @@ std::vector<Rgb> coloursOf(const QImage &image)
     return colours;
 }
 
+// How far in from its edge each pixel near that is (`d`, as distanceInside has
+// it, to whole pixels), measured to the outline itself: a sloping edge's bevel
+// is as smooth as a level one's, and shines so. `reach`: how far in.
+void measureToEdge(std::vector<float> &d, const QPainterPath &shape, QPointF origin, int w, int h, float reach)
+{
+    constexpr float none = 1e12f;
+    std::vector<float> nearest(d.size(), none);
+    const double far = reach + 1.5;
+    const auto measure = [&](const QPointF &from, const QPointF &to) {
+        const double ax = from.x() - origin.x() - 0.5, ay = from.y() - origin.y() - 0.5;
+        const double bx = to.x() - from.x(), by = to.y() - from.y(), length2 = bx * bx + by * by;
+        const int x0 = std::max(0, int(std::floor(ax + std::min(0.0, bx) - far))), x1 = std::min(w - 1, int(std::ceil(ax + std::max(0.0, bx) + far)));
+        const int y0 = std::max(0, int(std::floor(ay + std::min(0.0, by) - far))), y1 = std::min(h - 1, int(std::ceil(ay + std::max(0.0, by) + far)));
+        for (int y = y0; y <= y1; ++y)
+        {
+            float *row = &nearest[std::size_t(y) * w];
+            for (int x = x0; x <= x1; ++x)
+            {
+                const double px = x - ax, py = y - ay, u = length2 > 0 ? std::clamp((px * bx + py * by) / length2, 0.0, 1.0) : 0.0;
+                const double dx = px - bx * u, dy = py - by * u;
+                row[x] = std::min(row[x], float(dx * dx + dy * dy));
+            }
+        }
+    };
+    for (const QPolygonF &ring : shape.toSubpathPolygons())
+        for (qsizetype k = 1; k < ring.size(); ++k)
+        {
+            // A long slanting side in short pieces, whose boxes are small.
+            const QPointF a = ring[k - 1], b = ring[k];
+            const int pieces = std::abs(b.x() - a.x()) > 1 && std::abs(b.y() - a.y()) > 1
+                ? std::max(1, int(std::ceil(std::hypot(b.x() - a.x(), b.y() - a.y()) / 24))) : 1;
+            for (int i = 0; i < pieces; ++i) measure(a + (b - a) * i / pieces, a + (b - a) * (i + 1) / pieces);
+        }
+    for (std::size_t i = 0; i < d.size(); ++i)
+    {
+        if (d[i] <= 0 || nearest[i] >= none) continue;
+        // (A line that lies within the shape, where two of its rings overlap,
+        // is no edge of it.)
+        const float own = std::sqrt(nearest[i]) + 1;
+        if (std::abs(own - d[i]) < 1.5f) d[i] = own;
+    }
+}
+
 // The outline a stroke covers, as a shape to fill.
 QPainterPath strokeOutline(const Element &e)
 {
-    QPainterPathStroker stroker;
-    stroker.setWidth(std::max(0.4f, e.width));
-    stroker.setCapStyle(e.cap == QLatin1String("butt") ? Qt::FlatCap : Qt::RoundCap);
-    stroker.setJoinStyle(Qt::RoundJoin);
-    if (!e.dash.empty())
+    QPainterPath outline;
+    if (e.points.size() > 1 && (e.taper || (!e.closed && (e.fadeStart > 0 || e.fadeEnd > 0)))) outline = drawnOut(e);
+    else
     {
-        QList<qreal> pattern;
-        for (qreal v : e.dash) pattern.append(std::max<qreal>(0.1, v / std::max<qreal>(0.4, e.width)));
-        stroker.setDashPattern(pattern);
+        QPainterPathStroker stroker;
+        stroker.setWidth(std::max(0.4f, e.width));
+        stroker.setCapStyle(e.cap == QLatin1String("butt") ? Qt::FlatCap : Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        if (!e.dash.empty())
+        {
+            QList<qreal> pattern;
+            for (qreal v : e.dash) pattern.append(std::max<qreal>(0.1, v / std::max<qreal>(0.4, e.width)));
+            stroker.setDashPattern(pattern);
+        }
+        outline = stroker.createStroke(e.shape);
     }
-    return stroker.createStroke(e.shape);
+    // Where a line bends, the pieces of its outline lie over each other, and
+    // every pixel at its edge that two of them cover in part would count
+    // twice: a thin line got a bump at each bend. So only the outline round
+    // all of it is kept.
+    const QPainterPath once = outline.simplified();
+    const QRectF whole = outline.boundingRect(), kept = once.boundingRect();
+    const bool same = std::abs(whole.left() - kept.left()) < 1 && std::abs(whole.right() - kept.right()) < 1
+        && std::abs(whole.top() - kept.top()) < 1 && std::abs(whole.bottom() - kept.bottom()) < 1;
+    return same ? once : outline;
+}
+
+// The element painted with `brush` into a box `w` x `h` whose origin lies
+// at `origin` in the pictures.
+QImage drawInto(int w, int h, const Element &e, QPointF origin, const QBrush &brush)
+{
+    QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(-origin);
+    painter.fillPath(e.type == QLatin1String("stroke") ? strokeOutline(e) : e.shape, brush);
+    return image;
 }
 
 // A material laid along the band, the way a label wraps round a tin: each
@@ -824,7 +1017,8 @@ QPainterPath strokeOutline(const Element &e)
 // picture turned to the path's direction there and moved on by the length
 // travelled. A long picture (a nebula) runs along the band at 2.7
 // half-widths high; an upright one (bark, wood, straw) is turned so its
-// grain runs along. A closed band carries it round its first half and back,
+// grain runs along; one drawn like a frieze (rows of ornament) keeps its
+// middle row on the band's. A closed band carries it round its first half and back,
 // mirrored, round its second, so the ends meet. Screen tiling under it
 // covers whatever the pieces leave (the outer side of a sharp corner).
 QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImage &picture,
@@ -847,6 +1041,18 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
                             : 128.0f * (hw / 24.0f) * e.textureScale / float(picture.width());
     const QRectF reach = shape.boundingRect().adjusted(-hw, -hw, hw, hw);
     painter.setClipPath(shape);
+    // Where the band is thicker than a long picture reaches, that turns back:
+    // its other side would begin there along a line.
+    QImage laid = picture;
+    if (e.strip)
+    {
+        laid = QImage(picture.width(), 2 * picture.height(), picture.format());
+        for (int y = 0; y < picture.height(); ++y)
+        {
+            std::copy_n(picture.constScanLine(y), picture.bytesPerLine(), laid.scanLine(y));
+            std::copy_n(picture.constScanLine(y), picture.bytesPerLine(), laid.scanLine(laid.height() - 1 - y));
+        }
+    }
     for (std::size_t i = 1; i <= last; ++i)
     {
         const QPointF a = band.points[i - 1], b = band.points[i % count];
@@ -864,9 +1070,9 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
         if (!reach.intersects(quad.boundingRect())) continue;
         const bool mirrored = band.closed && (s0 + len / 2) > total / 2;
         QTransform t;
-        if (e.strip)
+        if (e.strip || e.frieze)
         {
-            const double lift = 1.35 * hw;
+            const double lift = e.strip ? 1.35 * hw : 0.5 * k * picture.height();
             const double from = s0 + e.shift, back = total - s0 + e.shift;
             if (!mirrored)
                 t = QTransform(k * dir.x(), k * dir.y(), k * nd.x(), k * nd.y(),
@@ -880,7 +1086,7 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
         else
             t = QTransform(k * nd.x(), k * nd.y(), -k * dir.x(), -k * dir.y(),
                            a.x() + (total - s0) * dir.x(), a.y() + (total - s0) * dir.y());
-        QBrush brush(picture);
+        QBrush brush(laid);
         brush.setTransform(t);
         // The shape's own edge was drawn smooth underneath; inside it each
         // piece of the band lays its stretch of the picture.
@@ -973,10 +1179,16 @@ Plane filmNoise(int w, int h, float scale)
     return field;
 }
 
-// The light of one group of lights, gathered while the elements are laid.
+// How bright a light is laid on the picture.
+constexpr float Emitted = 1.4f;
+
+// The light of one group of lights, gathered while the elements are laid:
+// what a picture can show of it in its colour, the rest of it, and the glow
+// its lights give round them. Each is as much of a light as it covers of the
+// pixel.
 struct LightGroup
 {
-    Plane emission, glow, halo;
+    Plane held, spill, glow, halo;
     bool used = false;
     // The pixels this group's light reaches, before its halo spreads.
     int left = 1 << 30, top = 1 << 30, right = -1, bottom = -1;
@@ -998,6 +1210,14 @@ Plane cropped(const Plane &source, QRect area)
     return result;
 }
 
+// How far inside the window a pixel lies.
+float insideOf(const QRectF &window, int x, int y)
+{
+    const float px = float(x) + 0.5f, py = float(y) + 0.5f;
+    return std::min(std::min(py - float(window.top()), float(window.bottom()) - py),
+                    std::min(px - float(window.left()), float(window.right()) - px));
+}
+
 // A picture seen through a window (an edge panel's own): what lies outside
 // it is cleared, and within `fade` pixels of its edge it fades out, so a
 // halo or a shadow ends softly where the panel ends. `at` is where the
@@ -1008,12 +1228,9 @@ void fadeToWindow(QImage &image, QPoint at, const QRectF &window, float fade)
     for (int y = 0; y < image.height(); ++y)
     {
         QRgb *line = reinterpret_cast<QRgb *>(image.scanLine(y));
-        const float py = float(at.y() + y) + 0.5f;
-        const float dy = std::min(py - float(window.top()), float(window.bottom()) - py);
         for (int x = 0; x < image.width(); ++x)
         {
-            const float px = float(at.x() + x) + 0.5f;
-            const float inside = std::min(dy, std::min(px - float(window.left()), float(window.right()) - px));
+            const float inside = insideOf(window, at.x() + x, at.y() + y);
             if (inside >= soft) continue;
             const float u = clamp01(inside / soft);
             const float keep = u * u * (3 - 2 * u);
@@ -1023,7 +1240,6 @@ void fadeToWindow(QImage &image, QPoint at, const QRectF &window, float fade)
         }
     }
 }
-
 
 // A decoration's elements stacked into one field, before any light: what
 // covers each pixel, its colour, its height and finish, and each group's
@@ -1099,7 +1315,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         if (!g.used)
         {
             g.used = true;
-            g.emission = Plane(W, H, 3);
+            g.held = Plane(W, H, 3);
+            g.spill = Plane(W, H, 3);
             g.glow = Plane(W, H, 3);
         }
         return g;
@@ -1142,13 +1359,39 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                 for (int x = 0; x < w; ++x) cover[std::size_t(y) * w + x] *= float(qAlpha(line[x])) / 255.0f;
             }
         // A fitted picture lies over the element's whole box, one cut out by
-        // its own outline just over its shape.
-        const QRectF fitted = e.cut ? e.shape.boundingRect() : QRectF(x0, y0, w, h);
-        const auto fittedBrush = [&fitted](const QImage &picture) {
-            QBrush brush(picture);
-            brush.setTransform(QTransform::fromTranslate(fitted.x(), fitted.y())
-                                   .scale(fitted.width() / std::max(1, picture.width()),
-                                          fitted.height() / std::max(1, picture.height())));
+        // its own outline just over its shape: over a rectangle's own sides
+        // (ContourFrames.partRings, its lower edge first), turned as that is.
+        QPointF corner(x0, y0), across(w, 0), down(0, h);
+        if (e.cut)
+        {
+            const QRectF box = e.shape.boundingRect();
+            corner = box.topLeft();
+            across = {box.width(), 0};
+            down = {0, box.height()};
+            if (e.shape.elementCount() == 5)
+            {
+                corner = e.shape.elementAt(3);
+                across = QPointF(e.shape.elementAt(2)) - corner;
+                down = QPointF(e.shape.elementAt(0)) - corner;
+            }
+        }
+        const QSizeF fitted(std::hypot(across.x(), across.y()), std::hypot(down.x(), down.y()));
+        const auto fittedBrush = [&e, &corner, &across, &down](const QImage &picture) {
+            const double wide = std::max(1, picture.width()), high = std::max(1, picture.height());
+            // A brush's picture runs on into the next one of it: one cut out
+            // has a clear frame, or what touches its one side shows at the other.
+            const int frame = e.cut && !picture.isNull() ? 1 : 0;
+            QImage worn = picture;
+            if (frame)
+            {
+                worn = QImage(picture.size() + QSize(2, 2), QImage::Format_ARGB32_Premultiplied);
+                worn.fill(Qt::transparent);
+                QPainter painter(&worn);
+                painter.drawImage(QRect(QPoint(1, 1), picture.size()), picture);
+            }
+            QBrush brush(worn);
+            const QPointF along = across / wide, up = down / high, from = corner - frame * (along + up);
+            brush.setTransform(QTransform(along.x(), along.y(), up.x(), up.y(), from.x(), from.y()));
             return brush;
         };
         if (e.cut)
@@ -1175,7 +1418,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     for (Plane *plane : {&A, &HEIGHT, &METAL, &COAT, &OWN, &BODY, &LIGHT, &LINE}) plane->data[at] *= left;
                     for (int k = 0; k < 3; ++k) INK.data[at * 3 + k] *= left;
                     for (LightGroup &each : groups)
-                        for (Plane *under : {&each.emission, &each.glow, &each.halo})
+                        for (Plane *under : {&each.held, &each.spill, &each.glow, &each.halo})
                             if (!under->data.empty())
                                 for (int k = 0; k < 3; ++k) under->data[at * 3 + k] *= left;
                 }
@@ -1210,7 +1453,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         if (e.icon && !e.iconShapeOnly) colour = coloursOf(iconImage);
         else if (!e.texture.isEmpty())
         {
-            const bool alongBand = e.strip || (e.grain && e.role != QLatin1String("part"));
+            const bool alongBand = e.strip || ((e.grain || e.frieze) && e.role != QLatin1String("part"));
             // Each as large as it is drawn (drawAlongBand's and tiled's scale).
             const auto wornPicture = [&](bool relief) {
                 const QImage whole = materialPicture(materialDirectory, e.texture, relief);
@@ -1402,19 +1645,41 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         std::vector<float> profile(n, 0.0f);
         if (e.profile != QLatin1String("flat"))
         {
-            std::vector<float> d = distanceInside(inside, w, h);
+            // What it goes on in past an end is part of it here.
+            std::vector<float> part = cover;
+            std::vector<uint8_t> whole = inside;
+            if (!e.beyond.isEmpty())
+            {
+                Element rest;
+                rest.shape = e.beyond;
+                const QImage hidden = drawInto(w, h, rest, origin, QBrush(Qt::white));
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    const QRgb *line = reinterpret_cast<const QRgb *>(hidden.constScanLine(int(i / std::size_t(w))));
+                    part[i] = std::max(part[i], float(qAlpha(line[i % std::size_t(w)])) / 255.0f);
+                    whole[i] = part[i] > 0.5f;
+                }
+            }
+            std::vector<float> d = distanceInside(whole, w, h);
             float dmax = 0;
             for (std::size_t i = 0; i < n; ++i)
             {
-                d[i] = std::max(0.0f, d[i] + cover[i] - 0.5f);
+                d[i] = std::max(0.0f, d[i] + part[i] - 0.5f);
                 if (!inside[i]) d[i] = 0;
                 dmax = std::max(dmax, d[i]);
             }
+            if (e.profile == QLatin1String("bevel") && e.type == QLatin1String("fill") && !e.cut && !e.icon && e.feather <= 0)
+                measureToEdge(d, e.shape, origin, w, h, std::max(0.8f, e.bevel * hw));
+            // (So is a wire's, that is a few pixels thick all along.)
+            else if (e.profile == QLatin1String("tube") && e.type == QLatin1String("stroke") && dmax < 8)
+                measureToEdge(d, strokeOutline(e), origin, w, h, dmax);
             const float H0 = e.height * hw;
-            if (e.profile == QLatin1String("cylinder") || e.profile == QLatin1String("dome") || e.profile == QLatin1String("tube"))
+            if (e.limbs) profile = roundHeights(d, w, h, int(std::lround(0.07f * hw)));
+            else if (e.profile == QLatin1String("cylinder") || e.profile == QLatin1String("dome") || e.profile == QLatin1String("tube"))
             {
                 const int reach = std::max(3, int(std::min(4.0f * hw, 2.0f * dmax + 3.0f)));
-                const std::vector<float> R = maximumFilter(d, w, h, reach);
+                // (A shoot is thin close to its thick root.)
+                const std::vector<float> R = e.rootReach > 0 ? partHalfWidth(d, w, h) : maximumFilter(d, w, h, reach);
                 for (std::size_t i = 0; i < n; ++i)
                 {
                     if (!inside[i]) continue;
@@ -1502,14 +1767,14 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         }
         LightGroup &own = groupFor(e.group);
         std::vector<Plane *> emissions;
-        for (auto g = groups.begin(); g != groups.end(); ++g) emissions.push_back(&g->emission);
+        for (auto g = groups.begin(); g != groups.end(); ++g) { emissions.push_back(&g->held); emissions.push_back(&g->spill); }
         if (e.sheen)
         {
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x)
                 {
                     const std::size_t i = std::size_t(y) * w + x;
-                    for (int k = 0; k < 3; ++k) groupFor(QString()).emission.at(x0 + x, y0 + y, k) += colour[i][k] * a[i] * 0.6f;
+                    for (int k = 0; k < 3; ++k) groupFor(QString()).held.at(x0 + x, y0 + y, k) += colour[i][k] * a[i] * 0.6f * Emitted;
                     groupFor(QString()).touch(x0 + x, y0 + y);
                 }
             continue;
@@ -1517,22 +1782,44 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         const bool lightElement = e.emissive > 0.5f && !e.hasLens && e.coat <= 0;
         const bool lineElement = e.emissive > 0.5f && e.type == QLatin1String("stroke");
         const float liftHeight = e.lift ? *e.lift * hw : 0;
+        // How softly a shoot's side runs into what it grew out of.
+        const float joint = 0.2f * hw;
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
             {
                 const std::size_t i = std::size_t(y) * w + x;
-                const float aa = a[i];
+                float aa = a[i];
                 if (aa <= 0) continue;
                 const int X = x0 + x, Y = y0 + y;
-                const float base = e.lift ? liftHeight : e.stack ? HEIGHT.at(X, Y) : 0.0f;
-                const float he = base + profile[i] + (relief.empty() ? 0.0f : relief[i] * reliefScale);
-                HEIGHT.at(X, Y) = HEIGHT.at(X, Y) * (1 - aa) + he * aa;
-                for (int k = 0; k < 3; ++k) RGB.at(X, Y, k) = RGB.at(X, Y, k) * (1 - aa) + colour[i][k] * aa;
-                METAL.at(X, Y) = METAL.at(X, Y) * (1 - aa) + e.metal * aa;
-                ROUGH.at(X, Y) = ROUGH.at(X, Y) * (1 - aa) + e.rough * aa;
-                COAT.at(X, Y) = COAT.at(X, Y) * (1 - aa) + e.coat * aa;
-                GLEAM.at(X, Y) = GLEAM.at(X, Y) * (1 - aa) + e.gleam * aa;
-                OWN.at(X, Y) = OWN.at(X, Y) * (1 - aa) + e.own * aa;
+                const float rough = relief.empty() ? 0.0f : relief[i] * reliefScale;
+                // (Light running over the rest leaves it as it is.)
+                if (!e.streams)
+                {
+                    float he = (e.lift ? liftHeight : e.stack ? HEIGHT.at(X, Y) : 0.0f) + profile[i] + rough;
+                    if (e.rootReach > 0)
+                    {
+                        // The two are one piece: the higher of them shows, and
+                        // where they meet the one runs into the other (Quilez's
+                        // polynomial smooth maximum).
+                        const float out = float(std::hypot(X - e.rootAt.x(), Y - e.rootAt.y())) / e.rootReach;
+                        const float own = profile[i] + rough, under = HEIGHT.at(X, Y), wood = A.at(X, Y);
+                        const float risen = own - hw * (1 - smoothstep01(out));
+                        const float share = clamp01(0.5f + 0.5f * (risen - under) / joint);
+                        he = own * (1 - wood) + (under * (1 - share) + risen * share + joint * share * (1 - share)) * wood;
+                        HEIGHT.at(X, Y) = HEIGHT.at(X, Y) * (1 - aa) + he * aa;
+                        aa *= 1 - wood * (1 - share);
+                    }
+                    else
+                        HEIGHT.at(X, Y) = HEIGHT.at(X, Y) * (1 - aa) + he * aa;
+                    for (int k = 0; k < 3; ++k) RGB.at(X, Y, k) = RGB.at(X, Y, k) * (1 - aa) + colour[i][k] * aa;
+                    METAL.at(X, Y) = METAL.at(X, Y) * (1 - aa) + e.metal * aa;
+                    ROUGH.at(X, Y) = ROUGH.at(X, Y) * (1 - aa) + e.rough * aa;
+                    COAT.at(X, Y) = COAT.at(X, Y) * (1 - aa) + e.coat * aa;
+                    GLEAM.at(X, Y) = GLEAM.at(X, Y) * (1 - aa) + e.gleam * aa;
+                    OWN.at(X, Y) = OWN.at(X, Y) * (1 - aa) + e.own * aa;
+                    LIGHT.at(X, Y) = lightElement ? std::max(LIGHT.at(X, Y) * (1 - aa), aa) : LIGHT.at(X, Y) * (1 - aa);
+                    A.at(X, Y) = A.at(X, Y) + aa * (1 - A.at(X, Y));
+                }
                 // The element covers every group's light under it, and gives
                 // its own.
                 const std::size_t at = (std::size_t(Y) * W + X) * 3;
@@ -1543,14 +1830,25 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     v[1] *= 1 - aa;
                     v[2] *= 1 - aa;
                 }
-                for (int k = 0; k < 3; ++k) own.emission.at(X, Y, k) += colour[i][k] * e.emissive * e.lit * aa;
+                // Light keeps its colour: what its colour cannot show becomes
+                // halo.
+                if (e.emissive > 0)
+                {
+                    const float strength = e.emissive * e.lit * Emitted;
+                    const float hold = 1 / std::max(1.0f, std::max({colour[i][0], colour[i][1], colour[i][2]}) * strength);
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const float light = colour[i][k] * strength * aa;
+                        own.held.at(X, Y, k) += light * hold;
+                        own.spill.at(X, Y, k) += light * (1 - hold);
+                    }
+                }
                 if (e.covers)
                     for (LightGroup &each : groups)
                         for (Plane *under : {&each.glow, &each.halo})
                             if (!under->data.empty())
                                 for (int k = 0; k < 3; ++k) under->data[at + k] *= 1 - aa;
                 if (e.emissive > 0 || e.glow) own.touch(X, Y);
-                LIGHT.at(X, Y) = lightElement ? std::max(LIGHT.at(X, Y) * (1 - aa), aa) : LIGHT.at(X, Y) * (1 - aa);
                 LINE.at(X, Y) = lineElement ? std::max(LINE.at(X, Y) * (1 - aa), aa) : LINE.at(X, Y) * (1 - aa);
                 if (e.glow)
                 {
@@ -1563,7 +1861,6 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                         for (int k = 0; k < 3; ++k) own.halo.at(X, Y, k) += g[k] * aa * e.glowGain * e.lit;
                     }
                 }
-                A.at(X, Y) = A.at(X, Y) + aa * (1 - A.at(X, Y));
             }
     }
 
@@ -1664,36 +1961,21 @@ void smoothNotches(Field &f, float radius)
 
 } // namespace
 
-DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
-                              qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons)
+namespace
 {
-    DecorationBake bake;
-    Field field;
-    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icons);
-    bake.bounds = field.bounds;
-    bake.scale = field.scale;
-    if (!failed.isEmpty())
-    {
-        bake.error = failed;
-        return bake;
-    }
-    const auto stop = [&]() {
-        if (!cancelled || !cancelled()) return false;
-        bake.layers.clear();
-        bake.rects.clear();
-        bake.error = QStringLiteral("cancelled");
-        return true;
-    };
-    const int W = field.W, H = field.H;
-    const double scale = field.scale;
-    const float hw = field.hw;
-    const QTransform &toPicture = field.toPicture;
-    const Plane &A = field.A, &RGB = field.RGB, &HEIGHT = field.HEIGHT, &METAL = field.METAL, &ROUGH = field.ROUGH,
-                &COAT = field.COAT, &GLEAM = field.GLEAM, &INK = field.INK, &LIGHT = field.LIGHT, &LINE = field.LINE;
-    QHash<QString, LightGroup> &groups = field.groups;
 
-    // Lighting.
-    if (stop()) return bake;
+float toneMap(float v) { return clamp01(v / (1 + 0.12f * v)); }
+
+// The base: a field's surfaces lit, over the shadow they cast, with the light
+// that is in no group (`held`), and the veil over them where `shine` is one.
+// The shadow is gone before the edge of the `window` they are seen through,
+// which would cut it off in a straight line.
+QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QRectF> &window, QImage &shine)
+{
+    const int W = field.W, H = field.H;
+    const float hw = field.hw;
+    const Plane &A = field.A, &RGB = field.RGB, &HEIGHT = field.HEIGHT, &METAL = field.METAL, &ROUGH = field.ROUGH,
+                &COAT = field.COAT, &GLEAM = field.GLEAM, &INK = field.INK, &LIGHT = field.LIGHT;
     const Plane smooth = gaussian(HEIGHT, 0.7f * 1.0f);
     std::vector<float> nx(std::size_t(W) * H), ny(nx.size()), nz(nx.size());
     for (int y = 0; y < H; ++y)
@@ -1746,29 +2028,6 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
         }
     }
     const Plane hollow = gaussian(HEIGHT, hw * 0.12f);
-    // Every group's light and halo, as the lights layers will show them.
-    QHash<QString, Plane> heldByGroup;
-    for (auto g = groups.begin(); g != groups.end(); ++g)
-    {
-        Plane held(W, H, 3);
-        if (g->right < 0) { heldByGroup.insert(g.key(), held); continue; }
-        for (int y = g->top; y <= g->bottom; ++y)
-            for (int x = g->left; x <= g->right; ++x)
-            {
-                float E[3];
-                for (int k = 0; k < 3; ++k) E[k] = g->emission.at(x, y, k) * 1.4f;
-                const float peak = std::max({E[0], E[1], E[2]});
-                const float hold = 1.0f / std::max(peak, 1.0f);
-                for (int k = 0; k < 3; ++k)
-                {
-                    held.at(x, y, k) = E[k] * hold;
-                    // Light keeps its colour: what its colour cannot show
-                    // becomes halo.
-                    g->glow.at(x, y, k) += E[k] * hold * std::clamp(peak - 1.0f, 0.0f, 2.0f);
-                }
-            }
-        heldByGroup.insert(g.key(), held);
-    }
     // The cast shadow on the desktop below.
     Plane shifted(W, H);
     {
@@ -1780,36 +2039,41 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
                 if (sx >= 0 && sy >= 0 && sx < W && sy < H) shifted.at(x, y) = A.at(sx, sy);
             }
     }
-    const Plane cast = gaussian(shifted, hw * 0.14f);
-    auto toneMap = [](float v) { return clamp01(v / (1 + 0.12f * v)); };
-
-    // The base: the surfaces lit, over the shadow they cast.
+    Plane cast = gaussian(shifted, hw * 0.14f);
+    if (window)
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                cast.at(x, y) *= smoothstep01(insideOf(*window, x, y) / (0.28f * hw));
     QImage base(W, H, QImage::Format_ARGB32_Premultiplied);
-    const Plane &ungroupedHeld = heldByGroup[QString()];
     for (int y = 0; y < H; ++y)
     {
         QRgb *out = reinterpret_cast<QRgb *>(base.scanLine(y));
         for (int x = 0; x < W; ++x)
         {
             const std::size_t i = std::size_t(y) * W + x;
-            const float coverage = A.at(x, y);
+            // (The maps hold as much of a surface as it covers of the pixel.)
+            const float coverage = A.at(x, y), whole = coverage > 1e-3f ? 1 / coverage : 0.0f;
             const float ndl = std::max(0.0f, nx[i] * L[0] + ny[i] * L[1] + nz[i] * L[2]);
             const float ndh = std::max(0.0f, nx[i] * Hv[0] + ny[i] * Hv[1] + nz[i] * Hv[2]);
             const float ndv = std::max(0.0f, nz[i]);
             const float ao = std::clamp(1 - (hollow.at(x, y) - HEIGHT.at(x, y)) * (2.2f / hw), 0.45f, 1.0f);
-            const float rough = ROUGH.at(x, y), metal = METAL.at(x, y);
+            const float rough = ROUGH.at(x, y), metal = METAL.at(x, y) * whole;
             const float r2 = std::max(rough, 0.04f) * std::max(rough, 0.04f);
             const float power = std::clamp(2 / r2, 4.0f, 600.0f);
             const float spec = ndh > 1e-3f ? std::exp(power * std::log(ndh)) * (power + 8) / (8 * float(M_PI)) * 0.12f : 0.0f;
             // The studio mirrored, as product photographs light glossy
-            // things: a large softbox overhead, a strip light at the left, a
+            // things: a large softbox overhead (arched, so that a bright rim
+            // runs on where its edge slopes, and fades out where that turns
+            // down to the side), a strip light at the left, a
             // dark room, a little bounce from the floor; sharp on polished
             // surfaces, spread out on rough ones.
             const float rx = 2 * ndv * nx[i], ry = 2 * ndv * ny[i];
             auto soft = [](float v, float lo, float hi, float width) {
                 return clamp01((v - lo) / width) * clamp01((hi - v) / width);
             };
-            const float softbox = soft(-ry, 0.58f, 1.05f, 0.08f) * soft(rx, -0.5f, 0.5f, 0.14f);
+            const float lean = std::hypot(rx, ry), up = lean > 1e-4f ? -ry / lean : 0.0f;
+            const float arch = clamp01((up - 0.15f) / 0.5f);
+            const float softbox = soft(lean, 0.58f, 1.05f, 0.08f) * arch * arch;
             const float stripLight = soft(-rx, 0.72f, 1.1f, 0.05f) * soft(-ry, -0.3f, 0.55f, 0.1f);
             const float sharp = 0.02f + 3.2f * softbox + 1.4f * stripLight + 0.16f * clamp01(ry - 0.2f);
             const float blur = clamp01(rough * 1.7f);
@@ -1819,12 +2083,12 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
             const float ambient = 0.3f + 0.12f * clamp01(-ny[i]);
             const float grazing = 1 - ndv, grazing2 = grazing * grazing;
             const float fresnel = grazing2 * grazing2 * grazing;
-            const float coatShare = (0.05f + 0.95f * fresnel) * COAT.at(x, y);
-            const float lightCover = LIGHT.at(x, y);
+            const float coatShare = (0.05f + 0.95f * fresnel) * COAT.at(x, y) * whole;
+            const float lightCover = LIGHT.at(x, y) * whole;
             float rgb[3];
             for (int k = 0; k < 3; ++k)
             {
-                const float albedo = RGB.at(x, y, k);
+                const float albedo = RGB.at(x, y, k) * whole;
                 const float F0 = 0.04f * (1 - metal) + albedo * metal;
                 const float fres = F0 + (1 - F0) * fresnel;
                 const float diffuse = albedo * (1 - metal) * (ambient + 0.95f * ndl * shadow[i]) * ao;
@@ -1832,15 +2096,72 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
                 const float specular = spec * shadow[i] * fres * 3.0f * (1 + std::max(0.0f, tent) * 0.5f);
                 float surface = diffuse + reflect + specular;
                 surface = surface * (1 - coatShare) + sharp * coatShare * 1.6f * ao;
-                float lit = surface * (1 - lightCover * 0.85f) + ungroupedHeld.at(x, y, k);
+                float lit = surface * (1 - lightCover * 0.85f) + held.at(x, y, k) * whole;
                 lit *= 1 - INK.at(x, y, k);
                 rgb[k] = toneMap(lit) * coverage;
             }
             const float alpha = clamp01(coverage + cast.at(x, y) * 0.6f * (1 - coverage));
             out[x] = qRgba(int(std::lround(std::min(rgb[0], alpha) * 255)), int(std::lround(std::min(rgb[1], alpha) * 255)),
                            int(std::lround(std::min(rgb[2], alpha) * 255)), int(std::lround(alpha * 255)));
+            if (shine.isNull()) continue;
+            const auto veil = [&](int k) { return int(std::lround((0.55f * coverage + 0.45f * rgb[k]) * 0.4f * 255)); };
+            reinterpret_cast<QRgb *>(shine.scanLine(y))[x] =
+                qRgba(veil(0), veil(1), veil(2), int(std::lround(coverage * 0.4f * 255)));
         }
     }
+    return base;
+}
+
+// What a field's surfaces are lit from, told apart by two hashes of it.
+std::array<std::size_t, 2> keyOf(const Field &field, const Plane &held)
+{
+    std::array<std::size_t, 2> key{std::size_t(field.W), std::size_t(field.H)};
+    for (const Plane *plane : {&field.A, &field.RGB, &field.HEIGHT, &field.METAL, &field.ROUGH, &field.COAT,
+                               &field.GLEAM, &field.INK, &field.LIGHT, &held})
+        for (std::size_t &each : key)
+            each = qHashBits(plane->data.data(), plane->data.size() * sizeof(float), each * 31 + (&each == key.data() ? 1 : 7919));
+    return key;
+}
+
+} // namespace
+
+DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialDirectory, qreal requestedScale,
+                              qsizetype maximumPixels, const std::function<bool()> &cancelled, const QList<QImage> &icons,
+                              DecorationStill *still)
+{
+    DecorationBake bake;
+    Field field;
+    const QString failed = buildField(field, scene, materialDirectory, requestedScale, maximumPixels, cancelled, icons);
+    bake.bounds = field.bounds;
+    bake.scale = field.scale;
+    if (!failed.isEmpty())
+    {
+        bake.error = failed;
+        return bake;
+    }
+    const auto stop = [&]() {
+        if (!cancelled || !cancelled()) return false;
+        bake.layers.clear();
+        bake.rects.clear();
+        bake.error = QStringLiteral("cancelled");
+        return true;
+    };
+    const int W = field.W, H = field.H;
+    const double scale = field.scale;
+    const float hw = field.hw;
+    const QTransform &toPicture = field.toPicture;
+    const Plane &A = field.A, &INK = field.INK, &LINE = field.LINE;
+    QHash<QString, LightGroup> &groups = field.groups;
+
+    // Lighting.
+    if (stop()) return bake;
+    // What a group's light has over what a picture shows goes to its glow.
+    for (auto g = groups.begin(); g != groups.end(); ++g)
+        for (int y = std::max(0, g->top); y <= g->bottom; ++y)
+        {
+            const std::size_t from = (std::size_t(y) * W + g->left) * 3, to = (std::size_t(y) * W + g->right + 1) * 3;
+            for (std::size_t i = from; i < to; ++i) g->glow.data[i] += g->spill.data[i];
+        }
     // The window the panel is seen through, in the pictures' pixels.
     std::optional<QRectF> window;
     float windowFade = 0;
@@ -1850,10 +2171,29 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
         window = toPicture.mapRect(QRectF(clip.value(QLatin1String("x")).toDouble(), clip.value(QLatin1String("y")).toDouble(),
                                           clip.value(QLatin1String("width")).toDouble(), clip.value(QLatin1String("height")).toDouble()));
         windowFade = float(clip.value(QLatin1String("fade")).toDouble(0.35 * hw / scale) * scale);
+    }
+    QImage shine = scene.value(QLatin1String("shine")).toBool() ? QImage(W, H, QImage::Format_ARGB32_Premultiplied) : QImage();
+    const Plane &ungroupedHeld = groups[QString()].held;
+    // A frame of a loop whose surfaces are the last one's has its base.
+    const std::array<std::size_t, 2> key = still ? keyOf(field, ungroupedHeld) : std::array<std::size_t, 2>();
+    QImage base;
+    if (still && shine.isNull() && still->key == key)
+        base = still->base;
+    if (base.isNull())
+        base = litSurfaces(field, ungroupedHeld, window, shine);
+    if (still) *still = {key, base};
+    if (window)
+    {
         fadeToWindow(base, QPoint(0, 0), *window, windowFade);
+        if (!shine.isNull()) fadeToWindow(shine, QPoint(0, 0), *window, windowFade);
     }
     bake.layers.insert(QStringLiteral("base"), base);
     bake.rects.insert(QStringLiteral("base"), QRect(0, 0, W, H));
+    if (!shine.isNull())
+    {
+        bake.layers.insert(QStringLiteral("shine"), shine);
+        bake.rects.insert(QStringLiteral("shine"), QRect(0, 0, W, H));
+    }
     if (stop()) return bake;
 
     // Each group's lights: its light where it lies and its halo round it.
@@ -1881,8 +2221,28 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
             if (!g->halo.data.empty())
             {
                 any = true;
-                const Plane wide = halo(cropped(g->halo, area), {{0.35f * hw, 4.0f}, {0.9f * hw, 2.2f}});
-                for (std::size_t i = 0; i < local.data.size(); ++i) local.data[i] += wide.data[i];
+                // A bright light's (a flame's, a star's). Seen through a window
+                // it spreads no farther than there is room for round it: it
+                // stays round, where one cut at the window's edge would show
+                // that edge.
+                for (const auto &[sigma, weight] : {std::pair(0.35f * hw, 4.0f), std::pair(0.9f * hw, 2.2f)})
+                {
+                    Plane from = cropped(g->halo, area);
+                    if (window)
+                        for (int y = 0; y < area.height(); ++y)
+                            for (int x = 0; x < area.width(); ++x)
+                            {
+                                const float room = smoothstep01(insideOf(*window, area.x() + x, area.y() + y) / (1.6f * sigma));
+                                for (int k = 0; k < 3; ++k) from.at(x, y, k) *= room;
+                            }
+                    Plane wide = halo(from, {{sigma, weight}});
+                    for (int y = 0; y < area.height(); ++y)
+                        for (int x = 0; x < area.width(); ++x)
+                        {
+                            const float there = window ? smoothstep01(insideOf(*window, area.x() + x, area.y() + y) / (0.9f * hw)) : 1.0f;
+                            for (int k = 0; k < 3; ++k) local.at(x, y, k) += wide.at(x, y, k) * there;
+                        }
+                }
             }
             for (int y = 0; y < area.height(); ++y)
                 std::copy_n(&local.data[std::size_t(y) * area.width() * 3], std::size_t(area.width()) * 3,
@@ -1901,24 +2261,28 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
     for (const QString &name : names)
     {
         const Plane *bloom = blooms.contains(name) ? &blooms[name] : nullptr;
-        const Plane *held = heldByGroup.contains(name) ? &heldByGroup[name] : nullptr;
+        const Plane *held = groups.contains(name) ? &groups[name].held : nullptr;
         const QRect area = reaches.value(name);
         if ((!bloom && !held) || area.isEmpty()) continue;
         if (stop()) return bake;
-        // The picture covers only as far as the group's light reaches.
+        // The picture covers only as far as the group's light is seen.
         QImage layer(area.width(), area.height(), QImage::Format_ARGB32_Premultiplied);
         layer.fill(Qt::transparent);
         bool lit = false;
+        int left = area.right(), top = area.bottom(), right = area.left(), bottom = area.top();
         for (int y = area.top(); y <= area.bottom(); ++y)
         {
             QRgb *out = reinterpret_cast<QRgb *>(layer.scanLine(y - area.top())) - area.left();
             for (int x = area.left(); x <= area.right(); ++x)
             {
                 float rgb[3];
+                // (The halo has died out where the window ends: a light close
+                // to that is not seen cut off along a line.)
+                const float there = (1 - LINE.at(x, y) * 0.85f) * (window ? smoothstep01(insideOf(*window, x, y) / (0.55f * hw)) : 1.0f);
                 for (int k = 0; k < 3; ++k)
                 {
-                    const float own = held ? held->at(x, y, k) * A.at(x, y) * (1 - INK.at(x, y, k)) : 0.0f;
-                    const float halo = bloom ? bloom->at(x, y, k) * (1 - LINE.at(x, y) * 0.85f) : 0.0f;
+                    const float own = held ? held->at(x, y, k) * (1 - INK.at(x, y, k)) : 0.0f;
+                    const float halo = bloom ? bloom->at(x, y, k) * there : 0.0f;
                     rgb[k] = toneMap(own + halo);
                 }
                 // Over whatever lies below, a light adds itself: its colour,
@@ -1927,20 +2291,86 @@ DecorationBake bakeDecoration(const QJsonObject &scene, const QString &materialD
                 if (alpha > 0.002f) lit = true;
                 out[x] = qRgba(int(std::lround(rgb[0] * 255)), int(std::lround(rgb[1] * 255)),
                                int(std::lround(rgb[2] * 255)), int(std::lround(alpha * 255)));
+                if (!out[x]) continue;
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = y;
             }
         }
         if (lit)
         {
             if (window) fadeToWindow(layer, area.topLeft(), *window, windowFade);
-            bake.layers.insert(name, layer);
-            bake.rects.insert(name, area);
+            // (The faint end of a halo is no light any more.)
+            const QRect shown = QRect(QPoint(left - 1, top - 1), QPoint(right + 1, bottom + 1)).intersected(area);
+            bake.layers.insert(name, shown == area ? layer : layer.copy(shown.translated(-area.topLeft())));
+            bake.rects.insert(name, shown);
         }
     }
     return bake;
 }
 
+DecorationBake averaged(DecorationBake bake, int times)
+{
+    if (times < 2) return bake;
+    bake.scale /= times;
+    // Each pixel takes in a little of those round it, or slanting edges look
+    // stepped: one fine one more on every side, for a fifth.
+    constexpr int inside = 5, beside = 1;
+    const int shares = times * inside + 2 * beside, all = shares * shares;
+    const QRect whole = bake.rects.value(QStringLiteral("base")).toRect();
+    const QRect room(0, 0, (whole.width() + times - 1) / times, (whole.height() + times - 1) / times);
+    for (auto layer = bake.layers.begin(); layer != bake.layers.end(); ++layer)
+    {
+        const QImage fine = layer->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const QRect from = bake.rects.value(layer.key()).toRect();
+        const QRect to = QRect(QPoint(std::max(0, from.left() - 1) / times, std::max(0, from.top() - 1) / times),
+                               QPoint((from.right() + 1) / times, (from.bottom() + 1) / times)).intersected(room);
+        QImage picture(to.size(), QImage::Format_ARGB32_Premultiplied);
+        std::vector<std::array<int, 4>> row(std::size_t(from.width()));
+        for (int y = to.top(); y <= to.bottom(); ++y)
+        {
+            // (What the picture's own edge cuts off is as it is there.)
+            std::fill(row.begin(), row.end(), std::array<int, 4>{});
+            for (int k = -1; k <= times; ++k)
+            {
+                const int fy = std::clamp(y * times + k, whole.top(), whole.bottom());
+                if (fy < from.top() || fy > from.bottom()) continue;
+                const int share = k < 0 || k == times ? beside : inside;
+                const QRgb *line = reinterpret_cast<const QRgb *>(fine.constScanLine(fy - from.top()));
+                for (std::size_t x = 0; x < row.size(); ++x)
+                {
+                    const QRgb p = line[x];
+                    std::array<int, 4> &sum = row[x];
+                    sum[0] += share * qRed(p);
+                    sum[1] += share * qGreen(p);
+                    sum[2] += share * qBlue(p);
+                    sum[3] += share * qAlpha(p);
+                }
+            }
+            QRgb *out = reinterpret_cast<QRgb *>(picture.scanLine(y - to.top()));
+            for (int x = to.left(); x <= to.right(); ++x)
+            {
+                int sum[4] = {0, 0, 0, 0};
+                for (int k = -1; k <= times; ++k)
+                {
+                    const int fx = std::clamp(x * times + k, whole.left(), whole.right());
+                    if (fx < from.left() || fx > from.right()) continue;
+                    const int share = k < 0 || k == times ? beside : inside;
+                    const std::array<int, 4> &p = row[std::size_t(fx - from.left())];
+                    for (int c = 0; c < 4; ++c) sum[c] += share * p[std::size_t(c)];
+                }
+                out[x - to.left()] = qRgba((sum[0] + all / 2) / all, (sum[1] + all / 2) / all, (sum[2] + all / 2) / all, (sum[3] + all / 2) / all);
+            }
+        }
+        *layer = picture;
+        bake.rects.insert(layer.key(), to);
+    }
+    return bake;
+}
+
 QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albedo, const QJsonObject &recolour,
-                      const QJsonObject &adjust)
+                      const QJsonObject &adjust, bool cutOut)
 {
     const QString texture = albedo.value(QLatin1String("texture")).toString();
     QImage picture = texture.isEmpty() ? QImage() : materialPicture(materialDirectory, texture, false);
@@ -1952,11 +2382,15 @@ QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albed
     QImage out = picture.convertToFormat(QImage::Format_RGBA8888);
     const int w = out.width(), h = out.height();
     std::vector<Rgb> colour(std::size_t(w) * h);
+    std::vector<uchar> shown(colour.size());
     for (int y = 0; y < h; ++y)
     {
         const uchar *line = out.constScanLine(y);
         for (int x = 0; x < w; ++x)
+        {
             colour[std::size_t(y) * w + x] = {line[x * 4] / 255.0f, line[x * 4 + 1] / 255.0f, line[x * 4 + 2] / 255.0f};
+            shown[std::size_t(y) * w + x] = line[x * 4 + 3];
+        }
     }
     if (albedo.value(QLatin1String("tint")).isString())
     {
@@ -1965,16 +2399,19 @@ QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albed
     }
     if (!recolour.isEmpty())
     {
-        double meanS = 0, meanV = 0;
+        // (What the picture leaves clear has no part in them.)
+        double meanS = 0, meanV = 0, all = 0;
         std::vector<Rgb> hsv(colour.size());
         for (std::size_t i = 0; i < colour.size(); ++i)
         {
+            const double share = shown[i] / 255.0;
             hsv[i] = rgbToHsv(colour[i]);
-            meanS += hsv[i][1];
-            meanV += hsv[i][2];
+            meanS += hsv[i][1] * share;
+            meanV += hsv[i][2] * share;
+            all += share;
         }
-        const float ms = std::max(0.05f, float(meanS / double(colour.size())));
-        const float mv = std::max(0.05f, float(meanV / double(colour.size())));
+        const float ms = std::max(0.05f, float(meanS / std::max(1.0, all)));
+        const float mv = std::max(0.05f, float(meanV / std::max(1.0, all)));
         const float hue = number(recolour, "hue", 0), saturation = number(recolour, "saturation", 0);
         const float value = number(recolour, "value", 0.5f);
         for (std::size_t i = 0; i < colour.size(); ++i)
@@ -1998,7 +2435,7 @@ QImage materialAlbedo(const QString &materialDirectory, const QJsonObject &albed
         {
             const Rgb &c = colour[std::size_t(y) * w + x];
             for (int k = 0; k < 3; ++k) line[x * 4 + k] = uchar(std::lround(clamp01(c[k]) * 255));
-            line[x * 4 + 3] = 255;
+            line[x * 4 + 3] = cutOut ? shown[std::size_t(y) * w + x] : 255;
         }
     }
     return out;
@@ -2096,7 +2533,7 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
             for (int x = rect.left(); x <= rect.right(); ++x)
                 for (int k = 0; k < 3; ++k)
                 {
-                    const float v = (g->emission.at(x, y, k) * 1.4f + g->glow.at(x, y, k) * 0.35f) * (1 - field.INK.at(x, y, k));
+                    const float v = (g->held.at(x, y, k) + g->spill.at(x, y, k) + g->glow.at(x, y, k) * 0.35f) * (1 - field.INK.at(x, y, k));
                     row[std::size_t(x - rect.left()) * 4 + std::size_t(k)] = v;
                     if (v > 0.002f) lit = true;
                 }

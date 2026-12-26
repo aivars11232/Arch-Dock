@@ -23,9 +23,21 @@ Item {
     property bool still: true
     property int edge: PlasmaCore.Types.BottomEdge
     property var look: null
+    // Which of the buttons on the panel its own is, and what draws those that
+    // are out of it (HiltButtons2D; null for none).
+    property int piece: 0
+    readonly property var drawn: window.item !== null && window.item.requested ? window.item.drawn : null
 
-    // The buttons the widget shows, in its order: {key, title, text, icon, own}.
+    // The colours chosen for them, by the same names as `own` (BarCorona::buttonColours).
+    property var colours: ({})
+    onColoursChanged: update()
+    // How they move (ButtonPictures), and come out.
+    property var motion: null
+    // The buttons the widget shows, in its order: {key, title, text, icon, own,
+    // colour, symbolColour}.
     property var buttons: []
+    // The window with all the buttons on the panel is asked for.
+    signal settingsWanted()
     readonly property bool folds: onHilt && buttons.length > 1
     // What stands on the hilt.
     readonly property string hiltIcon: folds ? String(own.open || "system-shutdown")
@@ -44,23 +56,43 @@ Item {
 
     function shownButtons() {
         if (!powerWidget)
-            return [{ key: "user", title: root.title, text: "", icon: String(own.user || plasmaApplet.icon || ""), own: Boolean(own.user) }]
+            return [{ key: "user", title: root.title, text: "", icon: String(own.user || plasmaApplet.icon || ""), own: Boolean(own.user),
+                      colour: colourOf("user", "button"), symbolColour: colourOf("user", "symbol") }]
         return Array.from(buttonRow ? buttonRow.children : []).filter(child => child.configKey !== undefined && child.visible)
             .map(child => ({ key: String(child.configKey), title: String(child.mainText || ""), text: String(child.subText || ""),
-                             icon: String(child.model.icon || ""), own: Boolean(own[child.configKey]) }))
+                             icon: String(child.model.icon || ""), own: Boolean(own[child.configKey]),
+                             colour: colourOf(child.configKey, "button"), symbolColour: colourOf(child.configKey, "symbol") }))
+    }
+    function colourOf(key, part) { return String((colours[key] || ({}))[part] || "") }
+    // The power widget's own list of its buttons, those it does not show too.
+    function buttonList() {
+        const holder = Array.from(buttonRow ? buttonRow.children : [])
+            .find(child => child.count !== undefined && child.model && typeof child.model.setProperty === "function")
+        return holder ? holder.model : null
+    }
+    // One of them a place earlier (`by` -1) or later among those shown: the
+    // order is the widget's own setting.
+    function moveButton(key, by) {
+        const list = buttonList(), shown = buttons.map(button => button.key), past = shown[shown.indexOf(key) + by]
+        if (!list || !shown.includes(key) || past === undefined)
+            return
+        const order = []
+        for (let k = 0; k < list.count; ++k)
+            if (list.get(k).configKey !== key)
+                order.push(String(list.get(k).configKey))
+        order.splice(order.indexOf(past) + (by > 0 ? 1 : 0), 0, key)
+        plasmaApplet.configuration.actionsOrder = order
+        plasmaApplet.configuration.writeConfig()
+        Qt.callLater(root.update)
     }
     // The power widget draws its buttons from a list of its own, which it makes
     // anew when their order is changed: the icons chosen are put into it.
     function putOwnIcons() {
-        for (const child of buttonRow ? buttonRow.children : []) {
-            const list = child.count !== undefined ? child.model : null
-            if (!list || typeof list.setProperty !== "function")
-                continue
-            for (let k = 0; k < list.count; ++k) {
-                const icon = own[list.get(k).configKey]
-                if (icon && list.get(k).icon !== icon)
-                    list.setProperty(k, "icon", icon)
-            }
+        const list = buttonList()
+        for (let k = 0; list && k < list.count; ++k) {
+            const icon = own[list.get(k).configKey]
+            if (icon && list.get(k).icon !== icon)
+                list.setProperty(k, "icon", icon)
         }
     }
     function update() {
@@ -80,6 +112,12 @@ Item {
         // The list made anew has the widget's own icons again.
         if (!own[key] && buttonRow && typeof buttonRow.buildOrderedModel === "function")
             buttonRow.buildOrderedModel()
+        update()
+    }
+    // Its settings came back with it (BarCorona::widgetSettingsReturned).
+    function readIcons() {
+        if (corona && typeof corona.ownIcons === "function")
+            own = corona.ownIcons(plasmaApplet)
         update()
     }
     onButtonRowChanged: Qt.callLater(root.update)
@@ -132,13 +170,16 @@ Item {
             item.handle = Qt.binding(() => root.handle)
             item.edge = Qt.binding(() => root.edge)
             item.look = Qt.binding(() => root.look)
+            item.piece = Qt.binding(() => root.piece)
             item.buttons = Qt.binding(() => root.buttons)
+            item.motion = Qt.binding(() => root.motion)
         }
         Connections {
             target: window.item
             function onPressed(key) { root.press(key) }
             function onIconWanted(key, title) { root.chooseIcon(key) }
             function onIconDropped(key) { root.setIcon(key, "") }
+            function onSettingsWanted() { root.settingsWanted() }
         }
     }
 

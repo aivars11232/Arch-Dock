@@ -1206,15 +1206,17 @@ private:
             });
         }
         const QSet<QString> endMembers{QStringLiteral("kind"), QStringLiteral("size"), QStringLiteral("depth"),
-                                       QStringLiteral("outer"), QStringLiteral("inner")};
+                                       QStringLiteral("outer"), QStringLiteral("inner"), QStringLiteral("runsOn")};
         const auto checkEnd = [&](const QJsonObject &end, const QString &at)
         {
             oneOf(end, QStringLiteral("kind"), at, {QStringLiteral("square"), QStringLiteral("chamfer"),
-                  QStringLiteral("pill"), QStringLiteral("point"), QStringLiteral("block"), QStringLiteral("broken")});
+                  QStringLiteral("pill"), QStringLiteral("point"), QStringLiteral("block"), QStringLiteral("broken"),
+                  QStringLiteral("limbs")});
             bounded(end, QStringLiteral("size"), at, 0, 20);
             bounded(end, QStringLiteral("depth"), at, 0, 4);
             boolean(end, QStringLiteral("outer"), at);
             boolean(end, QStringLiteral("inner"), at);
+            boolean(end, QStringLiteral("runsOn"), at);
         };
         if (const auto ends = objectAt(contour, QStringLiteral("ends"), pointer))
         {
@@ -1270,7 +1272,8 @@ private:
                                   QStringLiteral("avoid"), QStringLiteral("margin"), QStringLiteral("ink"),
                                   QStringLiteral("recess"), QStringLiteral("window"), QStringLiteral("gloss"),
                                   QStringLiteral("gleam"), QStringLiteral("free"), QStringLiteral("z"),
-                                  QStringLiteral("depth"), QStringLiteral("plasma")}, at);
+                                  QStringLiteral("depth"), QStringLiteral("plasma"), QStringLiteral("feather"),
+                                  QStringLiteral("strand"), QStringLiteral("thins")}, at);
             oneOf(layer, QStringLiteral("side"), at, {QStringLiteral("outer"), QStringLiteral("inner"), QStringLiteral("middle")});
             bounded(layer, QStringLiteral("inset"), at, -2, 3);
             bounded(layer, QStringLiteral("width"), at, 0, 4);
@@ -1279,13 +1282,16 @@ private:
             bounded(layer, QStringLiteral("avoid"), at, 0, 10);
             bounded(layer, QStringLiteral("margin"), at, 0, 20);
             bounded(layer, QStringLiteral("depth"), at, 0, 2);
+            bounded(layer, QStringLiteral("feather"), at, 0, 1.5);
+            bounded(layer, QStringLiteral("thins"), at, 0, 10);
             bounded(layer, QStringLiteral("gleam"), at, 0.5, 3);
             colour(layer, QStringLiteral("fill"), at, true);
             colour(layer, QStringLiteral("glow"), at, true);
             material(layer, QStringLiteral("material"), at, true);
             numbers(layer, QStringLiteral("dash"), at, 2, 2, 0.01, 10);
             for (const QString flag : {QStringLiteral("ink"), QStringLiteral("recess"), QStringLiteral("window"),
-                                       QStringLiteral("gloss"), QStringLiteral("free"), QStringLiteral("plasma")})
+                                       QStringLiteral("gloss"), QStringLiteral("free"), QStringLiteral("plasma"),
+                                       QStringLiteral("strand")})
                 boolean(layer, flag, at);
             oneOf(layer, QStringLiteral("z"), at, {QStringLiteral("under"), QStringLiteral("over")});
         });
@@ -1326,7 +1332,9 @@ private:
                                  QStringLiteral("colour"), QStringLiteral("ink"), QStringLiteral("sheen"),
                                  QStringLiteral("hole"), QStringLiteral("lean"), QStringLiteral("cut"), QStringLiteral("halo"),
                                  QStringLiteral("gleam"), QStringLiteral("dim"), QStringLiteral("covers"),
-                                 QStringLiteral("opens"), QStringLiteral("launcher"),
+                                 QStringLiteral("opens"), QStringLiteral("launcher"), QStringLiteral("margin"),
+                                 QStringLiteral("joins"), QStringLiteral("lift"), QStringLiteral("ofBody"),
+                                 QStringLiteral("seat"), QStringLiteral("slim"), QStringLiteral("knots"),
                                  QStringLiteral("x"), QStringLiteral("y")}, at);
             oneOf(part, QStringLiteral("kind"), at, {QStringLiteral("ellipse"), QStringLiteral("dome"), QStringLiteral("box"),
                   QStringLiteral("trapezoid"), QStringLiteral("capsule"), QStringLiteral("polygon"), QStringLiteral("strut"),
@@ -1364,8 +1372,14 @@ private:
             bounded(part, QStringLiteral("halo"), at, 0, 24);
             bounded(part, QStringLiteral("gleam"), at, 0.5, 3);
             bounded(part, QStringLiteral("dim"), at, 0, 1);
+            bounded(part, QStringLiteral("margin"), at, 0, 20);
+            bounded(part, QStringLiteral("lift"), at, 0, 4);
+            bounded(part, QStringLiteral("seat"), at, 0, 4);
+            bounded(part, QStringLiteral("slim"), at, 0.2, 3);
+            bounded(part, QStringLiteral("knots"), at, 0, 1);
             for (const QString flag : {QStringLiteral("alternate"), QStringLiteral("ink"), QStringLiteral("sheen"),
-                                       QStringLiteral("covers"), QStringLiteral("opens")})
+                                       QStringLiteral("covers"), QStringLiteral("opens"), QStringLiteral("joins"),
+                                       QStringLiteral("ofBody")})
                 boolean(part, flag, at);
             // Drawn with a bar's application launcher or without one, or with
             // one whose icon is whole or stands on a plate.
@@ -1415,7 +1429,8 @@ private:
                                  QStringLiteral("shades"), QStringLiteral("share"), QStringLiteral("shine"),
                                  QStringLiteral("sizes"), QStringLiteral("span"), QStringLiteral("spread"),
                                  QStringLiteral("square"), QStringLiteral("strands"), QStringLiteral("tip"),
-                                 QStringLiteral("cap"), QStringLiteral("plain"), QStringLiteral("under")}, at);
+                                 QStringLiteral("cap"), QStringLiteral("plain"), QStringLiteral("under"),
+                                 QStringLiteral("points")}, at);
             oneOf(line, QStringLiteral("kind"), at, {QStringLiteral("loop"), QStringLiteral("middle"),
                   QStringLiteral("edge"), QStringLiteral("brackets"), QStringLiteral("spiral"), QStringLiteral("wave"),
                   QStringLiteral("dots"), QStringLiteral("stars"), QStringLiteral("slats"), QStringLiteral("ends"),
@@ -1462,6 +1477,9 @@ private:
             numbers(line, QStringLiteral("sizes"), at, 0, 64, 0, 20);
             numbers(line, QStringLiteral("lengths"), at, 0, 64, 0, 40);
             numbers(line, QStringLiteral("dash"), at, 2, 2, 0.001, 10);
+            points(line, QStringLiteral("points"), at, 256, 40);
+            if (line.value(QStringLiteral("points")).isArray() && line.value(QStringLiteral("points")).toArray().size() < 2)
+                add(QStringLiteral("invalid-value"), pointerChild(at, QStringLiteral("points")), QStringLiteral("a line runs through two points or more"));
             for (const QString key : {QStringLiteral("colour"), QStringLiteral("accent"), QStringLiteral("cord"),
                                       QStringLiteral("glow"), QStringLiteral("light"), QStringLiteral("louvre"),
                                       QStringLiteral("outline"), QStringLiteral("seam")})

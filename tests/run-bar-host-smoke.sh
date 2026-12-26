@@ -355,7 +355,8 @@ for index, line in enumerate(lines):
     if line.startswith("["):
         group = re.findall(r"\[([^\]]*)\]", line)
     elif line.startswith("AppletOrder=") and group[:2] == ["Containments", bar]:
-        lines[index + 1:index + 1] = ["Arrangement=" + places.replace("@", clock), "AppletGaps=" + gaps.replace("@", clock)]
+        lines[index + 1:index + 1] = ["Arrangement=" + places.replace("@", clock), "AppletGaps=" + gaps.replace("@", clock),
+                                      "ButtonHover=turn", "ButtonSpeed=1.5"]
         break
 else:
     sys.exit("the bar's order is not in the layout")
@@ -380,6 +381,24 @@ expect 'the first bar is as it was itself' 'bar-d - - false' clock_bar_arranged
 # of the one taken away last with the same clock.
 write_records "[$two_bars, $(clock_bar bar-f wdclock)]"
 expect 'the arranged bar again' 'bar-f group:main;wdclock group:main:12;wdclock:34 false' clock_bar_arranged
+# How its buttons move is a choice of the bar's own, and comes back with it.
+bar_f_movements() {
+    python3 - "$layout" bar-f <<'PY'
+import re, sys
+groups, current = {}, None
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if line.startswith("["):
+        current = tuple(re.findall(r"\[([^\]]*)\]", line)); groups.setdefault(current, {})
+    elif "=" in line and current is not None:
+        key, value = line.split("=", 1); groups[current][key] = value
+for group, values in groups.items():
+    if len(group) == 2 and values.get("archDockBar") == sys.argv[2]:
+        own = next((v for g, v in groups.items() if g[:2] == group and "AppletOrder" in v), {})
+        print(own.get("ButtonHover", "-"), own.get("ButtonClick", "-"), own.get("ButtonSpeed", "-"))
+PY
+}
+expect 'and its buttons move as they did' 'turn - 1.5' bar_f_movements
 write_records "[$two_bars, $(clock_bar bar-h wdclock | sed 's/{"id": "bar-h"/&, "formerId": "bar-d"/')]"
 expect 'back with the id it had, the bar is as that one was' 'bar-h - - false' clock_bar_arranged
 

@@ -1,4 +1,5 @@
 .pragma library
+.import "ContourFrames.js" as Frames
 .import "DecorationCatalogue.js" as Catalogue
 
 // How a bar's application launcher and the button of its power widget stand
@@ -12,14 +13,20 @@
 // what the look is made of (`c`: its material, its colours, its trim). It
 // answers its `parts` from the lowest up, the `room` in the middle of it for
 // the icon, where that is (`y`), what a symbol there is made of (`symbol`)
-// and how far it reaches (`tall`, `wide`; 1 unless told).
+// and how far it reaches up, down and to its sides (`tall`, `under`, `wide`;
+// 1 unless told) or, of one that lies along the panel, that way (`long`), `drop` lower than its place for what is on top of it.
 //
 // `looks` says which nature each decoration has and where its buttons stand:
 // `at` "both" (the launcher at one end, the power button at the other),
 // "start" (side by side at the panel's start) or "middle"; `s` how far in
 // from the band's end the first one's middle is, in half-widths of the band;
-// `size` how wide it is; `instead` which of the decoration's own parts it
-// takes the place of. A button that `grows` grows out of the panel into the
+// (`fixed`: exactly there, on what the decoration has there, however large
+// they are); `size` how wide it is; `instead` which of the decoration's own parts it
+// takes the place of; `far` where they are on what the look has past its far
+// end (a broom's brush): `s` how far out the middle of them is, `most` half as
+// wide as one may be there, `other` the nature of one at its other end, `cap`
+// how far in what the look has there reaches, with none on it. Such
+// a look is turned to have that where they are wanted, as a wand is. A button that `grows` grows out of the panel into the
 // screen, as far as the bar has room for: hanging from a branch at the top of
 // the screen, standing on one at its bottom, a little thinner than it (`size`:
 // how thick to its thickness). One that is `broken` off lies past the end of
@@ -100,7 +107,7 @@ const shapes = {
     emitter: function(c) {
         return { parts: [plate(1.9, { fill: c.body, opacity: 0.8 }), ring(2, 0.9, { fill: c.light, glow: c.glow }),
                          ring(1.62, 0.96, { fill: c.light, opacity: 0.7 })],
-                 room: 1.5, symbol: { fill: c.light, glow: c.glow } }
+                 clear: 0.95, room: 1.5, symbol: { fill: c.light, glow: c.glow } }
     },
     // A plate of a chassis, pointed as its ends are, a line of light round it.
     hatch: function(c) {
@@ -119,7 +126,7 @@ const shapes = {
         return { parts: [plate(1.86, { material: c.made }), ring(1.62, 0.9, { fill: c.light, glow: c.glow }),
                          dome(1.46, { fill: c.ground || "#0b0c10", shade: "chrome" })]
                      .concat([90, 210, 330].map(function(a) { return shape(talon, { angle: a, fill: c.horn, shade: "chrome", stroke: "#00000088" }) })),
-                 room: 1.14, tall: 1.12, symbol: { fill: c.light, glow: c.glow } }
+                 room: 1.14, under: 1.12, symbol: { fill: c.light, glow: c.glow } }
     },
     // A turbine's grille, the heat behind it.
     turbine: function(c) {
@@ -147,7 +154,7 @@ const shapes = {
     neon: function(c) {
         return { parts: [plate(1.9, { fill: "#03060a", opacity: 0.88 }), ring(2, 0.92, { fill: c.light, glow: c.light }),
                          ring(1.68, 0.93, { fill: c.accent, glow: c.accent })],
-                 room: 1.4, symbol: { fill: c.light, glow: c.light } }
+                 clear: 0.96, room: 1.4, symbol: { fill: c.light, glow: c.light } }
     },
     // A bolted warning plate.
     bolted: function(c) {
@@ -161,7 +168,7 @@ const shapes = {
         return { parts: [plate(1.92, { fill: c.ground || "#03101a", opacity: c.solid ? 1 : 0.86 }), ring(2, 0.95, { fill: c.light, glow: c.glow })]
                      .concat(rim(24, 0.84, function(k) { return box(k % 6 ? 0.09 : 0.17, 0.035, { angle: 360 * k / 24, fill: c.light, glow: c.glow }) }),
                              [arc(1.44, 0.93, 25, 155, { fill: c.accent, glow: c.glow }), arc(1.44, 0.93, 205, 335, { fill: c.accent, glow: c.glow })]),
-                 room: 1.24, symbol: { fill: c.light, glow: c.glow } }
+                 clear: c.solid ? 0 : 0.97, room: 1.24, symbol: { fill: c.light, glow: c.glow } }
     },
     // A chip soldered to its board.
     chip: function(c) {
@@ -188,7 +195,7 @@ const shapes = {
     // A console's flat round-ended key, its symbol cut out in black.
     key: function(c) {
         return { parts: [part("capsule", 2.5, 1.72, { fill: "#050505" }), part("capsule", 2.3, 1.52, { material: { id: "console-plastic", tint: c.accent } })],
-                 room: 1.3, wide: 1.25, tall: 0.86, symbol: { fill: "#0a0a0a" } }
+                 room: 1.3, wide: 1.25, tall: 0.86, under: 0.86, symbol: { fill: "#0a0a0a" } }
     },
     // A crest: a shield in the house's colours, edged in its metal.
     crest: function(c) {
@@ -198,7 +205,7 @@ const shapes = {
         }
         return { parts: [shape(outline(1, 1), { material: c.trim, shade: "chrome" }), shape(outline(0.84, 0.85), { material: c.made }),
                          shape(outline(0.8, 0.81), { fill: c.ground || "#00000055", opacity: 0.35 })],
-                 room: 1.22, y: 0.1, tall: 1.12, symbol: inlay(c.trim) }
+                 room: 1.22, y: 0.1, under: 1.12, symbol: inlay(c.trim) }
     },
     // A rose window: coloured glass set in stone round the button, lit from
     // behind.
@@ -216,7 +223,16 @@ const shapes = {
                          shape([[0.1, -0.4], [0.6, -0.4], [0.78, -1.14], [0.54, -1.05], [0.3, -1.22]], { fill: c.ribbon || "#5c1016" }),
                          shape(wax, { fill: c.wax || "#96161a", shade: "chrome" }), ring(1.56, 0.94, { fill: c.pressed || "#5f0b0f" }),
                          plate(1.46, { fill: c.face || "#a51b1f", shade: "chrome" })],
-                 room: 1.32, y: 0, tall: 1.12, symbol: inlay({ id: "gold-leaf" }) }
+                 room: 1.32, y: 0, under: 1.12, symbol: inlay({ id: "gold-leaf" }) }
+    },
+    // The gold cap of a broom's handle, grown to hold the icon: it lies along
+    // the handle, which has a thin ring of the same before it.
+    pommel: function(c) {
+        const on = function(away, own) { return Object.assign(own, c.down ? { x: 0, y: -away, angle: 90 } : { x: away, y: 0 }) }
+        return { parts: [on(1.5, box(0.13, 0.6, { r: 0.05, material: c.trim, shade: "chrome" })),
+                         on(0, part("capsule", 2.6, 2, { material: c.trim, shade: "chrome" })),
+                         plate(1.62, { fill: "#2a1c0c" }), plate(1.5, { material: c.made })],
+                 room: 1.4, wide: c.down ? 1 : 1.3, long: 1.56, symbol: inlay(c.trim) }
     },
     // The end of a turned handle, seen end on, in its ferrule.
     knob: function(c) {
@@ -226,14 +242,17 @@ const shapes = {
     },
     // A round flask of potion, corked.
     flask: function(c) {
-        const level = function(u) { return 0.16 + 0.05 * Math.sin(u * 9) }
+        // Filled to over the symbol, and dark enough for that to be read.
+        const level = function(u) { return 0.56 + 0.035 * Math.sin(u * 9) }, side = 0.86 * Math.cos(0.7)
         const liquid = []
-        for (let k = 0; k <= 20; ++k) { const x = -0.84 + 1.68 * k / 20; liquid.push([x, level(x)]) }
-        for (let k = 0; k <= 24; ++k) { const a = 0.18 - (Math.PI + 0.36) * k / 24; liquid.push([Math.cos(a) * 0.86, Math.sin(a) * 0.86]) }
+        for (let k = 0; k <= 20; ++k) { const x = side * (k / 10 - 1); liquid.push([x, level(x)]) }
+        const surface = liquid.concat(liquid.slice().reverse().map(function(p) { return [p[0], p[1] - 0.06] }))
+        for (let k = 0; k <= 32; ++k) { const a = 0.7 - (Math.PI + 1.4) * k / 32; liquid.push([Math.cos(a) * 0.86, Math.sin(a) * 0.86]) }
         return { parts: [box(0.4, 0.34, { y: 1.18, r: 0.06, material: { id: "pine-wood" } }),
                          box(0.5, 0.4, { y: 0.98, r: 0.05, fill: "#cfeee4", opacity: 0.55, shade: "chrome" }),
                          box(0.72, 0.13, { y: 1.06, r: 0.06, fill: "#e4fff6", opacity: 0.8, shade: "chrome" }),
-                         dome(1.98, { fill: "#0e4a3c", opacity: 0.85, shade: "chrome" }), shape(liquid, { fill: c.liquid || "#15b978", glow: c.glow, opacity: 0.9 }),
+                         dome(1.98, { fill: "#0e4a3c", opacity: 0.85, shade: "chrome" }), shape(liquid, { gradient: ["#10a06c", "#04402c"], opacity: 0.92, shade: "chrome" }),
+                         shape(surface, { fill: "#7ff0c4", opacity: 0.85 }),
                          ring(2, 0.93, { fill: "#d9fff3", opacity: 0.75, shade: "chrome" })]
                      .concat([[-0.62, -0.1, 0.12], [0.58, -0.34, 0.16], [0.66, 0.0, 0.08]].map(function(p) {
                          return dome(p[2], { x: p[0], y: p[1], fill: "#d9fff3", opacity: 0.8 }) })),
@@ -247,7 +266,7 @@ const shapes = {
         return { parts: [shape(crescent, { material: c.trim, shade: "chrome", glow: undefined }), dome(1.44, { x: 0.16, fill: c.ground || "#120e36", shade: "chrome" }),
                          part("star", 0.42, 0.42, { x: 0.86, y: 0.62, points: 4, hole: 0.2, fill: "#fffbe0", glow: c.light }),
                          part("star", 0.26, 0.26, { x: 0.98, y: -0.42, points: 4, hole: 0.2, fill: "#fffbe0", glow: c.light })],
-                 room: 1.3, x: 0.16, symbol: { fill: c.light, glow: c.glow } }
+                 room: 1.3, x: 0.16, ball: 0.16, symbol: { fill: c.light, glow: c.glow } }
     },
     // A stone disc, the rune carved into it alight.
     rune: function(c) {
@@ -284,7 +303,7 @@ const shapes = {
         coin.parts = [shape(crown.slice(0, 11), { material: c.trim, shade: "chrome" })]
             .concat([[0, 1.62, 0.16], [0.42, 1.5, 0.13], [-0.42, 1.5, 0.13], [0.8, 1.3, 0.11], [-0.8, 1.3, 0.11]].map(function(p) {
                 return dome(p[2], { x: p[0], y: p[1], fill: c.jewel || "#e0304a", shade: "chrome" }) }), coin.parts)
-        return Object.assign(coin, { tall: 1.34, drop: 0.34 })
+        return Object.assign(coin, { tall: 1.7, drop: 0.34, meets: true })
     },
     // A cut stone in its claws, the button on its table.
     jewel: function(c) {
@@ -325,7 +344,7 @@ const shapes = {
                          arc(1.72, 0.9, 112, 168, { fill: "#ffffff", opacity: 0.85 }), arc(1.72, 0.92, 292, 334, { fill: "#ffffff", opacity: 0.5 }),
                          dome(0.3, { x: 0.94, y: 0.74, fill: "#d8f7ff", opacity: 0.7, shade: "chrome" }),
                          dome(0.18, { x: 1.04, y: 0.42, fill: "#d8f7ff", opacity: 0.7, shade: "chrome" })],
-                 room: 1.34, tall: 1.02, wide: 1.08, symbol: { fill: "#ffffff", glow: "#9be8ff" } }
+                 clear: 0.96, room: 1.34, tall: 1.02, wide: 1.08, symbol: { fill: "#ffffff", glow: "#9be8ff" } }
     },
     // A boiled sweet with its swirl.
     sweet: function(c) {
@@ -351,12 +370,13 @@ const shapes = {
         return { parts: [box(2, 2, { material: { id: c.pale ? "pale-log-end" : "sawn-log-end", fit: true, cut: true } })],
                  room: 1.34, symbol: { fill: "#2a1507" } }
     },
-    // The same hanging as a leaf does, among the leaves (`c.stalk`: how far up
-    // the branch it hangs from is; `stands` turns it to where that is).
+    // The same hanging as a leaf does, among the leaves: from a shoot of the
+    // tree's, or, among vines (`c.stalk`), from what is over it.
     hung: function(c) {
         const own = shapes.slice(c)
         if (c.loose) return own
-        own.parts = twig(c).concat(leafOf(c, 1.25, -0.8, c.stalk + 0.1, -26), leafOf(c, 1.05, 0.86, c.stalk + 0.16, 34), own.parts)
+        const hangs = c.wood ? shootOf(c, true) : [stalkOf(c), leafOf(c, 1.5, -0.8, c.stalk + 0.1, -26), leafOf(c, 1.26, 0.86, c.stalk + 0.16, 34)]
+        own.parts = hangs.concat(own.parts)
         return Object.assign(own, { tall: 1.5, wide: 1.3 })
     },
     // A raptor's head on its neck (`c.stalk`: how far up the hull is).
@@ -427,10 +447,10 @@ const shapes = {
     },
     // A planet with its ring.
     planet: function(c) {
-        return { parts: [part("ring", 2.7, 0.86, { hole: 0.8, angle: 16, fill: c.accent, glow: c.glow, opacity: 0.8 }),
+        return { parts: [part("ring", 2.7, 1.0, { hole: 0.8, angle: 16, fill: c.accent, glow: c.glow, opacity: 0.8 }),
                          dome(1.72, { gradient: [c.sky || "#33406e", "#05070f"], shade: "chrome" }),
-                         shape(band(1.35, 0.43, 1.08, 0.34, 196, 344), { angle: 16, fill: c.accent, glow: c.glow, opacity: 0.95 })],
-                 room: 1.3, wide: 1.36, tall: 0.92, y: 0.08, symbol: { fill: "#ffffff", glow: c.glow } }
+                         shape(band(1.35, 0.5, 1.08, 0.4, 196, 344), { angle: 16, fill: c.accent, glow: c.glow, opacity: 0.95 })],
+                 room: 1.3, wide: 1.36, tall: 0.92, y: 0.08, sign: { size: 0.86, y: 0.2 }, symbol: { fill: "#ffffff", glow: c.glow } }
     },
     // A river stone, wet.
     pebble: function(c) {
@@ -450,7 +470,7 @@ const shapes = {
         return { parts: [part("flame", 0.42, 0.86, { y: 1.26, lean: 0.06, fill: "#ffd36b", glow: "#ffb347" }), box(0.5, 0.36, { y: 0.88, r: 0.05, fill: "#f2e9d2", shade: "cylinder" }),
                          plate(1.96, { material: { id: "polished-gold" }, shade: "chrome" }), ring(1.68, 0.93, { material: { id: "polished-gold" }, shade: "chrome" }),
                          plate(1.56, { fill: "#f2e6c8" })],
-                 room: 1.34, tall: 1.34, drop: 0.34, symbol: { fill: "#6d4310" } }
+                 room: 1.34, tall: 1.7, drop: 0.34, floats: true, symbol: { fill: "#6d4310" } }
     },
     // Arcs of light turning into each other.
     vortex: function(c) {
@@ -487,20 +507,61 @@ function band(rx, ry, ix, iy, from, to) {
 }
 // A leaf of the tree's, `long` (`c.leafy`: its share where there is less
 // room), hanging by its stalk from (x, top).
+// How far along the tree beside its button a shoot comes out of it.
+const shootFrom = 1.6
 const leafWidths = { oak: 0.733, round: 0.757, plane: 0.972, vine: 0.884, ivy: 1.104 }
+// Where it is held by its stalk in its picture, across that and down it: near
+// that's end, a long thin one at the leaf.
+const leafStems = { oak: [0.405, 0.03], round: [0.455, 0.03], plane: [0.493, 0.28], vine: [0.482, 0.3], ivy: [0.516, 0.135] }
 function leafOf(c, long, x, top, angle) {
-    const a = (angle || 0) * Math.PI / 180, h = long * (c.leafy || 1)
-    return box(leafWidths[c.leaf] * h, h, { x: x + Math.sin(a) * h / 2, y: top - Math.cos(a) * h / 2, angle: angle || 0,
-                                            material: { id: c.leaf + "-leaf", fit: true, cut: true } })
+    const a = (angle || 0) * Math.PI / 180, h = long * (c.leafy || 1), w = leafWidths[c.leaf] * h, stem = leafStems[c.leaf]
+    // (It goes a little way into what it hangs from.)
+    const right = (0.5 - stem[0]) * w, down = (0.5 - stem[1]) * h - 0.05
+    // (Whatever it hangs over, it lies level: no edge of that shows in it.)
+    return box(w, h, { x: x + Math.cos(a) * right + Math.sin(a) * down, y: top + Math.sin(a) * right - Math.cos(a) * down, angle: angle || 0, twig: true, lift: 0.4,
+                       hangs: { from: [x, top], long: long }, material: { id: c.leaf + "-leaf", fit: true, cut: true } })
 }
-// What a tree's button or leaf hangs by: its stalk, and on a trunk, which it
-// lies on, a twig (a plait of vines, holding it, has enough of its own).
-function twig(c) {
-    const wood = c.bark || c.made, top = c.stalk
-    if (c.lies && c.plaited) return []
-    return (c.lies ? [{ kind: "branch", x: 1.2, y: top + 0.34, angle: -98, length: 2.2, width: 0.24, tip: 0.1, bend: -12, wobble: 0.35,
-                        material: wood, twig: true }] : [])
-        .concat({ kind: "branch", x: 0, y: top + 0.12, angle: 180, length: top - 0.8, width: 0.13, tip: 0.1, bend: 6, material: wood, twig: true })
+// The stalk one hangs by from what is `c.stalk` over it.
+function stalkOf(c) {
+    return { kind: "branch", x: 0, y: c.stalk + 0.12, angle: 180, length: c.stalk - 0.8, width: 0.13, tip: 0.1, bend: 6, material: c.made, twig: true }
+}
+// The shoot a tree's button, or its leaf, hangs from, as { x, y, angle, ... }:
+// it grew out of the wood (`c.wood`: which way that is, `c.away`: how far its
+// middle) beside it and bends over it, twigs of its own with a leaf each. The
+// button's stalk is one of them.
+function shootOf(c, button) {
+    const over = c.wood.y > 0, level = c.wood.y === 0, way = level ? -c.wood.x : 1
+    const from = level ? [-c.away, 0.35] : [-shootFrom, c.wood.y * c.away], to = [0.5, over ? 1.3 : 1.26]
+    const dx = to[0] - from[0], dy = to[1] - from[1], chord = Math.atan2(dx, dy) * 180 / Math.PI
+    let limb = null, spine = null
+    // An arc from there to here, as straight as leaves the button free.
+    for (let k = 0; k <= 12; ++k) {
+        const angle = over ? chord + 34 - 5 * k : chord - 20 - 5 * k, half = (chord - angle) * Math.PI / 180
+        limb = { kind: "branch", x: from[0], y: from[1], angle: angle, bend: 2 * (chord - angle), width: 0.36, tip: 0.1, flare: 0.3, knots: 0.16,
+                 wobble: 0.5, seed: 3 + 4 * c.k, length: Math.hypot(dx, dy) * (Math.abs(half) > 0.01 ? half / Math.sin(half) : 1) }
+        spine = Frames.limbRings(limb, 0)[0].spine
+        if (spine.slice(5).every(function(p) { return Math.hypot(p[0], p[1]) > 1.04 + p[2] / 2 })) break
+    }
+    const last = spine.length - 1
+    const heading = function(k) {
+        const p = spine[Math.max(0, k - 1)], q = spine[Math.min(last, k + 1)]
+        return Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI
+    }
+    const twigs = [{ at: 0.5, angle: over ? 48 : -46, length: 0.5, width: 0.15, tip: 0.07, bend: over ? 20 : -30 },
+                   { at: 0.82, angle: -40, length: 0.42, width: 0.12, tip: 0.06, bend: 34 }]
+    const stem = spine.reduce(function(best, p, k) { return Math.abs(p[0]) < Math.abs(spine[best][0]) ? k : best }, 1)
+    const forks = twigs.concat(button ? { at: stem / last, angle: 180 - heading(stem), length: Math.max(0.15, spine[stem][1] - 0.86), width: 0.15, tip: 0.11, bend: 0 } : [])
+    const grown = Frames.limbRings(Object.assign({}, limb, { forks: forks }), 1)
+    // A leaf hangs from its twig's end, more down than that points.
+    const leaf = function(long, own, turn) {
+        const p = own[own.length - 1], q = own[own.length - 4], a = Math.atan2(p[0] - q[0], -(p[1] - q[1])) * 180 / Math.PI
+        return leafOf(c, long, way * p[0], p[1], way * (turn === undefined ? 0.62 * a : turn))
+    }
+    const turned = function(own) { return Object.assign({}, own, { angle: way * own.angle, bend: way * own.bend }) }
+    return [Object.assign(turned(limb), { x: way * limb.x, wobble: way * limb.wobble, forks: forks.map(turned), material: c.made, twig: true,
+                                          grown: true })]
+        .concat(leaf(0.95, grown[1].spine), leaf(button ? 0.7 : 0.8, grown[2].spine),
+                button ? leaf(0.9, spine, 42) : leaf(Math.min(2.2, 2 / leafWidths[c.leaf]), spine, 6))
 }
 
 // ---- What each decoration has ---------------------------------------------
@@ -524,16 +585,16 @@ const looks = {
     "alien-area": ["frame"], "cyber-frame": ["frame"], "starship-light-table": ["dial", { ground: "#0b1624", solid: true }],
     "starship-console-amber": ["dial", { ground: "#1a1208", solid: true }], "starship-tactical": ["dial", { ground: "#05080b" }], "alien-hud": ["dial", { ground: "#020c14" }],
     "holo-rail": ["dial"], "alien-vents": ["turbine", { trim: hull("#7a8590") }], "alien-core": ["reactor", { trim: blackMetal }],
-    "neon-grid": ["neon"], "mecha-plate": ["bolted"], "circuit-trace": ["chip"], "quantum-wave": ["atom"],
+    "neon-grid": ["neon"], "mecha-plate": ["bolted", { s: 1.44 }], "circuit-trace": ["chip"], "quantum-wave": ["atom"],
     "plasma-conduit": ["reactor", { trim: blackMetal }], "iridescent-shell": ["slab", { trim: silver, ground: "#1c1033" }],
-    "alien-darkstar": ["bolted", { made: blackMetal }], "collective-hull": ["frame", { made: { id: "black-metal", tint: "#7d8a80" }, ground: "#070c08" }],
+    "alien-darkstar": ["bolted", { made: blackMetal, s: 1.5 }], "collective-hull": ["frame", { made: { id: "black-metal", tint: "#7d8a80" }, ground: "#070c08" }],
     // Starships
     "starship-console": ["key"], "starship-bridge": ["key"], "starship-alert": ["key"], "starship-deck": ["key"],
     "starship-hull": ["port", { trim: silver }], "starship-warp": ["port", { trim: hull("#8fa0b4") }], "starship-saucer": ["port", { trim: silver }],
     "starship-battle": ["port", { trim: { id: "battle-plates" } }], "starship-deckplate": ["bolted", { made: { id: "perforated-deck" } }],
     "warp-nacelle": ["engine", { trim: hull("#d4d9e0"), light: "#ff5a3c", glow: "#ff3b1f" }],
     "star-cruiser-hull": ["engine", { trim: hull("#b8bec6"), light: "#8fd8ff", glow: "#4fb4ff" }],
-    "starship-viewport": ["port", { trim: hull("#c3c9d0"), light: "#8fd8ff", glow: "#4fb4ff", at: "both", s: 0.6, instead: { at: "any", kinds: ["lens", "box"], w: 0.75 } }],
+    "starship-viewport": ["port", { trim: hull("#c3c9d0"), light: "#8fd8ff", glow: "#4fb4ff", at: "both", s: 0.6, fixed: true, instead: { at: "any", kinds: ["lens", "box"], w: 0.75 } }],
     "raptor-hull": ["head", { grows: true, at: "middle", eyes: "#ff3b1f", instead: { at: "middle", kinds: ["ellipse", "lens", "ring", "trapezoid"] } }],
     "starship-red-core": ["lamp", { trim: silver, at: "both", s: -0.2, instead: endLamps }],
     "starship-biomech": ["lamp", { trim: silver, at: "both", s: -0.4, instead: endLamps }],
@@ -544,7 +605,7 @@ const looks = {
     "alien-chassis-lunar": ["lamp", { trim: silver, at: "both", instead: { at: "end", kinds: ["capsule"] } }],
     "alien-chassis-dark": ["lamp", { trim: blackMetal, at: "both", instead: { at: "end", kinds: ["capsule"] } }],
     // Energy
-    "laser-gate": ["port", { trim: blackMetal, at: "both", s: -0.45 }], "plasma-arc": ["electrode", { trim: platinum, at: "both", s: -0.45, instead: endLamps }],
+    "laser-gate": ["port", { trim: blackMetal, at: "both", s: -0.45, fixed: true }], "plasma-arc": ["electrode", { trim: platinum, at: "both", s: -0.45, fixed: true, instead: endLamps }],
     "force-field": ["emitter", { at: "both", s: 0.55, instead: endLamps }],
     // Magic
     "wizard-arches": ["window", { trim: gold }], "gothic-cathedral": ["window", { trim: silver, glass: ["#5c7cff", "#e0455a", "#ffd25a"] }],
@@ -554,15 +615,15 @@ const looks = {
     "crimson-gold-banner": ["crest", { trim: gold, at: "both" }], "emerald-silver-banner": ["crest", { trim: silver, at: "both" }],
     "sapphire-bronze-banner": ["crest", { trim: copper, at: "both" }], "amber-black-banner": ["crest", { trim: gold, at: "both" }],
     "castle-battlement": ["crest", { trim: { id: "hull-metal", tint: "#c8c2b6" }, made: { id: "dark-walnut" } }],
-    "spellbook": ["seal"], "gilded-grimoire": ["seal"], "wizards-map": ["seal", { at: "both", s: 0.95 }],
-    "magic-wand": ["conjured", { conjures: true, star: 1.1 }], "knotted-wand": ["conjured", { conjures: true }], "racing-broom": ["knob", { trim: gold, instead: { at: "start", kinds: ["capsule", "box"] } }],
+    "spellbook": ["seal"], "gilded-grimoire": ["seal"], "wizards-map": ["seal", { at: "both", s: 0.95, fixed: true }],
+    "magic-wand": ["conjured", { conjures: true, star: 1.1 }], "knotted-wand": ["conjured", { conjures: true }], "racing-broom": ["knob", { trim: gold, far: { s: 2.75, most: 0.95, other: "pommel", cap: 0.72 }, instead: { at: "start", kinds: ["capsule", "box"] } }],
     "potion-glass": ["flask"], "starry-night": ["moon", { trim: silver }], "silver-moon": ["moon", { trim: silver, ground: "#14161c", light: "#eef4ff", glow: "#9fb8ff" }],
     "runestone": ["rune"], "runic-stone": ["rune"], "red-jasper-totem": ["rune"], "celtic-knot": ["knot", { trim: gold }],
     "owl-feather": ["eye"], "frost-crystal": ["ice"], "crystal-spire": ["ice"], "gilded-porcelain": ["dish"], "serpent-coil": ["serpent"],
     "floating-candles": ["candle"],
     // Style
     "art-deco": ["sun", { trim: gold }], "steampunk-brass": ["gear", { trim: copper }], "ocean-tide": ["bubble"], "candy-pop": ["sweet"],
-    "bamboo-grove": ["cane"], "royal-crown": ["crowned", { trim: gold, ground: "#2f0d5c" }],
+    "bamboo-grove": ["cane", { round: true }], "royal-crown": ["crowned", { trim: gold, ground: "#2f0d5c" }],
     // Trees and vines
     "elven-vine": ["hung", { leaf: "ivy" }], "enchanted-moss": ["hung", { leaf: "round" }], "peridot-vine": ["hung", { leaf: "ivy" }], "moss-agate-grove": ["hung", { leaf: "round" }],
     "twisted-vine": ["hung", { leaf: "ivy" }], "grapevine": ["hung", { leaf: "vine" }], "jungle-liana": ["hung", { leaf: "round" }],
@@ -572,9 +633,10 @@ const looks = {
     "agate-flow": ["slab", { trim: gold }], "carnelian-band": ["slab", { trim: gold, ground: "#2a0d05" }], "opal-dream": ["slab", { trim: silver, ground: "#20203a" }],
     "chrysocolla-ripple": ["slab", { trim: copper, ground: "#04302c" }], "volcanic-rift": ["lava"], "moroccan-mosaic": ["tile", { trim: gold }],
     "azure-palace": ["tile", { trim: silver, glaze: "#2a5fb8", ground: "#12336e" }], "river-pebbles": ["pebble"],
-    "cracked-pillar": ["shard", { broken: true, instead: { at: "end", kinds: ["polygon"] } }], "marble-column": ["rosette", { trim: gold, s: 1.8 }], "white-marble-halo": ["rosette", { trim: gold }], "nero-portoro": ["rosette", { trim: gold, ground: "#0d0c0b" }],
+    "cracked-pillar": ["shard", { broken: true, instead: { at: "end", kinds: ["polygon"] } }], "marble-column": ["rosette", { trim: gold, s: 1.38 }], "white-marble-halo": ["rosette", { trim: gold }], "nero-portoro": ["rosette", { trim: gold, ground: "#0d0c0b" }],
     "broken-concrete-beam": ["shard", { broken: true, carved: "#262421", instead: { at: "end", kinds: ["strut"] }, bars: "#7a3f1d" }],
     // Gold and stones: the family's own (below), but
+    "platinum-edge": ["coin", { round: true }], "grey-gold-frame": ["coin", { round: true }],
     "golden-throne": ["crowned", { ground: "#3a0a12" }], "bright-gold-crown": ["crowned", { ground: "#2a0a30" }], "sapphire-crown": ["crowned", { trim: silver, ground: "#0a1a4a", jewel: "#3d6be0" }],
     "citrine-sun": ["sun", { trim: gold, ground: "#3a2403" }], "topaz-rays": ["sun", { trim: gold, ground: "#3a2403" }], "aquamarine-wave": ["bubble", { ground: "#1a8a9c" }],
     "garnet-shard": ["shard", { broken: true, cut: true, symbol: inlay(gold) }],
@@ -587,6 +649,10 @@ const families = {
 }
 const planetSkies = { "carina-nebula": ["#a8562c", "#ffb27a"], "pillars-of-creation": ["#8a5a34", "#ffd9a0"], "southern-ring-nebula": ["#2f5f92", "#8fd0ff"],
                       "tarantula-nebula": ["#8a3a66", "#ff9fce"], "deep-field": ["#3a3f78", "#ffd890"] }
+
+// How far in from the panel's end their middle is, to how large they are, where
+// that would show in a gap of theirs if they stood farther in.
+const seats = { moon: 0.5, crowned: 0.5, ice: 0.65, sun: 0.6, neon: 0.6 }
 
 // What a decoration's buttons are made by: the nature, where they stand
 // and the colours and materials they are made of. Null for a blade of light,
@@ -604,15 +670,17 @@ function lookOf(decoration) {
     if (planetSkies[decoration.id]) Object.assign(look, { sky: planetSkies[decoration.id][0], accent: planetSkies[decoration.id][1], glow: planetSkies[decoration.id][1] })
     if (look.nature === "hung" || look.nature === "slice") {
         look.exact = true
+        look.round = look.nature === "slice"
         look.grows = look.nature === "hung"
-        look.plaited = (decoration.contour.lines || []).some(function(line) { return line.kind === "plait" })
+        const plait = (decoration.contour.lines || []).find(function(line) { return line.kind === "plait" })
+        if (plait) look.made = plait.material
         look.size = (own.size || 0.9) * 2 * woodHalf(decoration)
     }
     const scroll = (decoration.contour.lines || []).find(function(line) { return line.kind === "spiral" && !line.at })
     if (scroll) Object.assign(look, { scrolled: scroll, exact: true, grows: false, at: own.at || "both", size: 1.2 * scroll.size })
     if (look.conjures) look.light = look.glow = light === "#ffffff" ? "#ffe6a8" : light
     if (look.broken) Object.assign(look, { exact: true, size: 1.9 })
-    if (look.s === undefined) look.s = (look.grows ? 1.3 : 0.85) * look.size / 2
+    if (look.s === undefined) look.s = (look.grows ? 1.3 : seats[look.nature] || 0.85) * look.size / 2
     return look
 }
 
@@ -628,9 +696,13 @@ function standing(out, along) {
     const turn = Math.atan2(out.x, out.y)
     return { turn: turn, flip: Math.cos(turn) * along.x - Math.sin(turn) * along.y < 0 }
 }
-function turnedBy(own, stands) {
+function turnedBy(own, stands, look) {
     const sign = stands.flip ? -1 : 1, x = sign * (own.x || 0), y = own.y || 0, cos = Math.cos(stands.turn), sin = Math.sin(stands.turn)
     const angle = sign * (own.angle || 0), degrees = stands.turn * 180 / Math.PI
+    if (own.hangs) {
+        const from = own.hangs.from, at = [sign * from[0], from[1]]
+        return leafOf(look, own.hangs.long, at[0] * cos - at[1] * sin, at[0] * sin + at[1] * cos, angle + degrees)
+    }
     return Object.assign({}, own, { x: x * cos - y * sin, y: x * sin + y * cos }, own.kind === "branch"
         ? { angle: angle - degrees, bend: sign * (own.bend || 0) } : { angle: angle + degrees })
 }
@@ -645,29 +717,31 @@ function backing(light) {
 // the icon in the middle of them. `empty`: the place a tree has a leaf in.
 function drawn(look, piece, k) {
     const c = Object.assign({ stalk: 1.3 }, look, { k: k })
-    const grown = function(parts) { return look.stands ? parts.map(function(p) { return turnedBy(p, look.stands) }) : parts }
+    const grown = function(parts) { return look.stands ? parts.map(function(p) { return turnedBy(p, look.stands, look) }) : parts }
     if (!piece) {
-        return { parts: grown(twig(c).concat(leafOf(c, Math.min(2.4, 2.2 / leafWidths[look.leaf]), 0, c.stalk))), tall: 1.5, wide: 1.3, drop: 0 }
+        return { parts: grown(c.wood ? shootOf(c, false) : [stalkOf(c), leafOf(c, Math.min(2.4, 2.2 / leafWidths[look.leaf]), 0, c.stalk)]), tall: 1.5, under: 1, wide: 1.3, drop: 0 }
     }
     const made = shapes[look.nature](c), kind = String(piece.kind || "light")
-    const at = { x: made.x || 0, y: made.y || 0 }, own = grown(made.parts)
+    const own = grown(made.parts)
     const plain = kind === "light" || kind === "dark", symbol = kind === "symbol" || kind === "shape"
+    // (A symbol may have a place of its own there: clear of a planet's ring.)
+    const sign = symbol && made.sign ? made.sign : null, at = { x: made.x || 0, y: sign ? sign.y : made.y || 0 }
     // A picture lies on a plate it stands out from, in the nature's own
     // colour where that does.
     if (plain) own.push(plate(made.room * 0.98, Object.assign({ fill: kind === "light" ? "#dfe5ee" : "#16191f" }, at)))
     // One of the viewer's own is to be seen as on the desktop: as large as the
     // plate allows, over its rim if it is a disc itself, and a dark one with
     // light behind it.
-    const size = symbol || plain ? made.room * (symbol ? 0.78 : 0.76) : kind === "round" ? made.room
+    const size = sign ? sign.size : symbol || plain ? made.room * (symbol ? 0.78 : 0.76) : kind === "round" ? made.room
         : Math.min(1.84, made.room * (piece.disc ? 1.24 : 1.36))
     if (piece.dark && !symbol && !plain && !piece.disc)
         own.push(plate(made.room * 1.02, Object.assign({ w: made.room * 1.1, gradient: [backing(c.light), c.body || "#10141a"] }, at)))
     // Whatever the panel is like under it, it lies level: its widest part does,
-    // and the others on that.
+    // and the others on that. (What it hangs by is not that part.)
     const base = own.findIndex(function(p) { return !p.twig && !(p.opacity < 1) && (p.w >= 1.3 || (p.kind === "polygon" && p.points.length > 7 && !p.x)) })
     if (base >= 0) own[base] = Object.assign({ lift: 0.3 }, own[base])
     own.push(Object.assign(part("icon", size, size, at), kind === "round" ? { r: size / 2 } : ({}), { pieceKind: kind, dark: piece.dark === true, symbol: symbol ? made.symbol : undefined }))
-    return Object.assign({ tall: 1, wide: 1, drop: 0 }, made, { parts: own })
+    return Object.assign({ tall: 1, under: 1, wide: 1, drop: 0 }, made, { parts: own })
 }
 // A part of a button drawn `scale` as large, standing at `place` on the band.
 // (`trim`: the look's metal, polished as jewellery is photographed.)
@@ -676,10 +750,13 @@ function seated(own, scale, place, drop, trim) {
     const result = Object.assign({}, own, place, { upright: true, z: "front", dx: times(own.x || 0) + (place.aside || 0), dy: times((own.y || 0) - drop) })
     delete result.x
     delete result.y
+    delete result.hangs
     if (trim && own.material === trim) result.gleam = 1.8
     // No light of what lies under it shines through what gives none itself.
-    if (!own.glow && !(own.opacity < 1)) result.covers = true
-    for (const key of ["w", "h", "r", "chamfer", "width", "length", "tip", "bevel"]) if (own[key] !== undefined) result[key] = own[key] * scale
+    if (!own.glow && !(own.opacity < 1) && !own.grown) result.covers = true
+    for (const key of ["w", "h", "r", "chamfer", "width", "length", "tip", "flare", "bevel"]) if (own[key] !== undefined) result[key] = own[key] * scale
+    if (own.forks) result.forks = own.forks.map(function(fork) {
+        return Object.assign({}, fork, { length: fork.length * scale, width: fork.width * scale, tip: fork.tip * scale }) })
     if (own.points && own.points.length !== undefined && own.kind === "polygon")
         result.points = own.points.map(function(p) { return [p[0] * scale, p[1] * scale] })
     return result
@@ -688,17 +765,44 @@ function seated(own, scale, place, drop, trim) {
 // ---- On the decoration ----------------------------------------------------
 
 // From the middle of one button to the next one's, for buttons with this
-// radius standing beside each other, or one over the other (`down`).
-function stepOf(own, radius, down) { return ((down ? 1 + own.tall : 2 * Math.max(1, own.wide)) + 0.14) * radius }
+// radius standing beside each other, or one over the other (`down`): a crown
+// touches the one over it (`meets`).
+function stepOf(own, radius, down) {
+    return (!down ? 2 * Math.max(1, own.wide) + 0.14 : own.under + own.tall + (own.meets ? -0.03 : 0.14)) * radius
+}
 // How far off the panel's middle one that grows stands, and what it grows on:
-// `room` is how far the bar reaches that way.
-function growth(decoration, look, room) {
+// `room` is how far the bar reaches that way, `out`. A tree's hang on their
+// shoots as far out as looks natural, past the bar too (`reach`).
+function growth(decoration, look, room, out) {
     if (look.nature === "head") {
         const own = Math.max(0.3, Math.min(1.9, 0.57 * room)), hangs = Math.min(room - own, 1.15 + 0.75 * own)
-        return { own: own, hangs: hangs, stalk: (hangs - 0.7) / own }
+        return { own: own, hangs: hangs, stalk: (hangs - 0.7) / own, reach: 0 }
     }
-    const own = Math.max(Math.min(look.size / 2, 0.9 * room), 0.62 * room), wood = woodHalf(decoration), hangs = Math.max(0, Math.min(wood + 0.22 + own, room - own))
-    return { own: own, hangs: hangs, stalk: Math.max(1.3, (hangs - wood) / own), lies: hangs < wood + 0.9 * own }
+    const own = Math.max(Math.min(look.size / 2, 0.9 * room), 0.62 * room)
+    const wood = { x: -out.x, y: out.y }, thick = woodHalf(decoration)
+    const hangs = thick + (wood.y > 0 ? 1.6 : wood.y < 0 ? 0.85 : 1.1) * own
+    return { own: own, hangs: hangs, wood: wood, away: hangs / own, thick: thick,
+             reach: hangs + (wood.y > 0 ? 1.02 : wood.y < 0 ? 1.7 : 1.45) * own }
+}
+
+// How far in from its start the wood is as thick as it gets, in half-widths:
+// no shoot grows out of its tip; and how much farther a trunk's foot, broader
+// than the rest of it, would cover one that grows beside its button.
+function footOf(decoration) {
+    const foot = ((decoration.contour.outer || ({})).features || []).find(function(feature) {
+        return feature.anchor === "at" && feature.depth > 0 && (feature.at || []).indexOf(0) >= 0 })
+    return foot ? 0.18 * foot.length : 0
+}
+function fullFrom(decoration) {
+    const contour = decoration.contour, ends = contour.ends || ({}), end = Object.assign({}, ends, ends.start)
+    return end.kind === "point" || end.kind === "broken" ? Number(end.size) || 1
+        : (contour.lines || []).some(function(line) { return line.kind === "plait" }) ? 0.9 : woodHalf(decoration) > 1 ? 0.6 : 0.4
+}
+
+// How far past the bar those reach, in half-widths (`choices` as `put` has them).
+function pastBar(decoration, choices) {
+    const look = choices && choices.hiltPieces && choices.room && choices.out ? lookOf(decoration) : null
+    return look && look.grows ? Math.max(0, growth(decoration, look, Number(choices.room.out), choices.out).reach - Number(choices.room.out)) : 0
 }
 
 // Which of the buttons stand at which end or in the middle: [{ at, pieces }],
@@ -711,7 +815,7 @@ function placesFor(look, pieces, choices) {
     const at = asked === "together" ? (look.at === "both" ? "start" : look.at) : asked === "both" ? "both" : look.at
     const numbered = pieces.map(function(piece, k) { return { piece: piece, k: k } })
     if (at === "middle") return [{ at: "middle", pieces: numbered }]
-    if (at !== "both") return [{ at: end ? "end" : "start", pieces: numbered }]
+    if (at !== "both") return [{ at: end !== !!look.far ? "end" : "start", pieces: numbered }]
     const buttons = numbered.filter(function(each) { return each.piece.button === true })
     return [{ at: end ? "end" : "start", pieces: numbered.filter(function(each) { return each.piece.button !== true }) },
             { at: end ? "start" : "end", pieces: buttons }]
@@ -727,7 +831,7 @@ function placesFor(look, pieces, choices) {
 function put(decoration, choices) {
     const look = lookOf(decoration), pieces = choices && choices.hiltPieces
     if (!look || !pieces) return decoration
-    const room = choices.room || { out: 1.6, in: 1.6 }, half = Math.max(0.3, (look.broken || look.grows ? Math.min(Number(room.out), Number(room.in))
+    const room = choices.room || { out: 1.6, in: 1.6 }, half = Math.max(0.3, (look.broken || look.grows || look.scrolled ? Math.min(Number(room.out), Number(room.in))
         : (Number(room.out) + Number(room.in)) / 2) - 0.02)
     const down = choices.down === true, out = choices.out || { x: 0, y: -1 }
     if (look.conjures) return conjuring(decoration, look, pieces, choices)
@@ -736,8 +840,12 @@ function put(decoration, choices) {
     // their size from the band's line, what curls back 0.66.
     const longer = { start: 0, end: 0 }, curledTo = function(reach) {
         return look.scrolled ? Math.max(look.scrolled.size, (Number(reach) - 0.02 - look.scrolled.width) / 1.08) : 0 }
-    const curl = { out: curledTo(room.out), in: curledTo(room.in) }
-    if (look.scrolled) look.size = Math.max(0.6 * (curl.out + curl.in), 1.4 * half)
+    // Both halves alike, about what is in their middle: the panel's tip.
+    const band = Frames.normalizedContour(decoration.contour), thicker = (band.outer.base - band.inner.base) / 2
+    // (On a band clearly thicker to one side of its line, about its middle.)
+    const centre = thicker > 0.1 ? thicker : 0
+    const curl = curledTo(Math.min(Number(room.out), Number(room.in)))
+    if (look.scrolled) look.size = Math.max(1.2 * curl, Math.min(0.7 * (Number(room.out) + Number(room.in)) - 0.028, 1.55 * half))
     let mouth = 0
     for (const place of places) {
         const list = place.pieces.length ? place.pieces : look.leaf && place.at !== "middle" ? [{ piece: null, k: -1 }] : []
@@ -745,27 +853,45 @@ function put(decoration, choices) {
         // Along the band, away from where it starts, and into it from its end.
         const along = down ? { x: 0, y: 1 } : { x: 1, y: 0 }, sign = place.at === "end" ? -1 : 1
         const into = { x: sign * along.x, y: sign * along.y }
-        const grown = look.grows ? growth(decoration, look, Number(room.out)) : null
-        if (grown) Object.assign(look, grown, { stands: standing(out, into) })
-        else if (look.scrolled && look.leaf) Object.assign(look, { stalk: 1.3, leafy: 0.75, stands: standing({ x: -into.x, y: -into.y }, { x: into.y, y: into.x }) })
-        const drawings = list.map(function(each) { return { own: drawn(look, each.piece, Math.max(0, each.k)), k: each.k } })
+        const grown = look.grows ? growth(decoration, look, Number(room.out), out) : null
+        const far = look.far && (places.length < 2 || place.at === "end") ? look.far : null
+        const his = look.far && !far ? Object.assign({}, look, { nature: look.far.other, down: down, s: 1.05 * look.size / 2 }) : look
+        if (grown) Object.assign(look, grown, grown.wood ? ({}) : { stands: standing(out, into) })
+        else if (look.scrolled && look.leaf) Object.assign(look, { stalk: 1.3, leafy: 0.7, stands: standing({ x: -into.x, y: -into.y }, { x: into.y, y: into.x }) })
+        const drawings = list.map(function(each) { return { own: drawn(his, each.piece, Math.max(0, each.k)), k: each.k } })
         const tall = Math.max.apply(null, drawings.map(function(d) {
-            return grown ? 1 : down ? Math.max(1, d.own.wide) : (d.own.tall + 1) / 2 + Math.abs((d.own.tall - 1) / 2 - d.own.drop) }))
-        const radius = grown ? grown.own : look.exact ? Math.min(Math.max(look.size / 2, 0.62 * half), half / tall) : Math.min(Math.max(look.size / 2, 0.74 * half), half / tall)
-        const first = drawings[0].own, upright = down && !look.stands, step = stepOf(first, radius, upright), more = (list.length - 1) * step
-        const wide = (upright ? 1 : Math.max(1, first.wide)) * radius
-        // In the bar's middle, where the look's own line runs beside that.
-        const middle = grown || look.broken ? 0 : (Number(room.out) - Number(room.in)) / 2
+            return grown ? 1 : down ? Math.max(1, d.own.wide) : Math.max(d.own.tall - d.own.drop, d.own.under + d.own.drop) }))
+        // How far they reach over their middle and under it; a little smaller
+        // where that brings them on the look's line.
+        const above = Math.max.apply(null, drawings.map(function(d) { return down ? Math.max(1, d.own.wide) : d.own.tall - d.own.drop }))
+        const below = down ? above : Math.max.apply(null, drawings.map(function(d) { return d.own.under + d.own.drop }))
+        const outwards = out.y > 0 ? below : above, inwards = out.y > 0 ? above : below
+        const most = grown ? grown.own : far ? Math.min(far.most, half / tall) : Math.min(Math.max(look.size / 2, (look.exact ? 0.62 : 0.74) * half), half / tall)
+        const radius = look.exact ? most : Math.max((centre ? 0.75 : 0.94) * most, Math.min(most, (Number(room.in) - 0.02 + centre) / inwards, (Number(room.out) - 0.02 - centre) / outwards))
+        const first = drawings[0].own, upright = down && !look.stands && !look.wood, step = stepOf(first, radius, upright), more = (list.length - 1) * step
+        // (A tree's reaches as far as its shoot does.)
+        const wide = (first.long ? first.long : upright ? 1 : look.wood ? (place.at === "end" ? 1.7 : 1.3) : Math.max(1, first.wide)) * radius
+        // On that line, as what stands on the band is, or as near it as they
+        // have room to either side.
+        const middle = grown || look.broken || look.scrolled ? 0
+            : Math.max(inwards * radius - Number(room.in) + 0.02, Math.min(centre, Number(room.out) - 0.02 - outwards * radius))
         // Past the panel's end, or on it.
-        const s = look.broken ? -0.25 - wide - more : look.scrolled ? -0.2 - wide - more : look.s * radius / (look.size / 2), front = [], under = []
+        const s = look.broken ? -0.25 - wide - more : look.scrolled ? -0.2 - wide - more : look.wood ? (place.at === "end" ? 1.3 * radius : 1.7 * radius + (down ? 0.4 + footOf(decoration) : fullFrom(decoration)))
+            : far ? -far.s - more / 2 : look.fixed ? look.s : his.s * radius / (look.size / 2), front = [], behind = []
         drawings.forEach(function(d, n) {
             const at = place.at === "middle" ? n * step - more / 2 : s + n * step
             const drop = grown ? out.y * grown.hangs : (down ? 0 : d.own.drop * radius) + out.y * middle
             const aside = grown ? out.x * grown.hangs : out.x * middle
-            for (const each of d.own.parts) {
+            for (const loose of d.own.parts) {
+                const each = look.scrolled && loose.hangs && d.k >= 0 ? onWire(look, loose, curl, radius, { s: at, into: into, out: out, room: room }) : loose
                 const part = seated(each, radius, { at: place.at, s: at, button: true, aside: aside }, drop / radius, look.trim)
                 if (d.k >= 0) part.piece = d.k
-                if (each.twig) under.push(part)
+                // The wire of a scroll runs over its leaves, and over the
+                // stalk that crosses it.
+                if (look.scrolled && each.twig) part.z = "under"
+                // (Its root is out of the wood at that's side.)
+                if (each.grown) part.grown = 1.1 * grown.thick
+                if (each.twig) behind.push(part)
                 else front.push(part)
             }
             if (d.k >= 0) told[d.k] = { at: place.at, s: at, size: 2 * radius, drop: drop, aside: aside }
@@ -773,43 +899,90 @@ function put(decoration, choices) {
         // Pieces of concrete still hang on the bars in it.
         if (look.bars) for (const t of [0.5, 0, -0.5])
             for (let n = 0; n <= drawings.length; ++n)
-                under.push({ kind: "strut", at: place.at, width: 0.1, fill: look.bars, stroke: "#3b1a08",
+                behind.push({ kind: "strut", at: place.at, width: 0.1, fill: look.bars, stroke: "#3b1a08",
                              from: [n < drawings.length ? s + n * step - 0.75 * radius : 1.2, t],
                              to: [n > 0 ? s + (n - 1) * step + 0.75 * radius : s - 1.35 * radius - 0.2 * t, n > 0 ? t : t * 1.24 - 0.05] })
-        for (const part of under.concat(front)) parts.push(part)
+        for (const part of behind.concat(front)) parts.push(part)
         if (place.at === "middle") mouth = more / 2 + (0.1 * radius + wide)
         else {
-            hold[place.at] = look.broken ? 0.8 : look.scrolled ? 0.3 : s + more + wide + (look.leaf ? 0.2 : 0.1) * radius
+            hold[place.at] = look.broken ? 0.8 : look.scrolled || far ? 0.3 : s + more + wide + (look.leaf ? 0.2 : 0.1) * radius
             beyond[place.at] = Math.max(0, wide - s)
             // What does not fit under the curls has them past it.
-            longer[place.at] = tall * radius + 0.1 > Math.min(0.66 * curl.out - middle, 0.66 * curl.in + middle)
-                ? Math.max(0, wide - s + 0.1 - 0.5 * Math.min(curl.out, curl.in)) : more
+            longer[place.at] = tall * radius + 0.1 > 0.66 * curl ? Math.max(0, wide - s + 0.1 - 0.5 * curl) : more
         }
     }
-    const hilt = { at: places.length > 1 ? "both" : places[0].at, handle: true, mouth: mouth, hold: hold, past: beyond, pieces: told,
+    // (All on what is at the look's far end, they do not start the panel: its
+    // icons go on as they do without them.)
+    const hilt = { at: places.length > 1 || look.far ? "both" : places[0].at, handle: true, mouth: mouth, hold: hold, past: beyond, pieces: told,
                    drawn: parts.length > 0 }
+    if (look.far && places.length < 2) Object.assign(hilt, { far: true, cap: look.far.cap, turned: places[0].at === "start" })
+    // The scroll that runs over the power button, into the screen, is a picture
+    // of its own after the buttons': it grows with those that come out.
+    const over = look.scrolled ? places.find(function(place) {
+        return place.at !== "middle" && place.pieces.some(function(each) { return each.piece.button === true }) }) : null
+    if (over) hilt.scroll = { at: over.at, size: curl, longer: longer[over.at], flat: Frames.flatEnd(band.ends[over.at], band.outer.base) }
     if (!parts.length) return Object.assign({}, decoration, { hilt: hilt })
     const taken = places.filter(function(place) { return place.pieces.length > 0 || look.leaf }).map(function(place) { return place.at })
-    const worn = look.broken && taken.indexOf("start") >= 0 ? otherWay(decoration, taken.indexOf("end") >= 0) : decoration
+    const worn = look.broken && taken.indexOf("start") >= 0 ? otherWay(decoration, taken.indexOf("end") >= 0)
+        : look.round ? roundEnds(decoration, taken) : hilt.turned && taken.length ? otherWay(decoration, false) : decoration
     return Object.assign({}, worn, {
         hilt: hilt,
         contour: Object.assign({}, worn.contour, {
-            launcher: undefined,
+            // A head keeps its seat for an icon where no button is on it.
+            launcher: taken.indexOf("middle") >= 0 ? undefined : worn.contour.launcher,
             // The scrolls reach round all that stand within them.
-            lines: !look.scrolled ? worn.contour.lines : worn.contour.lines.map(function(line) {
-                return line.kind === "spiral" ? Object.assign({}, line, { longer: longer, size: curl.out, innerSize: curl.in }) : line }),
-            parts: without(worn.contour.parts || [], look.instead && Object.assign({}, look.instead,
+            lines: !look.scrolled ? (worn.contour.lines || []).map(function(line) {
+                // (No rune is half under a button.)
+                return line.kind === "runes" ? Object.assign({}, line, { held: hold }) : line
+            }) : worn.contour.lines.reduce(function(all, line) {
+                if (line.kind !== "spiral") return all.concat(line)
+                const own = Object.assign({}, line, { longer: longer, size: curl })
+                return all.concat(over ? [Object.assign({}, own, { noOuter: over.at }),
+                                          Object.assign({}, own, { outerOnly: over.at, moves: pieces.length })] : own)
+            }, []),
+            parts: without(worn.contour.parts || [], !hilt.far && look.instead && Object.assign({}, look.instead,
                 look.broken ? { at: "any" } : ({})), taken).concat(parts) })
     })
+}
+// A leaf beside a button (`place`: where that stands, which way the panel is
+// from it and which way the screen, and the `room` there is) moved to hang from
+// the nearest of the scroll's wire where nothing of it is cut off.
+function onWire(look, leaf, size, radius, place) {
+    const from = leaf.hangs.from, into = place.into, out = place.out
+    const s = place.s + (from[0] * into.x - from[1] * into.y) * radius, t = (from[0] * out.x - from[1] * out.y) * radius
+    const wire = Frames.scrollPoints(size, look.scrolled.turns === undefined ? 1.25 : look.scrolled.turns, 0, 0, 0).points
+        .map(function(p) { return [-p[0], t < 0 ? -p[1] : p[1]] })
+    const turn = (leaf.angle || 0) * Math.PI / 180, c = Math.cos(turn), n = Math.sin(turn)
+    const reach = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(function(k) {
+        const x = k[0] * leaf.w / 2, y = k[1] * leaf.h / 2
+        return ((leaf.x + x * c - y * n - from[0]) * out.x - (leaf.y + x * n + y * c - from[1]) * out.y) * radius })
+    const most = Number(place.room.out) - Math.max.apply(null, reach), least = -Number(place.room.in) - Math.min.apply(null, reach)
+    const free = wire.filter(function(p) { return p[1] <= most && p[1] >= least })
+    const near = (free.length ? free : wire).reduce(function(best, p) {
+        return !best || Math.hypot(p[0] - s, p[1] - t) < Math.hypot(best[0] - s, best[1] - t) ? p : best }, null)
+    const along = (near[0] - s) / radius, across = (near[1] - t) / radius
+    return leafOf(look, leaf.hangs.long, from[0] + along * into.x + across * out.x, from[1] - along * into.y - across * out.y, leaf.angle)
+}
+// The panel round where round buttons stand on its ends: no corner of it shows
+// behind them.
+function roundEnds(decoration, taken) {
+    const ends = decoration.contour.ends || ({}), shaped = Object.assign({}, ends)
+    for (const end of ["start", "end"])
+        shaped[end] = taken.indexOf(end) >= 0 ? { kind: "pill", size: 1 } : Object.assign({}, ends, { start: undefined, end: undefined, cut: undefined }, ends[end])
+    return Object.assign({}, decoration, { contour: Object.assign({}, decoration.contour, { ends: shaped }) })
 }
 // A look the other way round, or with what it has at its end at both.
 function otherWay(decoration, both) {
     const contour = decoration.contour, ends = contour.ends || ({}), other = { start: "end", end: "start" }
     const side = function(own) { return own && own.taper && !both ? Object.assign({}, own, { taper: own.taper.slice().reverse() }) : own }
+    const room = decoration.room || []
     return Object.assign({}, decoration, {
+        room: decoration.room && [room[1], both ? room[1] : room[0]].concat(room.slice(2)),
         contour: Object.assign({}, contour, {
             outer: side(contour.outer), inner: side(contour.inner),
             ends: ends.end ? { start: ends.end, end: both ? ends.end : ends.start } : ends,
+            lines: (contour.lines || []).map(function(line) {
+                return !other[line.at] || both ? line : Object.assign({}, line, { at: other[line.at] }) }),
             parts: (contour.parts || []).filter(function(part) { return !both || part.at !== "start" }).map(function(part) {
                 return !other[part.at] ? part : Object.assign({}, part, { at: both ? "both" : other[part.at] }) })
         })
@@ -831,7 +1004,7 @@ function conjuring(decoration, look, pieces, choices) {
     const star = look.star ? [{ kind: "star", at: at, s: s, w: look.star, h: look.star, points: 4, hole: 0.18, fill: "#fffbe6", glow: look.glow, z: "front" }] : []
     // The light the buttons come out of is a small sharp star.
     const parts = (worn.contour.parts || []).concat(star).map(function(part) {
-        return part.kind === "star" && part.at === at ? Object.assign({}, part, { gain: 1.6 }) : part })
+        return part.kind === "star" && part.at === at ? Object.assign({}, part, { gain: 1.6, moves: 0 }) : part })
     return Object.assign({}, worn, { hilt: hilt, contour: Object.assign({}, worn.contour, { parts: parts }) })
 }
 // On a bar drawn as a complete theme's skin (DecorationCatalogue.skin) they
@@ -886,24 +1059,57 @@ function conjures(decoration) {
     const look = lookOf(decoration)
     return look !== null && look.conjures === true
 }
+// The scroll over the buttons on the panel (`scroll`: `hilt.scroll` of `put`,
+// `s` how far in from the panel's end the one is that they come out of) grown
+// taller by its `taller`, along their path and to its left, in half-widths: `joint`,
+// how far along it that is where it runs straight on, `past` how far all of it
+// reaches along it and `beside` to its sides. `side`: whether the panel's end
+// is on the left of that path (1) or on its right (-1).
+function scrollOut(decoration, scroll) {
+    const look = scroll ? lookOf(decoration) : null
+    if (!look || !look.scrolled) return null
+    const drawn = Frames.scrollPoints(scroll.size, look.scrolled.turns === undefined ? 1.25 : look.scrolled.turns, scroll.longer, scroll.taller, scroll.flat)
+    const points = drawn.points.map(function(p) { return [p[1], scroll.side * (p[0] + scroll.s)] })
+    const width = look.scrolled.width / 2 + 0.1 + (look.leaf ? 0.9 * look.scrolled.size : 0)
+    return { points: points, joint: points[drawn.joint][0], taller: scroll.taller, straight: points[drawn.joint][1],
+             past: Math.max.apply(null, points.map(function(p) { return p[0] })) + width,
+             beside: Math.max.apply(null, points.map(function(p) { return Math.abs(p[1]) })) + width }
+}
 // The buttons that come out of the one on the panel, alone, as
 // DecorationScene.buttonsOut has them: along a path from the middle of that
 // one, as large as it (`choices.hiltRadius`, in half-widths). Each holds to the
 // one before it, but those a wand makes, pieces broken off, and one that stands
-// on the panel by itself (`choices.hiltApart`).
+// on the panel by itself (`choices.hiltApart`). The scroll over that one
+// (`choices.hiltScroll`, as scrollOut has it) is a picture of its own after the
+// buttons' (`moves`), as tall as it gets.
 function comingOut(decoration, choices) {
     const look = looseLook(decoration), buttons = choices && choices.hiltButtons || [], radius = Number(choices && choices.hiltRadius)
     if (!look || !buttons.length || !(radius > 0)) return decoration
-    const parts = [], step = outStep(decoration, radius, choices.down === true)
+    const parts = [], own = drawn(look, { kind: "symbol" }, 1), step = stepOf(own, radius, choices.down === true)
     const wood = look.nature === "hung" || look.nature === "slice"
-    const holds = choices.hiltApart ? null : look.bars ? { h: 0.14 * radius, fill: look.bars } : look.conjures || look.broken ? null
-        : { h: 0.34 * radius, material: wood ? look.made : look.trim, shade: "cylinder" }
+    // (A crown touches the button over it itself, and a candle floats.)
+    const holds = choices.hiltApart || own.floats || own.meets && choices.down === true ? null : look.bars ? { h: 0.14 * radius, fill: look.bars } : look.conjures || look.broken ? null
+        : { h: 0.34 * radius, material: wood ? look.made : look.trim, shade: "cylinder", gleam: wood ? 1 : 1.8 }
+    // (Behind a face that is seen through, from its rim to the next one's
+    // only; over each other, from the middle of the ball a crescent holds.)
     if (holds) buttons.forEach(function(button, k) {
-        parts.push(Object.assign({ kind: "box", at: "start", s: (k + 0.5) * step, w: step, align: "centre", z: "front" }, holds))
+        parts.push(Object.assign({ kind: "box", at: "start", s: (k + 0.5) * step, w: step - 2 * (own.clear || 0) * radius, align: "centre", z: "front",
+                                   upright: true, angle: choices.down === true ? 90 : 0, dx: choices.down === true ? (own.ball || 0) * radius : 0 }, holds))
     })
     buttons.forEach(function(button, k) {
         for (const each of drawn(look, button, k + 1).parts)
             parts.push(Object.assign(seated(each, radius, { at: "start", s: (k + 1) * step }, 0, look.trim), { piece: k }))
     })
-    return { id: decoration.id, contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts, colours: decoration.contour.colours } }
+    const scroll = choices.hiltApart ? null : scrollOut(decoration, choices.hiltScroll)
+    // A vine's has leaves.
+    if (scroll && look.leaf) for (let k = 0; k < 2 * buttons.length; ++k) {
+        const side = k % 2 ? 1 : -1, across = choices.hiltScroll.sign * choices.hiltScroll.side * scroll.straight / radius
+        const down = choices.down === true, out = 0
+        const leaf = leafOf(look, 0.62 + 0.14 * ((k * 7) % 3), down ? across + out : 0, down ? 0 : out - across,
+                            down ? side * (62 + 9 * (k % 3)) : side > 0 ? 150 : 30)
+        parts.push(Object.assign(seated(leaf, radius, { at: "start", s: scroll.joint + (k + 0.7) * step / 2 }, 0, look.trim), { moves: buttons.length, z: "under" }))
+    }
+    return { id: decoration.id, contour: { outer: { base: 0.4 }, inner: { base: 0.4 }, body: { fill: "none" }, parts: parts,
+                                           lines: scroll ? [Object.assign({}, look.scrolled, { points: scroll.points, moves: buttons.length })] : [],
+                                           colours: decoration.contour.colours } }
 }

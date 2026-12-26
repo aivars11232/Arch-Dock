@@ -130,6 +130,9 @@ Item {
         const length = panelScene.hiltDrawnAtEnd ? panelScene.barHiltAtEnd : span ? Number(span[1]) : 0
         return length > 0 ? Math.max(0, length + panelScene.iconSpacing - dockRow.padding) : 0
     }
+    // The same before what stands at the bar's other end.
+    readonly property real barHiltEndRoom: drawsBar && panelScene.barHiltEndLength > 0
+        ? Math.max(0, panelScene.barHiltEndLength + panelScene.iconSpacing - dockRow.padding) : 0
     readonly property var barGroupPlaces: {
         const places = ({})
         if (!drawsBar || !panelScene.middleHilt)
@@ -198,6 +201,14 @@ Item {
         let right = side ? middle + thick / 2 : Number(effect.x) + Number(effect.width)
         let top = side ? Number(effect.y) : middle - thick / 2
         let bottom = side ? Number(effect.y) + Number(effect.height) : middle + thick / 2
+        // A tree's buttons hang past the bar, into the screen.
+        const past = panelScene.barButtonsPast, edge = panelScene.screenEdge
+        if (past > 0) {
+            if (edge === "left") right = Math.max(right, middle + thick / 2 + past)
+            else if (edge === "right") left = Math.min(left, middle - thick / 2 - past)
+            else if (edge === "top") bottom = Math.max(bottom, middle + thick / 2 + past)
+            else top = Math.min(top, middle - thick / 2 - past)
+        }
         // A bar runs on to a hilt at its end.
         const before = panelScene.surfaceSpanBefore, after = panelScene.surfaceSpanAfter
         if (side) {
@@ -462,7 +473,7 @@ Item {
                 ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
             surfaceSpanBefore: hiltDrawnAtEnd ? 0 : root.barHiltRoom
-            surfaceSpanAfter: hiltDrawnAtEnd ? root.barHiltRoom : 0
+            surfaceSpanAfter: hiltDrawnAtEnd ? root.barHiltRoom : root.barHiltEndRoom
             segmentPlaces: root.barGroupPlaces
             barVertical: root.drawsEdgePanel && root.drawnMode === "vertical"
             entryDelegateContext: ({

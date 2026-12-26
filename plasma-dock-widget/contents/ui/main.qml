@@ -115,6 +115,14 @@ PlasmoidItem {
     // that shows only its icon, as Plasma's launchers do. This dock draws
     // those icons as its own, where the widgets stand (read by the bar).
     property var barWidgetPlaces: []
+    // And how its launcher and its power button move on the panel's look, and
+    // which of them the pointer is on, and which is pressed (PanelScene).
+    property var barButtonMotion: null
+    property int barButtonPointed: -1
+    property int barButtonPressed: -1
+    // The buttons that come out of one of them now, and which that is.
+    property var barButtonsOut: null
+    property int barButtonOpened: -1
     readonly property bool barDrawsWidgetIcons: barScene !== null
     readonly property var barWidgetIcons: barDrawsWidgetIcons
         ? (barWidgetPlaces || []).filter(function(place) { return String(place.icon || "").length > 0 }) : []
@@ -239,7 +247,9 @@ PlasmoidItem {
     // The panel's own glow, or its holographic panel's, drawn round it.
     readonly property bool panelGlowsPast: pastPanelAllowed && activeDockRepresentation !== null
         && activeDockRepresentation.glowsPast === true
-    readonly property bool reachesPastPanel: standsOrHolograms || growthReachesPast || panelGlowsPast
+    // A bar's buttons hanging past it on their shoots.
+    readonly property bool buttonsReachPast: drawsBarSurface && barScene !== null && Number(barScene.barButtonsPast) > 0
+    readonly property bool reachesPastPanel: standsOrHolograms || growthReachesPast || panelGlowsPast || buttonsReachPast
     readonly property bool dockReachesPastPanel: DockWindowPolicy.overlayWanted(
         plasmaPanel !== null, reachesPastPanel, configuration.visibilityMode, configuration.visible)
     // Where no window reaches past an edge panel (a Plasma panel that draws
@@ -2340,8 +2350,15 @@ PlasmoidItem {
                         .filter(function(place) { return place.cap === true })
                         .sort(function(a, b) { return a.piece - b.piece })
                         .map(function(place) {
-                            return { icon: String((place.button ? place.buttonIcon : place.icon) || ""), button: place.button === true }
+                            return Object.assign({ icon: String((place.button ? place.buttonIcon : place.icon) || ""), button: place.button === true },
+                                                 place.colour ? { colour: place.colour } : ({}),
+                                                 place.symbolColour ? { symbolColour: place.symbolColour } : ({}))
                         }))
+                    buttonMotion: root.drawsBarSurface ? root.barButtonMotion : null
+                    buttonPointed: root.barButtonPointed
+                    buttonPressed: root.barButtonPressed
+                    buttonsOut: root.drawsBarSurface ? root.barButtonsOut : null
+                    buttonOpened: root.barButtonOpened
                     // The viewer takes hold of the hilt and slides it, on the
                     // desktop as it is; in edit mode the pointer moves the
                     // panel and its widgets.

@@ -716,7 +716,12 @@ TestCase {
         fuzzyCompare(along.barLauncherPlace.places[1] - along.barLauncherPlace.places[0], 1.76 * along.barWidgetRoom.start, 0.01)
         along.hiltPieces = "[]"
         compare(edge.barLauncherPlace, null, "no bar, no launcher")
-        // How light the bar is is not measured on the hilt alone.
+        // How light the bar is is not measured on the hilt alone. (Seen through
+        // as one with its button, it is drawn only where it is shown.)
+        const shown = createTemporaryObject(motionWindowComponent, testCase)
+        one.parent = shown.contentItem
+        tryVerify(function() { return shown.contentItem.visible && one.visible }, 5000)
+        one.measureSurfaceTone()
         tryVerify(function() { return one.surfaceLightness >= 0 }, 5000)
         verify(one.surfaceLightness > 0.42, "a blade of light measured " + one.surfaceLightness)
         one.surfaceLightness = -1
@@ -1480,8 +1485,9 @@ TestCase {
     // where it is as wide as they are high.
     function test_barWidgetsEndBeforeAPointedEnd() {
         const pieces = JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }])
-        const bar = function(look, buttons) {
-            const made = createScene({ panelDefinition: definition({ panelDecoration: look, panelDecorationAnimation: false }),
+        const bar = function(look, buttons, side) {
+            const made = createScene({ panelDefinition: definition({ panelDecoration: look, panelDecorationAnimation: false,
+                                                                     panelDecorationHandleSide: side || "start" }),
                                        orderedEntries: row(5), surfaceSpanBefore: 100, surfaceSpanAfter: 600, surfaceSpanThickness: 76,
                                        hiltPieces: buttons })
             tryVerify(function() { return made.visualPanel && made.visualPanel.baker && made.visualPanel.baker.reachOut > 0 }, 30000)
@@ -1495,6 +1501,16 @@ TestCase {
         // One cut off square is as wide right from its end, and on a broom they
         // may stand on the bristles.
         for (const look of ["bamboo-grove", "racing-broom"]) verify(bar(look, "[]").barWidgetRoom.clearEnd < 10, look)
+        // With its buttons that broom ends in its handle's cap at one end or
+        // the other: nothing stands on it, the tray's own button neither.
+        for (const side of ["start", "end"]) {
+            const broom = bar("racing-broom", pieces, side), cap = side === "start" ? "Start" : "End", other = side === "start" ? "End" : "Start"
+            const room = broom.barWidgetRoom, half = broom.visualPanel.baker.drawnHalfWidth
+            verify(room["clear" + cap] > 1.15 * half && room["clear" + cap] < 3.4 * half, side + ": " + room["clear" + cap])
+            verify(room["clear" + other] < 10, side + ": " + room["clear" + other])
+            verify(room.end > 1.15 * half, side + ": " + room.end)
+            compare(broom.barEndCaps.end, 0)
+        }
     }
 
     // A Plasma-held edge panel draws its look as the panel itself, as a bar
@@ -2247,7 +2263,14 @@ TestCase {
             verify(!plate.joined, "nothing reaches out of it")
             fuzzyCompare(plate.middleOf(0).x, place.places[k], 0.01)
             fuzzyCompare(plate.middleOf(0).y, 38, 0.01)
+            verify(!plate.parent.layer.enabled)
         })
+        compare(both.barLauncherPlace.look.hologram, null)
+        // On a holographic panel they are light as it is, and so are those
+        // that come out of one.
+        both.panelDefinition = Object.assign({}, both.panelDefinition, { hologramPanel: true })
+        tryVerify(function() { return plates(both).length === 2 && plates(both).every(plate => plate.parent.layer.enabled) }, 5000)
+        verify(both.barLauncherPlace.look.hologram)
         // The power button alone keeps its own end.
         const one = bar({}, pieces.slice(1))
         tryVerify(function() { return plates(one).length === 1 }, 5000)
@@ -2264,6 +2287,43 @@ TestCase {
         wait(100)
         compare(plates(none).length, 0)
         compare(none.barHiltSpan, null)
+    }
+
+    // The one under the pointer moves, on a decoration's picture and on a
+    // skin's end alike; with animations off none does.
+    function test_theBarsButtonsMove_data() {
+        return [
+            { tag: "decoration", own: { panelDecoration: "wizard-emerald", panelDecorationAnimation: false }, skin: false },
+            { tag: "skin", own: { rendererTier: "skinned2d", panelThemeId: "sci-fi-chassis-dark", iconSize: 52, layoutPadding: 18 }, skin: true }
+        ]
+    }
+
+    function test_theBarsButtonsMove(data) {
+        const scene = createScene(Object.assign({
+            panelDefinition: definition(data.own), surfaceSpanBefore: 100, surfaceSpanAfter: 400, surfaceSpanThickness: 76,
+            hiltPieces: JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]),
+            buttonMotion: { hover: "grow", click: "press", pace: 40 }, animationProfiles: { reducedMotion: false }
+        }, data.skin ? { hostCapabilities: { available: true, renderer: { effectiveTier: "skinned2d", fallbackApplied: false } },
+                         themeDefinition: chassisThemeDefinition() } : {}), shownParent())
+        const shown = function(k) {
+            const plate = findChild(scene, "skin-button-" + k)
+            return plate ? findChild(plate, "button-picture-0") : findChild(scene, "button-picture-" + k)
+        }
+        tryVerify(function() { return shown(0) !== null && shown(1) !== null }, 20000)
+        scene.buttonPointed = 1
+        tryVerify(function() { return shown(1).grown > 1.02 }, 2000)
+        compare(shown(0).grown, 1, "the other stays as it is")
+        scene.buttonPressed = 1
+        tryVerify(function() { return shown(1).squeezed < 0.9 }, 2000)
+        scene.buttonPressed = -1
+        scene.buttonPointed = -1
+        tryVerify(function() { return shown(1).grown === 1 && Math.abs(shown(1).squeezed - 1) < 0.001 }, 2000)
+        compare(scene.barLauncherPlace.look.still, false)
+        scene.animationProfiles = { reducedMotion: true }
+        compare(scene.barLauncherPlace.look.still, true)
+        scene.buttonPointed = 0
+        wait(80)
+        compare(shown(0).grown, 1)
     }
 
     // An edge panel that holds its icons whole lets them move across its row

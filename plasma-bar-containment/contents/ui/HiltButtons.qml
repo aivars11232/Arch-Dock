@@ -19,17 +19,26 @@ Window {
 
     // The hilt's button, the screen edge the bar stands on, how the hilt is
     // drawn (PanelScene.barLauncherPlace, `look`), and the buttons: {key,
-    // title, text, icon, own}, `own` where that is an icon of the viewer's,
-    // `launcher` for the application menu, `opens` for one that more come out
-    // of, past the last (there is room for `most`).
+    // title, text, icon, own, colour, symbolColour}, `own` where that is an icon
+    // of the viewer's, the colours where the viewer chose them, `launcher` for
+    // the application menu, `opens` for one that more come out of, past the last
+    // (there is room for `most`). How they move and come out (HiltButtons2D,
+    // `motion`).
     property Item handle: null
     property int edge: PlasmaCore.Types.BottomEdge
     property var look: null
+    // Which of the buttons on the panel they come out of, and what draws them
+    // (HiltButtons2D), for the bar to draw its scroll growing with them.
+    property int piece: 0
+    readonly property alias drawn: drawing
     property var buttons: []
     property int most: 0
+    property var motion: null
+    readonly property real pace: motion ? Number(motion.pace) : Kirigami.Units.longDuration
     signal pressed(string key)
     signal iconWanted(string key, string title)
     signal iconDropped(string key)
+    signal settingsWanted()
 
     readonly property bool open: requested && !leaving
     property bool requested: false
@@ -82,26 +91,28 @@ Window {
         if (!requested) {
             const at = handle.mapToGlobal(handle.width / 2, handle.height / 2)
             middle = Qt.point(at.x, at.y)
-            // It starts at the rim of the hilt's button.
-            const rim = content.drawing.rim
-            x = Math.round(at.x + (way.x > 0 ? rim : way.x < 0 ? -rim - width : -width / 2))
-            y = Math.round(at.y + (way.y > 0 ? rim : way.y < 0 ? -rim - height : -height / 2))
+            // It starts within the rim of the hilt's button.
+            const from = content.drawing.least
+            x = Math.round(at.x + (way.x > 0 ? from : way.x < 0 ? -from - width : -width / 2))
+            y = Math.round(at.y + (way.y > 0 ? from : way.y < 0 ? -from - height : -height / 2))
         }
         leaving = false
         requested = true
         content.chosen = -1
+        clicked.stop()
         content.forceActiveFocus()
         content.move()
     }
     function close() {
-        if (!open)
+        if (!open || clicked.running)
             return
         leaving = true
-        content.move()
+        content.goBack()
     }
     function closeNow() {
         if (iconMenu.status === PlasmaExtras.Menu.Open)
             iconMenu.close()
+        clicked.stop()
         requested = false
         leaving = false
         content.stop()
@@ -112,21 +123,41 @@ Window {
         property alias drawing: drawing
         // How far a wand's light had come when the last of them was made.
         property real lightWas: 0
-        // The one the keyboard stands on.
+        // The one the keyboard stands on, the one the pointer is on, and the
+        // one pressed.
         property int chosen: -1
-        readonly property real far: Math.ceil(drawing.reach - drawing.rim) + root.margin
+        property int pointed: -1
+        property int pressed: -1
+        // How many were out when the last of them was made.
+        property int were: 0
+        readonly property real far: Math.ceil(drawing.reach + drawing.beyond - drawing.least) + root.margin
             + Math.max(0, root.most - root.buttons.length) * drawing.step
-        readonly property real wide: Math.ceil(drawing.size) + 2 * root.margin
+        readonly property real wide: Math.ceil(2 * drawing.beside) + 2 * root.margin
         width: root.sideways ? far : wide
         height: root.sideways ? wide : far
 
         function press(index) {
             const button = root.buttons[index]
-            if (!root.open || !button)
+            if (!root.open || !button || clicked.running)
                 return
+            clicked.button = button
+            // What a click makes of it is seen before they are gone.
+            if (button.opens !== true && root.pace > 0 && root.motion && root.motion.click !== "none")
+                clicked.start()
+            else
+                letGo()
+        }
+        function letGo() {
+            const button = clicked.button
             if (button.opens !== true)
                 root.closeNow()
             root.pressed(button.key)
+        }
+        Timer {
+            id: clicked
+            property var button: null
+            interval: Math.min(160, root.pace * 0.7)
+            onTriggered: content.letGo()
         }
         // Out once they are drawn, and back in.
         function move() {
@@ -137,31 +168,54 @@ Window {
         }
         // More of them: a wand's light goes on from where it was.
         function goOn() {
-            if (!root.open || !drawing.conjured)
+            if (!root.open || !(drawing.conjured || drawing.opening))
                 return
             slide.stop()
-            drawing.outFrom = lightWas
+            if (drawing.conjured)
+                drawing.outFrom = lightWas
+            else
+                drawing.already = were
             drawing.out = 0
             if (drawing.allDrawn)
                 move()
         }
+        // All of them together.
+        function goBack() {
+            if (drawing.conjured && drawing.outFrom > 0) {
+                const at = drawing.lightAt
+                slide.stop()
+                drawing.outFrom = 0
+                drawing.out = 1
+                drawing.out = Math.min(1, at / drawing.lightAt)
+            }
+            drawing.already = 0
+            move()
+        }
         function stop() {
             slide.stop()
+            pointed = -1
+            pressed = -1
             drawing.outFrom = 0
+            drawing.already = 0
             drawing.out = 0
             lightWas = 0
+            were = 0
         }
         NumberAnimation {
             id: slide
             target: drawing
             property: "out"
-            duration: Kirigami.Units.longDuration * (drawing.conjured && !root.leaving ? 2.4 : 1.2)
-            easing.type: root.leaving ? Easing.InCubic : drawing.conjured ? Easing.InOutSine : Easing.OutCubic
+            duration: root.motion && root.motion.opening === "none" ? 0
+                : root.pace * (drawing.opening ? 1.3 * drawing.turns * (root.leaving ? 0.6 : 1) : drawing.conjured && !root.leaving ? 2.4 : 1.2)
+            // (Those that come one after another ease in by themselves.)
+            easing.type: drawing.opening ? Easing.Linear : root.leaving ? Easing.InCubic : drawing.conjured ? Easing.InOutSine : Easing.OutCubic
             onFinished: {
-                if (root.leaving)
+                if (root.leaving) {
                     root.closeNow()
-                else
+                } else {
                     content.lightWas = drawing.lightAt
+                    content.were = root.buttons.length
+                }
             }
         }
         // A press beside them puts them back. Qt tells an open popup of it
@@ -196,12 +250,29 @@ Window {
             choices: root.look ? root.look.choices : ({})
             halfWidth: root.look ? Number(root.look.halfWidth) : 1
             buttonSize: root.look && root.look.size !== undefined ? Number(root.look.size) : 0
+            scrollOver: {
+                const own = root.look && root.look.scroll ? root.look.stand[root.piece] : null
+                return own && own.at === root.look.scroll.at ? Object.assign({ s: own.s, toEnd: own.toEnd }, root.look.scroll) : null
+            }
+            phase: {
+                const own = root.look && root.look.stand ? root.look.stand[root.piece] : null, scale = Screen.devicePixelRatio
+                const past = function(value) { return value - Math.floor(value * scale) / scale }
+                return own ? Qt.point(past(own.x), past(own.y)) : Qt.point(0, 0)
+            }
+            barEdge: root.look && root.look.barEdge !== undefined ? Number(root.look.barEdge) : 0
             opacity: root.look && root.look.opacity !== undefined ? Number(root.look.opacity) : 1
-            icons: root.buttons.map(button => ({ icon: button.icon, button: button.launcher !== true }))
+            hologram: root.look && root.look.hologram ? root.look.hologram : null
+            levels: root.look && root.look.levels ? root.look.levels : null
+            piece: root.piece
+            icons: root.buttons.map(button => ({ icon: button.icon, button: button.launcher !== true,
+                                                 colour: button.colour || "", symbolColour: button.symbolColour || "" }))
             way: root.way
             // Wherever the window has landed.
             origin: Qt.point(root.middle.x - root.x, root.middle.y - root.y)
             out: 0
+            motion: root.motion
+            pointed: content.pointed >= 0 ? content.pointed : content.chosen
+            pressed: clicked.running ? root.buttons.indexOf(clicked.button) : content.pressed
             onAllDrawnChanged: if (allDrawn && root.open && out < 1) content.move()
             onIconsChanged: if (out > 0) content.goOn()
         }
@@ -218,7 +289,9 @@ Window {
                 // (Small ones are still easy to hit.)
                 width: Math.max(drawing.size, Math.min(drawing.step, 30))
                 height: width
-                enabled: root.open && (drawing.out > 0.6 || (index + 0.5) * drawing.step < drawing.outFrom)
+                // (Only where it is drawn already: on their way out another one
+                // is seen there.)
+                enabled: root.open && drawing.arrived(index)
                 mainText: button.title
                 subText: button.text
                 location: root.namesAt
@@ -226,8 +299,10 @@ Window {
                 Accessible.name: button.title
                 Accessible.description: button.text
                 Accessible.onPressAction: content.press(index)
-                // Lighter under the pointer, as a round light on a panel is.
+                // Lighter under the pointer, as a round light on a panel is,
+                // where it does not show it by moving.
                 Rectangle {
+                    visible: !(root.pace > 0 && root.motion && root.motion.hover !== "none")
                     anchors.centerIn: parent
                     width: drawing.size
                     height: width
@@ -241,10 +316,18 @@ Window {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onContainsMouseChanged: {
+                        if (containsMouse)
+                            content.pointed = piece.index
+                        else if (content.pointed === piece.index)
+                            content.pointed = -1
+                    }
+                    readonly property bool pressedLeft: (pressedButtons & Qt.LeftButton) !== 0
+                    onPressedLeftChanged: content.pressed = pressedLeft ? piece.index : -1
                     onClicked: mouse => {
                         if (mouse.button === Qt.LeftButton) {
                             content.press(piece.index)
-                        } else if (piece.button.launcher !== true) {
+                        } else {
                             iconMenu.button = piece.button
                             iconMenu.visualParent = piece
                             iconMenu.openRelative()
@@ -270,6 +353,14 @@ Window {
                 icon: "edit-undo"
                 visible: iconMenu.button.own === true
                 onClicked: root.iconDropped(iconMenu.button.key)
+            }
+            PlasmaExtras.MenuItem {
+                text: qsTr("Colours, Order and Movement of the Buttons…")
+                icon: "color-management"
+                onClicked: {
+                    root.closeNow()
+                    root.settingsWanted()
+                }
             }
         }
         Keys.onPressed: event => {

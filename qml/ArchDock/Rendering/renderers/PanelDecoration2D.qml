@@ -74,6 +74,21 @@ Item {
     // How much of its blades of light is out of their hilt, 0 to 1
     // (PanelScene.bladesOut), and where they are in this item's pixels.
     property real bladesOut: 1
+    // A bar's buttons on it: how they move under the pointer, which one that is
+    // on and which is pressed (ButtonPictures).
+    property var buttonMotion: null
+    property int buttonPointed: -1
+    property int buttonPressed: -1
+    // The buttons that come out of one of those (HiltButtons2D, null for none),
+    // `buttonOpened`: the scroll over it, a picture after the buttons', is drawn
+    // growing with them while they are out.
+    property var buttonsOut: null
+    property int buttonOpened: -1
+    readonly property var openedPlace: buttonsOut && buttonsOut.ready && buttonsOut.out > 0 && decorationBaker.buttons
+        ? decorationBaker.buttons.pieces[buttonOpened] || null : null
+    readonly property point openedAt: openedPlace ? Qt.point(openedPlace.x - decorationBaker.bounds.x, openedPlace.y - decorationBaker.bounds.y)
+                                                  : Qt.point(0, 0)
+    readonly property bool scrollGrows: openedPlace !== null && Boolean(buttonsOut.scroll)
     readonly property var blades: hiltSlide === 0 ? decorationBaker.blades : decorationBaker.blades.map(function(blade) {
         return Object.assign({}, blade, { x: blade.x + hiltSlide * Math.abs(blade.dx), y: blade.y + hiltSlide * Math.abs(blade.dy),
                                           length: Math.max(0, blade.length - hiltSlide * (blade.dx + blade.dy)) })
@@ -256,14 +271,20 @@ Item {
         if (outward.x > 0) return ({ out: windowFar - first.x - margin, in: first.x - windowNear - margin })
         return ({ out: first.x - windowNear - margin, in: windowFar - first.x - margin })
     }
+    // How far past the bar into the screen its buttons are drawn: a tree's
+    // hang on their shoots.
+    readonly property real buttonsPast: inBar && outward && fitRoom && entry
+        ? Math.ceil(DecorationScene.buttonsPastBar(entry, choices, outward, fitRoom.out / halfWidth) * halfWidth) : 0
     // A bar's own window, its halo and shadow fading out at its edges; an
     // edge panel's runs on along the panel, which is made longer for the
     // decoration's ends.
     readonly property var panelWindow: {
         if (!outward) return undefined
-        if (inBar)
-            return ({ x: Number(barWindow.x), y: Number(barWindow.y), width: Number(barWindow.width),
-                      height: Number(barWindow.height), fade: barMargin * 0.75 })
+        if (inBar) {
+            const past = buttonsPast, aside = Math.abs(outward.x) * past, over = Math.abs(outward.y) * past
+            return ({ x: Number(barWindow.x) - (outward.x < 0 ? past : 0), y: Number(barWindow.y) - (outward.y < 0 ? past : 0),
+                      width: Number(barWindow.width) + aside, height: Number(barWindow.height) + over, fade: barMargin * 0.75 })
+        }
         const far = 100000
         const fade = panelThickness > 0 ? barMargin * 0.75 : halfWidth * 0.35
         return outward.y !== 0
@@ -300,6 +321,15 @@ Item {
     // Where a bar's application launcher and power button are drawn on it, in
     // this item's pixels (DecorationScene.buttonPlaces), or null.
     readonly property var buttons: decorationBaker.buttons || null
+    // How far from their middles the bar reaches into the screen: what grows
+    // out of it is cut at the bar's side, where another window goes on with it.
+    readonly property real buttonsToEdge: {
+        const at = inBar && outward && buttons && buttons.pieces.length ? buttons.pieces[0] : null
+        if (!at) return 0
+        const side = barWindow.near !== undefined ? Number(barWindow.near) : windowNear
+        const near = side - buttonsPast, far = side + windowFar - windowNear + buttonsPast
+        return outward.y < 0 ? at.y - near : outward.y > 0 ? far - at.y : outward.x < 0 ? at.x - near : far - at.x
+    }
     // Its round lights (lenses), each brightening while the pointer is over
     // it.
     readonly property var lightSpots: decorationBaker.lightSpots
@@ -333,6 +363,7 @@ Item {
         fit: root.fitRoom
         clip: root.panelWindow
         scale: root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio
+        finer: true
     }
 
     // ---- Animation ----------------------------------------------------
@@ -344,7 +375,8 @@ Item {
     // Whether they reach a light: one in its pictures, or on the stands that
     // wear a piece of it and follow its levels. With none its clock rests.
     readonly property bool lightsAnimated: rendererReady && lightAnimations.length > 0
-        && (DecorationScene.lightsReached(lightAnimations, decorationBaker.layers)
+        && (DecorationScene.lightsReached(lightAnimations, decorationBaker.buttonPictures.reduce(function(all, button) {
+                return all.concat(button.lights) }, decorationBaker.layers))
             || DecorationScene.standsLit(entry, choices, false))
     readonly property bool playing: animated && !reducedMotion && !sceneConcealed && visible
         && panelOpacity > 0 && motionOpacity > 0 && rendererReady && (looping || lightsAnimated)
@@ -393,7 +425,11 @@ Item {
     readonly property real loopPosition: looping ? (clock / decorationBaker.loop % 1) * decorationBaker.frameCount : 0
     readonly property int frameA: looping ? Math.floor(loopPosition) % decorationBaker.frameCount : 0
     readonly property int frameB: looping ? (frameA + 1) % decorationBaker.frameCount : 0
-    readonly property real blend: looping ? loopPosition - Math.floor(loopPosition) : 0
+    // A loop of many frames shows them one after another: they follow each
+    // other as fast as the clock steps, and a line of light laid over the next
+    // one's would be dimmer half way.
+    readonly property bool stepped: looping && decorationBaker.frameCount / decorationBaker.loop * motionSpeed >= 12
+    readonly property real blend: looping && !stepped ? loopPosition - Math.floor(loopPosition) : 0
     // Two layers show the two frames, the one always the even frame of them,
     // the other the odd one: each layer keeps what it has shown on the
     // graphics card, and so half the loop each. The body's next frame comes
@@ -414,6 +450,21 @@ Item {
     // piece of it follow, as a 3D panel's decoration's level() is).
     function level(group) {
         return playing ? lightLevel(group, clock) : 1
+    }
+    // The light on the hilt comes up as the blades come out.
+    function drawnLevel(group) {
+        return level(group) * (blades.length ? Math.min(1, bladesOut * 8) : 1)
+    }
+
+    // The same for the lights of one of a bar's buttons, or of the scroll over
+    // them (-1), as a still picture of it is drawn: a light that chases along
+    // the panel is in the pictures of a loop, two of them laid over each other,
+    // and so is the still one: how bright under and over.
+    function ownLevels(index, group) {
+        const pictures = decorationBaker.buttonPictures, own = pictures[index >= 0 || !buttons ? index : buttons.pieces.length]
+        if (!looping || !own || own.flow === undefined) return [drawnLevel(group), 0]
+        const at = (frame, share) => drawnLevel(group) * share * DecorationScene.chasing(own.flow, 2 * Math.PI * frame / decorationBaker.frameCount)
+        return [at(evenFrame, evenShare), at(oddFrame, oddShare)]
     }
 
     // ---- The collapse track, as the flat surface follows it ------------
@@ -479,10 +530,15 @@ Item {
 
             Item {
                 id: pictures
+                objectName: "panel-decoration-pictures"
                 x: decorationBaker.bounds.x
                 y: decorationBaker.bounds.y
                 width: decorationBaker.bounds.width
                 height: decorationBaker.bounds.height
+                // Seen through as the one thing it is: not the panel through
+                // the buttons on it.
+                layer.enabled: drawing.opacity < 1 && decorationBaker.buttonPictures.length > 0
+                layer.smooth: true
 
                 Item {
                     anchors.fill: parent
@@ -515,9 +571,7 @@ Item {
                     delegate: Item {
                         id: lightLayer
                         required property string modelData
-                        // The light on the hilt comes up as the blades come out.
-                        readonly property real level: (root.playing ? root.lightLevel(modelData, root.clock) : 1)
-                            * (root.blades.length ? Math.min(1, root.bladesOut * 8) : 1)
+                        readonly property real level: root.drawnLevel(modelData)
                         anchors.fill: parent
                         DecorationLayer {
                             objectName: "panel-decoration-" + lightLayer.modelData
@@ -540,6 +594,52 @@ Item {
                             opacity: lightLayer.level * root.oddShare
                         }
                     }
+                }
+                // The scroll over a bar's buttons.
+                ButtonPictures {
+                    objectName: "panel-decoration-scroll"
+                    anchors.fill: parent
+                    first: decorationBaker.buttons ? decorationBaker.buttons.pieces.length : 0
+                    baker: decorationBaker
+                    visible: !root.scrollGrows
+                    level: root.drawnLevel
+                    frames: buttonPictures.frames
+                }
+                GrowingScroll {
+                    anchors.fill: parent
+                    buttons: root.scrollGrows ? root.buttonsOut : null
+                    origin: root.openedAt
+                    to: root.buttonsOut ? root.buttonsOut.barEdge : 0
+                    levels: group => root.ownLevels(-1, group)
+                }
+                // What joins those that come out of one of them to it.
+                ButtonNecks {
+                    objectName: "panel-decoration-necks"
+                    buttons: root.openedPlace && root.buttonsOut.necksUnder ? root.buttonsOut : null
+                    origin: root.openedAt
+                    to: root.buttonsOut ? root.buttonsOut.necksFrom : 0
+                }
+                // A bar's buttons, on the hilt while that is slid.
+                ButtonPictures {
+                    id: buttonPictures
+                    count: decorationBaker.buttons ? decorationBaker.buttons.pieces.length : decorationBaker.buttonPictures.length
+                    x: root.runsDown ? 0 : root.hiltSlide
+                    y: root.runsDown ? root.hiltSlide : 0
+                    width: parent.width
+                    height: parent.height
+                    baker: decorationBaker
+                    motion: root.reducedMotion ? null : root.buttonMotion
+                    pointed: root.buttonPointed
+                    pressed: root.buttonPressed
+                    size: !decorationBaker.buttons ? (root.entry && root.entry.hilt && root.entry.hilt.launcher
+                            ? Number(root.entry.hilt.launcher.size) * decorationBaker.drawnHalfWidth : 0)
+                        : decorationBaker.buttons.pieces.length ? Number(decorationBaker.buttons.pieces[0].size) : 0
+                    room: root.panelWindow ? Qt.rect(root.panelWindow.x, root.panelWindow.y, root.panelWindow.width, root.panelWindow.height)
+                                           : Qt.rect(-100000, -100000, 200000, 200000)
+                    way: root.outward || ({ x: 0, y: -1 })
+                    lightColour: root.entry && root.entry.contour && root.entry.contour.colours && root.entry.contour.colours.light || "#ffffff"
+                    level: root.drawnLevel
+                    frames: root.looping ? ({ even: root.evenFrame, odd: root.oddFrame, evenFirst: root.evenFirst, evenShare: root.evenShare }) : null
                 }
                 // Under the pointer a round light lights up: a glow of its
                 // own colour swells over it, brightest at its middle and

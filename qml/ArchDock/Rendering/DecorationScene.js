@@ -100,6 +100,50 @@ function mainColour(hex) {
     return { hue: hexToHsl(c)[0] * 360, saturation: max > 0 ? (max - min) / max : 0, value: max }
 }
 
+// How light a colour is, 0 to 1.
+function lightness(hex) {
+    const c = paint(hex).c
+    return (0.299 * parseInt(c.slice(1, 3), 16) + 0.587 * parseInt(c.slice(3, 5), 16) + 0.114 * parseInt(c.slice(5, 7), 16)) / 255
+}
+// A bar's buttons in the viewer's own colours (`pieces`, in the order of the
+// elements' `owner`: `colour` for the button, `symbolColour` for what is on it
+// and the light it gives). The button's metal rim stays metal: its colour is
+// that of what its symbol lies on, everything else of it as much lighter or
+// darker than that as it was made. One of nothing but metal is coloured whole.
+// A picture is no symbol: it keeps the colours it has.
+function givesLight(e) { return e.emissive > 0 || !!e.glow || !!e.lens || !!e.flame }
+function takesSymbolColour(e) { return e.kind === "icon" ? e.icon !== "picture" : givesLight(e) }
+function buttonPlates(own) {
+    // (A gloss or a shadow drawn over it, half seen through, is none.)
+    const made = own.filter(function(e) { return e.kind !== "icon" && !givesLight(e) && !e.opens && !(e.albedo && e.albedo.alpha < 0.7)
+        && !(e.opacity <= 0.7) })
+    const plain = made.filter(function(e) { return !(e.metal > 0.5) })
+    return plain.length ? plain : made
+}
+function colourButtons(elements, pieces) {
+    pieces.forEach(function(piece, k) {
+        if (!piece.colour && !piece.symbolColour) return
+        const own = elements.filter(function(e) { return e.owner === k })
+        if (piece.symbolColour) for (const e of own.filter(takesSymbolColour)) {
+            const chosen = paint(piece.symbolColour).c
+            if (e.glow) e.glow = chosen
+            if (e.lens) e.lens.colour = chosen
+            e.albedo = { colour: chosen, alpha: e.albedo && e.albedo.alpha !== undefined ? e.albedo.alpha : 1 }
+        }
+        if (!piece.colour) return
+        const chosen = mainColour(piece.colour)
+        const coloured = buttonPlates(own)
+        const light = function(e) { return e.albedo && e.albedo.colour ? lightness(e.albedo.colour) : null }
+        const under = coloured.map(light).filter(function(own) { return own !== null }).pop()
+        for (const e of coloured) {
+            const other = light(e), share = other === null || under === undefined ? 1 : Math.pow((other + 0.08) / (under + 0.08), 0.5)
+            e.recolour = Object.assign({}, chosen, { value: Math.max(0, Math.min(1, chosen.value * Math.max(0.5, Math.min(1.5, share)))) })
+        }
+    })
+}
+
+// How far a decoration's halo and its shadow reach past it, in half-widths.
+const haloReach = 1.4
 // The metals a trim can be swapped for.
 const METALS = ["polished-gold", "bright-gold", "yellow-gold", "gold-leaf", "white-gold", "rose-gold", "red-gold",
                 "silver", "brushed-platinum", "polished-copper"]
@@ -122,7 +166,8 @@ function pieceStep(decoration) {
 // The parts that make piece `k`, with the icon that counts to, `away` along the
 // band from where the decoration has its launcher, and the neck joining two.
 function pieceParts(decoration, k, piece, place, away) {
-    const kind = String(piece.kind || "light")
+    // One that is its icon itself is laid on a plate to be given a colour.
+    const own = String(piece.kind || "light"), kind = !piece.colour || !isPiece(own) ? own : own === "shape" ? "symbol" : "dark"
     return decoration.contour.parts.filter(function(part) {
         return part.launcher === (isPiece(kind) ? "whole" : "plate")
     }).map(function(part) {
@@ -191,7 +236,7 @@ function buttonsOut(decoration, choices) {
     if (!buttons.length || !(step > 0)) return decoration
     const parts = []
     buttons.forEach(function(button, k) {
-        parts.push(neck("start", (k + 0.5) * step))
+        if (!choices.hiltApart) parts.push(neck("start", (k + 0.5) * step))
         for (const own of pieceParts(decoration, k, button, { at: "start", s: 0 }, (k + 1) * step)) parts.push(own)
     })
     return { id: decoration.id,
@@ -204,12 +249,12 @@ function buttonStep(decoration, radius, down) {
     return decoration && !decoration.hilt ? Buttons.outStep(decoration, radius, down) : pieceStep(decoration)
 }
 // Where a bar's launcher and its power button stand on a decoration that is no
-// blade (`hold` as PanelButtons.placesFor has it): { at, conjures }; null for
+// blade (`hold` as PanelButtons.placesFor has it): { at, conjures, far }; null for
 // a blade and for none.
 function buttonsOn(decoration, hold) {
     const pieces = [{ kind: "symbol", button: false }, { kind: "symbol", button: true }]
     const hilt = decoration && !decoration.hilt ? Buttons.put(decoration, { hiltPieces: pieces, hiltHold: hold }).hilt : null
-    return hilt ? { at: hilt.at, conjures: hilt.conjures === true } : null
+    return hilt ? { at: hilt.at, conjures: hilt.conjures === true, far: hilt.far === true } : null
 }
 // The same on a skin along a bar (its theme's `slice` and `region` for what
 // stands on it), as the hilt of a decoration that has them.
@@ -217,12 +262,37 @@ function buttonsOnSkin(skin, slice, region, choices) {
     const half = Number(slice.sourceRect.height) / 2, start = Number(region.rect.x) - Number(slice.sourceRect.x || 0)
     return Buttons.onSkin(skin, Number(slice.fixedStart || 0) / half, start / half, choices)
 }
+// How far past a bar the buttons on a decoration reach into the screen, in
+// half-widths of its band; `room`: how far the bar does.
+function buttonsPastBar(decoration, choices, out, room) {
+    return decoration && !decoration.hilt ? Buttons.pastBar(decoration, Object.assign({}, choices, { out: out, room: { out: room } })) : 0
+}
+// The scroll over the buttons on a decoration, grown with those that come out of
+// one (PanelButtons.scrollOut), in half-widths of its band; null for none.
+function buttonScroll(decoration, scroll) { return decoration && !decoration.hilt ? Buttons.scrollOut(decoration, scroll) : null }
 function conjuresButtons(decoration) { return Buttons.conjures(decoration) }
+// What a decoration (or a skin), with the viewer's choices for it, gives its
+// buttons itself: the surfaces of what a symbol lies on and of the symbol,
+// for DecorationBaker.colourOf to tell their colours; null for no decoration.
+function buttonSurfaces(id, choices) {
+    const own = Object.assign({}, choices, { hiltButtons: [{ kind: "symbol", button: true }], hiltPieces: null, hiltRadius: 0.9, down: true })
+    const decoration = hiltAsAsked(buttonsOut(Catalogue.decoration(String(id || "")) || null, own), own)
+    if (!decoration) return null
+    const made = scene(decoration, { points: [{ x: 0, y: 0 }, { x: 0, y: -80 }], closed: false }, 24, [], { choices: own }).elements
+        .filter(function(e) { return e.owner === 0 })
+    const surface = function(e) {
+        if (!e || !e.albedo) return null
+        return { albedo: e.albedo.gradient ? { colour: e.albedo.gradient[0] } : e.albedo, recolour: e.recolour, adjust: e.adjust }
+    }
+    return { button: surface(buttonPlates(made).pop()), symbol: surface(made.filter(function(e) { return e.kind === "icon" }).pop()) }
+}
 // Where a bar's buttons are drawn (PanelButtons.put) on the path a decoration
 // was laid on, which lies on `asked`, the bar's own: each in the bar's order
 // as { at, away, x, y, size }, `away` along the bar from that end of it, or
-// from the hilt's place in its middle; and how far in from each end (`hold`),
-// and to either side of the middle, they reach. In pixels. Null for none.
+// from the hilt's place in its middle; the scroll over them that grows with
+// those that come out (`scroll`, as `put` has it, in half-widths, or null); and
+// how far in from each end (`hold`), and to either side of the middle, they
+// reach. In pixels. Null for none.
 function buttonPlaces(decoration, laid, asked, halfWidth) {
     const hilt = decoration ? decoration.hilt : null, points = laid && laid.points || []
     if (!hilt || !hilt.handle || laid.closed === true || points.length < 2) return null
@@ -236,9 +306,10 @@ function buttonPlaces(decoration, laid, asked, halfWidth) {
     return {
         pieces: hilt.pieces.map(function(piece) {
             const s = piece.s * halfWidth, along = piece.at === "start" ? s : piece.at === "end" ? total - s : middle + s
-            return { at: piece.at, away: piece.at === "middle" ? s : s + cut[piece.at], size: piece.size * halfWidth,
+            return { at: piece.at, s: piece.s, away: piece.at === "middle" ? s : s + cut[piece.at], size: piece.size * halfWidth,
                      x: first.x + dx * along + piece.aside * halfWidth, y: first.y + dy * along + piece.drop * halfWidth }
         }),
+        scroll: hilt.scroll || null,
         hold: { start: hilt.hold.start !== null ? hilt.hold.start * halfWidth + cut.start : 0,
                 end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + cut.end : 0, middle: hilt.mouth * halfWidth }
     }
@@ -250,10 +321,11 @@ function hiltAsAsked(decoration, choices) { return turned(withPieces(decoration,
 // The decoration with its hilt at the panel's other end (`choices.hiltEnd`
 // "end"): a blade of light designed coming out of a hilt at its start, its
 // parts and ends in each other's place. Any other decoration, one with its
-// hilt in the middle too, is the same either way round.
+// hilt in the middle or a bar's buttons on it (`handle`) too, is the same
+// either way round.
 function turned(decoration, choices) {
     const hilt = decoration ? decoration.hilt : null
-    if (!hilt || hilt.at !== "start" || !choices || choices.hiltEnd !== "end") return decoration
+    if (!hilt || hilt.handle || hilt.at !== "start" || !choices || choices.hiltEnd !== "end") return decoration
     const contour = decoration.contour, ends = contour.ends || ({})
     const other = { start: "end", end: "start" }
     return Object.assign({}, decoration, {
@@ -321,6 +393,9 @@ function standFinish(id, choices) {
 }
 
 function round1(v) { return Math.round(v * 10) / 10 }
+// An outline's own points, close together, are kept finer: a tenth of a pixel
+// off, one turns the way of a smooth curve, and what is polished shows it.
+function round2(v) { return Math.round(v * 100) / 100 }
 
 // The places along the path closest to the given points (icon centres), as
 // arc lengths.
@@ -387,11 +462,20 @@ function motionLoop(decoration) {
 }
 
 // The frames a loop is drawn in: twelve, twice as many for spinning arcs,
-// which move farthest from frame to frame.
+// which move farther from frame to frame, and up to three times as many for a
+// line of light that runs on in waves: it is seen twice where it moves
+// farther aside than it is wide.
 function motionFrames(decoration) {
     const kinds = movingKinds(decoration)
     if (!kinds.length) return 0
-    return kinds.some(function(a) { return a.kind === "spin" }) ? 24 : 12
+    const moves = function(kind) { return kinds.some(function(a) { return a.kind === kind }) }
+    let times = moves("spin") ? 2 : 1
+    if (moves("flow")) for (const line of decoration.contour && decoration.contour.lines || []) {
+        if (line.kind !== "wave") continue
+        const period = Number(line.period) || 3, steep = 2 * Math.PI * (Number(line.amp) || 0.3) / period
+        times = Math.max(times, Math.min(3, Math.ceil(period / 12 * steep / Math.hypot(1, steep) / (Number(line.width) || 0.08))))
+    }
+    return 12 * times
 }
 
 // Each moving kind's angle at `phase` (0 to 1 through the loop), for the
@@ -486,6 +570,12 @@ function noise(t, seed) {
     return hash(i) * (1 - w) + hash(i + 1) * w
 }
 
+// How bright a light that chases along a decoration is where it has come to
+// `angle` of its turn, `flow` where on the way the lit thing stands.
+function chasing(flow, angle) {
+    const wave = 0.5 + 0.5 * Math.cos(flow - angle)
+    return 0.3 + 0.7 * wave * wave * wave
+}
 // How bright a group of lights (DecorationLighting's groups: "lights",
 // "stars", "starsB", "blinkA", "blinkB", "arcs") is `time` seconds in, under
 // the decoration's light animations (lightAnimations); 1 as lit.
@@ -535,7 +625,7 @@ function scene(decoration, path, halfWidth, slots, options) {
     const d = Frames.flatDecoration(decoration.contour, path, hw, slots,
                                     { step: settings.step || Math.max(1, hw / 16), motion: motion })
     const rings = function(list) {
-        return list.map(function(ring) { return ring.map(function(p) { return [round1(p.x), round1(p.y)] }) })
+        return list.map(function(ring) { return ring.map(function(p) { return [round2(p.x), round2(p.y)] }) })
     }
     const albedoOf = function(spec, fallback, extraTint) {
         if (spec && (spec.body || spec === true)) spec = decoration.material
@@ -546,6 +636,7 @@ function scene(decoration, path, halfWidth, slots, options) {
                 if (extraTint) tint = tint ? mix(tint, extraTint) : paint(extraTint).c
                 return { texture: m.texture, tint: tint, relief: spec.relief !== undefined ? spec.relief : m.relief,
                          strip: !!m.strip, fit: !!spec.fit, cut: spec.cut === true ? true : undefined, grain: !decoration.classic && m.grain === "vertical",
+                         frieze: m.grain === "along" ? true : undefined,
                          scale: decoration.classic ? 1 : (spec.scale || m.scale || 1),
                          surface: { metal: m.metal || 0, rough: m.rough === undefined ? 0.55 : m.rough, coat: m.coat || 0 } }
             }
@@ -555,6 +646,18 @@ function scene(decoration, path, halfWidth, slots, options) {
     }
     const elements = []
     const body = d.body || ({})
+    // The limbs a trunk's end divides into are of one piece with it: drawn as
+    // one shape, their outlines all going the same way round. (Made solid, each
+    // is a tube of its own.)
+    const limbs = settings.solids === true ? [] : d.parts.filter(function(part) { return part.ofBody })
+    const sameWay = function(ring) {
+        let area = 0
+        for (let k = 0; k < ring.length; ++k) {
+            const p = ring[k], q = ring[(k + 1) % ring.length]
+            area += p[0] * q[1] - q[0] * p[1]
+        }
+        return area < 0 ? ring.slice().reverse() : ring
+    }
     const segmentColours = (decoration.contour.segments || {}).colours || []
     // The body: a round one is a cylinder across, chrome a polished one, any
     // other a bevelled slab; a soft one (a nebula) fades at its edges.
@@ -566,9 +669,11 @@ function scene(decoration, path, halfWidth, slots, options) {
             const space = !!albedo.strip
             const segment = blinking && segmentColours.length > 2
             elements.push({ type: "fill", role: "body", rings: rings(s.rings), evenodd: true, albedo: albedo,
+                            beyond: s.beyond && s.beyond.length ? rings(s.beyond) : undefined,
                             emissive: space ? 0.6 : segment ? 0.25 : 0,
                             group: space ? "" : segment ? lightGroup("segment", index, true) : "",
-                            profile: decoration.folds ? "folds" : body.round ? "cylinder" : "bevel",
+                            // (A cloud, fading out all round, has no edge to shine.)
+                            profile: decoration.folds ? "folds" : body.round ? "cylinder" : body.feather > 0 ? "flat" : "bevel",
                             period: decoration.folds ? decoration.folds.period : undefined,
                             height: decoration.folds ? decoration.folds.height : body.round ? 0.55 : 0.32,
                             bevel: decoration.folds ? 0.06 : 0.22,
@@ -579,6 +684,12 @@ function scene(decoration, path, halfWidth, slots, options) {
                             opacity: body.opacity === undefined ? 1 : body.opacity, feather: (body.feather || 0) * hw,
                             glow: body.glow ? paint(body.glow).c : null })
             if (body.gleam !== undefined && body.gleam !== 1) elements[elements.length - 1].gleam = body.gleam
+            if (limbs.length && index === d.shapes.length - 1) {
+                const whole = elements[elements.length - 1]
+                whole.rings = [].concat.apply(whole.rings, limbs.map(function(part) { return rings(part.rings) })).map(sameWay)
+                whole.evenodd = false
+                whole.limbs = true
+            }
             // A round body that grew (a trunk, a branch, a wand), not a
             // polished band: made solid, it is round all the way round.
             if (body.round === true) elements[elements.length - 1].solid = "round"
@@ -607,7 +718,8 @@ function scene(decoration, path, halfWidth, slots, options) {
                          emissive: lit ? 0.85 : part.symbol.shine || 0, glow: lit, glowGain: 0.7, group: lit ? lightGroup("icon", index, false) : "" }
             }
             const symbol = part.pieceKind === "symbol" || part.pieceKind === "shape", plate = !isPiece(part.pieceKind)
-            const albedo = plate ? { colour: "#eef3fa", alpha: 1 } : albedoOf(part.material, part.fill)
+            // (A picture is solid, however see-through the body is.)
+            const albedo = plate || !symbol ? { colour: "#eef3fa", alpha: 1 } : albedoOf(part.material, part.fill)
             const metal = symbol && !plate ? albedo.surface : { metal: 0.12, rough: 0.3, coat: 0.6 }
             // A picture gives light of its own, so its colours are those it has
             // on the desktop and not the darker ones of a lit thing. As a button
@@ -642,7 +754,10 @@ function scene(decoration, path, halfWidth, slots, options) {
             if (metal > 0.5) rough = Math.min(rough, 0.14)
             else coat = 1
         }
-        return { type: "fill", role: "part", kind: part.kind, rings: rings(part.rings), evenodd: true, albedo: albedo,
+        const root = part.grown > 0 && part.spines && part.spines.length ? part.spines[0][0] : null
+        // (A branch's twigs lie over it where they come out.)
+        return { type: "fill", role: "part", kind: part.kind, rings: rings(part.rings), evenodd: part.kind !== "branch", albedo: albedo,
+                 grown: root ? { at: [round1(root.x), round1(root.y)], reach: part.grown } : undefined,
                  spines: (part.spines || []).map(function(spine) {
                      return spine.map(function(p) { return [round1(p.x), round1(p.y), round1(p.width)] }) }),
                  profile: part.kind === "flame" ? "flat" : turned ? "lathe" : round ? "dome" : tube ? "tube" : "bevel",
@@ -666,7 +781,11 @@ function scene(decoration, path, halfWidth, slots, options) {
                  lit: part.dim !== undefined ? Math.max(0, Math.min(1, Number(part.dim) || 0)) : undefined }
     }
     const partElement = function(part, index) {
-        return shining(partElementPlain(part, index), part.gleam)
+        const made = shining(partElementPlain(part, index), part.gleam)
+        // Which of a bar's buttons it is a part of (a leaf beside one is not).
+        if (part.piece !== undefined && !part.twig) made.owner = part.piece
+        if (part.moves !== undefined) made.moves = part.moves
+        return made
     }
     // A cut stone seen from above, as a jeweller's render draws one, in its
     // colour (or its material's): a round brilliant (a dark girdle, eight
@@ -809,7 +928,7 @@ function scene(decoration, path, halfWidth, slots, options) {
     }
     // Parts behind the band first, then the body over them.
     d.parts.forEach(function(part, index) {
-        if (part.z === "front") return
+        if (part.z === "front" || limbs.indexOf(part) >= 0) return
         if (part.kind === "gem") { for (const e of gemElements(part, index)) elements.push(e) }
         else elements.push(partElement(part, index))
     })
@@ -843,6 +962,8 @@ function scene(decoration, path, halfWidth, slots, options) {
     const layerElement = function(layer) {
         const element = shining(layerElementPlain(layer), layer.gleam)
         if (layer.plasma > 0 && element.glow) element.plasma = layer.plasma
+        // (A field of light fades out: no edge of it is seen.)
+        if (layer.feather > 0) element.feather = layer.feather * hw
         return element
     }
     for (const layer of d.layers) if (layer.z !== "over") elements.push(layerElement(layer))
@@ -860,7 +981,10 @@ function scene(decoration, path, halfWidth, slots, options) {
         const lit = !l.engrave && carved.indexOf(l.kind) < 0 && raisedDetail.indexOf(l.kind) < 0 && tubes.indexOf(l.kind) < 0
             && l.kind !== "dotgrid"
         const base = shining({ role: "line", kind: l.kind, stack: true, opacity: (l.opacity === undefined ? 1 : l.opacity) * p.o,
-                               along: l.along }, l.gleam)
+                               along: l.along, clip: l.clip === true ? true : undefined }, l.gleam)
+        if (l.moves !== undefined) base.moves = l.moves
+        // Light running over the panel leaves the panel under it as it is.
+        if (motion && motion.flow !== undefined && l.kind === "wave") base.streams = true
         if (l.dots) {
             for (let k = 0; k < l.points.length; ++k) {
                 const pt = l.points[k], r = Math.max(0.8, l.width) * (l.sizes ? l.sizes[k] : 1) * (l.plain ? 1 : 1.1)
@@ -879,7 +1003,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             continue
         }
         if (l.points.length < 2) continue
-        const pts = l.points.map(function(pt) { return [round1(pt.x), round1(pt.y)] })
+        const pts = l.points.map(function(pt) { return [round2(pt.x), round2(pt.y)] })
         if (inked.indexOf(l.kind) >= 0) {
             elements.push(Object.assign({}, base, l.fill
                 ? { type: "fill", rings: [pts], ink: true, strength: p.o * (l.opacity === undefined ? 1 : l.opacity),
@@ -906,7 +1030,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             continue
         }
         const stroke = Object.assign({}, base, { type: "stroke", points: pts, closed: !!l.closed, width: Math.max(0.6, l.width),
-            cap: l.cap || "round", dash: l.dash ? l.dash.map(function(v) { return v * hw }) : null, taper: !!l.taper, clip: !!l.clip,
+            cap: l.cap || "round", dash: l.dash ? l.dash.map(function(v) { return v * hw }) : null, taper: !!l.taper, fade: l.fade,
             albedo: l.material ? albedoOf(l.material, l.colour) : { colour: p.c, alpha: 1, surface: { metal: 0, rough: 0.4, coat: 0 } } })
         if (l.pipe) {
             const albedo = l.material ? albedoOf(l.material, l.colour) : { colour: p.c, alpha: 1, surface: { metal: 0.85, rough: 0.3, coat: 0 } }
@@ -968,6 +1092,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             element.adjust = { hue: choices.hue || 0, saturation: choices.saturation === undefined ? 1 : choices.saturation,
                                brightness: choices.brightness === undefined ? 1 : choices.brightness }
     }
+    colourButtons(elements, choices.hiltPieces || choices.hiltButtons || [])
     // Moving lights and pictures: the colours cycling round the wheel, the
     // picture drifting along the band and back, light chasing along strips
     // and lines (a wave or a plait already flows by its shape).
@@ -989,28 +1114,16 @@ function scene(decoration, path, halfWidth, slots, options) {
             if (motion.drift !== undefined && picture)
                 element.albedo = Object.assign({}, element.albedo, { shift: round1(hw * 1.2 * (1 - Math.cos(motion.drift)) / 2) })
             if (motion.flow !== undefined && lit && !picture && element.along !== undefined && flowing.indexOf(element.kind) < 0) {
-                const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * chases * element.along - motion.flow)
-                element.lit = 0.3 + 0.7 * wave * wave * wave
+                element.flow = 2 * Math.PI * chases * element.along
+                element.lit = chasing(element.flow, motion.flow)
             }
         }
     }
     // What the decoration covers: its elements, their halo and the shadow
     // it casts, in the panel's pixels.
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    const extend = function(x, y, r) {
-        x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r)
-    }
-    for (const e of elements) {
-        if (e.type === "fill") for (const ring of e.rings) for (const p of ring) extend(p[0], p[1], 0)
-        else if (e.type === "stroke") for (const p of e.points) extend(p[0], p[1], e.width)
-        else extend(e.centre[0], e.centre[1], e.radius)
-    }
+    const bounds = boxOf(elements, hw * haloReach)
     const groups = []
     for (const e of elements) if (e.group && groups.indexOf(e.group) < 0) groups.push(e.group)
-    const reach = hw * 1.4
-    const bounds = isFinite(x0) ? { x: Math.floor(x0 - reach), y: Math.floor(y0 - reach),
-                                    width: Math.ceil(x1 - x0 + 2 * reach), height: Math.ceil(y1 - y0 + 2 * reach) }
-                                : { x: 0, y: 0, width: 0, height: 0 }
     const result = { hw: hw, path: { points: (path.points || []).map(function(p) { return [round1(p.x), round1(p.y)] }), closed: path.closed === true },
                      elements: elements, launcher: d.launcher, bounds: bounds, groups: groups }
     if (settings.solids === true) {
@@ -1110,6 +1223,61 @@ function scene(decoration, path, halfWidth, slots, options) {
         }
     }
     return result
+}
+
+// The box a scene's elements lie in, and `reach` round it, in whole pixels.
+function boxOf(elements, reach) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const extend = function(x, y, r) {
+        x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r)
+    }
+    for (const e of elements) {
+        if (e.type === "fill") for (const ring of e.rings) for (const p of ring) extend(p[0], p[1], 0)
+        else if (e.type === "stroke") for (const p of e.points) extend(p[0], p[1], e.width)
+        else extend(e.centre[0], e.centre[1], e.radius)
+    }
+    if (!isFinite(x0)) return { x: 0, y: 0, width: 0, height: 0 }
+    return { x: Math.floor(x0 - reach), y: Math.floor(y0 - reach),
+             width: Math.ceil(x1 - x0 + 2 * reach), height: Math.ceil(y1 - y0 + 2 * reach) }
+}
+// How far elements reach from a point along the level and the upright line
+// through it: { left, right, up, down }.
+function rimsOf(elements, x, y) {
+    const rims = { left: 0, right: 0, up: 0, down: 0 }
+    const reach = function(past, before, after) {
+        if (past < 0) rims[before] = Math.max(rims[before], -past)
+        else rims[after] = Math.max(rims[after], past)
+    }
+    const meets = function(a, b) {
+        if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) reach(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) - x, "left", "right")
+        if ((a[0] - x) * (b[0] - x) <= 0 && a[0] !== b[0]) reach(a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) - y, "up", "down")
+    }
+    for (const e of elements)
+        if (e.type === "fill" && !e.opens) for (const ring of e.rings) ring.forEach(function(p, k) { meets(p, ring[(k + 1) % ring.length]) })
+    return rims
+}
+// A scene with a bar's buttons each apart, for a picture of its own that lies
+// whole over what it stands on, whatever that is, and moves under the pointer:
+// { elements, apart }, what is left and one { elements,
+// bounds, box, x, y, rims, flow } for each button, in their order: the box it
+// fills, its symbol's middle, how far from that its edge is (rimsOf) and where a
+// light that chases along the panel passes it (`chasing`; none: not there). (A hole a button makes in what is under it stays there.)
+function buttonsApart(made) {
+    const own = function(e) { return e.owner !== undefined ? e.owner : e.moves }
+    const numbers = []
+    for (const e of made.elements) if (own(e) !== undefined && numbers.indexOf(own(e)) < 0) numbers.push(own(e))
+    return {
+        elements: made.elements.filter(function(e) { return own(e) === undefined || e.opens }),
+        apart: numbers.sort(function(a, b) { return a - b }).map(function(k) {
+            const elements = made.elements.filter(function(e) { return own(e) === k })
+            const symbol = elements.filter(function(e) { return e.kind === "icon" })
+            const middle = boxOf(symbol.length ? symbol : elements, 0)
+            const x = middle.x + middle.width / 2, y = middle.y + middle.height / 2
+            return { elements: elements, bounds: boxOf(elements, made.hw * haloReach), box: boxOf(elements, 0),
+                     x: x, y: y, rims: rimsOf(elements, x, y), signs: elements.some(takesSymbolColour),
+                     flow: (elements.find(function(e) { return e.flow !== undefined }) || ({})).flow }
+        })
+    }
 }
 
 // The decoration as a stand wears a piece of it: without the round things

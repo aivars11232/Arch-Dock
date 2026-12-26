@@ -85,6 +85,7 @@ Item {
         ends: 1.5
         // Drawn larger on a stand wider than the band: made as much finer.
         scale: root.pictureScale / Math.max(0.25, root.fit)
+        finer: true
         // Cut to the top's outline, in the piece's pixels (the stand's y up
         // is the picture's up).
         outline: (root.topOutline || []).map(function(ring) {

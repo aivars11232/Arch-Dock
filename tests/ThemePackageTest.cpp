@@ -752,6 +752,13 @@ void ThemePackageTest::contourMistakesAreRefused_data()
                                     << QStringLiteral("/contour/layers/0/side");
     QTest::newRow("too many parts") << QByteArray(QByteArray(R"({"parts":[)") + QByteArray(R"({"kind":"box"},)").repeated(32)
                                                   + QByteArray(R"({"kind":"box"}]})")) << QStringLiteral("/contour/parts");
+    QTest::newRow("strand not yes or no") << QByteArray(R"({"layers":[{"side":"middle","strand":"moss"}]})")
+                                          << QStringLiteral("/contour/layers/0/strand");
+    QTest::newRow("knots out of range") << QByteArray(R"({"parts":[{"kind":"branch","knots":7}]})")
+                                        << QStringLiteral("/contour/parts/0/knots");
+    QTest::newRow("a line of one point") << QByteArray(R"({"lines":[{"kind":"spiral","points":[[0,1]]}]})")
+                                         << QStringLiteral("/contour/lines/0/points");
+    QTest::newRow("unknown end") << QByteArray(R"({"ends":{"end":{"kind":"rooted"}}})") << QStringLiteral("/contour/ends/end/kind");
     QTest::newRow("unknown animation") << QByteArray(R"({"animation":[{"kind":"explode"}]})")
                                        << QStringLiteral("/contour/animation/0/kind");
 }

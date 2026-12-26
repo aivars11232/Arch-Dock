@@ -83,6 +83,12 @@ public:
     Q_INVOKABLE QVariantMap ownIcons(QObject *applet) const;
     // No icon lets go of the one chosen.
     Q_INVOKABLE void setOwnIcon(QObject *applet, const QString &button, const QString &icon);
+    // The colours the viewer gave the buttons drawn on the panel for one of
+    // its widgets, by the button's name: { button, symbol } each, "#rrggbb",
+    // or empty where that is as the look has it. Kept with the icons above.
+    Q_INVOKABLE QVariantMap buttonColours(QObject *applet) const;
+    // Two empty ones let go of what was chosen.
+    Q_INVOKABLE void setButtonColours(QObject *applet, const QString &key, const QString &button, const QString &symbol);
     // Plasma's own widget explorer page, which a bar's widget window holds.
     Q_INVOKABLE QUrl widgetExplorerUrl() const;
     // Puts a bar's widget window, before it is shown, on the screen the bar's
@@ -102,6 +108,9 @@ Q_SIGNALS:
     void widgetRestoredByUser(const QString &barId, const QString &key, Plasma::Applet *applet);
     // A widget dropped on a bar, for Arch Dock to add to the bar's record.
     void widgetDropped(const QString &barId, const QString &plugin, int index);
+    // A widget made again has what it was set to before, its icons and
+    // colours of the buttons too: read them again.
+    void widgetSettingsReturned(QObject *applet);
     // A bar's widget moved along it, for Arch Dock to move in the record.
     void widgetMoved(const QString &barId, const QString &key, int index);
     // A bar's widget to take out of the record.

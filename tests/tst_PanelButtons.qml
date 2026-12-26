@@ -1,11 +1,16 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import ArchDock.Rendering 1.0
+import ArchDock.Decorations 1.0
+import "../qml/ArchDock/Rendering/ContourFrames.js" as ContourFrames
 import "../qml/ArchDock/Rendering/DecorationJob.js" as DecorationJob
+import "../qml/ArchDock/Rendering/PanelButtons.js" as PanelButtons
 
 // A bar's application launcher and power button as parts of whatever panel
 // decoration it wears (PanelButtons.js).
 TestCase {
+    id: testCase
     name: "PanelButtons"
 
     readonly property var both: [{ icon: "a", kind: "symbol", button: false }, { icon: "b", kind: "symbol", button: true }]
@@ -28,9 +33,16 @@ TestCase {
         const text = JSON.stringify(input)
         return { text: text, half: JSON.parse(DecorationJob.prepare(text)).halfWidth, down: down, outward: outward }
     }
+    // A scene with its buttons' own parts among the others again
+    // (DecorationScene.buttonsApart).
+    function together(made) {
+        made.elements = [].concat.apply(made.elements.filter(function(e) { return e.owner === undefined }),
+                                        (made.apart || []).map(function(button) { return button.elements }))
+        return made
+    }
     function bar(id, edge, choices) {
         const from = asked(id, edge, choices), text = from.text, half = from.half, down = from.down, outward = from.outward
-        return Object.assign(JSON.parse(DecorationJob.sceneText(text, -1, half)), { half: half, down: down, out: outward })
+        return Object.assign(together(JSON.parse(DecorationJob.sceneText(text, -1, half))), { half: half, down: down, out: outward })
     }
     function pointsOf(element) {
         return element.type === "stroke" ? element.points : [].concat.apply([], element.rings || [])
@@ -66,13 +78,29 @@ TestCase {
                 verify(Math.hypot(a.x - b.x, a.y - b.y) >= 0.98 * a.size, name + ": beside each other")
             }
         }
-        const along = made.down ? 1 : 0
+        // A tree's shoots go on past the bar into the screen, as far as the panel
+        // is told to draw them; the corners of a leaf's picture are empty.
+        const along = made.down ? 1 : 0, fit = JSON.parse(asked(id, edge, choices).text).fit
+        const past = DecorationScene.buttonsPastBar(DecorationCatalogue.decoration(id), choices, made.out, fit.out / made.half) * made.half
+        const into = made.down ? made.out.x : made.out.y, low = into < 0 ? past : 0, high = into > 0 ? past : 0
         for (const e of made.elements.filter(function(e) { return (e.role === "part" || e.kind === "spiral") && pointsOf(e).length })) {
             const lengthwise = reach(e, along), across = reach(e, 1 - along)
-            verify(lengthwise[0] > -1.5 && lengthwise[1] < 401.5, name + ": cut off at an end " + e.kind + JSON.stringify(lengthwise))
-            verify(across[0] > -1.5 && across[1] < thick + 1.5, name + ": cut off at a side " + e.kind + JSON.stringify(across))
+            const spare = e.albedo && String(e.albedo.texture || "").indexOf("leaf") >= 0 ? 3 : 1.5
+            verify(lengthwise[0] > -spare && lengthwise[1] < 400 + spare, name + ": cut off at an end " + e.kind + JSON.stringify(lengthwise))
+            verify(across[0] > -low - spare && across[1] < thick + high + spare,
+                   name + ": cut off at a side " + e.kind + JSON.stringify(across) + " of " + JSON.stringify([-low, thick + high]))
         }
+        made.past = past
         return made
+    }
+    // Only a tree's reach past the bar, and by no more than they are large.
+    function test_onlyATreesReachPastTheBar() {
+        const trees = ["enchanted-moss", "twisted-vine", "grapevine", "jungle-liana", "oak-branch", "birch-branch",
+                       "plane-tree-branch", "mossy-trunk", "old-oak-trunk", "moss-agate-grove"]
+        for (const id of looks) {
+            const past = checked(id, "bottom", { hiltPieces: both }, id).past
+            verify(trees.indexOf(id) >= 0 ? past < 1.2 * thick : past < 0.01, id + ": " + past)
+        }
     }
     function test_everyLookHasPlacesForThem_data() { return looks.map(function(id) { return { tag: id, id: id } }) }
     function test_everyLookHasPlacesForThem(row) {
@@ -126,8 +154,9 @@ TestCase {
             return bar(id, "bottom", { hiltPieces: pieces }).elements.filter(function(e) {
                 return e.role === "part" && e.albedo && String(e.albedo.texture || "").indexOf("leaf") >= 0 }).length
         }
-        compare(leaves("oak-branch", []), 1)
-        compare(leaves("oak-branch", both), 4)
+        compare(leaves("oak-branch", []), 3, "one shoot")
+        compare(leaves("oak-branch", both), 6, "a shoot for each")
+        compare(bar("oak-branch", "bottom", { hiltPieces: [] }).elements.filter(function(e) { return e.grown }).length, 1)
         const own = function(pieces) { return JSON.stringify(bar("alien-pods-green", "bottom", { hiltPieces: pieces }).elements) }
         const plain = bar("alien-pods-green", "bottom", ({}))
         compare(plain.buttons, null, "none asked for, none there")
@@ -154,6 +183,56 @@ TestCase {
         }
     }
 
+    // The scroll over the power button is a picture of its own, and grows with
+    // the buttons that come out of that: at first it is just as it is on the
+    // panel, on every edge; then what is over its straight run is that much
+    // higher, and nothing else of it has moved.
+    function test_theScrollGrowsWithThem_data() {
+        const rows = []
+        for (const id of ["wizard-emerald", "gold-leaf-scroll", "elven-vine"]) for (const edge of ["bottom", "top", "left", "right"])
+            for (const choices of [{}, { hiltHold: "together" }, { hiltEnd: "end" }])
+                rows.push({ tag: id + " " + edge + " " + JSON.stringify(choices), id: id, edge: edge, choices: choices })
+        return rows
+    }
+    function test_theScrollGrowsWithThem(row) {
+        const from = asked(row.id, row.edge, Object.assign({ hiltPieces: both }, row.choices))
+        const made = JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)), told = made.buttons, own = told.pieces[1]
+        const curls = function(elements) { return elements.filter(function(e) { return e.type === "stroke" && e.kind === "spiral" }) }
+        compare(made.apart.length, 3, "two buttons and the scroll")
+        compare(curls(made.apart[2].elements).length, 1)
+        verify(curls(made.elements).length >= 1)
+        compare(told.scroll.at, own.at)
+        const drawn = curls(made.apart[2].elements)[0].points, way = from.outward, sign = own.at === "end" ? 1 : -1
+        const scroll = Object.assign({ s: own.s, sign: sign, side: sign * (from.down ? -way.x : way.y) }, told.scroll)
+        const seen = function(taller) {
+            const grown = DecorationScene.buttonScroll(DecorationCatalogue.decoration(row.id), Object.assign({ taller: taller }, scroll))
+            return { grown: grown, points: grown.points.map(function(p) {
+                // Along the way they come out, and to the left of that.
+                return [own.x + (way.x * p[0] + way.y * p[1]) * from.half, own.y + (way.y * p[0] - way.x * p[1]) * from.half] }) }
+        }
+        const rest = seen(0), tall = seen(5)
+        compare(rest.points.length, drawn.length)
+        rest.points.forEach(function(p, k) { verify(Math.hypot(p[0] - drawn[k][0], p[1] - drawn[k][1]) < 0.25, k + ": " + p + " " + drawn[k]) })
+        compare(tall.points.length, rest.points.length + 1)
+        const up = function(p) { return p[0] * way.x + p[1] * way.y }, base = up([own.x, own.y])
+        const raised = tall.points.filter(function(p) { return up(p) - base > (tall.grown.joint + 0.01) * from.half })
+        verify(raised.length > drawn.length / 2)
+        raised.forEach(function(p, k) {
+            const was = rest.points[rest.points.length - raised.length + k]
+            verify(Math.abs(up(p) - up(was) - 5 * from.half) < 0.01 && Math.abs(Math.hypot(p[0] - was[0], p[1] - was[1]) - 5 * from.half) < 0.01, k)
+        })
+    }
+
+    // Its button at the panel's other end without one on it is no reason to
+    // turn a look round.
+    function test_noButtonTurnsNoLook() {
+        for (const id of looks) {
+            const at = function(end) { return bar(id, "bottom", { hiltPieces: [], hiltEnd: end }).elements.length
+                + JSON.stringify(DecorationScene.hiltAsAsked(DecorationCatalogue.decoration(id), { hiltPieces: [], hiltEnd: end }).hilt.at) }
+            compare(at("end"), at("start"), id)
+        }
+    }
+
     // A wand's light is where all of them are, at either end.
     function test_aWandHasThemInItsLight() {
         for (const id of ["knotted-wand", "magic-wand"]) for (const end of ["start", "end"]) {
@@ -163,6 +242,48 @@ TestCase {
             const star = made.elements.filter(function(e) { return e.kind === "star" && e.glow }).map(middle)
                 .sort(function(a, b) { return end === "end" ? a.x - b.x : b.x - a.x })[0]
             verify(Math.abs(star.x - places[0].x) < 4, id + ": " + star.x + " " + places[0].x)
+            const from = asked(id, "bottom", { hiltPieces: both, hiltEnd: end })
+            const own = JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)).apart
+            compare(own.length, 1, "it is one picture")
+            verify(own[0].elements.some(function(e) { return e.kind === "star" }))
+        }
+    }
+
+    // A broom's stand on its brush, whichever end that is at, and one at the
+    // handle's end is the golden cap there, grown to hold it.
+    function test_aBroomHasThemOnItsBrush() {
+        const brushOf = function(made) { return made.elements.filter(function(e) { return e.kind === "polygon" && !e.owner && reach(e, 0)[1] - reach(e, 0)[0] > 3 * made.half })
+            .sort(function(a, b) { return reach(b, 0)[1] - reach(b, 0)[0] - reach(a, 0)[1] + reach(a, 0)[0] })[0] }
+        const on = function(place, brush) { const x = reach(brush, 0), y = reach(brush, 1)
+            return place.x - place.size / 2 > x[0] && place.x + place.size / 2 < x[1] && Math.abs(place.y - (y[0] + y[1]) / 2) < 0.2 * place.size }
+        const caps = function(made) { return made.elements.filter(function(e) { return e.kind === "capsule" && e.albedo && String(e.albedo.texture || "").indexOf("gold") >= 0 }) }
+        const plain = bar("racing-broom", "bottom", ({})), small = caps(plain)[0]
+        compare(caps(plain).length, 1)
+        for (const end of ["start", "end"]) {
+            const made = bar("racing-broom", "bottom", { hiltPieces: both, hiltEnd: end }), brush = brushOf(made)
+            verify(brush, end)
+            verify(end === "start" ? middle(brush).x > 200 : middle(brush).x < 200, "its brush is where they are")
+            for (const place of made.buttons.pieces) verify(on(place, brush), end + ": " + JSON.stringify([place, reach(brush, 0), reach(brush, 1)]))
+            compare(caps(made).length, 1, "its handle ends as it does without them")
+            fuzzyCompare(reach(caps(made)[0], 0)[1] - reach(caps(made)[0], 0)[0], reach(small, 0)[1] - reach(small, 0)[0], 0.5)
+            // Icons and widgets start past the cap, and the ring round it, at
+            // whichever end that is.
+            const free = JSON.parse(DecorationJob.prepare(asked("racing-broom", "bottom", { hiltPieces: both, hiltEnd: end }).text))
+            const cap = reach(caps(made)[0], 0), atStart = end === "start", past = (atStart ? cap[1] : 400 - cap[0]) - margin
+            const clear = free[atStart ? "clearStart" : "clearEnd"]
+            verify(clear > past + 0.2 * made.half && clear < past + 1.3 * made.half, end + ": " + JSON.stringify([clear, past]))
+            compare(free[atStart ? "clearEnd" : "clearStart"], 0)
+        }
+        for (const end of ["start", "end"]) {
+            const made = bar("racing-broom", "bottom", { hiltPieces: both, hiltHold: "both", hiltEnd: end }), places = made.buttons.pieces
+            const cap = caps(made), held = places.find(function(p) { return p.at === "start" }), other = places.find(function(p) { return p.at === "end" })
+            compare(cap.length, 1, "no other cap beside it")
+            verify(on(other, brushOf(made)), "the other one on the brush")
+            const x = reach(cap[0], 0), y = reach(cap[0], 1)
+            verify(held.x - 0.35 * held.size > x[0] && held.x + 0.35 * held.size < x[1] && y[0] <= held.y - 0.48 * held.size && y[1] >= held.y + 0.48 * held.size,
+                   "inside it: " + JSON.stringify([held, x, y]))
+            verify(x[1] - x[0] > 1.5 * (reach(small, 0)[1] - reach(small, 0)[0]), "grown")
+            verify(x[0] > 0 && x[1] < 0.3 * 400, "at the handle's end")
         }
     }
 
@@ -188,14 +309,19 @@ TestCase {
         const look = DecorationCatalogue.decoration(row.id), radius = 0.9, half = 24
         for (const down of [true, false]) {
             const step = DecorationScene.buttonStep(look, radius, down) * half
-            verify(step >= 2 * radius * half, "clear of each other")
             const reached = 3 * step + radius * half
-            const out = JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, slots: [], halfWidth: half, ends: 0,
+            const out = together(JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, slots: [], halfWidth: half, ends: 0,
                 path: { points: [{ x: 0, y: 0 }, down ? { x: 0, y: -reached } : { x: reached, y: 0 }], closed: false },
-                choices: { hiltButtons: both.concat(both[1]), hiltRadius: radius, down: down } }), -1, half))
+                choices: { hiltButtons: both.concat(both[1]), hiltRadius: radius, down: down } }), -1, half)))
             compare(out.elements.filter(function(e) { return e.role !== "part" }).length, 0, "nothing of the panel")
             const found = icons(out)
             compare(found.map(function(e) { return e.piece }), [0, 1, 2])
+            // (A crown touches the one over it.)
+            const axis = down ? 1 : 0, spans = [0, 1, 2].map(function(k) {
+                const own = out.elements.filter(function(e) { return e.piece === k && pointsOf(e).length }).map(function(e) { return reach(e, axis) })
+                return [Math.min.apply(null, own.map(function(r) { return r[0] })), Math.max.apply(null, own.map(function(r) { return r[1] }))] })
+            for (let k = 0; k < 2; ++k)
+                verify(down ? spans[k + 1][1] <= spans[k][0] + 1.5 : spans[k][1] <= spans[k + 1][0] + 1.5, "clear of each other: " + JSON.stringify(spans))
             found.forEach(function(e, k) {
                 const at = middle(e), far = (k + 1) * step
                 verify(Math.hypot(at.x - (down ? 0 : far), at.y - (down ? -far : 0)) < 0.16 * 2 * radius * half, row.id)
@@ -204,6 +330,599 @@ TestCase {
             const firstIcon = out.elements.indexOf(found[0])
             verify(joins.filter(function(k) { return k > firstIcon && reach(out.elements[k], down ? 1 : 0)[1]
                                                      - reach(out.elements[k], down ? 1 : 0)[0] > step * 0.97 }).length === 0, "joined under them")
+        }
+    }
+
+    // Crowns stand on each other and a candle floats: nothing joins those. No
+    // planet's ring runs over what is on it.
+    function test_someHoldToNothing() {
+        const comes = function(id, down) {
+            const step = DecorationScene.buttonStep(DecorationCatalogue.decoration(id), 0.9, down) * 24, far = 3 * step
+            return together(JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: id, slots: [], halfWidth: 24, ends: 0,
+                path: { points: [{ x: 0, y: 0 }, down ? { x: 0, y: -far } : { x: far, y: 0 }], closed: false },
+                choices: { hiltButtons: both.concat(both[1]), hiltRadius: 0.9, down: down } }), -1, 24))) }
+        const bars = function(id, down) { return comes(id, down).elements.filter(function(e) { return e.kind === "box" && e.piece === undefined && e.owner === undefined }).length }
+        const of = function(nature) { return looks.filter(function(id) { return PanelButtons.lookOf(DecorationCatalogue.decoration(id)).nature === nature }) }
+        const crowns = of("crowned"), candles = of("candle"), planets = of("planet")
+        verify(crowns.length && candles.length && planets.length, [crowns.length, candles.length, planets.length])
+        for (const id of candles) compare([bars(id, true), bars(id, false)], [0, 0], id)
+        for (const id of crowns) compare([bars(id, true), bars(id, false)], [0, 3], id)
+        for (const id of planets) {
+            const made = bar(id, "bottom", { hiltPieces: both })
+            for (const icon of icons(made)) {
+                const at = middle(icon), half = reach(icon, 0)[1] - at.x, low = reach(icon, 1)[1]
+                const front = made.elements.filter(function(e) { return e.kind === "polygon" && e.owner === icon.piece })
+                compare(front.length, 1, id)
+                for (const p of pointsOf(front[0])) if (Math.abs(p[0] - at.x) < half) verify(p[1] > low, id + ": " + [p, at.x, low])
+            }
+        }
+    }
+
+    // One button in a colour of the viewer's own, and what is on another in
+    // one: only those change, on every look and every blade's hilt.
+    function test_theyTakeColoursOfOnesOwn_data() {
+        return DecorationCatalogue.decorations.map(function(d) { return { tag: d.id, id: d.id } })
+    }
+    function test_theyTakeColoursOfOnesOwn(row) {
+        const look = DecorationCatalogue.decoration(row.id), radius = 0.9, half = 24
+        const line = { points: [{ x: 0, y: 0 }, { x: 0, y: -400 }], closed: false }
+        const drawn = function(first, second, both) {
+            const pieces = [Object.assign({}, testCase.both[0], first), Object.assign({}, testCase.both[1], second)]
+            const conjured = DecorationScene.conjuresButtons(look) || both
+            const choices = conjured ? { hiltButtons: pieces, hiltRadius: radius, down: true } : { hiltPieces: pieces }
+            return conjured ? together(JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, slots: [], halfWidth: half, ends: 0,
+                                                                                  path: line, choices: choices }), -1, half))).elements
+                : bar(row.id, "bottom", choices).elements
+        }
+        // On the panel, and come out of the power button.
+        for (const out of [false, true]) {
+            const plain = drawn({}, {}, out), changed = drawn({ colour: "#c02040" }, { symbolColour: "#20d060" }, out)
+            compare(changed.length, plain.length)
+            const different = plain.map(function(e, k) { return k })
+                .filter(function(k) { return JSON.stringify(plain[k]) !== JSON.stringify(changed[k]) })
+            const owners = different.map(function(k) { return changed[k].owner })
+            verify(owners.includes(0), row.id + ": the first button's own colour")
+            verify(owners.includes(1), row.id + ": the second one's symbol")
+            compare(owners.filter(function(owner) { return owner !== 0 && owner !== 1 }).length, 0, row.id + ": nothing else")
+            verify(different.some(function(k) { return changed[k].owner === 0 && changed[k].recolour }))
+            verify(!different.some(function(k) { return changed[k].owner === 0 && changed[k].kind === "icon" }), "its symbol is as it was")
+            const symbol = changed.find(function(e) { return e.kind === "icon" && e.owner === 1 })
+            verify(symbol && symbol.albedo.colour === "#20d060", row.id)
+        }
+        // Whatever the icon is, a photo or a drawing that is the button itself:
+        // on every hilt, and on some of the others.
+        if (!look.hilt && looks.indexOf(row.id) % 12 !== 0) return
+        for (const kind of ["whole", "shape", "round", "light", "dark"]) {
+            const plain = drawn({ kind: kind }, {}, false), as = drawn({ kind: kind, colour: "#c02040" }, {}, false)
+            verify(as.some(function(e) { return e.owner === 0 && e.kind !== "icon" && e.recolour }), row.id + " " + kind)
+            // A picture keeps its own, and only what gives light round it changes.
+            const signed = drawn({ kind: kind, symbolColour: "#20d060" }, {}, false)
+            const own = function(all) { return JSON.stringify(all.filter(function(e) { return e.owner === 0 && e.kind === "icon" })) }
+            compare(own(plain) !== own(signed), kind === "shape", row.id + " " + kind)
+        }
+    }
+
+    // On a tree the slice of wood is the button and lies level; a leaf beside
+    // it, however broad, is not what its symbol lies on.
+    function test_aTreesButtonIsItsWood_data() {
+        return ["oak-branch", "plane-tree-branch", "mossy-trunk", "elven-vine", "twisted-vine", "grapevine", "jungle-liana"]
+            .map(function(id) { return { tag: id, id: id } })
+    }
+    function test_aTreesButtonIsItsWood(row) {
+        const elements = bar(row.id, "bottom", { hiltPieces: both }).elements
+        for (const k of [0, 1]) {
+            const level = elements.filter(function(e) { return e.owner === k && e.lift === 0.3 })
+            compare(level.length, 1)
+            verify(String(level[0].albedo.texture).indexOf("log-end") === 0, JSON.stringify(level[0].albedo))
+        }
+        // What it hangs by is no part of it: it stays as it is in any colour.
+        const leaves = elements.filter(function(e) { return String((e.albedo || {}).texture).indexOf("leaf") >= 0 })
+        verify(leaves.length >= 2)
+        verify(leaves.every(function(e) { return e.owner === undefined }))
+        const coloured = [{ colour: "#c02040" }, { colour: "#20d060" }].map(function(own, k) { return Object.assign({}, both[k], own) })
+        for (const e of bar(row.id, "bottom", { hiltPieces: coloured }).elements)
+            verify(e.owner !== undefined || !e.recolour, "only the wood it lies on")
+    }
+
+    // A tree's shoot has its root in the wood, on every edge, leaves the button
+    // it holds free, and the bar tells how far past it all of that reaches.
+    function test_aShootGrowsOutOfTheWood_data() {
+        return ["oak-branch", "old-oak-trunk", "birch-branch", "plane-tree-branch", "mossy-trunk", "enchanted-moss", "grapevine"]
+            .map(function(id) { return { tag: id, id: id } })
+    }
+    function within(rings, x, y) {
+        let inside = false
+        for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+            if ((ring[i][1] > y) !== (ring[j][1] > y)
+                    && x < (ring[j][0] - ring[i][0]) * (y - ring[i][1]) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside
+        return inside
+    }
+    function test_aShootGrowsOutOfTheWood(row) {
+        for (const edge of ["bottom", "top", "left", "right"]) {
+            const made = bar(row.id, edge, { hiltPieces: both }), name = row.id + " " + edge
+            const body = made.elements.filter(function(e) { return e.role === "body" }), shoots = made.elements.filter(function(e) { return e.grown })
+            compare(shoots.length, 2, name)
+            for (const shoot of shoots) {
+                verify(shoot.grown.reach > 4, name)
+                verify(body.some(function(e) { return within(e.rings, shoot.grown.at[0], shoot.grown.at[1]) }), name + ": its root is in the wood")
+                verify(!shoot.evenodd, name + ": whole where its twigs leave it")
+            }
+            const decoration = DecorationCatalogue.decoration(row.id), toEdge = DecorationReach.barFit(row.id, 24 * 1.7, thick).toEdge
+            const past = DecorationScene.buttonsPastBar(decoration, { hiltPieces: both }, made.out, (thick / 2 - margin + toEdge) / made.half) * made.half
+            for (const e of made.elements) for (const p of pointsOf(e))
+                verify((p[0] - thick / 2) * made.out.x + (p[1] - thick / 2) * made.out.y <= thick / 2 + past + 1 || made.down === (p[0] < 0),
+                       name + ": " + p + " past " + past)
+        }
+    }
+
+    // ---- How they move ----------------------------------------------------
+    Component {
+        id: comingOut
+        HiltButtons2D {
+            width: 200
+            height: 400
+            origin: Qt.point(100, 380)
+            icons: ["system-lock-screen", "system-reboot", "system-shutdown"].map(function(name) { return ({ icon: name, button: true }) })
+            halfWidth: 24
+            buttonSize: 40
+        }
+    }
+    function named(item, name) {
+        for (const child of item.children) {
+            const found = child.objectName === name ? child : named(child, name)
+            if (found) return found
+        }
+        return null
+    }
+    // Those come out of one on this look, drawn, the pointer nowhere.
+    function out(decoration, motion) {
+        const drawing = createTemporaryObject(comingOut, testCase, { decoration: decoration, motion: motion || null })
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        return drawing
+    }
+    function still(button) {
+        return button.grown === 1 && button.turned === 0 && button.risen === 0 && button.lit === 0
+            && button.squeezed === 1 && button.spun === 0 && button.flashed === 0
+    }
+
+    // Nothing that gives light itself lies right under a button's sign: the two
+    // would burn into one.
+    function test_noLightLiesUnderASign() {
+        const holds = function(ring, x, y) {
+            let inside = false
+            for (let k = 0, j = ring.length - 1; k < ring.length; j = k++)
+                if ((ring[k][1] > y) !== (ring[j][1] > y) && x < (ring[j][0] - ring[k][0]) * (y - ring[k][1]) / (ring[j][1] - ring[k][1]) + ring[k][0]) inside = !inside
+            return inside
+        }
+        for (const id of looks) {
+            const made = bar(id, "bottom", { hiltPieces: [{ kind: "symbol", button: false }, { kind: "symbol", button: true }] })
+            for (const sign of icons(made)) {
+                const at = middle(sign), wide = reach(sign, 0), half = (wide[1] - wide[0]) / 4, own = made.elements.filter(function(e) { return e.owner === sign.owner })
+                for (const p of [[0, 0], [half, 0], [-half, 0], [0, half], [0, -half]]) {
+                    let lit = ""
+                    for (const e of own.slice(0, own.indexOf(sign)))
+                        if (e.type === "fill" && e.rings && e.rings.filter(function(ring) { return holds(ring, at.x + p[0], at.y + p[1]) }).length % 2)
+                            lit = e.glow || e.emissive > 0.5 ? e.kind || e.role : e.opacity < 0.8 ? lit : ""
+                    compare(lit, "", id + " gives light right under its sign")
+                }
+            }
+        }
+    }
+
+    // A picture of one's own keeps its colours on every look, the see-through
+    // ones too.
+    function test_picturesStaySolid() {
+        for (const id of looks) {
+            const pictures = icons(bar(id, "bottom", { hiltPieces: [{ kind: "whole", button: false }, { kind: "round", button: true }] }))
+            compare(pictures.length, DecorationScene.conjuresButtons(DecorationCatalogue.decoration(id)) ? 0 : 2, id)
+            for (const e of pictures) { compare(e.icon, "picture", id); compare(e.opacity, 1, id); compare(e.albedo.alpha, 1, id) }
+        }
+    }
+
+    // Each is a picture of its own, and lies where it is pressed.
+    function test_eachIsAPictureOfItsOwn_data() {
+        return ["wizard-emerald", "potion-glass", "force-field", "oak-branch", "plasma-blade-blue"].map(function(id) { return { tag: id, id: id } })
+    }
+    function test_eachIsAPictureOfItsOwn(row) {
+        const drawing = out(row.id), made = drawing.baker.buttonPictures
+        compare(made.map(function(own) { return own.picture }), ["button-0", "button-1", "button-2"])
+        made.forEach(function(own, k) {
+            const at = drawing.middleOf(k)
+            verify(Math.hypot(own.x + drawing.origin.x - at.x, own.y + drawing.origin.y - at.y) < 0.16 * drawing.size, row.id)
+            verify(own.box.width >= 0.6 * drawing.size && own.box.height >= 0.6 * drawing.size, JSON.stringify(own.box))
+            verify(!own.moving, "it stands still")
+            verify(drawing.baker.layers.every(function(name) { return name.indexOf("button") < 0 }))
+        })
+        // One on a decoration that moves is lit once for all of its frames.
+        const loop = createTemporaryObject(moving, testCase, { })
+        tryVerify(function() { return loop.frames > 1 && loop.frames === loop.frameCount }, 60000)
+        compare(loop.buttonPictures.length, 2)
+        verify(!loop.buttonPictures[0].moving)
+    }
+    Component {
+        id: moving
+        DecorationBaker {
+            directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
+            decoration: "ocean-tide"
+            path: ({ points: [{ x: 0, y: 40 }, { x: 160, y: 40 }], closed: false, within: true, outward: { x: 0, y: -1 } })
+            halfWidth: 14
+            choices: ({ hiltPieces: testCase.both })
+            animated: true
+        }
+    }
+
+    // Out, nothing of them lies over the button they come out of: not what they
+    // are joined by either, whichever way they go.
+    function test_theOneTheyComeOutOfStaysFree_data() {
+        const rows = []
+        for (const id of ["wizard-emerald", "oak-branch", "elven-vine", "plasma-blade-blue", "force-field"])
+            for (const way of [{ x: 0, y: -1 }, { x: 0, y: 1 }, { x: 1, y: 0 }, { x: -1, y: 0 }])
+                rows.push({ tag: id + " " + way.x + " " + way.y, id: id, way: way })
+        return rows
+    }
+    function test_theOneTheyComeOutOfStaysFree(row) {
+        const drawing = createTemporaryObject(comingOut, shown(), { decoration: row.id, way: row.way, width: 400, height: 400,
+                                                                    origin: Qt.point(200 - 170 * row.way.x, 200 - 170 * row.way.y) })
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        for (const opening of ["", "each", "fade"]) for (const out of [0.4, 1]) {
+            drawing.motion = { hover: "none", click: "none", opening: opening, pace: 100 }
+            drawing.out = out
+            const image = grabImage(drawing), radius = Math.floor(drawing.rim) - 2
+            // (The light round the next one may fall on it.)
+            const drawnAt = function(x, y) { return Math.abs(image.red(x, y) - 16) + Math.abs(image.green(x, y) - 24) + Math.abs(image.blue(x, y) - 32) > 75 }
+            let drawnOver = 0, drawnBeside = 0
+            for (let a = 0; a < 24; ++a) for (const share of [0, 0.4, 0.75]) {
+                const x = Math.round(drawing.origin.x + share * radius * Math.cos(a / 12 * Math.PI)), y = Math.round(drawing.origin.y + share * radius * Math.sin(a / 12 * Math.PI))
+                if (drawnAt(x, y)) ++drawnOver
+            }
+            const next = drawing.middleOf(0)
+            if (drawnAt(Math.round(next.x), Math.round(next.y)) || drawnAt(Math.round(next.x + 6), Math.round(next.y + 5))) ++drawnBeside
+            compare(drawnOver, 0, row.tag + " " + opening + " " + out)
+            if (out === 1) compare(drawnBeside, 1)
+            // What joins them starts right at its edge, on a shield nearer than
+            // the circle round it.
+            if (out === 1 && opening === "" && ["wizard-emerald", "oak-branch", "elven-vine"].indexOf(row.id) >= 0) {
+                const own = drawing.baker.buttonPictures[0]
+                verify(own.rims.left > drawing.least && own.rims.up > drawing.least && own.rims.right > drawing.least && own.rims.down > drawing.least)
+                verify(drawing.edge <= drawing.rim && drawing.edge >= drawing.least)
+                if (row.id === "wizard-emerald" && row.way.x !== 0) verify(drawing.edge < drawing.rim - 0.4, "a shield's side: " + drawing.edge + " " + drawing.rim)
+                // (No shadow has any green on this ground.)
+                drawing.Window.window.color = "#ff00ff"
+                wait(50)
+                const seen = grabImage(drawing)
+                for (let far = Math.ceil(drawing.edge) + 1; far < drawing.step; ++far) {
+                    const green = seen.green(Math.round(drawing.origin.x + row.way.x * far), Math.round(drawing.origin.y + row.way.y * far))
+                    verify(green > 12, row.tag + ": a gap at " + far + " of " + drawing.edge + ": " + green)
+                }
+                drawing.Window.window.color = "#101820"
+                wait(50)
+            }
+        }
+    }
+
+    // The scroll the bar draws and the one the buttons' window draws are one:
+    // closed it is as on the panel, and grown there is no gap in it.
+    Component {
+        id: aBar
+        Item { }
+    }
+    Component {
+        id: barScene
+        PanelScene {
+            property string look: "wizard-emerald"
+            property bool moving: false
+            property string edge: "bottom"
+            panelDefinition: ({ schemaVersion: 2, id: "free-test", edge: edge, layout: barVertical ? "vertical" : "horizontal", layoutScale: 1, layoutAngle: 0,
+                                layoutRadius: 100, layoutRows: 2, layoutPadding: 12, pathSides: 6, pathOrientation: "upright", rendererTier: "procedural2d",
+                                panelThemeId: "", appearance: "glass", color: "#33566d", opacity: 1, iconSize: 40, spacing: 6, iconShape: "rounded",
+                                revealZone: 8, revealHandle: "edge-strip", panelDecorationAnimation: moving, panelDecoration: look })
+            runtimeState: ({ hovered: false, hoveredEntry: -1, rendererFallback: "" })
+            orderedEntries: [{ id: "a", displayName: "A" }]
+            hostCapabilities: ({ available: true, renderer: { effectiveTier: "procedural2d", fallbackApplied: false } })
+            hiltPieces: JSON.stringify(testCase.both)
+            surfaceSpanBefore: 100
+            surfaceSpanAfter: 190
+            surfaceSpanThickness: 76
+        }
+    }
+    // A panel that is seen through is seen through as one: the panel does not
+    // show through its buttons, nor what they are joined by through those that
+    // come out.
+    function test_seenThroughAsOne_data() {
+        return ["wizard-emerald", "elven-vine", "oak-branch"].map(function(id) { return { tag: id, id: id } })
+    }
+    function test_seenThroughAsOne(row) {
+        const ground = shown()
+        const scene = createTemporaryObject(barScene, ground, { x: 120, y: 330, look: row.id })
+        tryVerify(function() { return scene.buttonsDrawn && scene.barLauncherPlace }, 30000)
+        const drawing = createTemporaryObject(comingOut, ground, { x: 60, y: 40, width: 380, height: 120, decoration: row.id,
+                                                                   origin: Qt.point(30, 60), way: ({ x: 1, y: 0 }) })
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        const definition = scene.panelDefinition
+        wait(50)
+        const whole = grabImage(ground)
+        scene.panelDefinition = Object.assign({}, definition, { opacity: 0.5 })
+        drawing.opacity = 0.5
+        wait(50)
+        const half = grabImage(ground), back = [0x10, 0x18, 0x20]
+        // Smoothed: a side panel's is turned, and may lie between two pixels
+        // (which the software drawing here does not show).
+        const pictures = findChild(scene, "panel-decoration-pictures")
+        verify(pictures.layer.enabled && pictures.layer.smooth && drawing.layer.enabled && drawing.layer.smooth)
+        const off = function(x, y) {
+            return Math.max(Math.abs(half.red(x, y) - (whole.red(x, y) + back[0]) / 2), Math.abs(half.green(x, y) - (whole.green(x, y) + back[1]) / 2),
+                            Math.abs(half.blue(x, y) - (whole.blue(x, y) + back[2]) / 2))
+        }
+        const at = drawing.origin.x + drawing.x, step = drawing.step
+        for (const box of [[at + drawing.size, drawing.y + 20, 3 * step, 80], [scene.x - 100 + scene.barLauncherPlace.places[1] - 45, 330, 90, 76]]) {
+            let most = 0, drawn = 0
+            for (let x = Math.round(box[0]); x < box[0] + box[2]; ++x) for (let y = Math.round(box[1]); y < box[1] + box[3]; ++y) {
+                most = Math.max(most, off(x, y))
+                drawn += whole.green(x, y) > 60 ? 1 : 0
+            }
+            verify(drawn > 400, "something is drawn there: " + drawn)
+            verify(most <= 3, "as one: " + most)
+        }
+    }
+
+    // What joins them to the one on the panel is drawn by the bar's window no
+    // farther than to the first of them, which may be seen through.
+    function test_theFirstHidesNoBar_data() {
+        const rows = []
+        for (const id of ["wizard-emerald", "elven-vine", "potion-glass", "force-field", "silver-moon", "alien-talon"])
+            for (const way of [[0, -1], [0, 1], [1, 0], [-1, 0]]) rows.push({ tag: id + " " + way, id: id, way: way })
+        return rows
+    }
+    function test_theFirstHidesNoBar(row) {
+        const drawing = createTemporaryObject(comingOut, testCase, { decoration: row.id, barEdge: 43.5, way: ({ x: row.way[0], y: row.way[1] }) })
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        verify(drawing.necksUnder)
+        const rims = drawing.baker.buttonPictures[0].rims, back = row.way[0] > 0 ? rims.left : row.way[0] < 0 ? rims.right : row.way[1] > 0 ? rims.up : rims.down
+        verify(back > 0)
+        verify(drawing.necksFrom <= Math.max(drawing.edge, drawing.step - back - 1), [drawing.necksFrom, drawing.step, back])
+        const short = drawing.barEdge - drawing.necksFrom
+        verify(short >= 0 && (drawing.necksFrom === drawing.edge || Math.abs(short - Math.round(short)) < 1e-6), "whole pixels short: " + short)
+    }
+
+    function test_theGrownScrollIsWhole() {
+        failOnWarning(/Binding loop detected/)
+        failOnWarning(/(GrowingScroll|HiltButtons2D).*TypeError/)
+        const ground = shown()
+        const scene = createTemporaryObject(barScene, ground, { x: 120, y: 330 })
+        tryVerify(function() { return scene.buttonsDrawn && scene.barLauncherPlace && scene.barLauncherPlace.look.scroll }, 30000)
+        const look = scene.barLauncherPlace.look, place = scene.barLauncherPlace.places[1]
+        verify(look.barEdge > look.size / 2)
+        const middle = Qt.point(scene.x - 100 + place, scene.y + scene.barSide + scene.surfaceSpanThickness / 2 + scene.barLauncherPlace.across)
+        wait(100)
+        const closed = grabImage(ground)
+        const drawing = createTemporaryObject(comingOut, ground, { width: ground.width, height: ground.height, origin: middle, decoration: look.decoration,
+            choices: look.choices, halfWidth: look.halfWidth, buttonSize: look.size, barEdge: look.barEdge, levels: look.levels,
+            phase: Qt.point(look.stand[1].x - Math.floor(look.stand[1].x), look.stand[1].y - Math.floor(look.stand[1].y)),
+            scrollOver: Object.assign({ s: look.stand[1].s, toEnd: look.stand[1].toEnd }, look.scroll) })
+        verify(drawing.scroll)
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        scene.buttonsOut = drawing
+        scene.buttonOpened = 1
+        drawing.out = 1e-6
+        wait(50)
+        const starting = grabImage(ground), x = Math.round(middle.x - drawing.way.y * -drawing.scroll.straight * drawing.halfWidth)
+        const bright = function(image, px, y) { return image.red(px, y) + image.green(px, y) + image.blue(px, y) }
+        // Its line, looked for a pixel either side.
+        const line = function(image, y) { return Math.max(bright(image, x - 1, y), bright(image, x, y), bright(image, x + 1, y)) }
+        let apart = 0
+        for (let y = Math.round(middle.y - look.barEdge) + 6; y < middle.y; y += 3) for (let px = x - 8; px < x + 60; px += 3)
+            apart = Math.max(apart, Math.abs(bright(closed, px, y) - bright(starting, px, y)))
+        verify(apart < 60, "it starts as it is on the panel: " + apart)
+        drawing.out = 1
+        wait(50)
+        const grown = grabImage(ground), joint = drawing.scroll.joint * drawing.halfWidth
+        for (let y = Math.round(middle.y - joint) - 2; y > middle.y - joint - drawing.scroll.taller * drawing.halfWidth; --y)
+            verify(line(grown, y) > 600, "no gap at " + y + ": " + line(grown, y))
+        verify(line(closed, Math.round(middle.y - look.barEdge - 30)) < 200)
+        // As bright on either side of where the bar's own window ends, and it
+        // dims with the panel's light.
+        const panel = named(scene, "panel-decoration"), seam = Math.round(middle.y - look.barEdge)
+        verify(panel && look.levels)
+        const either = function(image) {
+            const over = [], under = []
+            for (let k = 4; k < 14; ++k) {
+                over.push(line(image, seam - k))
+                under.push(line(image, seam + k))
+            }
+            const mean = function(list) { return list.reduce(function(sum, value) { return sum + value }, 0) / list.length }
+            return { over: mean(over), under: mean(under) }
+        }
+        const lit = either(grown)
+        verify(Math.abs(lit.over - lit.under) < 12, "lit: " + JSON.stringify(lit))
+        fuzzyCompare(drawing.levelOf("lights"), 1, 0.001)
+        panel.animated = true
+        for (let time = 0; time < 6 && panel.drawnLevel("lights") > 0.75; time += 0.2)
+            panel.clock = time
+        const dim = panel.drawnLevel("lights")
+        verify(dim < 0.8, "its light pulses: " + dim)
+        fuzzyCompare(drawing.levelOf("lights"), dim, 0.05)
+        wait(50)
+        const dimmed = either(grabImage(ground))
+        verify(Math.abs(dimmed.over - dimmed.under) < 12, "dimmed: " + JSON.stringify(dimmed))
+        // Put away before they are, as the window is that they stand in.
+        scene.buttonsOut = null
+        wait(50)
+    }
+    // The bar's window ends at the bar's side, and what comes out of it goes on
+    // from there: neither leaves a line of pixels out, nor do both draw one,
+    // however thick the bar is and whatever reaches past it.
+    function test_theWindowsMeetOnAPixel_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"]) for (const deep of [76, 75, 71]) for (const past of [59, 50])
+            rows.push({ tag: edge + " " + deep + "+" + past, edge: edge, deep: deep, past: past })
+        return rows
+    }
+    function test_theWindowsMeetOnAPixel(row) {
+        failOnWarning(/Binding loop detected/)
+        const side = row.edge === "left" || row.edge === "right", way = ({ bottom: [0, -1], top: [0, 1], left: [1, 0], right: [-1, 0] })[row.edge]
+        const bar = createTemporaryObject(aBar, shown(), { x: 30, y: 30, width: side ? row.deep : 390, height: side ? 390 : row.deep })
+        const scene = createTemporaryObject(barScene, bar, { barVertical: side, surfaceSpanThickness: row.deep, edge: row.edge })
+        scene[side ? "width" : "height"] = row.deep + row.past
+        // As the widget places it (main.qml).
+        scene.anchors.centerIn = bar
+        scene.anchors.horizontalCenterOffset = Qt.binding(function() { return side ? scene.rowShift.x : 0 })
+        scene.anchors.verticalCenterOffset = Qt.binding(function() { return side ? 0 : scene.rowShift.y })
+        tryVerify(function() { return scene.buttonsDrawn && scene.barLauncherPlace && scene.barLauncherPlace.look.scroll }, 30000)
+        const look = scene.barLauncherPlace.look, middle = row.deep / 2 + scene.barLauncherPlace.across
+        // The bar's own side, where the other window starts.
+        fuzzyCompare(middle + (way[0] + way[1]) * look.barEdge, way[0] + way[1] > 0 ? row.deep : 0, 1e-6)
+        // The button is where the panel draws it, and its picture on whole pixels.
+        const drawn = scene.mapToItem(bar, scene.surfaceBox.x + look.stand[1].x, scene.surfaceBox.y + look.stand[1].y)
+        fuzzyCompare(side ? drawn.x : drawn.y, middle, 1e-6)
+        const picture = scene.mapToItem(bar, scene.surfaceBox.x, scene.surfaceBox.y), at = side ? picture.x : picture.y
+        fuzzyCompare(at, Math.round(at), 1e-6)
+    }
+    // Where the panel's light chases along it, the scroll's two halves stay as
+    // bright as each other, the one on the panel and the one that has grown.
+    function test_theGrownScrollGoesWithTheLight_data() {
+        return looks.filter(function(id) {
+            const own = DecorationCatalogue.decoration(id)
+            return (own.contour.lines || []).some(function(line) { return line.kind === "spiral" }) && (own.animation || []).length
+        }).map(function(id) { return { tag: id, id: id } })
+    }
+    function test_theGrownScrollGoesWithTheLight(row) {
+        failOnWarning(/Binding loop detected/)
+        const ground = shown(), scene = createTemporaryObject(barScene, ground, { x: 120, y: 330, look: row.id, moving: true })
+        tryVerify(function() { return scene.buttonsDrawn && scene.barLauncherPlace && scene.barLauncherPlace.look.scroll }, 30000)
+        const panel = named(scene, "panel-decoration"), look = scene.barLauncherPlace.look
+        const flows = DecorationCatalogue.decoration(row.id).animation.some(function(a) { return a.kind === "flow" })
+        tryVerify(function() { return !panel.baker.busy && panel.looping === flows }, 60000)
+        const middle = Qt.point(scene.x - 100 + scene.barLauncherPlace.places[1], scene.y + scene.barSide + scene.surfaceSpanThickness / 2 + scene.barLauncherPlace.across)
+        const drawing = createTemporaryObject(comingOut, ground, { width: ground.width, height: ground.height, origin: middle, decoration: look.decoration,
+            choices: look.choices, halfWidth: look.halfWidth, buttonSize: look.size, barEdge: look.barEdge, levels: look.levels, piece: 1,
+            scrollOver: Object.assign({ s: look.stand[1].s, toEnd: look.stand[1].toEnd }, look.scroll) })
+        tryVerify(function() { return drawing.allDrawn }, 30000)
+        scene.buttonsOut = drawing
+        scene.buttonOpened = 1
+        drawing.out = 1
+        // All the light there is in a line across each half's far run.
+        const across = function(image, from, to) {
+            let sum = 0
+            for (let x = Math.round(middle.x) - 4; x <= middle.x + 4; x += 2) for (let y = Math.round(from); y < to; ++y)
+                sum += Math.max(0, image.red(x, y) - 16) + Math.max(0, image.green(x, y) - 24) + Math.max(0, image.blue(x, y) - 32)
+            return sum
+        }
+        const far = drawing.scroll.past * drawing.halfWidth, ups = [], downs = []
+        tryVerify(function() { return !panel.baker.busy && !panel.baker.refining && !drawing.baker.busy && !drawing.baker.refining }, 60000)
+        panel.animated = true
+        for (let k = 0; k < 6; ++k) {
+            panel.clock = k / 6 * (flows ? panel.baker.loop : 3.2)
+            wait(40)
+            const image = grabImage(ground)
+            ups.push(across(image, middle.y - far - 6, middle.y - drawing.reach - 2))
+            downs.push(across(image, middle.y + look.size / 2 + 3, middle.y + 50))
+        }
+        // Each between its own darkest and brightest: there is more beside the
+        // one than beside the other that is no light of theirs.
+        const least = function(all) { return Math.min.apply(null, all) }, most = function(all) { return Math.max.apply(null, all) }
+        const share = function(all, k) { return (all[k] - least(all)) / (most(all) - least(all)) }
+        verify(most(downs) > 1.1 * least(downs), "its light moves: " + downs)
+        fuzzyCompare(least(ups) / most(ups), least(downs) / most(downs), 0.1, "as far: " + ups + " / " + downs)
+        for (let k = 0; k < ups.length; ++k)
+            fuzzyCompare(share(ups, k), share(downs, k), 0.1, k + ": " + ups + " / " + downs)
+        scene.buttonsOut = null
+        wait(50)
+    }
+    // (A TestCase itself is not shown.)
+    Component {
+        id: shownWindow
+        Window { width: 460; height: 440; visible: true; color: "#101820" }
+    }
+    function shown() {
+        const window = createTemporaryObject(shownWindow, null)
+        tryVerify(function() { return window.contentItem.visible && window.width === 460 }, 5000)
+        return window.contentItem
+    }
+
+    // Under the pointer and pressed it does what is chosen, no larger than there
+    // is room, and stands as it did after that; with nothing chosen, or Plasma's
+    // movements switched off, it stands still.
+    function test_oneMovesUnderThePointer_data() {
+        const rows = []
+        for (const kind of ["grow", "rise", "light", "wobble", "breathe", "turn"]) rows.push({ tag: "hover " + kind, hover: kind, click: "none" })
+        for (const kind of ["press", "bounce", "turn", "flash"]) rows.push({ tag: "click " + kind, hover: "none", click: kind })
+        return rows
+    }
+    function test_oneMovesUnderThePointer(row) {
+        const pointing = row.hover !== "none", act = function(drawing, on) { drawing[pointing ? "pointed" : "pressed"] = on ? 1 : -1 }
+        const drawing = out("wizard-emerald", { hover: row.hover, click: row.click, pace: 60 })
+        const button = named(drawing, "button-picture-1"), other = named(drawing, "button-picture-0")
+        verify(button && other)
+        verify(still(button))
+        let largest = 1
+        button.grownChanged.connect(function() { largest = Math.max(largest, button.grown) })
+        act(drawing, true)
+        tryVerify(function() { return !still(button) }, 2000)
+        verify(still(other), "only that one")
+        wait(300)
+        act(drawing, false)
+        tryVerify(function() { return still(button) }, 3000, "as it was")
+        verify(largest <= button.most)
+        // Pressed and let go at once it is seen to move all the same.
+        if (!pointing) {
+            act(drawing, true)
+            act(drawing, false)
+            tryVerify(function() { return !still(button) }, 2000)
+            tryVerify(function() { return still(button) }, 3000, "as it was")
+        }
+        // No room to grow.
+        if (row.hover === "grow") {
+            compare(Math.round(largest * 100), 116)
+            drawing.width = button.own.box.width + 2
+            drawing.origin.x = drawing.width / 2
+            largest = 1
+            act(drawing, true)
+            wait(200)
+            verify(largest > 1 && largest < 1.08, largest)
+            act(drawing, false)
+        }
+        for (const motion of [null, { hover: "none", click: "none", pace: 60 }, { hover: row.hover, click: row.click, pace: 0 }]) {
+            drawing.motion = motion
+            tryVerify(function() { return still(button) }, 2000)
+            act(drawing, true)
+            wait(60)
+            verify(still(button))
+            act(drawing, false)
+        }
+    }
+
+    // However they come out, none is seen before that and each ends in its place.
+    function test_theyComeOutAsChosen_data() {
+        return ["", "each", "pop", "roll", "fade", "none"].map(function(kind) { return { tag: kind || "as the look has it", kind: kind } })
+    }
+    function test_theyComeOutAsChosen(row) {
+        for (const id of ["wizard-emerald", "knotted-wand"]) {
+            const drawing = out(id, { hover: "none", click: "none", opening: row.kind, pace: 100 }), all = [0, 1, 2]
+            // A wand makes them by its light where nothing else is chosen.
+            compare(drawing.conjured, id === "knotted-wand" && ["", "none"].includes(row.kind))
+            const rests = function(k) {
+                const at = drawing.standing(k)
+                return Math.abs(at.x) + Math.abs(at.y) + Math.abs(at.turn) < 1e-6 && Math.abs(at.scale - 1) < 1e-6 && at.opacity === 1
+            }
+            drawing.out = 1
+            compare(all.filter(rests), all)
+            // One takes a click where it is drawn, not before it is there.
+            compare(all.filter(drawing.arrived), all)
+            drawing.out = 0.05
+            compare(all.filter(drawing.arrived), [])
+            if (!drawing.opening) continue
+            drawing.out = 0
+            for (const k of all) {
+                const at = drawing.standing(k)
+                verify(at.scale < 1e-6 || at.opacity < 1e-6 || Math.abs(at.y) >= (k + 1) * drawing.step - 1e-6, row.kind + " " + k)
+            }
+            // One after another.
+            drawing.out = 0.5
+            const gone = all.map(function(k) { const at = drawing.standing(k); return at.scale * at.opacity - Math.abs(at.y) / ((k + 1) * drawing.step) })
+            verify(gone[0] !== gone[1] && gone[1] !== gone[2])
+            // Those already out stay while others follow.
+            drawing.already = 2
+            compare(all.filter(rests), [0, 1])
         }
     }
 }

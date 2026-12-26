@@ -56,6 +56,25 @@ TestCase {
         Window { width: 1000; height: 400; visible: true; color: "#1b2333" }
     }
 
+    // Pictures lit finer than they are shown.
+    Component {
+        id: finerComponent
+        DecorationBaker {
+            id: finerBaker
+            property real long: 900
+            // What was there each time there was something new to show.
+            property var seen: []
+            directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
+            path: ({ points: [{ x: 40, y: 40 }, { x: 40 + long, y: 40 }], closed: false })
+            halfWidth: 30
+            iconPlaces: []
+            ends: 2
+            animated: false
+            finer: true
+            onBaked: seen = seen.concat([{ refining: refining, frames: frames, count: frameCount, bounds: [bounds.x, bounds.y, bounds.width, bounds.height], decoration: decoration }])
+        }
+    }
+
     // A decoration made as a 3D panel's solid.
     Component {
         id: solidComponent
@@ -138,6 +157,31 @@ TestCase {
             fuzzyCompare(next.opacity, renderer.blend, 1e-6)
             verify(next.z > now.z)
         }
+    }
+
+    // A line of light in waves moves in many small steps, one picture after
+    // another with never two of them over each other, unless it goes so slowly
+    // that a step of it would be seen.
+    function test_aWaveIsSeenOnce() {
+        const geometry = rowGeometry(5)
+        const renderer = made({ decoration: "elven-vine", geometry: geometry, iconCentres: centresOn(geometry, 5) })
+        tryVerify(function() { return renderer.looping }, 120000)
+        const count = renderer.baker.frameCount, seconds = renderer.baker.loop
+        compare(count, 36)
+        renderer.sceneConcealed = true
+        const even = findChild(renderer, "panel-decoration-lights")
+        verify(renderer.stepped && even)
+        for (const at of [3.25, 4.6, count - 0.5]) {
+            renderer.clock = seconds * at / count
+            compare(renderer.frameA, Math.floor(at))
+            compare(renderer.evenShare, Math.floor(at) % 2 ? 0 : 1)
+            compare(renderer.oddShare, 1 - renderer.evenShare)
+            compare(even.opacity, renderer.evenShare)
+        }
+        renderer.motionSpeed = 0.3
+        verify(!renderer.stepped)
+        renderer.clock = seconds * 3.25 / count
+        fuzzyCompare(renderer.oddShare, 0.75, 1e-6)
     }
 
     // On a panel Plasma holds, the hilt is taken hold of where it is drawn,
@@ -1122,6 +1166,33 @@ TestCase {
     // A free row split into segments draws its segments' own strips and no
     // decoration: nobody sits in its seat, no gap is kept for its hilt and
     // the icons have their tiles. A bar in segments wears it.
+    // Where a bar's launcher or power button is the head, no icon sits on it:
+    // the one put there stands in the row. Elsewhere the head has its seat.
+    function test_theSeatIsForAnIconOrAButton_data() {
+        return [{ tag: "no buttons", pieces: [], seat: true },
+                { tag: "buttons on the head", pieces: [{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }], seat: false },
+                { tag: "buttons at the ends", pieces: [{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }],
+                  held: "both", seat: true }]
+    }
+    function test_theSeatIsForAnIconOrAButton(data) {
+        const window = createTemporaryObject(windowComponent, testCase)
+        const bar = createTemporaryObject(sceneComponent, window.contentItem, {
+            x: 40, y: 160, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" },
+            surfaceSpanBefore: 120, surfaceSpanAfter: 120, surfaceSpanThickness: 60, hiltPieces: JSON.stringify(data.pieces),
+            panelDefinition: sceneDefinition({ panelDecoration: "raptor-hull", panelDecorationSeat: "org.example.2",
+                                               panelDecorationButtons: data.held || "" }) })
+        verify(bar)
+        tryVerify(function() { return bar.surfaceItem ? bar.surfaceItem.decorationReady : true }, 30000)
+        tryCompare(bar, "decorationSeatAvailable", data.seat, 30000)
+        compare(bar.seatedIndex, data.seat ? 2 : -1)
+        compare(bar.rowEntryCount, data.seat ? 5 : 6)
+        if (data.seat)
+            tryVerify(function() { return bar.decorationSeat !== null }, 30000)
+        else
+            compare(bar.decorationSeat, null)
+        tryVerify(function() { return Number(bar.entryGeometryAt(2).trackVisibility) > 0 }, 5000, "it is seen")
+    }
+
     function test_aFreeRowInSegmentsWearsNoDecoration() {
         const segments = [{ id: "main", order: 0, background: "inherited", corners: "inherited", padding: -1,
                             spacing: -1, presentation: "open", motionProfile: "" }]
@@ -1224,6 +1295,36 @@ TestCase {
         compare(scene.visualPanel.baker.decorationData.contour.parts.length, 0)
         tryVerify(function() { return scene.visualPanel.rendererReady }, 30000)
         compare(scene.visualPanel.errorReason, "")
+    }
+
+    // A large picture is shown plain first and finer once that is made, in its
+    // place; a small one is finer at once, and so is one on a fine screen, where
+    // no more is made. A loop's frames are all of them plain or all finer, and
+    // another look asked for meanwhile has none of the last one's.
+    function test_plainFirstThenFiner_data() {
+        return [
+            { tag: "large", values: { decoration: "wizard-emerald" }, refining: [true, false] },
+            { tag: "small", values: { decoration: "wizard-emerald", long: 60, halfWidth: 14 }, refining: [false] },
+            { tag: "fine screen", values: { decoration: "wizard-emerald", scale: 2 }, refining: [false] },
+            { tag: "loop", values: { decoration: "elven-vine", long: 300, halfWidth: 14, animated: true }, refining: [true, true, false] },
+            { tag: "changed", values: { decoration: "wizard-emerald" }, then: "racing-broom", refining: [true, true, false] }
+        ]
+    }
+    function test_plainFirstThenFiner(row) {
+        const baker = createTemporaryObject(finerComponent, testCase, row.values)
+        if (row.then) {
+            tryVerify(function() { return baker.seen.length === 1 }, 30000)
+            baker.decoration = row.then
+        }
+        tryVerify(function() { return baker.seen.length >= row.refining.length && !baker.busy && !baker.refining }, 60000)
+        wait(100)
+        compare(baker.error, "")
+        compare(JSON.stringify(baker.seen.map(function(one) { return one.refining })), JSON.stringify(row.refining))
+        const last = baker.seen[baker.seen.length - 1]
+        compare(last.frames, last.count)
+        verify(row.tag !== "loop" || last.count > 1)
+        for (const one of baker.seen) if (one.decoration === last.decoration) compare(one.bounds, last.bounds)
+        compare(last.decoration, row.then || row.values.decoration)
     }
 
     function test_unknownDecorationDrawsNothing() {

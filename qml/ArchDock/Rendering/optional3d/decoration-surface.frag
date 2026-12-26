@@ -55,7 +55,11 @@ float softStep(float v, float lo, float hi, float width)
 // y up, z toward the viewer).
 float studio(vec3 r)
 {
-    float softbox = softStep(r.y, 0.58, 1.05, 0.08) * softStep(r.x, -0.5, 0.5, 0.14);
+    // (The softbox is arched: a bright rim runs on where its edge slopes, and
+    // fades out where that turns down to the side.)
+    float lean = length(r.xy);
+    float arch = clamp((r.y / max(lean, 1e-4) - 0.15) / 0.5, 0.0, 1.0);
+    float softbox = softStep(lean, 0.58, 1.05, 0.08) * arch * arch;
     float strip = softStep(-r.x, 0.72, 1.1, 0.05) * softStep(r.y, -0.3, 0.55, 0.1);
     return 0.02 + 3.2 * softbox + 1.4 * strip + 0.16 * clamp(-r.y - 0.2, 0.0, 1.0);
 }

@@ -41,6 +41,8 @@ Item {
     readonly property var panelHologram: HologramLook.settings(sceneParameters, "Panel")
     readonly property var panelHologramColours: HologramLook.colours(sceneParameters, "Panel")
     readonly property bool panelHologramDrawn: panelHologram.on && !true3DReady
+    // What draws it so, for what else is on the panel.
+    readonly property Component panelHologramLayer: panelHologramEffect
     // It rests on a closed panel that has faded out (its Split collapse).
     readonly property bool panelFadedOut: motionTracks && motionTracks.surface
         ? Number(motionTracks.surface.opacity) <= 0 : false
@@ -153,6 +155,12 @@ Item {
     property real decorationSpeed: 1
     // How much of its blades of light is out of their hilt (PanelScene.bladesOut).
     property real bladesOut: 1
+    // How a bar's buttons on it move (PanelScene.buttonMotion).
+    property var buttonMotion: null
+    property int buttonPointed: -1
+    property int buttonPressed: -1
+    property var buttonsOut: null
+    property int buttonOpened: -1
     property string decorationEdge: ""
     property var iconCentres: []
     // In an Arch Dock bar, the bar's own window in this item's pixels, which
@@ -722,6 +730,11 @@ Item {
             animated: root.decorationAnimated
             motionSpeed: root.decorationSpeed
             bladesOut: root.bladesOut
+            buttonMotion: root.buttonMotion
+            buttonPointed: root.buttonPointed
+            buttonPressed: root.buttonPressed
+            buttonsOut: root.buttonsOut
+            buttonOpened: root.buttonOpened
             edge: root.decorationEdge
             barWindow: root.decorationWindow
             barHiltAt: root.decorationHiltAt

@@ -20,6 +20,8 @@
 #include <QPainter>
 #include <QtTest>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 
@@ -67,7 +69,7 @@ QColor pixel(const DecorationBake &bake, const QString &layer, QPointF scenePoin
 {
     const QImage image = bake.layers.value(layer);
     const QPoint at = QPoint(int((scenePoint.x() - bake.bounds.x()) * bake.scale), int((scenePoint.y() - bake.bounds.y()) * bake.scale))
-                      - bake.rects.value(layer).topLeft();
+                      - bake.rects.value(layer).toRect().topLeft();
     return image.isNull() || !image.rect().contains(at) ? QColor(0, 0, 0, 0) : QColor::fromRgba(image.pixel(at));
 }
 
@@ -110,7 +112,7 @@ private slots:
         painter.fillRect(out.rect(), background);
         painter.drawImage(0, 0, bake.layers.value(QStringLiteral("base")));
         for (auto it = bake.layers.cbegin(); it != bake.layers.cend(); ++it)
-            if (it.key() != QLatin1String("base")) painter.drawImage(bake.rects.value(it.key()).topLeft(), it.value());
+            if (it.key() != QLatin1String("base")) painter.drawImage(bake.rects.value(it.key()).toRect().topLeft(), it.value());
         painter.end();
         QVERIFY(out.save(QString::fromLocal8Bit(parts.value(1))));
     }
@@ -194,6 +196,287 @@ private slots:
         QVERIFY2(edge.alpha() > 240 && edge.green() > 2 * edge.red(), qPrintable(edge.name(QColor::HexArgb)));
     }
 
+    // A picture cut out by its own outline (a leaf's) lies on its element as
+    // that is turned: hung the other way up, or at an angle, all of it turns.
+    void aCutOutPictureTurnsWithItsElement()
+    {
+        const auto lit = [](const QTransform &turn) {
+            QList<QPointF> corners;
+            // Its lower edge first, as ContourFrames has them.
+            for (const QPointF &corner : {QPointF(-33, 45), QPointF(33, 45), QPointF(33, -45), QPointF(-33, -45)})
+                corners.append(turn.map(corner) + QPointF(120, 80));
+            const QJsonObject leaf{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("part")},
+                                   {QStringLiteral("rings"), QJsonArray{ring(corners)}},
+                                   {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("leaf-oak")},
+                                       {QStringLiteral("fit"), true}, {QStringLiteral("cut"), true}}}};
+            return bakeDecoration(sceneOf({leaf}, QRect(0, 0, 240, 160)), materials(), 1);
+        };
+        const auto shown = [](const DecorationBake &bake, QPointF at) {
+            const QColor colour = pixel(bake, QStringLiteral("base"), at);
+            return colour.alpha() > 200 && colour.red() + colour.green() + colour.blue() > 60;
+        };
+        const DecorationBake upright = lit({});
+        QVERIFY2(upright.error.isEmpty(), qPrintable(upright.error));
+        for (const QTransform &turn : {QTransform().rotate(180), QTransform().rotate(90), QTransform().rotate(-26)})
+        {
+            const DecorationBake turned = lit(turn);
+            int same = 0, all = 0, leaf = 0;
+            for (int x = -30; x <= 30; x += 3)
+                for (int y = -42; y <= 42; y += 3)
+                {
+                    const bool was = shown(upright, QPointF(120.5 + x, 80.5 + y));
+                    same += was == shown(turned, turn.map(QPointF(x, y)) + QPointF(120.5, 80.5));
+                    leaf += was;
+                    ++all;
+                }
+            QVERIFY2(leaf > all / 4 && leaf < all * 9 / 10, qPrintable(QStringLiteral("%1 of %2").arg(leaf).arg(all)));
+            QVERIFY2(same > all * 93 / 100, qPrintable(QStringLiteral("%1 of %2").arg(same).arg(all)));
+        }
+    }
+
+    // Nothing of a cut out picture that touches its one side is seen at the other.
+    void aCutOutPictureEndsAtItsSides()
+    {
+        for (const char *texture : {"log-end", "leaf-ivy", "leaf-oak", "leaf-plane", "leaf-round", "leaf-vine"})
+        {
+            const QRectF place(60, 30, 100, 100);
+            const QJsonObject slice{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("part")},
+                                    {QStringLiteral("rings"), QJsonArray{ring({place.bottomLeft(), place.bottomRight(), place.topRight(), place.topLeft()})}},
+                                    {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QLatin1String(texture)},
+                                        {QStringLiteral("fit"), true}, {QStringLiteral("cut"), true}}}};
+            const DecorationSurface made = decorationSurface(sceneOf({slice}, QRect(0, 0, 220, 160)), materials(), 1);
+            QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+            const QImage photo(materials() + QStringLiteral("/deco-") + QLatin1String(texture) + QStringLiteral(".png"));
+            QVERIFY(!photo.isNull());
+            // Along each side, where the photo has nothing there is nothing.
+            int seen = 0;
+            for (int k = 2; k < 98; ++k)
+                for (const QPoint &at : {QPoint(0, k), QPoint(99, k), QPoint(k, 0), QPoint(k, 99)})
+                {
+                    int own = 0;
+                    const int u = at.x() * photo.width() / 100, v = at.y() * photo.height() / 100;
+                    const int reach = 3 * std::max(photo.width(), photo.height()) / 100;
+                    for (int y = std::max(0, v - reach); y <= std::min(photo.height() - 1, v + reach); y += 2)
+                        for (int x = std::max(0, u - reach); x <= std::min(photo.width() - 1, u + reach); x += 2)
+                            own = std::max(own, qAlpha(photo.pixel(x, y)));
+                    seen += own < 8 && made.cover[std::size_t(30 + at.y()) * 220 + 60 + at.x()] > 0.03f;
+                }
+            QVERIFY2(seen == 0, qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(texture)).arg(seen)));
+        }
+    }
+
+    // Light that runs over the panel leaves the panel's own picture as it is,
+    // and the next frame of a loop then has that one again.
+    void lightRunsOverWhatStaysAsItIs()
+    {
+        QJsonObject body = rectangle(20, 40, 280, 40);
+        body.insert(QStringLiteral("role"), QStringLiteral("body"));
+        body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("leather-red")}});
+        body.insert(QStringLiteral("profile"), QStringLiteral("bevel"));
+        const auto running = [&body](double x, bool streams) {
+            QJsonObject light = glowingDot({x, 60}, QStringLiteral("lights"));
+            light.insert(QStringLiteral("streams"), streams);
+            return sceneOf({body, light}, QRect(0, 0, 320, 120));
+        };
+        const QString base = QStringLiteral("base"), lights = QStringLiteral("lights");
+        const QImage alone = bakeDecoration(sceneOf({body}, QRect(0, 0, 320, 120)), materials(), 1).layers.value(base);
+        DecorationStill still;
+        const DecorationBake first = bakeDecoration(running(100, true), materials(), 1, 3'000'000, {}, {}, &still);
+        const DecorationBake next = bakeDecoration(running(150, true), materials(), 1, 3'000'000, {}, {}, &still);
+        QCOMPARE(first.layers.value(base), alone);
+        QCOMPARE(next.layers.value(base), alone);
+        QCOMPARE(next.layers.value(base).cacheKey(), first.layers.value(base).cacheKey());
+        // The light itself is as it is alone, wherever it is.
+        QCOMPARE(next.layers.value(lights), bakeDecoration(running(150, true), materials(), 1).layers.value(lights));
+        QVERIFY(pixel(next, lights, {150, 60}).lightness() > 180);
+        QCOMPARE(pixel(next, lights, {100, 60}).alpha(), 0);
+        // One that is a part of the panel is in its picture, and that is lit again.
+        const DecorationBake part = bakeDecoration(running(150, false), materials(), 1, 3'000'000, {}, {}, &still);
+        QVERIFY(part.layers.value(base) != alone);
+        QCOMPARE(part.layers.value(base), bakeDecoration(running(150, false), materials(), 1).layers.value(base));
+        // It shines past the panel's edge too.
+        QJsonObject beside = glowingDot({310, 60}, lights);
+        beside.insert(QStringLiteral("streams"), true);
+        QVERIFY(pixel(bakeDecoration(sceneOf({body, beside}, QRect(0, 0, 340, 120)), materials(), 1), lights, {310, 60}).lightness() > 180);
+    }
+
+    // The window a bar is seen through never cuts its shadow off in a line.
+    void aShadowIsGoneBeforeTheWindowEnds()
+    {
+        QJsonObject body = rectangle(20, 20, 200, 40);
+        body.insert(QStringLiteral("role"), QStringLiteral("body"));
+        body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#c03030")}});
+        QJsonObject scene = sceneOf({body}, QRect(0, 0, 240, 100));
+        const QString base = QStringLiteral("base");
+        const int whole = pixel(bakeDecoration(scene, materials(), 1), base, {120, 64}).alpha();
+        QVERIFY2(whole > 20, qPrintable(QString::number(whole)));
+        scene.insert(QStringLiteral("clip"), QJsonObject{{QStringLiteral("x"), 0}, {QStringLiteral("y"), 0}, {QStringLiteral("width"), 240},
+                                                         {QStringLiteral("height"), 66}, {QStringLiteral("fade"), 1}});
+        const DecorationBake seen = bakeDecoration(scene, materials(), 1);
+        const int left = pixel(seen, base, {120, 64}).alpha();
+        QVERIFY2(left < whole / 3, qPrintable(QStringLiteral("%1 of %2").arg(left).arg(whole)));
+        QCOMPARE(pixel(seen, base, {120, 40}).alpha(), 255);
+        QCOMPARE(pixel(seen, base, {120, 57}).alpha(), 255);
+    }
+
+    // Nor is a light's glow: it has died out where the window ends, and is as
+    // round as before nearer to the light.
+    void aGlowIsGoneBeforeTheWindowEnds()
+    {
+        const QString lights = QStringLiteral("lights");
+        QJsonObject light = glowingDot({120, 40}, lights);
+        light.insert(QStringLiteral("radius"), 6);
+        light.insert(QStringLiteral("glowGain"), 3.5);
+        QJsonObject scene = sceneOf({light}, QRect(0, 0, 240, 100));
+        const int whole = pixel(bakeDecoration(scene, materials(), 1), lights, {120, 26}).alpha();
+        scene.insert(QStringLiteral("clip"), QJsonObject{{QStringLiteral("x"), 0}, {QStringLiteral("y"), 22}, {QStringLiteral("width"), 240},
+                                                         {QStringLiteral("height"), 78}, {QStringLiteral("fade"), 1}});
+        const DecorationBake seen = bakeDecoration(scene, materials(), 1);
+        const int edge = pixel(seen, lights, {120, 26}).alpha();
+        QVERIFY2(whole > 12 && edge < 0.4 * whole, qPrintable(QStringLiteral("%1 of %2").arg(edge).arg(whole)));
+        const int up = pixel(seen, lights, {120, 32}).alpha(), aside = pixel(seen, lights, {128, 40}).alpha();
+        QVERIFY2(aside > 0 && std::abs(up - aside) < 0.45 * aside, qPrintable(QStringLiteral("%1 above, %2 beside").arg(up).arg(aside)));
+    }
+
+    // What grew out of another part is one piece with it: at its root nothing
+    // of its outline is seen in that, and past it it is as it would be alone.
+    void aShootIsOnePieceWithItsTrunk()
+    {
+        QJsonObject trunk = rectangle(20, 90, 240, 50);
+        trunk.insert(QStringLiteral("profile"), QStringLiteral("cylinder"));
+        QJsonObject shoot = rectangle(125, 20, 18, 90);
+        shoot.insert(QStringLiteral("role"), QStringLiteral("part"));
+        shoot.insert(QStringLiteral("profile"), QStringLiteral("tube"));
+        shoot.insert(QStringLiteral("stack"), true);
+        QJsonObject grown = shoot;
+        grown.insert(QStringLiteral("grown"), QJsonObject{{QStringLiteral("at"), QJsonArray{134, 110}}, {QStringLiteral("reach"), 24}});
+        const auto lit = [](const QJsonArray &elements) { return bakeDecoration(sceneOf(elements, QRect(0, 0, 280, 160)), materials(), 1); };
+        const DecorationBake alone = lit({trunk}), laid = lit({trunk, shoot}), one = lit({trunk, grown});
+        QVERIFY2(one.error.isEmpty(), qPrintable(one.error));
+        const QString base = QStringLiteral("base");
+        // How much the two pictures differ along a line across the shoot.
+        const auto apart = [&base](const DecorationBake &a, const DecorationBake &b, int y) {
+            int most = 0;
+            for (int x = 118; x < 150; ++x)
+                most = std::max(most, std::abs(pixel(a, base, QPointF(x, y)).lightness() - pixel(b, base, QPointF(x, y)).lightness()));
+            return most;
+        };
+        QVERIFY2(apart(laid, alone, 108) > 25, "laid on it, it is seen there");
+        QVERIFY2(apart(one, alone, 108) < 10, qPrintable(QString::number(apart(one, alone, 108))));
+        QVERIFY2(apart(one, laid, 45) < 4, qPrintable(QString::number(apart(one, laid, 45))));
+    }
+
+    // A trunk that divides into limbs has no step where a thin one leaves it:
+    // it is as round as it is thick everywhere, and as high in its middle.
+    void aTrunkDividesWithoutAStep()
+    {
+        QJsonObject wood = rectangle(20, 50, 160, 40);
+        QJsonArray rings = wood.value(QStringLiteral("rings")).toArray();
+        rings.append(ring({{150, 56}, {260, 26}, {262, 34}, {150, 72}}));
+        rings.append(ring({{150, 70}, {250, 104}, {247, 110}, {150, 88}}));
+        wood.insert(QStringLiteral("rings"), rings);
+        wood.insert(QStringLiteral("evenodd"), false);
+        wood.insert(QStringLiteral("role"), QStringLiteral("body"));
+        wood.insert(QStringLiteral("profile"), QStringLiteral("cylinder"));
+        wood.insert(QStringLiteral("height"), 0.55);
+        QJsonObject limbs = wood;
+        limbs.insert(QStringLiteral("limbs"), true);
+        const DecorationSurface one = decorationSurface(sceneOf({limbs}, QRect(0, 0, 300, 140)), materials(), 1);
+        QVERIFY2(one.error.isEmpty(), qPrintable(one.error));
+        const auto at = [](const DecorationSurface &surface, int x, int y) { return surface.rise[std::size_t(y) * 300 + std::size_t(x)]; };
+        // Along the trunk's middle and round it, half as high as it is wide.
+        QVERIFY2(std::abs(at(one, 80, 70) - 20) < 1, qPrintable(QString::number(at(one, 80, 70))));
+        QVERIFY2(std::abs(at(one, 80, 58) - std::sqrt(20.0 * 20 - 12 * 12)) < 1.5, qPrintable(QString::number(at(one, 80, 58))));
+        // Up a limb it is lower and lower, and its steepest is at its sides.
+        QVERIFY(at(one, 200, 50) > at(one, 230, 40) && at(one, 230, 40) > at(one, 252, 33));
+        float most = 0;
+        for (int x = 60; x < 190; ++x)
+            for (int y = 40; y < 105; ++y)
+            {
+                bool deep = true;
+                for (int dy = -5; dy <= 5 && deep; ++dy)
+                    for (int dx = -5; dx <= 5 && deep; ++dx) deep = one.cover[std::size_t(y + dy) * 300 + std::size_t(x + dx)] > 0.99f;
+                if (deep) most = std::max({most, std::abs(at(one, x + 1, y) - at(one, x, y)), std::abs(at(one, x, y + 1) - at(one, x, y))});
+            }
+        QVERIFY2(most < 1.5, qPrintable(QString::number(most)));
+    }
+
+    // A bevel along a slant is one even slope: as high everywhere as it is
+    // far from the edge, with no steps in it.
+    void aBevelIsEvenAlongASlant()
+    {
+        QJsonObject body{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                         {QStringLiteral("rings"), QJsonArray{ring({{30, 40}, {270, 101}, {270, 130}, {30, 130}})}},
+                         {QStringLiteral("profile"), QStringLiteral("bevel")}, {QStringLiteral("height"), 0.4}, {QStringLiteral("bevel"), 0.25}};
+        const DecorationSurface made = decorationSurface(sceneOf({body}, QRect(0, 0, 300, 160)), materials(), 1);
+        QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+        const double length = std::hypot(240.0, 61.0), nx = -61 / length, ny = 240 / length;
+        // The slope's own height there, a pixel in from the edge being one down it.
+        double least = 0, most = 0;
+        for (int x = 60; x < 230; ++x)
+            for (int y = 50; y < 125; ++y)
+            {
+                const double away = (x + 0.5 - 30) * nx + (y + 0.5 - 40) * ny;
+                if (away < 0.8 || away > 4.5) continue;
+                const double u = (away + 1) / 6, off = made.rise[std::size_t(y) * 300 + std::size_t(x)] - 9.6 * u * u * (3 - 2 * u);
+                least = std::min(least, off);
+                most = std::max(most, off);
+            }
+        QVERIFY2(least > -0.1 && most < 0.1, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
+    }
+
+    // A thin line has no bump where it starts to curve: along the straight
+    // piece its edge pixels are covered in part, and no more of them where it
+    // bends away from there.
+    void aThinLineHasNoBumpWhereItBends()
+    {
+        QJsonArray points;
+        for (int x = 30; x <= 150; x += 3) points.append(QJsonArray{x, 50.06});
+        for (int k = 1; k <= 20; ++k)
+            points.append(QJsonArray{150 + 40 * std::sin(k * 0.075), 50.06 + 40 * (1 - std::cos(k * 0.075))});
+        for (const bool taper : {false, true})
+        {
+            const QJsonObject line{{QStringLiteral("type"), QStringLiteral("stroke")}, {QStringLiteral("role"), QStringLiteral("line")},
+                                   {QStringLiteral("points"), points}, {QStringLiteral("width"), 3.3}, {QStringLiteral("taper"), taper}};
+            const DecorationSurface made = decorationSurface(sceneOf({line}, QRect(0, 0, 220, 120)), materials(), 1);
+            QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+            const auto cover = [&](int x, int y) { return made.cover[std::size_t(y) * 220 + std::size_t(x)]; };
+            QVERIFY(cover(60, 50) > 0.99f);
+            // Along both of its edges the cover falls off or stays as it is:
+            // the line is level or narrows, and turns down.
+            for (int x = 40; x < 165; ++x)
+                QVERIFY2(cover(x + 1, 48) <= cover(x, 48) + 0.02f, qPrintable(QStringLiteral("%1: %2 after %3").arg(x).arg(cover(x + 1, 48)).arg(cover(x, 48))));
+        }
+    }
+
+    // The bright rim of polished metal runs on where its edge slopes, as
+    // bright there as along the straight piece.
+    void aBrightRimRunsOnOverASlope()
+    {
+        QJsonObject body{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                         {QStringLiteral("rings"), QJsonArray{ring({{30, 100}, {110, 100}, {170, 45}, {230, 100}, {310, 100}, {310, 150}, {30, 150}})}},
+                         {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#d8b04a")}}},
+                         {QStringLiteral("metal"), 1}, {QStringLiteral("rough"), 0.05},
+                         {QStringLiteral("profile"), QStringLiteral("bevel")}, {QStringLiteral("height"), 0.4}, {QStringLiteral("bevel"), 0.25}};
+        const DecorationBake bake = bakeDecoration(sceneOf({body}, QRect(0, 0, 340, 190)), materials(), 1);
+        QVERIFY2(bake.error.isEmpty(), qPrintable(bake.error));
+        // The brightest there is across the edge at a place along it.
+        const auto rim = [&](double x, double y, double nx, double ny) {
+            int most = 0;
+            for (double away = 1; away < 7; away += 0.5)
+                most = std::max(most, pixel(bake, QStringLiteral("base"), QPointF(x + away * nx, y + away * ny)).green());
+            return most;
+        };
+        const int level = rim(70, 100, 0, 1);
+        QVERIFY2(level > 150, qPrintable(QString::number(level)));
+        const double length = std::hypot(60.0, 55.0);
+        for (double u = 0.25; u < 0.8; u += 0.1)
+        {
+            const int up = rim(110 + 60 * u, 100 - 55 * u, 55 / length, 60 / length), down = rim(170 + 60 * u, 45 + 55 * u, -55 / length, 60 / length);
+            QVERIFY2(up > 0.8 * level && down > 0.8 * level, qPrintable(QStringLiteral("%1: %2 up, %3 down, %4 level").arg(u).arg(up).arg(down).arg(level)));
+        }
+    }
+
     // An opening leaves nothing of what lies under it, nor of its light, and
     // everything of what comes after it.
     void anOpeningClearsWhatLiesUnderIt()
@@ -259,8 +542,8 @@ private slots:
         QCOMPARE(pixel(bake, QStringLiteral("stars"), {140, 60}).alpha(), 0);
         QVERIFY(pixel(bake, QStringLiteral("blinkA"), {140, 60}).alpha() > 100);
         // A group's picture covers only as far as its light reaches.
-        const QRect whole = bake.rects.value(QStringLiteral("base"));
-        const QRect stars = bake.rects.value(QStringLiteral("stars"));
+        const QRect whole = bake.rects.value(QStringLiteral("base")).toRect();
+        const QRect stars = bake.rects.value(QStringLiteral("stars")).toRect();
         QVERIFY(whole.contains(stars));
         QVERIFY(stars.width() < whole.width());
         QCOMPARE(bake.layers.value(QStringLiteral("stars")).size(), stars.size());
@@ -320,6 +603,152 @@ private slots:
         QVERIFY2(dark < samples / 10, "the picture covers the band all the way round");
         // The hole in the middle stays clear.
         QVERIFY(pixel(bake, QStringLiteral("base"), {150, 150}).alpha() < 40);
+    }
+
+    // A picture drawn like a frieze (rows of ornament) runs along the panel
+    // on every edge, its middle row on the band's: an upright panel has what
+    // a lying one has, turned.
+    void aFriezeRunsAlongThePanel()
+    {
+        const auto band = [](bool down) {
+            QJsonObject body = down ? rectangle(20, 20, 48, 360) : rectangle(20, 20, 360, 48);
+            body.insert(QStringLiteral("role"), QStringLiteral("body"));
+            body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("gilded-porcelain")},
+                                                               {QStringLiteral("frieze"), true}, {QStringLiteral("scale"), 1}, {QStringLiteral("relief"), 0}});
+            QJsonArray points;
+            for (int k = 0; k <= 20; ++k) points.append(down ? QJsonArray{44, 20 + 18 * k} : QJsonArray{20 + 18 * k, 44});
+            return decorationSurface(sceneOf({body}, down ? QRect(0, 0, 88, 400) : QRect(0, 0, 400, 88), 24,
+                                             QJsonObject{{QStringLiteral("points"), points}, {QStringLiteral("closed"), false}}), materials(), 1);
+        };
+        const DecorationSurface lying = band(false), upright = band(true);
+        QVERIFY2(lying.error.isEmpty() && upright.error.isEmpty(), qPrintable(lying.error + upright.error));
+        // (The blue of it: the ground is white, the ornament gold.)
+        const auto blue = [](const DecorationSurface &made, int x, int y) {
+            return int(uchar(made.albedo[4 * (qsizetype(y) * made.size.width() + x) + 2])); };
+        double off = 0, least = 255, most = 0;
+        int count = 0, gold = 0;
+        for (int along = 30; along < 370; ++along)
+        {
+            int own = 0;
+            for (int across = 24; across < 64; ++across)
+            {
+                const int a = blue(lying, along, across), b = blue(upright, 87 - across, along);
+                off += std::abs(a - b);
+                least = std::min<double>(least, a);
+                most = std::max<double>(most, a);
+                own += b < 170 ? 1 : 0;
+                ++count;
+            }
+            // Somewhere across it there is ornament all along: no bare stretch.
+            if (own > 1) ++gold;
+        }
+        QVERIFY2(most - least > 80, "something is painted on it");
+        QVERIFY2(off / count < 6, qPrintable(QString::number(off / count)));
+        QVERIFY2(gold > 330, qPrintable(QString::number(gold)));
+        // The curls lie in the middle: as much ornament to the one side as to the other.
+        int above = 0, below = 0;
+        for (int along = 30; along < 370; ++along)
+            for (int across = 1; across < 20; ++across)
+            {
+                above += blue(lying, along, 44 - across) < 170 ? 1 : 0;
+                below += blue(lying, along, 43 + across) < 170 ? 1 : 0;
+            }
+        QVERIFY2(std::abs(above - below) < 0.2 * (above + below), qPrintable(QStringLiteral("%1 and %2").arg(above).arg(below)));
+    }
+
+    // A band thicker than a long picture reaches has no line where that
+    // begins again.
+    void aThickBandShowsNoLineInItsPicture()
+    {
+        QJsonObject body = rectangle(20, 20, 560, 120);
+        body.insert(QStringLiteral("role"), QStringLiteral("body"));
+        body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("nebula-pillars")},
+                                                           {QStringLiteral("strip"), true}, {QStringLiteral("relief"), 0}});
+        const DecorationSurface made = decorationSurface(sceneOf({body}, QRect(0, 0, 600, 160), 24), materials(), 1);
+        QVERIFY2(made.error.isEmpty(), qPrintable(made.error));
+        // How much a row differs from the one above it, on the whole.
+        std::vector<double> step;
+        for (int y = 24; y < 136; ++y)
+        {
+            double sum = 0;
+            for (int x = 40; x < 560; ++x)
+                for (int c = 0; c < 3; ++c)
+                    sum += std::abs(int(uchar(made.albedo[4 * (qsizetype(y) * 600 + x) + c])) - int(uchar(made.albedo[4 * (qsizetype(y - 1) * 600 + x) + c])));
+            step.push_back(sum / (520 * 3));
+        }
+        std::vector<double> sorted = step;
+        std::sort(sorted.begin(), sorted.end());
+        const double usual = sorted[sorted.size() / 2], most = sorted.back();
+        QVERIFY2(usual > 0.5 && most < 3.5 * usual, qPrintable(QStringLiteral("%1 where most are %2").arg(most).arg(usual)));
+    }
+
+    // A rod hidden at its end runs on there (`beyond`): it is lit there as it
+    // is in its middle, with no slanting cut.
+    void aRodRunsOnWhereItsEndIsHidden()
+    {
+        for (const double end : {280.0, 280.4, 280.7})
+        {
+            QJsonObject rod{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                            {QStringLiteral("rings"), QJsonArray{ring({{20, 30}, {end, 30}, {end, 70}, {20, 70}})}},
+                            {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#d0d0d0")}}},
+                            {QStringLiteral("profile"), QStringLiteral("cylinder")}, {QStringLiteral("height"), 0.55}, {QStringLiteral("rough"), 0.3}};
+            const auto rises = [&](const QJsonObject &body, int x) {
+                const DecorationSurface made = decorationSurface(sceneOf({body}, QRect(0, 0, 320, 100)), materials(), 1);
+                double off = 0;
+                for (int y = 32; y < 68; ++y)
+                    off = std::max<double>(off, std::abs(made.rise[std::size_t(y) * 320 + std::size_t(x)] - made.rise[std::size_t(y) * 320 + 150]));
+                return off;
+            };
+            QVERIFY(rises(rod, 278) > 1);
+            rod.insert(QStringLiteral("beyond"), QJsonArray{ring({{end - 2.4, 30}, {end + 24, 30}, {end + 24, 70}, {end - 2.4, 70}})});
+            const double off = rises(rod, 278);
+            QVERIFY2(off < 0.1, qPrintable(QStringLiteral("%1: %2").arg(end).arg(off)));
+        }
+    }
+
+    // Lit finer than shown and averaged, a picture lies where it did, its
+    // edges as covered as they are, and no pixel stands out.
+    void averagedPicturesStayWhereTheyAre()
+    {
+        const auto body = [](double x) {
+            QJsonObject own{{QStringLiteral("type"), QStringLiteral("fill")}, {QStringLiteral("role"), QStringLiteral("body")},
+                            {QStringLiteral("rings"), QJsonArray{ring({{x, 30}, {150, 30}, {150, 70}, {x, 70}})}},
+                            {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#808080")}}}};
+            return sceneOf({own, glowingDot({100, 50}, QStringLiteral("lights"))}, QRect(0, 0, 200, 101));
+        };
+        double before = -1;
+        for (double x = 50; x < 51.05; x += 0.1)
+        {
+            const DecorationBake fine = averaged(bakeDecoration(body(x), materials(), 2, 12'000'000), 2);
+            QVERIFY2(fine.error.isEmpty(), qPrintable(fine.error));
+            QCOMPARE(fine.scale, 1.0);
+            QCOMPARE(fine.layers.value(QStringLiteral("base")).size(), QSize(200, 101));
+            // The further in the edge, the less of its pixels it covers, evenly.
+            double cover = 0;
+            for (double px = 48.5; px < 54; ++px) cover += pixel(fine, QStringLiteral("base"), {px, 50}).alphaF();
+            if (before >= 0) QVERIFY2(before - cover > 0.03 && before - cover < 0.17, qPrintable(QStringLiteral("%1: %2 after %3").arg(x).arg(cover).arg(before)));
+            before = cover;
+        }
+        const DecorationBake once = bakeDecoration(body(50), materials(), 1), fine = averaged(bakeDecoration(body(50), materials(), 2, 12'000'000), 2);
+        QCOMPARE(fine.layers.keys().size(), once.layers.keys().size());
+        // The light's middle is where it was, with as much light round it.
+        const auto weight = [](const DecorationBake &bake) {
+            const QImage light = bake.layers.value(QStringLiteral("lights"));
+            const QPoint corner = bake.rects.value(QStringLiteral("lights")).toRect().topLeft();
+            double sum = 0, x = 0, y = 0;
+            for (int row = 0; row < light.height(); ++row)
+                for (int column = 0; column < light.width(); ++column)
+                {
+                    const double own = qAlpha(light.pixel(column, row));
+                    sum += own;
+                    x += own * (corner.x() + column + 0.5);
+                    y += own * (corner.y() + row + 0.5);
+                }
+            return std::array<double, 3>{sum, x / sum, y / sum};
+        };
+        const auto a = weight(once), b = weight(fine);
+        QVERIFY2(std::abs(a[1] - b[1]) < 0.3 && std::abs(a[2] - b[2]) < 0.3, qPrintable(QStringLiteral("%1, %2 after %3, %4").arg(b[1]).arg(b[2]).arg(a[1]).arg(a[2])));
+        QVERIFY2(std::abs(b[0] / a[0] - 1) < 0.1, qPrintable(QString::number(b[0] / a[0])));
     }
 
     void driftMovesThePictureAlongTheBand()

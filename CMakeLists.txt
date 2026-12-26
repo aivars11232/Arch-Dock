@@ -221,6 +221,9 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     renderers/PanelDecoration2D.qml
     renderers/StandPiece2D.qml
     renderers/HiltButtons2D.qml
+    renderers/ButtonPictures.qml
+    renderers/ButtonNecks.qml
+    renderers/GrowingScroll.qml
     renderers/PanelSkin2D.qml
     renderers/PanelSkinLayer2D.qml
     renderers/PanelBaked25D.qml)
@@ -2041,6 +2044,12 @@ if(BUILD_TESTING)
             -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_DecorationScene.qml)
   set_tests_properties(decoration-scene-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  add_test(NAME contour-lines-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_ContourLines.qml)
+  set_tests_properties(contour-lines-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_test(NAME panel-decoration-test
     COMMAND $<TARGET_FILE:Qt6::qmltestrunner>

@@ -7,7 +7,8 @@ import ArchDock.Decorations 1.0
 // blade of light's hilt, or on any other panel decoration: pieces like that
 // one, joined to it and to each other, in a line `way`, lit as it is
 // (DecorationScene.buttonsOut). They slide out of it, the last of them first,
-// and back in; a wand's light makes them where they are, one after another.
+// and back in, a wand's light making them where they are, one after another;
+// or as the viewer has chosen (`motion.opening`).
 Item {
     id: root
     objectName: "hilt-buttons"
@@ -21,20 +22,74 @@ Item {
     property real buttonSize: 0
     // Whether they hold to the one they come out of.
     property bool joined: true
+    // The scroll of the look that runs over that one (DecorationScene.buttonPlaces,
+    // `scroll`, and `s`, how far in from the panel's end that one is, and
+    // `toEnd`, how far it is from that one to the bar's; null for none), which
+    // grows taller with them (GrowingScroll); and how far from that one's
+    // middle the bar's window reaches, which draws it that far, and what joins
+    // them to that one.
+    property var scrollOver: null
+    property real barEdge: 0
+    readonly property var scrollChoice: {
+        if (!scrollOver || !joined || !possible) return null
+        const sign = scrollOver.at === "end" ? 1 : -1
+        // (By whole pixels, for it to start just as it is on the panel.)
+        return Object.assign({ sign: sign, side: sign * (way.y !== 0 ? way.y : -way.x),
+                               taller: Math.round(icons.length * step * pixels) / pixels / halfWidth }, scrollOver)
+    }
+    readonly property var scroll: scrollChoice ? DecorationScene.buttonScroll(entry, scrollChoice) : null
+    // How far its upper end still is from where it is with all of them out.
+    readonly property real scrollToGo: {
+        if (!scroll) return 0
+        const share = opening === "each" || opening === "roll" ? Math.min(1, out * turns) : out
+        return scroll.taller * halfWidth * (opening === "" ? 1 - out : Math.pow(1 - share, 3))
+    }
     // Their icons, the first next to the hilt, {icon, button} each (`button`:
     // not a launcher's), and the way they come out.
     property var icons: []
     property var way: ({ x: 0, y: -1 })
     // The middle of the hilt's button in this item.
     property point origin: Qt.point(0, 0)
+    // The part of a pixel by which that is off a whole one: they are drawn that
+    // far off too, and so lie on the screen's pixels as the panel's own do.
+    property point phase: Qt.point(0, 0)
+    readonly property point corner: Qt.point(origin.x - phase.x, origin.y - phase.y)
+    // How many of the screen's pixels one of theirs is.
+    readonly property real pixels: Window.window ? Window.window.devicePixelRatio : Screen.devicePixelRatio
     // How far they are out, 0 to 1, and from where when some are already (a
     // wand's light: how far along the line it has come).
     property real out: 1
     property real outFrom: 0
+    // How they move: { hover, click, pace } as ButtonPictures has them, and
+    // `opening`, the way they come out: "" as the look does it, or one of
+    // "each", "pop", "roll" and "fade"; which one the pointer is on, and which
+    // is pressed (-1: none); how many stay out while others follow them.
+    property var motion: null
+    property int pointed: -1
+    property int pressed: -1
+    property int already: 0
+    // What draws them as light, on a holographic panel (null on any other).
+    property Component hologram: null
+    // How bright a group of lights is on the panel now (PanelDecoration2D,
+    // `ownLevels`), for theirs to go with those of the one they come out of,
+    // `piece`, and their scroll with what is left of it there; null where they
+    // do not.
+    property var levels: null
+    property int piece: 0
+    function levelOf(group) {
+        const own = !blade && levels ? levels(piece, group) : [blade ? 0 : 1, 0]
+        return own[0] + own[1]
+    }
+    function scrollLevels(group) { return levels ? levels(-1, group) : [1, 0] }
+    // Seen through as one, not one part of it through another.
+    layer.enabled: (hologram !== null || opacity < 1) && out > 0
+    layer.smooth: true
+    layer.effect: hologram
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool blade: entry !== null && Boolean(entry.hilt && entry.hilt.launcher)
-    readonly property bool conjured: entry !== null && !blade && DecorationScene.conjuresButtons(entry)
+    readonly property string opening: motion && ["each", "pop", "roll", "fade"].includes(String(motion.opening)) ? String(motion.opening) : ""
+    readonly property bool conjured: opening === "" && entry !== null && !blade && DecorationScene.conjuresButtons(entry)
     readonly property bool possible: entry !== null && (blade || buttonSize > 0) && icons.length > 0
     // How large each is, how far apart their middles are, and how far the last
     // reaches from the hilt's.
@@ -42,13 +97,62 @@ Item {
     readonly property real radius: possible ? size / 2 / halfWidth : 0
     readonly property real step: possible ? DecorationScene.buttonStep(entry, radius, way.y !== 0) * halfWidth : 0
     readonly property real reach: icons.length * step + size / 2
-    // Where they start to be seen: at the rim of the hilt's.
+    // How far all that is drawn goes beside their line, and past the last.
+    readonly property real beside: scroll ? Math.max(size / 2, scroll.beside * halfWidth) : size / 2
+    readonly property real beyond: scroll ? Math.max(0, scroll.past * halfWidth - reach) : 0
+    // Where they start to be seen: at the rim of the hilt's. What joins them to
+    // it starts at its edge there, which on a shield or a leaf is nearer its
+    // middle (`edge`); no nearer than `least`, where a window for them starts.
     readonly property real rim: size / 2 - 1
+    readonly property real least: Math.min(rim, Math.floor(size * 0.3))
+    readonly property real edge: {
+        const first = ready && !blade ? decorationBaker.buttonPictures[0] : null
+        if (!first || !first.rims) return rim
+        const own = way.x > 0 ? first.rims.right : way.x < 0 ? first.rims.left : way.y > 0 ? first.rims.down : first.rims.up
+        return own > 0 ? Math.max(least, Math.min(rim, own - 0.5)) : rim
+    }
+    // What joins them runs under the hilt's in the bar's window (ButtonNecks),
+    // where that reaches past it, as far as that does, but not under the first
+    // of them: seen through, that would show it. (Whole pixels short of that.)
+    readonly property bool necksUnder: !blade && barEdge > rim
+    readonly property real necksFrom: {
+        if (!necksUnder) return edge
+        const first = ready ? decorationBaker.buttonPictures[0] : null, own = first ? first.rims : null
+        const back = !own ? 0 : way.x > 0 ? own.left : way.x < 0 ? own.right : way.y > 0 ? own.up : own.down
+        const over = barEdge - (step - (back > 0 ? back : size / 2) - 2)
+        return over <= 0 ? barEdge : Math.max(edge, barEdge - Math.ceil(over * pixels) / pixels)
+    }
     readonly property bool ready: possible && decorationBaker.frames > 0 && decorationBaker.error.length === 0
     // Whether all of them are drawn, one having been added to those there are.
     readonly property bool allDrawn: ready && !decorationBaker.busy
     // How far one is from its place while they slide out or in.
-    readonly property real inside: conjured ? 0 : (1 - out) * (reach - rim)
+    readonly property real inside: conjured || opening !== "" ? 0 : (1 - out) * (reach - rim)
+    // Where one is on its way, each a little after another: { x, y, scale,
+    // turn, opacity } of its own.
+    readonly property real lag: 0.25
+    // How much longer all of them take than one alone.
+    readonly property real turns: 1 + Math.max(0, icons.length - already - 1) * lag
+    function standing(index) {
+        const last = opening === "each" || opening === "roll"
+        const turn = last ? icons.length - 1 - index : index - already
+        const share = index < already ? 1
+            : Math.max(0, Math.min(1, out * turns - turn * lag))
+        const smooth = 1 - Math.pow(1 - share, 3)
+        const along = opening === "each" || opening === "roll" ? -(1 - smooth) * (index + 1) * step
+            : opening === "fade" ? -(1 - smooth) * 0.4 * step : -inside
+        // A little too large before it is as large as it is.
+        const popped = share <= 0 ? 0 : 1 + 2.4 * Math.pow(share - 1, 3) + 1.4 * Math.pow(share - 1, 2)
+        return ({ x: way.x * along, y: way.y * along, scale: opening === "pop" ? popped : 1,
+                  turn: opening === "roll" && size > 0 ? along / (size / 2) * 180 / Math.PI : 0,
+                  opacity: opening === "fade" ? smooth : 1 })
+    }
+    // Whether one is drawn where it is to be, or nearly.
+    function arrived(index) {
+        if (index < already || out >= 1) return true
+        if (conjured) return out > 0.6 || (index + 0.5) * step < lightAt
+        const at = standing(index)
+        return Math.abs(at.x) + Math.abs(at.y) < 0.3 * step && at.scale > 0.6 && at.opacity > 0.6
+    }
     // How far from the rim a wand's light has come.
     readonly property real past: size * 0.35
     readonly property real lightAt: outFrom + out * (reach - rim + past - outFrom)
@@ -59,7 +163,26 @@ Item {
         return Qt.point(origin.x + way.x * far, origin.y + way.y * far)
     }
     property alias baker: decorationBaker
+    // The colours the look gives them itself, for a window to show.
+    function designedColours(decoration, choices) {
+        const made = DecorationScene.buttonSurfaces(decoration, choices) || ({})
+        return { button: made.button ? decorationBaker.colourOf(made.button) : "#808080",
+                 symbol: made.symbol ? decorationBaker.colourOf(made.symbol) : "#ffffff" }
+    }
 
+    GrowingScroll {
+        anchors.fill: parent
+        buttons: root
+        origin: root.origin
+        from: root.barEdge
+        levels: root.scrollLevels
+        visible: own !== null && root.out > 0
+    }
+    ButtonNecks {
+        buttons: root
+        origin: root.origin
+        from: root.necksFrom
+    }
     Item {
         // What is past the hilt's rim, whatever shadow they throw beside them.
         readonly property bool along: root.way.x !== 0
@@ -68,26 +191,28 @@ Item {
         y: along ? 0 : root.way.y > 0 ? root.origin.y + root.rim : Math.max(0, root.origin.y - root.rim - seen)
         width: !along ? root.width : root.way.x > 0 ? Math.min(seen, root.width - x) : Math.max(0, root.origin.x - root.rim - x)
         height: along ? root.height : root.way.y > 0 ? Math.min(seen, root.height - y) : Math.max(0, root.origin.y - root.rim - y)
-        clip: true
         visible: root.ready && root.out > 0
-        DecorationLayer {
-            x: root.origin.x - parent.x + decorationBaker.bounds.x - root.way.x * root.inside
-            y: root.origin.y - parent.y + decorationBaker.bounds.y - root.way.y * root.inside
-            width: decorationBaker.bounds.width
-            height: decorationBaker.bounds.height
-            baker: decorationBaker
-            picture: "base"
-        }
-        Repeater {
-            model: root.blade ? [] : decorationBaker.layers
-            DecorationLayer {
-                required property string modelData
-                x: root.origin.x - parent.x + decorationBaker.bounds.x - root.way.x * root.inside
-                y: root.origin.y - parent.y + decorationBaker.bounds.y - root.way.y * root.inside
+        Item {
+            id: pieces
+            anchors.fill: parent
+            // (Out, one may grow over the hilt's.)
+            clip: root.out < 1 || root.conjured
+            ButtonPictures {
+                count: root.icons.length
+                x: root.corner.x - pieces.parent.x + decorationBaker.bounds.x
+                y: root.corner.y - pieces.parent.y + decorationBaker.bounds.y
                 width: decorationBaker.bounds.width
                 height: decorationBaker.bounds.height
                 baker: decorationBaker
-                picture: modelData
+                motion: root.motion
+                pointed: root.pointed
+                pressed: root.pressed
+                size: root.size
+                room: Qt.rect(-root.corner.x, -root.corner.y, root.width, root.height)
+                way: root.way
+                lightColour: root.lightColour
+                level: root.levelOf
+                standing: root.standing
             }
         }
     }
@@ -132,14 +257,24 @@ Item {
         id: decorationBaker
         directory: Qt.resolvedUrl("..")
         decoration: root.possible ? root.decoration : ""
-        path: root.possible ? ({ points: [{ x: 0, y: 0 }, { x: root.way.x * root.reach, y: root.way.y * root.reach }],
+        path: root.possible ? ({ points: [{ x: root.phase.x, y: root.phase.y },
+                                          { x: root.phase.x + root.way.x * root.reach, y: root.phase.y + root.way.y * root.reach }],
                                  closed: false }) : null
         halfWidth: root.halfWidth
         iconPlaces: []
         choices: Object.assign({}, root.choices, {
-            hiltButtons: root.icons, hiltRadius: root.radius, hiltApart: !root.joined, down: root.way.y !== 0 })
+            hiltButtons: root.icons, hiltRadius: root.radius, hiltScroll: root.scrollChoice, hiltApart: !root.joined, down: root.way.y !== 0 })
         animated: false
         ends: 0
-        scale: root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio
+        // The halo of a scroll goes out where the bar ends, as on the panel.
+        clip: {
+            const own = root.scrollChoice, far = 100000, to = own ? Number(own.toEnd || 0) : 0
+            if (!(to > 0)) return undefined
+            const from = own.at === "end" ? -far : -to, fade = DecorationReach.barMargin * 0.75
+            return root.way.y !== 0 ? ({ x: root.phase.x + from, y: -far, width: far + to, height: 2 * far, fade: fade })
+                                    : ({ x: -far, y: root.phase.y + from, width: 2 * far, height: far + to, fade: fade })
+        }
+        scale: root.pixels
+        finer: true
     }
 }

@@ -196,17 +196,32 @@ function laidOut(input, halfWidth) {
 // where on the new line they are and, as `seats`, where they stand. A line
 // that crosses itself has no one inner side, and is left as it is.
 function leaning(laid, by) {
-    const path = laid.path, points = path.points, line = Frames.ribbon(path)
-    const along = [0], moved = []
-    let before = null
-    for (let k = 0; k < points.length; ++k) {
-        if (k > 0) along.push(along[k - 1] + Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y))
-        const at = line.frame(along[k])
-        if (before && before.nx * at.nx + before.ny * at.ny < 0) return laid
-        before = at
-        moved.push({ x: points[k].x - at.nx * by, y: points[k].y - at.ny * by })
+    const path = laid.path, points = path.points, line = Frames.ribbon(path), closed = path.closed === true
+    const round = closed ? points.concat([points[0]]) : points, along = [0], normals = []
+    let side = 0
+    for (let k = 1; k < round.length; ++k) {
+        const dx = round[k].x - round[k - 1].x, dy = round[k].y - round[k - 1].y, long = Math.hypot(dx, dy)
+        along.push(along[k - 1] + long)
+        if (!(long > 1e-9)) { normals.push(null); continue }
+        const at = line.frame((along[k] + along[k - 1]) / 2), left = at.nx * at.dy - at.ny * at.dx > 0 ? 1 : -1
+        if (side && left !== side) return laid
+        side = left
+        normals.push({ x: side * dy / long, y: -side * dx / long })
     }
-    if (path.closed === true) { along.push(line.length); moved.push(moved[0]) }
+    // Each side is moved by as much, corners to where the moved sides meet.
+    const reach = function(k, way) {
+        for (let n = 0; n < normals.length; ++n) {
+            const at = closed ? (k + way * n + 2 * normals.length) % normals.length : k + way * n
+            if (normals[at]) return normals[at]
+        }
+        return null
+    }
+    const moved = round.map(function(point, k) {
+        const before = reach(k - 1, -1), after = reach(k, 1), a = before || after, b = after || before
+        if (!a) return point
+        const x = a.x + b.x, y = a.y + b.y, over = by * Math.min(2, 2 / Math.max(1e-6, x * x + y * y))
+        return { x: point.x - x * over, y: point.y - y * over }
+    })
     const lengths = [0]
     for (let k = 1; k < moved.length; ++k)
         lengths.push(lengths[k - 1] + Math.hypot(moved[k].x - moved[k - 1].x, moved[k].y - moved[k - 1].y))
@@ -322,20 +337,24 @@ function fitted(input, halfWidth) {
     const band = bandAcross(probe, layout, input.path, halfWidth) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
     const points = input.path.points, plainly = layout.path.points
     const laid = input.path.within === true ? laidOut(input, drawn).path.points : null
-    const clear = function(to, end) {
+    // (Its buttons may have turned the look round: `other`, the end of it that
+    // is there as it was designed.)
+    const hilt = (decorationOf(input, drawn) || ({})).hilt || ({})
+    const cut = function(list, end) {
+        const from = end ? points[points.length - 1] : points[0], at = end ? list[list.length - 1] : list[0]
+        return Math.hypot(from.x - at.x, from.y - at.y)
+    }
+    const clear = function(end) {
         if (!laid) return 0
-        const cut = function(list) {
-            const from = end ? points[points.length - 1] : points[0], at = end ? list[list.length - 1] : list[0]
-            return Math.hypot(from.x - at.x, from.y - at.y)
-        }
-        const taken = cut(laid)
-        // They may stand on a part as large as a broom's bristles.
-        if (cut(plainly) > 4 * halfWidth && taken < cut(plainly) + 1) return 0
-        return taken + to / halfWidth * drawn
+        const taken = cut(laid, end), other = hilt.turned === true ? !end : end, whole = cut(plainly, other)
+        // They may stand on a part as large as a broom's bristles, but not on
+        // the cap of its handle.
+        if (whole > 4 * halfWidth && taken < whole + 1) return 0
+        return taken + Math.max((other ? band.end : band.start) / halfWidth, !other && hilt.cap > 0 ? hilt.cap + 0.12 : 0) * drawn
     }
     return { halfWidth: drawn,
              reachOut: Math.min(reach.out, band.out) / halfWidth * drawn, reachIn: Math.min(reach.in, band.in) / halfWidth * drawn,
-             clearStart: clear(band.start, false), clearEnd: clear(band.end, true),
+             clearStart: clear(false), clearEnd: clear(true),
              designedOut: reach.out / halfWidth, designedIn: reach.in / halfWidth }
 }
 
@@ -399,5 +418,6 @@ function sceneText(text, phase, halfWidth) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,
                  group: e.group || "lights" }
     })
+    if (!input.relief && (options.choices.hiltPieces || options.choices.hiltButtons)) Object.assign(scene, Scene.buttonsApart(scene))
     return JSON.stringify(scene)
 }

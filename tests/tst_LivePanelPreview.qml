@@ -498,6 +498,19 @@ TestCase {
         }
     }
 
+    // So is a tree's shoot that hangs past a bar, on every edge.
+    function test_barPictureHoldsATreesShoots() {
+        for (const edge of ["top", "bottom", "left", "right"]) {
+            const preview = createEdgePreview(edge, "bar", { panelDecoration: "old-oak-trunk" }), scene = preview.panelSceneItem
+            tryVerify(function() { return scene.barButtonsPast > 5 }, 30000, edge)
+            const down = edge === "left" || edge === "right", away = edge === "left" || edge === "top" ? 1 : -1
+            // Across, the panel and what hangs past it; along, all that is drawn.
+            const box = scene.surfaceBox, shown = scene.effectBounds, deep = 76 + scene.barButtonsPast
+            insidePreview(preview, scene, down ? Qt.rect(box.x + box.width / 2 - (away > 0 ? 38 : deep - 38), shown.y, deep, shown.height)
+                                               : Qt.rect(shown.x, box.y + box.height / 2 - (away > 0 ? 38 : deep - 38), shown.width, deep), edge)
+        }
+    }
+
     // A side panel's picture asks for its length; a top or bottom panel's, a
     // card's and a free panel's ask for nothing (they are fitted to the room).
     function test_sidePanelPictureAsksForItsHeight() {
@@ -626,7 +639,8 @@ TestCase {
         return [{ tag: "at the start", edge: "bottom", look: "plasma-blade-blue", side: "start" },
                 { tag: "at the end", edge: "bottom", look: "plasma-blade-blue", side: "end" },
                 { tag: "at a side bar's start", edge: "left", look: "plasma-blade-blue", side: "start" },
-                { tag: "in the middle", edge: "bottom", look: "twin-plasma-blade", side: "start" }]
+                { tag: "in the middle", edge: "bottom", look: "twin-plasma-blade", side: "start" },
+                { tag: "leaves at both ends", edge: "bottom", look: "elven-vine", side: "start", both: true }]
     }
     function test_barPictureKeepsItsIconsOffAHilt(data) {
         failOnWarning(/Binding loop detected/)
@@ -639,9 +653,11 @@ TestCase {
             const span = scene.barHiltSpan
             if (!span) return false
             const from = Number(span[0]) - scene.surfaceSpanBefore, to = Number(span[1]) - scene.surfaceSpanBefore
+            const last = scene.barHiltEndSpan
+            if ((last !== null) !== (data.both === true)) return false
             return to - from > 20 && scene.entryRects.every(function(rect) {
                 const start = side ? rect.y : rect.x, end = start + (side ? rect.height : rect.width)
-                return end <= from + 1 || start >= to - 1
+                return (end <= from + 1 || start >= to - 1) && (!last || end <= Number(last[0]) - scene.surfaceSpanBefore + 1)
             })
         }
         tryVerify(free, 8000, "no icon stands on the hilt")

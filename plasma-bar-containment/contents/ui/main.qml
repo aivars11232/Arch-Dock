@@ -121,6 +121,7 @@ ContainmentItem {
                           icon: root.iconWidgetPlugins.includes(plugin) ? String(child.plasmaApplet.icon || "") : "",
                           title: String(child.plasmaApplet.title || ""),
                           cap: cap, piece: root.pieceSlots.indexOf(child), button: child.sessionWidget, buttonIcon: child.hiltIcon,
+                          colour: cap ? child.pieceColour : "", symbolColour: cap ? child.pieceSymbolColour : "",
                           expanded: item.expanded === true,
                           hovered: cap && child.startPiece ? child.startPiece.hovered : child.hovered,
                           applet: child.plasmaApplet })
@@ -157,6 +158,50 @@ ContainmentItem {
         target: root.dockApplet
         property: "barWidgetMoving"
         value: root.movingSlot !== null
+    }
+    // How the buttons on the panel move (ButtonPictures), what the viewer has
+    // chosen for them, none while Plasma's own or the panel's movements are
+    // switched off; and which of them the pointer is on, and which is pressed.
+    readonly property var buttonMovement: ({ hover: String(Plasmoid.configuration.ButtonHover ?? "grow"),
+                                             click: String(Plasmoid.configuration.ButtonClick ?? "press"),
+                                             opening: String(Plasmoid.configuration.ButtonOpening ?? ""),
+                                             speed: Number(Plasmoid.configuration.ButtonSpeed) || 1 })
+    readonly property real buttonPace: Kirigami.Units.longDuration > 1 && !(launcherPlace && launcherPlace.look && launcherPlace.look.still)
+        ? Kirigami.Units.longDuration / buttonMovement.speed : 0
+    readonly property var buttonMotion: Object.assign({ pace: buttonPace }, buttonMovement)
+    readonly property int pointedPiece: editing ? -1 : pieceSlots.findIndex(slot => slot.startPiece !== null && slot.startPiece.hovered)
+    readonly property int pressedPiece: editing ? -1 : pieceSlots.findIndex(slot => slot.startPiece !== null && slot.startPiece.pressed)
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barButtonMotion !== undefined
+        target: root.dockApplet
+        property: "barButtonMotion"
+        value: root.buttonMotion
+    }
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barButtonPointed !== undefined
+        target: root.dockApplet
+        property: "barButtonPointed"
+        value: root.pointedPiece
+    }
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barButtonPressed !== undefined
+        target: root.dockApplet
+        property: "barButtonPressed"
+        value: root.pressedPiece
+    }
+    // What came out of one of them, whose scroll grows with it.
+    readonly property int openedPiece: pieceSlots.findIndex(slot => slot.session && slot.session.drawn)
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barButtonsOut !== undefined
+        target: root.dockApplet
+        property: "barButtonsOut"
+        value: root.openedPiece >= 0 ? root.pieceSlots[root.openedPiece].session.drawn : null
+    }
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barButtonOpened !== undefined
+        target: root.dockApplet
+        property: "barButtonOpened"
+        value: root.openedPiece
     }
     onPieceSlotsChanged: {
         for (const child of row.children)
@@ -208,7 +253,7 @@ ContainmentItem {
             return own
         const side = Number(launcherPlace.places[0]) > barLong / 2 ? "end" : "start"
         return Object.assign({}, own, { [side]: Math.max(Number(own[side] || 0),
-            wandButton + (pieceSlots.length - 1) * (wandButton + 38) + 6) })
+            4 + wandButton + (pieceSlots.length - 1) * (wandButton + 38) + 6) })
     }
     // The panel's ends: its start is the bar's application menu and its end
     // the system tray's button for the icons it hides (^), in any look.
@@ -226,7 +271,17 @@ ContainmentItem {
     // How far it reaches past the bar's ends.
     readonly property real wantedEndReach: dockApplet && dockApplet.barEndReach !== undefined
         ? Math.max(0, Number(dockApplet.barEndReach)) : 0
-    readonly property var shownPastRects: dockApplet && dockApplet.barShownRects ? dockApplet.barShownRects : []
+    // (Its launcher and power button too, where the look has them hang there.)
+    readonly property var shownPastRects: {
+        const own = dockApplet && dockApplet.barShownRects ? dockApplet.barShownRects : [], place = launcherPlace
+        if (!(wantedReach > 0) || !place || !place.handle || place.conjures)
+            return own
+        const size = Number(place.size), aside = ((vertical ? width : height) - size) / 2 + Number(place.across || 0)
+        return own.concat(pieceSlots.map((slot, index) => {
+            const from = pieceMiddle(index) - size / 2
+            return vertical ? Qt.rect(aside, from, size, size) : Qt.rect(from, aside, size, size)
+        }))
+    }
     readonly property var launcherPlugins: ["org.kde.plasma.kickoff", "org.kde.plasma.kicker",
         "org.kde.plasma.kickerdash"]
     // Widgets that show only their icon on a panel, as Plasma's launchers do:
@@ -283,7 +338,7 @@ ContainmentItem {
             return at
         // Next to each other from the bar's end on, each with room for its
         // edit buttons.
-        const far = wandButton / 2 + index * (wandButton + 38)
+        const far = 4 + wandButton / 2 + index * (wandButton + 38)
         return at > barLong / 2 ? barLong - far : far
     }
     // What is behind a wand's light is seen while the bar is edited, small;
@@ -302,7 +357,8 @@ ContainmentItem {
         const made = slots.map(slot => ({ key: slot.token, title: String(slot.plasmaApplet.title || ""), text: "",
                                           icon: slot.session ? slot.hiltIcon : String(slot.plasmaApplet.icon || ""),
                                           launcher: !slot.session, opens: Boolean(slot.session && slot.session.folds),
-                                          own: Boolean(slot.session && slot.session.own.open) }))
+                                          own: slot.session ? Boolean(slot.session.own[slot.pieceKey]) : slot.ownLauncherIcon,
+                                          colour: slot.pieceColour, symbolColour: slot.pieceSymbolColour }))
         return made.concat((from && from.session ? from.session.buttons : [])
             .map(button => Object.assign({}, button, { key: from.token + " " + button.key })))
     }
@@ -351,13 +407,96 @@ ContainmentItem {
             item.look = Qt.binding(() => root.launcherPlace ? root.launcherPlace.look : null)
             item.buttons = Qt.binding(() => root.conjuredButtons)
             item.most = Qt.binding(() => root.mostConjured)
+            item.motion = Qt.binding(() => root.buttonMotion)
         }
         Connections {
             target: conjurer.item
             function onVisibleChanged() { if (!conjurer.item.visible) root.conjuredFrom = null }
             function onPressed(key) { root.pressConjured(key) }
-            function onIconWanted(key, title) { root.conjuredSlot(key).session.chooseIcon(key.split(" ")[1] || "open") }
-            function onIconDropped(key) { root.conjuredSlot(key).session.setIcon(key.split(" ")[1] || "open", "") }
+            function onIconWanted(key, title) {
+                const slot = root.conjuredSlot(key)
+                if (slot)
+                    slot.chooseIcon(key.split(" ")[1] || slot.pieceKey)
+            }
+            function onIconDropped(key) {
+                const slot = root.conjuredSlot(key)
+                if (slot)
+                    slot.dropIcon(key.split(" ")[1] || slot.pieceKey)
+            }
+            function onSettingsWanted() { root.showButtonSettings() }
+        }
+    }
+    // Every button drawn on the panel, with those that come out of the power
+    // widget's, for the window that has their colours, their order and how they
+    // move: from the bar's start on, as they are seen there.
+    readonly property var seenPieces: {
+        const places = launcherPlace ? launcherPlace.places : []
+        const at = slot => Number(places[Math.min(pieceSlots.indexOf(slot), places.length - 1)]) || 0
+        return pieceSlots.slice().sort((a, b) => at(a) - at(b) || pieceSlots.indexOf(a) - pieceSlots.indexOf(b))
+    }
+    readonly property var buttonRows: {
+        const rows = []
+        for (const slot of seenPieces) {
+            const session = slot.session
+            rows.push({ token: slot.token, key: slot.pieceKey, title: String(slot.plasmaApplet.title || ""),
+                        icon: session ? slot.hiltIcon : String(slot.plasmaApplet.icon || ""), launcher: !session, sub: false,
+                        own: session ? Boolean(session.own[slot.pieceKey]) : slot.ownLauncherIcon,
+                        colour: slot.pieceColour, symbolColour: slot.pieceSymbolColour })
+            if (session && session.folds)
+                for (const button of session.buttons)
+                    rows.push(Object.assign({}, button, { token: slot.token, launcher: false, sub: true }))
+        }
+        return rows
+    }
+    function showButtonSettings() {
+        buttonSettings.active = true
+        buttonSettings.item.show()
+        buttonSettings.item.raise()
+        buttonSettings.item.requestActivate()
+    }
+    Loader {
+        id: buttonSettings
+        active: false
+        source: "ButtonSettings.qml"
+        onLoaded: {
+            item.rows = Qt.binding(() => root.bladeHilt ? root.buttonRows : [])
+            item.look = Qt.binding(() => root.launcherPlace ? root.launcherPlace.look : null)
+            item.movement = Qt.binding(() => root.buttonMovement)
+            item.pace = Qt.binding(() => root.buttonPace)
+        }
+        Connections {
+            target: buttonSettings.item
+            function onVisibleChanged() {
+                if (!buttonSettings.item.visible)
+                    Qt.callLater(() => buttonSettings.active = false)
+            }
+            function slotOf(line) { return root.pieceSlots.find(slot => slot.token === line.token) }
+            function onColoured(line, colour, symbolColour) {
+                const slot = slotOf(line)
+                if (slot)
+                    slot.colourButton(line.key, colour, symbolColour)
+            }
+            function onMoved(line, by) {
+                const slot = slotOf(line)
+                if (slot && line.sub)
+                    slot.session.moveButton(line.key, by)
+                else if (slot)
+                    root.movePiece(slot, by)
+            }
+            function onIconWanted(line) {
+                const slot = slotOf(line)
+                if (slot)
+                    slot.chooseIcon(line.key)
+            }
+            function onIconDropped(line) {
+                const slot = slotOf(line)
+                if (slot)
+                    slot.dropIcon(line.key)
+            }
+            function onMovementChosen(kind, value) {
+                Plasmoid.configuration[{ hover: "ButtonHover", click: "ButtonClick", opening: "ButtonOpening", speed: "ButtonSpeed" }[kind]] = value
+                Plasmoid.configuration.writeConfig()
+            }
         }
     }
     readonly property bool launcherAtStart: pieceSlots.length > 0 && endCaps.start > 0
@@ -535,10 +674,11 @@ ContainmentItem {
     // The widgets' text and symbols: light on a dark panel and dark on a
     // light one, as Plasma's own panels are drawn, in the desktop colour
     // scheme's own light and dark (its complementary colours, the ones
-    // Plasma puts on dark panels).
+    // Plasma puts on dark panels). On one half as light as white both read as
+    // well: below that the light ones do better.
     readonly property real panelLightness: dockApplet && dockApplet.barSurfaceLightness !== undefined
         ? Number(dockApplet.barSurfaceLightness) : -1
-    readonly property bool panelDark: panelLightness >= 0 && panelLightness < 0.42
+    readonly property bool panelDark: panelLightness >= 0 && panelLightness < 0.5
     Item {
         id: complementary
         Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
@@ -678,7 +818,11 @@ ContainmentItem {
         readonly property real along: root.roomOutsideAfter > 0
             ? (root.vertical ? root.height : root.width) + (root.roomOutsideAfter - width) / 2
             : root.roomOutsideBefore > 0 ? -(root.roomOutsideBefore + width) / 2
-            : root.vertical ? addSpot.y + (addSpot.height - height) / 2 : addSpot.x + (addSpot.width - width) / 2
+            : (root.vertical ? addSpot.y + (addSpot.height - height) / 2 : addSpot.x + (addSpot.width - width) / 2) - pieces
+        // Before the launcher or the power button that stands at that end.
+        readonly property real pieces: !root.flipped && root.addSpotLong > 0
+            && root.pieceSlots.some((slot, k) => root.bladeHilt && root.pieceMiddle(k) > root.barLong - Number(root.widgetRoom.end || 0))
+            ? Number(root.widgetRoom.end) : 0
         x: root.vertical ? (root.width - width) / 2 : along
         y: root.vertical ? along : (root.height - height) / 2
         color: Kirigami.Theme.positiveTextColor
@@ -955,6 +1099,73 @@ ContainmentItem {
             readonly property var session: sessionButtons.item
             readonly property string hiltIcon: session ? session.hiltIcon : ""
             onHiltIconChanged: root.queueWidgetPlaces()
+            // The colours chosen for the buttons drawn for it on the panel, by
+            // name, and those of the one that stands there.
+            readonly property bool drawnAsPiece: plasmaApplet !== null && (sessionWidget || root.isLauncher(slot))
+            property var ownColours: ({})
+            onDrawnAsPieceChanged: {
+                readColours()
+                if (drawnAsPiece && !Array.from(plasmaApplet.contextualActions).includes(buttonSettingsAction))
+                    plasmaApplet.contextualActions.push(buttonSettingsAction)
+            }
+            function readColours() {
+                ownColours = drawnAsPiece && typeof Plasmoid.corona.buttonColours === "function"
+                    ? Plasmoid.corona.buttonColours(plasmaApplet) : ({})
+            }
+            function colourButton(key, colour, symbolColour) {
+                Plasmoid.corona.setButtonColours(plasmaApplet, key, colour, symbolColour)
+                readColours()
+            }
+            readonly property string pieceKey: !session ? "launcher" : session.folds ? "open"
+                : session.buttons.length ? String(session.buttons[0].key) : "open"
+            readonly property string pieceColour: String((ownColours[pieceKey] || ({})).button || "")
+            readonly property string pieceSymbolColour: String((ownColours[pieceKey] || ({})).symbol || "")
+            // The icon of one of them: the application menu's is a setting of
+            // its widget's own.
+            readonly property var launcherSettings: drawnAsPiece && !sessionWidget ? plasmaApplet.configuration : null
+            readonly property string launcherIcon: launcherSettings ? String(launcherSettings.iconDefault || "start-here-kde-symbolic") : ""
+            readonly property bool ownLauncherIcon: Boolean(launcherSettings) && (launcherSettings.useCustomButtonImage === true
+                || String(launcherSettings.icon || launcherIcon) !== launcherIcon)
+            function setLauncherIcon(icon) {
+                launcherSettings.icon = icon
+                if (launcherSettings.useCustomButtonImage !== undefined)
+                    launcherSettings.useCustomButtonImage = false
+                launcherSettings.writeConfig()
+            }
+            function chooseIcon(key) {
+                if (session)
+                    session.chooseIcon(key)
+                else
+                    launcherChooser.choose()
+            }
+            function dropIcon(key) {
+                if (session)
+                    session.setIcon(key, "")
+                else
+                    setLauncherIcon(launcherIcon)
+            }
+            Loader {
+                id: launcherChooser
+                function choose() {
+                    active = true
+                    item.open()
+                }
+                active: false
+                source: "IconChooser.qml"
+                Connections {
+                    target: launcherChooser.item
+                    function onChosen(icon) { slot.setLauncherIcon(icon) }
+                }
+            }
+            onPieceColourChanged: root.queueWidgetPlaces()
+            onPieceSymbolColourChanged: root.queueWidgetPlaces()
+            PlasmaCore.Action {
+                id: buttonSettingsAction
+                text: qsTr("Colours, Order and Movement of the Buttons…")
+                icon.name: "color-management"
+                visible: root.bladeHilt && root.pieceSlots.includes(slot)
+                onTriggered: root.showButtonSettings()
+            }
             Loader {
                 id: sessionButtons
                 active: slot.sessionWidget && slot.applet !== null
@@ -967,6 +1178,10 @@ ContainmentItem {
                     handle: slot.startPiece
                     edge: Plasmoid.location
                     look: root.launcherPlace ? root.launcherPlace.look : null
+                    piece: Math.max(0, root.pieceSlots.indexOf(slot))
+                    colours: slot.ownColours
+                    motion: root.buttonMotion
+                    onSettingsWanted: root.showButtonSettings()
                 }
             }
             Binding {
@@ -993,6 +1208,7 @@ ContainmentItem {
                     id: piece
                     readonly property int index: root.pieceSlots.indexOf(slot)
                     readonly property alias hovered: pieceHover.hovered
+                    readonly property alias pressed: piecePress.active
                     visible: index >= 0
                     readonly property real along: Math.max(0, root.bladeHilt ? root.pieceMiddle(index) - width / 2
                         : root.drawnAt((root.endCaps.start - width) / 2, width))
@@ -1014,6 +1230,11 @@ ContainmentItem {
                     HoverHandler {
                         id: pieceHover
                         onHoveredChanged: root.queueWidgetPlaces()
+                    }
+                    // Only watched: the press is the button's own.
+                    PointHandler {
+                        id: piecePress
+                        acceptedButtons: Qt.LeftButton
                     }
                     onXChanged: root.queueWidgetPlaces()
                     onYChanged: root.queueWidgetPlaces()
@@ -1519,6 +1740,18 @@ ContainmentItem {
                 slot.destroy()
         }
     }
+    Connections {
+        target: Plasmoid.corona
+        ignoreUnknownSignals: true
+        function onWidgetSettingsReturned(applet) {
+            const slot = root.slotOf(applet)
+            if (!slot)
+                return
+            slot.readColours()
+            if (slot.session)
+                slot.session.readIcons()
+        }
+    }
     Component.onCompleted: {
         for (const applet of Plasmoid.applets)
             root.place(applet)
@@ -1697,8 +1930,7 @@ ContainmentItem {
         const size = (onPiece ? moving.preferredAlong : root.vertical ? moving.height : moving.width) + moving.editRoom
         // Where it would stand as the bar's first, past a hilt there.
         const low = Math.max(root.alongStart, root.leadOf(moving, true, capHeld, 0))
-        const high = Math.min(root.alongEnd, moving.group && root.flipped ? root.barLong - root.groupLead
-            : root.barLong - root.addSpotLong - root.clearOf(moving, "End"))
+        const high = root.barLong - root.addSpotLong - root.roomAfter(moving, true)
         const fits = start => start >= low - 0.5 && start + size <= high + 0.5
             && !spans.some(span => start < span.end + roomBefore(moving) - 0.5
                 && start + size > span.start - roomBefore(span.slot) + 0.5)
@@ -1751,14 +1983,38 @@ ContainmentItem {
         const to = middles.findIndex(middle => Math.abs(pointer - middle) <= half)
         if (to < 0 || to === from)
             return null
+        const at = middles[to] + (middles[to] > middles[from] ? half : -half)
         // One at each end: they change ends.
-        if (root.launcherPlace.both)
-            return { changeEnds: true, free: false, sequence: [], at: middles[to] + (to > from ? half : -half) }
-        pieces.splice(from, 1)
+        if (root.atOtherEnds(from, to))
+            return { changeEnds: true, free: false, sequence: [], at: at }
+        return { free: false, sequence: root.pieceOrder(moving, to, spans.map(span => span.slot)), gaps: root.appletGaps, at: at }
+    }
+    // Whether two of them stand at the look's two ends: the launcher at one,
+    // and at the other the power button and the user switcher.
+    function atOtherEnds(one, other) {
+        return root.launcherPlace.both === true && root.isLauncher(root.pieceSlots[one]) !== root.isLauncher(root.pieceSlots[other])
+    }
+    // The bar's order with one of them moved to the place of another; `others`:
+    // what stands along the bar beside them.
+    function pieceOrder(moving, to, others) {
+        const pieces = root.pieceSlots.filter(slot => slot !== moving)
         pieces.splice(to, 0, moving)
-        const sequence = root.pieceSlots.concat(spans.map(span => span.slot)).sort((a, b) => a.place - b.place)
+        return root.pieceSlots.concat(others).sort((a, b) => a.place - b.place)
             .map(slot => root.pieceSlots.includes(slot) ? pieces.shift() : slot)
-        return { free: false, sequence: sequence, gaps: root.appletGaps, at: middles[to] + (to > from ? half : -half) }
+    }
+    // The same from the window that has their order: `by` so many places on, or
+    // back, as they are seen.
+    function movePiece(slot, by) {
+        const to = pieceSlots.indexOf(seenPieces[seenPieces.indexOf(slot) + by])
+        if (to < 0 || by === 0 || !pieceSlots.includes(slot))
+            return
+        if (launcherPlace && root.atOtherEnds(pieceSlots.indexOf(slot), to)) {
+            applyPlan(slot, { changeEnds: true })
+            return
+        }
+        const others = Array.from(row.children).filter(child => child.token && !child.takesNoRoom && child.visible
+                                                                && !pieceSlots.includes(child))
+        applyPlan(slot, { sequence: pieceOrder(slot, to, others), gaps: appletGaps })
     }
     // Keeps where a moved widget or group landed: the arrangement along the
     // bar, everything's free room, and a widget's place in the bar's record,

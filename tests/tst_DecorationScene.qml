@@ -101,6 +101,12 @@ TestCase {
         compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("starship-red-core")), 0)
         compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("carina-nebula")), 12)
         compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("alien-hud")), 24)
+        // A line of light in waves goes no farther aside from one frame to the
+        // next than it is wide; small waves need no more frames.
+        compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("elven-vine")), 36)
+        compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("ocean-tide")), 24)
+        compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("volcanic-rift")), 12)
+        compare(DecorationScene.motionFrames(DecorationCatalogue.decoration("warp-nacelle")), 12)
         verify(DecorationScene.motionLoop(DecorationCatalogue.decoration("carina-nebula")) > 0)
         for (const id of ["carina-nebula", "quantum-wave", "oak-branch", "wizards-map", "alien-hud", "floating-candles"]) {
             const decoration = DecorationCatalogue.decoration(id)
@@ -110,6 +116,36 @@ TestCase {
             }
             compare(at(0), at(1), id + " meets itself")
             verify(at(0) !== at(0.25), id + " moves")
+        }
+    }
+
+    // A line in waves on a panel that runs to a point ends in its tip at every
+    // moment, and nowhere on the way there runs out past the panel.
+    function test_aWaveEndsInTheTip_data() {
+        return DecorationCatalogue.decorations.filter(function(d) {
+            const ends = d.contour.ends || {}
+            return ends.kind === "point" && (d.contour.lines || []).some(function(l) { return l.kind === "wave" })
+        }).map(function(d) { return { tag: d.id, id: d.id } })
+    }
+    function test_aWaveEndsInTheTip(row) {
+        const decoration = DecorationCatalogue.decoration(row.id), line = bar(), half = 26
+        const y = line.points[0].y, from = line.points[0].x, to = line.points[line.points.length - 1].x
+        for (let k = 0; k < 8; ++k) {
+            const scene = DecorationScene.scene(decoration, line, half, [], { step: 2, phase: k / 8 })
+            const waves = scene.elements.filter(function(e) { return e.kind === "wave" })
+            verify(waves.length > 0)
+            const body = scene.elements.find(function(e) { return e.role === "body" }), edge = body.rings[0]
+            for (const wave of waves) {
+                verify(wave.streams, "light over the panel")
+                const first = wave.points[0], last = wave.points[wave.points.length - 1]
+                verify(Math.hypot(first[0] - from, first[1] - y) < 0.6 && Math.hypot(last[0] - to, last[1] - y) < 0.6,
+                       JSON.stringify([k, first, last]))
+                for (const p of wave.points) {
+                    const near = edge.filter(function(q) { return Math.abs(q[0] - p[0]) < 3 }).map(function(q) { return q[1] })
+                    verify(near.length && p[1] > Math.min.apply(null, near) - 1 && p[1] < Math.max.apply(null, near) + 1,
+                           "on the panel at " + JSON.stringify(p) + ", " + k)
+                }
+            }
         }
     }
 
@@ -261,7 +297,7 @@ TestCase {
         }
         const path = { points: LayoutEngine.surface("radial", box, 0, 6).points, closed: false }
         const input = { decoration: id, path: path, slots: DecorationScene.slotsOnPath(path, icons), ends: 2.5, relief: true }
-        return { box: box, icons: icons, scene: JSON.parse(DecorationJob.sceneText(JSON.stringify(input), -1, size / 1.7)) }
+        return { box: box, icons: icons, scene: together(JSON.parse(DecorationJob.sceneText(JSON.stringify(input), -1, size / 1.7))) }
     }
 
     // A radial panel's arc is nearly round: a small one's band is joined into
@@ -720,6 +756,14 @@ TestCase {
         }
     }
 
+    // A scene with its buttons' own parts among the others again
+    // (DecorationScene.buttonsApart).
+    function together(made) {
+        made.elements = [].concat.apply(made.elements.filter(function(e) { return e.owner === undefined }),
+                                        (made.apart || []).map(function(button) { return button.elements }))
+        return made
+    }
+
     // The power widget's others come out of its button in a line, each a piece
     // like it, joined by necks, and nothing of the blade with them.
     function test_buttonsComeOutOfAHilt() {
@@ -729,8 +773,8 @@ TestCase {
             // Up from the middle of the hilt's.
             const path = { points: [{ x: 0, y: 0 }, { x: 0, y: -3 * step - size / 2 }], closed: false }
             const own = { hiltButtons: ["symbol", "whole", "round"].map(function(kind) { return { icon: "a", kind: kind } }), hiltEnd: row.end }
-            const out = JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, path: path, slots: [], halfWidth: 26,
-                                                                            ends: 0, choices: own }), -1, 26))
+            const out = together(JSON.parse(DecorationJob.sceneText(JSON.stringify({ decoration: row.id, path: path, slots: [], halfWidth: 26,
+                                                                            ends: 0, choices: own }), -1, 26)))
             compare(out.elements.filter(function(e) { return e.role !== "part" }).length, 0, name + ": nothing of the blade")
             compare(out.blades.length, 0, name)
             const found = iconsOf(out.elements)
@@ -746,6 +790,9 @@ TestCase {
             compare(necks.length, 3, name)
             fuzzyCompare(reachOf(necks[0], 1)[1], -size / 2 + 0.1 * 26, 0.3, name)
             fuzzyCompare(reachOf(necks[0], 1)[0], -step + size / 2 - 0.1 * 26, 0.3, name)
+            // Nothing reaches out of one that stands by itself.
+            const alone = DecorationScene.buttonsOut(blade, Object.assign({}, own, { hiltApart: true })).contour.parts
+            compare(alone.length, DecorationScene.buttonsOut(blade, own).contour.parts.length - 3, name)
         }
         const hull = DecorationCatalogue.decoration("raptor-hull")
         compare(DecorationScene.buttonsOut(hull, { hiltButtons: [] }), hull)
