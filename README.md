@@ -86,7 +86,10 @@ Drag widgets, icons and whole groups of icons anywhere along the bar; a
 widget. A bar fits its content or takes the length you set; thicker bars
 grow their icons. Plasma's launchers on a bar (Application Launcher,
 Application Menu, Application Dashboard, your own picture on them too) are
-drawn as the dock's icons, with its tiles, 3D icons and holograms.
+drawn as the dock's icons, with its tiles, 3D icons and holograms. On a bar
+that wears a decoration or a frame, the application menu and the power button
+are parts of that look instead (a wand makes them when its light is clicked);
+right-click one for its icon, colours, order and movements.
 
 **Panel Studio.** One window per panel: General, Size, Appearance,
 Behavior, Segments, Presets, Animations, Hologram, Widgets and 3D pages for

@@ -199,7 +199,8 @@ function laidOut(input, halfWidth) {
 // where on the new line they are and, as `seats`, where they stand. A line
 // that crosses itself has no one inner side, and is left as it is, and so is a
 // frame round a single row or a single icon, hardly wider than the band: its
-// sides would meet, or pass each other.
+// sides would meet, or pass each other. So is one that bends more tightly
+// somewhere (a small spiral's outer end): the moved line would run back there.
 function leaning(laid, by, halfWidth) {
     const path = laid.path, points = path.points, line = Frames.ribbon(path), closed = path.closed === true
     const round = closed ? points.concat([points[0]]) : points, along = [0], normals = []
@@ -239,17 +240,33 @@ function leaning(laid, by, halfWidth) {
     })
     const share = by * 2 / (1 + sharpest)
     const moved = round.map(function(point, k) { return { x: point.x - corners[k].x * share, y: point.y - corners[k].y * share } })
+    if (moved.some(function(p, k) { return k > 0 && normals[k - 1]
+            && (p.x - moved[k - 1].x) * (round[k].x - round[k - 1].x) + (p.y - moved[k - 1].y) * (round[k].y - round[k - 1].y) < 0 })) return laid
     const lengths = [0]
     for (let k = 1; k < moved.length; ++k)
         lengths.push(lengths[k - 1] + Math.hypot(moved[k].x - moved[k - 1].x, moved[k].y - moved[k - 1].y))
-    const carried = function(s) {
+    const sideOf = function(s) {
         let k = 1
         while (k < along.length - 1 && along[k] < s) ++k
+        return k
+    }
+    const carried = function(s) {
+        const k = sideOf(s)
         return lengths[k - 1] + (s - along[k - 1]) / Math.max(1e-9, along[k] - along[k - 1]) * (lengths[k] - lengths[k - 1])
+    }
+    // An icon's own arch or step is opposite the icon, though a moved side is
+    // shorter. (From a sharp corner on, where those beside it would crowd, they
+    // share the side as before.)
+    const seats = laid.slots.map(function(s) { return pointAlong(path, s) })
+    const opposite = function(s, n) {
+        const k = sideOf(s), from = moved[k - 1], to = moved[k], long = lengths[k] - lengths[k - 1]
+        if (corners[k - 1].far > 1.5 || corners[k].far > 1.5 || !(long > 1e-9)) return carried(s)
+        const on = ((seats[n][0] - from.x) * (to.x - from.x) + (seats[n][1] - from.y) * (to.y - from.y)) / long
+        return lengths[k - 1] + Math.max(0, Math.min(long, on))
     }
     return { path: Object.assign({}, path, { points: path.closed === true ? moved.slice(0, -1) : moved },
                                  path.middleAt >= 0 ? { middleAt: carried(path.middleAt) } : ({})),
-             slots: laid.slots.map(carried), seats: laid.slots.map(function(s) { return pointAlong(path, s) }) }
+             slots: laid.slots.map(opposite), seats: seats }
 }
 
 // How far a scene reaches out from its path, toward the outward side and

@@ -91,6 +91,9 @@ public:
     void place(QScreen *screen, const QString &edge, int start, int length, int thickness, int margin,
                const EndRoom &ends, int edgeGap, bool gapTakesPointer);
 
+    // How long the bar may be before the free room between what stands on it
+    // gives way (the bar's own view leaves it out from there).
+    void setMostLong(int length);
     // Whether the bar hides at times (it auto-hides or keeps out of windows'
     // way): it then has KWin's auto-hide edge along its screen edge, by which
     // KWin shows it again when the pointer hits that edge, as it shows

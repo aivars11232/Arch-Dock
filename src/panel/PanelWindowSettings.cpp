@@ -1637,6 +1637,10 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 inactive = !panelWearsDecoration(candidate, tier, generatedPlatform)
                     || (key == QStringLiteral("panelDecorationSpeed")
                         && !candidate.surface.parameters3D.value(QStringLiteral("panelDecorationAnimation"), true).toBool());
+            // Which of the two is on the bar, where only one is: Panel Studio
+            // names the end that one is at.
+            if (key == QStringLiteral("panelDecorationHandleSide") && barLauncher != barPower)
+                field.insert(QStringLiteral("barButtons"), barLauncher ? QStringLiteral("launcher") : QStringLiteral("power"));
             // A skin along a bar has the launcher and the power button on its
             // end pieces.
             if (candidate.host.edgeHost == QLatin1String("bar") && tier == ArchDock::RendererTier::Skinned2D

@@ -20,7 +20,9 @@ the branch.
 - One at each end or side by side (`panelDecorationButtons`: designed,
   together, both), and which end is the launcher's
   (`panelDecorationHandleSide`). Both are offered only where they do something:
-  `barHolds` in PanelWindowSettings.cpp, `buttonRows` in SettingsPopup. They
+  `barHolds` in PanelWindowSettings.cpp, `buttonRows` in SettingsPopup, which
+  names the one there is where only one is on the bar (`barButtons` of the
+  field; a power button alone is at the other end than the setting says). They
   are slid along the bar as a hilt is.
 - `PanelScene.barLauncherPlace` says where they stand and how large they are
   (`places`, `size`, `handle`, `both`, `conjures`); the bar puts the widgets'
@@ -74,7 +76,11 @@ the branch.
   (`DecorationJob.leaning`), and its ends run on until the first and last
   arch are whole. A closed frame hardly wider than the band (a grid of one row,
   one icon) stays on the line, for its two sides would meet; and with an icon on
-  a sharp corner (a star, a triangle) all go in a little less.
+  a sharp corner (a star, a triangle) all go in a little less. Each arch is
+  opposite its icon on the side moved in, which is shorter than it was; only
+  from a sharp corner on do they share the side out, for they would crowd there.
+  A line that bends more tightly than it would be moved (a small spiral's outer
+  end) stays where it is.
 - **Widgets** stand in the band itself (`DecorationJob.bandAcross`: a narrow
   place of its body, away from icons and ends, clear of its rim), not as high
   as its arches or curls reach, and end where it comes to a point (`clearStart`,
@@ -91,19 +97,45 @@ the branch.
   ends depends on where its waves and curls lie, so on the bar's length, and
   that on the room. `DecorationBaker::keepRoom` gives the larger one as long as
   the bar is about as long as it was then and holds the same (`holds`, set from
-  `PanelScene.barOrder`; `DecorationJob.alongABar` names the look).
+  `PanelScene.barOrder`; `DecorationJob.alongABar` names the look). A bar being
+  edited has a strip beside everything on it: `holds` says so, and what it needs
+  then is kept apart. (Measured anew whenever a bar had been at rest, it looked
+  for its length all over each time a clock or a tray grew.)
+- **Free room on a bar gives way**, the last first, before the bar is longer
+  than it was set to be or can be there (`mostLong`, set by the bar host;
+  `rowRoom` in the bar's `main.qml`): another look may need more room at its
+  ends, and a widget may have grown. What becomes a part of the look (a power
+  widget among the others) leaves the free room before it to the next in the
+  row; one that is the bar's last keeps its own for when the look goes. What
+  gave way is still saved (`savedGaps`, `heldBack`), also when something is
+  moved meanwhile: the bar is shorter while the widget window stands beside it,
+  and edit mode needs more room at a wand's light. Two buttons that change
+  places leave the free room where it is (`pieceGaps`).
+- **The buttons in a look's middle, slid along a bar**, go with the pointer
+  (`PanelDecoration2D.buttonSlide`), and the look is made anew on the way as
+  often as one is ready: one asked for while another was being made took its
+  place, and none was ever shown.
+- **On a side panel what rises over a button points along the bar** (a crown,
+  a flame, a cork): the room kept at the end is as large as that, too.
 
 Tests: tst_PanelButtons (every look: places, nothing cut off, edges, one at
 each end or together, wands, the buttons coming out), tst_DecorationReach,
 `test_aBarThatFitsComesToRest`, `test_aBarGivesRoomBack` (tst_PanelButtons),
+`test_aBarGivesItsEditingRoomBack`, `test_aBarFollowsWhatGrowsOnIt`,
+`test_whatRisesOverThemHasRoom`,
+`test_eachIsAsLargeAsItIsDrawn` (tst_PanelButtons),
 `test_aNarrowFrameStaysWhole`, `test_anIconOnATipStaysInItsArch`,
+`test_anIconOfAGridStandsInItsArch`, `test_noSideOfALineRunsBackwards`
+(tst_DecorationReach), `test_buttonsInTheMiddleGoWithThePointer`
+(tst_PanelDecoration2D),
 `test_noArchStandsBetweenIcons`, `test_eachIconHasItsOwnArch`,
 `test_aBarsIconsStandInsideItsLook`, `test_iconsOnAThinLookKeepTheirSize`,
 `test_barWidgetsStandInsideTheBandItself`, `test_barWidgetsEndBeforeAPointedEnd`,
 `test_aBarsIconsAndButtonsComeToRest` (tst_PanelScene), the tray's check in
 `bar-host-smoke`,
 `test_aBarsButtonsAreItsEnds`, `test_barSkinHoldsTheButtonsOnItsEnds`
-(tst_PanelScene), `aBarsButtonsHaveTheirPlaces` (PanelWindowCapabilityTest),
+(tst_PanelScene), `aBarsButtonsHaveTheirPlaces`, `whatABarsRowSavesComesBack`
+(PanelWindowCapabilityTest; the row of a bar in `tests/BarRowModel.js`),
 `whatAnIconsPictureShows` (IconModelTest).
 
 ## The power button on a lightsaber's handle — 2026-12-25 (after 0.1.1-58)
@@ -127,7 +159,9 @@ click lets its others come out of it, in a line into the screen.
   `hiltPieceOf`: itself, cut round (a photo), or on a light or dark plate.
   `barLauncherPlace.places` says where each stands, in the bar's pixels, with
   the few the band starts in from the bar's end (`barMargin`): without them the
-  launcher's clickable spot lay 4 pixels beside the drawn one.
+  launcher's clickable spot lay 4 pixels beside the drawn one. How large each is
+  is told with it (`look.stand[].size`; `pieceSize` in the bar's `main.qml`): a
+  broom's in its handle's end is larger than the one on its brush.
 - **What comes out**: `SessionButtons.qml` reads the widget's buttons and
   presses them; `HiltButtons.qml` is the window they come out in, drawn by
   `HiltButtons2D` (`DecorationScene.buttonsOut`). KWin moves any ordinary
@@ -152,7 +186,8 @@ click lets its others come out of it, in a line into the screen.
   where they stand one at each). How they move is the bar's own setting
   (`ButtonHover`, `ButtonClick`, `ButtonOpening`, `ButtonSpeed`), kept with
   the arrangement of a bar taken away (`BarCorona::keepBar`), and with
-  Plasma's animations off nothing moves. A widget made again on a bar that
+  Plasma's animations off nothing moves. "Coming out" is offered only where one
+  button comes out of another (`comesOut`). A widget made again on a bar that
   stands gets its icons and colours after it was taken in:
   `BarCorona::widgetSettingsReturned` has them read again.
 - **Each is a picture of its own** (`DecorationScene.buttonsApart`,

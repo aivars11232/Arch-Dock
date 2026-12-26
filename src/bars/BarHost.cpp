@@ -607,6 +607,10 @@ void BarHost::layoutBars()
             bar->place(edge.screen, edge.edge, start, placement.length, (*record)->thickness, margin + beside, ends,
                        coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
+            // As long as it was set to be, or can be there: free room on it
+            // gives way before it grows past that.
+            bar->setMostLong((*record)->lengthMode == QStringLiteral("fill") ? room
+                : std::min((*record)->lengthMode == QStringLiteral("fit") ? (*record)->maximumLength : (*record)->fixedLength, room));
             if (!vertical && !hides && placement.length > 0)
             {
                 const int reach = (*record)->thickness + margin;

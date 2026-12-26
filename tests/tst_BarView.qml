@@ -24,6 +24,7 @@ TestCase {
             property var shownPastRects: []
             property bool wantsEdgePointer: false
             property bool flipped: false
+            property real mostLong: 0
             readonly property bool pointerOnBar: parent !== null && parent.pointerOnBar === true
             property alias widgetPointed: widgetHover.hovered
             implicitWidth: 300
@@ -76,6 +77,13 @@ TestCase {
             { tag: "left", edge: "left", bar: [0, 0, 60, 300], shown: [70, 10, 30, 20], inWindow: [70, 10, 30, 20] },
             { tag: "right", edge: "right", bar: [40, 0, 60, 300], shown: [-30, 10, 30, 20], inWindow: [10, 10, 30, 20] }
         ]
+    }
+
+    // What the bar host says goes on to the bar.
+    function test_theBarIsToldHowLongItMayBe() {
+        const view = makeView("bottom", 0)
+        view.mostLong = 1200
+        compare(view.containment.mostLong, 1200)
     }
 
     function test_theRoomLiesPastTheInnerSide(data) {
@@ -732,6 +740,14 @@ TestCase {
         verify(speed.visible)
         window.movement = { hover: "none", click: "none", opening: "none", speed: 1 }
         verify(!speed.visible, "nothing moves")
+        // Coming out is there only where one comes out of another.
+        window.movement = { hover: "none", click: "none", opening: "", speed: 1 }
+        verify(speed.visible)
+        window.comesOut = false
+        tryVerify(() => find(window.contentItem, "movement-opening") === null)
+        verify(find(window.contentItem, "movement-click").visible && !speed.visible)
+        window.comesOut = true
+        tryVerify(() => find(window.contentItem, "movement-opening") !== null)
         window.pace = 0
         compare(find(window.contentItem, "movements").visible, false, "nor can it, with the animations off")
         window.close()

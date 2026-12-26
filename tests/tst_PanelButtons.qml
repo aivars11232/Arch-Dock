@@ -364,6 +364,67 @@ TestCase {
             compare(needs(made), fresh[at])
         }
     }
+    // While it is edited everything on it has a strip beside it: what it needs
+    // then is kept for itself, and with the strips gone it is as it was.
+    function test_aBarGivesItsEditingRoomBack_data() {
+        return [["carina-nebula", 330], ["deep-field", 330], ["driftwood", 330], ["frost-crystal", 317]].map(function(own) { return { tag: own[0], id: own[0], content: own[1] } })
+    }
+    function test_aBarGivesItsEditingRoomBack(row) {
+        const made = createTemporaryObject(fitting, testCase, { decoration: row.id, long: row.content + 80, choices: { hiltPieces: both }, holds: "main -" })
+        settle(made, row.content)
+        const before = made.long
+        made.holds = "main - edited"
+        settle(made, row.content + 66)
+        made.holds = "main -"
+        settle(made, row.content)
+        verify(Math.abs(made.long - before) <= 4, before + " and then " + made.long)
+    }
+    // Makes a bar as long as what it holds needs, and says how many lengths it
+    // took.
+    function settle(made, content) {
+        tryCompare(made, "measured", made.long, 20000)
+        for (let count = 0; ; ++count) {
+            const next = Math.ceil(margin + Math.max(26, made.clearStart) + content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
+                                   + Math.max(26, margin + made.clearEnd))
+            if (next === made.long) return count
+            verify(count < 12, "it goes on for ever")
+            made.long = next
+            tryCompare(made, "measured", next, 20000)
+        }
+    }
+
+    // A clock that shows more now and then, or an icon more in the tray, does
+    // not have it look for its length all over each time.
+    function test_aBarFollowsWhatGrowsOnIt() {
+        const made = createTemporaryObject(fitting, testCase, { decoration: "carina-nebula", long: 380, choices: { hiltPieces: both }, holds: "main -" })
+        settle(made, 285)
+        settle(made, 309)
+        for (const content of [285, 309]) {
+            // (Long after it came to rest.)
+            wait(1600)
+            const count = settle(made, content)
+            verify(count <= 2, content + ": " + count + " lengths")
+        }
+    }
+
+    // On a bar that runs down the screen what rises over a button, a crown or
+    // a flame, points along the bar: the room kept there holds it too.
+    function test_whatRisesOverThemHasRoom_data() { return looks.map(function(id) { return { tag: id, id: id } }) }
+    function test_whatRisesOverThemHasRoom(row) {
+        for (const end of ["start", "end"]) {
+            const made = bar(row.id, "left", { hiltPieces: both, hiltHold: "both", hiltEnd: end }), buttons = made.buttons
+            // (A wand's are in its light.)
+            if (buttons.far || buttons.pieces.some(function(place, k) { return place.at === "middle" || !made.apart[k] })) continue
+            buttons.pieces.forEach(function(place, k) {
+                const drawn = made.apart[k].elements.filter(function(e) {
+                    return !e.grown && String(e.albedo && e.albedo.texture || "").indexOf("leaf") < 0 })
+                const reaches = drawn.map(function(e) { return reach(e, 1) }), kept = margin + buttons.hold[place.at]
+                const past = place.at === "start" ? Math.max.apply(null, reaches.map(function(y) { return y[1] })) - kept
+                                                  : 400 - kept - Math.min.apply(null, reaches.map(function(y) { return y[0] }))
+                verify(past < 4, end + " " + place.at + ": " + past.toFixed(1) + " px over the bar's own things")
+            })
+        }
+    }
     Component {
         id: fitting
         DecorationBaker {
@@ -708,10 +769,12 @@ TestCase {
             property string look: "wizard-emerald"
             property bool moving: false
             property string edge: "bottom"
+            property string hold: ""
             panelDefinition: ({ schemaVersion: 2, id: "free-test", edge: edge, layout: barVertical ? "vertical" : "horizontal", layoutScale: 1, layoutAngle: 0,
                                 layoutRadius: 100, layoutRows: 2, layoutPadding: 12, pathSides: 6, pathOrientation: "upright", rendererTier: "procedural2d",
                                 panelThemeId: "", appearance: "glass", color: "#33566d", opacity: 1, iconSize: 40, spacing: 6, iconShape: "rounded",
-                                revealZone: 8, revealHandle: "edge-strip", panelDecorationAnimation: moving, panelDecoration: look })
+                                revealZone: 8, revealHandle: "edge-strip", panelDecorationAnimation: moving, panelDecoration: look,
+                                panelDecorationButtons: hold })
             runtimeState: ({ hovered: false, hoveredEntry: -1, rendererFallback: "" })
             orderedEntries: [{ id: "a", displayName: "A" }]
             hostCapabilities: ({ available: true, renderer: { effectiveTier: "procedural2d", fallbackApplied: false } })
@@ -721,6 +784,30 @@ TestCase {
             surfaceSpanThickness: 76
         }
     }
+    // The bar is told how large each is, as it is drawn: a broom's in its
+    // handle's end is not as large as the one on its brush.
+    function test_eachIsAsLargeAsItIsDrawn() {
+        const scene = createTemporaryObject(barScene, shown(), { x: 120, y: 330, look: "racing-broom", hold: "both" })
+        tryVerify(function() { return scene.buttonsDrawn && scene.barLauncherPlace && scene.barLauncherPlace.look.stand.length === 2 }, 30000)
+        const place = scene.barLauncherPlace, drawn = scene.buttonsDrawn.pieces
+        verify(place.both)
+        compare(place.look.stand.map(function(own) { return own.size }), drawn.map(function(own) { return Number(own.size) }))
+        compare(place.look.stand[0].size, place.size)
+        verify(Math.abs(drawn[0].size - drawn[1].size) > 4, "they differ: " + [drawn[0].size, drawn[1].size])
+        // As far as each picture's movements go.
+        for (const k of [0, 1]) compare(named(scene, "button-picture-" + k).size, place.look.stand[k].size)
+    }
+
+    // A bar being edited holds the same in the same order, farther apart.
+    function test_aBarBeingEditedIsNamedSo() {
+        const scene = createTemporaryObject(barScene, shown(), { barWidgetSpans: [[10, 60]] }), order = scene.barOrder
+        verify(order.length > 0)
+        scene.barEdited = true
+        verify(scene.barOrder !== order)
+        scene.barEdited = false
+        compare(scene.barOrder, order)
+    }
+
     // A panel that is seen through is seen through as one: the panel does not
     // show through its buttons, nor what they are joined by through those that
     // come out.

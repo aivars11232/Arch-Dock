@@ -364,8 +364,8 @@ function withChoices(decoration, choices) {
                                            material: choices.material ? decoration.material : swapMetal(decoration.material) })
 }
 
-// The two material pictures kept with see-through edges, as PNG.
-const PNG_PICTURES = ["log-end", "log-end-pale"]
+// The material pictures kept with see-through edges, as PNG.
+const PNG_PICTURES = ["log-end", "log-end-pale", "leaf-oak", "leaf-round", "leaf-plane", "leaf-vine", "leaf-ivy"]
 
 // What a stand wears to look like a panel wearing this decoration (a stand
 // whose look is Same as the panel): the body's material picture (a file in

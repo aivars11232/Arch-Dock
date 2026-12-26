@@ -3,6 +3,8 @@ import QtTest
 import ArchDock.Rendering 1.0
 import "../qml/ArchDock/Rendering/DecorationJob.js" as DecorationJob
 import "../qml/ArchDock/Rendering/ContourFrames.js" as ContourFrames
+import "../qml/ArchDock/Rendering/DecorationScene.js" as DecorationScene
+import "../qml/ArchDock/Rendering/LayoutEngine.js" as LayoutEngine
 
 // How much of a bar each decoration takes, as DecorationReach.js has it,
 // against what is drawn.
@@ -135,23 +137,76 @@ TestCase {
         verify(DecorationJob.laidOut({ decoration: "wizard-arches", path: path, slots: [20], ends: 0, choices: ({}) }, 52 / 1.7).seats)
     }
 
+    // Round a grid's rows every icon stands in the middle of its own arch, those
+    // in the frame's corners too.
+    function test_anIconOfAGridStandsInItsArch_data() {
+        return [{ tag: "two by two", columns: 2, rows: 2 }, { tag: "four by two", columns: 4, rows: 2 }, { tag: "three by three", columns: 3, rows: 3 }]
+    }
+    function test_anIconOfAGridStandsInItsArch(row) {
+        const icon = 52, half = icon / 1.7, step = 64, by = 0.34 * icon, far = Qt.point(100 + step * (row.columns - 1), 100 + step * (row.rows - 1))
+        const path = { closed: true, points: [{ x: 100 - by, y: 100 - by }, { x: far.x + by, y: 100 - by }, { x: far.x + by, y: far.y + by }, { x: 100 - by, y: far.y + by }] }
+        const centres = []
+        for (let k = 0; k < row.columns * row.rows; ++k)
+            centres.push({ x: 100 + step * (k % row.columns), y: 100 + step * Math.floor(k / row.columns) })
+        for (const id of ["wizard-arches", "emerald-arches"]) {
+            const laid = DecorationJob.laidOut({ decoration: id, path: path, slots: DecorationScene.slotsOnPath(path, centres), ends: 0, choices: ({}) }, half)
+            const line = ContourFrames.ribbon(laid.path), own = DecorationReach.reaches[id][3] * half
+            verify(laid.seats)
+            centres.forEach(function(centre, k) {
+                // (One in the middle of nine has no side of its own.)
+                if (centre.x > 100 && centre.x < far.x && centre.y > 100 && centre.y < far.y) return
+                // On the line its arch rises along, which is slanted at a corner.
+                const at = line.point(laid.slots[k], 0), middle = line.point(laid.slots[k], own)
+                const beside = ((middle.x - at.x) * (centre.y - at.y) - (middle.y - at.y) * (centre.x - at.x)) / Math.hypot(middle.x - at.x, middle.y - at.y)
+                verify(Math.abs(beside) < 1.5, id + " " + k + ": " + beside.toFixed(1) + " px beside it")
+                verify(Math.hypot(centre.x - middle.x, centre.y - middle.y) < by + 1.5, id + " " + k)
+            })
+        }
+    }
+
+    // A line that bends more tightly than it would be moved stays where it is: a
+    // small spiral's outer end, where its band is closed to a ring.
+    function test_noSideOfALineRunsBackwards() {
+        for (const layout of ["spiral", "ribbon", "circular", "ellipse", "mobius"]) for (const count of [2, 3, 5, 10]) {
+            const icon = 52, half = icon / 1.7, metrics = LayoutEngine.metrics(layout, count, icon, 8, 1, 150, 2, 18, false, 0, 6)
+            const path = LayoutEngine.surface(layout, metrics, 0, 6), centres = []
+            for (let k = 0; k < count; ++k) {
+                const at = LayoutEngine.entryGeometry(layout, k, count, metrics, 0, 6, "upright", "canonical")
+                centres.push({ x: at.x + icon / 2, y: at.y + icon / 2 })
+            }
+            const input = { path: path, slots: DecorationScene.slotsOnPath(path, centres), ends: 2.5, choices: ({}) }
+            const at = DecorationJob.laidOut(Object.assign({ decoration: "wizard-arches" }, input), half)
+            const list = at.path.closed ? at.path.points.concat([at.path.points[0]]) : at.path.points
+            // Its corners turn less than right back.
+            let sharpest = 1
+            for (let k = 2; k < list.length; ++k) {
+                const a = { x: list[k - 1].x - list[k - 2].x, y: list[k - 1].y - list[k - 2].y }, b = { x: list[k].x - list[k - 1].x, y: list[k].y - list[k - 1].y }
+                const long = Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)
+                if (long > 1e-6) sharpest = Math.min(sharpest, (a.x * b.x + a.y * b.y) / long)
+            }
+            verify(sharpest > -0.9, layout + " " + count + ": " + sharpest.toFixed(2))
+        }
+    }
+
     // On the tips of a star or a triangle an icon goes in no more than a third
     // farther than its arch's middle is, and those on the sides less far.
     function test_anIconOnATipStaysInItsArch() {
         const half = 24, by = DecorationReach.reaches["wizard-arches"][3] * half, points = [], slots = []
         const corner = function(k) { const a = (k * 120 - 90) * Math.PI / 180; return { x: 300 + 120 * Math.cos(a), y: 300 + 120 * Math.sin(a) } }
         const side = 120 * Math.sqrt(3)
-        for (let k = 0; k < 3; ++k) for (let n = 0; n < 12; ++n) {
+        // Its sides are straight from tip to tip, as the layout makes them; their
+        // middles are only there to be measured.
+        for (let k = 0; k < 3; ++k) for (let n = 0; n < 2; ++n) {
             const a = corner(k), b = corner(k + 1)
-            points.push({ x: a.x + (b.x - a.x) * n / 12, y: a.y + (b.y - a.y) * n / 12 })
+            points.push({ x: a.x + (b.x - a.x) * n / 2, y: a.y + (b.y - a.y) * n / 2 })
         }
         for (let k = 0; k < 6; ++k) slots.push(k * side / 2)
         const laid = DecorationJob.laidOut({ decoration: "wizard-arches", path: { points: points, closed: true }, slots: slots, ends: 0, choices: ({}) }, half)
         const moved = laid.path.points
         for (let k = 0; k < 3; ++k) {
             const tip = corner(k), mid = { x: (tip.x + corner(k + 1).x) / 2, y: (tip.y + corner(k + 1).y) / 2 }
-            fuzzyCompare(Math.hypot(moved[12 * k].x - tip.x, moved[12 * k].y - tip.y), 4 / 3 * by, 0.1)
-            fuzzyCompare(Math.hypot(moved[12 * k + 6].x - mid.x, moved[12 * k + 6].y - mid.y), 2 / 3 * by, 0.1)
+            fuzzyCompare(Math.hypot(moved[2 * k].x - tip.x, moved[2 * k].y - tip.y), 4 / 3 * by, 0.1)
+            fuzzyCompare(Math.hypot(moved[2 * k + 1].x - mid.x, moved[2 * k + 1].y - mid.y), 2 / 3 * by, 0.1)
         }
     }
 

@@ -20,9 +20,10 @@ Item {
     // The one under the pointer, and the one pressed (-1 for none).
     property int pointed: -1
     property int pressed: -1
-    // How large each is, and where what is drawn is cut off, in the path's
-    // pixels: none grows past it.
+    // How large each is (`sizes`: each its own, where they differ), and where
+    // what is drawn is cut off, in the path's pixels: none grows past it.
     property real size: 0
+    property var sizes: []
     property rect room: Qt.rect(-100000, -100000, 200000, 200000)
     property var way: ({ x: 0, y: -1 })
     property color lightColour: "#ffffff"
@@ -72,6 +73,7 @@ Item {
             id: button
             required property int index
             readonly property var own: root.baker.buttonPictures[root.first + index] || ({ picture: "", lights: [], moving: false, box: null, x: 0, y: 0 })
+            readonly property real size: Number(root.sizes[index]) > 0 ? Number(root.sizes[index]) : root.size
             readonly property bool pointed: root.pointed === index
             readonly property bool pressed: root.pressed === index
             readonly property var standing: root.standing ? root.standing(index) : ({ x: 0, y: 0, scale: 1, turn: 0, opacity: 1 })
@@ -168,7 +170,7 @@ Item {
                 }
                 NumberAnimation {
                     target: button; property: "risen"
-                    to: root.hover === "rise" ? root.size / 2 * Math.min(0.24, Math.max(0, button.most - Math.min(1.05, button.most))) : 0
+                    to: root.hover === "rise" ? button.size / 2 * Math.min(0.24, Math.max(0, button.most - Math.min(1.05, button.most))) : 0
                     duration: root.pace; easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
@@ -260,7 +262,7 @@ Item {
             Rectangle {
                 id: ring
                 property real gone: 1
-                readonly property real far: root.size * (0.35 + (Math.min(1.5, button.most) - 0.35) * gone)
+                readonly property real far: button.size * (0.35 + (Math.min(1.5, button.most) - 0.35) * gone)
                 visible: gone < 1
                 x: button.middle.x - width / 2
                 y: button.middle.y - height / 2
@@ -268,7 +270,7 @@ Item {
                 height: far
                 radius: far / 2
                 color: "transparent"
-                border.width: Math.max(1, root.size * 0.09 * (1 - gone * 0.6))
+                border.width: Math.max(1, button.size * 0.09 * (1 - gone * 0.6))
                 border.color: Qt.lighter(root.lightColour, 1.3)
                 opacity: 1 - gone * gone
                 NumberAnimation {

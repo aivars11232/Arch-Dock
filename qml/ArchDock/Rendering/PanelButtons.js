@@ -905,7 +905,11 @@ function put(decoration, choices) {
         for (const part of behind.concat(front)) parts.push(part)
         if (place.at === "middle") mouth = more / 2 + (0.1 * radius + wide)
         else {
-            hold[place.at] = look.broken ? 0.8 : look.scrolled || far ? 0.3 : s + more + wide + (look.leaf ? 0.2 : 0.1) * radius
+            // (What rises over one on a bar that runs down, a crown or a flame,
+            // points along the bar: at its lower end to the icons.)
+            const rises = !upright ? 0 : place.at === "end" ? drawings[drawings.length - 1].own.tall : drawings[drawings.length - 1].own.under
+            hold[place.at] = look.broken ? 0.8 : look.scrolled || far ? 0.3
+                : s + more + Math.max(wide + (look.leaf ? 0.2 : 0.1) * radius, rises * radius)
             beyond[place.at] = Math.max(0, wide - s)
             // What does not fit under the curls has them past it.
             longer[place.at] = tall * radius + 0.1 > 0.66 * curl ? Math.max(0, wide - s + 0.1 - 0.5 * curl) : more

@@ -1791,11 +1791,19 @@ Window {
         if (buttons.at === "middle")
             add("panelDecorationHandlePlace", { label: qsTr("Buttons' place"),
                 description: qsTr("How far along the panel the application launcher and the power button are; 0.5 is the middle.") + " " + slide });
-        else
-            add("panelDecorationHandleSide", { label: buttons.at === "both" && !buttons.far ? qsTr("Launcher at") : qsTr("Buttons at"),
-                options: buttons.far ? [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }] : sides,
-                description: (buttons.at === "both" && !buttons.far ? qsTr("The end the application launcher is at; the power button is at the other.")
-                                                    : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
+        else {
+            // One at each end: the setting is the launcher's end, and a power
+            // button alone is at the other.
+            const apart = buttons.at === "both" && !buttons.far;
+            const only = apart && byKey.panelDecorationHandleSide ? String(byKey.panelDecorationHandleSide.barButtons || "") : "";
+            add("panelDecorationHandleSide", { label: only === "power" ? qsTr("Power button at") : apart ? qsTr("Launcher at") : qsTr("Buttons at"),
+                options: buttons.far || only === "power"
+                    ? [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }] : sides,
+                description: (only === "power" ? qsTr("The end the power button is at.")
+                              : only === "launcher" ? qsTr("The end the application launcher is at.")
+                              : apart ? qsTr("The end the application launcher is at; the power button is at the other.")
+                              : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
+        }
         return rows;
     }
 

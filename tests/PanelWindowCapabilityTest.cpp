@@ -1294,6 +1294,7 @@ private slots:
     void roundBladeIsOfferedWhereItShows();
     void aHiltStandsWhereItIsSlid();
     void aBarsButtonsHaveTheirPlaces();
+    void whatABarsRowSavesComesBack();
     void edgePanelIn3DWearsItsOwnPanelpaper();
     void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
@@ -4329,6 +4330,20 @@ void PanelWindowCapabilityTest::aHiltStandsWhereItIsSlid()
 // so they are on a skin's end pieces: at which end the launcher is can be
 // picked while it has either, and whether they stand together while it has
 // both. Nothing but a bar holds them.
+// Widgets dragged and dropped on some hundred made-up bars: while the widget
+// window makes the bar shorter, with a look that has places for some of them put
+// on and taken off, in edit mode. They stand where they were shown, and what
+// stood at the bar's end does so again once there is room.
+void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
+{
+    QJSEngine script;
+    const QJSValue model = script.evaluate(sourceText(QStringLiteral("tests/BarRowModel.js")));
+    QVERIFY2(model.isCallable(), qPrintable(model.toString()));
+    const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"))});
+    QVERIFY2(check.isCallable(), qPrintable(check.toString()));
+    QCOMPARE(check.call({400}).toString(), QString());
+}
+
 void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
 {
     QQmlApplicationEngine engine;
@@ -4358,6 +4373,10 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
             QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", each.widgets}}));
             QVERIFY2(shown(bar, side) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             QVERIFY2(shown(bar, buttons) == each.buttons, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
+            // Which one, where only one is there.
+            if (each.side)
+                QCOMPARE(fieldByKey(backend.panelSettingsEditorSnapshot(bar, "studio").value("panelFields").toList(), side)
+                    .value("barButtons").toString(), QString(each.buttons ? "" : each.widgets.contains(menu) ? "launcher" : "power"));
         }
     };
     QVERIFY(apply(bar, {{"panelDecoration", "wizard-emerald"}}));
@@ -4383,10 +4402,11 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     const std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar}, {"visible", false}}));
     QVERIFY(popup);
+    QString only;
     const auto row = [&](const QVariantMap &where) -> QVariantMap {
         QVariant rows;
         QMetaObject::invokeMethod(popup.get(), "buttonRows", Q_RETURN_ARG(QVariant, rows),
-            Q_ARG(QVariant, QVariantMap({{side, QVariantMap{{"key", side}}}})), Q_ARG(QVariant, where));
+            Q_ARG(QVariant, QVariantMap({{side, QVariantMap{{"key", side}, {"barButtons", only}}}})), Q_ARG(QVariant, where));
         return rows.value<QJSValue>().toVariant().toList().value(0).toMap();
     };
     const auto named = [&](const QVariantMap &where) {
@@ -4397,6 +4417,15 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QCOMPARE(named({{"at", "start"}}), QStringList({"Buttons at", "start", "Left", "Right"}));
     QCOMPARE(named({{"at", "both"}}), QStringList({"Launcher at", "start", "Left", "Right"}));
     QCOMPARE(named({{"at", "both"}, {"far", true}}), QStringList({"Buttons at", "start", "Right", "Left"}));
+    // One alone is named, and the end it is at: the setting is the launcher's,
+    // and a power button is at the other.
+    only = QStringLiteral("launcher");
+    QCOMPARE(named({{"at", "both"}}), QStringList({"Launcher at", "start", "Left", "Right"}));
+    QVERIFY(!row({{"at", "both"}}).value("description").toString().contains(QStringLiteral("power")));
+    only = QStringLiteral("power");
+    QCOMPARE(named({{"at", "both"}}), QStringList({"Power button at", "start", "Right", "Left"}));
+    QVERIFY(!row({{"at", "both"}}).value("description").toString().contains(QStringLiteral("launcher")));
+    QCOMPARE(named({{"at", "start"}}), QStringList({"Buttons at", "start", "Left", "Right"}));
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears
@@ -21229,7 +21258,8 @@ const root = { launcherPlugins: ["menu"], endCaps: { start: 52, end: 0 }, bladeH
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
-root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13;
+root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
+root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -21329,12 +21359,30 @@ root.movePiece(user, -1);
 // The line stands past the one it goes over, whichever way they stand.
 root.launcherPlace = { places: [80, 30], size: 44 };
 plans.push(String(root.planMove(hilt[0], 0, 25).at));
+// One is taken anywhere on it, also where it is larger than the other.
+root.launcherPlace = { places: [30, 200], size: 44, look: { stand: [{ size: 44 }, { size: 80 }] } };
+plans.push(String(root.planMove(hilt[0], 0, 165).at));
+plans.push(root.planMove(hilt[1], 0, 60) ? "moves" : "stays");
+// What stands on the look leaves the free room before it to the next in the
+// row, but for the bar's first; beside a spacer that fills there is none. Free
+// room gives way before the bar is longer than it may be, edit mode's strips
+// not counted.
+Object.assign(root, { hiltEnd: 0, hiltSpan: null, launcherAtStart: false, pieceSlots: hilt, appletGaps: { menu: 40, power: 500 } });
+const told = function(most, between, strip) {
+    row.children = [hilt[0], icons(1, 0)].concat(between, [hilt[1], clock(4, 0)]);
+    for (const child of row.children) child.editRoom = child.trail = strip;
+    root.mostLong = most;
+    const kept = root.keptGaps();
+    return ["menu", "icons", "power", "clock"].map(token => kept[token] || 0).join(" ");
+};
+plans.push(told(0, [], 0), told(700, [], 0), told(700, [], 22), told(100, [], 0), told(0, [slot("fills", 2, 0, 0, filler)], 0));
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")),
              taken(QStringLiteral("roomAfter")), taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")),
              worked(QStringLiteral("fillLengths")), taken(QStringLiteral("isLauncher")), taken(QStringLiteral("planPiece")))
             .arg(taken(QStringLiteral("clearOf")), taken(QStringLiteral("pieceOrder")), taken(QStringLiteral("movePiece")),
-                 taken(QStringLiteral("atOtherEnds"))));
+                 taken(QStringLiteral("atOtherEnds")), taken(QStringLiteral("pieceSize")), taken(QStringLiteral("keptGaps")),
+                 taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -21345,7 +21393,8 @@ return plans.join(" / ");
                                                  " / 30 40 / 24 26 / 0 0"
                                                  " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"
                                                  " / power icons clock menu / power icons clock menu / ends"
-                                                 " / menu icons clock user power / 8"));
+                                                 " / menu icons clock user power / 8 / 240 / stays"
+                                                 " / 40 0 0 500 / 40 0 0 472 / 40 0 0 472 / 40 0 0 0 / 40 0 500 0"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands
@@ -21413,7 +21462,7 @@ return done.join(", ");
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(
             "({ pieceSlots: [], firstSlot: { place: 1 }, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
-            "   appletOrder: ['10', '5', '9'] })"));
+            "   appletOrder: ['10', '5', '9'], savedGaps() { return Object.assign({}, this.appletGaps) } })"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
             "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
             "   corona: { asked: [], removeWidget(bar, applet) { this.asked.push(['remove', applet.id]) },"

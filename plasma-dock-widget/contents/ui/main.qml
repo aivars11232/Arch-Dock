@@ -2288,6 +2288,7 @@ PlasmoidItem {
 
                 PanelScene {
                     id: panelScene
+                    barEdited: root.barEdited
 
                     readonly property string rendererObservation: JSON.stringify({
                         panelId: root.panelId, appletId: Number(Plasmoid.id),

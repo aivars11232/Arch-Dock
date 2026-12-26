@@ -264,7 +264,11 @@ Window {
             decoration: root.look ? String(root.look.decoration) : ""
             choices: root.look ? root.look.choices : ({})
             halfWidth: root.look ? Number(root.look.halfWidth) : 1
-            buttonSize: root.look && root.look.size !== undefined ? Number(root.look.size) : 0
+            // (Like the one they come out of.)
+            buttonSize: {
+                const own = root.look && root.look.stand ? root.look.stand[root.piece] : null
+                return own && own.size > 0 ? Number(own.size) : root.look && root.look.size !== undefined ? Number(root.look.size) : 0
+            }
             scrollOver: {
                 const own = root.look && root.look.scroll ? root.look.stand[root.piece] : null
                 return own && own.at === root.look.scroll.at ? Object.assign({ s: own.s, toEnd: own.toEnd }, root.look.scroll) : null

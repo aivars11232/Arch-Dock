@@ -284,8 +284,8 @@ ContainmentItem {
         const own = dockApplet && dockApplet.barShownRects ? dockApplet.barShownRects : [], place = launcherPlace
         if (!(wantedReach > 0) || !place || !place.handle || place.conjures)
             return own
-        const size = Number(place.size), aside = ((vertical ? width : height) - size) / 2 + Number(place.across || 0)
         return own.concat(pieceSlots.map((slot, index) => {
+            const size = pieceSize(index), aside = ((vertical ? width : height) - size) / 2 + Number(place.across || 0)
             const from = pieceMiddle(index) - size / 2
             return vertical ? Qt.rect(aside, from, size, size) : Qt.rect(from, aside, size, size)
         }))
@@ -348,6 +348,11 @@ ContainmentItem {
         // edit buttons.
         const far = 4 + wandButton / 2 + index * (wandButton + 38)
         return at > barLong / 2 ? barLong - far : far
+    }
+    // How large one of them is there: at a look's two ends they may differ.
+    function pieceSize(index) {
+        const own = root.launcherPlace.look && root.launcherPlace.look.stand ? root.launcherPlace.look.stand[index] : null
+        return Number(own && own.size > 0 ? own.size : root.launcherPlace.size)
     }
     // What is behind a wand's light is seen while the bar is edited, small;
     // the bar keeps room for it then (`widgetRoom`).
@@ -470,6 +475,7 @@ ContainmentItem {
             item.rows = Qt.binding(() => root.bladeHilt ? root.buttonRows : [])
             item.look = Qt.binding(() => root.launcherPlace ? root.launcherPlace.look : null)
             item.movement = Qt.binding(() => root.buttonMovement)
+            item.comesOut = Qt.binding(() => (root.wand && root.pieceSlots.length > 1) || root.buttonRows.some(row => row.sub))
             item.pace = Qt.binding(() => root.buttonPace)
         }
         Connections {
@@ -586,33 +592,96 @@ ContainmentItem {
     // out in one go along the bar: did each ask the ones before it, a new
     // order would leave some with old answers.
     readonly property var rowRoom: {
-        const shown = []
+        const all = []
         for (const child of row.children)
-            if (child.token && !child.takesNoRoom && !root.pieceSlots.includes(child))
-                shown.push(child)
-        shown.sort((a, b) => a.place - b.place)
-        // The free room each keeps before it from where it was dropped. A
-        // spacer that fills takes the room beside it, so none is kept there.
-        const gaps = shown.map((slot, k) => slot.filler || (k > 0 && shown[k - 1].filler)
-            ? 0 : Number(root.appletGaps[slot.token] || 0))
-        const room = {}
-        let before = 0
-        shown.forEach((slot, k) => {
-            const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + gaps[k]
-            let pastHilt = 0
-            const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer) : -1
-            if (next > k) {
-                pastHilt = root.hiltEnd + root.iconGap - before - lead - slot.trail
-                for (let between = k + 1; between < next; ++between)
-                    if (!shown[between].filler)
-                        pastHilt -= gaps[between] + shown[between].ownAlong + shown[between].trail
-                pastHilt = Math.max(0, pastHilt)
+            if (child.token && !child.takesNoRoom)
+                all.push(child)
+        all.sort((a, b) => a.place - b.place)
+        // The free room each keeps before it from where it was dropped. What
+        // stands on the look leaves its own to the next in the row, which
+        // would else move up across the bar (but for the bar's first).
+        const shown = [], saved = [], left = {}
+        let carried = 0, waiting = []
+        for (const slot of all) {
+            const own = Number(root.appletGaps[slot.token] || 0)
+            if (root.pieceSlots.includes(slot)) {
+                if (shown.length > 0) {
+                    carried += own
+                    waiting.push(slot.token)
+                }
+                continue
             }
-            room[slot.token] = { gap: gaps[k], lead: lead, pastHilt: pastHilt }
-            before += root.wholeRoom(lead + Math.max(slot.ownAlong, pastHilt) + slot.trail)
-        })
-        return room
+            // A spacer that fills takes the room beside it, so none is kept there.
+            const beside = slot.filler || (shown.length > 0 && shown[shown.length - 1].filler)
+            shown.push(slot)
+            saved.push(beside ? 0 : own + carried)
+            for (const token of beside ? [] : waiting)
+                left[token] = { gap: 0, saved: 0, lead: 0, pastHilt: 0 }
+            carried = 0
+            waiting = []
+        }
+        const gaps = saved.slice()
+        const laid = function() {
+            const room = Object.assign({}, left)
+            let before = 0
+            shown.forEach((slot, k) => {
+                const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + gaps[k]
+                let pastHilt = 0
+                const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer) : -1
+                if (next > k) {
+                    pastHilt = root.hiltEnd + root.iconGap - before - lead - slot.trail
+                    for (let between = k + 1; between < next; ++between)
+                        if (!shown[between].filler)
+                            pastHilt -= gaps[between] + shown[between].ownAlong + shown[between].trail
+                    pastHilt = Math.max(0, pastHilt)
+                }
+                room[slot.token] = { gap: gaps[k], saved: saved[k], lead: lead, pastHilt: pastHilt }
+                before += root.wholeRoom(lead + Math.max(slot.ownAlong, pastHilt) + slot.trail)
+            })
+            return { room: room, long: before }
+        }
+        // Free room gives way, the last first, before anything on the bar is
+        // pushed past its end: another look may need more room there, and a
+        // widget may have grown. (The strips of edit mode count for nothing: it
+        // keeps the same room in and out of it.)
+        let done = laid()
+        const strips = shown.reduce((sum, slot) => sum + slot.editRoom, root.launcherAtStart ? root.editStrip : 0)
+        for (let k = shown.length - 1; root.mostLong > 0 && k >= 0 && done.long - strips > root.mostLong; --k)
+            if (gaps[k] > 0) {
+                gaps[k] = Math.max(0, gaps[k] - Math.ceil(done.long - strips - root.mostLong))
+                done = laid()
+            }
+        return done.room
     }
+    // The free room each keeps before it as the bar stands now, by token, to go
+    // on from when something is moved. What was saved before a spacer that
+    // fills came beside it is not kept, and once something was moved it does
+    // not come back when that goes.
+    function keptGaps() {
+        const kept = Object.assign({}, root.appletGaps)
+        for (const token in root.rowRoom)
+            kept[token] = root.rowRoom[token].gap
+        return kept
+    }
+    // The same with what gave way for want of room, which comes back as soon as
+    // there is room again: the bar is shorter while the widget window stands
+    // beside it, and a look may need more room for a time.
+    function savedGaps() {
+        const kept = Object.assign({}, root.appletGaps)
+        for (const token in root.rowRoom)
+            kept[token] = root.rowRoom[token].saved
+        return kept
+    }
+    // How much gave way, and where the bar ends that it did so for.
+    function heldBack() {
+        let held = 0
+        for (const token in root.rowRoom)
+            held += root.rowRoom[token].saved - root.rowRoom[token].gap
+        return { room: held, end: root.barLong - root.addSpotLong }
+    }
+    // How long the bar may be for the free room on it (the bar host sets it in
+    // the bar's view; 0: not known).
+    property real mostLong: 0
     // How long what fills the bar's free room is drawn, by token: each in
     // proportion to the least it asks for, so flexible spacers all the same
     // length and a list of tasks beside one nearly all the room; but none
@@ -1223,7 +1292,7 @@ ContainmentItem {
                     readonly property real along: Math.max(0, root.bladeHilt ? root.pieceMiddle(index) - width / 2
                         : root.drawnAt((root.endCaps.start - width) / 2, width))
                     width: root.wandParts ? root.wandButton
-                        : root.bladeHilt ? Math.round(root.launcherPlace.size) : root.capButton
+                        : root.bladeHilt ? Math.round(root.pieceSize(index)) : root.capButton
                     height: width
                     // (A look may have it a little off the bar's middle.)
                     readonly property real across: root.bladeHilt ? Number(root.launcherPlace.across || 0) : 0
@@ -1885,18 +1954,14 @@ ContainmentItem {
             return
         Plasmoid.corona.removeWidget(Plasmoid, slot.plasmaApplet)
     }
-    // `spans`: where the others stand, if not where they are drawn now.
-    function planMove(moving, shift, pointer, spans = root.drawnSpans(moving)) {
+    // `spans`: where the others stand, if not where they are drawn now, and
+    // `held`: what gave way then.
+    function planMove(moving, shift, pointer, spans = root.drawnSpans(moving), held = root.heldBack()) {
         const onPiece = root.pieceSlots.includes(moving)
         if (onPiece && root.bladeHilt)
             return root.planPiece(moving, pointer, spans)
         const capHeld = root.launcherAtStart && !onPiece
-        // The free room kept now. What was saved before a spacer that fills
-        // came beside it is not, and once something was moved it does not come
-        // back when that goes.
-        const kept = Object.assign({}, root.appletGaps)
-        for (const token in root.rowRoom)
-            kept[token] = root.rowRoom[token].gap
+        const now = root.keptGaps(), kept = Object.assign({}, now), saved = root.savedGaps()
         kept[moving.token] = 0
         // Everything's free room, by token, from where it all stands along the
         // bar: what is left past the fixed room there, and none beside a
@@ -1922,6 +1987,27 @@ ContainmentItem {
             })
             return rooms
         }
+        // What gave way for want of room is not lost: with something still at the
+        // bar's end it is added to the last free room on the bar, which gives
+        // way by as much again at once, so all stand where they were put, and
+        // comes back on a longer bar. Where nothing moved, all stays as saved.
+        const withHeld = function(rooms, sequence) {
+            const last = sequence[sequence.length - 1]
+            if (!(held.room > 0) || !last || last.end < held.end - root.roomAfter(last.slot, true) - 1)
+                return rooms
+            const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
+                && (k === 0 || sequence[k - 1].slot.place < span.slot.place))
+            const free = sequence.filter(span => rooms[span.slot.token] > 0).pop()
+            if (free && !stays)
+                rooms[free.slot.token] += held.room
+            else
+                for (const span of sequence)
+                    rooms[span.slot.token] = span.slot === moving && !stays ? 0 : saved[span.slot.token] || 0
+            return rooms
+        }
+        // Where the others make room, each keeps what it has.
+        const asSaved = Object.assign({}, saved)
+        asSaved[moving.token] = 0
         // A group of icons keeps an icon gap before it (`leadOf`).
         const roomBefore = slot => slot.group ? root.iconGap : 0
         // A launcher that comes first stands on the look's start piece
@@ -1933,8 +2019,8 @@ ContainmentItem {
         const startsBar = atStartIfFirst(moving)
         const atStart = function(onFreeRoom) {
             if (onFreeRoom && !onPiece)
-                Object.assign(kept, freeRooms(spans, true))
-            return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: kept,
+                Object.assign(asSaved, withHeld(freeRooms(spans, true), spans))
+            return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), gaps: asSaved,
                      at: Number(root.endCaps.start) / 2 }
         }
         // The menu on the start piece takes its own length once it stands
@@ -1969,8 +2055,8 @@ ContainmentItem {
                 return atStart(true)
             // A launcher left first by the move goes to the start piece.
             const leaves = atStartIfFirst(sequence[0].slot)
-            const gaps = leaves ? freeRooms(sequence.slice(1), true)
-                : freeRooms(sequence, capHeld)
+            const inRow = leaves ? sequence.slice(1) : sequence
+            const gaps = withHeld(freeRooms(inRow, leaves || capHeld), inRow)
             return { free: true, sequence: sequence.map(span => span.slot), gaps: gaps,
                      at: start, length: size - moving.editRoom }
         }
@@ -1981,7 +2067,7 @@ ContainmentItem {
             return atStart(false)
         const sequence = spans.map(span => span.slot)
         sequence.splice(index, 0, moving)
-        return { free: false, sequence: sequence, gaps: kept,
+        return { free: false, sequence: sequence, gaps: asSaved,
                  at: index < spans.length ? spans[index].start
                      : spans.length > 0 ? spans[spans.length - 1].end : root.alongStart }
     }
@@ -1991,15 +2077,16 @@ ContainmentItem {
     function planPiece(moving, pointer, spans) {
         const pieces = root.pieceSlots.slice(), from = pieces.indexOf(moving)
         const middles = pieces.map((slot, k) => root.along(Qt.point(root.pieceMiddle(k), root.pieceMiddle(k))))
-        const half = root.launcherPlace.size / 2
-        const to = middles.findIndex(middle => Math.abs(pointer - middle) <= half)
+        const to = middles.findIndex((middle, k) => Math.abs(pointer - middle) <= root.pieceSize(k) / 2)
         if (to < 0 || to === from)
             return null
+        const half = root.pieceSize(to) / 2
         const at = middles[to] + (middles[to] > middles[from] ? half : -half)
         // One at each end: they change ends.
         if (root.atOtherEnds(from, to))
             return { changeEnds: true, free: false, sequence: [], at: at }
-        return { free: false, sequence: root.pieceOrder(moving, to, spans.map(span => span.slot)), gaps: root.appletGaps, at: at }
+        const sequence = root.pieceOrder(moving, to, spans.map(span => span.slot))
+        return { free: false, sequence: sequence, gaps: root.pieceGaps(sequence), at: at }
     }
     // Whether two of them stand at the look's two ends: the launcher at one,
     // and at the other the power button and the user switcher.
@@ -2014,6 +2101,13 @@ ContainmentItem {
         return root.pieceSlots.concat(others).sort((a, b) => a.place - b.place)
             .map(slot => root.pieceSlots.includes(slot) ? pieces.shift() : slot)
     }
+    // The free room with the bar in that order: what one of them had before it
+    // stays where it is, for the one that stands there now.
+    function pieceGaps(sequence) {
+        const gaps = root.savedGaps(), were = root.pieceSlots.map(slot => gaps[slot.token])
+        sequence.filter(slot => root.pieceSlots.includes(slot)).forEach((slot, k) => gaps[slot.token] = were[k])
+        return gaps
+    }
     // The same from the window that has their order: `by` so many places on, or
     // back, as they are seen.
     function movePiece(slot, by) {
@@ -2026,7 +2120,8 @@ ContainmentItem {
         }
         const others = Array.from(row.children).filter(child => child.token && !child.takesNoRoom && child.visible
                                                                 && !pieceSlots.includes(child))
-        applyPlan(slot, { sequence: pieceOrder(slot, to, others), gaps: appletGaps })
+        const sequence = pieceOrder(slot, to, others)
+        applyPlan(slot, { sequence: sequence, gaps: root.pieceGaps(sequence) })
     }
     // Keeps where a moved widget or group landed: the arrangement along the
     // bar, everything's free room, and a widget's place in the bar's record,
@@ -2043,20 +2138,25 @@ ContainmentItem {
         // What stands on the start piece before all in the row stays first.
         // Anything else the plan left out, as a group without icons just now or
         // a piece of a hilt, keeps its free room and its place after what it
-        // stood behind, or else before what it stood in front of.
-        const tokens = []
+        // stood behind, or else before what it stood in front of: behind the
+        // moved one too, where that passed nothing.
+        const tokens = [], saved = root.savedGaps(), gaps = Object.assign({}, plan.gaps)
         for (const slot of root.pieceSlots)
-            if (slot !== moving && !plan.sequence.includes(slot) && !(root.firstSlot && root.firstSlot.place < slot.place))
+            if (slot !== moving && !plan.sequence.includes(slot) && !(root.firstSlot && root.firstSlot.place < slot.place)) {
                 tokens.push(slot.token)
+                if (!(slot.token in gaps))
+                    gaps[slot.token] = saved[slot.token]
+            }
         for (const slot of plan.sequence)
             if (!tokens.includes(slot.token))
                 tokens.push(slot.token)
-        const gaps = Object.assign({}, plan.gaps)
-        const stood = root.sequence.filter(token => token !== moving.token)
+        const planned = plan.sequence.map(slot => slot.token)
+        const passed = root.sequence.filter(token => planned.includes(token)).join(";") !== planned.join(";")
+        const stood = root.sequence.filter(token => !passed || token !== moving.token)
         stood.forEach((token, k) => {
             if (tokens.includes(token))
                 return
-            gaps[token] = root.appletGaps[token]
+            gaps[token] = saved[token]
             const next = stood.slice(k + 1).find(other => tokens.includes(other))
             tokens.splice(k > 0 ? tokens.indexOf(stood[k - 1]) + 1 : next ? tokens.indexOf(next) : tokens.length, 0, token)
         })
@@ -2072,14 +2172,9 @@ ContainmentItem {
         if (!moving.plasmaApplet)
             return
         const id = String(moving.plasmaApplet.id)
-        const position = plan.sequence.indexOf(moving)
-        let next = null
-        for (let k = position + 1; k < plan.sequence.length && !next; ++k)
-            if (plan.sequence[k].plasmaApplet)
-                next = plan.sequence[k]
-        const order = root.appletOrder.filter(other => String(other) !== id)
-        const nextIndex = next ? order.indexOf(String(next.plasmaApplet.id)) : -1
-        const index = nextIndex >= 0 ? nextIndex : order.length
+        const order = root.appletOrder.map(other => String(other)).filter(other => other !== id)
+        const next = tokens.slice(tokens.indexOf(moving.token) + 1).find(token => order.includes(token))
+        const index = next ? order.indexOf(next) : order.length
         if (root.appletOrder.indexOf(id) !== index && Plasmoid.corona && typeof Plasmoid.corona.moveWidget === "function")
             Plasmoid.corona.moveWidget(Plasmoid, moving.plasmaApplet, index, placesBefore, gapsBefore)
     }
@@ -2109,7 +2204,7 @@ ContainmentItem {
                 return
             const length = root.vertical ? slot.height : slot.width
             root.applyPlan(slot, root.planMove(slot, drop.along - length / 2 - root.nearEnd(slot), drop.along,
-                                               root.spansBefore(slot, drop.spans)))
+                                               root.spansBefore(slot, drop.spans), drop.held))
         }
     }
 
@@ -2164,7 +2259,8 @@ ContainmentItem {
             if (!plugin.length || !Plasmoid.corona || typeof Plasmoid.corona.dropWidget !== "function")
                 return
             const spans = root.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
-            root.droppedAt = { plugin: plugin, along: root.along(Qt.point(drop.x, drop.y)), arrivals: root.arrivals, spans: spans }
+            root.droppedAt = { plugin: plugin, along: root.along(Qt.point(drop.x, drop.y)), arrivals: root.arrivals, spans: spans,
+                               held: root.heldBack() }
             dropForgotten.restart()
             Plasmoid.corona.dropWidget(Plasmoid, plugin, root.dropPlace(Qt.point(drop.x, drop.y)).index)
             drop.acceptProposedAction()

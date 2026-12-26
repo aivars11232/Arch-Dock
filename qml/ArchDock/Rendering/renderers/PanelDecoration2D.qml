@@ -164,19 +164,40 @@ Item {
     }
     // While the viewer slides the hilt by hand its picture goes with it, the
     // blades growing and shrinking (DecorationLayer.hiltSlide); the decoration
-    // is made anew where it is let go. Buttons in the middle of any other look
-    // are made anew on the way, a few times a second.
+    // is made anew where it is let go. Any other look is made anew on the way,
+    // as often as one is ready (one asked for before that would take its place,
+    // and none would ever be), and the buttons in its middle go with the
+    // pointer meanwhile (`buttonSlide`).
     property bool hiltHeld: false
+    property bool hiltSlid: false
     property real hiltMadeAlong: -1
-    onHiltAlongChanged: {
-        if (!hiltHeld) hiltMadeAlong = hiltAlong
-        else if (decorationBaker.blades.length === 0 && !hiltFollows.running) hiltFollows.start()
+    property var placesMade: []
+    readonly property var placesNow: DecorationScene.slotsOnPath(plainPath, iconCentres)
+    function followHilt() {
+        if (!hiltHeld) {
+            hiltMadeAlong = hiltAlong
+            placesMade = placesNow
+        } else if (decorationBaker.blades.length === 0 && !hiltFollows.running) {
+            hiltFollows.start()
+        }
     }
-    onHiltHeldChanged: if (!hiltHeld) hiltMadeAlong = hiltAlong
+    onHiltAlongChanged: followHilt()
+    onPlacesNowChanged: followHilt()
+    onHiltHeldChanged: {
+        if (hiltHeld) hiltSlid = true
+        else followHilt()
+    }
     Timer {
         id: hiltFollows
         interval: 140
-        onTriggered: root.hiltMadeAlong = root.hiltAlong
+        onTriggered: {
+            if (root.hiltHeld && decorationBaker.busy) {
+                restart()
+                return
+            }
+            root.hiltMadeAlong = root.hiltAlong
+            root.placesMade = root.placesNow
+        }
     }
     // A free panel's has no blades to draw longer and shorter (`outward`): it
     // is made anew for each gap the hilt comes to.
@@ -189,7 +210,7 @@ Item {
         within: inBar
     })
     readonly property var decorationPath: pathMiddle >= 0 ? Object.assign({ middleAt: pathMiddle }, plainPath) : plainPath
-    readonly property var iconPlaces: DecorationScene.slotsOnPath(plainPath, iconCentres)
+    readonly property var iconPlaces: hiltHeld && outward !== null && decorationBaker.blades.length === 0 ? placesMade : placesNow
     // How far from where it was made the hilt is drawn, along the panel, until
     // it is made there.
     readonly property real hiltSlide: {
@@ -199,6 +220,16 @@ Item {
         const start = down ? points[0].y : points[0].x
         const wanted = hiltAlong >= 0 ? hiltAlong : DecorationScene.pathLength(points) / 2
         const away = start + wanted - (down ? made[0].y + made[1].y : made[0].x + made[1].x) / 2
+        return Math.abs(away) < 0.75 ? 0 : away
+    }
+    // The same for the buttons in the middle of any other look on a bar, from
+    // when they are taken hold of until they are drawn where they were let go.
+    readonly property real buttonSlide: {
+        const made = decorationBaker.buttons ? decorationBaker.buttons.pieces : [], points = plainPath.points
+        if (!hiltSlid || !inBar || decorationBaker.blades.length > 0 || hiltAlong < 0 || made.length === 0
+                || made.some(function(piece) { return piece.at !== "middle" })) return hiltSlide
+        const along = made.map(function(piece) { return runsDown ? piece.y : piece.x })
+        const away = (runsDown ? points[0].y : points[0].x) + hiltAlong - (Math.min.apply(null, along) + Math.max.apply(null, along)) / 2
         return Math.abs(away) < 0.75 ? 0 : away
     }
     // Where it lies, for the pointer to take hold of it
@@ -302,6 +333,7 @@ Item {
     Connections {
         target: decorationBaker
         function onBaked() {
+            if (!root.hiltHeld) root.hiltSlid = false
             root.madeWidth = root.width
             root.madeHeight = root.height
             root.madeDecoration = root.decoration
@@ -625,9 +657,10 @@ Item {
                 // A bar's buttons, on the hilt while that is slid.
                 ButtonPictures {
                     id: buttonPictures
+                    objectName: "panel-decoration-buttons"
                     count: decorationBaker.buttons ? decorationBaker.buttons.pieces.length : decorationBaker.buttonPictures.length
-                    x: root.runsDown ? 0 : root.hiltSlide
-                    y: root.runsDown ? root.hiltSlide : 0
+                    x: root.runsDown ? 0 : root.buttonSlide
+                    y: root.runsDown ? root.buttonSlide : 0
                     width: parent.width
                     height: parent.height
                     baker: decorationBaker
@@ -637,6 +670,7 @@ Item {
                     size: !decorationBaker.buttons ? (root.entry && root.entry.hilt && root.entry.hilt.launcher
                             ? Number(root.entry.hilt.launcher.size) * decorationBaker.drawnHalfWidth : 0)
                         : decorationBaker.buttons.pieces.length ? Number(decorationBaker.buttons.pieces[0].size) : 0
+                    sizes: decorationBaker.buttons ? decorationBaker.buttons.pieces.map(function(piece) { return Number(piece.size) }) : []
                     room: root.panelWindow ? Qt.rect(root.panelWindow.x, root.panelWindow.y, root.panelWindow.width, root.panelWindow.height)
                                            : Qt.rect(-100000, -100000, 200000, 200000)
                     way: root.outward || ({ x: 0, y: -1 })

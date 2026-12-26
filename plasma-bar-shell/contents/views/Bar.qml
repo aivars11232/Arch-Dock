@@ -36,6 +36,9 @@ Item {
     // lets the pointer through.
     property int edgeGap: 0
     property bool edgeGapTakesPointer: true
+    // How long the bar may be at most before the free room between what stands
+    // on it gives way, set by the bar host (0: not known).
+    property int mostLong: 0
     // Whether the bar hides at times, set by the bar host.
     property bool hides: false
     readonly property int reachPast: barThickness > 0
@@ -67,6 +70,8 @@ Item {
         containment.parent = root
         containment.visible = true
         containment.anchors.fill = root
+        if (containment.mostLong !== undefined)
+            containment.mostLong = Qt.binding(() => root.mostLong)
         containment.anchors.leftMargin = Qt.binding(() => (root.vertical ? 0 : root.roomBefore)
             + (root.edge === "right" ? root.reachPast : 0) + (root.edge === "left" ? root.edgeGap : 0))
         containment.anchors.rightMargin = Qt.binding(() => (root.vertical ? 0 : root.roomAfter)

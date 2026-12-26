@@ -73,6 +73,8 @@ Window {
         { kind: "opening", label: qsTr("Coming out:"), ways: [["", qsTr("As the look has it")], ["each", qsTr("One after another")],
             ["pop", qsTr("Pop up")], ["roll", qsTr("Roll out")], ["fade", qsTr("Fade in")], ["none", qsTr("At once")]] }
     ]
+    // Whether any button comes out of another.
+    property bool comesOut: true
     // A movement just chosen is shown on the drawings here.
     property string shown: ""
     function tryOut(kind) {
@@ -479,7 +481,8 @@ Window {
             rowSpacing: Kirigami.Units.smallSpacing
             columnSpacing: Kirigami.Units.largeSpacing
             Repeater {
-                model: root.movements.length * 2
+                // (Coming out is the last of them.)
+                model: (root.movements.length - (root.comesOut ? 0 : 1)) * 2
                 Loader {
                     required property int index
                     readonly property var own: root.movements[Math.floor(index / 2)]
@@ -515,7 +518,8 @@ Window {
                 objectName: "movement-speed"
                 Layout.fillWidth: true
                 // Nothing moves: it would change nothing.
-                visible: root.movement.hover !== "none" || root.movement.click !== "none" || root.movement.opening !== "none"
+                visible: root.movement.hover !== "none" || root.movement.click !== "none"
+                    || (root.comesOut && root.movement.opening !== "none")
                 from: 0.4
                 to: 2
                 value: Number(root.movement.speed)

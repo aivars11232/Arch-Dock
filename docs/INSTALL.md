@@ -623,9 +623,11 @@ restart it: their Updates page and a notice say a restart is needed, and
 **Network use.** Only looks on GitHub, each up to three small requests (the
 newest release, then its signed description and the signature): the daily
 one, which the switch turns off, and one each time you press **Check for
-Updates** or **Try Again**. While that switch is on, Arch Dock also looks once
-when you open the Updates page and nothing is known yet since it started. After **Update Now**, one more look and the
-download.
+Updates** or **Try Again**. Arch Dock also looks when you turn that switch on
+and, while it is on, when you open the Updates page and nothing is known yet
+since it started, the last answer is an hour old or more, or the page has
+already told you that an update was made. After **Update Now**, one more look
+and the download.
 
 Do not use `arch-dock --quit` to restart Arch Dock after an update: it keeps
 Arch Dock stopped for the rest of the login, until it is started from the

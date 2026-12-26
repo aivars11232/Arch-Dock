@@ -2526,11 +2526,13 @@ Item {
         return ({ start: surfaceBand / 2, end: surfaceBand / 2, sideStart: side, sideEnd: side })
     }
     // What stands along the bar, in its order: its widgets and its groups of
-    // icons. What stands first decides how much room the look's end needs.
+    // icons. What stands first decides how much room the look's end needs. While
+    // it is edited everything has a strip beside it, and stands elsewhere.
+    property bool barEdited: false
     readonly property string barOrder: !inBar ? "" : (barWidgetSpans || []).map(function(span) { return ["-", Number(span[0])] })
         .concat(barGroups.map(function(group) { return [String(group.id), Number((segmentPlaces || ({}))[group.id])] }))
         .filter(function(own) { return isFinite(own[1]) }).sort(function(a, b) { return a[1] - b[1] })
-        .map(function(own) { return own[0] }).join(" ")
+        .map(function(own) { return own[0] }).join(" ") + (barEdited ? " edited" : "")
     // In a bar, the bar's own window inside the surface's box, which a
     // decoration keeps inside: its ends at the bar's ends and its band no
     // deeper than the bar. This scene is deeper than the bar (room for
@@ -2591,8 +2593,10 @@ Item {
                               // The scroll over them, where each is for that, and how far
                               // from them the bar reaches into the screen (HiltButtons2D).
                               scroll: buttonsDrawn ? buttonsDrawn.scroll || null : null,
-                              // (`toEnd`: how far from one it is to the bar's end there.)
-                              stand: drawn.map(function(piece) { return ({ at: piece.at, s: piece.s, x: piece.x, y: piece.y, toEnd: margin + Number(piece.away) }) }),
+                              // (`toEnd`: how far from one it is to the bar's end there;
+                              // `size`: its own, as at a look's two ends they may differ.)
+                              stand: drawn.map(function(piece) { return ({ at: piece.at, s: piece.s, x: piece.x, y: piece.y,
+                                                                          size: Number(piece.size), toEnd: margin + Number(piece.away) }) }),
                               barEdge: Number((surfaceLoader.decorationItem || ({})).buttonsToEdge || 0),
                               levels: (surfaceLoader.decorationItem || ({})).ownLevels || null,
                               opacity: panelOpacity, still: reducedMotion, hologram: buttonHologram } })
