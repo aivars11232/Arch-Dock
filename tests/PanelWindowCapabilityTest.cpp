@@ -4587,6 +4587,19 @@ void PanelWindowCapabilityTest::aBarsWidgetsHaveTheirGlassAndLetters()
     QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, dock, second}}}));
     QVERIFY(shown(bar).size() > 1);
     QCOMPARE(heading(), QStringLiteral("Clock, tray and other widgets"));
+    // Studio's picture of the bar is told what stands on it, to grow as the bar
+    // does, also of a draft; no setting is made of it.
+    const auto pictured = [&] {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar}}));
+        QQmlExpression read(qmlContext(popup.get()), popup.get(), QStringLiteral("drawPicture(), picture.source.panel.barWidgets.join(' ')"));
+        const QVariant value = read.evaluate();
+        return read.hasError() ? read.error().toString() : value.toString();
+    };
+    QCOMPARE(pictured(), QStringList({menu, power, dock, second}).join(QLatin1Char(' ')));
+    const QVariantMap shot = backend.panelSettingsEditorSnapshot(bar, "studio");
+    QVERIFY(!shot.value("panelValues").toMap().contains(QStringLiteral("barWidgets")));
+    QVERIFY(!backend.panelSettingsEditorSnapshot(bar, "native").contains(QStringLiteral("barWidgets")));
+    QVERIFY(!backend.panelSettingsEditorSnapshot(QStringLiteral("bottom"), "studio").contains(QStringLiteral("barWidgets")));
     QVERIFY(apply(bar, {{"panelDecoration", ""}}));
     QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, dock, spacer, clock}}}));
     QCOMPARE(shown(bar), glass + QStringList({"barGrows", "barSymbolStyle"}));

@@ -225,6 +225,9 @@ function load(snapshot) {
         // An Empty edge panel's or bar's own items where Panels > Segments is
         // not offered (3D, a skin), for the preview to draw.
         previewEntries: copyValue(snapshot.previewEntries),
+        // The widgets that stand on a bar, for its picture to grow for: no
+        // setting, and never sent.
+        barWidgets: copyValue(snapshot.barWidgets || []),
         status: "loaded",
         errorCode: "",
         errorMessage: ""
@@ -474,6 +477,7 @@ function rendererCandidate(session) {
         // skin): the preview draws the items it holds.
         result.segmentEntries = copyValue(session.previewEntries);
     }
+    result.barWidgets = copyValue(session.barWidgets || []);
     // The size of the panel's screen, which the preview draws a panel
     // filling its edge as long as (and one longer than the side, as the side).
     const lengthChoice = (session.panelFields || []).find(function(field) { return field.key === "lengthMode"; });
@@ -635,6 +639,7 @@ function withProjection(session, projection) {
         projection.iconStyleProjectionError || "");
     result.capabilityResolution = copyMap(projection.capabilityResolution);
     result.previewEntries = copyValue(projection.previewEntries);
+    result.barWidgets = copyValue(projection.barWidgets || []);
     result.status = dirty(session) ? "editing" : "loaded";
     result.errorCode = "";
     result.errorMessage = "";
@@ -798,6 +803,7 @@ function withLiveEntries(session, snapshot) {
     const result = copySession(session);
     // An Empty edge panel's or bar's own items where Segments is not offered.
     result.previewEntries = copyValue(snapshot.previewEntries);
+    result.barWidgets = copyValue(snapshot.barWidgets || []);
     const live = (snapshot.panelFields || []).find(function(field) { return field.key === "segments"; });
     const target = result.panelFields.find(function(field) { return field.key === "segments"; });
     // The given session keeps its own field: the caller compares the two.

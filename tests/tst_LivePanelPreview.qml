@@ -529,6 +529,8 @@ TestCase {
         const plain = createEdgePreview("bottom", "bar", { panelDecoration: "wizard-emerald", barWidgets: ["w1:org.kde.plasma.kickoff", power, "dock"] })
         verify(!plain.barHoldsWidgets)
         compare(plain.panelSceneItem.barHolds, 0)
+        plain.panelDefinition = edgeDefinition("bottom", { panelDecoration: "wizard-emerald", barWidgets: ["dock", "w6:org.kde.plasma.icontasks"] })
+        verify(!plain.barHoldsWidgets, "a task manager fills the room there is, as on the bar")
         plain.panelDefinition = edgeDefinition("bottom", { panelDecoration: "wizard-emerald", barWidgets: ["dock", clock] })
         verify(plain.barHoldsWidgets)
         tryVerify(function() { return plain.drawnThickness > 76 && plain.drawnThickness <= 129 }, 10000)

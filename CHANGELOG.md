@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1-59 — 2026-12-26
+## 0.1.1-59 — 2026-12-27
 
 On Arch Dock's own bars the application menu and the power button become parts
 of the look you wear, and everything on the bar stands inside it.
@@ -49,7 +49,7 @@ of the look you wear, and everything on the bar stands inside it.
   turns when you point at it, sinks in, bounces, turns, flashes or sends out a
   ring of light when you click it, and there are five ways for the others to
   come out. Each can be chosen, with its speed, or turned off. Those that hang
-  from a branch or a vine swing by themselves.
+  from a branch or a vine swing when you point at them.
 - The panel's own lines no longer run across the buttons.
 - **They always have room.** They stand in the look on a bar without icons too,
   and beside a thick bar on a low screen they are drawn smaller until all of
@@ -146,6 +146,9 @@ of the look you wear, and everything on the bar stands inside it.
   bark. On 3D panels the bark hid them, and the old oak's mushrooms were flat
   slivers at its sides; both now stand there in full. The small black spikes at
   the inner side of a round Cedar Log and Driftwood are gone.
+- **3D stands wear the panel.** Set to Same as the panel, the stands on round
+  trunks, branches, columns, banners and chassis were almost black, some with
+  black fins. They have the panel's own surface now, and no fins.
 - **The vine on a leaf ends in the leaf's tip.** It ran out past the leaf, and
   while it moved it was seen twice. The vine itself is finer.
 - **Alien Legend is level.** The whole band ran down to its right end.

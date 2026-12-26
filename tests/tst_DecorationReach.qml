@@ -75,6 +75,29 @@ TestCase {
         compare(wrong.join("\n"), "")
     }
 
+    // What spins or sways stays in the room it was given at rest all the way
+    // round: past that a bar's window cuts it off. (Vines and branches have
+    // their own, the icons hanging there.)
+    function test_whatMovesStaysInItsRoom() {
+        const wrong = []
+        for (const own of DecorationCatalogue.decorations) {
+            if (DecorationReach.hanging[own.id] || !(own.animation || []).some(one => one.kind === "spin" || one.kind === "sway")) continue
+            for (const full of DecorationReach.fuller[own.id] ? [false, true] : [false]) {
+                const input = JSON.parse(drawn(own.id, 76, 30))
+                input.path.bar = { full: full }
+                input.animated = true
+                const text = JSON.stringify(input), told = JSON.parse(DecorationJob.prepare(text)), had = full ? DecorationReach.fuller[own.id] : DecorationReach.reaches[own.id]
+                verify(told.frames > 0, own.id)
+                for (let frame = 0; frame < told.frames; ++frame) {
+                    const reach = DecorationJob.reachAcross(JSON.parse(DecorationJob.sceneText(text, frame / told.frames, told.halfWidth)), input.path)
+                    if (reach.out > had[0] * told.halfWidth + 1 || reach.in > had[1] * told.halfWidth + 1)
+                        wrong.push(own.id + (full ? " with widgets" : "") + ", " + frame + ": " + [reach.out, reach.in].map(value => (value / told.halfWidth).toFixed(2)))
+                }
+            }
+        }
+        compare(wrong.join("\n"), "")
+    }
+
     // How far in from either end of a bar's look its band is wide enough for an
     // icon to stand on it.
     function wideFrom(id) {

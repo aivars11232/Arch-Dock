@@ -47,9 +47,10 @@ Window {
         : edge === PlasmaCore.Types.LeftEdge ? ({ x: 1, y: 0 })
         : edge === PlasmaCore.Types.RightEdge ? ({ x: -1, y: 0 }) : ({ x: 0, y: -1 })
     readonly property bool sideways: way.x !== 0
-    // Room for the shadow beside and past them, and for the halo of what draws
-    // them as light, on a holographic panel.
-    readonly property real shade: Math.ceil(content.drawing.halfWidth * 0.7)
+    // Room for the shadow beside and past them, or for a crown that rises past
+    // a button's rim by a third of its size, and for the halo of what draws them
+    // as light, on a holographic panel.
+    readonly property real shade: Math.ceil(Math.max(content.drawing.halfWidth * 0.7, content.drawing.size * 0.4))
     readonly property real margin: Math.max(shade, look && look.hologram ? Math.ceil(Number(look.halo) || 0) : 0)
     // How large the button they come out of is, and how far the screen goes on
     // from its middle (the bar's: this window has none of its own until it is

@@ -167,7 +167,7 @@ Item {
         if (made.length === 2 && !middle) {
             const apart = Math.abs(made[0].along - made[1].along) / (made[0].radius + made[1].radius)
             const passing = ButtonSlides.eased(1 - (apart - 0.1) / 0.9)
-            made[0].stand.scale *= 1 - 0.34 * passing
+            made[0].stand.scale *= 1 - ButtonSlides.behind * passing
             made[0].stand.opacity *= 1 - 0.5 * passing
         }
         if (blade) made.forEach((each, k) => { each.along = homes[k].along + (down ? onHilt(k).y : onHilt(k).x) })
@@ -232,7 +232,8 @@ Item {
         const state = { places: made.map(each => each.along), most: out, time: time, half: half, line: line, out: (down ? outward.x : outward.y) < 0 ? -1 : 1,
                         near: 0, far: down ? width : height, first: first, last: last, room: room, reach: reach }
         if (blade) {
-            return ButtonSlides.bladeBent(bladeNow, blade, blade.hilt, first, last, Object.assign(state, { first: Math.min(0, first), last: Math.max(down ? height : width, last) }))
+            const passing = { from: Math.max(...homes.map(home => Math.abs(offMiddle(home)))), size: homes[0].size }
+            return ButtonSlides.bladeBent(bladeNow, blade, blade.hilt, first, last, Object.assign(state, { first: Math.min(0, first), last: Math.max(down ? height : width, last), passing: passing }))
         }
         if (hull && homes[0].to !== undefined) {
             const travel = Math.abs(homes[0].to - homes[0].along)
@@ -243,6 +244,8 @@ Item {
         return way.body && out > 0.001 ? ButtonSlides.bandBent(way, state) : []
     }
 
+    // How far one of them is from the middle of all that stand on a hilt.
+    function offMiddle(home) { return (home.along - blade.mouth) * blade.facing + (blade.hilt + blade.grip) / 2 }
     // What stands on a single blade's hilt goes and turns round with it, round
     // itself all the time: a little smaller where they pass each other. On one
     // that is as a twin blade's meanwhile it is in the middle, and the one goes
@@ -252,9 +255,9 @@ Item {
         if (!home || !bladeNow) return still
         const on = bladeNow
         const away = (home.along - blade.mouth) * blade.facing, behind = on.twin && index === 0 && course.homes.length > 1 ? ButtonSlides.eased(1 - Math.abs(on.turn)) : 0
-        const at = on.twin ? on.middle + blade.grip * (on.parted - 0.5) + (away + (blade.hilt + blade.grip) / 2) * on.turn : on.middle + (away + blade.hilt / 2) * on.facing
+        const at = on.twin ? on.middle + blade.grip * (on.parted - 0.5) + offMiddle(home) * on.turn : on.middle + (away + blade.hilt / 2) * on.facing
         const moved = at - home.along
-        return { x: down ? 0 : moved, y: down ? moved : 0, scale: on.twin ? 1 - 0.34 * behind : 0.4 + 0.6 * Math.abs(on.facing), turn: 0, opacity: 1 - 0.5 * behind, wide: 1, high: 1 }
+        return { x: down ? 0 : moved, y: down ? moved : 0, scale: on.twin ? 1 - ButtonSlides.behind * behind : 0.4 + 0.6 * Math.abs(on.facing), turn: 0, opacity: 1 - 0.5 * behind, wide: 1, high: 1 }
     }
 
     // How far `place` is from where the panel's window ends, on its nearer side.

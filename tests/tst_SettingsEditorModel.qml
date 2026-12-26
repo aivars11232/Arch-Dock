@@ -195,6 +195,20 @@ TestCase {
         verify(free.screenHeight === undefined)
     }
 
+    // What stands on a bar comes with its settings, for its picture to grow for;
+    // it is no setting, and Apply never sends it.
+    function test_aBarsWidgetsReachItsPicture() {
+        const source = snapshot("top-2", 3), widgets = ["w1:org.kde.plasma.kickoff", "dock", "w2:org.kde.plasma.digitalclock"]
+        source.barWidgets = widgets
+        const loaded = EditorModel.load(source)
+        compare(EditorModel.rendererCandidate(loaded).barWidgets, widgets)
+        verify(EditorModel.transactionPanelCandidate(loaded).barWidgets === undefined)
+        const projected = EditorModel.withProjection(loaded, { success: true, status: "resolved",
+            panelFields: source.panelFields, panelValues: source.panelValues, barWidgets: ["dock"] })
+        compare(EditorModel.rendererCandidate(projected).barWidgets, ["dock"])
+        compare(EditorModel.rendererCandidate(EditorModel.load(snapshot("bottom", 3))).barWidgets, [])
+    }
+
     // An Empty edge panel or bar in 3D or with a skin has no Segments page,
     // so its snapshot carries the items it holds on their own, for the
     // preview to draw. They follow the panel's projections and content.

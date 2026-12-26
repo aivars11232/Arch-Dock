@@ -441,8 +441,14 @@ function fitted(input, halfWidth) {
     const plain = Object.assign({}, input, { choices: Object.assign({}, input.choices, { hiltPieces: null }) })
     const layout = laidOut(plain, halfWidth)
     const probe = Scene.scene(decorationOf(plain), layout.path, halfWidth, layout.slots, { choices: plain.choices })
-    // A decoration may lean to one side of its line.
+    // A decoration may lean to one side of its line. What spins leans to the
+    // other half a turn later, and is as large whether it moves or not.
     const reach = reachAcross(probe, input.path)
+    if ((decorationOf(plain).animation || []).some(function(own) { return own.kind === "spin" })) {
+        const round = reachAcross(Scene.scene(decorationOf(plain), layout.path, halfWidth, layout.slots, { choices: plain.choices, phase: 0.5 }), input.path)
+        reach.out = Math.max(reach.out, round.out)
+        reach.in = Math.max(reach.in, round.in)
+    }
     const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
     const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
     const drawn = Math.max(4, halfWidth * share)

@@ -144,7 +144,7 @@ const reaches = {
     "alien-invader-chrome": [1.32, 1.2, 0.98, 0, 0, 1.8],
     "alien-darkstar": [1.05, 1.05, 1.04, 0, 0, 1.9],
     "alien-hud": [1.05, 1.05, 1.04, 0, 0, 1.66],
-    "alien-vortex": [1.3, 1.09, 0.84, 0, 0, 1.5],
+    "alien-vortex": [1.3, 1.3, 0.84, 0, 0, 1.5],
     "alien-green-gauges": [1.15, 1.15, 0.98, 0, 0, 1.8],
     "starship-light-table": [1.15, 1.15, 1.14, 0, 0, 2.1],
     "starship-console-amber": [1.15, 1.15, 1.14, 0, 0, 2.1],

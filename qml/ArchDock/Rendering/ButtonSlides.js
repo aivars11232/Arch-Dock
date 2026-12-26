@@ -498,10 +498,15 @@ function rideOn(on, along, length, whole) {
 function tucked(cut, from, length) {
     return !cut ? 0 : cut.way > 0 ? clamp(cut.at - from, 0, length) : -clamp(from + length - cut.at, 0, length)
 }
+// Of two that pass each other the one goes behind the other, that much smaller.
+const behind = 0.34
 // The blade's picture bent to that. `made`: { mouth, facing, tip, grip }: where
 // its light comes out of the hilt in the picture and which way it goes, how long
 // its round tip is, which keeps its shape, and how much of the hilt, from there
-// on, is before its buttons (all of it with none).
+// on, is before its buttons (all of it with none). `state.passing`: how far the
+// outermost button is from the middle of them, and how large they are across.
+// While they change places they are in front of each other there: more of the
+// grip shows on either side of them then, so that the hilt stays whole.
 function twinBent(on, made, hilt, first, last, state) {
     const list = [], f = made.facing, end = f > 0 ? last : first, fore = f > 0 ? state.last : state.first, back = f > 0 ? state.first : state.last
     const add = function(x, to) { list.push(x, to); for (const t of [state.near, state.line, state.far]) list.push(t, t) }
@@ -516,19 +521,21 @@ function twinBent(on, made, hilt, first, last, state) {
     }
     // The grip ends beside the buttons as it is made, however much of it is on
     // that side: what is left out is out of its middle.
-    const tail = part => Math.min(part, 0.1 * grip)
+    const tail = part => Math.min(part, 0.1 * grip), passing = state.passing || { from: 0, size: 0 }, close = 1 - Math.abs(on.turn)
+    const more = Math.min(0.9 * held, close * passing.from + (passing.from > 0 ? behind * eased(close) * passing.size / 2 : 0))
+    const shown = part => part + more * Math.min(1, part / Math.max(1, 0.25 * grip))
     // (At either end of the panel the hilt ends there as it is made.)
     if (on.parted > 1e-6) {
         light(from - on.lit[0] * (from - first), from)
-        const kept = tail(left)
-        rows.push([inHilt(left - kept), from + left - kept], [inHilt(grip - kept), from + left - kept], [inHilt(grip), from + left])
+        const long = shown(left), kept = tail(long)
+        rows.push([inHilt(Math.min(long, grip) - kept), from + long - kept], [inHilt(grip - kept), from + long - kept], [inHilt(grip), from + long])
     } else {
         rows.push([back, from - Math.abs(back - inHilt(hilt))], [inHilt(hilt), from])
     }
     rows.push([inHilt(grip + held), from + left + held])
     if (on.parted < 1 - 1e-6) {
-        const kept = tail(right)
-        rows.push([inHilt(grip), to - right], [inHilt(grip - kept), to - right + kept], [inHilt(right - kept), to - right + kept])
+        const long = shown(right), kept = tail(long)
+        rows.push([inHilt(grip), to - long], [inHilt(grip - kept), to - long + kept], [inHilt(Math.min(long, grip) - kept), to - long + kept])
         light(to + on.lit[1] * (last - to), to)
     } else {
         rows.push([inHilt(hilt), to], [back, to + Math.abs(back - inHilt(hilt))])

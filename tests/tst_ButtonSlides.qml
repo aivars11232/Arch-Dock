@@ -124,6 +124,27 @@ TestCase {
             }
         }
     }
+    // While the buttons on it change places they are in front of each other: the
+    // grip reaches them on both sides then too, and never lies over the middle.
+    function test_theHiltStaysWhole() {
+        const first = 10, last = 910, hilt = 220, grip = 120, size = 46, from = 25, wrong = []
+        for (const id of ["ignite", "along"]) for (const facing of [1, -1]) {
+            const made = { mouth: facing > 0 ? first + hilt : last - hilt, facing: facing, tip: 28, hilt: hilt, grip: grip }
+            const state = { near: 0, line: 40, far: 80, first: 0, last: 920, half: 24, passing: { from: from, size: size } }
+            for (const share of [0.3, 0.5, 0.64]) for (let turned = 0; turned <= 1.0001; turned += 0.02) {
+                const on = ButtonSlides.bladeOn(ButtonSlides.ways[id], share, hilt, first, last, turned, false)
+                const rows = rowsOf(ButtonSlides.bladeBent(on, made, hilt, first, last, state), 8)
+                const middle = on.middle + grip * (on.parted - 0.5), outer = from * Math.abs(on.turn) + size / 2
+                const ends = rows.filter(row => Math.abs(row[0] - (made.mouth - facing * grip)) < 0.01).map(row => row[1])
+                const said = id + " " + facing + " " + share + " " + turned.toFixed(2) + ": " + ends.map(end => (end - middle).toFixed(1)) + " beside " + outer.toFixed(1)
+                if (ends.length !== 2) wrong.push(said)
+                else if (middle - outer - ends[0] > 2.1 || ends[1] - middle - outer > 2.1) wrong.push("a hole " + said)
+                else if (middle - ends[0] < size / 4 || ends[1] - middle < size / 4) wrong.push("over the buttons " + said)
+                for (let k = 1; k < rows.length; ++k) if (rows[k][1] < rows[k - 1][1] - 0.01) wrong.push("folds " + said)
+            }
+        }
+        verify(wrong.length === 0, wrong.length + ": " + wrong.slice(0, 4).join("; "))
+    }
     // What stands on a blade's light goes with it: it keeps its distance to the
     // tip, goes into the hilt where that reaches it, and never lies on it.
     function test_theLightCarriesWhatStandsOnIt() {

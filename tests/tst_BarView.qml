@@ -592,6 +592,23 @@ TestCase {
         mouseRelease(content, 4, window.height / 2)
     }
 
+    // A crown on each of them rises past its rim: to the side on a bar at the
+    // screen's left or right, past the last of them on one at the bottom.
+    function test_theirCrownsAreNotCutOff() {
+        const made = makePower(), session = made.session
+        session.look = { decoration: "royal-crown", choices: {}, halfWidth: 22.2, size: 50 }
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), drawing = find(window.contentItem, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        for (const id of ["royal-crown", "golden-throne", "bright-gold-crown", "sapphire-crown"]) for (const size of [40, 50, 96]) {
+            session.look = { decoration: id, choices: {}, halfWidth: 0.444 * size, size: size }
+            compare(drawing.size, size)
+            // (Its stone is 1.7 times as far from the button's middle as its rim.)
+            verify(window.margin >= 0.35 * size + 1, id + ", " + size + ": " + window.margin)
+        }
+    }
+
     // The one the keyboard was on is let go of as they go: nothing of it moves
     // on out of sight.
     function test_theKeyboardLetsGoOfThem() {

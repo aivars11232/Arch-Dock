@@ -3097,16 +3097,19 @@ function shareAlong(s, length, closed) {
 // The band laid out with whatever stands out of it swinging as it sways:
 // twigs, tendrils, a fringe, past its edges, along the band, the farther out
 // the more, in a ripple so neighbours do not swing together; and with
-// `ends`, a broom's tail past an open band's end, across it.
-function swayingRibbon(lay, motion, halfWidth, ends) {
+// `ends`, a broom's tail past an open band's end, across it: `held` between the
+// screen's edge and other windows, the less the farther out it is, and never
+// farther than it reaches at rest.
+function swayingRibbon(lay, motion, halfWidth, ends, held) {
     const length = lay.length
     const ripples = lay.closed ? Math.max(1, Math.round(length / (9 * halfWidth))) : length / (9 * halfWidth)
     const swung = function(s, t) {
         const out = Math.min(4, Math.max(0, Math.abs(t) / halfWidth - 1))
         const beyond = ends && !lay.closed ? Math.min(4, Math.max(0, -s, s - length) / halfWidth) : 0
         const wave = Math.sin(motion.sway + 2 * Math.PI * ripples * s / Math.max(1e-9, length))
+        const free = held ? Math.max(0, 1 - Math.pow(t / halfWidth, 2)) : 1
         return [s + motion.swayAmount * out * halfWidth * wave,
-                t + motion.swayAmount * beyond * halfWidth * Math.sin(motion.sway + 1.3)]
+                t + motion.swayAmount * beyond * halfWidth * free * Math.sin(motion.sway + 1.3)]
     }
     return Object.assign({}, lay, {
         swung: swung,
@@ -3192,7 +3195,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
         }
     }
     const swaying = decoration.motion && decoration.motion.sway !== undefined
-    const lineLay = swaying ? swayingRibbon(lay, decoration.motion, halfWidth, true) : lay
+    const lineLay = swaying ? swayingRibbon(lay, decoration.motion, halfWidth, true, Boolean(path.outward)) : lay
     // Dots on a path with sharp corners; `gone` those a corner takes, so that
     // the others keep their number.
     const dotted = function(line) {

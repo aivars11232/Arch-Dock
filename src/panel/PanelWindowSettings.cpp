@@ -818,6 +818,10 @@ void PanelWindow::addStudioPreviewEntries(QVariantMap &state, const ArchDock::Pa
     // panel or bar still shows the items it holds, as the desktop does.
     // With nothing on it, and on every other panel, the preview stays as it
     // was: a bare 3D preview would draw a stand and a bubble on each place.
+    // The picture of a bar also has to know which widgets stand on it: it
+    // grows for them as the bar does. They are no setting of the draft.
+    if (consumer == QStringLiteral("studio") && candidate.host.edgeHost == QLatin1String("bar"))
+        state.insert(QStringLiteral("barWidgets"), candidate.content.barWidgets);
     if (consumer != QStringLiteral("studio") || candidate.host.kind == ArchDock::PanelHostKind::FreeDesktop
         || !candidate.holdsOwnEntries())
         return;
