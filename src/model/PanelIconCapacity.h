@@ -59,6 +59,9 @@ inline constexpr int edgePanelIconLimit = 20;
 // half-widths of the band; 0 for a decoration with none there (`hilt` in
 // DecorationCatalogue.js, at "middle": its `mouth`).
 [[nodiscard]] double decorationHiltReach(const QString &decoration);
+// Whether a decoration is a branch or a vine that a bar's icons hang from
+// (`hanging` in DecorationReach.js): the bar is made deep enough for them.
+[[nodiscard]] bool decorationHangsIcons(const QString &decoration);
 // How many icons a panel's shape has to hold: its own entries, less the one
 // in the decoration's seat of a free panel. An edge panel's limit counts
 // every icon.

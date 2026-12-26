@@ -7,7 +7,9 @@
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
-                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd"]
+                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap"]
+    // The bubbles of glass its widgets stand on: "off", "together" or "each".
+    let glass = "off"
 
     // `widgets`: { token, ownAlong, group, piece, launcher, takesNoRoom }; a piece
     // is one the look has a place for, while `look` is on, of the launchers only
@@ -18,7 +20,8 @@
         const root = { look: false, barLong: length, mostLong: length, vertical: false, flipped: false, endCaps: { start: 0, end: 0 },
                        iconGap: 8, groupLead: 0, hiltEnd: 0, launcherAtStart: false, editStrip: 0, stripLong: 22, trayCapRoom: 0, addSpotLong: 0,
                        alongStart: 0, bladeHilt: true, launcherPlace: { both: false }, widgetRoom: { start: 0, end: 0 }, appletOrder: [],
-                       dockPlasmaApplet: { id: 900 }, moves: 0 }
+                       dockPlasmaApplet: { id: 900 }, moves: 0, glass: glass, glassApart: glass === "each",
+                       glassRoom: glass === "off" ? 0 : 8, glassBetween: 4, glassDeep: 32, trayCapMiddle: 0 }
         const Plasmoid = { configuration: kept, applets: [root.dockPlasmaApplet], corona: { moveWidget: function(own, applet, index, places, gaps) {
             ++root.moves
             root.takenBack = places + " " + gaps
@@ -57,6 +60,7 @@
         root.slot = token => row.children.find(slot => slot.token === token)
         root.add = function(widget) {
             const slot = Object.assign({ trail: 0, editRoom: 0, group: false, spacer: false, filler: false, takesNoRoom: false, visible: true,
+                                         glassed: glass !== "off" && !widget.group && !widget.piece,
                                          plasmaApplet: widget.group ? null : { id: Number(widget.token) } }, widget)
             Object.defineProperty(slot, "place", { get: () => root.sequence.indexOf(slot.token) })
             row.children.push(slot)
@@ -127,8 +131,11 @@
             if (any(3) === 0)
                 gaps[widget.token] = 1 + any(200)
         save()
-        gaps[widgets[count - 1].token] = 1920 - made.end
-        save()
+        // (Twice: that room holds the glass round it too.)
+        for (let k = 0; k < 2; ++k) {
+            gaps[widgets[count - 1].token] = (gaps[widgets[count - 1].token] || 0) + 1920 - made.end
+            save()
+        }
         return made
     }
     // The bar's record goes along: its widgets in the order they have on the bar,
@@ -136,7 +143,10 @@
     const recorded = made => made.appletOrder.join(";") === made.sequence
         .map(token => token === (made.inRow().find(slot => slot.group) || {}).token ? "900" : token)
         .filter(token => made.appletOrder.includes(token)).join(";")
-    return function(rounds) {
+    // (With glass, what happens on one look: the room it takes is not told apart
+    // from the free room it lies in, and with the look off that is a little less.)
+    return function(rounds, bubbles) {
+        glass = bubbles || "off"
         const wrong = [], tried = {}
         const say = function(what, made, before) { if (wrong.length < 12) wrong.push(what + ": " + before + " -> " + made.state()) }
         const atEnd = made => made.end > made.barLong - 1.01
@@ -144,8 +154,18 @@
         // back where it stood, or still where it was shown then.
         const strays = (row, one, long, shown) => row.filter((slot, k) => slot !== one && Math.abs(slot.from - long[k]) > 1.01
                                                                           && Math.abs(slot.from - shown[k]) > 1.01).map(slot => slot.token)
+        // Two gaps give way on a short bar, the one before the clock whole: a
+        // small move of the first widget takes neither's room for the other.
+        const two = bar(5000, "1;group:2;3;4", "group:2:200;3:100", [{ token: "1", ownAlong: 100 }, { token: "group:2", ownAlong: 300, group: true },
+                                                                     { token: "3", ownAlong: 100 }, { token: "4", ownAlong: 60 }])
+        const whole = two.resize(two.end), stood = two.slot("group:2").from
+        two.resize(two.end - 150)
+        two.applyPlan(two.slot("1"), two.plan(two.slot("1"), 20))
+        two.resize(two.end + 150)
+        if (Math.abs(two.slot("group:2").from - stood) > 1.01 || !atEnd(two))
+            say("a gap's room went to another", two, whole)
         for (let round = 0; round < rounds; ++round) {
-            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = round % 9
+            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = glass === "off" ? round % 9 : [0, 1, 2, 8][round % 4]
             const row = made.inRow(), long = row.map(slot => slot.from), last = row[row.length - 1], short = 1920 - 150 - any(400)
             const one = row[any(row.length)]
             tried[kind] = (tried[kind] || 0) + 1
@@ -154,7 +174,7 @@
                 made.resize(any(2) ? short : 1920)
                 made.applyPlan(one, made.plan(one, 0))
                 made.resize(1920)
-                if (made.state() !== before)
+                if (glass === "off" ? made.state() !== before : !before.startsWith(made.lay() + " ("))
                     say("moved by nothing", made, before)
             } else if (kind === 1) {
                 // Moved on a bar that is short for a time: all stand where they were
@@ -368,6 +388,9 @@
             if (!recorded(made))
                 say("the record has another order", made, before)
         }
+        // (What follows is told in places without glass.)
+        if (glass !== "off")
+            return wrong.join("\n")
         // The clock at the bar's end taken past what a launcher in mid-bar stands
         // behind: that stays there.
         const middle = bar(1920, "1;2;3", "1:300;3:1070", [{ token: "1", ownAlong: 300 }, { token: "2", ownAlong: 50, piece: true, launcher: true },
@@ -524,6 +547,27 @@
             made.lay()
             if (!recorded(made) || buttons(made) !== "1;4" || Math.abs(made.slot("2").from - plan.at) > 1.01)
                 say("the other launcher moved to " + at + ", " + plan.at + " meant, buttons " + buttons(made), made, "group:t;1;3;2;4")
+        }
+        // Bubbles are told with the way the row stands, which turns round a
+        // moment after the bar does; the tray's button turns round with that.
+        {
+            const child = (inRow, x, glassed) => ({ inRow: inRow, x: x, y: 8, width: 60, height: 24, drawnShift: 0, visible: true, glassed: glassed, dying: false })
+            const row = { children: [] }, endCap = { x: 960, y: 4, width: 32 }
+            const root = { vertical: false, flipped: false, glassed: true, glass: "together", glassRoom: 8, glassBetween: 4, glassAcross: 3, glassDeep: 30, editStrip: 0,
+                           glassApart: false, trayExpander: { parent: endCap, visible: true } }
+            for (const name of ["rowStandsBack", "glassPlaces"])
+                root[name] = new Function("root", "row", "endCap", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, endCap)
+            const told = () => root.glassPlaces().map(own => own.x + "+" + own.width + (own.back ? " back" : "")).join(", ")
+            const seen = function(what, children, flipped, trayAt, wanted) {
+                row.children = children
+                root.flipped = flipped
+                endCap.x = trayAt
+                if (told() !== wanted) wrong.push(what + ": " + told() + " instead of " + wanted)
+            }
+            seen("bubbles", [child(2, 0, false), child(3, 700, true), child(4, 770, true)], false, 960, "692+146, 961+30")
+            seen("bubbles, just turned", [child(9997, 0, false), child(9996, 700, true), child(9995, 770, true)], true, 8, "692+146, 9+30 back")
+            seen("bubbles, turned", [child(9997, 940, false), child(9996, 240, true), child(9995, 170, true)], true, 8, "162+146 back, 9+30 back")
+            seen("the only widget", [child(3, 700, true)], false, 960, "692+76, 961+30")
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

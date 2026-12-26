@@ -79,8 +79,10 @@ struct DecorationTubes
 // their centre lines - a ring of points round each, turned with the line -
 // and the bark laid on them with whole repeats round and along a closed one,
 // so it meets itself without a seam. `marks` (DecorationScene's `tubeMarks`:
-// outlines drawn on them in plain colours, a knot hole, a birch's dark
-// marks) are laid on the bark under them.
+// outlines drawn on them in plain colours, a birch's dark marks) are laid on
+// the bark under them; one that is `hollow` is a knot hole, a bowl with a
+// `lip` of the same bark round it, and one that `stands` a mushroom, a rounded
+// shelf out of the bark.
 DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks, float halfWidth,
                                 const QString &materialDirectory);
 

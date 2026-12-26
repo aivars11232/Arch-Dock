@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasmoid
+import ArchDock.Rendering 1.0
 
 // An Arch Dock bar: the widgets it holds in a row along its screen edge (a
 // column on a side edge). The bar host sizes the bar's window, as long as
@@ -112,11 +113,14 @@ ContainmentItem {
             const cap = root.pieceSlots.includes(child)
             if (!child.visible && !cap)
                 continue
+            // (Where it stands, wherever a blade's light has carried it: in the
+            // row it fills its place, however much of it is in the hilt.)
             const item = child.applet
-            const corner = item.mapToItem(root, 0, 0)
+            const corner = cap ? item.mapToItem(root, 0, 0) : Qt.point(0, 0)
+            const at = cap ? Qt.point(0, 0) : Qt.point(child.x + (root.vertical ? 0 : child.drawnShift), child.y + (root.vertical ? child.drawnShift : 0))
             const plugin = String(child.plasmaApplet.pluginName)
             places.push({ id: String(child.plasmaApplet.id), plugin: plugin,
-                          rect: Qt.rect(corner.x, corner.y, item.width, item.height),
+                          rect: Qt.rect(at.x + corner.x, at.y + corner.y, item.width, item.height),
                           asks: child.preferredAlong,
                           icon: root.iconWidgetPlugins.includes(plugin) ? String(child.plasmaApplet.icon || "") : "",
                           title: String(child.plasmaApplet.title || ""),
@@ -129,10 +133,104 @@ ContainmentItem {
         return places
     }
     function pushWidgetPlaces() {
-        if (root.dockApplet)
-            root.dockApplet.barWidgetPlaces = root.widgetPlaces()
+        if (!root.dockApplet)
+            return
+        root.dockApplet.barWidgetPlaces = root.widgetPlaces()
+        if (root.dockApplet.barGlassPlaces !== undefined)
+            root.dockApplet.barGlassPlaces = root.glassPlaces()
     }
     function queueWidgetPlaces() { Qt.callLater(root.pushWidgetPlaces) }
+    // The clock, the tray and the other widgets stand on bubbles of glass, the
+    // dock drawing those under them (WidgetGlass): "together" one round all
+    // that stand next to each other, "each" one for each, or "off". A
+    // launcher's icon the dock draws, what shows nothing, and what fills the
+    // bar's free room have none.
+    readonly property string glass: dockApplet && dockApplet.barGlass !== undefined ? String(dockApplet.barGlass) : "off"
+    readonly property bool glassed: glass === "together" || glass === "each"
+    readonly property var glasslessPlugins: ["org.kde.plasma.panelspacer", "org.kde.plasma.marginsseparator"]
+    // What shows applications' own icons, which no style of symbols replaces.
+    readonly property var appIconPlugins: ["org.kde.plasma.icon", "org.kde.plasma.quicklaunch"]
+    // Whether the tray's button on the panel's end has a bubble of its own: in
+    // the point of one that comes to a point it would stand on its tip.
+    readonly property bool glassApart: glass === "each" || (glassed && dockApplet.barGlassPointed === true)
+    // The room in it before its first widget and after its last, between two
+    // of them, and round a widget across the bar.
+    readonly property real glassRoom: glassed ? Number(dockApplet.barGlassRoom || 0) : 0
+    readonly property real glassBetween: 4
+    // (Where the look has hardly more room across than the widgets take, only
+    // as far as its band reaches.)
+    readonly property real glassAcross: Math.min(3, glassSide + (widgetRoom.air === undefined ? 3 : Number(widgetRoom.air)))
+    // How far inside the look a widget on glass stands, the glass itself a
+    // little less, but never lower than it can be read; and how deep that
+    // glass is.
+    readonly property real glassSide: {
+        const room = (vertical ? width : height) - Number(widgetRoom.sideStart || 0) - Number(widgetRoom.sideEnd || 0)
+        return Math.max(0, Math.min(5, (room - Number(widgetRoom.least || (vertical ? 40 : 24))) / 2))
+    }
+    readonly property real glassDeep: (vertical ? width : height) - Number(widgetRoom.sideStart || 0) - Number(widgetRoom.sideEnd || 0)
+        - 2 * glassSide + 2 * glassAcross
+    onGlassChanged: queueWidgetPlaces()
+    onGlassRoomChanged: queueWidgetPlaces()
+    // How their letters and symbols are drawn, null as Plasma does, and on what.
+    readonly property var symbols: dockApplet && dockApplet.barSymbols ? dockApplet.barSymbols : null
+    readonly property var symbolGround: dockApplet && dockApplet.barSymbolGround ? dockApplet.barSymbolGround : null
+    // The least room between two in the row for the glass of either.
+    function glassGap(before, after) {
+        const own = before && before.glassed, next = after && after.glassed
+        if (own && next)
+            return root.glass === "each" ? 2 * root.glassRoom + root.glassBetween : 0
+        return own || next ? root.glassRoom + (before && !before.spacer && !after.spacer ? root.glassBetween : 0) : 0
+    }
+    // Whether what is in the row stands as on a bar that runs from its end back:
+    // the row is laid out a moment after the bar was turned round.
+    function rowStandsBack() {
+        const shown = Array.from(row.children).filter(child => child.visible && child.inRow !== undefined)
+            .sort((one, other) => one.inRow - other.inRow).map(child => root.vertical ? child.y : child.x)
+        return shown.length > 1 && shown[shown.length - 1] < shown[0] ? !root.flipped : root.flipped
+    }
+    // Where the bubbles lie, in the bar's own coordinates, and whether they lie
+    // there for a bar that runs `back`. Those of widgets as near each other as
+    // that there is no room for two are one.
+    function glassPlaces() {
+        const laidBack = root.rowStandsBack()
+        const bubbles = []
+        const add = function(from, to, near, far, apart) {
+            const last = bubbles[bubbles.length - 1]
+            const own = { from: from - root.glassRoom, to: to + root.glassRoom, near: near, far: far, back: laidBack }
+            if (last && !apart && own.from - last.to < root.glassBetween + root.editStrip) {
+                last.to = Math.max(last.to, own.to)
+                last.near = Math.min(last.near, near)
+                last.far = Math.max(last.far, far)
+            } else
+                bubbles.push(own)
+        }
+        const stands = Array.from(row.children).filter(child => child.glassed && child.visible && !child.dying)
+            .map(child => ({ slot: child, from: (root.vertical ? child.y : child.x) + child.drawnShift }))
+            .sort((one, other) => one.from - other.from)
+        for (const one of stands) {
+            const slot = one.slot, long = root.vertical ? slot.height : slot.width
+            const near = root.vertical ? slot.x : slot.y, deep = root.vertical ? slot.width : slot.height
+            if (long >= 1 && deep >= 1)
+                add(one.from, one.from + long, near - root.glassAcross, near + deep + root.glassAcross, root.glass === "each")
+        }
+        // The tray's button for the icons it hides, on the panel's end: in the
+        // middle of the glass's own round end, or of a bubble of its own.
+        if (root.glassed && root.trayExpander && root.trayExpander.parent === endCap && root.trayExpander.visible && endCap.width > 0) {
+            const middle = (root.vertical ? endCap.y : endCap.x) + endCap.width / 2
+            const across = (root.vertical ? endCap.x : endCap.y) + endCap.width / 2
+            const tray = bubbles.length && laidBack === root.flipped ? bubbles[root.flipped ? 0 : bubbles.length - 1] : null
+            const half = root.glassDeep / 2, from = middle - half, to = middle + half
+            if (tray && !root.glassApart && from < tray.to + root.glassBetween + root.editStrip
+                    && to > tray.from - root.glassBetween - root.editStrip) {
+                tray.from = Math.min(tray.from, from)
+                tray.to = Math.max(tray.to, to)
+            } else
+                bubbles.push({ from: from, to: to, near: across - half, far: across + half, back: root.flipped })
+        }
+        return bubbles.map(one => root.vertical
+            ? { x: one.near, y: one.from, width: one.far - one.near, height: one.to - one.from, back: one.back }
+            : { x: one.from, y: one.near, width: one.to - one.from, height: one.far - one.near, back: one.back })
+    }
     // A bar that rests collapsed opens where the pointer touches it and stays
     // open while the pointer is on any part of it or one of its widgets is
     // open: the dock, under the widgets, feels neither on its own.
@@ -170,7 +268,7 @@ ContainmentItem {
     // How the buttons on the panel move (ButtonPictures), what the viewer has
     // chosen for them, none while Plasma's own or the panel's movements are
     // switched off; and which of them the pointer is on, and which is pressed.
-    readonly property var buttonMovement: ({ hover: String(Plasmoid.configuration.ButtonHover ?? "grow"),
+    readonly property var buttonMovement: ({ hover: String(Plasmoid.configuration.ButtonHover ?? ""),
                                              click: String(Plasmoid.configuration.ButtonClick ?? "press"),
                                              opening: String(Plasmoid.configuration.ButtonOpening ?? ""),
                                              speed: Number(Plasmoid.configuration.ButtonSpeed) || 1 })
@@ -267,6 +365,19 @@ ContainmentItem {
     // the system tray's button for the icons it hides (^), in any look.
     readonly property var endCaps: dockApplet && dockApplet.barEndCaps ? dockApplet.barEndCaps
         : ({ start: 0, end: 0 })
+    // Whether it holds a widget that stands inside its look, and how deep the
+    // bar has to be for that (0: as deep as it was set): the bar host makes it
+    // so.
+    readonly property bool holdsWidgets: Array.from(row.children).some(child => child.standsInLook === true && child.visible && !child.dying)
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barHasWidgets !== undefined
+        target: root.dockApplet
+        property: "barHasWidgets"
+        value: root.holdsWidgets
+        restoreMode: Binding.RestoreNone
+    }
+    readonly property real wantedThickness: dockApplet && dockApplet.barThicknessWanted !== undefined
+        ? Math.max(0, Number(dockApplet.barThicknessWanted)) : 0
     // How far past the bar's inner side the dock's stands, holograms and
     // grown or moving icons reach, and where they show there, in the bar's
     // own coordinates: the bar's window reaches that far (the bar's view).
@@ -547,10 +658,21 @@ ContainmentItem {
     readonly property var hiltEndSpan: dockApplet && dockApplet.barHiltEndSpan ? dockApplet.barHiltEndSpan : null
     readonly property real hiltEnd: hiltSpan && (flipped || Number(hiltSpan[0]) <= 0)
         ? Number(hiltSpan[1]) - Math.max(0, Number(hiltSpan[0])) : 0
-    // What stands at `from` along the bar, `length` long, shows as a blade
-    // coming out of its hilt reaches it (0 to 1).
-    function lightReach(from, length) {
-        return dockApplet && typeof dockApplet.barLightReach === "function" ? dockApplet.barLightReach(from, length) : 1
+    // Where what stands at `from` along the bar, `length` long, is: moved by
+    // `shift` along it and showing as much as `seen`, as a blade's light
+    // carries it into its hilt and out again; in the hilt as much of its start
+    // as `tuck` is cut off (below zero: of its end). What stands on one bubble
+    // of glass goes with that, as one.
+    readonly property var stillRide: ({ shift: 0, seen: 1, tuck: 0 })
+    function lightRide(from, length, onGlass) {
+        if (!dockApplet || typeof dockApplet.barRide !== "function") return stillRide
+        const middle = from + length / 2
+        const start = place => root.vertical ? place.y : place.x, long = place => root.vertical ? place.height : place.width
+        const bubble = onGlass ? (dockApplet.barGlassPlaces || []).find(place => start(place) <= middle && middle <= start(place) + long(place)) : undefined
+        if (!bubble) return dockApplet.barRide(from, length)
+        const ride = dockApplet.barRide(start(bubble), long(bubble))
+        const shift = ride.shift - (ride.over ? 2 * (middle - start(bubble) - long(bubble) / 2) : 0), tuck = ButtonSlides.tucked(ride.cut, from + shift, length)
+        return { shift: shift, seen: Math.abs(tuck) < length ? ride.seen : 0, tuck: tuck }
     }
     // How far in from the bar's "Start" or "End" the panel is as wide as it is
     // elsewhere, for a widget; for icons, where the arch each has is whole.
@@ -571,10 +693,12 @@ ContainmentItem {
             lead = Math.max(lead, root.groupLead)
         if (slot.group && (!first || capHeld))
             lead += root.iconGap
+        if (first)
+            lead += root.glassGap(null, slot)
         // Past a hilt at the bar's start, all but a spacer, which shows nothing
         // and may lie on it.
         if (root.hiltEnd > 0 && !slot.spacer)
-            lead = Math.max(lead, root.hiltEnd + root.iconGap - before)
+            lead = Math.max(lead, root.hiltEnd + root.iconGap + (slot.glassed ? root.glassRoom : 0) - before)
         return lead
     }
     // The layout gives each in the row whole pixels, with the room round it.
@@ -586,7 +710,11 @@ ContainmentItem {
     // and so does the dock before its first icon where that is the bar's left
     // or top end (as in `leadOf`).
     function roomAfter(slot, last) {
-        return !last ? 0 : Math.max(Number(root.widgetRoom.end || 0), root.clearOf(slot, "End"), root.trayCapRoom,
+        const round = slot.glassed ? root.glassRoom : 0
+        // On glass of its own, that button needs the room for it too.
+        const cap = !(root.trayCapRoom > 0) ? 0 : root.glassed && !slot.spacer && (round > 0 ? root.glassApart : true)
+            ? Math.max(round > 0 ? 0 : root.trayCapRoom, root.trayCapMiddle + root.glassDeep / 2 + root.glassBetween + round) : root.trayCapRoom
+        return !last ? 0 : Math.max(Number(root.widgetRoom.end || 0) + round, root.clearOf(slot, "End") + round, cap,
                                     slot.group && root.flipped ? root.groupLead : 0)
     }
     // The room along the bar that what stands in the row needs, by token:
@@ -626,11 +754,13 @@ ContainmentItem {
             waiting = []
         }
         const gaps = saved.slice()
+        // The free room before one holds the glass round it too.
+        const least = k => k > 0 ? root.glassGap(shown[k - 1], shown[k]) : 0
         const laid = function() {
             const room = Object.assign({}, left)
             let before = 0
             shown.forEach((slot, k) => {
-                const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + gaps[k]
+                const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + Math.max(gaps[k], least(k))
                 let pastHilt = 0
                 const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer) : -1
                 if (next > k) {
@@ -652,8 +782,8 @@ ContainmentItem {
         let done = laid()
         const strips = shown.reduce((sum, slot) => sum + slot.editRoom, root.launcherAtStart ? root.editStrip : 0)
         for (let k = shown.length - 1; root.mostLong > 0 && k >= 0 && done.long - strips > root.mostLong; --k)
-            if (gaps[k] > 0) {
-                gaps[k] = Math.max(0, gaps[k] - Math.ceil(done.long - strips - root.mostLong))
+            if (gaps[k] > least(k)) {
+                gaps[k] = Math.max(least(k), gaps[k] - Math.ceil(done.long - strips - root.mostLong))
                 done = laid()
             }
         return done.room
@@ -784,11 +914,15 @@ ContainmentItem {
         Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
         Kirigami.Theme.inherit: false
     }
+    readonly property color lightInk: complementary.Kirigami.Theme.textColor
+    readonly property color lightInkOff: complementary.Kirigami.Theme.disabledTextColor
+    readonly property color darkInk: complementary.Kirigami.Theme.backgroundColor
+    readonly property color darkInkOff: Qt.tint(darkInk, "#80808080")
     Kirigami.Theme.inherit: false
-    Kirigami.Theme.textColor: panelDark ? complementary.Kirigami.Theme.textColor
-        : complementary.Kirigami.Theme.backgroundColor
-    Kirigami.Theme.disabledTextColor: panelDark ? complementary.Kirigami.Theme.disabledTextColor
-        : Qt.tint(complementary.Kirigami.Theme.backgroundColor, "#80808080")
+    Kirigami.Theme.textColor: panelDark ? lightInk : darkInk
+    Kirigami.Theme.disabledTextColor: panelDark ? lightInkOff : darkInkOff
+    // On glass, as its veil needs them (WidgetGlass.js).
+    readonly property string glassInk: glassed ? String(dockApplet.barGlassInk || "light") : ""
 
     // Edit mode: a button in a widget's strip, its remove (✕) or settings.
     component EditButton: Rectangle {
@@ -1006,7 +1140,11 @@ ContainmentItem {
     // in from the bar's end it stands, and how much room it takes there.
     readonly property real trayCapButton: Math.min(capButton, (root.vertical ? root.width : root.height)
         - Number(widgetRoom.sideStart || 0) - Number(widgetRoom.sideEnd || 0))
-    readonly property real trayCapMiddle: Math.max(Number(endCaps.end || 0) / 2, Number(widgetRoom.clearEnd || 0))
+    // (Its glass's round end is as wide there: a little farther in, clear of an
+    // end that comes to a point.)
+    readonly property real trayCapMiddle: Math.max(Number(endCaps.end || 0) / 2,
+        Number(widgetRoom.clearEnd || 0) > 0 ? Number(widgetRoom.clearEnd) + (glassed
+            ? Math.round(0.2 * trayCapButton + Number(dockApplet.barGlassCorner || 0) * Math.max(0, glassDeep / 2 - 0.2 * trayCapButton)) : 0) : 0)
     readonly property real trayCapRoom: !trayApplet ? 0
         : Math.max(Number(endCaps.end), trayCapMiddle + trayCapButton / 2)
     Item {
@@ -1021,8 +1159,26 @@ ContainmentItem {
         height: width
         x: root.vertical ? (root.width - width) / 2 + aside : along
         y: root.vertical ? along : (root.height - height) / 2 + aside
-        opacity: root.lightReach(root.vertical ? y : x, width)
+        readonly property var ride: root.lightRide(root.vertical ? y : x, width, root.glassed)
+        opacity: ride.seen
+        clip: ride.tuck !== 0
+        transform: Translate {
+            x: root.vertical ? 0 : endCap.ride.shift + endCap.ride.tuck
+            y: root.vertical ? endCap.ride.shift + endCap.ride.tuck : 0
+        }
         enabled: opacity > 0
+        readonly property bool drawnLight: root.glassed ? root.glassInk === "light" : root.panelDark
+        Kirigami.Theme.inherit: false
+        Kirigami.Theme.textColor: drawnLight ? root.lightInk : root.darkInk
+        Kirigami.Theme.disabledTextColor: drawnLight ? root.lightInkOff : root.darkInkOff
+        onXChanged: root.queueWidgetPlaces()
+        onYChanged: root.queueWidgetPlaces()
+        SymbolDresser {
+            widget: root.trayExpander && root.trayExpander.parent === endCap ? root.trayExpander : null
+            dress: root.symbols
+            onLight: !endCap.drawnLight
+            ground: root.symbolGround
+        }
         // The button on it follows its size, and the tray's icons'.
         onWidthChanged: root.resizeTrayExpander()
     }
@@ -1030,6 +1186,7 @@ ContainmentItem {
         target: root.trayExpander
         ignoreUnknownSignals: true
         function onIconSizeChanged() { root.resizeTrayExpander() }
+        function onVisibleChanged() { root.queueWidgetPlaces() }
     }
     function resizeTrayExpander() {
         if (root.trayApplet !== null && endCap.width > 0)
@@ -1062,6 +1219,8 @@ ContainmentItem {
             return
         const onCap = root.trayApplet !== null
         trayExpander.anchors.centerIn = undefined
+        trayExpander.anchors.horizontalCenterOffset = 0
+        trayExpander.anchors.verticalCenterOffset = 0
         trayExpander.parent = onCap ? endCap : trayExpanderHome
         if (onCap) {
             // As large as the tray's own icons, in the middle of the end.
@@ -1069,7 +1228,10 @@ ContainmentItem {
             trayExpander.width = size
             trayExpander.height = size
             trayExpander.anchors.centerIn = endCap
+            trayExpander.anchors.horizontalCenterOffset = Qt.binding(() => endCap && !root.vertical ? -endCap.ride.tuck : 0)
+            trayExpander.anchors.verticalCenterOffset = Qt.binding(() => endCap && root.vertical ? -endCap.ride.tuck : 0)
         }
+        root.queueWidgetPlaces()
     }
     readonly property Item trayApplet: traySlot ? traySlot.applet : null
     onTrayAppletChanged: {
@@ -1163,11 +1325,29 @@ ContainmentItem {
 
             property var plasmaApplet: null
             property Item applet: null
-            readonly property real lit: root.lightReach(root.vertical ? y : x, root.vertical ? height : width)
-            opacity: lit
+            // (Not what stands on the hilt itself: its place in the row is an
+            // empty one.)
+            readonly property var ride: root.pieceSlots.includes(slot) ? root.stillRide
+                : root.lightRide(root.vertical ? y : x, root.vertical ? height : width, glassed)
+            opacity: ride.seen
+            // What of it is in a hilt already is cut off: the place moves on so
+            // far, and the widget in it back.
+            clip: ride.tuck !== 0
+            Binding {
+                target: slot.applet
+                property: root.vertical ? "anchors.topMargin" : "anchors.leftMargin"
+                value: -slot.ride.tuck
+                when: slot.applet !== null
+            }
+            Binding {
+                target: slot.applet
+                property: root.vertical ? "anchors.bottomMargin" : "anchors.rightMargin"
+                value: slot.ride.tuck
+                when: slot.applet !== null
+            }
             // Where the light is not yet, nothing is there to click: the
             // click goes to the dock under it.
-            enabled: lit > 0
+            enabled: ride.seen > 0
             // A group of the dock's icons: the dock draws them in this place
             // along the bar; the place itself shows nothing.
             property string groupId: ""
@@ -1181,10 +1361,24 @@ ContainmentItem {
             readonly property bool onHilt: !group && root.hiltSpan !== null
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
                 && (root.vertical ? y + height / 2 : x + width / 2) < Number(root.hiltSpan[1])
+            // On a bubble of glass, as that has it.
+            readonly property bool standsInLook: plasmaApplet !== null && !iconDrawnByDock && !fillsAlong
+                && !root.glasslessPlugins.includes(String(plasmaApplet.pluginName)) && !root.pieceSlots.includes(slot)
+            readonly property bool glassed: root.glassed && standsInLook
+            onGlassedChanged: root.queueWidgetPlaces()
+            readonly property bool drawnLight: glassed ? root.glassInk === "light" : onHilt || root.panelDark
+            // Its letters and symbols in the style chosen for them.
+            SymbolDresser {
+                widget: slot.plasmaApplet !== null && !slot.iconDrawnByDock && !root.pieceSlots.includes(slot)
+                    && !root.glasslessPlugins.includes(String(slot.plasmaApplet.pluginName))
+                    && !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.applet : null
+                dress: root.symbols
+                onLight: !slot.drawnLight
+                ground: slot.onHilt && !slot.glassed ? null : root.symbolGround
+            }
             Kirigami.Theme.inherit: false
-            Kirigami.Theme.textColor: onHilt ? complementary.Kirigami.Theme.textColor : root.Kirigami.Theme.textColor
-            Kirigami.Theme.disabledTextColor: onHilt ? complementary.Kirigami.Theme.disabledTextColor
-                : root.Kirigami.Theme.disabledTextColor
+            Kirigami.Theme.textColor: drawnLight ? root.lightInk : root.darkInk
+            Kirigami.Theme.disabledTextColor: drawnLight ? root.lightInkOff : root.darkInkOff
             // What the bar's arrangement names it by.
             readonly property string token: group ? "group:" + groupId : plasmaApplet ? String(plasmaApplet.id) : ""
             // An icon widget's icon is drawn by the dock (`widgetPlaces`); the
@@ -1322,8 +1516,9 @@ ContainmentItem {
                     x: root.vertical ? (root.width - width) / 2 + across : along
                     y: root.vertical ? along : (root.height - height) / 2 + across
                     // Gone with a closed bar like every widget; on a
-                    // blade's hilt, which stays, it stays.
-                    opacity: root.bladeHilt && !root.launcherPlace.handle ? 1 : root.lightReach(root.vertical ? y : x, width)
+                    // blade's hilt, which stays, it stays, and is held
+                    // all the while that is slid.
+                    opacity: root.bladeHilt && (!root.launcherPlace.handle || root.slidingHilt) ? 1 : root.lightRide(root.vertical ? y : x, width, false).seen
                     enabled: opacity > 0
                     transform: Translate {
                         x: root.vertical ? 0 : slot.drawnShift
@@ -1500,8 +1695,8 @@ ContainmentItem {
             property real dragShift: 0
             readonly property real drawnShift: root.flipped ? -dragShift : dragShift
             transform: Translate {
-                x: root.vertical ? 0 : slot.drawnShift
-                y: root.vertical ? slot.drawnShift : 0
+                x: root.vertical ? 0 : slot.drawnShift + slot.ride.shift + slot.ride.tuck
+                y: root.vertical ? slot.drawnShift + slot.ride.shift + slot.ride.tuck : 0
             }
             // Where a button of its strip, 18 pixels long, stands: after it.
             function strip(own) { return root.flipped ? -20 : own + 2 }
@@ -1659,8 +1854,8 @@ ContainmentItem {
             // of the dock's own), and a widget clear of its sides.
             readonly property var room: root.widgetRoom
             readonly property real roomAfter: root.roomAfter(slot, root.lastSlot === slot)
-            readonly property real roomSideStart: group ? 0 : Number(room.sideStart || 0)
-            readonly property real roomSideEnd: group ? 0 : Number(room.sideEnd || 0)
+            readonly property real roomSideStart: group ? 0 : Number(room.sideStart || 0) + (glassed ? root.glassSide : 0)
+            readonly property real roomSideEnd: group ? 0 : Number(room.sideEnd || 0) + (glassed ? root.glassSide : 0)
             // Edit mode: a strip beside each widget (after it along the
             // bar) holds its buttons, so they never cover the widget.
             readonly property real editRoom: root.editStrip
@@ -2002,11 +2197,13 @@ ContainmentItem {
                 // before it.
                 const drawn = own => before + own + (root.flipped ? root.wholeRoom(own + length) - own - length : 0)
                 const beside = slot.filler || (k > 0 && sequence[k - 1].slot.filler)
+                // (The glass round either takes some of it.)
+                const least = k > 0 ? root.glassGap(sequence[k - 1].slot, slot) : 0
                 let room = beside ? 0 : kept[slot.token] || 0
-                if (!beside && Math.abs(drawn(lead + room) - span.start) > 0.5)
-                    room = drawn(lead) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
+                if (!beside && Math.abs(drawn(lead + Math.max(room, least)) - span.start) > 0.5)
+                    room = drawn(lead + least) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
                 rooms[slot.token] = room
-                before = beside ? root.wholeRoom(span.end) : before + root.wholeRoom(lead + room + length)
+                before = beside ? root.wholeRoom(span.end) : before + root.wholeRoom(lead + Math.max(room, least) + length)
             })
             return rooms
         }
@@ -2023,12 +2220,15 @@ ContainmentItem {
                 return rooms
             const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
                 && (k === 0 || sequence[k - 1].slot.place < span.slot.place))
-            const free = sequence.filter(span => rooms[span.slot.token] > 0).pop()
+            // (The glass's own room, which none gives up, is not free.)
+            const free = sequence.filter((span, k) => rooms[span.slot.token] > (k > 0 ? root.glassGap(sequence[k - 1].slot, span.slot) : 0)).pop()
             if (free && !stays) {
                 let rest = held.room
-                sequence.slice(sequence.indexOf(free) + 1).forEach(span => {
+                const from = sequence.indexOf(free) + 1
+                sequence.slice(from).forEach((span, k) => {
                     const own = span.slot === moving ? 0 : held.own[span.slot.token] || 0
-                    rooms[span.slot.token] = own
+                    // (With the glass round either, which that room holds.)
+                    rooms[span.slot.token] = own > 0 ? own + root.glassGap(sequence[from + k - 1].slot, span.slot) : 0
                     rest -= own
                 })
                 rooms[free.slot.token] += rest
@@ -2040,8 +2240,9 @@ ContainmentItem {
         // Where the others make room, each keeps what it has of its own.
         const asSaved = root.ownGaps()
         asSaved[moving.token] = 0
-        // A group of icons keeps an icon gap before it (`leadOf`).
-        const roomBefore = slot => slot.group ? root.iconGap : 0
+        // A group of icons keeps an icon gap before it (`leadOf`), and either
+        // the glass round it.
+        const roomBetween = (one, next) => (next.group ? root.iconGap : 0) + root.glassGap(one, next)
         // A launcher that comes first stands on the look's start piece
         // (`pieceSlots`), wherever before the others it was dropped, but where
         // one stands there already or a blade's hilt has its own. Dropped on
@@ -2061,20 +2262,20 @@ ContainmentItem {
         const low = Math.max(root.alongStart, root.leadOf(moving, true, capHeld, 0))
         const high = root.barLong - root.addSpotLong - root.roomAfter(moving, true)
         const fits = start => start >= low - 0.5 && start + size <= high + 0.5
-            && !spans.some(span => start < span.end + roomBefore(moving) - 0.5
-                && start + size > span.start - roomBefore(span.slot) + 0.5)
+            && !spans.some(span => start < span.end + roomBetween(span.slot, moving) - 0.5
+                && start + size > span.start - roomBetween(moving, span.slot) + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
         let start = root.nearEnd(onPiece ? moving.startPiece : moving) + shift
         if (under) {
-            start = pointer < (under.start + under.end) / 2 ? under.start - roomBefore(under.slot) - size
-                : under.end + roomBefore(moving)
+            start = pointer < (under.start + under.end) / 2 ? under.start - roomBetween(moving, under.slot) - size
+                : under.end + roomBetween(under.slot, moving)
         } else {
             let before = low, after = high
             for (const span of spans) {
                 if (span.end <= pointer)
-                    before = Math.max(before, span.end + roomBefore(moving))
+                    before = Math.max(before, span.end + roomBetween(span.slot, moving))
                 else if (span.start >= pointer)
-                    after = Math.min(after, span.start - roomBefore(span.slot))
+                    after = Math.min(after, span.start - roomBetween(moving, span.slot))
             }
             start = Math.max(before, Math.min(after - size, start))
         }

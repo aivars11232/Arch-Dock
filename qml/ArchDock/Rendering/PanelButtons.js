@@ -17,12 +17,12 @@
 // 1 unless told) or, of one that lies along the panel, that way (`long`), `drop` lower than its place for what is on top of it.
 //
 // `looks` says which nature each decoration has and where its buttons stand:
-// `at` "both" (the launcher at one end, the power button at the other),
-// "start" (side by side at the panel's start) or "middle"; `s` how far in
+// `at` "both" (the launcher at one end, the power button at the other)
+// or "start" (side by side at the panel's start); `s` how far in
 // from the band's end the first one's middle is, in half-widths of the band;
 // (`fixed`: exactly there, on what the decoration has there, however large
 // they are); `size` how wide it is; `instead` which of the decoration's own parts it
-// takes the place of; `far` where they are on what the look has past its far
+// takes the place of (one, or a list); `far` where they are on what the look has past its far
 // end (a broom's brush): `s` how far out the middle of them is, `most` half as
 // wide as one may be there, `other` the nature of one at its other end, `cap`
 // how far in what the look has there reaches, with none on it. Such
@@ -379,14 +379,12 @@ const shapes = {
         own.parts = hangs.concat(own.parts)
         return Object.assign(own, { tall: 1.5, wide: 1.3 })
     },
-    // A raptor's head on its neck (`c.stalk`: how far up the hull is).
+    // A raptor's eye, the hull itself growing into its head, or with that round
+    // it where it comes out of another (`c.loose`).
     head: function(c) {
-        const neck = Math.max(0.7, c.stalk), wide = c.loose ? 1 : 1.42
-        const own = [part("ellipse", 2 * wide, 2.02, { material: c.made, shade: "dome" }), ring(1.8, 0.84, { material: { id: "black-metal" }, shade: "chrome" }),
-                     ring(1.62, 0.92, { fill: c.eyes, glow: c.eyes }), dome(1.5, { fill: "#160807", shade: "chrome" })]
-        return { parts: c.loose ? own : [shape([[-1.0, 0.2], [1.0, 0.2], [1.36, neck], [-1.36, neck]], { material: c.made })]
-                     .concat(own, [-1.17, 1.17].map(function(x) { return part("lens", 0.2, 0.2, { x: x, y: 0.42, colour: c.eyes }) })),
-                 room: 1.34, wide: wide, symbol: { fill: c.light, glow: c.glow } }
+        const eye = [ring(1.8, 0.84, { material: { id: "black-metal" }, shade: "chrome" }), ring(1.62, 0.92, { fill: c.eyes, glow: c.eyes }), dome(1.5, { fill: "#160807", shade: "chrome" })]
+        return { parts: c.loose ? [part("ellipse", 2, 2.02, { material: c.made, shade: "dome" })].concat(eye) : eye,
+                 room: 1.34, symbol: { fill: c.light, glow: c.glow } }
     },
     // A piece broken off the panel, what is on it cut into it, with crumbs.
     shard: function(c) {
@@ -528,20 +526,30 @@ function stalkOf(c) {
 // The shoot a tree's button, or its leaf, hangs from, as { x, y, angle, ... }:
 // it grew out of the wood (`c.wood`: which way that is, `c.away`: how far its
 // middle) beside it and bends over it, twigs of its own with a leaf each. The
-// button's stalk is one of them.
+// button's stalk is one of them. (`c.icon`: what hangs there is one of the
+// panel's icons, bare and as good as square, with `c.room` between it and the one
+// before: it grows between the two, each a little differently.)
 function shootOf(c, button) {
-    const over = c.wood.y > 0, level = c.wood.y === 0, way = level ? -c.wood.x : 1
-    const from = level ? [-c.away, 0.35] : [-shootFrom, c.wood.y * c.away], to = [0.5, over ? 1.3 : 1.26]
+    const over = c.wood.y > 0, level = c.wood.y === 0, way = level ? -c.wood.x : 1, icon = c.icon === true
+    let n = 5
+    const vary = function(least, most) { return least + (most - least) * Frames.hash(c.k, n++) }, beside = 1 + Math.min(0.24, c.room / 2)
+    const from = level ? [-c.away, icon ? beside + 0.1 : 0.35] : [icon ? -beside : -shootFrom, c.wood.y * c.away]
+    const to = icon ? [vary(0.2, 0.5), over ? vary(1.2, 1.3) : vary(1.26, 1.4)] : [0.5, over ? 1.3 : 1.26]
     const dx = to[0] - from[0], dy = to[1] - from[1], chord = Math.atan2(dx, dy) * 180 / Math.PI
-    let limb = null, spine = null
+    let limb = null, spine = null, best = null
     // An arc from there to here, as straight as leaves the button free.
+    const clear = function(p) { return (icon ? Math.pow(Math.pow(p[0], 4) + Math.pow(p[1], 4), 0.25) : Math.hypot(p[0], p[1]) - 0.04) - 1 - p[2] / 2 }
     for (let k = 0; k <= 12; ++k) {
         const angle = over ? chord + 34 - 5 * k : chord - 20 - 5 * k, half = (chord - angle) * Math.PI / 180
-        limb = { kind: "branch", x: from[0], y: from[1], angle: angle, bend: 2 * (chord - angle), width: 0.36, tip: 0.1, flare: 0.3, knots: 0.16,
+        limb = { kind: "branch", x: from[0], y: from[1], angle: angle, bend: 2 * (chord - angle), width: icon ? Math.max(0.15, Math.min(0.32, 0.7 * c.room)) : 0.36, tip: 0.1, flare: icon ? 0.2 : 0.3, knots: 0.16,
                  wobble: 0.5, seed: 3 + 4 * c.k, length: Math.hypot(dx, dy) * (Math.abs(half) > 0.01 ? half / Math.sin(half) : 1) }
         spine = Frames.limbRings(limb, 0)[0].spine
-        if (spine.slice(5).every(function(p) { return Math.hypot(p[0], p[1]) > 1.04 + p[2] / 2 })) break
+        const free = Math.min.apply(null, spine.slice(5).map(clear))
+        if (!best || free > best.free + 0.01) best = { free: free, limb: limb, spine: spine }
+        if (free > 0) break
     }
+    limb = best.limb
+    spine = best.spine
     const last = spine.length - 1
     const heading = function(k) {
         const p = spine[Math.max(0, k - 1)], q = spine[Math.min(last, k + 1)]
@@ -549,8 +557,13 @@ function shootOf(c, button) {
     }
     const twigs = [{ at: 0.5, angle: over ? 48 : -46, length: 0.5, width: 0.15, tip: 0.07, bend: over ? 20 : -30 },
                    { at: 0.82, angle: -40, length: 0.42, width: 0.12, tip: 0.06, bend: 34 }]
+    if (icon) {
+        twigs[0].at = vary(0.46, 0.62)
+        for (const twig of twigs) Object.assign(twig, { angle: twig.angle * vary(0.7, 1.25), length: twig.length * vary(0.75, 1.15) })
+    }
+    const size = function(long) { return icon ? long * vary(0.75, 1.1) : long }
     const stem = spine.reduce(function(best, p, k) { return Math.abs(p[0]) < Math.abs(spine[best][0]) ? k : best }, 1)
-    const forks = twigs.concat(button ? { at: stem / last, angle: 180 - heading(stem), length: Math.max(0.15, spine[stem][1] - 0.86), width: 0.15, tip: 0.11, bend: 0 } : [])
+    const forks = twigs.concat(button ? { at: stem / last, angle: 180 - heading(stem), length: Math.max(0.15, spine[stem][1] - (icon ? 0.5 : 0.86)), width: 0.15, tip: 0.11, bend: 0 } : [])
     const grown = Frames.limbRings(Object.assign({}, limb, { forks: forks }), 1)
     // A leaf hangs from its twig's end, more down than that points.
     const leaf = function(long, own, turn) {
@@ -560,8 +573,8 @@ function shootOf(c, button) {
     const turned = function(own) { return Object.assign({}, own, { angle: way * own.angle, bend: way * own.bend }) }
     return [Object.assign(turned(limb), { x: way * limb.x, wobble: way * limb.wobble, forks: forks.map(turned), material: c.made, twig: true,
                                           grown: true })]
-        .concat(leaf(0.95, grown[1].spine), leaf(button ? 0.7 : 0.8, grown[2].spine),
-                button ? leaf(0.9, spine, 42) : leaf(Math.min(2.2, 2 / leafWidths[c.leaf]), spine, 6))
+        .concat(leaf(size(0.95), grown[1].spine), leaf(size(button ? 0.7 : 0.8), grown[2].spine),
+                button ? leaf(size(0.9), spine, icon ? vary(20, 64) : 42) : leaf(Math.min(2.2, 2 / leafWidths[c.leaf]), spine, 6))
 }
 
 // ---- What each decoration has ---------------------------------------------
@@ -595,7 +608,7 @@ const looks = {
     "warp-nacelle": ["engine", { trim: hull("#d4d9e0"), light: "#ff5a3c", glow: "#ff3b1f" }],
     "star-cruiser-hull": ["engine", { trim: hull("#b8bec6"), light: "#8fd8ff", glow: "#4fb4ff" }],
     "starship-viewport": ["port", { trim: hull("#c3c9d0"), light: "#8fd8ff", glow: "#4fb4ff", at: "both", s: 0.6, fixed: true, instead: { at: "any", kinds: ["lens", "box"], w: 0.75 } }],
-    "raptor-hull": ["head", { grows: true, at: "middle", eyes: "#ff3b1f", instead: { at: "middle", kinds: ["ellipse", "lens", "ring", "trapezoid"] } }],
+    "raptor-hull": ["head", { grows: true, at: "both", eyes: "#ff3b1f", instead: { at: "both", kinds: ["strut", "box", "ring", "lens"] } }],
     "starship-red-core": ["lamp", { trim: silver, at: "both", s: -0.2, instead: endLamps }],
     "starship-biomech": ["lamp", { trim: silver, at: "both", s: -0.4, instead: endLamps }],
     "starship-command-deck": ["lamp", { trim: silver, at: "both", s: 0.2, instead: endLamps }],
@@ -780,19 +793,49 @@ function ofPanel(part, look, decoration) {
 function stepOf(own, radius, down) {
     return (!down ? 2 * Math.max(1, own.wide) + 0.14 : own.under + own.tall + (own.meets ? -0.03 : 0.14)) * radius
 }
+// How large a button is at most beside the bar's icons, by their size: as on
+// most looks; and half of that, in half-widths (`choices.icon`: how large those
+// are).
+const largestByIcon = 1.15
+function largestOf(choices) { return Number(choices.icon) > 0 ? largestByIcon / 2 * Number(choices.icon) : Infinity }
 // How far off the panel's middle one that grows stands, and what it grows on:
 // `room` is how far the bar reaches that way, `out`. A tree's hang on their
 // shoots as far out as looks natural, past the bar too (`reach`).
-function growth(decoration, look, room, out) {
-    if (look.nature === "head") {
-        const own = Math.max(0.3, Math.min(1.9, 0.57 * room)), hangs = Math.min(room - own, 1.15 + 0.75 * own)
-        return { own: own, hangs: hangs, stalk: (hangs - 0.7) / own, reach: 0 }
+function growth(decoration, look, room, out, largest) {
+    if (decoration.hung) {
+        // In a row with the icons that hang there, as large as they.
+        const own = decoration.hung.radius, away = decoration.hung.away
+        return { own: own, hangs: away, wood: { x: -out.x, y: out.y }, away: away / own, thick: woodHalf(decoration), reach: away + (pastMiddle(out) + 0.12) * own }
     }
-    const own = Math.max(Math.min(look.size / 2, 0.9 * room), 0.62 * room)
+    if (look.nature === "head") {
+        // (Its inner side runs on from the hull's.)
+        const own = Math.max(0.3, Math.min(1.9, 0.57 * room, largest || Infinity)), hangs = Math.min(room - own, 1.1 * own - 0.35)
+        return { own: own, hangs: hangs, reach: 0 }
+    }
+    const own = Math.min(largest || Infinity, Math.max(Math.min(look.size / 2, 0.9 * room), 0.62 * room))
     const wood = { x: -out.x, y: out.y }, thick = woodHalf(decoration)
     const hangs = thick + (wood.y > 0 ? 1.6 : wood.y < 0 ? 0.85 : 1.1) * own
     return { own: own, hangs: hangs, wood: wood, away: hangs / own, thick: thick,
-             reach: hangs + (wood.y > 0 ? 1.02 : wood.y < 0 ? 1.7 : 1.45) * own }
+             reach: hangs + pastMiddle(out) * own }
+}
+// How far past its middle, `out` into the screen, what hangs on a shoot reaches
+// with that, in halves of its own size.
+function pastMiddle(out) { return out.y > 0 ? 1.02 : out.y < 0 ? 1.7 : 1.45 }
+
+// The shoots a bar's icons hang from (`decoration.hung`, as
+// DecorationScene.alongBar has it), one for each, `out` into the screen.
+function hangingIcons(decoration, look, out) {
+    const hung = decoration.hung, own = growth(decoration, look, 0, out), parts = []
+    hung.rooms.forEach(function(room, k) {
+        const shoot = shootOf(Object.assign({}, look, { wood: own.wood, away: own.away, icon: true, room: room / own.own, k: k }), true)
+        for (const loose of shoot) {
+            const part = ofPanel(seated(loose, own.own, { at: "icons", skip: k, every: 1000, button: true, aside: out.x * own.hangs },
+                                        out.y * own.away, look.trim), look, decoration)
+            if (loose.grown) part.grown = 1.1 * own.thick
+            parts.push(part)
+        }
+    })
+    return parts
 }
 
 // How far in from its start the wood is as thick as it gets, in half-widths:
@@ -812,19 +855,19 @@ function fullFrom(decoration) {
 // How far past the bar those reach, in half-widths (`choices` as `put` has them).
 function pastBar(decoration, choices) {
     const look = choices && choices.hiltPieces && choices.room && choices.out ? lookOf(decoration) : null
-    return look && look.grows ? Math.max(0, growth(decoration, look, Number(choices.room.out), choices.out).reach - Number(choices.room.out)) : 0
+    return look && look.grows ? Math.max(0, growth(decoration, look, Number(choices.room.out), choices.out, largestOf(choices)).reach - Number(choices.room.out)) : 0
 }
 
 // Which of the buttons stand at which end or in the middle: [{ at, pieces }],
 // the first of each the outermost. `hiltHold`, the viewer's choice, "together"
 // or "both", else the look's own way: side by side where the panel starts,
 // which is its end with `hiltEnd` "end", or the launcher at that one and the
-// power button at the other.
+// power button at the other. In a panel's middle they stand only where the look
+// has them there and nothing else is asked for.
 function placesFor(look, pieces, choices) {
     const end = choices.hiltEnd === "end" && pieces.length > 0, asked = String(choices.hiltHold || "")
     const at = asked === "together" ? (look.at === "both" ? "start" : look.at) : asked === "both" ? "both" : look.at
     const numbered = pieces.map(function(piece, k) { return { piece: piece, k: k } })
-    if (at === "middle") return [{ at: "middle", pieces: numbered }]
     if (at !== "both") return [{ at: end !== !!look.far ? "end" : "start", pieces: numbered }]
     const buttons = numbered.filter(function(each) { return each.piece.button === true })
     return [{ at: end ? "end" : "start", pieces: numbered.filter(function(each) { return each.piece.button !== true }) },
@@ -837,7 +880,8 @@ function placesFor(look, pieces, choices) {
 // does, with `hold` how far in from each end they reach, in half-widths.
 // `choices.room`: how far the bar reaches from its line either way, in
 // half-widths of the band; `choices.out`: which way the screen is from it;
-// `choices.down`: the bar runs down the screen.
+// `choices.down`: the bar runs down the screen; `choices.icon`: how large the
+// bar's icons are, in half-widths too, which no button is much larger than.
 function put(decoration, choices) {
     const look = lookOf(decoration), pieces = choices && choices.hiltPieces
     if (!look || !pieces) return decoration
@@ -845,7 +889,8 @@ function put(decoration, choices) {
         : (Number(room.out) + Number(room.in)) / 2) - 0.02)
     const down = choices.down === true, out = choices.out || { x: 0, y: -1 }
     if (look.conjures) return conjuring(decoration, look, pieces, choices)
-    const places = placesFor(look, pieces, choices), parts = [], told = [], hold = { start: null, end: null }, beyond = { start: 0, end: 0 }
+    const largest = largestOf(choices)
+    const places = placesFor(look, pieces, choices), parts = [], told = [], hold = { start: null, end: null }, beyond = { start: 0, end: 0 }, necks = ({})
     // Scrolls are as large as the bar has room for: their highest is 1.08 of
     // their size from the band's line, what curls back 0.66.
     const longer = { start: 0, end: 0 }, curledTo = function(reach) {
@@ -856,19 +901,21 @@ function put(decoration, choices) {
     const centre = thicker > 0.1 ? thicker : 0
     const curl = curledTo(Math.min(Number(room.out), Number(room.in)))
     if (look.scrolled) look.size = Math.max(1.2 * curl, Math.min(0.7 * (Number(room.out) + Number(room.in)) - 0.028, 1.55 * half))
-    let mouth = 0
     for (const place of places) {
-        const list = place.pieces.length ? place.pieces : look.leaf && place.at !== "middle" ? [{ piece: null, k: -1 }] : []
+        const list = place.pieces.length ? place.pieces : look.leaf ? [{ piece: null, k: -1 }] : []
         if (!list.length) continue
         // Along the band, away from where it starts, and into it from its end.
         const along = down ? { x: 0, y: 1 } : { x: 1, y: 0 }, sign = place.at === "end" ? -1 : 1
         const into = { x: sign * along.x, y: sign * along.y }
-        const grown = look.grows ? growth(decoration, look, Number(room.out), out) : null
+        const grown = look.grows ? growth(decoration, look, Number(room.out), out, largest) : null
         const far = look.far && (places.length < 2 || place.at === "end") ? look.far : null
         const his = look.far && !far ? Object.assign({}, look, { nature: look.far.other, down: down, s: 1.05 * look.size / 2 }) : look
         if (grown) Object.assign(look, grown, grown.wood ? ({}) : { stands: standing(out, into) })
         else if (look.scrolled && look.leaf) Object.assign(look, { stalk: 1.3, leafy: 0.7, stands: standing({ x: -into.x, y: -into.y }, { x: into.y, y: into.x }) })
-        const drawings = list.map(function(each) { return { own: drawn(his, each.piece, Math.max(0, each.k)), k: each.k } })
+        // (The hull itself grows into the heads.)
+        const grownInto = look.nature === "head"
+        const drawings = list.map(function(each) {
+            return { own: drawn(his, each.piece, Math.max(0, each.k)), k: each.k } })
         const tall = Math.max.apply(null, drawings.map(function(d) {
             return grown ? 1 : down ? Math.max(1, d.own.wide) : Math.max(d.own.tall - d.own.drop, d.own.under + d.own.drop) }))
         // How far they reach over their middle and under it; a little smaller
@@ -876,7 +923,7 @@ function put(decoration, choices) {
         const above = Math.max.apply(null, drawings.map(function(d) { return down ? Math.max(1, d.own.wide) : d.own.tall - d.own.drop }))
         const below = down ? above : Math.max.apply(null, drawings.map(function(d) { return d.own.under + d.own.drop }))
         const outwards = out.y > 0 ? below : above, inwards = out.y > 0 ? above : below
-        const most = grown ? grown.own : far ? Math.min(far.most, half / tall) : Math.min(Math.max(look.size / 2, (look.exact ? 0.62 : 0.74) * half), half / tall)
+        const most = grown ? grown.own : Math.min(largest, half / tall, far ? far.most : Math.max(look.size / 2, (look.exact ? 0.62 : 0.74) * half))
         const radius = look.exact ? most : Math.max((centre ? 0.75 : 0.94) * most, Math.min(most, (Number(room.in) - 0.02 + centre) / inwards, (Number(room.out) - 0.02 - centre) / outwards))
         const first = drawings[0].own, upright = down && !look.stands && !look.wood, step = stepOf(first, radius, upright), more = (list.length - 1) * step
         // (A tree's reaches as far as its shoot does.)
@@ -887,14 +934,15 @@ function put(decoration, choices) {
             : Math.max(inwards * radius - Number(room.in) + 0.02, Math.min(centre, Number(room.out) - 0.02 - outwards * radius))
         // Past the panel's end, or on it.
         const s = look.broken ? -0.25 - wide - more : look.scrolled ? -0.2 - wide - more : look.wood ? (place.at === "end" ? 1.3 * radius : 1.7 * radius + (down ? 0.4 + footOf(decoration) : fullFrom(decoration)))
-            : far ? -far.s - more / 2 : look.fixed ? look.s : his.s * radius / (look.size / 2), front = [], behind = []
+            : grownInto ? 1.3 * radius : far ? -far.s - more / 2 : look.fixed ? look.s : his.s * radius / (look.size / 2), front = [], behind = []
         drawings.forEach(function(d, n) {
-            const at = place.at === "middle" ? n * step - more / 2 : s + n * step
+            const at = s + n * step
             const drop = grown ? out.y * grown.hangs : (down ? 0 : d.own.drop * radius) + out.y * middle
             const aside = grown ? out.x * grown.hangs : out.x * middle
             for (const loose of d.own.parts) {
                 const each = look.scrolled && loose.hangs && d.k >= 0 ? onWire(look, loose, curl, radius, { s: at, into: into, out: out, room: room }) : loose
-                const part = ofPanel(seated(each, radius, { at: place.at, s: at, button: true, aside: aside }, drop / radius, look.trim), look, decoration)
+                // (The hull's line is bent out to them there.)
+                const part = ofPanel(seated(each, radius, { at: place.at, s: at, button: true, aside: grownInto ? 0 : aside }, grownInto ? 0 : drop / radius, look.trim), look, decoration)
                 if (d.k >= 0) part.piece = d.k
                 // The wire of a scroll runs over its leaves, and over the
                 // stalk that crosses it.
@@ -913,27 +961,30 @@ function put(decoration, choices) {
                              from: [n < drawings.length ? s + n * step - 0.75 * radius : 1.2, t],
                              to: [n > 0 ? s + (n - 1) * step + 0.75 * radius : s - 1.35 * radius - 0.2 * t, n > 0 ? t : t * 1.24 - 0.05] })
         for (const part of behind.concat(front)) parts.push(part)
-        if (place.at === "middle") mouth = more / 2 + (0.1 * radius + wide)
-        else {
-            // (What rises over one on a bar that runs down, a crown or a flame,
-            // points along the bar: at its lower end to the icons.)
-            const rises = !upright ? 0 : place.at === "end" ? drawings[drawings.length - 1].own.tall : drawings[drawings.length - 1].own.under
-            hold[place.at] = look.broken ? 0.8 : look.scrolled || far ? 0.3
-                : s + more + Math.max(wide + (look.leaf ? 0.2 : 0.1) * radius, rises * radius)
-            beyond[place.at] = Math.max(0, wide - s)
-            // What does not fit under the curls has them past it.
-            longer[place.at] = tall * radius + 0.1 > 0.66 * curl ? Math.max(0, wide - s + 0.1 - 0.5 * curl) : more
+        if (grownInto) {
+            necks[place.at] = { at: s, more: more, step: step, high: radius, drop: grown.hangs, falls: 2.3 * radius }
+            // (Lamps on the neck behind the last of them.)
+            for (const back of [1.32, 1.62]) parts.push({ kind: "lens", at: place.at, s: s + more + back * radius, w: 0.2 * radius, h: 0.2 * radius, align: "centre", colour: look.eyes, z: "front" })
         }
+        // (What rises over one on a bar that runs down, a crown or a flame,
+        // points along the bar: at its lower end to the icons.)
+        const rises = !upright ? 0 : place.at === "end" ? drawings[drawings.length - 1].own.tall : drawings[drawings.length - 1].own.under
+        hold[place.at] = look.broken ? 0.8 : look.scrolled || far ? 0.3
+            : s + more + Math.max(wide + (look.leaf ? 0.2 : 0.1) * radius, rises * radius)
+        beyond[place.at] = Math.max(0, wide - s)
+        // What does not fit under the curls has them past it.
+        longer[place.at] = tall * radius + 0.1 > 0.66 * curl ? Math.max(0, wide - s + 0.1 - 0.5 * curl) : more
     }
+    if (decoration.hung) parts.unshift.apply(parts, hangingIcons(decoration, look, out))
     // (All on what is at the look's far end, they do not start the panel: its
     // icons go on as they do without them.)
-    const hilt = { at: places.length > 1 || look.far ? "both" : places[0].at, handle: true, mouth: mouth, hold: hold, past: beyond, pieces: told,
+    const hilt = { at: places.length > 1 || look.far ? "both" : places[0].at, handle: true, hold: hold, past: beyond, pieces: told,
                    drawn: parts.length > 0 }
     if (look.far && places.length < 2) Object.assign(hilt, { far: true, cap: look.far.cap, turned: places[0].at === "start" })
     // The scroll that runs over the power button, into the screen, is a picture
     // of its own after the buttons': it grows with those that come out.
     const over = look.scrolled ? places.find(function(place) {
-        return place.at !== "middle" && place.pieces.some(function(each) { return each.piece.button === true }) }) : null
+        return place.pieces.some(function(each) { return each.piece.button === true }) }) : null
     if (over) hilt.scroll = { at: over.at, size: curl, longer: longer[over.at], flat: Frames.flatEnd(band.ends[over.at], band.outer.base) }
     if (!parts.length) return Object.assign({}, decoration, { hilt: hilt })
     const taken = places.filter(function(place) { return place.pieces.length > 0 || look.leaf }).map(function(place) { return place.at })
@@ -941,22 +992,84 @@ function put(decoration, choices) {
         : look.round ? roundEnds(decoration, taken) : hilt.turned && taken.length ? otherWay(decoration, false) : decoration
     return Object.assign({}, worn, {
         hilt: hilt,
-        contour: Object.assign({}, worn.contour, {
-            // A head keeps its seat for an icon where no button is on it.
-            launcher: taken.indexOf("middle") >= 0 ? undefined : worn.contour.launcher,
+        contour: Object.assign({}, worn.contour, !necks.start && !necks.end ? ({}) : {
+            neck: necks,
+            ends: { start: necks.start ? { kind: "square" } : worn.contour.ends, end: necks.end ? { kind: "square" } : worn.contour.ends }
+        }, {
             // The scrolls reach round all that stand within them.
             lines: !look.scrolled ? (worn.contour.lines || []).map(function(line) {
                 // (No rune is half under a button.)
-                return line.kind === "runes" ? Object.assign({}, line, { held: hold }) : line
+                return line.kind === "runes" ? Object.assign({}, line, { held: hold })
+                    // (Nor a vine's tendril behind one.)
+                    : decoration.hung && line.kind === "tendrils" || (necks.start || necks.end) && ["windows", "grilles", "pipes"].indexOf(line.kind) >= 0
+                        ? Object.assign({}, line, { margin: Math.max(Number(line.margin) || 0, hold.start || 0, hold.end || 0) }) : line
             }) : worn.contour.lines.reduce(function(all, line) {
                 if (line.kind !== "spiral") return all.concat(line)
                 const own = Object.assign({}, line, { longer: longer, size: curl })
                 return all.concat(over ? [Object.assign({}, own, { noOuter: over.at }),
                                           Object.assign({}, own, { outerOnly: over.at, moves: pieces.length })] : own)
             }, []),
-            parts: without(worn.contour.parts || [], !hilt.far && look.instead && Object.assign({}, look.instead,
-                look.broken ? { at: "any" } : ({})), taken).concat(parts) })
+            parts: (hilt.far || !look.instead ? [] : [].concat(look.instead)).reduce(function(kept, instead) {
+                return without(kept, look.broken ? Object.assign({}, instead, { at: "any" }) : instead, taken) }, worn.contour.parts || []).concat(parts) })
     })
+}
+// A hull that grows into the heads at its ends (`neck` of its contour): its
+// edges along it as it is drawn, and without the heads, for the picture to be
+// bent as they slide (ButtonSlides.headsBent), each with how far its shadow
+// reaches there. `contour`: as it is drawn now; `from`, `to`: where its ends are
+// now, `first`, `last`: the bar's own. `at`: where along it they are told.
+function hullAtRest(contour, half, from, to, first, last) {
+    const neck = Frames.normalizedContour(contour).neck, length = to - from
+    if (!neck || !neck.start && !neck.end || !(length > 0)) return null
+    // (Its waves, not its teeth: those are only drawn along with them.)
+    const plainly = function(side) {
+        return Object.assign({}, side, { rough: undefined, features: (side.features || []).filter(function(feature) { return feature.kind === "wave" }) }) }
+    const ends = { kind: "point", size: 1.2 }
+    const smooth = Object.assign({}, contour, { outer: plainly(contour.outer), inner: plainly(contour.inner) })
+    const worn = Frames.normalizedContour(smooth), bare = Frames.normalizedContour(Object.assign({}, smooth, { neck: null, ends: ends }))
+    const run = { from: 0, to: length, open: true, startCut: false, endCut: false, index: 0 }
+    const at = hullPlaces(length, Math.max(3, half / 4), (neck.start || neck.end).high * half, hullShade * half)
+    const edges = function(contour, neck) {
+        const row = at.map(function(place) {
+            const s = Math.max(0, Math.min(length - 1e-6, place)), past = place < 0 || place > length
+            const edge = past ? { outer: 0, inner: 0 } : Frames.edgesAt(contour, s, run, length, false, [], half)
+            return { away: neck ? Frames.neckAway(neck, s / half, (length - s) / half) : 0, outer: edge.outer, inner: edge.inner, past: past }
+        })
+        for (const side of ["outer", "inner"]) row.forEach(function(own, k) {
+            let far = 0
+            for (const way of [-1, 1]) for (let j = k; row[j] && Math.abs(at[j] - at[k]) < hullShade * half; j += way)
+                if (!row[j].past) far = Math.max(far, row[j][side] + Math.sqrt(hullShade * hullShade - Math.pow((at[j] - at[k]) / half, 2)))
+            own[side + "Shade"] = far
+        })
+        return row
+    }
+    const now = edges(worn, worn.neck), none = edges(bare, null)
+    // (An end without a head stands back from the bar's, for what it has past
+    // it; how far, one that has none now tells.)
+    const back = Math.max(neck.start ? 0 : from - first, neck.end ? 0 : last - to, 0) || 2 * half
+    return { at: at, now: now, none: none, from: from, to: to, first: first, last: last, back: back, neck: neck.start || neck.end,
+             bare: { start: !neck.start, end: !neck.end },
+             crest: crestOf(worn.parts, Frames.clearMiddle(neck, length, half, length / 2), half) }
+}
+// How far its shadow reaches past it, in half-widths, and where along it, a
+// `step` apart, its edges are told: closer together at its ends, which are round
+// with that radius, and past them as far as the shadow goes.
+const hullShade = 0.5
+function hullPlaces(length, step, round, shade) {
+    const near = []
+    for (let k = 0; k <= 8; ++k) near.push(round * (1 - Math.cos(k * Math.PI / 16)))
+    for (let k = 0; k <= 6; ++k) near.push((round + shade) * (1 - Math.cos(k * Math.PI / 12)) - shade)
+    near.sort(function(a, b) { return a - b })
+    const start = near.filter(function(s, k) { return s < length / 3 && (s === 0 || Math.abs(s) > 0.3 && (k === 0 || s - near[k - 1] > 0.3)) })
+    const last = start[start.length - 1], count = Math.ceil((length - 2 * last) / step), between = []
+    for (let k = 1; k < count; ++k) between.push(last + k * (length - 2 * last) / count)
+    return start.concat(between, start.map(function(s) { return length - s }).reverse())
+}
+// What stands on the hull's outer edge in its middle, a third head: where that
+// is and half how far it reaches along it. Null for none.
+function crestOf(parts, middle, half) {
+    const own = parts.filter(function(part) { return part.at === "middle" && part.on === "outer" })
+    return own.length ? { at: middle, wide: half * Math.max.apply(null, own.map(function(part) { return Math.abs(Number(part.s) || 0) + Number(part.w || 0) / 2 })) } : null
 }
 // A leaf beside a button (`place`: where that stands, which way the panel is
 // from it and which way the screen, and the `room` there is) moved to hang from
@@ -1011,8 +1124,8 @@ function conjuring(decoration, look, pieces, choices) {
         hold[at] = 0.5
         past[at] = 0.75
     }
-    const hilt = { at: "both", handle: true, conjures: true, mouth: 0, hold: hold, past: past, drawn: pieces.length > 0,
-                   pieces: pieces.map(function() { return { at: at, s: s, size: 1.5, drop: 0, aside: 0 } }) }
+    const hilt = { at: "both", handle: true, conjures: true, hold: hold, past: past, drawn: pieces.length > 0,
+                   pieces: pieces.map(function() { return { at: at, s: s, size: Math.min(1.5, 2 * largestOf(choices)), drop: 0, aside: 0 } }) }
     if (!pieces.length) return Object.assign({}, decoration, { hilt: hilt })
     const worn = at === "start" ? otherWay(decoration, false) : decoration
     const star = look.star ? [{ kind: "star", at: at, s: s, w: look.star, h: look.star, points: 4, hole: 0.18, fill: "#fffbe6", glow: look.glow, z: "front" }] : []
@@ -1026,17 +1139,17 @@ function conjuring(decoration, look, pieces, choices) {
 // what stands on the bar starts `content` half-depths in: as `put` has it, but
 // they are drawn over the skin, not as parts of it.
 function onSkin(skin, cap, content, choices) {
-    const look = lookOf(skin), pieces = choices && choices.hiltPieces || [], told = []
-    const step = stepOf(shapes[look.nature](Object.assign({ k: 0 }, look)), look.size / 2, false), hold = { start: null, end: null }
+    const look = lookOf(skin), pieces = choices && choices.hiltPieces || [], told = [], size = Math.min(look.size, 2 * largestOf(choices || ({})))
+    const step = stepOf(shapes[look.nature](Object.assign({ k: 0 }, look)), size / 2, false), hold = { start: null, end: null }
     const places = placesFor(look, pieces, choices || ({}))
     for (const place of places) {
         place.pieces.forEach(function(each, n) {
-            told[each.k] = { at: place.at, s: cap / 2 + n * step, size: look.size, drop: 0, aside: 0 } })
+            told[each.k] = { at: place.at, s: cap / 2 + n * step, size: size, drop: 0, aside: 0 } })
         if (!place.pieces.length) continue
-        const reach = cap / 2 + (place.pieces.length - 1) * step + look.size / 2
+        const reach = cap / 2 + (place.pieces.length - 1) * step + size / 2
         hold[place.at] = place.pieces.length > 1 ? Math.max(content, reach + 0.15) : content
     }
-    return { at: places.length > 1 ? "both" : places[0].at, handle: true, skin: skin.id, mouth: 0, hold: hold, past: { start: 0, end: 0 },
+    return { at: places.length > 1 ? "both" : places[0].at, handle: true, skin: skin.id, hold: hold, past: { start: 0, end: 0 },
              drawn: pieces.length > 0, pieces: told }
 }
 // The decoration's own parts but those the buttons take the place of, which
@@ -1052,7 +1165,8 @@ function without(parts, instead, taken) {
             if (taken.indexOf(part.at) < 0) kept.push(part)
             continue
         }
-        for (const end of ["start", "end"]) if (taken.indexOf(end) < 0) kept.push(Object.assign({}, part, { at: end }))
+        const free = ["start", "end"].filter(function(end) { return taken.indexOf(end) < 0 })
+        kept.push.apply(kept, free.length > 1 ? [part] : free.map(function(end) { return Object.assign({}, part, { at: end }) }))
     }
     return kept
 }

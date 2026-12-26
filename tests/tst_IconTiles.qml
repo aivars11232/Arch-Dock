@@ -185,6 +185,23 @@ TestCase {
         verify(!tile.visible)
     }
 
+    // A symbol in one colour stands out from the tile it is on; where the
+    // panel shows through, or there is no tile, it has the panel's letters'.
+    function test_aSymbolStandsOutFromItsTile() {
+        const icon = createTemporaryObject(iconComponent, testCase, {iconSource: "start-here-kde-symbolic"})
+        const bare = createTemporaryObject(iconComponent, testCase, {iconSource: "start-here-kde-symbolic",
+                                                                     tileSettings: {iconTileMode: "custom", iconTilesEnabled: false}, entry: {tileEnabled: false}})
+        const light = function(colour) { return 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b }
+        verify(icon.panelTileDrawn && !bare.panelTileDrawn)
+        verify(light(icon.symbolInk) > 0.9, icon.symbolInk)
+        for (const own of [["#1e293b", 1, true], ["#ffd166", 0.9, false], ["#f1f5f9", 1, false], ["#8a1c1c", 0.6, true]]) {
+            icon.tileSettings = {iconTileMode: "custom", iconTilesEnabled: true, iconTileColor: own[0], iconTileOpacity: own[1]}
+            compare(light(icon.symbolInk) > 0.5, own[2], own[0])
+        }
+        icon.tileSettings = {iconTileMode: "custom", iconTilesEnabled: true, iconTileColor: "#1e293b", iconTileOpacity: 0.2}
+        compare(icon.symbolInk, bare.symbolInk)
+    }
+
     function test_draftPreviewAndCancelRestoreTheTile() {
         const values = {iconTileMode: "style", iconTilesEnabled: true, iconTileColor: "#334155",
             iconTileOpacity: 0.8, iconTileBorderWidth: 1, iconTileBorderColor: "#94a3b8", iconShape: "rounded"}

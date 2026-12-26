@@ -393,8 +393,7 @@ function buttonSurfaces(id, choices) {
 // as { at, away, x, y, size }, `away` along the bar from that end of it, or
 // from the hilt's place in its middle; the scroll over them that grows with
 // those that come out (`scroll`, as `put` has it, in half-widths, or null); and
-// how far in from each end (`hold`), and to either side of the middle, they
-// reach. In pixels. Null for none. (`cutBy`: how far in from the bar's ends the
+// how far in from each end (`hold`) they reach. In pixels. Null for none. (`cutBy`: how far in from the bar's ends the
 // path was to start and end. One too short for that starts sooner, and a bar
 // that held no more room than there is so would never be long enough.)
 function buttonPlaces(decoration, laid, asked, halfWidth, cutBy) {
@@ -406,17 +405,44 @@ function buttonPlaces(decoration, laid, asked, halfWidth, cutBy) {
     const dx = (last.x - first.x) / total, dy = (last.y - first.y) / total
     const cut = { start: Math.hypot(first.x - ends[0].x, first.y - ends[0].y),
                   end: Math.hypot(last.x - ends[ends.length - 1].x, last.y - ends[ends.length - 1].y) }
-    const middle = laid.middleAt >= 0 ? Math.min(total, laid.middleAt) : total / 2
     return {
         pieces: hilt.pieces.map(function(piece) {
-            const s = piece.s * halfWidth, along = piece.at === "start" ? s : piece.at === "end" ? total - s : middle + s
-            return { at: piece.at, s: piece.s, away: piece.at === "middle" ? s : s + cut[piece.at], size: piece.size * halfWidth,
+            const s = piece.s * halfWidth, along = piece.at === "start" ? s : total - s
+            return { at: piece.at, s: piece.s, away: s + cut[piece.at], size: piece.size * halfWidth,
                      x: first.x + dx * along + piece.aside * halfWidth, y: first.y + dy * along + piece.drop * halfWidth }
         }),
         scroll: hilt.scroll || null,
         hold: { start: hilt.hold.start !== null ? hilt.hold.start * halfWidth + (cutBy || cut).start : 0,
-                end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + (cutBy || cut).end : 0, middle: hilt.mouth * halfWidth }
+                end: hilt.hold.end !== null ? hilt.hold.end * halfWidth + (cutBy || cut).end : 0 }
     }
+}
+
+// The hull there that grows into the heads on it (PanelButtons.hullAtRest),
+// null for any other look.
+function hullOf(decoration, laid, asked, halfWidth) {
+    if (!decoration.contour || !decoration.contour.neck || laid.closed === true) return null
+    const points = laid.points, start = asked.points[0], end = asked.points[asked.points.length - 1], last = points[points.length - 1]
+    const far = function(p) { return Math.hypot(p.x - start.x, p.y - start.y) }
+    return Buttons.hullAtRest(decoration.contour, halfWidth, far(points[0]), far(last), 0, far(end))
+}
+
+// The decoration as it is drawn along a bar (`bar`, none for any other panel:
+// { full: whether it holds something that stands inside the look or hangs from
+// it, widgets or its icons; icon, away: how
+// large the icons are that hang beside it, and how far their middles are from
+// its line, 0 where they stand on it }, in pixels). `hung`: those icons, in
+// half-widths of the band (`places`: how far apart they hang, the room each has
+// before it), once that is known, for PanelButtons to grow their shoots.
+function alongBar(decoration, bar, halfWidth, slots) {
+    if (!decoration || !bar) return decoration
+    const own = decoration.bar || ({}), hangs = bar.away > 0 && halfWidth > 0, radius = hangs ? bar.icon / 2 / halfWidth : 0
+    const contour = Object.assign({}, decoration.contour, own.contour, bar.full ? own.full : null)
+    // (No tendril of a vine's is where an icon hangs.)
+    const places = (slots || []).slice().sort(function(a, b) { return a - b })
+    if (hangs && contour.lines) contour.lines = contour.lines.map(function(line) {
+        return line.kind === "tendrils" ? Object.assign({}, line, { avoid: 2 * radius }) : line })
+    return Object.assign({}, decoration, { contour: contour, hung: !hangs ? undefined : { radius: radius, away: bar.away / halfWidth,
+        rooms: places.map(function(at, k) { return k > 0 ? Math.max(0, (at - places[k - 1]) / halfWidth - 2 * radius) : 2 * radius }) } })
 }
 
 // The decoration as its hilt is asked for.
@@ -862,7 +888,7 @@ function scene(decoration, path, halfWidth, slots, options) {
                                 centre: [part.centre.x, part.centre.y], radius: part.radius,
                                 surface: { metal: 0, rough: 0.3, coat: 0 } }
             : albedoOf(null, part.fill)
-        const round = ["ellipse", "dome", "capsule", "lens"].indexOf(part.kind) >= 0
+        const round = ["ellipse", "dome", "capsule", "lens"].indexOf(part.kind) >= 0 || part.kind === "ring" && part.shade === "dome"
         const tube = part.kind === "branch" || part.shade === "cylinder"
         const turned = settings.solids === true && choices.shape === "round" && !!part.axis
         const light = !!part.glow || part.kind === "lens" || part.kind === "flame"
@@ -877,8 +903,8 @@ function scene(decoration, path, halfWidth, slots, options) {
                  grown: root ? { at: [round1(root.x), round1(root.y)], reach: part.grown } : undefined,
                  spines: (part.spines || []).map(function(spine) {
                      return spine.map(function(p) { return [round1(p.x), round1(p.y), round1(p.width)] }) }),
-                 profile: part.kind === "flame" ? "flat" : turned ? "lathe" : round ? "dome" : tube ? "tube" : "bevel",
-                 height: turned ? part.size.height / 2 / hw : part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22,
+                 profile: part.kind === "flame" ? "flat" : part.hollow ? "groove" : turned ? "lathe" : round ? "dome" : tube ? "tube" : "bevel",
+                 height: part.hollow ? Math.min(0.5, 0.45 * Math.min(part.size.width, part.size.height) / hw) : turned ? part.size.height / 2 / hw : part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22,
                  bevel: 0.1,
                  stack: true, metal: metal, rough: rough, coat: coat, opacity: part.opacity,
                  emissive: part.kind === "lens" ? 0.95 : part.kind === "flame" ? 1 : light ? 0.85 : 0,
@@ -1181,10 +1207,15 @@ function scene(decoration, path, halfWidth, slots, options) {
     for (const layer of d.layers) if (layer.z === "over") elements.push(layerElement(layer))
     // Made solid, a round body that grew (a trunk) is a tube of its own: the
     // sawn end drawn on it is its cut end's face instead.
-    const roundSolid = settings.solids === true && body.round === true
+    // A knot hole's lip is made with its hole, of the trunk's own bark.
+    const roundSolid = settings.solids === true && body.round === true, lips = []
     d.parts.forEach(function(part, index) {
         if (part.z !== "front") return
         if (roundSolid && part.kind === "ellipse" && !part.glow && part.material) return
+        if (roundSolid && part.kind === "ring" && part.shade === "dome") {
+            lips.push(rings(part.rings)[0])
+            return
+        }
         if (part.ink) { for (const e of inkOutline(part)) elements.push(e) }
         else if (part.kind === "gem") { for (const e of gemElements(part, index)) elements.push(e) }
         else elements.push(partElement(part, index))
@@ -1337,16 +1368,28 @@ function scene(decoration, path, halfWidth, slots, options) {
         // empty ones as large as the panel.
         if (result.plasma && !result.elements.length)
             result.bounds = { x: bounds.x, y: bounds.y, width: 8, height: 8 }
-        // What is drawn on a round trunk in plain colours (a knot hole, a
-        // birch's dark marks) lies on its bark, as marks on it, not lights.
+        // What is drawn on a round trunk in plain colours (a birch's dark
+        // marks) lies on its bark, as marks on it, not lights; a knot hole is
+        // `hollow` and has its `lip`, and what is a dome (a mushroom)
+        // `stands` out of it. Its cracks are the bark's own there: cut into
+        // the flat ground they would be inside the trunk, but for their ends,
+        // which stuck out at its sides.
         if (roundSolid) {
             const marks = []
             result.elements = result.elements.filter(function(e) {
+                if (e.role === "line" && e.kind === "cracks") return false
                 const mark = e.type === "fill" && (e.role === "line" || e.role === "part")
                     && e.albedo && e.albedo.colour && !e.albedo.texture
-                if (mark) marks.push({ rings: e.rings, colour: e.albedo.colour })
+                if (mark) marks.push({ rings: e.rings, colour: e.albedo.colour, hollow: e.profile === "groove" && e.role === "part" || undefined,
+                                       stands: e.kind === "dome" || undefined })
                 return !mark
             })
+            const middle = function(ring) { return ring.reduce(function(sum, p) { return [sum[0] + p[0] / ring.length, sum[1] + p[1] / ring.length] }, [0, 0]) }
+            for (const mark of marks) {
+                if (!mark.hollow) continue
+                const at = middle(mark.rings[0]), off = function(lip) { const to = middle(lip); return Math.hypot(to[0] - at[0], to[1] - at[1]) }
+                mark.lip = lips.reduce(function(best, lip) { return !best || off(lip) < off(best) ? lip : best }, null) || undefined
+            }
             result.tubeMarks = marks
         }
     }
@@ -1718,8 +1761,10 @@ function hiltPlaceOnBar(at, groups, widgets, size, room, half, length, parts, no
 // out only `share` of their length: how far it is moved, and how large it is
 // drawn (0 to 1). A blade comes out of its hilt whole, tip first, and the
 // icons ride on it, growing as they leave the hilt; one that stands over the
-// hilt itself comes with the light.
-function bladeRide(blades, share, x, y, size) {
+// hilt itself comes with the light, or is there all the time (`stays`). A bar's
+// widget keeps its size (`whole`): it is cut off at the hilt's mouth instead,
+// `cut` ({ at, way }: seen on the side `way` of it).
+function bladeRide(blades, share, x, y, size, stays, whole) {
     const still = { x: 0, y: 0, share: 1 }
     if (!(share < 1) || !blades || !blades.length) return still
     let own = null, along = 0
@@ -1728,22 +1773,11 @@ function bladeRide(blades, share, x, y, size) {
         if (away > along) { own = blade; along = away }
     }
     const grown = function(value) { const v = Math.max(0, Math.min(1, value)); return v * v * (3 - 2 * v) }
-    if (!own) return { x: 0, y: 0, share: grown(share * 3) }
-    const back = Math.min(along, own.length * (1 - Math.max(0, share)))
-    return { x: -own.dx * back, y: -own.dy * back, share: grown((along - back) / Math.max(1, size)) }
-}
-
-// How far the light coming out of a hilt has reached something `size` long
-// that keeps its place at x, y (a bar's clock): 0 before it, 1 once past, and
-// always on the hilt itself.
-function bladeReach(blades, share, x, y, size) {
-    if (!(share < 1) || !blades || !blades.length) return 1
-    let reach = 1
-    for (const blade of blades) {
-        const away = (x - blade.x) * blade.dx + (y - blade.y) * blade.dy
-        if (away > 0) reach = (blade.length * Math.max(0, share) - away) / Math.max(1, size) + 0.5
-    }
-    return Math.max(0, Math.min(1, reach))
+    if (!own) return stays ? still : { x: 0, y: 0, share: grown(share * 3) }
+    const drawn = own.length * (1 - Math.max(0, share)), back = Math.min(along + (whole ? size / 2 : 0), drawn), way = own.dx + own.dy < 0 ? -1 : 1
+    if (whole) return { x: -own.dx * back, y: -own.dy * back, share: along - back > -size / 2 ? 1 : 0,
+                        cut: { at: (Math.abs(own.dx) > Math.abs(own.dy) ? own.x : own.y) - way * Math.max(0, size / 2 - along), way: way } }
+    return { x: -own.dx * back, y: -own.dy * back, share: grown((along - back) / Math.max(1, Math.min(size, along))) }
 }
 
 // Whether a decoration is a blade of plasma: a strip of glowing gas, which in

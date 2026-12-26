@@ -655,8 +655,13 @@ TestCase {
         wait(50)
         verify(!along.barHiltParts)
         verify(along.barHiltAt - half >= 120 + icons)
-        // Where there is room for them to, its icons part instead.
+        // Where there is room for them to, its icons part instead: also for
+        // the glass round the widgets.
         along.barWidgetSpans = [[0, 120], [120 + icons + 1.9 * half, along.barLength - 1.9 * half]]
+        wait(50)
+        verify(!along.barHiltParts)
+        const glass = along.barGlassRoom + 2
+        along.barWidgetSpans = [[0, 120], [120 + icons + 1.9 * half + glass, along.barLength - 1.9 * half - glass]]
         tryVerify(function() { return along.barHiltParts }, 1000)
         along.barWidgetSpans = [[0, 120], [120 + icons, along.barLength]]
         along.barSetLength = 0
@@ -844,13 +849,10 @@ TestCase {
 
     // With no icon a bar that fits what it holds is as long as the buttons in
     // the look's middle need, and longer it has them in its own middle.
-    function test_aBarWithoutIconsHoldsItsButtons_data() {
-        return [{ tag: "raptor-hull" }, { tag: "twin-plasma-blade" }]
-    }
-    function test_aBarWithoutIconsHoldsItsButtons(row) {
+    function test_aBarWithoutIconsHoldsItsButtons() {
         const start = 22
         const bar = createScene({
-            panelDefinition: definition({ panelDecoration: row.tag, panelDecorationAnimation: false }), orderedEntries: [],
+            panelDefinition: definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }), orderedEntries: [],
             hiltPieces: JSON.stringify([{ icon: "start-here", button: false }, { icon: "system-shutdown", button: true }]),
             surfaceSpanBefore: 10, surfaceSpanThickness: 76, segmentPlaces: { main: start } })
         verify(bar.middleHilt)
@@ -1098,6 +1100,172 @@ TestCase {
         verify(!ring.hiltSlides)
     }
 
+    // What stands at one of the panel's ends goes with the pointer that holds
+    // it and rolls on to its place when that lets go; set to the other end it
+    // rolls there. Icons make room where it passes.
+    function test_theyAreSeenOnTheirWay_data() {
+        return [
+            { tag: "decoration", own: { panelDecoration: "wizard-emerald", panelDecorationAnimation: false }, skin: false },
+            { tag: "skin", own: { rendererTier: "skinned2d", panelThemeId: "sci-fi-chassis-dark", iconSize: 52, layoutPadding: 18 }, skin: true }
+        ]
+    }
+    function test_theyAreSeenOnTheirWay(data) {
+        const scene = createScene(Object.assign({
+            panelDefinition: definition(data.own), surfaceSpanBefore: 200, surfaceSpanAfter: 500, surfaceSpanThickness: 76, hiltSlidable: true,
+            hiltPieces: JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]),
+            animationProfiles: { reducedMotion: false }
+        }, data.skin ? { hostCapabilities: { available: true, renderer: { effectiveTier: "skinned2d", fallbackApplied: false } },
+                         themeDefinition: chassisThemeDefinition() } : {}), shownParent())
+        const told = []
+        scene.hiltPlaced.connect(function(place) { told.push(place) })
+        tryVerify(function() { return scene.hiltSlides && scene.barLauncherPlace && scene.barLauncherPlace.places.length === 2
+            && (data.skin || scene.buttonsDrawn) }, 30000)
+        compare(scene.hiltShare, 0)
+        compare(scene.hiltPasses.length, 0)
+        const length = scene.barLength, travel = scene.barLauncherPlace.places[1] - scene.barLauncherPlace.places[0]
+        scene.holdHilt(false)
+        scene.slideHilt(0.25 * travel, length)
+        fuzzyCompare(scene.hiltShare, 0.25, 0.03)
+        compare(scene.hiltSide, "start")
+        tryVerify(function() { return scene.hiltPasses.length === 2 && scene.hiltPasses[0].much > 0.9 }, 5000)
+        verify(scene.besideHilt(scene.hiltPasses[0].along, 40) < 0.5, "what stands there makes room")
+        compare(scene.besideHilt(scene.hiltPasses[0].along + 200, 40), 1)
+        // Let go before the middle it goes back.
+        scene.dropHilt()
+        verify(scene.hiltShare > 0.1)
+        tryCompare(scene, "hiltShare", 0, 3000)
+        compare(told, [])
+        // Past it, on to the other end.
+        scene.holdHilt(false)
+        scene.slideHilt(0.7 * travel, length)
+        fuzzyCompare(scene.hiltShare, 0.7, 0.03)
+        compare(scene.hiltSide, "end")
+        scene.dropHilt()
+        compare(told, ["end"])
+        tryCompare(scene, "hiltShare", 1, 3000)
+        // Set back in Panel Studio it rolls there too; at rest nothing is left.
+        let most = 0, between = 0
+        scene.hiltShareChanged.connect(function() {
+            most = Math.max(most, scene.hiltShare)
+            if (scene.hiltShare > 0.02 && scene.hiltShare < 0.98) ++between
+        })
+        scene.panelDefinition = definition(Object.assign({ panelDecorationHandleSide: "end" }, data.own))
+        compare(scene.hiltShare, 1)
+        between = 0
+        scene.panelDefinition = definition(data.own)
+        tryVerify(function() { return between > 0 }, 5000)
+        tryCompare(scene, "hiltShare", 0, 3000)
+        tryCompare(scene, "hiltPasses", [], 5000)
+        // Another way of going there is shown once, and changes nothing.
+        most = 0
+        scene.panelDefinition = definition(Object.assign({ panelDecorationSlide: "second" }, data.own))
+        tryVerify(function() { return most > 0.999 }, 15000)
+        compare(scene.hiltSide, "start")
+        tryCompare(scene, "hiltShare", 0, 15000)
+        // (Its last few milliseconds.)
+        wait(200)
+        compare(scene.hiltShare, 0)
+        compare(told, ["end"])
+        // Not what comes with another look, nor with the panel's saved settings
+        // after those it starts with.
+        between = 0
+        for (const first of [{ panelDecoration: "alien-area" }, { builtInDefaults: true }]) {
+            scene.panelDefinition = definition(Object.assign({}, data.own, { panelDecorationHandleSide: "end", panelDecorationSlide: "third" }, first))
+            wait(100)
+            scene.panelDefinition = definition(data.own)
+            wait(300)
+            compare(scene.hiltShare, 0)
+        }
+        compare(between, 0)
+        // With reduced motion they are at once where they belong.
+        scene.animationProfiles = { reducedMotion: true }
+        scene.panelDefinition = definition(Object.assign({ panelDecorationHandleSide: "end" }, data.own))
+        compare(scene.hiltShare, 1)
+    }
+
+    // Nothing is seen on a blade's hilt on its way, from one end of it to the
+    // other, nor where a single one's light is not; its icons change their
+    // order while that is in.
+    function test_nothingIsSeenOnAPassingHilt_data() {
+        return [{ tag: "single", look: "plasma-blade-blue" }, { tag: "along its light", look: "plasma-blade-blue", way: "third" }, { tag: "twin", look: "twin-plasma-blade" }]
+    }
+    function test_nothingIsSeenOnAPassingHilt(data) {
+        const scene = createScene({
+            panelDefinition: definition({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 40, panelDecorationSlide: data.way || "first" }), orderedEntries: row(6),
+            surfaceSpanBefore: 200, surfaceSpanAfter: 500, surfaceSpanThickness: 76, hiltSlidable: true,
+            hiltPieces: JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]),
+            animationProfiles: { reducedMotion: false }
+        }, shownParent())
+        tryVerify(function() { return scene.hiltSlides && scene.barLauncherPlace && scene.visualPanel.baker.blades.length > 0 }, 30000)
+        const blades = scene.visualPanel.baker.blades, twin = blades.length === 2
+        const long = twin ? Math.abs(blades[0].x - blades[1].x) : blades[0].behind
+        verify(long > 60, "a hilt is long: " + long)
+        scene.holdHilt(false)
+        scene.slideHilt(0.25 * scene.barLength, scene.barLength)
+        tryVerify(function() { return scene.hiltPasses.length === 1 && scene.hiltPasses[0].much > 0.99 }, 5000)
+        const pass = scene.hiltPasses[0]
+        fuzzyCompare(pass.radius, long / 2, 0.01, "it keeps its shape")
+        // (None is as large as its icon may be: nothing lies on it.)
+        const seen = function(where) {
+            const now = scene.hiltPasses[0]
+            for (let k = 0; now && k < 6; ++k) {
+                const item = findChild(scene, "panel-entry-" + k), at = item.x + item.width / 2 - scene.surfaceBox.x + item.bladeRide.x
+                if (item.bladeRide.share > 0.001) verify(Math.abs(at - now.along) >= now.radius + item.bladeRide.share * item.width / 2 - 14, where + " " + k + " lies on it")
+            }
+        }
+        const all = () => [0, 1, 2, 3, 4, 5].map(k => findChild(scene, "panel-entry-" + k).bladeRide.share)
+        seen("slid")
+        if (!twin) {
+            let wrong = 0
+            // (A bubble told for the row as it stood lies where that goes.)
+            const inset = scene.surfaceLineInset, glassAt = () => scene.glassOnSurface.map(place => place.x - inset)
+            scene.barGlassPlaces = [{ x: 500, y: 4, width: 100, height: 40, back: scene.runsBack }]
+            compare(glassAt(), [500])
+            const turned = scene.runsBack, before = [0, 1, 2, 3, 4, 5].map(k => { const item = findChild(scene, "panel-entry-" + k); return item.x + item.bladeRide.x })
+            // The row turns round with nothing of it seen, or with the hilt at
+            // the other end, where all of it is in its place either way.
+            scene.runsBackChanged.connect(function() {
+                Qt.callLater(function() { if (scene.hiltShare < 0.999 && Math.max(...all()) > 0.05) ++wrong })
+            })
+            const go = function(share) {
+                scene.slideHilt(share * (scene.barLength - long), scene.barLength)
+                wait(30)
+                seen(share)
+            }
+            // What stands on it is told of the same room all the way, whichever
+            // end the picture is made for meanwhile.
+            const laid = () => [scene.barHiltSpan, scene.barLength, scene.barWidgetRoom.clearStart, scene.barWidgetRoom.clearEnd, scene.barWidgetRoom.iconStart, scene.barWidgetRoom.iconEnd]
+                .concat([0, 5].map(k => findChild(scene, "panel-entry-" + k).x)).toString().split(",").map(Number)
+            const same = function(where) { laid().forEach((at, k) => fuzzyCompare(at, first[k], 1.5, where + ": " + laid() + " | " + first)) }
+            go(0.3)
+            const first = laid()
+            for (const share of [0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) {
+                go(share)
+                if (data.way) same(share)
+            }
+            if (data.way) {
+                tryVerify(function() { return scene.bladeMadeBack }, 5000, "the picture is made for the other end")
+                wait(100)
+                same("made anew")
+                seen("made anew")
+            }
+            if (data.way) {
+                verify(!scene.runsBack)
+                scene.slideHilt(2 * scene.barLength, scene.barLength)
+                tryCompare(scene, "hiltShare", 1)
+            }
+            tryVerify(function() { return scene.runsBack !== turned }, 5000)
+            compare(glassAt(), [scene.barLength - 600])
+            scene.barGlassPlaces = [{ x: 500, y: 4, width: 100, height: 40, back: scene.runsBack }]
+            compare(glassAt(), [500])
+            wait(700)
+            compare(wrong, 0)
+            seen("turned")
+        }
+        scene.dropHilt()
+        tryCompare(scene, "hiltPasses", [], 8000)
+    }
+
     // A single blade's hilt goes over to the panel's other end once it is
     // slid past the middle.
     function test_aHiltSlidToTheOtherEnd() {
@@ -1125,10 +1293,13 @@ TestCase {
         scene.panelDefinition = definition(Object.assign({ panelDecorationHandleSide: "end" }, blade))
         compare(scene.hiltSlid, null)
         compare(scene.hiltSide, "end")
+        // (Its way is as long as the panel without the hilt itself.)
         scene.holdHilt()
-        scene.slideHilt(-140, 300)
+        const middle = (300 - scene.hiltHeldBack) / 2
+        verify(middle > 100 && middle <= 150, middle)
+        scene.slideHilt(-(middle - 6), 300)
         compare(scene.hiltSide, "end")
-        scene.slideHilt(-160, 300)
+        scene.slideHilt(-(middle + 6), 300)
         compare(scene.hiltSide, "start")
         scene.dropHilt()
         compare(told, ["end", "start"])
@@ -1253,16 +1424,12 @@ TestCase {
         verify(!beside.barLauncherPlace.both && beside.barHiltEndSpan === null)
         fuzzyCompare(beside.barLauncherPlace.places[1] - beside.barLauncherPlace.places[0], beside.barLauncherPlace.size * 1.05,
                      beside.barLauncherPlace.size * 0.12)
-        // In the middle of a hull, along which they go with the pointer.
+        // The heads of a hull that rises far into the screen are its ends, and no
+        // larger beside its icons than any other button.
         const hull = bar({ panelDecoration: "raptor-hull" })
-        tryVerify(function() { return hull.buttonsDrawn !== null && hull.barHiltAt >= 0 }, 30000)
-        verify(hull.middleHilt && hull.hiltSlides)
-        const from = hull.barHiltAt
-        hull.holdHilt()
-        hull.slideHilt(150 - from, length)
-        tryVerify(function() { return Math.abs(hull.barHiltAt - 150) < 1 }, 1000)
-        fuzzyCompare((hull.barLauncherPlace.places[0] + hull.barLauncherPlace.places[1]) / 2, 150, 1)
-        hull.dropHilt()
+        tryVerify(function() { return hull.buttonsDrawn !== null }, 30000)
+        verify(!hull.middleHilt && hull.hiltSlides && hull.barLauncherPlace.both && hull.barHiltEndSpan !== null)
+        verify(hull.barLauncherPlace.size <= 1.15 * hull.barFit.icon + 0.01, hull.barLauncherPlace.size)
         // All of them behind a wand's light.
         const wand = bar({ panelDecoration: "knotted-wand" })
         tryVerify(function() { return wand.buttonsDrawn !== null }, 30000)
@@ -1434,11 +1601,72 @@ TestCase {
             && scene.visualPanel.baker.reachOut > 0 }, 30000)
         const baker = scene.visualPanel.baker
         verify(baker.reachOut > baker.reachIn + 3, baker.reachOut + " into the screen, " + baker.reachIn + " out of it")
-        // Down a side they are given at least 40.
-        const room = scene.barWidgetRoom, more = data.side ? Math.max(0, 40 - baker.reachOut - baker.reachIn) / 2 : 0
+        // Down a side they are given as much as they can still be read on.
+        const room = scene.barWidgetRoom, more = Math.max(0, scene.leastWidgetRoom - baker.reachOut - baker.reachIn) / 2
+        verify(scene.leastWidgetRoom >= (data.side ? 30 : 28) && scene.leastWidgetRoom <= (data.side ? 40 : 28), "least " + scene.leastWidgetRoom)
         verify(scene.barFit.toEdge > 3)
         fuzzyCompare(data.outFirst ? room.sideStart : room.sideEnd, 38 + scene.barFit.toEdge - baker.reachOut - more, 0.01)
         fuzzyCompare(data.outFirst ? room.sideEnd : room.sideStart, 38 - scene.barFit.toEdge - baker.reachIn - more, 0.01)
+    }
+
+    // The first icon of a bar stands on the panel, not on what its look draws
+    // out thin at its end, at either end of the bar.
+    function test_theFirstIconStandsOnThePanel_data() {
+        return [{ tag: "bottom", edge: "bottom" }, { tag: "top", edge: "top" }, { tag: "left", edge: "left" }, { tag: "right", edge: "right" }]
+    }
+    function test_theFirstIconStandsOnThePanel(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const room = function(look) {
+            const scene = createScene({ panelDefinition: definition({ panelDecoration: look, panelDecorationAnimation: false, edge: data.edge, screenEdge: data.edge,
+                                                                      layout: side ? "vertical" : "horizontal" }),
+                                        surfaceSpanBefore: 120, surfaceSpanAfter: 600, surfaceSpanThickness: 76 })
+            tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0 }, 30000)
+            return Object.assign({ half: Number(scene.visualPanel.halfWidth) }, scene.barWidgetRoom)
+        }
+        const hull = room("raptor-hull"), cruiser = room("star-cruiser-hull")
+        for (const own of [hull.iconStart, hull.iconEnd]) fuzzyCompare(own, 4 + 3.15 * hull.half, 0.1 * hull.half)
+        // One end of this one is as wide as it gets.
+        const ends = [cruiser.iconStart, cruiser.iconEnd].sort(function(a, b) { return a - b })
+        verify(ends[0] < 4 + 0.6 * cruiser.half && ends[1] > 4 + 2.4 * cruiser.half, ends)
+        compare(room("starship-console").iconStart, 0)
+    }
+
+    // On an upright bar a clock's date goes from side to side of its bubble:
+    // one that comes to a point keeps more room there than on a lying bar.
+    function test_aPointedBubbleHoldsADateOnAnUprightBar() {
+        const room = function(side, shape) {
+            const scene = createScene({ panelDefinition: definition({ panelDecoration: "raptor-hull", panelDecorationAnimation: false, barGlassShape: shape,
+                                                                      edge: side ? "left" : "bottom", layout: side ? "vertical" : "horizontal" }),
+                                        surfaceSpanBefore: 120, surfaceSpanAfter: 600, surfaceSpanThickness: 76 })
+            tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0 }, 30000)
+            return scene.barGlassRoom
+        }
+        compare(room(false, "panel"), 10)
+        const upright = room(true, "panel")
+        verify(upright > 12 && upright < 20, upright)
+        // (Round ends leave a date's corners a little less room than square ones.)
+        const round = room(true, "round")
+        verify(round >= 8 && round < 14, round)
+    }
+
+    // Nor are they larger beside its icons on a look much wider than those are.
+    function test_barWidgetsAreAsLargeAsItsIcons_data() {
+        const rows = []
+        for (const look of ["starship-biomech", "driftwood", "carina-nebula", "white-gold-tiara", "starship-hull"])
+            for (const edge of ["bottom", "right"]) rows.push({ tag: edge + " " + look, look: look, edge: edge })
+        return rows
+    }
+    function test_barWidgetsAreAsLargeAsItsIcons(data) {
+        const side = data.edge === "right"
+        const scene = createScene({ panelDefinition: definition({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 48, edge: data.edge,
+                                                                  screenEdge: data.edge, layout: side ? "vertical" : "horizontal" }),
+                                    orderedEntries: row(5), surfaceSpanBefore: 60, surfaceSpanAfter: 600, surfaceSpanThickness: 64, barHasWidgets: true })
+        const thick = Math.max(64, Math.min(scene.barThicknessWanted, side ? 135 : 120)), least = side ? 40 : 28
+        scene.surfaceSpanThickness = thick
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0 }, 30000)
+        const room = scene.barWidgetRoom, high = thick - room.sideStart - room.sideEnd
+        verify(high >= least && high <= Math.max(least + 9, 1.1 * scene.barFit.icon) + 0.01, "widgets " + high + " high beside icons of " + scene.barFit.icon)
+        verify(room.air >= 0 && room.air <= Math.min(room.sideStart, room.sideEnd) + 0.01, "air " + room.air)
     }
 
     function test_barWidgetsStandInsideTheBandItself_data() {
@@ -1446,7 +1674,7 @@ TestCase {
                 { tag: "spires", look: "gothic-cathedral", from: 26, to: 36 },
                 { tag: "a hull that rises over the icons", look: "royal-crown", from: 34, to: 46 },
                 { tag: "a plain band, inside the line round it", look: "alien-pods-white", from: 28, to: 31 },
-                { tag: "a branch, too thin to read on", look: "oak-branch", from: 24, to: 24 },
+                { tag: "a branch, too thin to read on", look: "oak-branch", from: 26, to: 28 },
                 { tag: "a blade", look: "plasma-blade-blue", from: 24, to: 28 }]
     }
     // A bar's widgets are no higher than the band they stand on, however far
@@ -1508,9 +1736,135 @@ TestCase {
         verify((first ? room.sideEnd : room.sideStart) >= thick / 2 + line - surface.baker.designedIn * half - 0.6)
         verify(thick - (first ? room.sideStart : room.sideEnd) <= thick / 2 + line + surface.baker.designedOut * half + 0.6)
     }
+    function test_iconsHangBesideABranch_data() {
+        const rows = []
+        for (const look of ["oak-branch", "twisted-vine", "old-oak-trunk", "enchanted-moss"])
+            for (const edge of ["bottom", "top", "left", "right"]) rows.push({ tag: look + " " + edge, look: look, edge: edge })
+        return rows
+    }
+    // Beside a branch or a vine, on the side away from the screen's edge, and
+    // in the bar, which is made deep enough for its widgets inside the wood.
+    function test_iconsHangBesideABranch(data) {
+        const side = data.edge === "left" || data.edge === "right"
+        const scene = createScene({ panelDefinition: definition({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 48,
+                                        edge: data.edge, screenEdge: data.edge, layout: side ? "vertical" : "horizontal" }),
+                                    orderedEntries: row(5), surfaceSpanBefore: 60, surfaceSpanAfter: 600, surfaceSpanThickness: 70,
+                                    barVertical: side, barHasWidgets: true })
+        verify(scene.barHolds > 0)
+        verify(scene.barThicknessWanted > 90, "the bar is to be " + scene.barThicknessWanted)
+        // (Without widgets too: its wood is to be as thick as what hangs from it asks.)
+        scene.barHasWidgets = false
+        verify(scene.barThicknessWanted > 1.9 * 48, "and " + scene.barThicknessWanted + " without widgets")
+        verify(scene.barForm.full && scene.barFit.hung)
+        scene.barHasWidgets = true
+        const thick = Math.min(side ? 135 : 120, scene.barThicknessWanted)
+        scene.surfaceSpanThickness = thick
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0
+                                      && Math.abs(scene.visualPanel.baker.drawnHalfWidth - scene.barFit.halfWidth) < 0.02 * scene.barFit.halfWidth }, 30000)
+        const surface = scene.visualPanel, box = scene.surfaceBox, half = surface.baker.drawnHalfWidth, rect = scene.entryRects[1]
+        // From the screen's edge into the screen, the bar's own box round 0.
+        const into = { bottom: -1, top: 1, left: 1, right: -1 }[data.edge]
+        const middle = side ? box.x + box.width / 2 : box.y + box.height / 2
+        const at = into * ((side ? rect.x + rect.width / 2 : rect.y + rect.height / 2) - middle), size = side ? rect.width : rect.height
+        const point = surface.decorationPath.points[0], line = into * ((side ? point.x + box.x : point.y + box.y) - middle)
+        const wood = DecorationReach.hanging[data.look]
+        verify(size >= 0.84 * 48 && size <= 48, "icon " + size)
+        verify(at + size / 2 <= thick / 2 - 3, "in the bar: " + (at + size / 2) + " of " + thick / 2)
+        verify(at - size / 2 >= line + wood[2] * half, "clear of the wood: " + (at - size / 2) + " over " + (line + wood[2] * half))
+        verify(line - wood[1] * half >= -thick / 2 + 3, "the wood in the bar")
+        // Its widgets stand in the wood, not beside it.
+        const room = scene.barWidgetRoom, first = data.edge === "bottom" || data.edge === "right"
+        const low = (first ? room.sideEnd : room.sideStart) - thick / 2, high = thick / 2 - (first ? room.sideStart : room.sideEnd)
+        verify(low >= line - wood[1] * half - 0.6 && high <= line + wood[2] * half + 0.6, low + " to " + high)
+        verify(high - low >= (side ? 40 : 24) - 0.6, "widgets " + (high - low))
+    }
+    // One the pointer comes onto swings by the twig it hangs from, the way the
+    // pointer went, and settles while that rests on it; where the pointer finds
+    // it does not move.
+    function test_aHangingIconSwings_data() {
+        return ["bottom", "left"].map(function(edge) { return { tag: edge, edge: edge } })
+    }
+    function test_aHangingIconSwings(data) {
+        const side = data.edge === "left", worn = function(more) {
+            return definition(Object.assign({ panelDecoration: "oak-branch", panelDecorationAnimation: false, iconSize: 48, animationSpeed: 3, iconAnimation: "scale",
+                                              edge: data.edge, screenEdge: data.edge, layout: side ? "vertical" : "horizontal" }, more))
+        }
+        const pointed = function(k, more) { return Object.assign({ hovered: k >= 0, hoveredEntry: k, rendererFallback: "" }, more) }
+        const scene = createScene({ panelDefinition: worn(), orderedEntries: row(5), surfaceSpanBefore: 60, surfaceSpanAfter: 600, surfaceSpanThickness: 110,
+                                    barVertical: side, runtimeState: pointed(-1), animationProfiles: { reducedMotion: false } })
+        tryVerify(function() { return scene.iconsSwing }, 5000)
+        const icon = function(k) { return scene.entryItemAt(k) }
+        const foot = function(k) { const own = icon(k).delegateItem; return own.mapToItem(scene, own.width / 2, own.height) }
+        const top = function(k) { const own = icon(k).delegateItem; return own.mapToItem(scene, own.width / 2, 0) }
+        const all = [0, 1, 2, 3, 4], still = function() { return all.every(function(k) { return icon(k).swung === 0 }) }
+        verify(still())
+        const place = [top(1), foot(1), icon(1).mapToItem(scene, 0, 0)]
+        let least = 0, most = 0, off = 0, others = 0
+        icon(1).swungChanged.connect(function() {
+            least = Math.min(least, icon(1).swung)
+            most = Math.max(most, icon(1).swung)
+            off = Math.max(off, Math.abs(top(1).x - place[0].x) + Math.abs(top(1).y - place[0].y), Math.abs(icon(1).mapToItem(scene, 0, 0).x - place[2].x))
+            others = Math.max(others, Math.abs(icon(0).swung) + Math.abs(icon(2).swung))
+        })
+        scene.runtimeState = pointed(1)
+        tryVerify(function() { return Math.abs(icon(1).swung) > 6 }, 2000)
+        verify(Math.abs(foot(1).x - place[1].x) > 4, "its foot goes aside")
+        tryVerify(still, 8000, "it settles with the pointer on it")
+        verify(least < -4 && most > 4 && least > -16 && most < 16, "to both sides: " + [least, most])
+        verify(off < 0.01, "it hangs where it hung")
+        compare(others, 0)
+        fuzzyCompare(foot(1).x, place[1].x, 0.001)
+        // On to the next one: that swings the same way first, and back again.
+        if (!side) for (const step of [[2, -1], [3, -1], [2, 1]]) {
+            scene.runtimeState = pointed(step[0])
+            tryVerify(function() { return Math.abs(icon(step[0]).swung) > 2 }, 2000)
+            compare(Math.sign(icon(step[0]).swung), step[1])
+            tryVerify(still, 8000)
+        }
+        // Not where the icons are not to move, not while the panel is edited or
+        // its hilt is held, and not on a look its icons stand on.
+        const rests = function(why) {
+            scene.runtimeState = Object.assign({}, scene.runtimeState, { hoveredEntry: -1 })
+            scene.runtimeState = Object.assign({}, scene.runtimeState, { hoveredEntry: 3 })
+            wait(80)
+            verify(still(), why)
+            scene.runtimeState = pointed(-1)
+        }
+        scene.runtimeState = pointed(-1, { editMode: true })
+        rests("edited")
+        scene.hiltHeld = true
+        verify(!icon(1).sceneInputEnabled, "the pointer holds the hilt")
+        verify(icon(1).sceneRevealed, "it is there as before: nothing appears as the hilt is let go of")
+        rests("held")
+        scene.hiltHeld = false
+        verify(icon(1).sceneInputEnabled)
+        scene.panelDefinition = worn({ iconAnimation: "none" })
+        rests("no animation")
+        scene.panelDefinition = worn({ panelDecoration: "wizard-emerald" })
+        rests("another look")
+        scene.panelDefinition = worn()
+        scene.animationProfiles = { reducedMotion: true }
+        rests("reduced motion")
+    }
+    // On a bar that is not to grow the clock keeps its room on a branch at the
+    // screen's edge, and its glass is not cut off there.
+    function test_widgetsOnABranchThatDoesNotGrow_data() {
+        const rows = []
+        for (const look of ["oak-branch", "twisted-vine"]) for (const thick of [48, 76]) rows.push({ tag: look + " " + thick, look: look, thick: thick })
+        return rows
+    }
+    function test_widgetsOnABranchThatDoesNotGrow(data) {
+        const scene = createScene({ panelDefinition: definition({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 48, barGrows: false }),
+                                    orderedEntries: row(5), surfaceSpanBefore: 60, surfaceSpanAfter: 600, surfaceSpanThickness: data.thick, barHasWidgets: true })
+        compare(scene.barThicknessWanted, 0)
+        tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0 }, 30000)
+        const room = scene.barWidgetRoom, high = data.thick - room.sideStart - room.sideEnd
+        verify(high >= 28 - 0.01, "room " + high)
+        verify(room.air >= 0 && room.air <= Math.min(room.sideStart, room.sideEnd) + 0.001, "air " + room.air + " of " + [room.sideStart, room.sideEnd])
+    }
     // What is meant to be thinner than its icons leaves them as they are.
     function test_iconsOnAThinLookKeepTheirSize_data() {
-        return [{ tag: "oak-branch" }, { tag: "knotted-wand" }, { tag: "racing-broom" }, { tag: "plasma-blade-blue" }]
+        return [{ tag: "knotted-wand" }, { tag: "racing-broom" }, { tag: "plasma-blade-blue" }]
     }
     function test_iconsOnAThinLookKeepTheirSize(data) {
         const scene = createScene({ panelDefinition: definition({ panelDecoration: data.tag, panelDecorationAnimation: false, iconSize: 52 }),
@@ -1549,6 +1903,11 @@ TestCase {
             verify(room.end > 1.15 * half, side + ": " + room.end)
             compare(broom.barEndCaps.end, 0)
         }
+        // A blade's hilt is where the bar's row starts, at whichever end: what
+        // stands at the other stands right at that.
+        const blade = side => bar("plasma-blade-blue", pieces, side).barWidgetRoom, one = blade("start"), other = blade("end")
+        for (const end of ["clearStart", "clearEnd"]) fuzzyCompare(other[end], one[end], 1, end)
+        verify(one.clearEnd < one.clearStart / 2, JSON.stringify(one))
     }
 
     // A Plasma-held edge panel draws its look as the panel itself, as a bar

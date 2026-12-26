@@ -2,10 +2,14 @@
 
 #include <QHash>
 #include <QQuickWindow>
+#include <QSGGeometryNode>
+#include <QSGRendererInterface>
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
+#include <QSGTextureMaterial>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -24,6 +28,8 @@ public:
     // blades; made once, as the hilt stands still through the whole loop.
     QSGOpacityNode *shadowEnds = nullptr;
     bool shadowEndsMade = false;
+    // The whole picture bent, drawn in this one's place.
+    QSGGeometryNode *bent = nullptr;
 };
 
 // A piece of the layer's picture and where it is drawn, in the bounds' pixels.
@@ -181,6 +187,79 @@ QList<Piece> slidPieces(const QRectF &whole, const QVariantList &blades, QPointF
     return pieces;
 }
 
+// The picture as a net of `rows` lines along the panel and one across it at
+// each column (DecorationLayer.bend), a line more along each border of the
+// picture: every knot shows what the picture has where the column says it is
+// from, as x, y, u, v. Between two columns there is a strip of the net with
+// its own knots, cut off where the picture ends: `place` is the picture's own
+// part of the bounds, and a column may be from past that.
+int stripsOf(const QList<qreal> &bend, int rows) { return static_cast<int>(bend.size()) / (2 + 2 * rows) + 1; }
+
+QList<std::array<qreal, 4>> netOf(const QList<qreal> &bend, int rows, bool down, const QRectF &place)
+{
+    const int each = 2 + 2 * rows, own = static_cast<int>(bend.size()) / each, lines = rows + 2;
+    const qreal first = down ? place.top() : place.left(), last = down ? place.bottom() : place.right();
+    const qreal near = down ? place.left() : place.top(), far = down ? place.right() : place.bottom();
+    const qreal length = std::max(qreal(1e-6), last - first), depth = std::max(qreal(1e-6), far - near);
+    // A column of the list, or the picture's border before the first of them
+    // and after the last, which moves as that does.
+    struct Column { qreal from, to; int row; };
+    const auto column = [&](int index) -> Column {
+        const int row = std::clamp(index - 1, 0, own - 1) * each;
+        const qreal from = index == 0 ? std::min(first, bend.at(row)) : index > own ? std::max(last, bend.at(row)) : bend.at(row);
+        return {from, bend.at(row + 1) + from - bend.at(row), row};
+    };
+    QList<std::array<qreal, 4>> net;
+    net.reserve(qsizetype(own + 1) * 2 * lines);
+    for (int strip = 0; strip <= own; ++strip)
+    {
+        const Column a = column(strip), b = column(strip + 1);
+        qreal start = 0, end = 1;
+        if (a.from != b.from)
+        {
+            const qreal one = (first - a.from) / (b.from - a.from), other = (last - a.from) / (b.from - a.from);
+            start = std::max(start, std::min(one, other));
+            end = std::max(start, std::min(end, std::max(one, other)));
+        }
+        else if (a.from < first || a.from > last)
+        {
+            end = start;
+        }
+        for (const qreal t : {start, end})
+        {
+            const qreal along = std::lerp(a.from, b.from, t), alongTo = std::lerp(a.to, b.to, t);
+            for (int line = 0; line < lines; ++line)
+            {
+                const int row = 2 + 2 * std::clamp(line - 1, 0, rows - 1);
+                const auto across = [&](int column) { return line == 0 ? near : line > rows ? far : std::clamp(bend.at(column + row), near, far); };
+                const auto shift = [&](int column) { return bend.at(column + row + 1) - bend.at(column + row); };
+                const qreal from = std::lerp(across(a.row), across(b.row), t), to = from + std::lerp(shift(a.row), shift(b.row), t);
+                const qreal u = (along - first) / length, v = (from - near) / depth;
+                net.append(down ? std::array<qreal, 4>{to, alongTo, v, u} : std::array<qreal, 4>{alongTo, to, u, v});
+            }
+        }
+    }
+    return net;
+}
+
+// That net as it is drawn, with `source` the picture's part of the texture.
+void bendInto(QSGGeometry *geometry, const QList<qreal> &bend, int rows, bool down, const QRectF &place, const QRectF &source, qreal sx, qreal sy)
+{
+    QSGGeometry::TexturedPoint2D *point = geometry->vertexDataAsTexturedPoint2D();
+    for (const auto &[x, y, u, v] : netOf(bend, rows, down, place))
+        (point++)->set(static_cast<float>(x * sx), static_cast<float>(y * sy),
+                       static_cast<float>(source.x() + u * source.width()), static_cast<float>(source.y() + v * source.height()));
+    const int lines = rows + 2, strips = stripsOf(bend, rows);
+    quint16 *index = geometry->indexDataAsUShort();
+    for (int strip = 0; strip < strips; ++strip)
+        for (int line = 0; line + 1 < lines; ++line)
+        {
+            const auto knot = static_cast<quint16>(strip * 2 * lines + line), next = static_cast<quint16>(knot + lines);
+            for (const quint16 corner : {knot, static_cast<quint16>(knot + 1), next, next, static_cast<quint16>(knot + 1), static_cast<quint16>(next + 1)})
+                *index++ = corner;
+        }
+}
+
 } // namespace
 
 DecorationLayer::DecorationLayer(QQuickItem *parent)
@@ -229,6 +308,40 @@ void DecorationLayer::setHiltSlide(qreal slide)
     if (qFuzzyCompare(m_hiltSlide + 1, slide + 1)) return;
     m_hiltSlide = slide;
     emit hiltSlideChanged();
+    update();
+}
+
+QList<qreal> DecorationLayer::net(const QRectF &place) const
+{
+    QList<qreal> knots;
+    if (!m_bend.isEmpty() && m_bend.size() % (2 + 2 * m_bendRows) == 0)
+        for (const auto &knot : netOf(m_bend, m_bendRows, m_bendDown, place))
+            knots << knot[0] << knot[1] << knot[2] << knot[3];
+    return knots;
+}
+
+void DecorationLayer::setBend(const QList<qreal> &bend)
+{
+    if (m_bend == bend) return;
+    m_bend = bend;
+    emit bendChanged();
+    update();
+}
+
+void DecorationLayer::setBendRows(int rows)
+{
+    rows = std::clamp(rows, 1, 16);
+    if (m_bendRows == rows) return;
+    m_bendRows = rows;
+    emit bendChanged();
+    update();
+}
+
+void DecorationLayer::setBendDown(bool down)
+{
+    if (m_bendDown == down) return;
+    m_bendDown = down;
+    emit bendChanged();
     update();
 }
 
@@ -316,6 +429,39 @@ QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
     const auto shown = [sx, sy](const QRectF &part) {
         return QRectF(part.x() * sx, part.y() * sy, part.width() * sx, part.height() * sy);
     };
+    // (No more knots than an index can name; one column and a piece of the next
+    // is a list that has not all come yet.)
+    const int each = 2 + 2 * m_bendRows;
+    const bool bent = !m_bend.isEmpty() && m_bend.size() % each == 0 && (m_bend.size() / each + 1) * 2 * (m_bendRows + 2) < 65536
+        && window()->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;
+    if (bent)
+    {
+        const int strips = stripsOf(m_bend, m_bendRows), lines = m_bendRows + 2;
+        const int knots = strips * 2 * lines, corners = strips * (lines - 1) * 6;
+        if (!node->bent)
+        {
+            node->bent = new QSGGeometryNode();
+            auto *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), knots, corners);
+            geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+            node->bent->setGeometry(geometry);
+            auto *material = new QSGTextureMaterial();
+            material->setFiltering(QSGTexture::Linear);
+            material->setFlag(QSGMaterial::Blending);
+            node->bent->setMaterial(material);
+            node->bent->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
+            node->appendChildNode(node->bent);
+        }
+        QSGGeometry *geometry = node->bent->geometry();
+        if (geometry->vertexCount() != knots || geometry->indexCount() != corners) geometry->allocate(knots, corners);
+        bendInto(geometry, m_bend, m_bendRows, m_bendDown, m_rect, texture->normalizedTextureSubRect(), sx, sy);
+        static_cast<QSGTextureMaterial *>(node->bent->material())->setTexture(texture);
+        node->bent->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+    }
+    else if (node->bent)
+    {
+        delete node->bent;
+        node->bent = nullptr;
+    }
     const QVariantList blades = m_bladesOut < 1 ? m_baker->blades() : QVariantList();
     const QVariantList slid = blades.isEmpty() && m_hiltSlide != 0 ? m_baker->blades() : QVariantList();
     const QList<Piece> pieces = !blades.isEmpty() ? piecesOf(m_rect, blades, bounds.topLeft(), m_bladesOut)
@@ -338,7 +484,8 @@ QSGNode *DecorationLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
         const Piece &piece = pieces.at(index);
         QSGSimpleTextureNode *each = index == 0 ? node : node->blades.at(index - 1);
         each->setTexture(texture);
-        each->setRect(shown(piece.to));
+        // (Drawn bent, the picture as it is has no place.)
+        each->setRect(bent ? QRectF() : shown(piece.to));
         each->setSourceRect(pieces.size() == 1 || m_rect.isEmpty() ? QRectF()
             : QRectF((piece.from.x() - m_rect.x()) / m_rect.width() * size.width(),
                      (piece.from.y() - m_rect.y()) / m_rect.height() * size.height(),

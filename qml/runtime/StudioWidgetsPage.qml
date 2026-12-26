@@ -96,6 +96,9 @@ ColumnLayout {
                     Layout.preferredHeight: 24
                     source: String(widgetRow.modelData.icon || "plasma")
                     fallback: "plasma"
+                    // A one-colour symbol is drawn in the text's colour; a
+                    // coloured icon keeps its own.
+                    color: root.theme.text
                 }
 
                 Label {
@@ -217,6 +220,7 @@ ColumnLayout {
                         Layout.preferredHeight: 32
                         source: String(choice.modelData.icon || "plasma")
                         fallback: "plasma"
+                        color: root.theme.text
                     }
 
                     Label {

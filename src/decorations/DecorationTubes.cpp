@@ -68,6 +68,32 @@ public:
     // The last vertex's spare value (a mark's blue, a column's way's y).
     float &lastSpare() { return mesh.vertices.back(); }
 
+    // A mark's point, in its own colour.
+    quint32 marked(const QVector3D &p, const QVector3D &n, const QColor &colour, bool smooth)
+    {
+        const quint32 at = vertex(p, n, float(colour.redF()), float(colour.greenF()), 3, smooth);
+        lastSpare() = float(colour.blueF());
+        return at;
+    }
+
+    // The skin between two closed rows of as many points each, and between a
+    // row and a point, facing each point's own way.
+    void joinRows(const std::vector<quint32> &from, const std::vector<quint32> &to)
+    {
+        const std::size_t count = from.size();
+        for (std::size_t k = 0; k < count; ++k)
+        {
+            const std::size_t next = (k + 1) % count;
+            const QVector3D facing = normal(from[k]);
+            triangle(from[k], from[next], to[k], facing);
+            triangle(from[next], to[next], to[k], facing);
+        }
+    }
+    void fan(const std::vector<quint32> &row, quint32 middle)
+    {
+        for (std::size_t k = 0; k < row.size(); ++k) triangle(row[k], row[(k + 1) % row.size()], middle, normal(middle));
+    }
+
     // A triangle facing `facing`'s way; one with no area is left out.
     void triangle(quint32 a, quint32 b, quint32 c, const QVector3D &facing)
     {
@@ -152,6 +178,187 @@ Frames framesAlong(const std::vector<QVector3D> &centre, bool closed)
     return frames;
 }
 
+// A tube's skin, to lay on it what is drawn on it: its centre line, how thick
+// it is there and how its bark's picture runs.
+struct Skin
+{
+    std::vector<QVector3D> centre;
+    std::vector<float> radius, along;
+    Frames frames;
+    bool closed = false;
+    bool grain = false;
+    float length = 1;
+    float roundRepeats = 1;
+};
+
+// The place on a tube under a point of the panel (y down), `above` the tube
+// there: with the way out of it, and where the bark's picture is there.
+struct Laid
+{
+    QVector3D at, out;
+    float u = 0, v = 0;
+    // How far the point lies past the tube's side (below 0: over it), and how
+    // high the tube is under it.
+    float past = 0, high = 0;
+};
+
+Laid laidOn(const std::vector<Skin> &skins, float x, float y, float above)
+{
+    Laid laid;
+    float best = 1e30f;
+    const QVector3D p(x, -y, 0);
+    for (const Skin &skin : skins)
+    {
+        const std::size_t count = skin.centre.size();
+        for (std::size_t k = 0; k + (skin.closed ? 0 : 1) < count; ++k)
+        {
+            const std::size_t n = (k + 1) % count;
+            const QVector3D a = skin.centre[k], way = skin.centre[n] - a;
+            const float long2 = way.x() * way.x() + way.y() * way.y();
+            const float f = long2 > 1e-9f ? std::clamp(((p.x() - a.x()) * way.x() + (p.y() - a.y()) * way.y()) / long2, 0.0f, 1.0f) : 0.0f;
+            const QVector3D c = a + way * f, off(p.x() - c.x(), p.y() - c.y(), 0);
+            const float r = skin.radius[k] + (skin.radius[n] - skin.radius[k]) * f, d = off.length();
+            if (d - r >= best) continue;
+            best = d - r;
+            const QVector3D side = (skin.frames.side[k] * (1 - f) + skin.frames.side[n] * f).normalized();
+            const QVector3D up = (skin.frames.up[k] * (1 - f) + skin.frames.up[n] * f).normalized();
+            const float across = std::copysign(std::min(d, 0.98f * r), QVector3D::dotProduct(off, side)) / r;
+            const float theta = std::acos(across), u = (skin.along[k] + (skin.along[k + 1] - skin.along[k]) * f) / skin.length;
+            const float v = theta / float(2 * M_PI) * skin.roundRepeats;
+            laid.out = side * across + up * std::sin(theta);
+            laid.at = c + laid.out * (r + above);
+            laid.u = skin.grain ? v : u;
+            laid.v = skin.grain ? u : v;
+            laid.past = d - r;
+            laid.high = c.z() + r * std::sin(theta);
+        }
+    }
+    return laid;
+}
+
+std::vector<QPointF> ringOf(const QJsonValue &value)
+{
+    std::vector<QPointF> ring;
+    for (const QJsonValue &pointValue : value.toArray())
+    {
+        const QJsonArray p = pointValue.toArray();
+        const QPointF at(p.at(0).toDouble(), p.at(1).toDouble());
+        // (Its first point again closes it.)
+        if (ring.empty() || std::hypot(at.x() - ring.back().x(), at.y() - ring.back().y()) > 1e-3) ring.push_back(at);
+    }
+    while (ring.size() > 1 && std::hypot(ring.front().x() - ring.back().x(), ring.front().y() - ring.back().y()) <= 1e-3) ring.pop_back();
+    return ring;
+}
+
+QPointF middleOf(const std::vector<QPointF> &ring)
+{
+    QPointF sum;
+    for (const QPointF &p : ring) sum += p;
+    return ring.empty() ? sum : sum / double(ring.size());
+}
+
+// How far a ring reaches from a point of it seen under an angle.
+double reachOf(const std::vector<QPointF> &ring, const QPointF &from, double angle)
+{
+    const QPointF way(std::cos(angle), std::sin(angle));
+    double reach = 0;
+    for (std::size_t k = 0; k < ring.size(); ++k)
+    {
+        const QPointF a = ring[k] - from, b = ring[(k + 1) % ring.size()] - from, side = b - a;
+        const double turn = way.x() * side.y() - way.y() * side.x();
+        if (std::abs(turn) < 1e-9) continue;
+        const double t = (a.x() * side.y() - a.y() * side.x()) / turn, s = (a.x() * way.y() - a.y() * way.x()) / turn;
+        if (t > 0 && s >= 0 && s <= 1) reach = std::max(reach, t);
+    }
+    return reach;
+}
+
+// A knot hole: a dark hollow with a lip of the tube's own bark round it. The
+// lip rises out of the bark, `lip` its outer edge, and sinks into the hollow,
+// which lies over the bark's ridges (`relief` high) and is lit as the inside
+// of a bowl is.
+void addHollow(Builder &builder, const std::vector<Skin> &skins, const std::vector<QPointF> &hole, const std::vector<QPointF> &lip,
+               const QColor &colour, float relief, float halfWidth)
+{
+    constexpr int round = 40, steps = 8, deep = 6;
+    const QPointF middle = middleOf(hole);
+    const float floor = relief + 0.35f, rise = 0.2f * halfWidth;
+    const auto place = [&](double share, int k, float above, bool outside) {
+        const double angle = 2 * M_PI * k / round, inner = reachOf(hole, middle, angle);
+        const double reach = outside ? inner + (std::max(inner, reachOf(lip, middle, angle)) - inner) * share : inner * share;
+        return laidOn(skins, float(middle.x() + reach * std::cos(angle)), float(middle.y() + reach * std::sin(angle)), above);
+    };
+    std::vector<quint32> before;
+    for (int j = 0; j <= steps && !lip.empty(); ++j)
+    {
+        const float in = float(j) / steps;
+        const float above = -relief - 0.5f + (floor + relief + 0.5f) * in + rise * std::sin(float(M_PI) * std::pow(in, 0.8f));
+        std::vector<quint32> row;
+        for (int k = 0; k < round; ++k)
+        {
+            const Laid at = place(1 - in, k, above, true);
+            row.push_back(builder.vertex(at.at, at.out, at.u, at.v, 1, true));
+        }
+        if (j > 0) builder.joinRows(before, row);
+        before = row;
+    }
+    before.clear();
+    const Laid centre = place(0, 0, floor, false);
+    for (int j = 0; j < deep; ++j)
+    {
+        const float share = 1 - float(j) / deep;
+        std::vector<quint32> row;
+        for (int k = 0; k < round; ++k)
+        {
+            const Laid at = place(share, k, floor, false);
+            // Its side leans in: steep at the lip, level in the middle.
+            const QVector3D in = (centre.at - at.at).normalized();
+            row.push_back(builder.marked(at.at, (at.out * (1 - 0.75f * share * share) + in * share * share).normalized(), colour, false));
+        }
+        if (j > 0) builder.joinRows(before, row);
+        before = row;
+    }
+    builder.fan(before, builder.marked(centre.at, centre.out, colour, false));
+}
+
+// What stands out of a tube's side, a mushroom: a thick rounded shelf with this
+// outline, as high on the tube as its foot lies in the bark.
+void addShelf(Builder &builder, const std::vector<Skin> &skins, const std::vector<QPointF> &outline, const QColor &colour, float halfWidth)
+{
+    constexpr int round = 40, steps = 6;
+    const QPointF middle = middleOf(outline);
+    float past = 1e30f, high = 0;
+    for (const QPointF &p : outline)
+        if (const Laid at = laidOn(skins, float(p.x()), float(p.y()), 0); at.past < past)
+        {
+            past = at.past;
+            high = at.high;
+        }
+    const QColor under = QColor::fromRgbF(0.35f + 0.65f * float(colour.redF()), 0.35f + 0.65f * float(colour.greenF()),
+                                          0.35f + 0.65f * float(colour.blueF()));
+    for (const bool top : {true, false})
+    {
+        const float thick = (top ? 0.2f : -0.1f) * halfWidth;
+        const QVector3D way(0, 0, top ? 1 : -1);
+        const auto place = [&](double share, int k) {
+            const double angle = 2 * M_PI * k / round, reach = reachOf(outline, middle, angle) * share;
+            return QVector3D(float(middle.x() + reach * std::cos(angle)), -float(middle.y() + reach * std::sin(angle)),
+                             high + thick * float(std::sqrt(1 - share * share)));
+        };
+        std::vector<quint32> before;
+        for (int j = 0; j < steps; ++j)
+        {
+            // (Close rows where it turns down to its edge.)
+            const double share = std::cos(M_PI / 2 * j / steps);
+            std::vector<quint32> row;
+            for (int k = 0; k < round; ++k) row.push_back(builder.marked(place(share, k), way, top ? colour : under, true));
+            if (j > 0) builder.joinRows(before, row);
+            before = row;
+        }
+        builder.fan(before, builder.marked(place(0, 0), way, top ? colour : under, true));
+    }
+}
+
 // The skin between a tube's rings of points (`round` + 1 each, the last its
 // first again), `firsts` each ring's first point; a closed tube's last ring
 // is its first again.
@@ -229,6 +436,7 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
     };
 
     Builder builder;
+    std::vector<Skin> skins;
     for (const QJsonValue &value : tubes)
     {
         const QJsonObject tube = value.toObject();
@@ -306,6 +514,7 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
             }
         }
         joinRings(builder, firsts, centre, around, closed);
+        skins.push_back({centre, radius, along, {way, side, up}, closed, grain, length, roundRepeats});
 
         // A cut end: a disc, its face the design's cut end where it has one.
         if (!closed)
@@ -332,6 +541,17 @@ DecorationTubes decorationTubes(const QJsonArray &tubes, const QJsonArray &marks
     {
         const QJsonObject mark = value.toObject();
         const QColor colour(mark.value(QLatin1String("colour")).toString().left(7));
+        const std::vector<QPointF> outline = ringOf(mark.value(QLatin1String("rings")).toArray().at(0));
+        if (outline.size() > 2 && !skins.empty() && mark.value(QLatin1String("hollow")).toBool())
+        {
+            addHollow(builder, skins, outline, ringOf(mark.value(QLatin1String("lip"))), colour, relief, halfWidth);
+            continue;
+        }
+        if (outline.size() > 2 && !skins.empty() && mark.value(QLatin1String("stands")).toBool())
+        {
+            addShelf(builder, skins, outline, colour, halfWidth);
+            continue;
+        }
         for (const QJsonValue &ringValue : mark.value(QLatin1String("rings")).toArray())
         {
             std::vector<quint32> ring;

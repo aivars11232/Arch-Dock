@@ -298,37 +298,6 @@ TestCase {
         compare(renderer.outward.y, -1)
     }
 
-    // Buttons in the middle of a look, slid along a bar: they go with the
-    // pointer, and the look is made anew on the way, though one takes longer
-    // than the pointer takes to its next place.
-    function test_buttonsInTheMiddleGoWithThePointer() {
-        const geometry = Object.assign({}, rowGeometry(12), { height: 128 }), bar = { x: 30, y: 32, width: 800, height: 64 }
-        const centres = function(by) { return centresOn(geometry, 12).map(function(at) { return ({ x: at.x + by, y: at.y }) }) }
-        const renderer = made({ decoration: "raptor-hull", geometry: geometry, edge: "bottom", barWindow: bar, barHiltAt: 500,
-                                iconCentres: centres(0), animated: false,
-                                choices: { hiltPieces: [{ icon: "start-here-kde", kind: "symbol", button: false },
-                                                        { icon: "system-shutdown", kind: "symbol", button: true }] } })
-        tryVerify(function() { return renderer.rendererReady && !renderer.baker.busy && renderer.baker.buttonPictures.length === 2 }, 30000)
-        const picture = findChild(renderer, "panel-decoration-buttons"), middle = function() {
-            const pieces = renderer.baker.buttons.pieces
-            return (pieces[0].x + pieces[1].x) / 2 - bar.x
-        }
-        fuzzyCompare(middle(), 500, 0.6)
-        compare(picture.x, 0)
-        const first = renderer.baker.revision
-        renderer.hiltHeld = true
-        for (let at = 500; at > 260; at -= 3) {
-            renderer.barHiltAt = at
-            renderer.iconCentres = centres((at - 500) / 40)
-            wait(40)
-            fuzzyCompare(middle() + picture.x, at, 0.8, "with the pointer")
-        }
-        verify(renderer.baker.revision > first, "made anew on the way")
-        renderer.hiltHeld = false
-        tryVerify(function() { return Math.abs(middle() - renderer.barHiltAt) < 0.6 && !renderer.baker.busy }, 30000)
-        tryCompare(picture, "x", 0)
-    }
-
     function test_aBarKeepsItsDecorationInsideIt() {
         // An Arch Dock bar 64 pixels deep inside a scene twice as deep that
         // reaches 30 pixels past each end of the bar: the decoration is laid
@@ -1214,15 +1183,14 @@ TestCase {
     // A free row split into segments draws its segments' own strips and no
     // decoration: nobody sits in its seat, no gap is kept for its hilt and
     // the icons have their tiles. A bar in segments wears it.
-    // Where a bar's launcher or power button is the head, no icon sits on it:
-    // the one put there stands in the row. Elsewhere the head has its seat.
-    function test_theSeatIsForAnIconOrAButton_data() {
-        return [{ tag: "no buttons", pieces: [], seat: true },
-                { tag: "buttons on the head", pieces: [{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }], seat: false },
-                { tag: "buttons at the ends", pieces: [{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }],
-                  held: "both", seat: true }]
+    // The head in the hull's middle keeps its seat for an icon, wherever a
+    // bar's launcher and power button have theirs.
+    function test_theSeatIsForAnIcon_data() {
+        const both = [{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]
+        return [{ tag: "no buttons", pieces: [] }, { tag: "buttons as the look has them", pieces: both },
+                { tag: "buttons at the ends", pieces: both, held: "both" }, { tag: "side by side", pieces: both, held: "together" }]
     }
-    function test_theSeatIsForAnIconOrAButton(data) {
+    function test_theSeatIsForAnIcon(data) {
         const window = createTemporaryObject(windowComponent, testCase)
         const bar = createTemporaryObject(sceneComponent, window.contentItem, {
             x: 40, y: 160, orderedEntries: sceneEntries(), entryDelegateContext: { hostKind: "native" },
@@ -1231,13 +1199,10 @@ TestCase {
                                                panelDecorationButtons: data.held || "" }) })
         verify(bar)
         tryVerify(function() { return bar.surfaceItem ? bar.surfaceItem.decorationReady : true }, 30000)
-        tryCompare(bar, "decorationSeatAvailable", data.seat, 30000)
-        compare(bar.seatedIndex, data.seat ? 2 : -1)
-        compare(bar.rowEntryCount, data.seat ? 5 : 6)
-        if (data.seat)
-            tryVerify(function() { return bar.decorationSeat !== null }, 30000)
-        else
-            compare(bar.decorationSeat, null)
+        tryCompare(bar, "decorationSeatAvailable", true, 30000)
+        compare(bar.seatedIndex, 2)
+        compare(bar.rowEntryCount, 5)
+        tryVerify(function() { return bar.decorationSeat !== null }, 30000)
         tryVerify(function() { return Number(bar.entryGeometryAt(2).trackVisibility) > 0 }, 5000, "it is seen")
     }
 

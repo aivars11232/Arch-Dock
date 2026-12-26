@@ -1,5 +1,72 @@
 # Arch Dock current state
 
+## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
+
+The clock, the tray and Plasma's other widgets on Arch Dock's own bars stand on
+bubbles of glass, and their letters and symbols can be drawn in a style of
+their own. Both belong to the bar alone (`bar-widgets` in
+PanelSettingsSchema.cpp, `barShowsWidgets` in PanelWindowSettings.cpp,
+`barWidgetRows` in SettingsPopup, on Panels > Widgets under the list of the
+bar's widgets): a bar with nothing but its launcher and icons does not offer
+them. A profile's copy of a bar has them there too, without the list.
+
+**The glass** (`barGlass…`)
+
+- The bar's `main.qml` says where the bubbles are (`glassPlaces`: one round
+  widgets side by side or one for each, their contents in the middle),
+  `PanelScene` what they are like, and `renderers/WidgetGlass.qml` with
+  `shaders/glass.frag` draws them into the panel's own picture, which they blur
+  and bend; they lie in the look, not over it.
+- `WidgetGlass.js` holds the rules: how strong a veil each kind has, whether
+  the letters on it are light or dark, and how much more of a veil it takes for
+  them to be read. `ItemPicture.tones` measures what lies under a bubble.
+- **Like the panel**: `lampOf` takes the colour of the look's lights or trim,
+  `outline` the bubble's ends after the look's, and `marks` what else it has
+  (studs, rivets, ticks, beads, leaves, water, stars, facets, embers, frost,
+  panes, parchment), by the kind of look and for some looks by name. A new look
+  gets its kind's.
+
+**A bar grows** where its look has too little room across (`barGrows`).
+`DecorationReach`'s sixth number is how deep a look's band is at its narrowest,
+in half-widths, the smaller of a short and a long bar: a hull runs thin towards
+its ends. Out of it `barDepth` tells how deep the bar has to be
+(`PanelScene.barThicknessWanted`), and the host makes it so, at most 1.7 times
+what was set, or 120 px (135 down a side) where that is more
+(`BarLayout::grownThickness`). `DecorationJob.bandAcross` measures
+the band as drawn, at its narrowest stretch too, and the bubbles reach no
+farther past their widgets than the band does (`barWidgetRoom.air`).
+A branch, a vine, a trunk or moss that the icons hang from (nine looks) asks
+for depth without widgets too: they hang beside it
+(`DecorationReach.hanging`), and its wood is never thinner than `leastWood` of
+one of them, so that it looks able to carry them. There the setting is offered
+on a bar without widgets too (`decorationHangsIcons`).
+
+**The styles** (`barSymbol…`)
+
+- Thirty fonts in `qml/ArchDock/Rendering/fonts/`, drawn by
+  `tools/symbol-styles/` (`build.py`; `check.py` looks for faults, `show.py`
+  and `large.py` make sheets of them) and read nowhere else. `table.py` writes
+  their colours and lights and the symbols' letters into `SymbolLooks.js`:
+  change a style there, never in that file. The same sources give the same
+  files.
+- `SymbolStyles.js` tells which symbol an icon's name is (`symbolFor`), what a
+  style looks like with the colours picked (`dress`) and on light or dark
+  ground, where its colours are moved until they can be read (`worn`,
+  `readable`), and which style and colours go with a look (`styleLike`,
+  `lookLike`).
+- `renderers/SymbolDresser.qml` walks the widgets' items and dresses each label
+  and icon it knows (`SymbolDress.qml`): a label gets the style's font and is
+  lit as a solid body by a layer effect (`SolidText.qml`, `symbol.frag`); an
+  icon is drawn over by its own symbol in such an effect (`SymbolSign.qml`),
+  for Kirigami's icon ignores how clear its colour is. All of it is taken back
+  when the style is Plasma's own again. Icons it has no symbol for, and those
+  with a badge, stay as they are.
+- Small letters are lit flatter and made fuller than large ones (`large` in the
+  shader): at the size of a date a style's shade and shine are as wide as its
+  strokes.
+- Drawn in software the letters have the style's shape in one colour, and the
+  symbols are Plasma's.
+
 ## Every look has its own place for the menu and the power button — 2026-12-25 (after 0.1.1-58)
 
 On Arch Dock's own bars the application menu and the power widget's one button
@@ -24,6 +91,43 @@ the branch.
   names the one there is where only one is on the bar (`barButtons` of the
   field; a power button alone is at the other end than the setting says). They
   are slid along the bar as a hilt is.
+- **On their way** along the panel, and a single blade's hilt on its own, they
+  move in one of three ways of the look (`panelDecorationSlide`: first, second,
+  third; Panel Studio names them, "Slides like"). `ButtonSlides.js` has the ways
+  (`ways`: how the panel gives way, how they move, what they leave, which lights)
+  and which look has which (`own`, else `natures`). `PanelScene.hiltShare` is
+  where they are between the two ends: with the pointer while held, rolling to
+  `hiltHome` when let go or set another way. The look is made anew for the other
+  end meanwhile, as before (`madeShare` in PanelDecoration2D tells which end the
+  picture shown is for). `renderers/ButtonSlide.qml` is there only while
+  something moves: it moves the buttons' pictures (`standing`), bends the
+  panel's (`DecorationLayer.bend`, a net of triangles, not on the software
+  renderer) and draws the lights and marks; icons and widgets make room
+  (`besideHilt`). On a single blade they go with its light instead
+  (`ButtonSlides.bladeOn`, `rideOn`): into the hilt as that slides over them;
+  once the bar changes ends the light goes in, the hilt turns round in 0.6 s
+  and the light comes out the other way with the row turned round on it. With
+  light on both sides ("Along its light") they come out again behind the hilt,
+  and the row turns round when the hilt is there (`slideTurned`). There, and
+  with "Off and on again", the hilt does not turn: it is drawn as a twin
+  blade's on its way (`twinBent`), a part of its grip on either side of its
+  buttons (`slidingBlade.grip` is how long that is), and changes back within
+  half its own length of either end. `barRide`
+  tells a bar's widgets and their glass where they are then, and while a blade
+  opens or closes: the dock's own icons are smaller at the hilt's mouth, what
+  stands on glass keeps its size and goes in like a drawer, cut off there
+  (`whole`, `cut`, `ButtonSlides.tucked`). Only on a panel that runs straight, and not with reduced
+  motion, on a closed bar, or for what comes with another look or a panel's
+  saved settings (`hiltAtOnce`). They stay round and seen on every way.
+- A raptor's hull grows into the heads at its ends (`neck` of a contour,
+  `ContourFrames.neckEdge`, `bentToHeads`). `PanelButtons.hullAtRest` hands its
+  edges with and without them to `ButtonSlides.headsBent`, which grows it round
+  them wherever they are, and in front of the third head in its middle
+  (`crest`), which stays as it is drawn.
+- No button is much larger than the bar's icons, on trunks, moss and skins
+  either (`largestByIcon`, `largestOf`;
+  `path.icon` tells the job how large those are), nor are the bar's widgets much
+  larger on a look far wider than its icons (`barWidgetRoom`).
 - `PanelScene.barLauncherPlace` says where they stand and how large they are
   (`places`, `size`, `handle`, `both`, `conjures`); the bar puts the widgets'
   items there and keeps its row clear of them (`barWidgetRoom`, `barEndCaps`).
@@ -205,7 +309,11 @@ click lets its others come out of it, in a line into the screen.
   (`ButtonHover`, `ButtonClick`, `ButtonOpening`, `ButtonSpeed`), kept with
   the arrangement of a bar taken away (`BarCorona::keepBar`), and with
   Plasma's animations off nothing moves. "Coming out" is offered only where one
-  button comes out of another (`comesOut`). A widget made again on a bar that
+  button comes out of another (`comesOut`). An empty `ButtonHover` is the
+  look's own: those that hang from a twig swing, any other grows
+  (`ButtonPictures.hangs`; `HangingSwing` is the pendulum, the bar's icons have
+  it too on a look they hang from, `PanelScene.iconsSwing`: only what is drawn
+  turns, never where the pointer finds it). A widget made again on a bar that
   stands gets its icons and colours after it was taken in:
   `BarCorona::widgetSettingsReturned` has them read again.
 - **They follow the panel's own colours.** What of a button is made of the
@@ -1045,8 +1153,7 @@ can be pressed for a moment where the new platform's front then covers it
 
 - `DecorationCatalogue`: `hilt` (`at` start or middle, `mouth`, `cap`) on the
   five blades. `DecorationScene.blades` tells where each blade leaves its
-  hilt; `bladeRide` moves and sizes an icon riding one, `bladeReach` tells
-  how far the light has reached something that keeps its place.
+  hilt; `bladeRide` moves and sizes an icon or a bar's widget riding one.
 - `PanelScene.hiddenAway` is set by the host (`DockWindowPolicy`, the
   window's `concealed`, a bar's own hiding); `bladesOut` runs 0 to 1 after a
   pause of 160 ms, in 380 ms. `DecorationLayer` cuts the blade's piece at
@@ -3560,7 +3667,9 @@ Report `docs/repairs/OWNER-LIST-PIECE-8.md`; the checkpoint's handoff
   coverage round about says, the own-light share, a lens lit under the
   pointer) and `decoration-tube.vert/.frag` (`DecorationTube.qml`).
   `DecorationScene.scene(..., {solids: true})` marks round bodies,
-  `tubes`, `tubeMarks`, `roundEdges`, and gives a picture strip (the space
+  `tubes`, `tubeMarks` (a knot hole's is `hollow` with its `lip`, a
+  mushroom's `stands`: `DecorationTubes`' `addHollow` and `addShelf` make
+  them, clear of the bark, which hid flat ones), `roundEdges`, and gives a picture strip (the space
   materials) `ownLight: 0.35`, no emission and no coat. The flat panel's
   `PanelDecoration2D` lights a lens under the pointer
   (`panel-decoration-light-spot-N`). Test: `decoration-3d-smoke`

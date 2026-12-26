@@ -335,6 +335,13 @@ Item {
     // border and opacity): every icon shown with tiles stands in one.
     readonly property bool styleDrawsTile: styledLayersActive && styleBase.layerCount > 0
     readonly property bool panelTileDrawn: tileRenderingEnabled && (customTileActive || !styleDrawsTile)
+    // A symbol in one colour (a launcher's own, say) takes the colour of the
+    // letters on the panel. On a tile that hides the panel it is light where
+    // the tile is dark and dark where it is light. (A 3D panel's are glass.)
+    readonly property color tileFill: String(tileSettings.iconTileColor || "#334155")
+    readonly property bool onOwnTile: panelTileDrawn && !meshVisualActive && tileFill.a * tileValue("iconTileOpacity", 0.8, 0, 1) >= 0.5
+    readonly property color symbolInk: !onOwnTile ? Kirigami.Theme.textColor
+        : 0.2126 * tileFill.r + 0.7152 * tileFill.g + 0.0722 * tileFill.b < 0.55 ? "#fcfcfc" : "#232629"
     // How wide a tile has to be to hold the icon whole, as a share of its
     // cell: the picture at its size on the tile, moved by the tile's icon
     // offsets, and as far as its own motion carries it past the tile's - a
@@ -1481,7 +1488,7 @@ Item {
                     thickness: root.meshVisualActive ? 0 : root.tileValue("iconTileThickness", 0, 0, 24)
                     bevel: 0
                     shape: root.resolvedIconStyle.iconShape || root.tileShape
-                    fillColor: String(root.tileSettings.iconTileColor || "#334155")
+                    fillColor: root.tileFill
                     borderColor: String(root.tileSettings.iconTileBorderColor || "#94a3b8")
                     borderWidth: root.tileSettings.iconTileBorderWidth === undefined ? 1
                         : Math.max(0, Math.min(8, Number(root.tileSettings.iconTileBorderWidth)))
@@ -1624,6 +1631,7 @@ Item {
                 // glyph the resolver proved safe to recolor.
                 isMask: root.glyphIsMask
                 color: root.glyphIsMask ? root.glyphTint : "transparent"
+                Kirigami.Theme.textColor: root.symbolInk
 
                 // State styling applies to the plain fallback too; the
                 // resolver supplies per-state values in both cases.

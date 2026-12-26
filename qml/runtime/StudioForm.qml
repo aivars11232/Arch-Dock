@@ -317,10 +317,49 @@ ScrollView {
                     }
                 }
 
+                // How a bar's clock and symbols are drawn, a sample of each.
+                ColumnLayout {
+                    visible: rowDelegate.kind === "symbols"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Label {
+                        text: StudioThemes.label(root.theme, rowDelegate.modelData.label || "")
+                        color: root.theme.heading
+                        font.pixelSize: 14
+                        font.letterSpacing: root.theme.letterSpacing
+                        font.weight: root.theme.headingWeight
+                    }
+
+                    Label {
+                        visible: text.length > 0
+                        Layout.fillWidth: true
+                        text: rowDelegate.modelData.description || ""
+                        color: root.theme.description
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                    }
+
+                    Loader {
+                        Layout.fillWidth: true
+                        active: rowDelegate.kind === "symbols"
+                        sourceComponent: SymbolStyleGallery {
+                            objectName: "studio-symbol-styles"
+                            theme: root.theme
+                            current: String(root.studio.fieldValue(rowDelegate.modelData) || "plain")
+                            finish: String(rowDelegate.modelData.finish || "own")
+                            colour: String(rowDelegate.modelData.ownColour || "")
+                            strength: Number(rowDelegate.modelData.strength ?? 0.5)
+                            panel: rowDelegate.modelData.panel || null
+                            onChosen: function(id) { root.studio.setFieldValue(rowDelegate.modelData, id) }
+                        }
+                    }
+                }
+
                 StudioFrame {
                     visible: rowDelegate.kind !== "section" && rowDelegate.kind !== "notice"
                         && rowDelegate.kind !== "themeSamples" && rowDelegate.kind !== "decoration"
-                        && rowDelegate.kind !== "material"
+                        && rowDelegate.kind !== "material" && rowDelegate.kind !== "symbols"
                     Layout.fillWidth: true
                     implicitHeight: fieldRow.implicitHeight + 22
                     radius: root.theme.controlRadius + 1

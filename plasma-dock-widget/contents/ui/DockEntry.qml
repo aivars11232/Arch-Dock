@@ -27,6 +27,9 @@ Item {
     // A piece of the panel's decoration for the stand to wear (the scene's
     // StandPiece2D), or null.
     property QtObject standPiece: null
+    // How far the panel lets it swing to one side just now where it hangs by
+    // its top (PanelScene.iconsSwing), in degrees.
+    property real swung: 0
     // The panel wears a decoration: the icon stands on it bare unless a tile
     // is picked for it (IconScene.panelDecorated).
     property bool panelDecorated: false
@@ -72,6 +75,8 @@ Item {
     readonly property var meshVisualItem: visual
     property real motionSpeed: 1
     required property bool inputEnabled
+    // Whether it is there to be seen: what plays as it appears starts with that.
+    property bool revealed: inputEnabled
     property var inputContainsPoint: function(point) { return true }
     required property bool editMode
     // Dragged to a new place in edit mode too (a bar's own edit mode).
@@ -461,7 +466,7 @@ Item {
         running: Boolean(root.entry.running)
         urgent: Boolean(root.entry.attention || root.entry.urgent)
         dropActive: root.dragging || entryDropArea.containsDrag
-        revealed: root.inputEnabled
+        revealed: root.revealed
     }
 
     Item {
@@ -505,6 +510,10 @@ Item {
                     origin.y: profileMotionLayer.height / 2
                     xScale: root.iconMotion.scale * root.iconMotion.scaleX
                     yScale: root.iconMotion.scale * root.iconMotion.scaleY
+                },
+                Rotation {
+                    origin.x: profileMotionLayer.width / 2
+                    angle: root.swung
                 }
             ]
 

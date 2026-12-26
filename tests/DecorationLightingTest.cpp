@@ -419,6 +419,59 @@ private slots:
         QCOMPARE(decorationTubes({trunk(true)}, {}, 20, materials()).spines.front().points.size(), std::size_t(31));
     }
 
+    // A knot hole on a round trunk lies wholly over the bark, or the bark hid
+    // all but its edge, with its lip round it, of bark; a mushroom stands out of
+    // the trunk's side, with a top and an underside.
+    void whatIsOnARoundTrunkIsSeen()
+    {
+        QJsonArray points;
+        for (int x = 0; x <= 300; x += 10) points.append(QJsonArray{x, 50, 20});
+        const QJsonObject trunk{{QStringLiteral("points"), points}, {QStringLiteral("body"), true},
+                                {QStringLiteral("albedo"), QJsonObject{{QStringLiteral("colour"), QStringLiteral("#806040")}}}};
+        const auto disc = [](double x, double y, double size) {
+            QList<QPointF> all;
+            for (int k = 0; k <= 32; ++k) all.append(QPointF(x + size * std::cos(k * M_PI / 16), y + size * std::sin(k * M_PI / 16)));
+            return ring(all);
+        };
+        const QJsonObject hole{{QStringLiteral("rings"), QJsonArray{disc(150, 52, 12)}}, {QStringLiteral("lip"), disc(150, 52, 16)},
+                               {QStringLiteral("colour"), QStringLiteral("#203040")}, {QStringLiteral("hollow"), true}};
+        const QJsonObject shelf{{QStringLiteral("rings"), QJsonArray{disc(80, 72, 8)}}, {QStringLiteral("colour"), QStringLiteral("#c0a060")},
+                                {QStringLiteral("stands"), true}};
+        const auto pointsOf = [](const TubeMesh &mesh, float kind, std::size_t from) {
+            std::vector<QVector3D> found;
+            for (std::size_t at = from; at < mesh.vertices.size(); at += TubeMesh::stride)
+                if (mesh.vertices[at + 8] == kind) found.emplace_back(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]);
+            return found;
+        };
+        const std::size_t bare = decorationTubes({trunk}, {}, 20, materials()).mesh.vertices.size();
+        const auto off = [](const QVector3D &p) { return std::hypot(p.y() + 50, p.z()); };
+        const TubeMesh cut = decorationTubes({trunk}, {hole}, 20, materials()).mesh;
+        const auto dark = pointsOf(cut, 3, bare), lip = pointsOf(cut, 1, bare);
+        QVERIFY(dark.size() > 100 && lip.size() > 100);
+        for (const QVector3D &p : dark)
+        {
+            QVERIFY2(off(p) > 20.2, qPrintable(QString::number(off(p))));
+            QVERIFY(p.z() > 0 && std::hypot(p.x() - 150, p.y() + 52) < 12.6);
+        }
+        float most = 0, least = 100;
+        for (const QVector3D &p : lip)
+        {
+            most = std::max(most, float(off(p)));
+            least = std::min(least, float(off(p)));
+        }
+        QVERIFY2(most > 22 && least < 20, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
+        const auto cap = pointsOf(decorationTubes({trunk}, {shelf}, 20, materials()).mesh, 3, bare);
+        QVERIFY(cap.size() > 100);
+        float low = 100, high = -100, out = 0;
+        for (const QVector3D &p : cap)
+        {
+            low = std::min(low, p.z());
+            high = std::max(high, p.z());
+            out = std::max(out, -p.y() - 70);
+        }
+        QVERIFY2(out > 9 && high - low > 4, qPrintable(QStringLiteral("%1 out, %2 thick").arg(out).arg(high - low)));
+    }
+
     // A bevel along a slant is one even slope: as high everywhere as it is
     // far from the edge, with no steps in it.
     void aBevelIsEvenAlongASlant()

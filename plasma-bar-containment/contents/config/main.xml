@@ -36,9 +36,10 @@
         <!-- How the application menu's and the power widget's buttons move on
              the panel's look: under the pointer, as they are clicked, and as
              more of them come out of one; and how fast (1: as Plasma's own
-             movements). The names are those of ButtonSettings.qml. -->
+             movements). The names are those of ButtonSettings.qml; an empty
+             one is the look's own. -->
         <entry name="ButtonHover" type="String">
-            <default>grow</default>
+            <default></default>
         </entry>
         <entry name="ButtonClick" type="String">
             <default>press</default>

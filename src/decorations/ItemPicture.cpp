@@ -8,7 +8,10 @@
 #include <QQuickWindow>
 #include <QTimer>
 
+#include <algorithm>
 #include <chrono>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -70,17 +73,39 @@ bool ItemPicture::take(QQuickItem *item, const QSize &size, const QJSValue &done
 
 qreal ItemPicture::lightness(const QImage &picture, const QRectF &area) const
 {
-    const QRect inside = area.toAlignedRect().intersected(picture.rect());
-    if (inside.isEmpty()) return -1;
-    const QImage part = picture.copy(inside).scaled(32, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    qreal sum = 0, weight = 0;
-    for (int y = 0; y < part.height(); ++y)
-        for (int x = 0; x < part.width(); ++x)
-        {
-            const QColor colour = part.pixelColor(x, y);
-            if (colour.alphaF() < 0.3f) continue;
-            sum += colour.alphaF() * (0.2126 * colour.redF() + 0.7152 * colour.greenF() + 0.0722 * colour.blueF());
-            weight += colour.alphaF();
-        }
-    return weight > 0 ? sum / weight : -1;
+    return tones(picture, {area}).value(QStringLiteral("mean"), -1.0).toReal();
+}
+
+QVariantMap ItemPicture::tones(const QImage &picture, const QVariantList &areas) const
+{
+    // Each point's light and how much of it shows.
+    std::vector<std::pair<qreal, qreal>> points;
+    qreal sum = 0, red = 0, green = 0, blue = 0, weight = 0;
+    for (const QVariant &area : areas)
+    {
+        const QRect inside = area.toRectF().toAlignedRect().intersected(picture.rect());
+        if (inside.isEmpty()) continue;
+        const QImage part = picture.copy(inside).scaled(32, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        for (int y = 0; y < part.height(); ++y)
+            for (int x = 0; x < part.width(); ++x)
+            {
+                const QColor colour = part.pixelColor(x, y);
+                const qreal shows = colour.alphaF();
+                if (shows < 0.3) continue;
+                const qreal light = 0.2126 * colour.redF() + 0.7152 * colour.greenF() + 0.0722 * colour.blueF();
+                points.emplace_back(light, shows);
+                sum += shows * light;
+                red += shows * colour.redF();
+                green += shows * colour.greenF();
+                blue += shows * colour.blueF();
+                weight += shows;
+            }
+    }
+    if (points.empty()) return {};
+    std::sort(points.begin(), points.end());
+    const auto at = [&](double part) { return points[std::size_t(part * double(points.size() - 1))].first; };
+    return {{QStringLiteral("mean"), sum / weight},
+            {QStringLiteral("low"), at(0.1)},
+            {QStringLiteral("high"), at(0.9)},
+            {QStringLiteral("colour"), QColor::fromRgbF(float(red / weight), float(green / weight), float(blue / weight))}};
 }

@@ -316,6 +316,15 @@ double decorationHiltReach(const QString &decoration)
     return decoration.trimmed() == QStringLiteral("twin-plasma-blade") ? 2.1 : 0.0;
 }
 
+bool decorationHangsIcons(const QString &decoration)
+{
+    static const QStringList hanging{
+        QStringLiteral("twisted-vine"), QStringLiteral("grapevine"), QStringLiteral("jungle-liana"),
+        QStringLiteral("oak-branch"), QStringLiteral("birch-branch"), QStringLiteral("plane-tree-branch"),
+        QStringLiteral("mossy-trunk"), QStringLiteral("old-oak-trunk"), QStringLiteral("enchanted-moss")};
+    return hanging.contains(decoration.trimmed());
+}
+
 int panelIconCount(const PanelDefinition &definition)
 {
     const int icons = int(definition.content.canonicalEntryOrder().size());

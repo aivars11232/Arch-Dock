@@ -78,9 +78,9 @@ ColumnLayout {
 
         background: Rectangle {
             radius: root.theme.controlRadius + 1
-            color: card.chosenNow ? root.theme.rowHover : card.hovered ? root.theme.row : "transparent"
-            border.width: card.chosenNow ? 2 : 1
-            border.color: card.chosenNow ? root.theme.accent : card.hovered ? root.theme.rowBorderHover : root.theme.rowBorder
+            color: card.chosenNow ? root.theme.rowHover : card.hovered || card.visualFocus ? root.theme.row : "transparent"
+            border.width: card.chosenNow || card.visualFocus ? 2 : 1
+            border.color: card.visualFocus ? root.theme.cardFocus : card.chosenNow ? root.theme.accent : card.hovered ? root.theme.rowBorderHover : root.theme.rowBorder
         }
         contentItem: ColumnLayout {
             spacing: 2

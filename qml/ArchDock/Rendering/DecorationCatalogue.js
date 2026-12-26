@@ -17,6 +17,8 @@
 // drawn with one only, an `icon` as its icon - "whole" alone, "plate" one in
 // loose pieces - and `launcher: false` without one only; a part marked
 // `opens` leaves nothing of what lies under it; `folds` folds a paper body;
+// `bar` what is different of its contour along a bar (`contour`) and along one
+// that holds widgets, which stand inside it (`full`; DecorationScene.alongBar);
 // `classic` marks the first designs, whose textures keep their own grain
 // direction and scale.
 // A material's `metal`, `rough` and `coat` say how it answers light
@@ -609,7 +611,7 @@ var decorations = [
         ends: {kind: "point", size: 1.3},
         lines: [{kind: "stars", period: 1, width: 0.08}],
         colours: {body: "#2e5d2a", edge: "#1d3d1a", light: "#f4ff81", accent: "#ccff90"}
-      } },
+      }, bar: {} },
     { id: "serpent-coil", name: "Serpent Coil", family: "magic", classic: true,
       material: {id: "serpent-skin", tint: "#6fbf5f", relief: 0.6},
       animation: [{kind: "pulse", period: 3.2, amount: 0.3}],
@@ -1398,7 +1400,14 @@ var decorations = [
             {kind: "tendrils", period: 3.1, size: 0.9, width: 0.05, colour: "#6f6a3a", margin: 1.5}
         ],
         colours: {body: "#4a3423", edge: "#00000000", light: "#6f6a3a", accent: "#6f6a3a"}
-      } },
+      }, bar: {contour: {lines: [
+            {kind: "plait", strands: 3, amp: 0.55, period: 6.5, width: 0.42, material: {id: "brown-bark"}, colour: "#6b4a2e", outline: "#1f140b", outlineWidth: 0.05, margin: 0.2, gather: 2.5},
+            {kind: "tendrils", period: 3.1, size: 0.9, width: 0.05, colour: "#6f6a3a", margin: 1.5, side: "outer"}
+        ]},
+        full: {lines: [
+            {kind: "plait", strands: 3, amp: 0.5, period: 6.5, width: 0.6, material: {id: "brown-bark"}, colour: "#6b4a2e", outline: "#1f140b", outlineWidth: 0.05, margin: 0.2, gather: 2.5},
+            {kind: "tendrils", period: 3.1, size: 0.9, width: 0.05, colour: "#6f6a3a", margin: 1.5, side: "outer"}
+        ]}} },
     { id: "grapevine", name: "Grapevine", family: "vines",
       material: {id: "cedar-bark"},
       room: [0.4, 1],
@@ -1412,7 +1421,8 @@ var decorations = [
         parts: [{kind: "branch", at: "between", on: "outer", alternate: true, angle: 35, length: 1.7, width: 0.28, tip: 0.04, bend: 25, wobble: 1, material: true, stroke: "#00000055"}],
         lines: [{kind: "tendrils", period: 2.3, size: 0.85, width: 0.045, colour: "#7d7440", margin: 1.2}],
         colours: {body: "#6a5636", edge: "#00000077", light: "#7d7440", accent: "#7d7440"}
-      } },
+      }, bar: {contour: {parts: [], lines: [{kind: "tendrils", period: 2.3, size: 0.85, width: 0.045, colour: "#7d7440", margin: 1.2, side: "outer"}]},
+        full: {outer: {base: 0.62, rough: {amp: 0.06, scale: 0.9}}, inner: {base: 0.62, rough: {amp: 0.06, scale: 1.1, seed: 9}}, sway: {amp: 0.1, period: 7}, parts: [], lines: [{kind: "tendrils", period: 2.3, size: 0.85, width: 0.045, colour: "#7d7440", margin: 1.2, side: "outer"}]}} },
     { id: "jungle-liana", name: "Jungle Liana", family: "vines",
       animation: [{kind: "sway", period: 5, amount: 0.12}],
       contour: {
@@ -1423,7 +1433,7 @@ var decorations = [
         layers: [{side: "middle", offset: 0.14, width: 0.24, strand: true, z: "over", margin: 0.7, material: {id: "moss"}, dash: [1.4, 2.6], opacity: 0.9}],
         lines: [{kind: "plait", strands: 2, amp: 0.45, period: 9, width: 0.6, material: {id: "grey-bark"}, colour: "#6d6a5e", outline: "#1d1c18", outlineWidth: 0.05, margin: 0.2, gather: 3}],
         colours: {body: "#55524a", edge: "#00000000", light: "#6d6a5e", accent: "#6d6a5e"}
-      } },
+      }, bar: {full: {lines: [{kind: "plait", strands: 3, amp: 0.46, period: 9, width: 0.6, material: {id: "grey-bark"}, colour: "#6d6a5e", outline: "#1d1c18", outlineWidth: 0.05, margin: 0.2, gather: 3}]}} },
     { id: "oak-branch", name: "Oak Branch", family: "branches",
       material: {id: "oak-bark"},
       room: [0.5, 2.8],
@@ -1441,10 +1451,20 @@ var decorations = [
             {kind: "branch", at: "end", s: 1.5, t: -0.19, angle: -106, length: 2.9, width: 0.62, tip: 0.04, bend: 16, wobble: 1.3, knots: 0.12, seed: 4, material: true, ofBody: true, seat: 0.3, slim: 0.75,
              forks: [{at: 0.4, angle: -38, length: 1.3, width: 0.24, bend: 24}, {at: 0.66, angle: 32, length: 0.8, width: 0.14}]},
             {kind: "ellipse", at: "start", s: 0.02, w: 0.5, h: 1.24, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
-            {kind: "ellipse", at: "at", where: [0.31, 0.64], t: 0.15, w: 0.55, h: 0.38, fill: "#2d2116", stroke: "#6b5440", strokeWidth: 0.05, z: "front"}
+            {kind: "ring", at: "at", where: [0.31, 0.64], t: 0.12, w: 0.76, h: 0.6, hole: 0.53, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.31, 0.64], t: 0.12, w: 0.5, h: 0.34, fill: "#2d2116", hollow: true, z: "front"}
         ],
         colours: {body: "#5a4a3a", edge: "#00000088", light: "#6b5440", accent: "#6b5440"}
-      } },
+      }, bar: {contour: {parts: [
+            {kind: "branch", at: "end", s: 1.5, t: 0.05, angle: -76, length: 3.4, width: 0.84, tip: 0.04, bend: -12, wobble: 1.3, knots: 0.12, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.3, angle: 46, length: 1.9, width: 0.34, bend: -30, forks: [{at: 0.45, angle: -40, length: 0.8, width: 0.13}]},
+                     {at: 0.5, angle: -28, length: 1.1, width: 0.22, bend: 24}, {at: 0.72, angle: 34, length: 0.8, width: 0.13}]},
+            {kind: "branch", at: "end", s: 1.5, t: -0.2, angle: -94, length: 2.7, width: 0.5, tip: 0.04, bend: 14, wobble: 0.9, knots: 0.12, seed: 4, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.62, angle: -20, length: 0.7, width: 0.16, bend: 34}]},
+            {kind: "ellipse", at: "start", s: 0.02, w: 0.5, h: 1.24, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
+            {kind: "ring", at: "at", where: [0.31, 0.64], t: 0.12, w: 0.76, h: 0.6, hole: 0.53, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.31, 0.64], t: 0.12, w: 0.5, h: 0.34, fill: "#2d2116", hollow: true, z: "front"}
+        ]}} },
     { id: "birch-branch", name: "Birch Branch", family: "branches",
       material: {id: "birch-bark"},
       room: [0.5, 2.6],
@@ -1469,7 +1489,15 @@ var decorations = [
             {kind: "windows", offset: -0.25, size: [0.26, 0.04], period: 0.7, lit: 0.5, colour: "#2b2a28", avoid: 0, margin: 0.5, seed: 21}
         ],
         colours: {body: "#cfcbb8", edge: "#00000066", light: "#2b2a28", accent: "#2b2a28"}
-      } },
+      }, bar: {contour: {parts: [
+            {kind: "branch", at: "end", s: 1.5, t: 0.03, angle: -79, length: 3.4, width: 0.76, tip: 0.03, bend: -12, wobble: 1.4, knots: 0.06, material: true, ofBody: true, seat: 0.3, slim: 0.7,
+             forks: [{at: 0.32, angle: 42, length: 1.8, width: 0.26, bend: -26, forks: [{at: 0.5, angle: -34, length: 0.7, width: 0.1}]},
+                     {at: 0.52, angle: -26, length: 1.1, width: 0.18, bend: 18}, {at: 0.74, angle: 30, length: 0.7, width: 0.1}]},
+            {kind: "branch", at: "end", s: 1.5, t: -0.2, angle: -98, length: 2.6, width: 0.44, tip: 0.03, bend: 16, wobble: 0.9, knots: 0.06, seed: 6, material: true, ofBody: true, seat: 0.3, slim: 0.7,
+             forks: [{at: 0.6, angle: -18, length: 0.8, width: 0.13, bend: 20}]},
+            {kind: "ellipse", at: "start", s: 0.02, w: 0.45, h: 1.1, material: {id: "pale-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.2, 0.47, 0.78], t: -0.1, w: 0.9, h: 0.22, fill: "#1e1a17", opacity: 0.85, z: "front"}
+        ]}} },
     { id: "plane-tree-branch", name: "Plane Tree Branch", family: "branches",
       material: {id: "plane-tree-bark"},
       room: [0.5, 2.6],
@@ -1487,7 +1515,12 @@ var decorations = [
              forks: [{at: 0.45, angle: 34, length: 1.1, width: 0.18, bend: -18}]}
         ],
         colours: {body: "#b9b48e", edge: "#00000066", light: "#7a7350", accent: "#7a7350"}
-      } },
+      }, bar: {contour: {parts: [
+            {kind: "branch", at: "end", s: 1.5, t: 0.12, angle: -74, length: 3.2, width: 0.8, tip: 0.04, bend: -14, wobble: 1.3, knots: 0.1, seed: 8, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.32, angle: 44, length: 1.7, width: 0.3, bend: -28}, {at: 0.55, angle: -26, length: 1.1, width: 0.2, bend: 20}, {at: 0.74, angle: 30, length: 0.7, width: 0.12}]},
+            {kind: "branch", at: "end", s: 1.5, t: -0.2, angle: -97, length: 2.6, width: 0.48, tip: 0.04, bend: 15, wobble: 0.9, knots: 0.1, seed: 3, material: true, ofBody: true, seat: 0.3, slim: 0.75,
+             forks: [{at: 0.55, angle: -20, length: 0.8, width: 0.15, bend: 22}]}
+        ]}} },
     { id: "driftwood", name: "Driftwood", family: "branches",
       material: {id: "grey-bark", tint: "#e2ddd3"},
       room: [0.4, 0.8],
@@ -1498,7 +1531,8 @@ var decorations = [
         sway: {amp: 0.15, period: 14},
         ends: {start: {kind: "broken", size: 1.2}, end: {kind: "broken", size: 1.6}},
         body: {round: true},
-        parts: [{kind: "ellipse", at: "at", where: [0.36, 0.71], t: 0.1, w: 0.7, h: 0.4, fill: "#5e574d", stroke: "#9b9284", strokeWidth: 0.05, z: "front"}],
+        parts: [{kind: "ring", at: "at", where: [0.36, 0.71], t: 0.1, w: 0.82, h: 0.56, hole: 0.63, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.36, 0.71], t: 0.1, w: 0.62, h: 0.36, fill: "#5e574d", hollow: true, z: "front"}],
         lines: [{kind: "cracks", count: 9, length: 2.2, width: 0.035, colour: "#57514a"}],
         colours: {body: "#c8c2b6", edge: "#00000066", light: "#57514a", accent: "#57514a"}
       } },
@@ -1520,7 +1554,9 @@ var decorations = [
             {kind: "ellipse", at: "end", s: 0, w: 0.8, h: 2.35, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"}
         ],
         colours: {body: "#5d6250", edge: "#00000088", light: "#7a8a50", accent: "#7a8a50"}
-      } },
+      }, bar: {contour: {parts: [
+            {kind: "ellipse", at: "end", s: 0, w: 0.8, h: 2.35, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"}
+        ]}} },
     { id: "old-oak-trunk", name: "Old Oak Trunk", family: "trunks",
       material: {id: "oak-bark"},
       room: [2.2, 1.2],
@@ -1533,11 +1569,16 @@ var decorations = [
         parts: [
             {kind: "branch", at: "start", s: 1, on: "inner", angle: -30, length: 2, width: 0.65, tip: 0.06, bend: -45, wobble: 1, material: true, stroke: "#00000066"},
             {kind: "branch", at: "start", s: 0.6, on: "outer", angle: -60, length: 1.6, width: 0.55, tip: 0.06, bend: -30, wobble: 1, material: true, stroke: "#00000066"},
-            {kind: "ellipse", at: "at", where: [0.46], t: 0.05, w: 1, h: 1.3, fill: "#140e09", stroke: "#4a3a2a", strokeWidth: 0.12, z: "front"},
+            {kind: "ring", at: "at", where: [0.46], t: 0.05, w: 1.36, h: 1.6, hole: 0.56, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.46], t: 0.05, w: 0.86, h: 1.1, fill: "#1c130c", hollow: true, z: "front"},
             {kind: "dome", at: "at", where: [0.27, 0.72], on: "outer", t: -0.12, w: 1.3, h: 0.42, fill: "#c9a46a", stroke: "#6b5030", shade: "dome", z: "front"}
         ],
         colours: {body: "#5a4a3a", edge: "#00000088", light: "#c9a46a", accent: "#c9a46a"}
-      } },
+      }, bar: {contour: {parts: [
+            {kind: "ring", at: "at", where: [0.46], t: 0.05, w: 1.36, h: 1.6, hole: 0.56, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.46], t: 0.05, w: 0.86, h: 1.1, fill: "#1c130c", hollow: true, z: "front"},
+            {kind: "dome", at: "at", where: [0.72], t: 0.35, w: 1.3, h: 0.42, fill: "#c9a46a", stroke: "#6b5030", shade: "dome", z: "front"}
+        ]}} },
     { id: "cedar-log", name: "Cedar Log", family: "trunks",
       material: {id: "cedar-bark"},
       room: [0.6, 0.6],
@@ -1549,7 +1590,8 @@ var decorations = [
         body: {round: true},
         parts: [
             {kind: "ellipse", at: "both", s: 0, w: 0.75, h: 2.15, material: {id: "sawn-log-end", fit: true}, stroke: "#3a2a1a", z: "front"},
-            {kind: "ellipse", at: "at", where: [0.33, 0.58], t: 0.35, w: 0.5, h: 0.32, fill: "#3a2717", stroke: "#7a5a3a", strokeWidth: 0.05, z: "front"}
+            {kind: "ring", at: "at", where: [0.33, 0.58], t: 0.35, w: 0.7, h: 0.54, hole: 0.51, material: true, shade: "dome", z: "front"},
+            {kind: "ellipse", at: "at", where: [0.33, 0.58], t: 0.35, w: 0.46, h: 0.3, fill: "#3a2717", hollow: true, z: "front"}
         ],
         lines: [{kind: "cracks", count: 4, length: 1, width: 0.03, colour: "#2a1a0e"}],
         colours: {body: "#7a5a3a", edge: "#00000088", light: "#7a5a3a", accent: "#7a5a3a"}
@@ -1683,7 +1725,8 @@ var decorations = [
         lines: [{kind: "plait", strands: 2, amp: 0.5, period: 5.2, width: 0.55, colour: "#1a1a1e", material: {id: "black-gloss-plastic"}, outline: "#000000", outlineWidth: 0.05, margin: 0.1, gather: 2}],
         colours: {body: "#0b0b0d", edge: "#00000000", light: "#ff2a1f", accent: "#ff5a3c"},
         layers: []
-      } },
+      }, bar: {full: {outer: {base: 0.62}, inner: {base: 0.62},
+                      lines: [{kind: "plait", strands: 3, amp: 0.46, period: 5.2, width: 0.74, colour: "#1a1a1e", material: {id: "black-gloss-plastic"}, outline: "#000000", outlineWidth: 0.05, margin: 0.1, gather: 2}]}} },
     { id: "starship-command-deck", name: "Starship Command Deck", family: "starship-front",
       material: {id: "black-gloss-plastic"},
       room: [1.4, 1.4],
@@ -1988,7 +2031,16 @@ var decorations = [
         ],
         lines: [{kind: "twigs", at: "end", count: 130, length: 7, root: 0.6, bulge: 0.98, tip: 0.08, width: 0.045, colours: ["#3a2a1c", "#5a4430", "#6e5538", "#2a1e14", "#7a6244", "#4a3826", "#8a7050"], inset: 0.55}],
         colours: {body: "#3a2014", edge: "#000000aa", light: "#c9a45a", accent: "#c9a45a"}
-      } },
+      }, bar: {full: {outer: {base: 0.78, taper: [0.86, 1]}, inner: {base: 0.78, taper: [0.86, 1]},
+        parts: [
+            {kind: "polygon", at: "end", h: 2.6, points: [[0.2, -0.88], [0.2, 0.88], [-1.6, 1.24], [-3.6, 1.1], [-5.7, 0.5], [-7.1, 0.1], [-7.2, -0.08], [-5.7, -0.46], [-3.6, -1.08], [-1.6, -1.22]], material: {id: "brown-bark", tint: "#6a5440"}, shade: "cylinder"},
+            {kind: "box", at: "end", s: -0.1, w: 0.12, h: 1.86, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
+            {kind: "box", at: "end", s: -0.3, w: 0.12, h: 1.86, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
+            {kind: "box", at: "end", s: -0.5, w: 0.12, h: 1.86, r: 0.05, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"},
+            {kind: "capsule", at: "start", s: 0.12, w: 1.25, h: 1.4, align: "centre", lift: 0, material: {id: "polished-gold"}, shade: "chrome", z: "front"},
+            {kind: "box", at: "start", s: 0.88, w: 0.09, h: 1.44, r: 0.03, align: "centre", material: {id: "polished-gold"}, shade: "chrome", z: "front"}
+        ],
+        lines: [{kind: "twigs", at: "end", count: 130, length: 7, root: 0.88, bulge: 1.22, tip: 0.08, width: 0.045, colours: ["#3a2a1c", "#5a4430", "#6e5538", "#2a1e14", "#7a6244", "#4a3826", "#8a7050"], inset: 0.55}]}} },
     { id: "knotted-wand", name: "Knotted Wand", family: "wizard-tools",
       material: {id: "brown-bark", tint: "#b5a490", relief: 0.35},
       room: [0.3, 1.4],
@@ -2000,7 +2052,8 @@ var decorations = [
         body: {round: true, bevel: 0.04},
         parts: [{kind: "star", at: "end", s: -0.25, w: 1, h: 1, points: 4, hole: 0.18, fill: "#fff6e0", glow: "#ffe6a8", z: "front"}],
         colours: {body: "#8a7a68", edge: "#000000aa", light: "#ffe6a8", accent: "#ffe6a8"}
-      } },
+      }, bar: {full: {outer: {base: 0.82, taper: [1, 0.68], features: [{kind: "wave", anchor: "between", length: 0.85, depth: 0.16}, {kind: "wave", anchor: "icons", length: 0.5, depth: 0.06}]},
+        inner: {base: 0.82, taper: [1, 0.68], features: [{kind: "wave", anchor: "between", length: 0.85, depth: 0.16}, {kind: "wave", anchor: "icons", length: 0.5, depth: 0.06}]}}} },
     { id: "floating-candles", name: "Floating Candles", family: "wizard-hall",
       animation: [{kind: "flicker", period: 0.12, amount: 0.25}, {kind: "sway", period: 4, amount: 0.06, mode: "float"}, {kind: "twinkle", period: 2.2, amount: 0.7}],
       contour: {

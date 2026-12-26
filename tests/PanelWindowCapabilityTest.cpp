@@ -1294,7 +1294,9 @@ private slots:
     void roundBladeIsOfferedWhereItShows();
     void aHiltStandsWhereItIsSlid();
     void aBarsButtonsHaveTheirPlaces();
+    void aBarsWidgetsHaveTheirGlassAndLetters();
     void whatABarsRowSavesComesBack();
+    void aWidgetIsWhereItsSlotIs();
     void edgePanelIn3DWearsItsOwnPanelpaper();
     void everyLookColourOfferedIsKept();
     void studioEdgePanelIn3DShowsItsPanelpaper();
@@ -2308,6 +2310,21 @@ void PanelWindowCapabilityTest::decorationSeatTakesAnIcon()
     {
         const QString id = decoration.section(QLatin1Char(' '), 0, 0);
         QCOMPARE(ArchDock::decorationHasHilt(id), hilted.contains(id));
+    }
+
+    // And the branches and vines a bar's icons hang from.
+    const QString reachSource = sourceText(QStringLiteral("qml/ArchDock/Rendering/DecorationReach.js"));
+    const qsizetype table = reachSource.indexOf(QStringLiteral("const hanging = {")), tableEnd = reachSource.indexOf(QStringLiteral("\n}"), table);
+    QVERIFY(table >= 0 && tableEnd > table);
+    const QJSValue hanging = engine.evaluate(QStringLiteral("(function() {\n") + reachSource.mid(table, tableEnd + 2 - table)
+        + QStringLiteral("\nreturn Object.keys(hanging).join(';')\n})()"));
+    QVERIFY2(!hanging.isError(), qPrintable(hanging.toString()));
+    const QStringList hung = hanging.toString().split(QLatin1Char(';'));
+    QVERIFY(hung.contains(QStringLiteral("oak-branch")));
+    for (const QString &decoration : decorations)
+    {
+        const QString id = decoration.section(QLatin1Char(' '), 0, 0);
+        QCOMPARE(ArchDock::decorationHangsIcons(id), hung.contains(id));
     }
 
     // The hilt in the middle of a blade is as long as the catalogue says, and
@@ -4338,6 +4355,38 @@ void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
     const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"))});
     QVERIFY2(check.isCallable(), qPrintable(check.toString()));
     QCOMPARE(check.call({640}).toString(), QString());
+    // The same with its widgets on bubbles of glass.
+    for (const char *glass : {"together", "each"})
+        QCOMPARE(check.call({120, QString::fromLatin1(glass)}).toString(), QString());
+}
+
+// A closing blade's hilt takes a widget in like a drawer: it lies partly or
+// wholly past its slot's edge then. The dock is told where the slot is all the
+// same, or a hilt in the middle moved away from where the widget seemed to be.
+// What stands on the hilt itself is told where it is, and is not taken in; and
+// no style of symbols replaces applications' own icons.
+void PanelWindowCapabilityTest::aWidgetIsWhereItsSlotIs()
+{
+    const QString source = sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"));
+    const QRegularExpression whole(QStringLiteral("\\n    function widgetPlaces\\(\\) \\{\\n([\\s\\S]*?)\\n    \\}\\n"));
+    const QString body = whole.match(source).captured(1);
+    QVERIFY(!body.isEmpty());
+    QJSEngine script;
+    const QJSValue told = script.evaluate(QStringLiteral(R"((function() {
+        const Qt = { point: (x, y) => ({ x: x, y: y }), rect: (x, y, width, height) => ({ x: x, y: y, width: width, height: height }) }
+        const applet = (width, tuck, at) => ({ width: width, height: 40, expanded: false, mapToItem: (item) => item === root ? at : { x: -tuck, y: 0 } })
+        const slot = (x, item, shown) => ({ x: x, y: 4, visible: shown, drawnShift: 3, preferredAlong: item.width, applet: item,
+                                            plasmaApplet: { id: x, pluginName: "a.widget", icon: "", title: "" } })
+        const row = { children: [slot(640, applet(160, 160, null), true), slot(400, applet(30, 12, null), true), slot(20, applet(40, 0, { x: 7, y: 9 }), false)] }
+        const root = { pieceSlots: [row.children[2]], vertical: false, iconWidgetPlugins: [] }
+        const places = (function() { %1 })()
+        return places.map(place => [place.rect.x, place.rect.y, place.rect.width].join(" ")).join(", ")
+    })())").arg(body));
+    QVERIFY2(!told.isError(), qPrintable(told.toString()));
+    QCOMPARE(told.toString(), QStringLiteral("643 4 160, 403 4 30, 7 9 40"));
+    const QString code = source.simplified();
+    QVERIFY(code.contains(QStringLiteral("readonly property var ride: root.pieceSlots.includes(slot) ? root.stillRide : root.lightRide(")));
+    QVERIFY(code.contains(QStringLiteral("&& !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.applet : null dress: root.symbols")));
 }
 
 // On any other look a bar's launcher and power button are parts of it too, and
@@ -4361,7 +4410,8 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
             .value("panelFields").toList(), key);
         return !field.isEmpty() && !field.value("inactive").toBool();
     };
-    const QString side = QStringLiteral("panelDecorationHandleSide"), buttons = QStringLiteral("panelDecorationButtons");
+    const QString side = QStringLiteral("panelDecorationHandleSide"), buttons = QStringLiteral("panelDecorationButtons"),
+                  slides = QStringLiteral("panelDecorationSlide");
     const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
     QVERIFY(!bar.isEmpty());
     const QString menu = QStringLiteral("w1:org.kde.plasma.kickoff"), power = QStringLiteral("w2:org.kde.plasma.lock_logout");
@@ -4374,6 +4424,8 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
             QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", each.widgets}}));
             QVERIFY2(shown(bar, side) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             QVERIFY2(shown(bar, buttons) == each.buttons, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
+            // How they slide, while there is one to slide.
+            QVERIFY2(shown(bar, slides) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             // Which one, where only one is there.
             if (each.side)
                 QCOMPARE(fieldByKey(backend.panelSettingsEditorSnapshot(bar, "studio").value("panelFields").toList(), side)
@@ -4386,22 +4438,36 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(buttons).toString(), QStringLiteral("together"));
     apply(bar, {{buttons, "nowhere"}});
     QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(buttons).toString(), QStringLiteral("designed"));
-    // A blade of light has both in its hilt.
+    QVERIFY(apply(bar, {{slides, "third"}}));
+    QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(slides).toString(), QStringLiteral("third"));
+    apply(bar, {{slides, "nowhere"}});
+    QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value(slides).toString(), QStringLiteral("first"));
+    // A blade of light has both in its hilt, which slides whatever it holds.
     QVERIFY(apply(bar, {{"panelDecoration", "plasma-blade-blue"}}));
     QVERIFY(shown(bar, side));
     QVERIFY(!shown(bar, buttons));
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{QStringLiteral("dock")}}}));
+    QVERIFY(shown(bar, slides));
     QVERIFY(apply(bar, backend.panelThemeCandidate(bar, QStringLiteral("sci-fi-chassis-blue")).value("values").toMap()));
     check("sci-fi-chassis-blue ");
 
     QVERIFY(apply(QStringLiteral("bottom"), {{"panelDecoration", "wizard-emerald"}}));
     QVERIFY(!shown(QStringLiteral("bottom"), side));
     QVERIFY(!shown(QStringLiteral("bottom"), buttons));
+    QVERIFY(!shown(QStringLiteral("bottom"), slides));
+    // A single blade's hilt does not go over an edge panel's row; a twin one's
+    // slides along it.
+    QVERIFY(apply(QStringLiteral("bottom"), {{"panelDecoration", "plasma-blade-blue"}}));
+    QVERIFY(!shown(QStringLiteral("bottom"), slides));
+    QVERIFY(apply(QStringLiteral("bottom"), {{"panelDecoration", "twin-plasma-blade"}}));
+    QVERIFY(shown(QStringLiteral("bottom"), slides));
 
     // Studio names the end they are seen at: a broom's are on its brush, at
     // the end across from where a panel starts.
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
-    const std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar}, {"visible", false}}));
+    const auto opened = [&] { return component.createWithInitialProperties({{"selectedPanelId", bar}, {"visible", false}}); };
+    std::unique_ptr<QObject> popup(opened());
     QVERIFY(popup);
     QString only;
     const auto row = [&](const QVariantMap &where) -> QVariantMap {
@@ -4427,6 +4493,133 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QCOMPARE(named({{"at", "both"}}), QStringList({"Power button at", "start", "Right", "Left"}));
     QVERIFY(!row({{"at", "both"}}).value("description").toString().contains(QStringLiteral("launcher")));
     QCOMPARE(named({{"at", "start"}}), QStringList({"Buttons at", "start", "Left", "Right"}));
+
+    // The three ways they can slide have the look's own names.
+    const auto ways = [&] {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "slideRows", Q_RETURN_ARG(QVariant, rows),
+            Q_ARG(QVariant, QVariantMap({{slides, QVariantMap{{"key", slides}}}})));
+        QStringList names;
+        for (const QVariant &way : rows.value<QJSValue>().toVariant().toList().value(0).toMap().value("options").toList())
+            names << way.toMap().value("value").toString() + ' ' + way.toMap().value("label").toString();
+        return names;
+    };
+    const QStringList blade = ways();
+    QCOMPARE(blade.size(), 3);
+    QVERIFY(apply(bar, {{"panelDecoration", "raptor-hull"}, {"panelThemeId", ""}, {"completeThemeId", ""}, {"rendererTier", "procedural2d"}}));
+    popup.reset(opened());
+    QCOMPARE(ways(), QStringList({"first Hull wave", "second Rising plates", "third Strike"}));
+    QVERIFY(blade != ways());
+}
+
+// A bar's clock, tray and other widgets stand on bubbles of glass, with
+// letters and symbols of a style of their own: each setting is shown while it
+// does something, on a bar that holds such a widget and nowhere else, and what
+// is chosen is kept.
+void PanelWindowCapabilityTest::aBarsWidgetsHaveTheirGlassAndLetters()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values)
+            .value("success").toBool();
+    };
+    // The settings of the widgets shown for a panel, in Studio's order.
+    const auto shown = [&](const QString &id) {
+        QStringList keys;
+        for (const QVariant &row : backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList())
+        {
+            const QVariantMap field = row.toMap();
+            const QString key = field.value("key").toString();
+            if ((key.startsWith(QStringLiteral("barGlass")) || key.startsWith(QStringLiteral("barSymbol")) || key == QStringLiteral("barGrows"))
+                && !field.value("inactive").toBool())
+                keys << key;
+        }
+        return keys;
+    };
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    const QStringList none, glass{"barGlass", "barGlassKind", "barGlassShape", "barGlassClearness", "barGlassEdge", "barGlassRoom", "barGlassText"};
+    const QString menu = QStringLiteral("w1:org.kde.plasma.kickoff"), spacer = QStringLiteral("w2:org.kde.plasma.panelspacer"),
+                  clock = QStringLiteral("w3:org.kde.plasma.digitalclock"), dock = QStringLiteral("dock");
+    for (const QStringList &widgets : {QStringList{dock}, QStringList{menu, dock}, QStringList{menu, spacer, dock}})
+    {
+        QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", widgets}}));
+        QVERIFY2(shown(bar) == none, qPrintable(widgets.join(' ')));
+    }
+    // A power button stands on glass on a plain bar; on a look it is a part of
+    // that, and only a second one stands on any.
+    const QString power = QStringLiteral("w4:org.kde.plasma.lock_logout"), second = QStringLiteral("w5:org.kde.plasma.lock_logout");
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, dock}}}));
+    QVERIFY(!shown(bar).isEmpty());
+    QVERIFY(apply(bar, {{"panelDecoration", "wizard-emerald"}}));
+    QCOMPARE(shown(bar), none);
+    // The icons that hang from a branch make the bar grow without any widget.
+    for (const char *look : {"oak-branch", "birch-branch", "plane-tree-branch", "twisted-vine", "grapevine", "jungle-liana",
+                             "mossy-trunk", "old-oak-trunk", "enchanted-moss"})
+    {
+        QVERIFY(apply(bar, {{"panelDecoration", look}}));
+        QCOMPARE(shown(bar), QStringList{"barGrows"});
+    }
+    // Studio has it under a heading of its own, not under the widgets'.
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const auto heading = [&] {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", bar}, {"mainTabIndex", 1}, {"subTabIndex", 12}}));
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        const QVariantList list = rows.metaType() == QMetaType::fromType<QJSValue>()
+            ? rows.value<QJSValue>().toVariant().toList() : rows.toList();
+        return list.isEmpty() ? QString() : list.first().toMap().value("label").toString();
+    };
+    QCOMPARE(heading(), QStringLiteral("Thickness"));
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, dock, second}}}));
+    QVERIFY(shown(bar).size() > 1);
+    QCOMPARE(heading(), QStringLiteral("Clock, tray and other widgets"));
+    QVERIFY(apply(bar, {{"panelDecoration", ""}}));
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, dock, spacer, clock}}}));
+    QCOMPARE(shown(bar), glass + QStringList({"barGrows", "barSymbolStyle"}));
+    // A tinted glass has a colour; no glass has nothing to set.
+    QVERIFY(apply(bar, {{"barGlassKind", "tinted"}}));
+    QVERIFY(shown(bar).contains(QStringLiteral("barGlassColour")));
+    QVERIFY(apply(bar, {{"barGlassKind", "panel"}, {"barGlassShape", "panel"}}));
+    QVERIFY(!shown(bar).contains(QStringLiteral("barGlassColour")));
+    QVERIFY(apply(bar, {{"barGlass", "off"}}));
+    QCOMPARE(shown(bar), QStringList({"barGlass", "barGrows", "barSymbolStyle"}));
+    // A style has its colours and how much it stands out, and a colour of the
+    // viewer's while that is what they wear.
+    QVERIFY(apply(bar, {{"barSymbolStyle", "flow"}}));
+    QCOMPARE(shown(bar), QStringList({"barGlass", "barGrows", "barSymbolStyle", "barSymbolFinish", "barSymbolStrength"}));
+    QVERIFY(apply(bar, {{"barSymbolFinish", "custom"}, {"barSymbolColour", "#12ab34"}, {"barSymbolStrength", 0.8}}));
+    QCOMPARE(shown(bar), QStringList({"barGlass", "barGrows", "barSymbolStyle", "barSymbolFinish", "barSymbolColour", "barSymbolStrength"}));
+    const QVariantMap kept = PanelRegistry().panelDefinition(bar)->toLegacyMap();
+    QCOMPARE(kept.value("barGlass").toString(), QStringLiteral("off"));
+    QCOMPARE(kept.value("barGlassKind").toString(), QStringLiteral("panel"));
+    QCOMPARE(kept.value("barSymbolStyle").toString(), QStringLiteral("flow"));
+    QCOMPARE(kept.value("barSymbolColour").toString(), QStringLiteral("#12ab34"));
+    QCOMPARE(kept.value("barSymbolStrength").toDouble(), 0.8);
+    apply(bar, {{"barSymbolStyle", "nowhere"}});
+    QCOMPARE(PanelRegistry().panelDefinition(bar)->toLegacyMap().value("barSymbolStyle").toString(), QStringLiteral("plain"));
+    // Every style there is can be chosen, and nothing else.
+    QJSEngine script;
+    const QString source = sourceText(QStringLiteral("qml/ArchDock/Rendering/SymbolLooks.js"));
+    const QJSValue looks = script.evaluate(source.mid(source.indexOf(QLatin1Char('\n'))) + QStringLiteral("\nstyles.map(s => s.id)"));
+    QVERIFY2(looks.isArray(), qPrintable(looks.toString()));
+    QStringList choices = fieldByKey(backend.panelSettingsEditorSnapshot(bar, "studio").value("panelFields").toList(),
+                                     QStringLiteral("barSymbolStyle")).value("choices").toStringList();
+    QStringList drawn{QStringLiteral("plain"), QStringLiteral("own"), QStringLiteral("panel")};
+    for (const QVariant &id : looks.toVariant().toList())
+        drawn << id.toString();
+    choices.sort();
+    drawn.sort();
+    QCOMPARE(choices, drawn);
+    // No other panel holds widgets of Plasma's so.
+    QCOMPARE(shown(QStringLiteral("bottom")), none);
 }
 
 // An edge panel's or a bar's 3D plate is generated along its edge and wears
@@ -6962,7 +7155,6 @@ void PanelWindowCapabilityTest::studioWidgetsPageEditsTheBar()
     QVERIFY(QQuickTest::qWaitForPolish(studio));
     QQuickItem *page = visibleItem(studio, QStringLiteral("panel-studio-widgets-page"));
     QVERIFY(page);
-    QVERIFY(!visibleItem(studio, QStringLiteral("studio-page-form")));
     const auto listed = [&page] {
         const QVariant value = page->property("widgets");
         return value.metaType() == QMetaType::fromType<QJSValue>()
@@ -6979,6 +7171,24 @@ void PanelWindowCapabilityTest::studioWidgetsPageEditsTheBar()
         QSKIP("Plasma's digital clock is not installed here");
     QVERIFY(QMetaObject::invokeMethod(page, "addRequested", Q_ARG(QString, clock)));
     QTRY_COMPARE(listed().size(), 2);
+    // Once the bar has a widget, what it stands on is set under the list; the
+    // Appearance page does not have it as well.
+    const auto labels = [&popup] {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        QStringList names;
+        for (const QVariant &row : rows.metaType() == QMetaType::fromType<QJSValue>()
+                 ? rows.value<QJSValue>().toVariant().toList() : rows.toList())
+            names.append(row.toMap().value("key").toString());
+        return names;
+    };
+    QTRY_VERIFY(labels().contains(QStringLiteral("barGlass")));
+    QQuickItem *form = nullptr;
+    QTRY_VERIFY((form = visibleItem(studio, QStringLiteral("studio-page-form"))));
+    QTRY_VERIFY(form->mapToScene(QPointF()).y() > page->mapToScene(QPointF()).y() + 80);
+    QVERIFY(popup->setProperty("subTabIndex", 2));
+    QVERIFY(!labels().contains(QStringLiteral("barGlass")) && labels().contains(QStringLiteral("panelDecoration")));
+    QVERIFY(popup->setProperty("subTabIndex", 12));
     const QString key = listed().last().toMap().value("key").toString();
     QVERIFY(QMetaObject::invokeMethod(page, "moveRequested", Q_ARG(QString, key), Q_ARG(int, 0)));
     QTRY_COMPARE(listed().first().toMap().value("key").toString(), key);
@@ -21262,13 +21472,14 @@ const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
 const root = { launcherPlugins: ["menu"], sessionPlugins: [], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
     editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayCapRoom: 0, addSpotLong: 0, nearEnd: slot => slot.x,
+    glass: "off", glassApart: false, glassRoom: 0, glassBetween: 4, glassDeep: 32, trayCapMiddle: 26,
     along: point => point.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
 root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
 root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18; root.ownGaps = %19;
-root.buttonKind = %20;
+root.buttonKind = %20; root.glassGap = %21;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -21385,6 +21596,17 @@ const told = function(most, between, strip) {
     return ["menu", "icons", "power", "clock"].map(token => kept[token] || 0).join(" ");
 };
 plans.push(told(0, [], 0), told(700, [], 0), told(700, [], 22), told(100, [], 0), told(0, [slot("fills", 2, 0, 0, filler)], 0));
+// Bubbles of glass: room in each before and after what stands in it, between
+// two of them where each has its own, and for the one of the tray's button on
+// the panel's end, which is its own on pointed ones too.
+Object.assign(root, { appletGaps: {}, pieceSlots: [], mostLong: 0, glassed: true, glassRoom: 8, trayCapRoom: 40 });
+row.children = [icons(0, 0), slot("clock", 1, 0, 48, { glassed: true }), slot("tray", 2, 0, 120, { glassed: true })];
+for (const [glass, apart] of [["together", false], ["together", true], ["each", true]]) {
+    Object.assign(root, { glass: glass, glassApart: apart });
+    plans.push(["clock", "tray"].map(token => root.rowRoom[token].lead).concat([root.roomAfter(row.children[2], true)]).join(" "));
+}
+// Icons that stand last leave that button's bubble its room too.
+plans.push(String(root.roomAfter(row.children[0], true)));
 return plans.join(" / ");
 })())JS").arg(taken(QStringLiteral("leadOf")), taken(QStringLiteral("planMove")), taken(QStringLiteral("wholeRoom")),
              taken(QStringLiteral("roomAfter")), taken(QStringLiteral("spansBefore")), worked(QStringLiteral("rowRoom")),
@@ -21392,7 +21614,7 @@ return plans.join(" / ");
             .arg(taken(QStringLiteral("clearOf")), taken(QStringLiteral("pieceOrder")), taken(QStringLiteral("movePiece")),
                  taken(QStringLiteral("atOtherEnds")), taken(QStringLiteral("pieceSize")), taken(QStringLiteral("keptGaps")),
                  taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps")))
-            .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind"))));
+            .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind")), taken(QStringLiteral("glassGap"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -21404,7 +21626,8 @@ return plans.join(" / ");
                                                  " / 102 power icons clock menu / 8 power icons clock menu / stays / stays"
                                                  " / power icons clock menu / power icons clock menu / ends"
                                                  " / menu icons clock user power / 8 / 240 / stays"
-                                                 " / 40 0 0 500 / 40 0 0 472 / 40 0 0 472 / 40 0 0 0 / 40 0 500 0"));
+                                                 " / 40 0 0 500 / 40 0 0 472 / 40 0 0 472 / 40 0 0 0 / 40 0 500 0"
+                                                 " / 12 0 40 / 12 0 54 / 12 20 54 / 46"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

@@ -122,6 +122,8 @@ enum class EditorCapability
     // Real 3D icons: each icon's own picture as a solid, on flat and 3D
     // panels alike, wherever Qt Quick 3D is installed.
     IconSolid,
+    // What a bar's clock, tray and other widgets stand on and look like.
+    BarWidgets,
     Count
 };
 

@@ -94,6 +94,8 @@ Item {
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool blade: entry !== null && Boolean(entry.hilt && entry.hilt.launcher)
+    // (Those that come out of another are held together, and do not swing.)
+    readonly property bool hangs: !joined && entry !== null && ButtonSlides.natureOf(entry) === "hung"
     readonly property string opening: motion && ["each", "pop", "roll", "fade"].includes(String(motion.opening)) ? String(motion.opening) : ""
     readonly property bool conjured: opening === "" && entry !== null && !blade && DecorationScene.conjuresButtons(entry)
     readonly property bool possible: entry !== null && (blade || buttonSize > 0) && icons.length > 0
@@ -217,6 +219,7 @@ Item {
                 height: decorationBaker.bounds.height
                 baker: decorationBaker
                 motion: root.motion
+                hangs: root.hangs
                 pointed: root.pointed
                 pressed: root.pressed
                 size: root.size

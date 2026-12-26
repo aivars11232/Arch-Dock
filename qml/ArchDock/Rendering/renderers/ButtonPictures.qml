@@ -5,7 +5,7 @@ import ArchDock.Decorations 1.0
 // A bar's buttons as pictures of their own (DecorationBaker.buttonPictures)
 // over the decoration they were made with, each moving about its middle as the
 // viewer has chosen: while the pointer is on it, as it is pressed, and on its
-// way out of the button it comes from. At rest nothing here runs. It covers
+// way out of the button it comes from. One that hangs from the panel swings. At rest nothing here runs. It covers
 // the baker's bounds, as the decoration's other pictures do.
 Item {
     id: root
@@ -14,12 +14,17 @@ Item {
     // Which of its pictures are buttons: how many, from the `first` on.
     property int first: 0
     property int count: baker ? Math.max(0, baker.buttonPictures.length - first) : 0
-    // { hover, click, pace }: which movements (hoverKinds, clickKinds), and how
-    // long a short one takes, in milliseconds (0: none move).
+    // { hover, click, pace }: which movements (ButtonSettings.movements; hover
+    // "": the look's own), and how long a short one takes, in milliseconds (0:
+    // none move).
     property var motion: null
+    // Whether they hang by their tops, as a tree's do from its twigs.
+    property bool hangs: false
     // The one under the pointer, and the one pressed (-1 for none).
     property int pointed: -1
     property int pressed: -1
+    // The one others have come out of, which they are joined to: it hangs still.
+    property int opened: -1
     // How large each is (`sizes`: each its own, where they differ), and where
     // what is drawn is cut off, in the path's pixels: none grows past it.
     property real size: 0
@@ -32,11 +37,12 @@ Item {
     // Which frames of a moving decoration show, as PanelDecoration2D has them:
     // { even, odd, evenFirst, evenShare }; null while it stands still.
     property var frames: null
-    // Where one is on its way out: { x, y, scale, turn, opacity } of its own.
+    // Where one is on its way, out or along the panel: { x, y, scale, turn,
+    // opacity } of its own, and how much it is drawn out, `wide` and `high`.
     property var standing: null
 
     readonly property real pace: motion ? Math.max(0, Number(motion.pace) || 0) : 0
-    readonly property string hover: pace > 0 ? String(motion.hover || "") : ""
+    readonly property string hover: pace > 0 ? String(motion.hover || (hangs ? "swing" : "grow")) : ""
     readonly property string click: pace > 0 ? String(motion.click || "") : ""
 
     // One picture, or the two of a moving one, blended.
@@ -95,6 +101,8 @@ Item {
             property real squeezed: 1
             property real spun: 0
             property real flashed: 0
+            readonly property real swung: swinging.item ? swinging.item.angle : 0
+            property int pushed: -1
 
             objectName: "button-picture-" + index
             anchors.fill: parent
@@ -103,13 +111,19 @@ Item {
                 Scale {
                     origin.x: button.middle.x
                     origin.y: button.middle.y
-                    xScale: button.standing.scale * Math.min(button.most, button.squeezed * button.grown)
-                    yScale: xScale
+                    readonly property real all: button.standing.scale * Math.min(button.most, button.squeezed * button.grown)
+                    xScale: all * (button.standing.wide || 1)
+                    yScale: all * (button.standing.high || 1)
                 },
                 Rotation {
                     origin.x: button.middle.x
                     origin.y: button.middle.y
                     angle: button.standing.turn + button.turned + button.spun
+                },
+                Rotation {
+                    origin.x: button.middle.x
+                    origin.y: button.middle.y - button.size / 2
+                    angle: button.swung
                 },
                 Translate {
                     x: button.standing.x + root.way.x * button.risen
@@ -141,6 +155,13 @@ Item {
                 visible: opacity > 0
             }
 
+            Loader {
+                id: swinging
+                active: root.hover === "swing"
+                // (A larger one swings slower.)
+                sourceComponent: HangingSwing { period: 0.8 * root.pace / 200 * Math.sqrt(Math.max(16, button.size) / 48) * (1 + 0.05 * (button.index % 3)) }
+            }
+
             // ---- Under the pointer -------------------------------------
             // As far as it may grow, and a little less where that is much.
             readonly property real large: Math.min(1.16, most)
@@ -152,9 +173,13 @@ Item {
                     leave.start()
                     return
                 }
-                if (root.hover === "grow" || root.hover === "rise" || root.hover === "light")
+                if (["grow", "rise", "light", "swing"].includes(root.hover))
                     enter.restart()
-                else if (root.hover === "wobble")
+                if (swinging.item && root.opened !== index) {
+                    pushed = -pushed
+                    swinging.item.push(pushed, 13)
+                }
+                if (root.hover === "wobble")
                     wobbling.restart()
                 else if (root.hover === "breathe")
                     breathing.restart()
@@ -165,7 +190,7 @@ Item {
                 id: enter
                 NumberAnimation {
                     target: button; property: "grown"
-                    to: root.hover === "grow" ? button.large : root.hover === "rise" ? Math.min(1.05, button.most) : 1
+                    to: root.hover === "grow" ? button.large : root.hover === "rise" || root.hover === "swing" ? Math.min(1.05, button.most) : 1
                     duration: root.pace; easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
@@ -211,6 +236,7 @@ Item {
             // ---- Pressed -----------------------------------------------
             onPressedChanged: {
                 if (pressed) {
+                    if (swinging.item) swinging.item.held = true
                     if (root.click === "press")
                         sinking.restart()
                     else if (root.click === "bounce")

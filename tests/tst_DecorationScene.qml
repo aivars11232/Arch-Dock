@@ -383,16 +383,31 @@ TestCase {
     // What keeps its place on the bar shows as the light passes it.
     function test_theLightReachesWhatStandsThere() {
         const one = DecorationScene.blades(DecorationCatalogue.decoration("plasma-blade-blue"), bar(), 26)
-        compare(DecorationScene.bladeReach(one, 0, 440, 100, 60), 0)
-        compare(DecorationScene.bladeReach(one, 400 / one[0].length, 440, 100, 60), 0.5, "half way over it")
-        compare(DecorationScene.bladeReach(one, 0.9, 440, 100, 60), 1)
-        compare(DecorationScene.bladeReach(one, 0, 20, 100, 30), 1, "on the hilt")
-        compare(DecorationScene.bladeReach(one, 1, 440, 100, 60), 1)
+        // What stands on the hilt itself stays, whatever the light does.
+        const reach = (blades, share, x, size) => DecorationScene.bladeRide(blades, share, x, 100, size, true)
+        compare(reach(one, 0, 440, 60).share, 0)
+        compare(reach(one, 0.9, 440, 60).share, 1)
+        compare(reach(one, 0, 20, 30), { x: 0, y: 0, share: 1 }, "on the hilt")
+        compare(reach(one, 1, 440, 60), { x: 0, y: 0, share: 1 })
+        // Something long next to the hilt is as large as it is with the last of it.
+        fuzzyCompare(reach(one, 0.9999, one[0].x + 60, 100).share, 1, 0.01)
+        // A widget keeps its size: it is in the hilt or cut off at its mouth.
+        const whole = (share, x, size) => DecorationScene.bladeRide(one, share, x, 100, size, true, true)
+        for (const share of [0, 0.2, 0.5, 0.8, 0.999]) {
+            const own = whole(share, 440, 130), at = 440 + own.x
+            compare(own.cut, { at: one[0].x, way: 1 })
+            compare(own.share, at > one[0].x - 65 ? 1 : 0)
+            verify(at + 65 <= one[0].x + share * one[0].length + 0.01 || own.share === 0, "past the light's tip at " + share)
+        }
+        compare(whole(0, 440, 130).share, 0)
+        compare(whole(1, 440, 130), { x: 0, y: 0, share: 1 })
+        // What stands partly on the hilt is not cut off before it moves.
+        verify(whole(0.99999, one[0].x + 20, 100).cut.at <= one[0].x - 29.9)
         const twin = DecorationScene.blades(DecorationCatalogue.decoration("twin-plasma-blade"), bar(), 26)
-        compare(DecorationScene.bladeReach(twin, 0, 440, 100, 60), 1, "on the middle hilt")
+        compare(reach(twin, 0, 440, 60).share, 1, "on the middle hilt")
         for (const x of [100, 780]) {
-            compare(DecorationScene.bladeReach(twin, 0.1, x, 100, 60), 0)
-            compare(DecorationScene.bladeReach(twin, 0.99, x, 100, 60), 1)
+            compare(reach(twin, 0.1, x, 60).share, 0)
+            compare(reach(twin, 0.99, x, 60).share, 1)
         }
     }
 

@@ -13,7 +13,8 @@
 //   decoration: a catalogue id, or a decoration's own data;
 //   path: { points: [{x, y}], closed, outward, middleAt }; halfWidth; slots;
 //        `middleAt` how far along an open path its middle parts (a hilt)
-//        stand, undefined half way;
+//        stand, undefined half way; `bar` how it is drawn along a bar
+//        (DecorationScene.alongBar), undefined where that is no other;
 //   choices: the viewer's colours; animated: draw the motion's frames;
 //   fit: { out, in } the room (pixels) the band has across, toward the
 //        outward side and the other, or null to draw it as large as asked;
@@ -39,10 +40,13 @@ function inputOf(text) {
 function decorationOf(input, halfWidth) {
     const own = input.path && input.path.outward, fit = input.fit
     const choices = halfWidth > 0 && fit && own
-        ? Object.assign({ down: own.x !== 0, out: own, room: { out: Number(fit.out) / halfWidth, in: Number(fit.in) / halfWidth } }, input.choices)
+        ? Object.assign({ down: own.x !== 0, out: own, room: { out: Number(fit.out) / halfWidth, in: Number(fit.in) / halfWidth },
+                          icon: Number(input.path.icon || 0) / halfWidth }, input.choices)
         : input.choices
-    if (typeof input.decoration === "string")
-        return Scene.hiltAsAsked(Scene.buttonsOut(Catalogue.decoration(input.decoration) || null, choices), choices)
+    if (typeof input.decoration === "string") {
+        const worn = Scene.alongBar(Catalogue.decoration(input.decoration) || null, input.path && input.path.bar, halfWidth, input.slots)
+        return Scene.hiltAsAsked(Scene.buttonsOut(worn, choices), choices)
+    }
     return input.decoration && typeof input.decoration === "object" && input.decoration.contour
         ? Scene.hiltAsAsked(input.decoration, choices) : null
 }
@@ -378,11 +382,23 @@ function bandAcross(scene, laid, path, halfWidth, inside) {
     if (kept.length < 4) return null
     const ranked = function(list) { return kept.map(function(k) { return list[k] }).sort(function(a, b) { return a - b }) }
     const narrow = function(list) { return Math.max(0, ranked(list)[Math.floor(kept.length / 10)]) }
+    // As narrow as it is along the narrowest stretch a clock and a tray may
+    // stand on: a hull deep in its middle runs thin towards its ends.
+    const narrowest = function(list) {
+        const wide = Math.min(kept.length, Math.max(4, Math.round(12 * halfWidth / step)))
+        let least = narrow(list)
+        for (let from = 0; from < kept.length; from += Math.ceil(wide / 3)) {
+            const start = Math.min(from, kept.length - wide)
+            const part = kept.slice(start, start + wide).map(function(k) { return list[k] }).sort(function(a, b) { return a - b })
+            least = Math.min(least, part[Math.floor(wide / 10)])
+        }
+        return Math.max(0, least)
+    }
     // (A band of pods has such a line round each: only a level one's runs
     // along what stands on it.)
     const free = function(list) {
-        const least = narrow(list), level = least > 0.9 * ranked(list)[Math.floor(kept.length / 2)]
-        return Math.max(0, least - Math.max(0.1, level ? inside : 0) * halfWidth)
+        const level = narrow(list) > 0.9 * ranked(list)[Math.floor(kept.length / 2)]
+        return Math.max(0, narrowest(list) - Math.max(0.1, level ? inside : 0) * halfWidth)
     }
     const across = { out: narrow(out), in: narrow(inward) }
     const pointed = function(way) {
@@ -405,6 +421,14 @@ function lineInside(decoration) {
     }, 0)
 }
 
+// How far to either side of its line a plait always reaches, less a little air
+// (half-widths): where one of its strands crosses over to the other side. 0 for
+// a look that is more than that.
+function insidePlait(decoration) {
+    const plait = decoration ? Frames.onlyPlait(Frames.normalizedContour(decoration.contour)) : null
+    return plait ? Math.max(0, Number(plait.amp ?? 0.6) * Math.cos(Math.PI / Number(plait.strands || 2)) + Number(plait.width || 0) / 2 - 0.04) : 0
+}
+
 // How a band is drawn where there is only so much room across it (`fit`), as
 // on an edge panel or a bar: the half-width it gets, smaller than asked where
 // the panel is too thin; how far it reaches from its line each way where a
@@ -422,7 +446,9 @@ function fitted(input, halfWidth) {
     const room = { out: Math.max(1, Number(input.fit.out) || 0), in: Math.max(1, Number(input.fit.in) || 0) }
     const share = Math.min(1, reach.out > room.out ? room.out / reach.out : 1, reach.in > room.in ? room.in / reach.in : 1)
     const drawn = Math.max(4, halfWidth * share)
-    const band = bandAcross(probe, layout, input.path, halfWidth, lineInside(decorationOf(plain))) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
+    const plait = insidePlait(decorationOf(plain, halfWidth)) * halfWidth
+    const band = plait > 0 ? { out: plait, in: plait, start: 1.5 * halfWidth, end: 1.5 * halfWidth }
+        : bandAcross(probe, layout, input.path, halfWidth, lineInside(decorationOf(plain))) || { out: halfWidth, in: halfWidth, start: 0, end: 0 }
     const points = input.path.points, plainly = layout.path.points
     const laid = input.path.within === true ? laidOut(input, drawn).path.points : null
     // (Its buttons may have turned the look round: `other`, the end of it that
@@ -436,9 +462,9 @@ function fitted(input, halfWidth) {
         if (!laid) return 0
         const taken = cut(laid, end), other = hilt.turned === true ? !end : end, whole = cut(plainly, other)
         // They may stand on a part as large as a broom's bristles, but not on
-        // the cap of its handle.
+        // the cap of its handle, nor of a blade's hilt at whichever end that is.
         if (whole > 4 * halfWidth && taken < whole + 1) return 0
-        return taken + Math.max((other ? band.end : band.start) / halfWidth, !other && hilt.cap > 0 ? hilt.cap + 0.12 : 0) * drawn
+        return taken + Math.max((other ? band.end : band.start) / halfWidth, (hilt.at === "end" ? end : !other) && hilt.cap > 0 ? hilt.cap + 0.12 : 0) * drawn
     }
     return { halfWidth: drawn,
              reachOut: Math.min(reach.out, band.out) / halfWidth * drawn, reachIn: Math.min(reach.in, band.in) / halfWidth * drawn,
@@ -446,15 +472,16 @@ function fitted(input, halfWidth) {
              designedOut: reach.out / halfWidth, designedIn: reach.in / halfWidth }
 }
 
-// What a look along a bar was measured for but the bar's length and the look's
-// colours, and that length: the baker keeps by it the room the look once
+// What a look along a bar was measured for (its icons' size too, by which its
+// buttons are made) but the bar's length and the look's colours, and that length: the baker keeps by it the room the look once
 // needed (DecorationBaker.keepRoom).
 function alongABar(input, halfWidth) {
     const path = input.path, points = path.points
     if (path.within !== true || path.closed === true) return ({})
     let length = 0
     for (let i = 1; i < points.length; ++i) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-    return { look: JSON.stringify([halfWidth, input.decoration, path.outward, input.fit, (input.slots || []).length])
+    return { look: JSON.stringify([halfWidth, input.decoration, path.outward, path.bar ? path.bar.full === true : false,
+                                   path.icon || 0, path.bar ? path.bar.icon || 0 : 0, input.fit, (input.slots || []).length])
                  + choicesBut(input.choices, colourChoices.concat(["palette", "metal", "material"])), length: length }
 }
 
@@ -514,6 +541,12 @@ function sceneText(text, phase, halfWidth) {
     })
     // Where a bar's launcher and power button are drawn on it.
     scene.buttons = Scene.buttonPlaces(decoration, layout.path, input.path, Number(halfWidth), layout.cutBy)
+    // (`turned`: with the viewer's side the panel's end; `hull`, one grown into
+    // its heads: both for the way there, ButtonSlide.)
+    if (scene.buttons) {
+        scene.buttons.turned = options.choices.hiltEnd === "end"
+        scene.buttons.hull = Scene.hullOf(decoration, layout.path, input.path, Number(halfWidth))
+    }
     // Where its round lights (lenses) are, which brighten under the pointer.
     scene.lightSpots = scene.elements.filter(function(e) { return e.lens }).map(function(e) {
         return { x: e.lens.centre[0], y: e.lens.centre[1], radius: e.lens.radius, colour: e.lens.colour,

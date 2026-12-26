@@ -171,6 +171,11 @@ Item {
     // viewer is sliding it now (PanelScene.holdHilt).
     property real decorationHiltAt: -1
     property bool decorationHiltHeld: false
+    property real decorationHiltNudge: 0
+    // Where one at the panel's end is on its way to the other, and in which way
+    // it goes (PanelScene.hiltShare, hiltWay).
+    property real decorationHiltShare: -1
+    property string decorationSlide: "first"
     // On a Plasma-held edge panel, how thick the panel is across its edge,
     // which the decoration fits inside; 0 elsewhere.
     property real decorationPanelThickness: 0
@@ -739,6 +744,9 @@ Item {
             barWindow: root.decorationWindow
             barHiltAt: root.decorationHiltAt
             hiltHeld: root.decorationHiltHeld
+            hiltNudge: root.decorationHiltNudge
+            hiltShare: root.decorationHiltShare
+            slideWay: root.decorationSlide
             panelThickness: root.decorationPanelThickness
             setThickness: root.decorationSetThickness
             iconCentres: root.iconCentres

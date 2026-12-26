@@ -19,6 +19,23 @@ of the look you wear, and everything on the bar stands inside it.
 - **Together or one at each end.** Panel Studio, Panels > Appearance: Launcher
   and power button, and at which end they are. On the panel you can take hold
   of them and slide them there.
+- **Slide them and the panel plays along.** They go with the pointer from one
+  end to the other, and each look has three ways of its own for that: a hull
+  that swells round the raptor's heads like a wave, coins that roll, leaves
+  that fall, a ship that jumps to warp, a page that turns, a lightsaber that
+  turns round. Panel Studio, Panels > Appearance, Slides like: choose one and
+  the panel shows it once.
+- **Icons ride on a lightsaber's light.** Slide its handle and the icons go into
+  it with the light, the clock and the tray like a drawer, and come out with it
+  the other way once the handle has turned round. They do the same as a blade
+  opens and closes. The application menu and the power button stay on the
+  handle. Along its light, or off and on again, it is as a twin blade's on its
+  way: open at either end, with the two buttons in its middle.
+- **The raptor's heads are the ends of its hull.** The hull grows into them, and
+  so it does wherever they are on their way, past the third one in its middle.
+- **As large as they should be beside the icons.** The buttons are hardly larger
+  than the panel's icons, however thick the look makes the bar, and the clock
+  and the tray stay as large as on any other look.
 - **Your own icons.** Right-click a power button, Choose Icon. The application
   menu's icon is its own setting; both fill their button and keep their own
   colours, whatever theme the buttons wear.
@@ -28,10 +45,11 @@ of the look you wear, and everything on the bar stands inside it.
 - **They go with the panel.** Give the panel another colour, material, metal or
   palette and the pieces of it that are buttons change too. Their symbols turn
   light or dark where they could not be seen otherwise.
-- **They move.** A button grows, rises, lights up, wobbles, breathes or turns
-  when you point at it, sinks in, bounces, turns, flashes or sends out a ring
-  of light when you click it, and there are five ways for the others to come
-  out. Each can be chosen, with its speed, or turned off.
+- **They move.** A button grows, rises, lights up, swings, wobbles, breathes or
+  turns when you point at it, sinks in, bounces, turns, flashes or sends out a
+  ring of light when you click it, and there are five ways for the others to
+  come out. Each can be chosen, with its speed, or turned off. Those that hang
+  from a branch or a vine swing by themselves.
 - The panel's own lines no longer run across the buttons.
 - **They always have room.** They stand in the look on a bar without icons too,
   and beside a thick bar on a low screen they are drawn smaller until all of
@@ -43,6 +61,13 @@ of the look you wear, and everything on the bar stands inside it.
 
 - **The clock, the tray and the icons stand inside the look** and grow with it
   when you make the bar thicker.
+- **Icons hang from the branches, the vines, the two trunks and the moss**, each
+  from a shoot of its own, as the application menu and the power button do. The
+  wood is as thick as they ask for and the bar grows with it; the clock and the
+  tray stand in it. Point at one and it swings on its twig, then settles (not
+  with the icon animation set to None).
+- **The first icon stands on the panel.** On looks with a pointed end it stood
+  half beside it.
 - **An arch, step or tooth for each icon**, with the icon in its middle, on
   bars, edge panels and free panels. Add an icon and there is one more.
 - **The clock at the end stays on the bar.** Room you left free between two
@@ -59,6 +84,36 @@ of the look you wear, and everything on the bar stands inside it.
 - **The plus sign of an empty bar** or edge panel stands inside the look, where
   the first icon will be.
 - Changing a colour of a look on a bar is drawn in about a third of the time.
+- **Panel Studio's list of widgets** shows its one-colour icons in the colour of
+  the text. On a light Plasma theme they were dark on dark.
+
+**A bubble for the clock and the tray**
+
+- **They stand on a bubble of glass**, partly see-through, so they can be read
+  on any look. One bubble round those side by side or one for each; clear,
+  frosted, tinted, dark or light glass; round, rounded, square or cut ends.
+  How much shows through, the shine of its edge, the room in it and its text
+  can be set, or turn it off: Panel Studio, Panels > Widgets.
+- **Like the panel.** The bubble can take after the look instead: rivets on a
+  hull, leaves on a vine, facets on a gem, water, frost, embers, glass panes,
+  old parchment.
+- **A thin bar grows to hold them.** Where a look has too little room for the
+  clock and the tray, the bar is made deeper than you set it until they fit
+  inside. That can be turned off.
+
+**Thirty styles for letters and symbols**
+
+- **The clock, Wi-Fi, Bluetooth, sound, battery, the power buttons and the
+  other symbols** can be drawn in one of thirty styles made for Arch Dock:
+  modern, classic, by hand, as on screens, from the future and playful ones.
+  Letters, digits and symbols belong together, and light and shadow make them
+  stand out like solid things.
+- **Their colours are yours**: as the style is made, like the panel, porcelain,
+  many colours, clear glass, chrome, gold, candy, embers or a colour of your
+  own, and how far they stand out. They turn lighter or darker where they
+  could not be read.
+- **Like the panel** picks the style and the colours that go with the look the
+  bar wears. An app's own coloured icon stays as it is.
 
 **Finer drawing**
 
@@ -86,6 +141,11 @@ of the look you wear, and everything on the bar stands inside it.
 - **Patterns run along the panel on every edge.** The marks of quantum waves,
   gilded porcelain and iridescent shells lay across a panel on the left or
   right.
+- **Knot holes are holes**, with a rim of bark round them. On the Old Oak Trunk,
+  the Oak Branch, the Cedar Log and Driftwood they were dark discs lying on the
+  bark. On 3D panels the bark hid them, and the old oak's mushrooms were flat
+  slivers at its sides; both now stand there in full. The small black spikes at
+  the inner side of a round Cedar Log and Driftwood are gone.
 - **The vine on a leaf ends in the leaf's tip.** It ran out past the leaf, and
   while it moved it was seen twice. The vine itself is finer.
 - **Alien Legend is level.** The whole band ran down to its right end.

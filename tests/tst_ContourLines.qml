@@ -599,6 +599,54 @@ TestCase {
         }
     }
 
+    // A knot hole is cut into the wood, its lip standing round it: neither is
+    // a knob lying on the bark.
+    function test_aKnotHoleIsCutIn_data() {
+        return ["old-oak-trunk", "oak-branch", "cedar-log", "driftwood"].map(function(id) { return { tag: id } })
+    }
+    function test_aKnotHoleIsCutIn(data) {
+        for (const inBar of [false, true]) {
+            const decoration = DecorationCatalogue.decoration(data.tag), own = !inBar || !decoration.bar ? decoration
+                : Object.assign({}, decoration, { contour: Object.assign({}, decoration.contour, decoration.bar.contour) })
+            const made = DecorationScene.scene(own, { points: [{ x: 0, y: 0 }, { x: long, y: 0 }], closed: false }, half, [], { step: 2 }).elements
+            const holes = made.filter(function(e) { return e.role === "part" && e.profile === "groove" })
+            verify(holes.length > 0)
+            const box = function(e) {
+                const x = e.rings[0].map(function(p) { return p[0] }), y = e.rings[0].map(function(p) { return p[1] })
+                return [Math.min.apply(null, x), Math.min.apply(null, y), Math.max.apply(null, x), Math.max.apply(null, y)]
+            }
+            for (const hole of holes) {
+                const at = box(hole), lip = made.slice(0, made.indexOf(hole)).find(function(e) {
+                    if (e.role !== "part") return false
+                    const round = box(e)
+                    return round[0] < at[0] && round[1] < at[1] && round[2] > at[2] && round[3] > at[3] && round[2] - round[0] < 2 * (at[2] - at[0]) })
+                verify(lip, "a lip round it, drawn first")
+                compare(lip.profile, "dome")
+                compare(lip.rings.length, 2, "with a hole in it")
+                // (Its own edge lies under the hole's.)
+                const inner = lip.rings[1].map(function(p) { return p[0] })
+                verify(Math.min.apply(null, inner) >= at[0] && Math.max.apply(null, inner) <= at[2])
+            }
+        }
+    }
+
+    // Made solid the trunk is a tube: its hole is a hollow in that, with the
+    // lip it has to have, a mushroom stands out of it, and nothing that is cut
+    // into flat wood is left to stick out of its sides.
+    function test_aKnotHoleInARoundTrunk_data() { return test_aKnotHoleIsCutIn_data() }
+    function test_aKnotHoleInARoundTrunk(data) {
+        const made = DecorationScene.scene(DecorationCatalogue.decoration(data.tag), { points: [{ x: 0, y: 0 }, { x: long, y: 0 }], closed: false }, half, [], { step: 2, solids: true })
+        const holes = made.tubeMarks.filter(function(mark) { return mark.hollow }), side = function(ring) {
+            return [Math.min.apply(null, ring.map(function(p) { return p[0] })), Math.max.apply(null, ring.map(function(p) { return p[0] }))] }
+        verify(holes.length > 0)
+        for (const hole of holes) {
+            const own = side(hole.rings[0]), lip = side(hole.lip)
+            verify(lip[0] < own[0] && lip[1] > own[1] && lip[1] - lip[0] < 2 * (own[1] - own[0]), "round it")
+        }
+        compare(made.tubeMarks.filter(function(mark) { return mark.stands }).length, data.tag === "old-oak-trunk" ? 2 : 0)
+        verify(!made.elements.some(function(e) { return e.kind === "cracks" || e.kind === "ring" && e.profile === "dome" }))
+    }
+
     // A branch divides into limbs that start in its wood, as wide together as
     // it is, and it ends between them, not in a point of its own.
     function test_aBranchDividesIntoLimbs_data() {

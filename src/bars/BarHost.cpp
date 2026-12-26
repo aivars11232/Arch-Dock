@@ -416,6 +416,7 @@ void BarHost::applyRecords(const QList<BarRecord> &records)
             // any widget can start a program.
             m_wholeCollections.reset();
             connect(bar, &BarWindow::wantedLengthChanged, this, &BarHost::scheduleLayout);
+            connect(bar, &BarWindow::wantedThicknessChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantedEdgeReachChanged, this, &BarHost::scheduleLayout);
             connect(bar, &BarWindow::wantsEdgePointerChanged, this, &BarHost::scheduleLayout);
@@ -509,6 +510,13 @@ void BarHost::layoutBars()
         if (panel.width() > panel.height())
             across.append(panel);
 
+    // As deep as it was set, or as what stands on it asks for.
+    const auto thicknessOf = [this](const BarRecord *record)
+    {
+        const auto *window = m_bars.value(record->id);
+        return grownThickness(record->thickness, window ? window->wantedThickness() : 0, record->vertical());
+    };
+
     QSet<QString> reserving;
     for (const Edge &edge : std::as_const(edges))
     {
@@ -542,7 +550,7 @@ void BarHost::layoutBars()
         {
             int deepest = 0;
             for (const BarRecord *record : edge.bars)
-                deepest = std::max(deepest, record->thickness + record->floatingMargin);
+                deepest = std::max(deepest, thicknessOf(record) + record->floatingMargin);
             const int left = edge.edge == QStringLiteral("left") ? area.left() + beside
                                                                  : area.left() + area.width() - beside - deepest;
             taken = takenAtCorners(area, QRect(left, area.top(), deepest, area.height()), across);
@@ -602,9 +610,9 @@ void BarHost::layoutBars()
             // floating gap when nothing stands between it and the screen's
             // edge; any other covers as much of the gap as its glow shines
             // into (BarWindow).
-            const int margin = (*record)->floatingMargin;
+            const int margin = (*record)->floatingMargin, thickness = thicknessOf(*record);
             const bool coversGap = (hides || bar->wantsEdgePointer()) && beside == 0;
-            bar->place(edge.screen, edge.edge, start, placement.length, (*record)->thickness, margin + beside, ends,
+            bar->place(edge.screen, edge.edge, start, placement.length, thickness, margin + beside, ends,
                        coversGap ? margin : std::min(margin, bar->wantedEdgeReach()), coversGap);
             bar->setHides(hides, m_edges);
             // As long as it was set to be, or can be there: free room on it
@@ -613,13 +621,13 @@ void BarHost::layoutBars()
                 : std::min((*record)->lengthMode == QStringLiteral("fit") ? (*record)->maximumLength : (*record)->fixedLength, room));
             if (!vertical && !hides && placement.length > 0)
             {
-                const int reach = (*record)->thickness + margin;
+                const int reach = thickness + margin;
                 across.append(QRect(area.left() + start,
                                     edge.edge == QStringLiteral("top") ? area.top() : area.top() + area.height() - reach,
                                     placement.length, reach));
             }
             if ((*record)->reservesSpace && placement.length > 0)
-                depth = std::max(depth, (*record)->thickness + (*record)->floatingMargin);
+                depth = std::max(depth, thickness + margin);
         }
 
         if (depth <= 0)

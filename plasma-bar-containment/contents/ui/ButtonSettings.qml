@@ -72,8 +72,8 @@ Window {
         { name: qsTr("Alien"), of: pair("#07150c", "#5dff8f") }
     ]
     readonly property var movements: [
-        { kind: "hover", label: qsTr("Pointed at:"), ways: [["none", qsTr("Nothing")], ["grow", qsTr("Grows")], ["rise", qsTr("Rises")],
-            ["light", qsTr("Lights up")], ["wobble", qsTr("Wobbles")], ["breathe", qsTr("Breathes")], ["turn", qsTr("Turns round")]] },
+        { kind: "hover", label: qsTr("Pointed at:"), ways: [["", qsTr("As the look has it")], ["none", qsTr("Nothing")], ["grow", qsTr("Grows")], ["rise", qsTr("Rises")],
+            ["light", qsTr("Lights up")], ["swing", qsTr("Swings")], ["wobble", qsTr("Wobbles")], ["breathe", qsTr("Breathes")], ["turn", qsTr("Turns round")]] },
         { kind: "click", label: qsTr("Clicked:"), ways: [["none", qsTr("Nothing")], ["press", qsTr("Sinks in")], ["bounce", qsTr("Bounces")],
             ["turn", qsTr("Turns round")], ["flash", qsTr("Flashes")], ["ring", qsTr("Ring of light")]] },
         { kind: "opening", label: qsTr("Coming out:"), ways: [["", qsTr("As the look has it")], ["each", qsTr("One after another")],

@@ -16,6 +16,9 @@ DecorationCatalogue 1.0 DecorationCatalogue.js
 DecorationScene 1.0 DecorationScene.js
 DecorationReach 1.0 DecorationReach.js
 HologramLook 1.0 HologramLook.js
+SymbolStyles 1.0 SymbolStyles.js
+WidgetGlassRules 1.0 WidgetGlass.js
+ButtonSlides 1.0 ButtonSlides.js
 IconScene 1.0 IconScene.qml
 DesktopLabel 1.0 DesktopLabel.qml
 FolderExpansion 1.0 FolderExpansion.qml
@@ -43,7 +46,14 @@ PanelProcedural2D 1.0 renderers/PanelProcedural2D.qml
 PanelDecoration2D 1.0 renderers/PanelDecoration2D.qml
 StandPiece2D 1.0 renderers/StandPiece2D.qml
 HiltButtons2D 1.0 renderers/HiltButtons2D.qml
+WidgetGlass 1.0 renderers/WidgetGlass.qml
+ButtonSlide 1.0 renderers/ButtonSlide.qml
+SolidText 1.0 renderers/SolidText.qml
+SymbolDress 1.0 renderers/SymbolDress.qml
+SymbolSign 1.0 renderers/SymbolSign.qml
+SymbolDresser 1.0 renderers/SymbolDresser.qml
 ButtonPictures 1.0 renderers/ButtonPictures.qml
+HangingSwing 1.0 renderers/HangingSwing.qml
 ButtonNecks 1.0 renderers/ButtonNecks.qml
 GrowingScroll 1.0 renderers/GrowingScroll.qml
 PanelSkin2D 1.0 renderers/PanelSkin2D.qml

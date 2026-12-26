@@ -5,6 +5,7 @@
 
 using ArchDock::Bars::BarPlacement;
 using ArchDock::Bars::BarRequest;
+using ArchDock::Bars::grownThickness;
 using ArchDock::Bars::placeOnEdge;
 using ArchDock::Bars::takenAtCorners;
 using ArchDock::Bars::TakenEnds;
@@ -136,6 +137,19 @@ private slots:
         // The right edge's corners are its own.
         QCOMPARE(takenAtCorners(screen, QRect(3140, 0, 60, 720), {QRect(1920, 0, 500, 60), QRect(2700, 644, 500, 76)}),
                  (TakenEnds{0, 76}));
+    }
+
+    // What stands on a bar makes it deeper than it was set, but not without
+    // end, and never thinner.
+    void aBarGrowsForWhatStandsOnIt()
+    {
+        QCOMPARE(grownThickness(70, 0, false), 70);
+        QCOMPARE(grownThickness(70, 52, false), 70);
+        QCOMPARE(grownThickness(70, 113, false), 113);
+        QCOMPARE(grownThickness(70, 400, false), 120);
+        QCOMPARE(grownThickness(100, 400, false), 170);
+        QCOMPARE(grownThickness(70, 400, true), 135);
+        QCOMPARE(grownThickness(200, 180, true), 200);
     }
 
     void anUnknownAlignmentIsTheMiddle()

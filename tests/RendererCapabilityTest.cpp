@@ -4461,6 +4461,48 @@ private slots:
         QTest::qWait(2300);
     }
 
+    // How light the parts of a picture are together, for the glass a bar's
+    // widgets stand on: on the whole, at their darkest and brightest, and
+    // their colour, by how much of each point shows.
+    void theTonesOfAPicture()
+    {
+        QImage picture(100, 40, QImage::Format_ARGB32_Premultiplied);
+        picture.fill(Qt::transparent);
+        QPainter painter(&picture);
+        painter.fillRect(QRect(0, 0, 50, 40), Qt::black);
+        painter.fillRect(QRect(50, 0, 30, 40), QColor(255, 255, 255));
+        painter.end();
+        QQmlEngine engine;
+        engine.addImportPath(importRoot());
+        QQmlComponent component(&engine);
+        component.setData("import ArchDock.Decorations 1.0\nItemPicture { }", QUrl());
+        const std::unique_ptr<QObject> taker(component.create());
+        QVERIFY2(taker != nullptr, qPrintable(component.errorString()));
+        const auto tones = [&](const QVariantList &areas) {
+            QVariantMap told;
+            QMetaObject::invokeMethod(taker.get(), "tones", Q_RETURN_ARG(QVariantMap, told), Q_ARG(QImage, picture), Q_ARG(QVariantList, areas));
+            return told;
+        };
+        const auto lightness = [&](const QRectF &area) {
+            qreal told = 0;
+            QMetaObject::invokeMethod(taker.get(), "lightness", Q_RETURN_ARG(qreal, told), Q_ARG(QImage, picture), Q_ARG(QRectF, area));
+            return told;
+        };
+        const auto near = [](const QVariant &value, double wanted) { return std::abs(value.toDouble() - wanted) < 0.03; };
+        const QVariantMap dark = tones({QRectF(4, 4, 40, 30)});
+        QVERIFY(near(dark.value("mean"), 0) && near(dark.value("high"), 0));
+        const QVariantMap both = tones({QRectF(4, 4, 40, 30), QRectF(52, 4, 26, 30)});
+        QVERIFY2(near(both.value("mean"), 0.5) && near(both.value("low"), 0) && near(both.value("high"), 1),
+                 qPrintable(both.value("mean").toString()));
+        QVERIFY(near(both.value("colour").value<QColor>().redF(), 0.5));
+        // What shows next to nothing says nothing, nor does a part outside.
+        QVERIFY(tones({QRectF(84, 4, 14, 30)}).isEmpty());
+        QVERIFY(tones({QRectF(200, 4, 14, 30)}).isEmpty());
+        QVERIFY(tones({}).isEmpty());
+        QCOMPARE(lightness(QRectF(84, 4, 14, 30)), -1.0);
+        QVERIFY(near(lightness(QRectF(52, 4, 26, 30)), 1));
+    }
+
     // On a light desktop a holographic panel, decorated or plain, and
     // holographic stands show their colour as on a dark one. Their light,
     // added to a desktop that is nearly white itself, burnt to white.

@@ -1189,6 +1189,12 @@ const QVector<Descriptor> &schemaFields()
               QStringLiteral("designed"), "surface.parameters3D.panelDecorationButtons", {}, {},
               {"designed", "together", "both"}, true, true,
               editor("panels-appearance", "Launcher and power button", "combo", {"studio"}, "decoration")),
+        // Which of its look's three ways they, or a blade's hilt, slide along
+        // the panel in (ButtonSlides.js).
+        panel("panelDecorationSlide", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("first"), "surface.parameters3D.panelDecorationSlide", {}, {},
+              {"first", "second", "third"}, true, true,
+              editor("panels-appearance", "Slides like", "combo", {"studio"}, "decoration")),
         // Its colours, as designed when empty: its lights' colour and finish
         // (a rainbow), its body's main colour (the material's grain kept)
         // and finish, the colours of a many-coloured one, the metal of its
@@ -1468,6 +1474,70 @@ const QVector<Descriptor> &schemaFields()
         panel("panelGlowColor", Access::Editor, Type::String, Normalization::HexColor,
               QString{}, "surface.parameters3D.panelGlowColor", {}, {}, {}, true, true,
               editor("panels-glow", "Glow colour", "color", {"studio"}, "glow")),
+        // The bubbles of glass a bar's clock, tray and other widgets stand on
+        // (WidgetGlass.js): none, one round those next to each other or one
+        // for each; what kind of glass, its shape, how clear it is (0.5: as
+        // its kind is made), a tinted one's colour (the panel's own when
+        // empty), how its edge shines, the room in it, and its letters.
+        panel("barGlass", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("together"), "surface.parameters3D.barGlass", {}, {},
+              {"off", "together", "each"}, true, true,
+              editor("panels-widgets", "Bubble", "combo", {"studio"}, "bar-widgets")),
+        panel("barGlassKind", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("frosted"), "surface.parameters3D.barGlassKind", {}, {},
+              {"clear", "frosted", "tinted", "dark", "light", "panel"}, true, true,
+              editor("panels-widgets", "Glass", "combo", {"studio"}, "bar-widgets")),
+        panel("barGlassColour", Access::Editor, Type::String, Normalization::HexColor,
+              QString{}, "surface.parameters3D.barGlassColour", {}, {}, {}, true, true,
+              editor("panels-widgets", "Glass colour", "color", {"studio"}, "bar-widgets")),
+        panel("barGlassShape", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("round"), "surface.parameters3D.barGlassShape", {}, {},
+              {"round", "rounded", "square", "cut", "panel"}, true, true,
+              editor("panels-widgets", "Bubble shape", "combo", {"studio"}, "bar-widgets")),
+        panel("barGlassClearness", Access::Editor, Type::Real, Normalization::RealRange,
+              0.5, "surface.parameters3D.barGlassClearness", 0.0, 1.0, {}, true, true,
+              editor("panels-widgets", "See-through", "slider", {"studio"}, "bar-widgets",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("barGlassEdge", Access::Editor, Type::Real, Normalization::RealRange,
+              0.6, "surface.parameters3D.barGlassEdge", 0.0, 1.0, {}, true, true,
+              editor("panels-widgets", "Edge shine", "slider", {"studio"}, "bar-widgets",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("barGlassRoom", Access::Editor, Type::Real, Normalization::RealRange,
+              8.0, "surface.parameters3D.barGlassRoom", 0.0, 24.0, {}, true, true,
+              editor("panels-widgets", "Room at the ends", "slider", {"studio"}, "bar-widgets",
+                     {}, {{QStringLiteral("step"), 1}, {QStringLiteral("decimals"), 0}, {QStringLiteral("suffix"), QStringLiteral(" px")}})),
+        panel("barGlassText", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("auto"), "surface.parameters3D.barGlassText", {}, {},
+              {"auto", "light", "dark"}, true, true,
+              editor("panels-widgets", "Text and symbols", "combo", {"studio"}, "bar-widgets")),
+        // Whether a bar is made deeper than it was set where its look has too
+        // little room across for them, or for the icons that hang from it.
+        panel("barGrows", Access::Editor, Type::Boolean, Normalization::Boolean,
+              true, "surface.parameters3D.barGrows", {}, {}, {}, true, true,
+              editor("panels-widgets", "Grow to hold what is on it", "switch", {"studio"}, "bar-widgets")),
+        // How those widgets' letters and symbols are drawn: as Plasma does,
+        // the viewer's own font drawn solid, the style that goes with the
+        // panel, or one of those of SymbolLooks.js; in the colours and light
+        // it was made with, the panel's, those of another finish or a colour
+        // of the viewer's; and how much they stand out (0.5: as made).
+        panel("barSymbolStyle", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("plain"), "surface.parameters3D.barSymbolStyle", {}, {},
+              {"plain", "own", "panel", "flow", "duo", "wide", "tower", "trap", "editorial", "velvet", "flare",
+               "slab", "chisel", "marker", "brush", "scribe", "pop", "mono", "matrix", "voxel", "segment",
+               "ticker", "orbit", "hunter", "hull", "prism", "circuit", "balloon", "liquid", "neon", "deco",
+               "ribbon", "fable"}, true, true,
+              editor("panels-widgets", "Letters and symbols", "symbols", {"studio"}, "bar-widgets")),
+        panel("barSymbolFinish", Access::Editor, Type::String, Normalization::ChoiceLower,
+              QStringLiteral("own"), "surface.parameters3D.barSymbolFinish", {}, {},
+              {"own", "panel", "porcelain", "colours", "glass", "chrome", "gold", "candy", "ember", "custom"}, true, true,
+              editor("panels-widgets", "Their colours", "combo", {"studio"}, "bar-widgets")),
+        panel("barSymbolColour", Access::Editor, Type::String, Normalization::HexColor,
+              QStringLiteral("#4da3ff"), "surface.parameters3D.barSymbolColour", {}, {}, {}, true, true,
+              editor("panels-widgets", "Their own colour", "color", {"studio"}, "bar-widgets")),
+        panel("barSymbolStrength", Access::Editor, Type::Real, Normalization::RealRange,
+              0.5, "surface.parameters3D.barSymbolStrength", 0.0, 1.0, {}, true, true,
+              editor("panels-widgets", "Depth", "slider", {"studio"}, "bar-widgets",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
         // Light round each icon's picture.
         panel("iconGlow", Access::Editor, Type::Real, Normalization::RealRange,
               0.0, "surface.parameters3D.iconGlow", 0.0, 1.0, {}, true, true,
@@ -1867,6 +1937,7 @@ QString editorCapabilityName(EditorCapability capability)
     case EditorCapability::DecorationColours: return QStringLiteral("decoration-colours");
     case EditorCapability::Hologram: return QStringLiteral("hologram");
     case EditorCapability::IconSolid: return QStringLiteral("icon-solid");
+    case EditorCapability::BarWidgets: return QStringLiteral("bar-widgets");
     case EditorCapability::Count: break;
     }
     return QString{};

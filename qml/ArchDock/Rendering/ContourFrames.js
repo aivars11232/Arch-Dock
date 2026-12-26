@@ -64,8 +64,9 @@
 //             angle, points, from, to, width, length, tip, bend, slim, forks,
 //             ofBody, seat,
 //             fill, material, glow, stroke, gradient, opacity, z, shade, dim,
-//             depth, bevel, colour, ink, sheen, covers, opens }] pieces standing on or round
-//           the band (a nacelle, a dome, a twig, a hilt); a "lens" is a glowing glass
+//             depth, bevel, colour, ink, sheen, covers, opens, hollow }] pieces standing on or round
+//           the band (a nacelle, a dome, a twig, a hilt), or cut into it
+//           (`hollow`: a knot hole, a ring round it its lip); a "lens" is a glowing glass
 //           lens in its bezel, drawn by the renderer from its colour (one
 //           resting `dim`, 0 to 1, is darker glass that lights up under the
 //           pointer); a
@@ -189,8 +190,46 @@ function normalizedContour(raw) {
                                contour.colours || ({})),
         pattern: String(contour.pattern || "none"),
         launcher: contour.launcher ? Object.assign({ at: "middle", size: 1.2 }, contour.launcher) : null,
+        neck: contour.neck ? { start: neckOf(contour.neck.start), end: neckOf(contour.neck.end) } : null,
         cache: ({})
     }
+}
+
+// A head the band's end grows into (`neck` of a contour, its `start` or `end`,
+// in half-widths): `at`, how far in from the end its middle is; `more`, how much
+// farther in the last of several is, `step` apart; `high`, half how high it is,
+// `drop`, how far off the band's line, and `falls`, how long the band takes from
+// there to run as it does without. Null for none.
+function neckOf(own) {
+    if (!own || !(own.at > 0) || !(own.high > 0)) return null
+    return { at: Number(own.at), more: Math.max(0, finite(own.more, 0)), step: Math.max(0.1, finite(own.step, 1)), high: Number(own.high),
+             drop: finite(own.drop, 0), falls: Math.max(0.1, finite(own.falls, 4)) }
+}
+// How much of that is in the band `e` in from its end: 1 as far as the head
+// goes, 0 where the band runs as without one, evenly from the one to the other.
+function neckShare(neck, e) {
+    const f = clamp(1 - (e - neck.at - neck.more) / neck.falls, 0, 1)
+    return f * f * f * (f * (f * 6 - 15) + 10)
+}
+// The band's edge there, `offset` from its line without: as high as the head,
+// a little less between two of them, and round it to its end.
+function neckEdge(neck, e, offset) {
+    const share = neckShare(neck, e)
+    if (share <= 0) return offset
+    const between = e > neck.at && e < neck.at + neck.more ? Math.sin(Math.PI * (e - neck.at) / neck.step) : 0
+    const high = neck.high * (1 - 0.24 * between * between)
+    const left = Math.max(0, 1 - e / neck.at)
+    return (high + (offset - high) * (1 - share)) * Math.sqrt(1 - left * left)
+}
+// How far out the band's line is bent to the heads at its ends, `start` and
+// `end` in from them.
+function neckAway(neck, start, end) {
+    return (neck.start ? neck.start.drop * neckShare(neck.start, start) : 0) + (neck.end ? neck.end.drop * neckShare(neck.end, end) : 0)
+}
+// The path with the band's line bent so.
+function bentToHeads(lay, neck, halfWidth) {
+    const bent = function(s) { return neckAway(neck, s / halfWidth, (lay.length - s) / halfWidth) * halfWidth }
+    return Object.assign({}, lay, { beside: function(s, t) { return lay.beside(s, t + bent(s)) }, point: function(s, t) { return lay.point(s, t + bent(s)) } })
 }
 
 // The runs the band is cut into, as [from, to] along it, in path units.
@@ -422,6 +461,12 @@ function edgesAt(contour, s, run, length, closed, slots, halfWidth, still) {
         }
         const ends = decoration.ends
         const fromStart = (s - run.from) / halfWidth, fromEnd = (run.to - s) / halfWidth
+        if (decoration.neck)
+            for (const own of [[run.startCut ? null : decoration.neck.start, fromStart], [run.endCut ? null : decoration.neck.end, fromEnd]])
+                if (own[0]) {
+                    outer = neckEdge(own[0], own[1], outer)
+                    inner = neckEdge(own[0], own[1], inner)
+                }
         if (fromStart <= fromEnd) shapeEnd(run.startCut ? ends.cut : ends.start, fromStart)
         else shapeEnd(run.endCut ? ends.cut : ends.end, fromEnd)
     }
@@ -940,6 +985,9 @@ function runSamples(run, step, decoration, halfWidth) {
         if (spec.kind === "pill") {
             const base = Math.max(decoration.outer.base, decoration.inner.base)
             for (let k = 1; k < 12; ++k) more.push(place(base * (1 - Math.cos(Math.PI / 24 * k))))
+        } else if (decoration.neck && !(atEnd ? run.endCut : run.startCut) && decoration.neck[atEnd ? "end" : "start"]) {
+            const at = decoration.neck[atEnd ? "end" : "start"].at
+            for (let k = 1; k < 20; ++k) more.push(place(at * (1 - Math.cos(Math.PI / 40 * k))))
         } else if (spec.kind === "chamfer" || spec.kind === "point") {
             more.push(place(spec.size))
         }
@@ -2161,9 +2209,11 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     const shift = (row % 2) * pitch / 2
                     for (let s = run.from + margin - shift; s < run.to - margin; s += pitch, ++index) {
                         const s0 = Math.max(run.from + margin, s), tipS = Math.min(run.to - margin, s + pitch * 1.35)
-                        const e = edge(Math.min(run.to, s0 + pitch / 2)), thickness = e.outer + e.inner
-                        const top = -e.inner + thickness * c, bottom = -e.inner + thickness * a, mid = (top + bottom) / 2
-                        const body = [[s0, bottom], [s0 + (tipS - s0) * 0.72, bottom + (top - bottom) * 0.08], [tipS, mid], [s0 + (tipS - s0) * 0.72, top - (top - bottom) * 0.08], [s0, top]]
+                        const e = edge(Math.min(run.to, s0 + pitch / 2))
+                        // (Where the band grows into a head they grow with it.)
+                        const across = function(s, share) { const own = decoration.neck ? edge(clamp(s, run.from, run.to)) : e; return -own.inner + (own.outer + own.inner) * share }
+                        const shoulder = s0 + (tipS - s0) * 0.72, thin = (c - a) * 0.08
+                        const body = [[s0, across(s0, a)], [shoulder, across(shoulder, a + thin)], [tipS, across(tipS, (a + c) / 2)], [shoulder, across(shoulder, c - thin)], [s0, across(s0, c)]]
                         result.push({ kind: line.kind, fill: true, closed: true, width: 0, colour: shades[Math.floor(hash(index, seed) * shades.length) % shades.length], points: body })
                         result.push({ kind: line.kind, closed: false, width: finite(line.width, 0.03), colour: "#ffffff30", cap: "butt", points: [body[4], body[3], body[2]] })
                         result.push({ kind: line.kind, closed: false, width: finite(line.width, 0.03), colour: "#00000070", cap: "butt", points: [body[0], body[1], body[2]] })
@@ -2557,18 +2607,38 @@ function besideWhole(lay, whole, s, t) {
     return { x: whole.x + f.dx * ds + f.nx * dt, y: whole.y + f.dy * ds + f.ny * dt }
 }
 
+// The middle of a hull with heads at its ends (`neck`), `length` pixels long,
+// where something can stand beside them: between them where it is too short.
+function clearMiddle(neck, length, halfWidth, middle) {
+    const head = function(own) { return own ? (own.at + own.more + 2 * own.at) * halfWidth : 0 }
+    const first = head(neck.start), last = length - head(neck.end)
+    return first <= last ? clamp(middle, first, last) : (first + last) / 2
+}
+// What stands in the middle of a hull with heads at its ends (`neck`) stands on
+// the hull as it is without them, and beside them where it is too short for all:
+// { contour, lay }, null for any other band.
+function clearOfHeads(decoration, path, halfWidth) {
+    const neck = decoration.neck
+    if (!neck || !neck.start && !neck.end || path.closed) return null
+    const lay = ribbon(path)
+    lay.middleAt = clearMiddle(neck, lay.length, halfWidth, finite(path.middleAt, lay.length / 2))
+    return { contour: Object.assign({}, decoration, { neck: null, cache: ({}) }), lay: lay }
+}
+
 // The parts laid along the band in screen space.
-// (`still`: the band as it lies when nothing sways, for its buttons.)
-function placedParts(decoration, runs, moving, still, length, closed, slots, halfWidth) {
+// (`still`: the band as it lies when nothing sways, for its buttons. `clear`:
+// clearOfHeads.)
+function placedParts(contour, runs, moving, still, length, closed, slots, halfWidth, clear) {
     const result = []
-    const motion = decoration.motion
+    const motion = contour.motion
     const spin = motion && motion.spin !== undefined ? motion.spin * 180 / Math.PI : 0
     // Floating things (candles in the air) rise and sink, each in its own
     // rhythm, instead of swinging.
     const floating = motion && motion.sway !== undefined && motion.swayMode === "float"
-    for (let partIndex = 0; partIndex < decoration.parts.length; ++partIndex) {
-        const part = decoration.parts[partIndex]
-        const lay = part.button === true ? still : moving
+    for (let partIndex = 0; partIndex < contour.parts.length; ++partIndex) {
+        const part = contour.parts[partIndex], own = clear && part.at === "middle" ? clear : null
+        const decoration = own ? own.contour : contour
+        const lay = own ? own.lay : part.button === true ? still : moving
         // Where one part stands: its own place along the band, not its
         // anchor's (a band's pointed tip has no edge to stand on), and the edge
         // there; `s` and `t` for what it is one of, or stands with.
@@ -2635,10 +2705,17 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
                 const s1 = clamp(s0 + (x * (a.x - o.x) + y * (a.y - o.y)) * halfWidth, run.from, run.to), t = tOff + x * normal.x + y * normal.y
                 const across = Math.sin(heading) * normal.x - Math.cos(heading) * normal.y
                 const side = across < 0 ? -1 : 1
-                const strand = outmostStrand(decoration, run, s1, halfWidth, side), wood = edgesAt(decoration, s1, run, length, closed, slots, halfWidth)
-                const goal = strand ? strand.t + 0.4 * side * strand.half
-                    : side * Math.max(side * (wood.outer - wood.inner) / 2, (side < 0 ? wood.inner : wood.outer) - 0.4)
-                if (Math.abs(across) > 0.3) rooted.root = (goal - t) / across
+                const strand = outmostStrand(decoration, run, s1, halfWidth, side), run1 = Math.sin(heading) * (a.x - o.x) - Math.cos(heading) * (a.y - o.y)
+                const under = function(s) {
+                    const wood = edgesAt(decoration, clamp(s, run.from, run.to), run, length, closed, slots, halfWidth)
+                    return Math.max(side * (wood.outer - wood.inner) / 2, (side < 0 ? wood.inner : wood.outer) - 0.4)
+                }
+                const least = strand ? 0 : under(s1), root = function(goal) { return (goal - t) / across }
+                if (Math.abs(across) > 0.3)
+                    // (In moss, whose edge goes up and down, where the root
+                    // comes to lie as well.)
+                    rooted.root = root(strand ? strand.t + 0.4 * side * strand.half
+                        : side * Math.min(least, under(s1 + root(side * least) * run1 * halfWidth)))
                 if (strand) reach = 1.5 * strand.half
             }
             const local = partRings(Object.assign({}, part, { on: on }, spun, rooted))
@@ -2697,6 +2774,8 @@ function placedParts(decoration, runs, moving, still, length, closed, slots, hal
                 gradient: gradient ? { inner: colourOf(decoration, gradient[0], "#ffffff"), outer: colourOf(decoration, gradient[1], "#000000") } : null,
                 opacity: clamp(finite(part.opacity, 1), 0, 1),
                 shade: String(part.shade || ""),
+                // cut into what it lies on, not standing on it
+                hollow: part.hollow === true,
                 depth: finite(part.depth, 1),
                 centre: place([0, middleY]),
                 // a round part's middle line, end to end
@@ -3038,7 +3117,7 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     const settings = options || ({})
     const decoration = normalizedContour(contour)
     decoration.motion = settings.motion || null
-    const lay = ribbon(path)
+    const lay = decoration.neck && !(path && path.closed) ? bentToHeads(ribbon(path), decoration.neck, halfWidth) : ribbon(path)
     lay.middleAt = path.middleAt
     lay.waving = wavingAlong(lay, halfWidth)
     // (Whether two of its corners lie nearer to each other than the band is wide.)
@@ -3149,22 +3228,23 @@ function flatDecoration(contour, path, halfWidth, slots, options) {
     }).filter(function(line) {
         return !line.inside || openInside(line.points, way, halfWidth)
     })
+    const clear = clearOfHeads(decoration, path, halfWidth)
     const parts = placedParts(decoration, runs, swaying ? swayingRibbon(lay, decoration.motion, halfWidth, false) : lay, lay,
-                              length, lay.closed, slots, halfWidth)
+                              length, lay.closed, slots, halfWidth, clear)
     // The launcher's seat, where the decoration has one.
     let launcher = null
     if (decoration.launcher) {
-        const spec = decoration.launcher
-        const anchor = partAnchors(spec, runs, length, lay.closed, slots, halfWidth)[0]
+        const spec = decoration.launcher, own = clear && spec.at === "middle" ? clear : { contour: decoration, lay: lay }
+        const anchor = partAnchors(spec, runs, length, lay.closed, slots, halfWidth, clear ? clear.lay.middleAt : undefined)[0]
         if (anchor) {
             const s = anchor.s + anchor.dir * finite(spec.s, 0) * halfWidth
             const sEdge = lay.closed ? ((s % length) + length) % length : clamp(s, 0, length)
             let run = runs[0]
             for (const candidate of runs)
                 if (sEdge >= candidate.from - 1e-6 && sEdge <= candidate.to + 1e-6) { run = candidate; break }
-            const e = edgesAt(decoration, clamp(sEdge, run.from, run.to), run, length, lay.closed, slots, halfWidth)
+            const e = edgesAt(own.contour, clamp(sEdge, run.from, run.to), run, length, lay.closed, slots, halfWidth)
             const t = spec.on === "outer" ? e.outer + finite(spec.t, 0) : spec.on === "inner" ? -(e.inner + finite(spec.t, 0)) : finite(spec.t, 0)
-            const p = lay.point(s, t * halfWidth)
+            const p = own.lay.point(s, t * halfWidth)
             launcher = { x: p.x, y: p.y, size: finite(spec.size, 1.2) * halfWidth }
         }
     }

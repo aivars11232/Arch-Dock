@@ -11,9 +11,9 @@ import "../qml/ArchDock/Rendering/LayoutEngine.js" as LayoutEngine
 TestCase {
     name: "DecorationReach"
 
-    function drawn(id, thick, halfWidth) {
+    function drawn(id, thick, halfWidth, length) {
         const points = [], middle = thick / 2
-        for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * 992, y: middle })
+        for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * (length || 992), y: middle })
         return JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 } },
                                 slots: [200, 268, 336, 404, 472], halfWidth: halfWidth, ends: 0,
                                 fit: { out: middle - 4, in: middle - 4 }, choices: ({}) })
@@ -34,7 +34,9 @@ TestCase {
         return half
     }
     function measured(id) {
-        const told = JSON.parse(DecorationJob.prepare(drawn(id, 76, 30)))
+        // On a long bar a hull deep in its middle has longer thin ends.
+        const told = JSON.parse(DecorationJob.prepare(drawn(id, 76, 30))), along = JSON.parse(DecorationJob.prepare(drawn(id, 76, 30, 2400)))
+        const deep = Math.min.apply(null, [told, along].map(function(one) { return (one.reachOut + one.reachIn) / one.halfWidth }))
         const contour = DecorationCatalogue.decoration(id).contour, outline = []
         for (let u = -2.4; u <= 2.4; u += 0.06) {
             const edges = ContourFrames.edgesAt(contour, 1500 + u * 30, null, 3000, false, [1500], 30, true)
@@ -55,7 +57,7 @@ TestCase {
         let best = -1
         for (let k = 0; k < places.length; ++k)
             if (sizes[k] >= (bay > 0 ? 0.92 : 0.99) * most && (best < 0 || Math.abs(places[k] - middle) < Math.abs(places[best] - middle))) best = k
-        return [told.designedOut, told.designedIn, sizes[best], places[best], bay].map(function(value) { return Math.round(value * 100) / 100 })
+        return [told.designedOut, told.designedIn, sizes[best], places[best], bay, deep].map(function(value) { return Math.round(value * 100) / 100 })
     }
 
     function test_reaches_data() {
@@ -67,10 +69,124 @@ TestCase {
         const wrong = []
         for (const id of data.ids) {
             const now = measured(id), had = DecorationReach.reaches[id]
-            if (!had || now.some(function(value, k) { return Math.abs(value - had[k]) > 0.021 }))
+            if (!had || now.some(function(value, k) { return !(Math.abs(value - had[k]) <= 0.021) }))
                 wrong.push("    \"" + id + "\": [" + now.join(", ") + "],")
         }
         compare(wrong.join("\n"), "")
+    }
+
+    // How far in from either end of a bar's look its band is wide enough for an
+    // icon to stand on it.
+    function wideFrom(id) {
+        const long = 1100, middle = 200, half = 22, points = [], slots = []
+        for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * (long - 8), y: middle })
+        for (let at = 120; at < long - 120; at += 68) slots.push(at)
+        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 } },
+                                      slots: slots, halfWidth: half, ends: 0, fit: { out: 196, in: 196 }, choices: ({}) })
+        const outer = [], inner = []
+        for (let x = 0; x < long; ++x) { outer.push(-1e9); inner.push(-1e9) }
+        for (const e of JSON.parse(DecorationJob.sceneText(text, -1, half)).elements) {
+            if (e.role !== "body") continue
+            for (const ring of e.rings) for (let k = 0; k < ring.length; ++k) {
+                const a = ring[k], b = ring[(k + 1) % ring.length]
+                for (let x = Math.max(0, Math.ceil(Math.min(a[0], b[0]))); x <= Math.min(long - 1, Math.max(a[0], b[0])); ++x) {
+                    const y = a[0] === b[0] ? a[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+                    outer[x] = Math.max(outer[x], middle - y)
+                    inner[x] = Math.max(inner[x], y - middle)
+                }
+            }
+        }
+        const usual = function(side) {
+            const own = side.slice(long / 4, 3 * long / 4).sort(function(a, b) { return a - b })
+            return 0.6 * own[own.length >> 1]
+        }
+        const out = usual(outer), down = usual(inner), wide = function(x) { return outer[x] >= out && inner[x] >= down }
+        const ends = [0, 0]
+        while (ends[0] < long / 2 && !wide(ends[0])) ++ends[0]
+        while (ends[1] < long / 2 && !wide(long - 1 - ends[1])) ++ends[1]
+        return ends.map(function(x) { return Math.round(Math.max(0, x - 4) / half * 100) / 100 })
+    }
+    // Looks with an arch for each icon have those stand clear of the ends
+    // anyway, those the icons hang beside or are thinner than them have none
+    // stand on them, a scroll's and a wreath's have no band, and a broken end
+    // or a broom's is where the buttons are. A wand grows thinner all along it,
+    // and a raptor's hull thicker up to its middle: it ends 3.15 in.
+    function test_tips(data) {
+        const wrong = []
+        for (const id of data.ids) {
+            const own = DecorationReach.reaches[id], had = DecorationReach.tips[id]
+            if (own[4] > 0 || DecorationReach.hanging[id] || DecorationReach.thinner(own)
+                || ["cracked-pillar", "broken-concrete-beam"].includes(id)) { if (had) wrong.push(id + " has none"); continue }
+            const now = wideFrom(id), most = Math.max(now[0], now[1])
+            if (id === "raptor-hull") { if (!had || had.some(function(value) { return Math.abs(value - 3.15) > 0.1 })) wrong.push(id); continue }
+            if (!had ? most > 1.35 && most < 5 : now.some(function(value, k) { return Math.abs(value - had[k]) > 0.06 }))
+                wrong.push("    \"" + id + "\": [" + now.join(", ") + "],")
+        }
+        compare(wrong.join("\n"), "")
+    }
+    function test_tips_data() { return test_reaches_data() }
+
+    // The same for a look drawn otherwise along a bar (DecorationScene.alongBar).
+    function drawnInABar(id) {
+        const points = [], middle = 200
+        for (let k = 0; k <= 80; ++k) points.push({ x: 4 + k / 80 * 2992, y: middle })
+        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 },
+                                                              bar: { full: true, icon: 48, away: 60 } },
+                                      slots: [600, 668, 736, 804, 872], halfWidth: 30, ends: 0, fit: { out: 196, in: 196 }, choices: ({}) })
+        const told = JSON.parse(DecorationJob.prepare(text))
+        // How far its wood reaches where the icons hang.
+        let wood = 0
+        for (const e of JSON.parse(DecorationJob.sceneText(text, -1, 30)).elements) {
+            if (e.role !== "body" && e.kind !== "plait") continue
+            for (const p of e.type === "stroke" ? e.points : [].concat.apply([], e.rings))
+                if (p[0] > 300 && p[0] < 2700) wood = Math.max(wood, middle - p[1] + (e.type === "stroke" ? e.width / 2 : 0))
+        }
+        return [told.designedOut, told.designedIn, wood / 30, (told.reachOut + told.reachIn) / 30].map(function(value) { return Math.round(value * 100) / 100 })
+    }
+    function test_reachesInABar() {
+        const differ = function(now, had) { return !had || now.some(function(value, k) { return !(Math.abs(value - had[k]) <= 0.021) }) }
+        const wrong = []
+        for (const id of Object.keys(DecorationReach.hanging)) {
+            const now = drawnInABar(id)
+            if (differ(now, DecorationReach.hanging[id])) wrong.push("    \"" + id + "\": [" + now.join(", ") + "],")
+        }
+        for (const id of Object.keys(DecorationReach.fuller)) {
+            const now = drawnInABar(id), had = DecorationReach.fuller[id]
+            if (differ([now[0], now[1], now[3]], had)) wrong.push("    \"" + id + "\": [" + [now[0], now[1], now[3]].join(", ") + "],")
+        }
+        compare(wrong.join("\n"), "")
+    }
+
+    // A bar that holds a clock or a tray is made deep enough for each of these to
+    // have its glass inside it, and no deeper than a bar set to 70 pixels gets,
+    // with its icons as large as was set or nearly so. In one that holds none a
+    // branch is still thick enough to carry its icons, whether the bar is made
+    // deeper for it or not.
+    function test_theGlassStandsInsideIt_data() {
+        const rows = []
+        for (const id of ["oak-branch", "birch-branch", "plane-tree-branch", "twisted-vine", "jungle-liana", "grapevine", "mossy-trunk", "old-oak-trunk", "enchanted-moss",
+                          "racing-broom", "knotted-wand"])
+            for (const edge of ["bottom", "top", "left"]) rows.push({ tag: id + " " + edge, id: id, edge: edge })
+        return rows
+    }
+    function test_theGlassStandsInsideIt(row) {
+        const down = row.edge === "left", holds = down ? 49 : 37, wanted = DecorationReach.barDepth(row.id, holds, 48, row.edge)
+        const most = down ? 135 : 120, hangs = row.id !== "racing-broom" && row.id !== "knotted-wand"
+        verify(wanted > 70, "the bar is made deeper: " + wanted)
+        verify(wanted <= 1.16 * most, "as deep as it may be, or nearly: " + wanted)
+        const fit = DecorationReach.barFit(row.id, 48, Math.min(most, wanted), holds, row.edge)
+        const own = hangs ? DecorationReach.hanging[row.id][3] : DecorationReach.fuller[row.id][2]
+        verify(own * fit.halfWidth >= 0.84 * holds, "room for " + own * fit.halfWidth + " of " + holds)
+        verify(fit.icon >= 0.84 * 48, "icons " + fit.icon)
+        const deep = DecorationReach.barDepth(row.id, 0, 48, row.edge)
+        compare(deep > 0, hangs)
+        for (const thick of hangs ? [70, deep] : [70]) {
+            const plain = DecorationReach.barFit(row.id, 48, thick, 0, row.edge), hung = DecorationReach.hanging[row.id]
+            compare(plain.hung === true, hangs)
+            if (!hangs) continue
+            verify((hung[1] + hung[2]) * plain.halfWidth > 0.78 * plain.icon, "wood " + (hung[1] + hung[2]) * plain.halfWidth + " for icons of " + plain.icon)
+            if (thick === deep) verify(plain.icon >= 47, "icons " + plain.icon)
+        }
     }
 
     // An arch or a step the band rises in stands round an icon, never between

@@ -990,6 +990,23 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const bool barLauncher = barHolds({QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
                                        QStringLiteral("org.kde.plasma.kickerdash")});
     const bool barPower = barHolds({QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")});
+    // (On a look the first power button and the first user switcher are parts
+    // of it and stand on nothing.)
+    QStringList partsOfLook;
+    if (tier == ArchDock::RendererTier::Skinned2D || panelWearsDecoration(candidate, tier, generatedPlatform))
+        partsOfLook = {QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")};
+    const bool barShowsWidgets = candidate.host.edgeHost == QLatin1String("bar")
+        && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)
+        && std::any_of(candidate.content.barWidgets.cbegin(), candidate.content.barWidgets.cend(), [&partsOfLook](const QString &widget) {
+               static const QStringList bare{QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
+                                             QStringLiteral("org.kde.plasma.kickerdash"), QStringLiteral("org.kde.plasma.panelspacer"),
+                                             QStringLiteral("org.kde.plasma.marginsseparator")};
+               const QString plugin = widget.section(QLatin1Char(':'), 1);
+               return !plugin.isEmpty() && !bare.contains(plugin) && !partsOfLook.removeOne(plugin);
+           });
+    const auto glassValue = [&](const char *name, const char *usual) {
+        return candidate.surface.parameters3D.value(QLatin1String(name), QLatin1String(usual)).toString();
+    };
     // Whether the icons stand bare on the panel's decoration, as IconScene
     // decides it (tilePicked): no custom tile, no icon style with a tile of
     // its own, no texture or thickness on a flat panel, and no icon with its
@@ -1644,7 +1661,8 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // A skin along a bar has the launcher and the power button on its
             // end pieces.
             if (candidate.host.edgeHost == QLatin1String("bar") && tier == ArchDock::RendererTier::Skinned2D
-                && (key == QStringLiteral("panelDecorationHandleSide") || key == QStringLiteral("panelDecorationButtons")))
+                && (key == QStringLiteral("panelDecorationHandleSide") || key == QStringLiteral("panelDecorationButtons")
+                    || key == QStringLiteral("panelDecorationSlide")))
             {
                 available = true;
                 inactive = key == QStringLiteral("panelDecorationButtons") ? !barLauncher || !barPower : !barLauncher && !barPower;
@@ -1669,17 +1687,46 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 const bool twin = ArchDock::decorationHiltReach(
                     candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()) > 0;
                 const QString &layout = candidate.layout.pathType;
-                // On another decoration they move a bar's launcher and power
-                // button; Panel Studio offers the one of the two that moves
-                // those of the look worn (DecorationScene.buttonsOn).
+                // On another decoration a bar's launcher and power button go
+                // from end to end too.
                 inactive = inactive || (wearsBlade() ? side == twin || !(rows.contains(layout) || (side && open.contains(layout)))
-                                                     : !barLauncher && !barPower);
+                                                     : !side || (!barLauncher && !barPower));
+            }
+            // They are seen on their way on a flat panel at a screen edge that
+            // runs straight (PanelDecoration2D.slideLine).
+            if (key == QStringLiteral("panelDecorationSlide"))
+            {
+                static const QStringList straight{QStringLiteral("horizontal"), QStringLiteral("vertical"), QStringLiteral("adaptive")};
+                available = available && !freeHost && tier != ArchDock::RendererTier::True3D;
+                // (A single blade's hilt goes over the row only in a bar.)
+                const bool slides = wearsBlade()
+                    ? candidate.host.edgeHost == QLatin1String("bar") || ArchDock::decorationHiltReach(
+                          candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()) > 0
+                    : barLauncher || barPower;
+                inactive = inactive || !straight.contains(candidate.layout.pathType) || !slides;
             }
             if (key == QStringLiteral("panelDecorationButtons"))
             {
                 available = available && candidate.host.edgeHost == QLatin1String("bar");
                 inactive = inactive || wearsBlade() || !barLauncher || !barPower;
             }
+            break;
+        case ArchDock::EditorCapability::BarWidgets:
+            // A bar that holds a widget other than its launcher and what
+            // shows nothing there (the bar's `glassed`). The glass's own
+            // settings act while there is any, its colour on tinted glass, and
+            // a symbol style's while one is chosen, its colour as "custom".
+            available = barShowsWidgets;
+            // It grows for the icons that hang from a branch or a vine too.
+            if (key == QStringLiteral("barGrows"))
+                available = available || (candidate.host.edgeHost == QLatin1String("bar") && panelWearsDecoration(candidate, tier, generatedPlatform)
+                    && ArchDock::decorationHangsIcons(candidate.surface.parameters3D.value(QStringLiteral("panelDecoration")).toString()));
+            else if (key.startsWith(QStringLiteral("barSymbol")))
+                inactive = key != QStringLiteral("barSymbolStyle") && (glassValue("barSymbolStyle", "plain") == QStringLiteral("plain")
+                    || (key == QStringLiteral("barSymbolColour") && glassValue("barSymbolFinish", "own") != QStringLiteral("custom")));
+            else
+                inactive = key != QStringLiteral("barGlass") && (glassValue("barGlass", "together") == QStringLiteral("off")
+                    || (key == QStringLiteral("barGlassColour") && glassValue("barGlassKind", "frosted") != QStringLiteral("tinted")));
             break;
         case ArchDock::EditorCapability::DecorationColours:
             // Which colours a decoration takes is its own: Panel Studio

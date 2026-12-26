@@ -56,6 +56,7 @@ Item {
     // but for a little room at its sides, as the flat band keeps. `toEdge`:
     // how far from the bar's middle towards the screen's edge its line runs
     // (DecorationReach.barFit). `holds`: what stands along it, in its order.
+    // `form`: how the look is drawn there (DecorationScene.alongBar).
     property var barWindow: null
     readonly property bool inBar: barWindow !== null && barWindow !== undefined
         && Number(barWindow.width) > 0 && Number(barWindow.height) > 0
@@ -167,8 +168,15 @@ Item {
     // is made anew where it is let go. Any other look is made anew on the way,
     // as often as one is ready (one asked for before that would take its place,
     // and none would ever be), and the buttons in its middle go with the
-    // pointer meanwhile (`buttonSlide`).
+    // pointer meanwhile (`hiltSlide`).
     property bool hiltHeld: false
+    // How far from its place it is drawn for a moment, along the panel, to show
+    // how it slides: no farther than the panel goes.
+    property real hiltNudge: 0
+    function nudged(along, half) {
+        const whole = DecorationScene.pathLength(plainPath.points)
+        return along + Math.max(Math.min(0, half - along), Math.min(Math.max(0, whole - half - along), hiltNudge))
+    }
     property bool hiltSlid: false
     property real hiltMadeAlong: -1
     property var placesMade: []
@@ -199,6 +207,92 @@ Item {
             root.placesMade = root.placesNow
         }
     }
+    // ---- What slides along the panel --------------------------------------
+    // Where a hilt that stands at one of the panel's ends, or its buttons there,
+    // are now: 0 as the viewer's side "start" has them, 1 as "end" does (-1:
+    // nothing of the kind); and in which of the look's ways they go there
+    // (ButtonSlides.slidesOf). The decoration is made for the one or the other.
+    property real hiltShare: -1
+    property string slideWay: "first"
+    // The panel's straight line in its pictures' pixels, along it and across;
+    // null for one that turns, on which nothing is seen on its way.
+    readonly property var slideLine: {
+        const points = plainPath.points, bounds = decorationBaker.bounds
+        if (plainPath.closed || points.length < 2) return null
+        const a = points[0], b = points[points.length - 1], down = Math.abs(b.y - a.y) > Math.abs(b.x - a.x), line = down ? a.x : a.y
+        if (points.some(function(p) { return Math.abs((down ? p.x : p.y) - line) > 0.5 }) || (down ? b.y < a.y : b.x < a.x)) return null
+        const off = down ? bounds.y : bounds.x
+        return ({ down: down, line: line - (down ? bounds.x : bounds.y), first: (down ? a.y : a.x) - off, last: (down ? b.y : b.x) - off })
+    }
+    // (A single blade's hilt goes over where it lies within the panel's line.)
+    readonly property bool slidesOver: hiltShare >= 0 && (decorationBaker.buttons
+        ? decorationBaker.buttons.pieces.length > 0
+        : decorationBaker.blades.length === 1 && Number(decorationBaker.blades[0].behind) > 0)
+    readonly property real madeShare: shareOf(decorationBaker.buttons)
+    function shareOf(buttons) {
+        return buttons ? (buttons.turned ? 1 : 0) : slidesOver && decorationBaker.blades[0].dx + decorationBaker.blades[0].dy < 0 ? 1 : 0
+    }
+    readonly property bool slideWanted: rendererReady && slideCourse.homes.length > 0 && !reducedMotion && bladesOut >= 1
+        && (slidesOver ? hiltHeld || Math.abs(hiltShare - madeShare) > 0.0005 : hiltHeld && (barHiltAt >= 0 || !inBar) || hiltSlide !== 0)
+    property bool slideOn: false
+    onSlideWantedChanged: if (slideWanted) slideOn = true
+    readonly property var slideCourse: {
+        const line = slideLine
+        if (!line) return ({ homes: [], share: 0 })
+        const bounds = decorationBaker.bounds, made = decorationBaker.buttons, blade = decorationBaker.blades[0]
+        const other = function(along) { return slidesOver ? line.first + line.last - along : undefined }
+        const placed = function(x, y, size) {
+            const along = line.down ? y - bounds.y : x - bounds.x
+            return ({ along: along, across: line.down ? x - bounds.x : y - bounds.y, size: size, to: other(along) })
+        }
+        const size = 1.8 * halfWidth
+        const homes = made ? made.pieces.map(function(piece) { return placed(piece.x, piece.y, Number(piece.size)) })
+            : decorationBaker.buttonPictures.length ? decorationBaker.buttonPictures.map(function(own) { return placed(own.x, own.y, size) })
+            : blade && (slidesOver || decorationBaker.blades.length > 1) ? [slidesOver ? placed(blade.x - blade.dx * blade.behind / 2, blade.y - blade.dy * blade.behind / 2, size)
+                                  : placed((blade.x + decorationBaker.blades[1].x) / 2, (blade.y + decorationBaker.blades[1].y) / 2, size)] : []
+        // (By the same drawing as their places: `madeShare` may be told later.)
+        return ({ homes: homes, share: slidesOver ? Math.abs(hiltShare - shareOf(made)) : 0 })
+    }
+    readonly property var slidingBlade: {
+        const blade = decorationBaker.blades[0], line = slideLine
+        if (!line || !slidesOver || decorationBaker.buttons || !blade) return null
+        // (Its buttons lie round the middle of what is behind its grip.)
+        const mouth = line.down ? blade.y - decorationBaker.bounds.y : blade.x - decorationBaker.bounds.x, hilt = Number(blade.behind), held = decorationBaker.buttonPictures
+        const middle = held.reduce((sum, own) => sum + Math.abs((line.down ? own.y - decorationBaker.bounds.y : own.x - decorationBaker.bounds.x) - mouth), 0) / Math.max(1, held.length)
+        return ({ mouth: mouth, facing: blade.dx + blade.dy < 0 ? -1 : 1,
+                  tip: 1.2 * halfWidth, hilt: hilt, grip: held.length ? Math.max(0, Math.min(hilt, 2 * middle - hilt)) : hilt, share: hiltShare,
+                  end: choices && choices.hiltEnd === "end" ? 1 : 0 })
+    }
+    // Which way what stands on its light runs meanwhile, whatever it was made
+    // for: 1 as with it at the panel's end, 0 as at its start, -1 while none is
+    // slid.
+    readonly property int slideTurned: slidingBlade && slider.item && slider.item.bladeNow ? (slider.item.rowTurned ? 1 : 0) : -1
+    // Where they are now, along the panel in this item's pixels, for what stands
+    // on it to make room for them: [{ along, radius, much }]. What stands on a
+    // single blade's light goes with that instead (`ride`).
+    readonly property var slidePlaces: {
+        const own = slider.item, blades = decorationBaker.blades, down = slideLine !== null && slideLine.down
+        // (A blade's until it has turned, and the row with it.)
+        if (!own || own.lively <= 0.001 && !(own.bladeNow && own.blade && (own.turned > 0 && own.turned < 1 || own.rowTurned !== (own.blade.share > 0.5))))
+            return noPlaces
+        const from = down ? decorationBaker.bounds.y : decorationBaker.bounds.x
+        // All of a blade's hilt goes over them, as long as it is seen to be.
+        const on = own.bladeNow
+        if (on) return [{ along: from + on.middle, radius: on.hilt / 2 * Math.abs(on.facing), much: 1,
+                          ride: function(along, length, whole) {
+                              const own = ButtonSlides.rideOn(on, along - from, length, whole)
+                              return own.cut ? Object.assign(own, { cut: { at: own.cut.at + from, way: own.cut.way } }) : own } }]
+        if (blades.length === 2 && own.places.length && slideCourse.homes.length) {
+            const a = down ? blades[0].y : blades[0].x, b = down ? blades[1].y : blades[1].x
+            return [{ along: (a + b) / 2 + own.places[0].along - slideCourse.homes[0].along, radius: Math.abs(a - b) / 2, much: own.lively }]
+        }
+        return own.places.map(function(place) { return ({ along: from + place.along, radius: place.radius, much: own.lively }) })
+    }
+    readonly property var noPlaces: []
+    // The pictures bent under them (DecorationLayer.bend).
+    readonly property var slideBend: slider.item && blades.length < 2 ? slider.item.bend : noPlaces
+    readonly property int slideBendRows: slider.item ? slider.item.bendRows : 1
+
     // A free panel's has no blades to draw longer and shorter (`outward`): it
     // is made anew for each gap the hilt comes to.
     readonly property real pathMiddle: hiltHeld && outward !== null ? hiltMadeAlong : hiltAlong
@@ -207,8 +301,12 @@ Item {
         closed: !inBar && surfacePath.closed === true,
         outward: outward,
         // The band's own ends at the path's ends (a bar's), not past them.
-        within: inBar
+        within: inBar,
+        bar: barForm,
+        // How large its icons are, by which its buttons are made.
+        icon: inBar && choices && choices.hiltPieces ? Number(barWindow.icon || 0) || undefined : undefined
     })
+    readonly property var barForm: inBar && entry && entry.bar && barWindow.form ? barWindow.form : undefined
     readonly property var decorationPath: pathMiddle >= 0 ? Object.assign({ middleAt: pathMiddle }, plainPath) : plainPath
     readonly property var iconPlaces: hiltHeld && outward !== null && decorationBaker.blades.length === 0 ? placesMade : placesNow
     // How far from where it was made the hilt is drawn, along the panel, until
@@ -218,18 +316,9 @@ Item {
         if (made.length !== 2 || points.length < 2) return 0
         const down = Math.abs(made[0].dy) > Math.abs(made[0].dx)
         const start = down ? points[0].y : points[0].x
-        const wanted = hiltAlong >= 0 ? hiltAlong : DecorationScene.pathLength(points) / 2
+        const wanted = nudged(hiltAlong >= 0 ? hiltAlong : DecorationScene.pathLength(points) / 2,
+                              Math.abs(down ? made[0].y - made[1].y : made[0].x - made[1].x) / 2)
         const away = start + wanted - (down ? made[0].y + made[1].y : made[0].x + made[1].x) / 2
-        return Math.abs(away) < 0.75 ? 0 : away
-    }
-    // The same for the buttons in the middle of any other look on a bar, from
-    // when they are taken hold of until they are drawn where they were let go.
-    readonly property real buttonSlide: {
-        const made = decorationBaker.buttons ? decorationBaker.buttons.pieces : [], points = plainPath.points
-        if (!hiltSlid || !inBar || decorationBaker.blades.length > 0 || hiltAlong < 0 || made.length === 0
-                || made.some(function(piece) { return piece.at !== "middle" })) return hiltSlide
-        const along = made.map(function(piece) { return runsDown ? piece.y : piece.x })
-        const away = (runsDown ? points[0].y : points[0].x) + hiltAlong - (Math.min.apply(null, along) + Math.max.apply(null, along)) / 2
         return Math.abs(away) < 0.75 ? 0 : away
     }
     // Where it lies, for the pointer to take hold of it
@@ -303,9 +392,10 @@ Item {
         return ({ out: first.x - windowNear - margin, in: windowFar - first.x - margin })
     }
     // How far past the bar into the screen its buttons are drawn: a tree's
-    // hang on their shoots.
+    // hang on their shoots, and so do the icons there.
     readonly property real buttonsPast: inBar && outward && fitRoom && entry
-        ? Math.ceil(DecorationScene.buttonsPastBar(entry, choices, outward, fitRoom.out / halfWidth) * halfWidth) : 0
+        ? Math.ceil(DecorationScene.buttonsPastBar(DecorationScene.alongBar(entry, barForm, halfWidth), Object.assign({}, choices, { icon: Number(barWindow.icon || 0) / halfWidth }),
+                                                      outward, fitRoom.out / halfWidth) * halfWidth) : 0
     // A bar's own window, its halo and shadow fading out at its edges; an
     // edge panel's runs on along the panel, which is made longer for the
     // decoration's ends.
@@ -334,6 +424,7 @@ Item {
         target: decorationBaker
         function onBaked() {
             if (!root.hiltHeld) root.hiltSlid = false
+            if (slider.item) lastPicture.fade()
             root.madeWidth = root.width
             root.madeHeight = root.height
             root.madeDecoration = root.decoration
@@ -574,58 +665,118 @@ Item {
                 layer.smooth: true
 
                 Item {
+                    id: bodyPictures
                     anchors.fill: parent
-                    DecorationLayer {
-                        objectName: "panel-decoration-base"
-                        anchors.fill: parent
-                        baker: decorationBaker
-                        picture: "base"
-                        bladesOut: root.bladesOut
-                        hiltSlide: root.hiltSlide
-                        frame: root.evenFrame
-                        opacity: root.evenFirst ? 1 : root.evenShare
-                        z: root.evenFirst ? 0 : 1
-                    }
-                    DecorationLayer {
-                        objectName: "panel-decoration-base-odd"
-                        anchors.fill: parent
-                        baker: decorationBaker
-                        picture: "base"
-                        bladesOut: root.bladesOut
-                        hiltSlide: root.hiltSlide
-                        frame: root.oddFrame
-                        visible: root.looping
-                        opacity: root.evenFirst ? root.oddShare : 1
-                        z: root.evenFirst ? 1 : 0
-                    }
-                }
-                Repeater {
-                    model: decorationBaker.layers
-                    delegate: Item {
-                        id: lightLayer
-                        required property string modelData
-                        readonly property real level: root.drawnLevel(modelData)
+                    Item {
                         anchors.fill: parent
                         DecorationLayer {
-                            objectName: "panel-decoration-" + lightLayer.modelData
+                            objectName: "panel-decoration-base"
                             anchors.fill: parent
                             baker: decorationBaker
-                            picture: lightLayer.modelData
+                            picture: "base"
                             bladesOut: root.bladesOut
                             hiltSlide: root.hiltSlide
+                            bend: root.slideBend
+                            bendRows: root.slideBendRows
+                            bendDown: root.slideLine !== null && root.slideLine.down
                             frame: root.evenFrame
-                            opacity: lightLayer.level * (root.looping ? root.evenShare : 1)
+                            opacity: root.evenFirst ? 1 : root.evenShare
+                            z: root.evenFirst ? 0 : 1
                         }
                         DecorationLayer {
+                            objectName: "panel-decoration-base-odd"
                             anchors.fill: parent
                             baker: decorationBaker
-                            picture: lightLayer.modelData
+                            picture: "base"
                             bladesOut: root.bladesOut
                             hiltSlide: root.hiltSlide
+                            bend: root.slideBend
+                            bendRows: root.slideBendRows
+                            bendDown: root.slideLine !== null && root.slideLine.down
                             frame: root.oddFrame
                             visible: root.looping
-                            opacity: lightLayer.level * root.oddShare
+                            opacity: root.evenFirst ? root.oddShare : 1
+                            z: root.evenFirst ? 1 : 0
                         }
+                    }
+                    Repeater {
+                        model: decorationBaker.layers
+                        delegate: Item {
+                            id: lightLayer
+                            required property string modelData
+                            readonly property real level: root.drawnLevel(modelData)
+                            anchors.fill: parent
+                            DecorationLayer {
+                                objectName: "panel-decoration-" + lightLayer.modelData
+                                anchors.fill: parent
+                                baker: decorationBaker
+                                picture: lightLayer.modelData
+                                bladesOut: root.bladesOut
+                                hiltSlide: root.hiltSlide
+                                bend: root.slideBend
+                                bendRows: root.slideBendRows
+                                bendDown: root.slideLine !== null && root.slideLine.down
+                                frame: root.evenFrame
+                                opacity: lightLayer.level * (root.looping ? root.evenShare : 1)
+                            }
+                            DecorationLayer {
+                                anchors.fill: parent
+                                baker: decorationBaker
+                                picture: lightLayer.modelData
+                                bladesOut: root.bladesOut
+                                hiltSlide: root.hiltSlide
+                                bend: root.slideBend
+                                bendRows: root.slideBendRows
+                                bendDown: root.slideLine !== null && root.slideLine.down
+                                frame: root.oddFrame
+                                visible: root.looping
+                                opacity: lightLayer.level * root.oddShare
+                            }
+                        }
+                    }
+                }
+                // The panel as it was before it was drawn anew for its other
+                // end: gone little by little while something slides there. (A
+                // single blade's hilt is seen the same in both, and moves on.)
+                Loader {
+                    id: lastPicture
+                    property real kept: 0
+                    // (One made while it still goes is seen through the old one: that
+                    // one is not taken up again.)
+                    function fade() { if (item && !fading.running) fading.start() }
+                    anchors.fill: parent
+                    active: root.slideOn && !root.slidingBlade && GraphicsInfo.api !== GraphicsInfo.Software
+                    // (Not seen, and still kept up to date.)
+                    opacity: fading.running ? kept : 0.004
+                    sourceComponent: ShaderEffectSource {
+                        sourceItem: bodyPictures
+                        live: !fading.running
+                    }
+                    NumberAnimation { id: fading; target: lastPicture; property: "kept"; from: 1; to: 0; duration: 220; easing.type: Easing.InOutSine }
+                }
+                Loader {
+                    id: slider
+                    objectName: "panel-decoration-slide"
+                    anchors.fill: parent
+                    active: root.slideOn && root.slideLine !== null && root.bladesOut >= 1
+                    sourceComponent: ButtonSlide {
+                        slide: ButtonSlides.slideOf(root.decoration, root.slideWay, root.choices ? String(root.choices.light || "") : "")
+                        course: root.slideCourse
+                        slid: root.slidesOver ? 0 : root.hiltSlide
+                        held: root.hiltHeld
+                        down: root.slideLine !== null && root.slideLine.down
+                        outward: root.outward || (down ? ({ x: 1, y: 0 }) : ({ x: 0, y: -1 }))
+                        line: root.slideLine ? root.slideLine.line : 0
+                        first: root.slideLine ? root.slideLine.first : 0
+                        last: root.slideLine ? root.slideLine.last : 0
+                        half: decorationBaker.drawnHalfWidth > 0 ? decorationBaker.drawnHalfWidth : root.halfWidth
+                        reach: half * Math.max(1, decorationBaker.designedOut, decorationBaker.designedIn)
+                        room: root.fitRoom ? ({ out: root.fitRoom.out + root.barMargin * 0.7, in: root.fitRoom.in + root.barMargin * 0.7 }) : ({ out: 2 * half, in: 2 * half })
+                        // (A twin blade's picture is drawn slid as it is.)
+                        hull: decorationBaker.buttons && decorationBaker.buttons.hull ? decorationBaker.buttons.hull : null
+                        blade: root.slidingBlade
+                        over: slideMarks
+                        onRested: if (!root.slideWanted) root.slideOn = false
                     }
                 }
                 // The scroll over a bar's buttons.
@@ -637,6 +788,7 @@ Item {
                     count: decorationBaker.buttons ? Math.max(0, decorationBaker.buttonPictures.length - first) : 0
                     baker: decorationBaker
                     visible: !root.scrollGrows
+                    opacity: slider.item ? 1 - slider.item.lively : 1
                     level: root.drawnLevel
                     frames: buttonPictures.frames
                 }
@@ -660,14 +812,17 @@ Item {
                     id: buttonPictures
                     objectName: "panel-decoration-buttons"
                     count: decorationBaker.buttons ? decorationBaker.buttons.pieces.length : decorationBaker.buttonPictures.length
-                    x: root.runsDown ? 0 : root.buttonSlide
-                    y: root.runsDown ? root.buttonSlide : 0
+                    x: root.runsDown ? 0 : root.hiltSlide
+                    y: root.runsDown ? root.hiltSlide : 0
                     width: parent.width
                     height: parent.height
                     baker: decorationBaker
                     motion: root.reducedMotion ? null : root.buttonMotion
+                    hangs: root.entry !== null && ButtonSlides.natureOf(root.entry) === "hung"
                     pointed: root.buttonPointed
                     pressed: root.buttonPressed
+                    opened: root.openedPlace ? root.buttonOpened : -1
+                    standing: slider.item ? slider.item.standing : null
                     size: !decorationBaker.buttons ? (root.entry && root.entry.hilt && root.entry.hilt.launcher
                             ? Number(root.entry.hilt.launcher.size) * decorationBaker.drawnHalfWidth : 0)
                         : decorationBaker.buttons.pieces.length ? Number(decorationBaker.buttons.pieces[0].size) : 0
@@ -679,6 +834,10 @@ Item {
                         && root.entry.contour.colours.light || "#ffffff", root.choices ? root.choices.light : "")
                     level: root.drawnLevel
                     frames: root.looping ? ({ even: root.evenFrame, odd: root.oddFrame, evenFirst: root.evenFirst, evenShare: root.evenShare }) : null
+                }
+                Item {
+                    id: slideMarks
+                    anchors.fill: parent
                 }
                 // Under the pointer a round light lights up: a glow of its
                 // own colour swells over it, brightest at its middle and

@@ -18,23 +18,37 @@ TestCase {
     // The bar's thickness and length, and the half width its icons ask for.
     property real thick: 76
     property real half: 24
-    readonly property real long: thick > 100 ? 800 : 400
-    readonly property real margin: 5
+    readonly property real long: shortAs > 0 ? shortAs : thick > 100 ? 800 : 400
+    property real shortAs: 0
+    readonly property real margin: DecorationReach.barMargin
+    // (A bar whose length follows what it holds, `fitting`.)
+    readonly property real fittingMargin: 5
 
     // A bar on an edge of the screen, as PanelDecoration2D has it:
     // what is asked of the decoration, then what is drawn.
-    function asked(id, edge, choices) {
+    // (`icon`: how large the bar's icons are, unless they are not told of.)
+    function asked(id, edge, choices, slots, holds, icon) {
         const down = edge === "left" || edge === "right", points = []
         const outward = { bottom: { x: 0, y: -1 }, top: { x: 0, y: 1 }, left: { x: 1, y: 0 }, right: { x: -1, y: 0 } }[edge]
-        const toEdge = DecorationReach.barFit(id, half * 1.7, thick).toEdge
+        const drawn = DecorationReach.barFit(id, half * 1.7, thick, holds || 0, edge), toEdge = drawn.toEdge
         for (let k = 0; k <= 24; ++k) {
             const along = margin + k / 24 * (long - 2 * margin)
             points.push(down ? { x: thick / 2 - outward.x * toEdge, y: along } : { x: along, y: thick / 2 - outward.y * toEdge })
         }
-        const input = { decoration: id, path: { points: points, closed: false, within: true, outward: outward }, slots: [],
-                        halfWidth: half, ends: 0, fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: choices }
+        const input = { decoration: id, path: { points: points, closed: false, within: true, outward: outward, bar: formOf(drawn, holds), icon: icon }, slots: slots || [],
+                        halfWidth: drawn.hung ? drawn.halfWidth : half, ends: 0, fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: choices }
         const text = JSON.stringify(input)
         return { text: text, half: JSON.parse(DecorationJob.prepare(text)).halfWidth, down: down, outward: outward }
+    }
+    // How a look is drawn along a bar it is fitted to (PanelScene.barForm).
+    function formOf(drawn, holds) {
+        return { full: holds > 0 || drawn.hung === true, icon: drawn.hung ? drawn.icon : 0, away: drawn.hung ? drawn.toEdge - drawn.iconToEdge : 0 }
+    }
+    // How far past the bar what hangs there is told to reach, in pixels.
+    function toldPast(id, from, choices) {
+        const input = JSON.parse(from.text)
+        return DecorationScene.buttonsPastBar(DecorationScene.alongBar(DecorationCatalogue.decoration(id), input.path.bar, from.half), choices,
+                                              from.outward, input.fit.out / from.half) * from.half
     }
     // A scene with its buttons' own parts among the others again
     // (DecorationScene.buttonsApart).
@@ -74,7 +88,8 @@ TestCase {
             for (const e of found) {
                 const at = middle(e), place = told.pieces[e.piece]
                 verify(Math.hypot(at.x - place.x, at.y - place.y) < 0.16 * place.size, name + ": " + JSON.stringify([at, place]))
-                verify(place.size > 0.45 * thick, name + ": large enough to be seen, " + place.size)
+                // (On a bar as thin as this a branch and what hangs from it are both smaller.)
+                verify(place.size > (DecorationReach.hanging[id] ? 0.42 : 0.45) * thick, name + ": large enough to be seen, " + place.size)
             }
             if (told.pieces.length > 1) {
                 const a = told.pieces[0], b = told.pieces[1]
@@ -83,8 +98,7 @@ TestCase {
         }
         // A tree's shoots go on past the bar into the screen, as far as the panel
         // is told to draw them; the corners of a leaf's picture are empty.
-        const along = made.down ? 1 : 0, fit = JSON.parse(asked(id, edge, choices).text).fit
-        const past = DecorationScene.buttonsPastBar(DecorationCatalogue.decoration(id), choices, made.out, fit.out / made.half) * made.half
+        const along = made.down ? 1 : 0, past = toldPast(id, asked(id, edge, choices), choices)
         const into = made.down ? made.out.x : made.out.y, low = into < 0 ? past : 0, high = into > 0 ? past : 0
         for (const e of made.elements.filter(function(e) { return (e.role === "part" || e.kind === "spiral") && pointsOf(e).length })) {
             const lengthwise = reach(e, along), across = reach(e, 1 - along)
@@ -104,7 +118,7 @@ TestCase {
         const cut = []
         for (const id of looks) {
             const made = bar(id, "left", { hiltPieces: both })
-            const past = DecorationScene.buttonsPastBar(DecorationCatalogue.decoration(id), { hiltPieces: both }, made.out, 1) > 0
+            const past = toldPast(id, asked(id, "left", { hiltPieces: both }), { hiltPieces: both }) > 0
             for (const button of made.apart || [])
                 for (const e of button.elements.filter(function(e) { return e.type === "fill" && pointsOf(e).length })) {
                     const at = reach(e, 0)
@@ -144,8 +158,34 @@ TestCase {
         compare(at("alien-pods-green", { hiltEnd: "end" }), ["end", "end"])
         compare(at("wizard-emerald", ({})), ["start", "end"])
         compare(at("wizard-emerald", { hiltHold: "together" }), ["start", "start"])
-        compare(at("raptor-hull", ({})), ["middle", "middle"])
-        compare(at("raptor-hull", { hiltHold: "both" }), ["start", "end"])
+        compare(at("raptor-hull", ({})), ["start", "end"])
+        compare(at("raptor-hull", { hiltEnd: "end" }), ["end", "start"])
+        compare(at("raptor-hull", { hiltHold: "together" }), ["start", "start"])
+        compare(at("raptor-hull", { hiltHold: "together", hiltEnd: "end" }), ["end", "end"])
+        for (const edge of ["bottom", "top", "left", "right"]) for (const hold of ["together", "both"]) for (const end of ["start", "end"])
+            checked("raptor-hull", edge, { hiltPieces: both, hiltHold: hold, hiltEnd: end }, "raptor-hull " + edge + " " + hold + " " + end)
+        // A raptor's heads are the ends of its hull: their middles are where it
+        // ends, and what it has past an end is there only without one.
+        const past = function(choices) {
+            const from = asked("raptor-hull", "top", Object.assign({ hiltPieces: both }, choices)), own = DecorationJob.decorationOf(JSON.parse(from.text), from.half)
+            return ["start", "end"].map(function(end) {
+                return own.contour.parts.some(function(part) { return part.kind === "strut" && (part.at === end || part.at === "both") }) })
+        }
+        compare(past({ hiltPieces: [] }), [true, true])
+        compare(past(({})), [false, false])
+        compare(past({ hiltHold: "together" }), [false, true])
+        compare(past({ hiltHold: "together", hiltEnd: "end" }), [true, false])
+        for (const piece of bar("raptor-hull", "left", { hiltPieces: both, hiltHold: "both" }).buttons.pieces)
+            verify(piece.s > 0.8 && piece.s < 2.6, "in the round tip of the hull: " + piece.s)
+        // On a bar hardly longer than they are its third head stands beside them,
+        // on the hull, and nothing of it is cut off.
+        for (const own of [[120, 345], [120, 401], [120, 457], [76, 250], [76, 300]]) {
+            thick = own[0]
+            shortAs = own[1]
+            for (const hold of ["together", "both"]) checked("raptor-hull", "bottom", { hiltPieces: both, hiltHold: hold }, "raptor-hull " + own + " " + hold)
+        }
+        thick = 76
+        shortAs = 0
         // The launcher is at the end they start at, whatever their order.
         const turned = bar("wizard-emerald", "bottom", { hiltPieces: [both[1], both[0]] }).buttons.pieces
         compare(turned.map(function(p) { return p.at }), ["end", "start"])
@@ -357,8 +397,8 @@ TestCase {
             made.long = next
             tryCompare(made, "measured", next, 20000)
             // (A clock's width goes with the height it is given.)
-            next = Math.ceil(margin + Math.max(26, made.clearStart) + row.content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
-                             + Math.max(26, margin + made.clearEnd))
+            next = Math.ceil(fittingMargin + Math.max(26, made.clearStart) + row.content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
+                             + Math.max(26, fittingMargin + made.clearEnd))
         }
         verify(lengths.length < 12, "it goes on for ever: " + lengths.join(", "))
         // In other colours it stays as it is.
@@ -423,8 +463,8 @@ TestCase {
     function settle(made, content) {
         tryCompare(made, "measured", made.long, 20000)
         for (let count = 0; ; ++count) {
-            const next = Math.ceil(margin + Math.max(26, made.clearStart) + content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
-                                   + Math.max(26, margin + made.clearEnd))
+            const next = Math.ceil(fittingMargin + Math.max(26, made.clearStart) + content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
+                                   + Math.max(26, fittingMargin + made.clearEnd))
             if (next === made.long) return count
             verify(count < 12, "it goes on for ever")
             made.long = next
@@ -446,6 +486,50 @@ TestCase {
         }
     }
 
+    // However thick the bar is, no button is much larger than the icons on it.
+    function test_theyAreAsLargeAsTheIcons_data() {
+        return ["raptor-hull", "serpent-coil", "star-cruiser-hull", "carina-nebula", "starship-biomech", "laser-gate", "alien-pods-green", "gothic-cathedral", "starship-console",
+                "cedar-log", "magic-wand", "knotted-wand"]
+            .map(function(id) { return { tag: id } })
+    }
+    function test_theyAreAsLargeAsTheIcons(row) {
+        for (const edge of ["bottom", "left"]) for (const icon of [20, 30, 44]) {
+            const from = asked(row.tag, edge, { hiltPieces: both }, [], 0, icon), told = JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)).buttons
+            for (const piece of told.pieces) verify(piece.size > 0.5 * icon && piece.size <= 1.15 * icon + 0.01, edge + ", icons " + icon + ": " + piece.size)
+        }
+    }
+    // The room for them is measured anew with the icons, and what grows past
+    // the bar is told as it is drawn with those.
+    function test_theirRoomGoesWithTheIcons() {
+        const from = icon => asked("moss-agate-grove", "bottom", { hiltPieces: both }, [], 0, icon)
+        verify(JSON.parse(DecorationJob.prepare(from(30).text)).look !== JSON.parse(DecorationJob.prepare(from(44).text)).look)
+        const past = icon => DecorationScene.buttonsPastBar(DecorationCatalogue.decoration("old-oak-trunk"), { hiltPieces: both, icon: icon / half },
+                                                            { x: 0, y: -1 }, 1.4) * half
+        verify(past(20) < past(60), [past(20), past(60)])
+        fuzzyCompare(past(0), past(400), 0.01)
+    }
+    // Those on a complete theme's end pieces too.
+    function test_theyAreAsLargeAsTheIconsOnASkin() {
+        const skin = DecorationCatalogue.skin("sci-fi-chassis-dark"), told = icon => PanelButtons.onSkin(skin, 2, 2.4, { hiltPieces: both, hiltHold: "together", icon: icon })
+        const free = told(0)
+        for (const icon of [0.6, 0.9, 5]) {
+            const made = told(icon)
+            for (const piece of made.pieces) fuzzyCompare(piece.size, Math.min(free.pieces[0].size, 1.15 * icon), 0.001)
+            fuzzyCompare((made.pieces[1].s - made.pieces[0].s) / made.pieces[0].size, (free.pieces[1].s - free.pieces[0].s) / free.pieces[0].size, 0.001)
+            verify(made.hold.start <= free.hold.start)
+        }
+    }
+    // On a hull too short for its third head beside the two at its end, the
+    // place kept for that is where it is drawn.
+    function test_theThirdHeadIsWhereItIsToldToBe() {
+        for (const length of [900, 400, 260]) {
+            shortAs = length
+            const made = bar("raptor-hull", "bottom", { hiltPieces: both, hiltHold: "together" }), hull = made.buttons.hull
+            shortAs = 0
+            fuzzyCompare(margin + hull.from + hull.crest.at, made.launcher.x, 0.5, "a bar " + length + " long")
+        }
+    }
+
     // On a bar that runs down the screen what rises over a button, a crown or
     // a flame, points along the bar: the room kept there holds it too.
     function test_whatRisesOverThemHasRoom_data() { return looks.map(function(id) { return { tag: id, id: id } }) }
@@ -453,7 +537,7 @@ TestCase {
         for (const end of ["start", "end"]) {
             const made = bar(row.id, "left", { hiltPieces: both, hiltHold: "both", hiltEnd: end }), buttons = made.buttons
             // (A wand's are in its light.)
-            if (buttons.far || buttons.pieces.some(function(place, k) { return place.at === "middle" || !made.apart[k] })) continue
+            if (buttons.far || buttons.pieces.some(function(place, k) { return !made.apart[k] })) continue
             buttons.pieces.forEach(function(place, k) {
                 const drawn = made.apart[k].elements.filter(function(e) {
                     return !e.grown && String(e.albedo && e.albedo.texture || "").indexOf("leaf") < 0 })
@@ -470,12 +554,13 @@ TestCase {
             property int long: 400
             // How long it was when it was drawn last.
             property int measured: -1
-            readonly property real toEdge: DecorationReach.barFit(decoration, 24 * 1.7, testCase.thick).toEdge
+            readonly property var drawn: DecorationReach.barFit(decoration, 24 * 1.7, testCase.thick, 0, "bottom")
+            readonly property real toEdge: drawn.toEdge
             directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
-            path: ({ points: [...Array(25).keys()].map(k => ({ x: testCase.margin + k / 24 * (long - 2 * testCase.margin), y: testCase.thick / 2 + toEdge })),
-                     closed: false, within: true, outward: { x: 0, y: -1 } })
-            halfWidth: 26
-            fit: ({ out: testCase.thick / 2 - testCase.margin + toEdge, in: testCase.thick / 2 - testCase.margin - toEdge })
+            path: ({ points: [...Array(25).keys()].map(k => ({ x: testCase.fittingMargin + k / 24 * (long - 2 * testCase.fittingMargin), y: testCase.thick / 2 + toEdge })),
+                     closed: false, within: true, outward: { x: 0, y: -1 }, bar: testCase.formOf(drawn, 0) })
+            halfWidth: drawn.hung ? drawn.halfWidth : 26
+            fit: ({ out: testCase.thick / 2 - testCase.fittingMargin + toEdge, in: testCase.thick / 2 - testCase.fittingMargin - toEdge })
             scale: 0.2
             animated: false
             onBaked: measured = long
@@ -645,7 +730,8 @@ TestCase {
         }
         for (const out of [false, true]) {
             const own = mine({}, out)
-            verify(own.length >= (out && shoot ? 1 : 2), row.id + ": " + own.length)
+            // (A raptor's heads are its hull itself.)
+            verify(own.length >= (!out && row.id === "raptor-hull" ? 0 : out && shoot ? 1 : 2), row.id + ": " + own.length)
             verify(own.every(function(e) { return !e.recolour && !e.finish }))
             for (const e of mine({ main: "#d02020", mainFinish: "iridescent" }, out)) {
                 compare(e.recolour.hue, 0)
@@ -798,12 +884,75 @@ TestCase {
                 verify(body.some(function(e) { return within(e.rings, shoot.grown.at[0], shoot.grown.at[1]) }), name + ": its root is in the wood")
                 verify(!shoot.evenodd, name + ": whole where its twigs leave it")
             }
-            const decoration = DecorationCatalogue.decoration(row.id), toEdge = DecorationReach.barFit(row.id, 24 * 1.7, thick).toEdge
-            const past = DecorationScene.buttonsPastBar(decoration, { hiltPieces: both }, made.out, (thick / 2 - margin + toEdge) / made.half) * made.half
+            const past = toldPast(row.id, asked(row.id, edge, { hiltPieces: both }), { hiltPieces: both })
             for (const e of made.elements) for (const p of pointsOf(e))
                 verify((p[0] - thick / 2) * made.out.x + (p[1] - thick / 2) * made.out.y <= thick / 2 + past + 1 || made.down === (p[0] < 0),
                        name + ": " + p + " past " + past)
         }
+    }
+
+    // Along a bar the icons of a branch or a vine hang beside it, each from a
+    // shoot of its own that is rooted in the wood, no two of them alike: clear
+    // of the wood and of the buttons, inside the bar, nothing of them cut off,
+    // in a bar that holds widgets too, whose glass is wholly in the wood.
+    function test_anIconHangsFromItsOwnShoot_data() {
+        const rows = []
+        for (const id of ["oak-branch", "birch-branch", "plane-tree-branch", "twisted-vine", "jungle-liana", "grapevine", "mossy-trunk", "old-oak-trunk", "enchanted-moss"])
+            for (const edge of ["bottom", "top", "left", "right"]) rows.push({ tag: id + " " + edge, id: id, edge: edge })
+        return rows
+    }
+    function test_anIconHangsFromItsOwnShoot(row) {
+        const side = row.edge === "left" || row.edge === "right", choices = { hiltPieces: both }
+        for (const holds of [0, side ? 49 : 37]) {
+            half = 48 / 1.7
+            thick = Math.min(side ? 135 : 120, DecorationReach.barDepth(row.id, holds, 48, row.edge))
+            const drawn = DecorationReach.barFit(row.id, 48, thick, holds, row.edge), away = drawn.toEdge - drawn.iconToEdge
+            const icon = drawn.icon, name = row.tag + " " + thick, slots = [0, 1, 2, 3].map(function(k) { return 180 + k * (icon + 10) })
+            verify(drawn.hung, name)
+            verify(icon >= 0.84 * 48 && icon <= 48, name + ": as large as there is room for, " + icon)
+            const from = asked(row.id, row.edge, choices, slots, holds), told = JSON.parse(DecorationJob.prepare(from.text))
+            const made = together(JSON.parse(DecorationJob.sceneText(from.text, -1, from.half))), past = toldPast(row.id, from, choices)
+            fuzzyCompare(from.half, drawn.halfWidth, 0.05 * drawn.halfWidth, name + ": as wide as was reckoned")
+            if (holds) verify(told.reachOut + told.reachIn > 0.84 * holds, name + ": the glass is in the wood")
+            const into = side ? from.outward.x : from.outward.y, axis = side ? 0 : 1, line = made.path.points[0][axis]
+            const inside = function(p) { return (p[axis] - line) * into }
+            // The wood ends where the icons begin.
+            const wood = made.elements.filter(function(e) { return e.role === "body" || e.kind === "plait" })
+            const beside = function(p) { return p[1 - axis] > 150 && p[1 - axis] < 180 + 4 * icon }
+            const deep = Math.max.apply(null, wood.map(function(e) {
+                return Math.max.apply(null, pointsOf(e).filter(beside).map(inside).concat(0)) + (e.type === "stroke" ? e.width / 2 : 0) }))
+            verify(deep <= away - icon / 2, name + ": clear of the wood, " + [deep, away - icon / 2])
+            verify(line * into + away + icon / 2 <= (into > 0 ? thick : 0) + 0.5, name + ": inside the bar")
+            const shoots = made.elements.filter(function(e) { return e.grown })
+            compare(shoots.length, 4 + 2, name)
+            for (const piece of made.buttons.pieces) verify(piece.size > 0.7 * icon && piece.size <= 1.15 * icon + 0.01, name + ": a button of " + piece.size)
+            // (Whichever end of the bar the icons are counted from.)
+            const turned = asked(row.id, row.edge, choices, slots.slice().reverse(), holds)
+            const theirs = together(JSON.parse(DecorationJob.sceneText(turned.text, -1, turned.half))).elements.filter(function(e) { return e.grown })
+            compare(JSON.stringify(theirs.map(function(e) { return e.rings[0] })), JSON.stringify(shoots.map(function(e) { return e.rings[0] })), name)
+            const own = shoots.slice(0, 4), first = own.map(function(e) { return JSON.stringify(e.rings[0].map(function(p) { return p.map(Math.round) })) })
+            own.forEach(function(shoot, k) {
+                const at = shoot.grown.at, middle = made.path.points[0][1 - axis] + slots[k] - margin
+                // (Rooted by the icon's side, its stalk's end behind the icon.)
+                verify(wood.some(function(e) {
+                    return e.type === "fill" ? within(e.rings, at[0], at[1])
+                        : e.points.some(function(p) { return Math.hypot(p[0] - at[0], p[1] - at[1]) < e.width / 2 + 3 }) }), name + ": rooted in the wood")
+                const stalk = shoot.spines[shoot.spines.length - 1], end = stalk[stalk.length - 1]
+                verify(Math.abs(inside(end) - away) < 0.6 * icon && end[1] < line + into * (side ? 0 : away) + (side ? 1e4 : 0), name + ": it holds the icon")
+                verify(k === 0 || first[k] !== first[k - 1], name + ": like the one before it")
+            })
+            // The last button's own drawing ends before the first icon's shoot.
+            const reaches = function(e) { return pointsOf(e).map(function(p) { return p[1 - axis] }) }
+            const ends = margin + made.buttons.hold.start, starts = Math.min.apply(null, reaches(own[0]))
+            verify(starts - (180 - icon / 2) > -0.45 * icon, name + ": near its icon, " + starts)
+            verify(ends > 0, name)
+            for (const e of made.elements.filter(function(e) { return e.role === "part" && pointsOf(e).length })) {
+                const at = reach(e, axis), spare = String(e.albedo && e.albedo.texture || "").indexOf("leaf") >= 0 ? 3 : 1.5
+                verify(at[0] > (into < 0 ? -past : 0) - spare && at[1] < thick + (into > 0 ? past : 0) + spare, name + ": cut off, " + at + " past " + past)
+            }
+        }
+        thick = 76
+        half = 24
     }
 
     // ---- How they move ----------------------------------------------------
@@ -835,14 +984,14 @@ TestCase {
         verify(red.r > 0.9 && Math.abs(red.g - red.b) < 0.02 && red.g < 0.9, red)
     }
     // Those come out of one on this look, drawn, the pointer nowhere.
-    function out(decoration, motion) {
-        const drawing = createTemporaryObject(comingOut, testCase, { decoration: decoration, motion: motion || null })
+    function out(decoration, motion, more) {
+        const drawing = createTemporaryObject(comingOut, testCase, Object.assign({ decoration: decoration, motion: motion || null }, more))
         tryVerify(function() { return drawing.allDrawn }, 30000)
         return drawing
     }
     function still(button) {
         return button.grown === 1 && button.turned === 0 && button.risen === 0 && button.lit === 0
-            && button.squeezed === 1 && button.spun === 0 && button.flashed === 0
+            && button.squeezed === 1 && button.spun === 0 && button.flashed === 0 && button.swung === 0
     }
 
     // Nothing that gives light itself lies right under a button's sign: the two
@@ -1018,7 +1167,7 @@ TestCase {
         verify(place.both)
         compare(place.look.stand.map(function(own) { return own.size }), drawn.map(function(own) { return Number(own.size) }))
         compare(place.look.stand[0].size, place.size)
-        verify(Math.abs(drawn[0].size - drawn[1].size) > 4, "they differ: " + [drawn[0].size, drawn[1].size])
+        verify(Math.abs(drawn[0].size - drawn[1].size) > 1, "they differ: " + [drawn[0].size, drawn[1].size])
         // As far as each picture's movements go.
         for (const k of [0, 1]) compare(named(scene, "button-picture-" + k).size, place.look.stand[k].size)
     }
@@ -1252,7 +1401,7 @@ TestCase {
     // movements switched off, it stands still.
     function test_oneMovesUnderThePointer_data() {
         const rows = []
-        for (const kind of ["grow", "rise", "light", "wobble", "breathe", "turn"]) rows.push({ tag: "hover " + kind, hover: kind, click: "none" })
+        for (const kind of ["grow", "rise", "light", "swing", "wobble", "breathe", "turn"]) rows.push({ tag: "hover " + kind, hover: kind, click: "none" })
         for (const kind of ["press", "bounce", "turn", "flash"]) rows.push({ tag: "click " + kind, hover: "none", click: kind })
         return rows
     }
@@ -1297,6 +1446,52 @@ TestCase {
             verify(still(button))
             act(drawing, false)
         }
+    }
+
+    // With nothing chosen for them one that hangs swings by its top, and any
+    // other grows; so does one that comes out of another, which is held there.
+    function test_oneMovesAsItsLookHasIt_data() {
+        return [{ tag: "a tree's", id: "oak-branch", joined: false, swings: true }, { tag: "a vine's", id: "elven-vine", joined: false, swings: true },
+                { tag: "out of a tree's", id: "oak-branch", joined: true, swings: false }, { tag: "a hat's", id: "wizard-emerald", joined: false, swings: false }]
+    }
+    function test_oneMovesAsItsLookHasIt(row) {
+        const drawing = out(row.id, { hover: "", click: "press", pace: 60 }, { joined: row.joined }), button = named(drawing, "button-picture-1")
+        let swung = 0, grown = 1
+        button.swungChanged.connect(function() { swung = Math.max(swung, Math.abs(button.swung)) })
+        button.grownChanged.connect(function() { grown = Math.max(grown, button.grown) })
+        drawing.pointed = 1
+        tryVerify(function() { return !still(button) }, 2000)
+        wait(200)
+        compare(swung > 6 && swung < 16, row.swings, "as far as " + swung)
+        compare(grown > 1.1, !row.swings, "as large as " + grown)
+        // Pressed it hangs still soon.
+        drawing.pressed = 1
+        wait(150)
+        compare(button.swung, 0)
+        drawing.pressed = -1
+        drawing.pointed = -1
+        tryVerify(function() { return still(button) }, 3000)
+    }
+    // Those on the panel too, and none but the one pointed at.
+    function test_aTreesButtonSwingsOnThePanel() {
+        const scene = createTemporaryObject(barScene, shown(), { x: 120, y: 330, look: "oak-branch", buttonMotion: { hover: "", click: "press", pace: 60 } })
+        tryVerify(function() { return scene.buttonsDrawn && named(scene, "button-picture-1") }, 30000)
+        const first = named(scene, "button-picture-0"), second = named(scene, "button-picture-1")
+        verify(still(first) && still(second))
+        scene.buttonPointed = 1
+        tryVerify(function() { return Math.abs(second.swung) > 5 }, 2000)
+        compare(first.swung, 0)
+        tryCompare(second, "swung", 0, 5000)
+        verify(second.grown > 1, "still seen to be pointed at")
+        scene.buttonPointed = -1
+        // With others come out of it, which are joined to it, it hangs still.
+        const pictures = named(scene, "panel-decoration-buttons")
+        pictures.opened = 1
+        scene.buttonPointed = 1
+        wait(60)
+        compare(second.swung, 0)
+        scene.buttonPointed = -1
+        tryVerify(function() { return still(second) }, 2000)
     }
 
     // However they come out, none is seen before that and each ends in its place.

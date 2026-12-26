@@ -932,10 +932,10 @@ Window {
                 return panelAnimationRows().length > 0;
             if (subtabNumber === 11)
                 return fieldsForSection("panels-hologram").length > 0;
-            // A bar's own Plasma widgets; a profile's copy of a bar keeps the
-            // ones it was saved with.
+            // A bar's own Plasma widgets, and what they stand on; a profile's
+            // copy of a bar keeps the widgets it was saved with.
             if (subtabNumber === 12)
-                return barSelected && !profileMode;
+                return profileMode ? fieldsForSection("panels-widgets").length > 0 : barSelected;
             if (subtabNumber === 10)
                 return scene3DControlsAvailable || (!isNativePanel()
                     && EditorModel.platformTier(panelValue("rendererTier", "")
@@ -1761,8 +1761,17 @@ Window {
         return [{ value: "start", label: names[0] }, { value: "end", label: names[1] }];
     }
 
+    // How they look on their way: three ways of the look's own.
+    function slideRows(byKey) {
+        const id = String(panelValue("panelDecoration", ""));
+        const skin = id.length === 0 ? DecorationCatalogue.skin(String(panelValue("panelThemeId", ""))) : null;
+        return !byKey.panelDecorationSlide ? [] : [Object.assign({}, byKey.panelDecorationSlide, { label: qsTr("Slides like"),
+            options: ButtonSlides.slidesOf(id, skin).map(function(way) { return { value: way.place, label: way.name }; }),
+            description: qsTr("How it looks when you slide them along the panel. Choose one and the panel shows it once.") })];
+    }
+
     // How a bar's application launcher and power button stand on its look
-    // (`buttons`, DecorationScene.buttonsOn), and where.
+    // (`buttons`, DecorationScene.buttonsOn), and at which end.
     function buttonRows(byKey, buttons) {
         const rows = [], sides = handleSideOptions();
         const slide = qsTr("You can also take hold of them on the panel and slide them.");
@@ -1782,29 +1791,24 @@ Window {
             add("panelDecorationHandleSide", { label: qsTr("Light at"),
                 options: [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }],
                 description: qsTr("The end the wand's light is at. You can also take hold of it on the panel and slide it to the other end.") });
-            return rows;
+            return rows.concat(slideRows(byKey));
         }
         add("panelDecorationButtons", {
             options: [{ value: "designed", label: qsTr("As designed") }, { value: "together", label: qsTr("Side by side") },
                       { value: "both", label: qsTr("One at each end") }],
             description: qsTr("How the application launcher and the power button stand on the panel, as parts of its decoration.") + " " + menu });
-        if (buttons.at === "middle")
-            add("panelDecorationHandlePlace", { label: qsTr("Buttons' place"),
-                description: qsTr("How far along the panel the application launcher and the power button are; 0.5 is the middle.") + " " + slide });
-        else {
-            // One at each end: the setting is the launcher's end, and a power
-            // button alone is at the other.
-            const apart = buttons.at === "both" && !buttons.far;
-            const only = apart && byKey.panelDecorationHandleSide ? String(byKey.panelDecorationHandleSide.barButtons || "") : "";
-            add("panelDecorationHandleSide", { label: only === "power" ? qsTr("Power button at") : apart ? qsTr("Launcher at") : qsTr("Buttons at"),
-                options: buttons.far || only === "power"
-                    ? [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }] : sides,
-                description: (only === "power" ? qsTr("The end the power button is at.")
-                              : only === "launcher" ? qsTr("The end the application launcher is at.")
-                              : apart ? qsTr("The end the application launcher is at; the power button is at the other.")
-                              : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
-        }
-        return rows;
+        // One at each end: the setting is the launcher's end, and a power
+        // button alone is at the other.
+        const apart = buttons.at === "both" && !buttons.far;
+        const only = apart && byKey.panelDecorationHandleSide ? String(byKey.panelDecorationHandleSide.barButtons || "") : "";
+        add("panelDecorationHandleSide", { label: only === "power" ? qsTr("Power button at") : apart ? qsTr("Launcher at") : qsTr("Buttons at"),
+            options: buttons.far || only === "power"
+                ? [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }] : sides,
+            description: (only === "power" ? qsTr("The end the power button is at.")
+                          : only === "launcher" ? qsTr("The end the application launcher is at.")
+                          : apart ? qsTr("The end the application launcher is at; the power button is at the other.")
+                          : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
+        return rows.concat(slideRows(byKey));
     }
 
     // The panel's decoration: chosen from its tree, then only the settings
@@ -1843,6 +1847,7 @@ Window {
                 + (editedPanelIsBar ? " " + qsTr("Right-click the application launcher or the power button on it for its icon, its colours, their order and how they move.") : "") });
         if (!buttons) add("panelDecorationHandlePlace", { label: qsTr("Handle place"),
             description: qsTr("How far along the panel its handle is, which makes one blade longer and the other shorter; 0.5 is the middle. You can also take hold of the handle on the panel and slide it.") });
+        if (!buttons) rows.push.apply(rows, slideRows(byKey));
         const finishes = { solid: qsTr("Solid"), chameleon: qsTr("Chameleon"), iridescent: qsTr("Iridescent"),
                            rainbow: qsTr("Rainbow"), "metallic-rainbow": qsTr("Metallic rainbow") };
         const finishOptions = function(field) {
@@ -1887,6 +1892,56 @@ Window {
             add("panelDecorationSpeed");
         }
         return rows;
+    }
+
+    // What a bar's clock, tray and other widgets stand on.
+    function barWidgetRows() {
+        const names = {
+            barGlass: { off: qsTr("None"), together: qsTr("One round all side by side"), each: qsTr("One for each") },
+            barGlassKind: { clear: qsTr("Clear"), frosted: qsTr("Frosted"), tinted: qsTr("Tinted"), dark: qsTr("Dark"), light: qsTr("Light"), panel: qsTr("Like the panel") },
+            barGlassShape: { round: qsTr("Round ends"), rounded: qsTr("Rounded corners"), square: qsTr("Square"), cut: qsTr("Cut corners"), panel: qsTr("Like the panel") },
+            barGlassText: { auto: qsTr("Automatic"), light: qsTr("Light"), dark: qsTr("Dark") },
+            barSymbolFinish: { own: qsTr("As the style is made"), panel: qsTr("Like the panel"), porcelain: qsTr("Porcelain"), colours: qsTr("Many colours"),
+                               glass: qsTr("Clear glass"), chrome: qsTr("Chrome"), gold: qsTr("Gold"), candy: qsTr("Candy"), ember: qsTr("Glowing embers"),
+                               custom: qsTr("Your own colour") }
+        };
+        const says = {
+            barGlass: qsTr("A bubble of glass under the clock, the tray and the other widgets, so that they can be read on any panel."),
+            barGlassColour: qsTr("The colour of the tint; the panel's own when empty."),
+            barGlassClearness: qsTr("How much of the panel shows through; 0.5 is as much as leaves the text easy to read."),
+            barGrows: qsTr("Where the panel's look has too little room across for its widgets, or for icons that hang from it, the bar is made deeper than its thickness is set, until they fit inside."),
+            barGlassText: qsTr("Automatic is light or dark, whichever is read better there."),
+            barSymbolStyle: qsTr("The letters of the clock and the other widgets, and their symbols: Wi-Fi, Bluetooth, sound, battery and so on. An app's own coloured icon stays as it is."),
+            barSymbolFinish: qsTr("On a light bubble they turn as dark as it takes to read them."),
+            barSymbolStrength: qsTr("How far they stand out: 0 is all but flat, 0.5 as the style is made.")
+        };
+        const fields = fieldsForSection("panels-widgets").map(function(row) {
+            if (names[row.key])
+                row.options = row.options.map(function(option) { return { value: option.value, label: names[row.key][option.value] || option.label }; });
+            if (says[row.key])
+                row.description = says[row.key];
+            if (row.key === "barSymbolColour")
+                row.designed = "#4da3ff";
+            if (row.kind === "symbols") {
+                row.finish = String(panelValue("barSymbolFinish", "own"));
+                row.ownColour = String(panelValue("barSymbolColour", "") || "#4da3ff");
+                row.strength = Number(panelValue("barSymbolStrength", 0.5));
+                // (As PanelScene's barGlassWorn has it.)
+                const skinned = String(panelValue("rendererTier", "")) === "skinned2d";
+                const own = skinned ? null : DecorationCatalogue.decoration(String(panelValue("panelDecoration", "") || ""));
+                const colours = own && own.contour ? own.contour.colours || ({}) : ({});
+                row.panel = { worn: skinned ? { family: "sci-fi" } : own ? { family: own.family, own: own } : null, material: own || skinned ? "" : String(panelValue("appearance", "glass")),
+                              lamp: own ? WidgetGlassRules.lampOf(own, String(panelValue("panelDecorationLight", "") || "")) : null,
+                              tone: SymbolStyles.parsed(colours.body || colours.edge) };
+            }
+            return row;
+        });
+        // A panel no widgets stand on has only its thickness here.
+        const heading = fields.length === 1 && fields[0].key === "barGrows"
+            ? section(qsTr("Thickness"), qsTr("How the bar makes room for what is on it."))
+            : section(qsTr("Clock, tray and other widgets"),
+                      qsTr("What the widgets on this bar stand on, and how their letters and symbols are drawn."));
+        return fields.length === 0 ? [] : [heading].concat(fields);
     }
 
     function panelAppearanceRows() {
@@ -2467,10 +2522,13 @@ Window {
     function rowsForCurrentPage() {
         if (mainTabIndex !== 1 || subTabIndex !== 2)
             themeCards.madeFor = "";
-        // A preset page is a browser, and UI Themes and a bar's Widgets
-        // pages of their own, not settings forms.
-        if (currentPresetPage || currentThemesPage || currentWidgetsPage || currentUpdatesPage)
+        // A preset page is a browser, and UI Themes a page of its own, not
+        // settings forms.
+        if (currentPresetPage || currentThemesPage || currentUpdatesPage)
             return [];
+        // Under the list of the bar's widgets.
+        if (currentWidgetsPage)
+            return barWidgetRows();
         if (mainTabIndex === 0)
             return subTabIndex === 0 ? overviewPanelRows() : subTabIndex === 1 ? overviewIconRows()
                 : subTabIndex === 2 ? overviewTileRows() : overviewPedestalRows();
@@ -4169,11 +4227,36 @@ Window {
                 }
             }
 
+            // A bar's widgets, and under them what they stand on (the form).
+            StudioWidgetsPage {
+                objectName: "panel-studio-widgets-page"
+                visible: root.currentWidgetsPage && !root.newPanelPicked && !root.profileMode
+                Layout.fillWidth: true
+                Layout.fillHeight: !studioForm.visible
+                theme: root.studioTheme
+                widgets: root.selectedBarWidgets
+                installed: root.installedBarWidgets
+                upright: ["left", "right"].includes(String(root.panelRevision >= 0
+                    ? panelRegistry.panelValue(root.selectedPanelId, "edge") || "" : ""))
+                actionsEnabled: !root.auditionBusy && (!root.profilesService || !root.profilesService.active)
+                notice: root.barWidgetsNotice
+                onInstalledListOpened: root.installedBarWidgets = Array.from(panelController.availableBarWidgets() || [])
+                onAddRequested: function(plugin) {
+                    root.changeBarWidgets(String(panelController.addBarWidget(root.selectedPanelId, plugin) || "").length > 0);
+                }
+                onRemoveRequested: function(key) {
+                    root.changeBarWidgets(panelController.removeBarWidget(root.selectedPanelId, key));
+                }
+                onMoveRequested: function(key, index) {
+                    root.changeBarWidgets(panelController.moveBarWidget(root.selectedPanelId, key, index));
+                }
+            }
+
             StudioForm {
                 id: studioForm
                 objectName: "studio-page-form"
                 visible: root.currentPresetPage === null && !root.currentProfilePage && !root.currentThemesPage
-                    && !root.currentWidgetsPage && !root.currentUpdatesPage && !root.newPanelPicked
+                    && !root.currentUpdatesPage && !root.newPanelPicked && (!root.currentWidgetsPage || rows.length > 0)
                 enabled: (!root.profilesService || !root.profilesService.active) && !root.updateHold
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -4209,30 +4292,6 @@ Window {
                     onRestartRequested: root.requestRestart()
                 }
                 onLoaded: if (root.updatesService) root.updatesService.pageOpened()
-            }
-
-            StudioWidgetsPage {
-                objectName: "panel-studio-widgets-page"
-                visible: root.currentWidgetsPage && !root.newPanelPicked
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                theme: root.studioTheme
-                widgets: root.selectedBarWidgets
-                installed: root.installedBarWidgets
-                upright: ["left", "right"].includes(String(root.panelRevision >= 0
-                    ? panelRegistry.panelValue(root.selectedPanelId, "edge") || "" : ""))
-                actionsEnabled: !root.auditionBusy && (!root.profilesService || !root.profilesService.active)
-                notice: root.barWidgetsNotice
-                onInstalledListOpened: root.installedBarWidgets = Array.from(panelController.availableBarWidgets() || [])
-                onAddRequested: function(plugin) {
-                    root.changeBarWidgets(String(panelController.addBarWidget(root.selectedPanelId, plugin) || "").length > 0);
-                }
-                onRemoveRequested: function(key) {
-                    root.changeBarWidgets(panelController.removeBarWidget(root.selectedPanelId, key));
-                }
-                onMoveRequested: function(key, index) {
-                    root.changeBarWidgets(panelController.moveBarWidget(root.selectedPanelId, key, index));
-                }
             }
 
             ProfilePage {

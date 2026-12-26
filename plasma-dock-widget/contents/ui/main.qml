@@ -77,6 +77,25 @@ PlasmoidItem {
     readonly property var barDockRoom: barScene ? barScene.barDockRoom : ({ start: 0, end: 0 })
     readonly property var barEndCaps: barScene ? barScene.barEndCaps : ({ start: 0, end: 0 })
     readonly property real barSurfaceLightness: barScene ? barScene.surfaceLightness : -1
+    // Read by the bar: the glass its widgets stand on ("off", "together" or
+    // "each"), the room in it before and after them, and whether their letters
+    // are "light" or "dark" on it. Set by the bar: where each bubble lies.
+    readonly property string barGlass: barScene ? barScene.barGlass : "off"
+    readonly property real barGlassRoom: barScene ? barScene.barGlassRoom : 0
+    readonly property string barGlassInk: barScene ? barScene.barGlassInk : ""
+    readonly property real barGlassCorner: barScene ? barScene.barGlassCorner : 0
+    // Whether it comes to a point at its ends.
+    readonly property bool barGlassPointed: barScene ? barScene.barGlassForm === 2 : false
+    property var barGlassPlaces: []
+    // Set by the bar: whether it holds a clock, a tray or any other widget that
+    // stands inside its look. Read by it: how deep it has to be for them to (0:
+    // as deep as it was set).
+    property bool barHasWidgets: false
+    readonly property real barThicknessWanted: barScene ? barScene.barThicknessWanted : 0
+    // Read by the bar: how its widgets' letters and symbols are drawn, and on
+    // what they stand.
+    readonly property var barSymbols: barScene ? barScene.barSymbols : null
+    readonly property var barSymbolGround: barScene ? barScene.barSymbolGround : null
     // Read by the bar: the groups of this dock's icons it lays out among its
     // widgets, and the gap between icons. Set by the bar: where along it
     // each group's first icon stands, by group id.
@@ -108,9 +127,11 @@ PlasmoidItem {
     function dropBarHilt() { if (barScene) barScene.dropHilt() }
     // Its launcher and its power button, one at each end, each to the other's.
     function changeBarEnds() { if (barScene) barScene.changeEnds() }
-    // Read by the bar: how far a blade of light coming out of its hilt has
-    // reached the widget standing there along it (0 to 1).
-    function barLightReach(from, length) { return barScene ? barScene.barLightReach(from, length) : 1 }
+    // Read by the bar: where the widget standing there along it is, as a blade
+    // of light carries it: { shift, scale, seen }.
+    function barRide(from, length, icon) {
+        return barScene ? barScene.barRide(from, length, icon) : ({ shift: 0, scale: 1, seen: 1, over: false, cut: null, tuck: 0 })
+    }
     // Set by the bar: where each of its widgets stands, and the icon of each
     // that shows only its icon, as Plasma's launchers do. This dock draws
     // those icons as its own, where the widgets stand (read by the bar).
@@ -2352,6 +2373,8 @@ PlasmoidItem {
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
+                    barGlassPlaces: root.drawsBarSurface ? root.barGlassPlaces || [] : []
+                    barHasWidgets: root.drawsBarSurface && root.barHasWidgets
                     hiltPieces: JSON.stringify((root.drawsBarSurface ? root.barWidgetPlaces || [] : [])
                         .filter(function(place) { return place.cap === true })
                         .sort(function(a, b) { return a.piece - b.piece })
@@ -2657,7 +2680,13 @@ PlasmoidItem {
                         y: modelData.rect.y + (modelData.rect.height - size) / 2
                         width: size
                         height: size
-                        opacity: root.barLightReach(root.vertical ? y : x, size)
+                        readonly property var ride: root.barRide(root.vertical ? y : x, size, true)
+                        opacity: ride.seen
+                        scale: ride.scale
+                        transform: Translate {
+                            x: root.vertical ? 0 : widgetIconPlace.ride.shift
+                            y: root.vertical ? widgetIconPlace.ride.shift : 0
+                        }
                         // On a blade's hilt, dark metal, its symbol is light. The
                         // colour itself is set: an item turned to another colour
                         // set while it runs gets black from Plasma.
@@ -2828,6 +2857,7 @@ PlasmoidItem {
             panelDecorated: parent.scenePanelDecorated === true
             screenEdge: String(parent.sceneScreenEdge || "bottom")
             panelThickness: root.freeSurface ? 0 : root.bandCrossSize
+            swung: Number(parent.sceneSwung || 0)
             seatAvailable: parent.sceneSeatAvailable === true
             seated: parent.sceneSeated === true
             setSeat: root.setDecorationSeat
@@ -2864,6 +2894,7 @@ PlasmoidItem {
             animationCatalog: root.animationCatalogMap
             reducedMotion: root.configuration.reducedMotion
             inputEnabled: parent.sceneInputEnabled
+            revealed: parent.sceneRevealed
             inputContainsPoint: function(point) {
                 return parent.sceneEntryPointVisible(liveEntry.mapToItem(parent, point.x, point.y));
             }

@@ -185,6 +185,10 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     DecorationCatalogue.js
     PanelButtons.js
     DecorationReach.js
+    WidgetGlass.js
+    ButtonSlides.js
+    SymbolStyles.js
+    SymbolLooks.js
     DecorationScene.js
     DecorationJob.js
     StandFrames.js
@@ -221,8 +225,15 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     renderers/PanelDecoration2D.qml
     renderers/StandPiece2D.qml
     renderers/HiltButtons2D.qml
+    renderers/WidgetGlass.qml
+    renderers/ButtonSlide.qml
+    renderers/SolidText.qml
+    renderers/SymbolDress.qml
+    renderers/SymbolSign.qml
+    renderers/SymbolDresser.qml
     renderers/ButtonPictures.qml
     renderers/ButtonNecks.qml
+    renderers/HangingSwing.qml
     renderers/GrowingScroll.qml
     renderers/PanelSkin2D.qml
     renderers/PanelSkinLayer2D.qml
@@ -231,6 +242,12 @@ foreach(material glass crystal neon minimal plasma lime floating-glass metallic
                  futuristic organic platform plate pedestal lightning aurora)
   list(APPEND ARCHDOCK_RENDERING_MODULE_FILES materials/${material}.svg materials/${material}.png
               materials/${material}-normal.png)
+endforeach()
+# The symbol styles' letters and symbols (tools/symbol-styles draws them).
+foreach(style flow duo wide tower trap editorial velvet flare slab chisel
+                 marker brush scribe pop mono matrix voxel segment ticker orbit
+                 hunter hull prism circuit balloon liquid neon deco ribbon fable)
+  list(APPEND ARCHDOCK_RENDERING_MODULE_FILES fonts/${style}.ttf)
 endforeach()
 # The clear-ground looks' other palettes share their look's relief map.
 foreach(palette ice crimson toxic solar arcane void aurora rainbow)
@@ -404,7 +421,7 @@ add_custom_target(
 # shader packs with qsb at build time, for every graphics backend Qt Quick
 # draws with.
 find_package(Qt6 REQUIRED COMPONENTS ShaderTools)
-set(ARCHDOCK_RENDERING_SHADERS hologram hologram-beam hologram-opening seamless window-fade)
+set(ARCHDOCK_RENDERING_SHADERS glass hologram hologram-beam hologram-opening seamless symbol window-fade)
 set(ARCHDOCK_RENDERING_SHADER_PACKS)
 file(MAKE_DIRECTORY "${ARCHDOCK_RENDERING_BUILD_DIR}/shaders")
 foreach(shader IN LISTS ARCHDOCK_RENDERING_SHADERS)
@@ -696,6 +713,7 @@ set(ARCHDOCK_APPLICATION_QML_FILES
   qml/runtime/StudioUpdatesPage.qml
   qml/runtime/StudioWidgetsPage.qml
   qml/runtime/ThemeSampleCard.qml
+  qml/runtime/SymbolStyleGallery.qml
   qml/runtime/SettingsPopup.qml)
 # The backend's QML is compiled to Qt's portable byte code only. Compiled to
 # C++ it would call into the QML engine's private interface, which changes
@@ -2061,6 +2079,21 @@ if(BUILD_TESTING)
             -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_DecorationReach.qml)
   set_tests_properties(decoration-reach-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME symbol-styles-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_SymbolStyles.qml)
+  set_tests_properties(symbol-styles-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME widget-glass-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_WidgetGlass.qml)
+  set_tests_properties(widget-glass-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME button-slides-test
+    COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
+            -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
+            -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_ButtonSlides.qml)
+  set_tests_properties(button-slides-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME panel-buttons-test
     COMMAND $<TARGET_FILE:Qt6::qmltestrunner>
             -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
