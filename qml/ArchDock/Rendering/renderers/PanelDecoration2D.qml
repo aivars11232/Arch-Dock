@@ -55,7 +55,7 @@ Item {
     // it: its own ends land on the bar's ends, and it is as deep as the bar
     // but for a little room at its sides, as the flat band keeps. `toEdge`:
     // how far from the bar's middle towards the screen's edge its line runs
-    // (DecorationReach.barFit).
+    // (DecorationReach.barFit). `holds`: what stands along it, in its order.
     property var barWindow: null
     readonly property bool inBar: barWindow !== null && barWindow !== undefined
         && Number(barWindow.width) > 0 && Number(barWindow.height) > 0
@@ -361,6 +361,7 @@ Item {
         animated: root.animated && !root.reducedMotion
         ends: root.pathEnds
         fit: root.fitRoom
+        holds: root.inBar ? String(root.barWindow.holds || "") : ""
         clip: root.panelWindow
         scale: root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio
         finer: true

@@ -536,6 +536,26 @@ TestCase {
         compare(drawing.pointed, -1)
     }
 
+    // The bar grows by an icon while they are out: they go, for the button they
+    // came out of is no longer there. A pixel is nothing.
+    function test_theyGoWhenTheirButtonIsMoved() {
+        const made = makePower(), session = made.session
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), drawing = find(window.contentItem, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        made.handle.x += 1
+        compare(session.open, true)
+        made.handle.x += 60
+        compare(session.open, false)
+        compare(window.visible, false)
+        // And come out where it is now.
+        session.toggle()
+        tryCompare(drawing, "out", 1)
+        fuzzyCompare(window.middle.x, made.handle.mapToGlobal(20, 20).x, 1.01)
+    }
+
     // A power widget with one button shown is that button, and acts itself.
     function test_aSinglePowerButtonIsItself() {
         const made = makePower({ names: ["requestShutDown"] }), session = made.session

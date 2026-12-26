@@ -19,7 +19,9 @@ QtObject {
     property real time: 0
     property real flicker: 0
     property real seed: 0
-    // The scan lines' spacing in the view's pixels.
+    // The scan lines' spacing in the view's pixels, and how many of those lie
+    // where one does on a display that is not scaled.
     property real lineSpacing: 2.2
+    property real finerPixels: 1
     property real brightness: 1
 }

@@ -191,26 +191,31 @@ function laidOut(input, halfWidth) {
     // step to be whole.
     const ends = Frames.normalizedContour((decorationOf(input) || ({})).contour).ends
     const past = Math.max(Number(input.ends) || 0, bay + Math.max(ends.start.size, ends.end.size))
-    return leaning(extended(path, slots, past * halfWidth, halfWidth), measures[3] * halfWidth)
+    return leaning(extended(path, slots, past * halfWidth, halfWidth), measures[3] * halfWidth, halfWidth)
 }
 
 // Laid `by` pixels to the inner side of the line the icons stand on, so that
 // each stands in the middle of its own arch or step (DecorationReach), with
 // where on the new line they are and, as `seats`, where they stand. A line
-// that crosses itself has no one inner side, and is left as it is.
-function leaning(laid, by) {
+// that crosses itself has no one inner side, and is left as it is, and so is a
+// frame round a single row or a single icon, hardly wider than the band: its
+// sides would meet, or pass each other.
+function leaning(laid, by, halfWidth) {
     const path = laid.path, points = path.points, line = Frames.ribbon(path), closed = path.closed === true
     const round = closed ? points.concat([points[0]]) : points, along = [0], normals = []
-    let side = 0
+    let side = 0, twiceArea = 0
     for (let k = 1; k < round.length; ++k) {
         const dx = round[k].x - round[k - 1].x, dy = round[k].y - round[k - 1].y, long = Math.hypot(dx, dy)
         along.push(along[k - 1] + long)
+        twiceArea += (round[k].x - round[0].x) * dy - (round[k].y - round[0].y) * dx
         if (!(long > 1e-9)) { normals.push(null); continue }
         const at = line.frame((along[k] + along[k - 1]) / 2), left = at.nx * at.dy - at.ny * at.dx > 0 ? 1 : -1
         if (side && left !== side) return laid
         side = left
         normals.push({ x: side * dy / long, y: -side * dx / long })
     }
+    const whole = along[along.length - 1]
+    if (closed && Math.abs(twiceArea) < 1.2 * halfWidth * whole) return laid
     // Each side is moved by as much, corners to where the moved sides meet.
     const reach = function(k, way) {
         for (let n = 0; n < normals.length; ++n) {
@@ -219,12 +224,21 @@ function leaning(laid, by) {
         }
         return null
     }
-    const moved = round.map(function(point, k) {
+    const corners = round.map(function(point, k) {
         const before = reach(k - 1, -1), after = reach(k, 1), a = before || after, b = after || before
-        if (!a) return point
-        const x = a.x + b.x, y = a.y + b.y, over = by * Math.min(2, 2 / Math.max(1e-6, x * x + y * y))
-        return { x: point.x - x * over, y: point.y - y * over }
+        if (!a) return { x: 0, y: 0, far: 0 }
+        const x = a.x + b.x, y = a.y + b.y, over = Math.min(2, 2 / Math.max(1e-6, x * x + y * y))
+        return { x: x * over, y: y * over, far: over }
     })
+    // An icon on a sharp corner goes in twice as far as those on the sides: for
+    // one all go in less, it a little too far and they a little too short.
+    let sharpest = 1
+    corners.forEach(function(corner, k) {
+        if (corner.far > 1.5 && laid.slots.some(function(s) { const off = Math.abs(s - along[k]); return off < 1 || closed && whole - off < 1 }))
+            sharpest = Math.max(sharpest, corner.far)
+    })
+    const share = by * 2 / (1 + sharpest)
+    const moved = round.map(function(point, k) { return { x: point.x - corners[k].x * share, y: point.y - corners[k].y * share } })
     const lengths = [0]
     for (let k = 1; k < moved.length; ++k)
         lengths.push(lengths[k - 1] + Math.hypot(moved[k].x - moved[k - 1].x, moved[k].y - moved[k - 1].y))
@@ -369,7 +383,7 @@ function alongABar(input, halfWidth) {
     if (path.within !== true || path.closed === true) return ({})
     let length = 0
     for (let i = 1; i < points.length; ++i) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-    return { look: JSON.stringify([halfWidth, input.decoration, path.outward, input.fit])
+    return { look: JSON.stringify([halfWidth, input.decoration, path.outward, input.fit, (input.slots || []).length])
                  + choicesBut(input.choices, colourChoices.concat(["palette", "metal", "material"])), length: length }
 }
 

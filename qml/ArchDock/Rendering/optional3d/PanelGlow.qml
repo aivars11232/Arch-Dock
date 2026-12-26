@@ -20,6 +20,11 @@ Effect {
     property bool fine: true
     property real strength: 0.9
     property real intensity: 1.6
+    // How many of the view's pixels lie side by side where one does on a
+    // display that is not scaled: the first blur steps over as many, and its
+    // picture and all after it are no larger for them, so the light reaches as
+    // far on every display.
+    property real finerPixels: 1
     // Which pass is drawn (glow.frag): the first blur across, which takes only
     // what is brighter than white, the others, the blurs down, a sum of two,
     // the end.
@@ -42,15 +47,15 @@ Effect {
         property var finer: null
         readonly property Buffer half: Picture {
             name: "glow-half-" + halving.level
-            sizeMultiplier: Math.pow(0.5, halving.level)
+            sizeMultiplier: Math.pow(0.5, halving.level) / glow.finerPixels
         }
         readonly property Buffer light: Picture {
             name: "glow-light-" + halving.level
-            sizeMultiplier: Math.pow(0.5, halving.level)
+            sizeMultiplier: Math.pow(0.5, halving.level) / glow.finerPixels
         }
         readonly property Buffer sum: Picture {
             name: "glow-sum-" + halving.level
-            sizeMultiplier: Math.pow(0.5, halving.level)
+            sizeMultiplier: Math.pow(0.5, halving.level) / glow.finerPixels
         }
         readonly property Pass across: Pass {
             shaders: [glowShader]

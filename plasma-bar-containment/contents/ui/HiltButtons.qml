@@ -51,6 +51,19 @@ Window {
     readonly property real margin: Math.ceil(content.drawing.halfWidth * 0.7)
     // The middle of the hilt's button on the screen.
     property point middle: Qt.point(0, 0)
+    // Where that button stood on the bar as they came out: once the bar has
+    // moved it, an application opened or closed, they go, for they would stand
+    // beside it.
+    property point stood: Qt.point(0, 0)
+    function leaveBehind() {
+        if (requested && Math.hypot(handle.x - stood.x, handle.y - stood.y) > 2)
+            closeNow()
+    }
+    Connections {
+        target: root.requested ? root.handle : null
+        function onXChanged() { root.leaveBehind() }
+        function onYChanged() { root.leaveBehind() }
+    }
     // Their names are shown beside the line they stand in, not over the next of
     // them, on the side where the screen has more room.
     readonly property bool lowHalf: middle.y > Screen.virtualY + Screen.height / 2
@@ -91,6 +104,7 @@ Window {
         if (!requested) {
             const at = handle.mapToGlobal(handle.width / 2, handle.height / 2)
             middle = Qt.point(at.x, at.y)
+            stood = Qt.point(handle.x, handle.y)
             // It starts within the rim of the hilt's button.
             const from = content.drawing.least
             x = Math.round(at.x + (way.x > 0 ? from : way.x < 0 ? -from - width : -width / 2))

@@ -148,7 +148,9 @@ crashing; restoring valid inputs can select the mesh scene again.
 
 These are at 100% display scaling. On a scaled display a scene is drawn in the
 display's own pixels: the render scale and the largest axis are multiplied by
-the scaling (at 200% twice), the axis up to 4096.
+the scaling (at 200% twice), the axis up to 4096. What an effect counts in the
+scene's pixels (how far a glow reaches, a hologram's lines and noise) is
+multiplied by `PanelScene3D.finerPixels`, so it is as large at every scaling.
 
 Free panels and edge panels in 3D offer the same three on Panels > 3D (an
 edge panel's 3D page holds its Tilt, which a round blade of light does not

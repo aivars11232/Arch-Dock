@@ -97,6 +97,11 @@ Item {
     readonly property int textureLimit: Math.min(4096, Math.round((effectiveQuality === "low" ? 1024 : 2048) * pixelRatio))
     readonly property real boundedScale: Math.min(resolutionScale,
         textureLimit / Math.max(1, viewWidth, viewHeight))
+    // How many of its pixels lie where one does on a display that is not
+    // scaled: what is measured in pixels, a glow's reach or the lines across a
+    // hologram, is that much more of them.
+    readonly property real finerPixels: Math.max(1, boundedScale / (effectiveQuality === "low"
+        ? Math.min(0.75, 1024 / Math.max(1, viewWidth, viewHeight)) : Math.min(1, 2048 / Math.max(1, viewWidth, viewHeight))))
     readonly property int targetWidth: Math.max(1, Math.ceil(viewWidth * boundedScale))
     readonly property int targetHeight: Math.max(1, Math.ceil(viewHeight * boundedScale))
     // No box. The view is drawn past the panel's own box by as far as the
@@ -1121,6 +1126,7 @@ Item {
         time: root.hologramClock * root.standHologram.speed
         flicker: root.hologramMoving ? root.standHologram.flicker : 0
         seed: 1.7
+        finerPixels: root.finerPixels
         // Its face beats a little with its glow: it hides as much of what is
         // behind it when dark, and would be a dark patch.
         brightness: (0.85 + 0.15 * root.standHologram.glow) * (0.75 + 0.25 * root.standHologramShine)
@@ -1139,6 +1145,7 @@ Item {
         time: root.hologramClock * root.panelHologram.speed
         flicker: root.hologramMoving ? root.panelHologram.flicker : 0
         seed: 0.37
+        finerPixels: root.finerPixels
         brightness: 0.85 + 0.15 * root.panelHologram.glow
         // A platform of a theme's own has no rim to light (below).
         glowColour: root.hologramColour(root.panelHologramColours.glow)
@@ -3237,6 +3244,7 @@ Item {
             effects: PanelGlow {
                 levels: root.bloomLevels
                 fine: root.effectiveQuality !== "low"
+                finerPixels: root.finerPixels
                 strength: 0.9
                 intensity: 1.6
             }
@@ -4845,6 +4853,7 @@ Item {
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
                                 brightness: 1 + 0.3 * root.iconHologram.glow
+                                finerPixels: root.finerPixels
                                 cullMode: Material.BackFaceCulling
                             }
                             // As a 3D hologram: the solid itself made of light,
@@ -4875,6 +4884,7 @@ Item {
                                 flicker: solidModel.solidHologramMaterial.flicker
                                 seed: entryNode.index * 1.37
                                 brightness: solidModel.solidHologramMaterial.brightness
+                                finerPixels: root.finerPixels
                                 straightOnSlide: entryNode.straightOnSlide
                             }
                             materials: !root.iconHologram.on
@@ -4992,6 +5002,7 @@ Item {
                                 flicker: root.hologramMoving ? root.iconHologram.flicker : 0
                                 seed: entryNode.index * 1.37
                                 brightness: 1 + 0.3 * root.iconHologram.glow
+                                finerPixels: root.finerPixels
                                 cullMode: Material.NoCulling
                             }
                             materials: root.iconHologram.on ? [hologramMaterial] : [litMaterial]

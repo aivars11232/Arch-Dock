@@ -702,6 +702,8 @@ TestCase {
         tryVerify(function() { return Math.abs(one.barHiltSpan[1] - hilt1 - longer) < 2 }, 5000)
         compare(one.barWidgetRoom.start, half1)
         compare(one.barLauncherPlace.look.decoration, "plasma-blade-blue")
+        // (By which the window of their colours draws them in its cells.)
+        compare(one.barLauncherPlace.look.size, one.barLauncherPlace.size)
         fuzzyCompare(one.barLauncherPlace.look.halfWidth, half1, 0.01)
         compare(one.barLauncherPlace.look.choices.hiltPieces, undefined)
         one.hiltPieces = JSON.stringify([menu])

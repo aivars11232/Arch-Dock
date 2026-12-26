@@ -680,6 +680,13 @@ void DecorationBaker::setFit(const QVariant &fit)
     schedule();
 }
 
+void DecorationBaker::setHolds(const QString &holds)
+{
+    if (m_holds == holds) return;
+    m_holds = holds;
+    emit inputChanged();
+}
+
 void DecorationBaker::setClip(const QVariant &clip)
 {
     m_clip = clip;
@@ -765,7 +772,7 @@ void DecorationBaker::clearPictures(const QString &error)
     m_loop = 0;
     m_fitted = {};
     m_places = {};
-    m_roomsOf.clear();
+    m_rooms.clear();
     m_surface.reset();
     m_solid.reset();
     m_tubes.reset();
@@ -854,23 +861,29 @@ void DecorationBaker::start()
 
 void DecorationBaker::keepRoom(Fitted &fitted, Places &places)
 {
-    const bool known = !fitted.look.isEmpty() && fitted.look == m_roomsOf;
-    if (!known) m_rooms = {};
-    m_roomsOf = fitted.look;
     if (fitted.look.isEmpty()) return;
+    const QString of = fitted.look + m_holds;
+    const auto before = std::find_if(m_rooms.cbegin(), m_rooms.cend(), [&of](const Rooms &rooms) { return rooms.of == of; });
+    Rooms rooms = before == m_rooms.cend() ? Rooms{of, 0, {}} : *before;
+    if (before != m_rooms.cend()) m_rooms.erase(before);
+    const auto near = [&fitted, this](qreal length) { return length > 0 && std::abs(fitted.length - length) <= 6 * m_halfWidth; };
+    const bool known = near(rooms.length);
+    rooms.length = fitted.length;
     QVariantMap buttons = places.buttons.toMap(), hold = buttons.value(QStringLiteral("hold")).toMap();
     const QString start = QStringLiteral("start"), end = QStringLiteral("end");
     std::array<qreal, 6> room{fitted.clearStart, fitted.clearEnd, -fitted.reachIn, -fitted.reachOut,
                               hold.value(start).toReal(), hold.value(end).toReal()};
     for (std::size_t k = 0; k < room.size(); ++k)
     {
-        Room &kept = m_rooms[k];
+        Room &kept = rooms.room[k];
         if (known && room[k] > kept.given)
             kept.length = fitted.length;
-        else if (kept.length > 0 && std::abs(fitted.length - kept.length) <= 6 * m_halfWidth)
+        else if (known && near(kept.length))
             room[k] = kept.given;
         kept.given = room[k];
     }
+    m_rooms.prepend(rooms);
+    if (m_rooms.size() > 6) m_rooms.removeLast();
     fitted.clearStart = room[0];
     fitted.clearEnd = room[1];
     fitted.reachIn = -room[2];

@@ -17,6 +17,9 @@ CustomMaterial {
     property real flicker: 0
     property real seed: 0
     property real brightness: 1.3
+    // How many of the view's pixels lie where one does on a display that is
+    // not scaled.
+    property real finerPixels: 1
     // How many scan lines cross the icon from its foot to its top.
     property real lineCount: 26
     // The slide PanelScene3D gives an icon so that it is seen straight on, in

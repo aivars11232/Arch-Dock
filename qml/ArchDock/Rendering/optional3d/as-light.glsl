@@ -19,7 +19,7 @@ vec4 asLight(vec3 colour, float amount, float rim)
     // As bright as the eye sees it, by which its pattern's edges are found,
     // fainter ones on a dark part.
     float seen = sqrt(max(0.0, dot(colour, vec3(0.2126, 0.7152, 0.0722))));
-    float inner = clamp(length(vec2(dFdx(seen), dFdy(seen))) * 3.0 / (0.4 + 0.6 * seen), 0.0, 1.0);
+    float inner = clamp(length(vec2(dFdx(seen), dFdy(seen))) * lightFinerPixels * 3.0 / (0.4 + 0.6 * seen), 0.0, 1.0);
     // A bright light of its own hue, for its lines and its glow; the look's
     // own light where it is too dark to have one.
     vec3 hue = mix(lightOwnColour.rgb, colour / max(1e-3, max(colour.r, max(colour.g, colour.b))),
@@ -30,7 +30,7 @@ vec4 asLight(vec3 colour, float amount, float rim)
     // (A set's lines are nearly white: a pattern full of them stays one.)
     vec3 result = mix(volume, innerLine, inner * mix(0.3, 0.8, lightOwn.y));
     result = mix(result, outerLine, clamp(rim * 1.1, 0.0, 1.0));
-    float scan = 0.76 + 0.24 * sin((FRAGCOORD.y / max(1.0, lightSpacing) + lightTime * 1.6) * 6.2831853);
+    float scan = 0.76 + 0.24 * sin((FRAGCOORD.y / max(1.0, lightSpacing * lightFinerPixels) + lightTime * 1.6) * 6.2831853);
     float blink = 1.0 - min(1.0, lightFlicker) * 0.55
         * step(1.0 - 0.06 * lightFlicker, lightHash(floor(lightTime * 14.0)));
     vec3 light = result * scan * 1.3 * lightBrightness * amount

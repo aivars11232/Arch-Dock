@@ -7972,6 +7972,9 @@ void RendererCapabilityTest::edgePanelDrawsAtItsRenderQuality()
         const QVariantMap state = plainValue(view.renderer->property("qualityState")).toMap();
         QCOMPARE(state.value(QStringLiteral("targetWidth")).toInt(), std::max(1, int(std::ceil(width * scale))));
         QCOMPARE(state.value(QStringLiteral("targetHeight")).toInt(), std::max(1, int(std::ceil(height * scale))));
+        // By which a glow reaches as far, and a hologram's lines lie as far
+        // apart, as on a display that is not scaled.
+        QCOMPARE(view.renderer->property("finerPixels").toDouble(), ratio);
         QObject *environment = objectValue(view3D->property("environment"));
         QVERIFY(environment);
         QCOMPARE(named(environment, "antialiasingMode"), smoothing.value(quality).first);

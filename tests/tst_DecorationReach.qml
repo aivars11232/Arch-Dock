@@ -118,6 +118,43 @@ TestCase {
         }
     }
 
+    // A grid's frame round one row, one column or one icon is hardly wider than
+    // the band: it stays where it is.
+    function test_aNarrowFrameStaysWhole() {
+        const area = function(points) {
+            return points.reduce(function(sum, p, k) { const q = points[(k + 1) % points.length]; return sum + p.x * q.y - q.x * p.y }, 0) / 2 }
+        for (const id of ["wizard-arches", "emerald-arches"]) for (const size of [[1, 1], [5, 1], [1, 4]]) {
+            // (As LayoutEngine.surface has it: 0.34 of an icon round the icons' middles.)
+            const half = 52 / 1.7, by = 0.34 * 52, x = 100 + 64 * (size[0] - 1), y = 100 + 64 * (size[1] - 1)
+            const path = { closed: true, points: [{ x: 100 - by, y: 100 - by }, { x: x + by, y: 100 - by }, { x: x + by, y: y + by }, { x: 100 - by, y: y + by }] }
+            const laid = DecorationJob.laidOut({ decoration: id, path: path, slots: [0], ends: 0, choices: ({}) }, half)
+            fuzzyCompare(area(laid.path.points), area(path.points), 0.01, id + " " + size)
+        }
+        // Two rows of three have room.
+        const path = { closed: true, points: [{ x: 82, y: 82 }, { x: 246, y: 82 }, { x: 246, y: 182 }, { x: 82, y: 182 }] }
+        verify(DecorationJob.laidOut({ decoration: "wizard-arches", path: path, slots: [20], ends: 0, choices: ({}) }, 52 / 1.7).seats)
+    }
+
+    // On the tips of a star or a triangle an icon goes in no more than a third
+    // farther than its arch's middle is, and those on the sides less far.
+    function test_anIconOnATipStaysInItsArch() {
+        const half = 24, by = DecorationReach.reaches["wizard-arches"][3] * half, points = [], slots = []
+        const corner = function(k) { const a = (k * 120 - 90) * Math.PI / 180; return { x: 300 + 120 * Math.cos(a), y: 300 + 120 * Math.sin(a) } }
+        const side = 120 * Math.sqrt(3)
+        for (let k = 0; k < 3; ++k) for (let n = 0; n < 12; ++n) {
+            const a = corner(k), b = corner(k + 1)
+            points.push({ x: a.x + (b.x - a.x) * n / 12, y: a.y + (b.y - a.y) * n / 12 })
+        }
+        for (let k = 0; k < 6; ++k) slots.push(k * side / 2)
+        const laid = DecorationJob.laidOut({ decoration: "wizard-arches", path: { points: points, closed: true }, slots: slots, ends: 0, choices: ({}) }, half)
+        const moved = laid.path.points
+        for (let k = 0; k < 3; ++k) {
+            const tip = corner(k), mid = { x: (tip.x + corner(k + 1).x) / 2, y: (tip.y + corner(k + 1).y) / 2 }
+            fuzzyCompare(Math.hypot(moved[12 * k].x - tip.x, moved[12 * k].y - tip.y), 4 / 3 * by, 0.1)
+            fuzzyCompare(Math.hypot(moved[12 * k + 6].x - mid.x, moved[12 * k + 6].y - mid.y), 2 / 3 * by, 0.1)
+        }
+    }
+
     // On a square, a triangle or a grid's frame every side is moved by as much,
     // at any size and angle, so that each icon stands in its arch's middle there
     // too.

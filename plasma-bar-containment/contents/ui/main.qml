@@ -153,6 +153,14 @@ ContainmentItem {
         property: "barWidgetOpen"
         value: root.widgetOpen
     }
+    // The window of the buttons' colours keeps the bar shown as a popup does,
+    // but it is one to be left open beside Panel Studio.
+    Binding {
+        when: root.dockApplet !== null && root.dockApplet.barSettingsOpen !== undefined
+        target: root.dockApplet
+        property: "barSettingsOpen"
+        value: buttonSettings.item !== null && buttonSettings.item.visible
+    }
     Binding {
         when: root.dockApplet !== null && root.dockApplet.barWidgetMoving !== undefined
         target: root.dockApplet
@@ -1651,13 +1659,15 @@ ContainmentItem {
 
     // Plasma opens the menu of the first widget it finds under the pointer
     // (ContainmentItem::mousePressEvent), and the dock, made first, lies under
-    // the whole bar: it is not there where another widget stands. (Where a
-    // blade's light has not reached one yet, nothing but the dock is.)
+    // the whole bar: it is not there where another widget stands, in the row or
+    // as a button on the panel. (Where a blade's light has not reached one yet,
+    // nothing but the dock is.)
     QtObject {
         id: dockMask
         function contains(point: point): bool {
             for (const child of row.children) {
-                const item = child.enabled ? child.applet : null
+                const stands = root.pieceSlots.includes(child) && child.startPiece ? child.startPiece : child
+                const item = stands.enabled ? child.applet : null
                 if (item && item.visible && item.contains(item.mapFromItem(chassis, point.x, point.y)))
                     return false
             }

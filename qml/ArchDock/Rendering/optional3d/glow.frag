@@ -47,6 +47,23 @@ vec4 across()
     return c * strength;
 }
 
+// The first blur across on a scaled display: the same weights, each for as many
+// of its finer pixels, beside each other and below, as one was.
+vec4 acrossFiner()
+{
+    const float nine[5] = float[5](0.152781, 0.144599, 0.122589, 0.093095, 0.063327);
+    const float seven[5] = float[5](0.174938, 0.165569, 0.140367, 0.106595, 0.0);
+    vec2 step = finerPixels / INPUT_SIZE.xy;
+    vec4 c = vec4(0.0);
+    for (int k = -4; k <= 4; ++k) {
+        float weight = 0.5 * (fine ? nine[abs(k)] : seven[abs(k)]);
+        float x = INPUT_UV.x + float(k) * step.x;
+        c += weight * (textureLod(INPUT, vec2(x, INPUT_UV.y - 0.5 * step.y), 0.0)
+                       + textureLod(INPUT, vec2(x, INPUT_UV.y + 0.5 * step.y), 0.0));
+    }
+    return c * strength;
+}
+
 // Only what is brighter than white: from white (1) on, fully by three times
 // as bright, at most 12.
 vec4 brightOnly(vec4 c)
@@ -104,7 +121,7 @@ vec4 finished()
 
 void MAIN()
 {
-    if (part == 0) FRAGCOLOR = brightOnly(across());
+    if (part == 0) FRAGCOLOR = brightOnly(finerPixels > 1.01 ? acrossFiner() : across());
     else if (part == 1) FRAGCOLOR = across();
     else if (part == 2) FRAGCOLOR = down();
     else if (part == 3) FRAGCOLOR = vec4(textureLod(fineLight, INPUT_UV, 0.0).rgb + wideSmoothly(), 1.0);

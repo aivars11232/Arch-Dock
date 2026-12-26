@@ -322,20 +322,47 @@ TestCase {
                              + Math.max(26, margin + made.clearEnd))
         }
         verify(lengths.length < 12, "it goes on for ever: " + lengths.join(", "))
-        const values = function(from) { return JSON.stringify([from.clearStart, from.clearEnd, from.reachIn, from.reachOut, from.buttons && from.buttons.hold]) }
         // In other colours it stays as it is.
-        const kept = values(made)
+        const kept = needs(made)
         made.measured = -1
         made.choices = { hiltPieces: row.pieces, main: "#ff8800", palette: ["#20d060"] }
         tryCompare(made, "measured", made.long, 20000)
-        compare(values(made), kept)
+        compare(needs(made), kept)
         // Much longer it is measured as one that was never shorter.
         const long = made.long + 400
         made.long = long
         const other = createTemporaryObject(fitting, testCase, { decoration: row.id, long: long, choices: { hiltPieces: row.pieces } })
         tryCompare(made, "measured", long, 20000)
         tryCompare(other, "measured", long, 20000)
-        compare(values(made), values(other))
+        compare(needs(made), needs(other))
+    }
+    function needs(from) { return JSON.stringify([from.clearStart, from.clearEnd, from.reachIn, from.reachOut, from.buttons && from.buttons.hold]) }
+
+    // A bar of a set length gives room back once other things stand on it, or
+    // in another order: it is as one that never held anything else.
+    function test_aBarGivesRoomBack_data() {
+        const row = function(from, count) { return [...Array(count).keys()].map(k => from + 60 * k) }
+        return [{ tag: "a clock before the icons", id: "racing-broom", pieces: true, one: { iconPlaces: row(60, 5), holds: "main - -" },
+                  other: { iconPlaces: row(320, 5), holds: "- main -" } },
+                { tag: "the last icon gone and back", id: "alien-pods-white", pieces: false, one: { iconPlaces: [], holds: "main -" },
+                  other: { iconPlaces: row(60, 3), holds: "main -" } }]
+    }
+    function test_aBarGivesRoomBack(row) {
+        const of = Object.assign({ decoration: row.id, long: 1400, choices: { hiltPieces: row.pieces ? both : null } })
+        const made = createTemporaryObject(fitting, testCase, Object.assign({}, of, row.other)), fresh = []
+        for (const own of [row.one, row.other]) {
+            const one = createTemporaryObject(fitting, testCase, Object.assign({}, of, own))
+            tryCompare(one, "measured", 1400, 20000)
+            fresh.push(needs(one))
+        }
+        verify(fresh[0] !== fresh[1], "the look needs another room")
+        tryCompare(made, "measured", 1400, 20000)
+        for (const at of [0, 1, 0, 1]) {
+            made.measured = -1
+            Object.assign(made, at ? row.other : row.one)
+            tryCompare(made, "measured", 1400, 20000)
+            compare(needs(made), fresh[at])
+        }
     }
     Component {
         id: fitting

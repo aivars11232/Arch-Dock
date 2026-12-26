@@ -72,7 +72,9 @@ the branch.
   arch is whole (`iconStart`, `iconEnd` of `barWidgetRoom`); on every other
   panel, flat or 3D, the band is laid to the inner side of the icons' line
   (`DecorationJob.leaning`), and its ends run on until the first and last
-  arch are whole.
+  arch are whole. A closed frame hardly wider than the band (a grid of one row,
+  one icon) stays on the line, for its two sides would meet; and with an icon on
+  a sharp corner (a star, a triangle) all go in a little less.
 - **Widgets** stand in the band itself (`DecorationJob.bandAcross`: a narrow
   place of its body, away from icons and ends, clear of its rim), not as high
   as its arches or curls reach, and end where it comes to a point (`clearStart`,
@@ -85,9 +87,16 @@ the branch.
 - The buttons' holds are whole pixels, kept until they are out by more than one
   (`buttonHolds`): a look drawn anew round icons a tenth of a pixel away held
   them a tenth of a pixel differently, and the bar drew itself for ever.
+- **A bar that fits what it holds comes to rest**: the room a look needs at its
+  ends depends on where its waves and curls lie, so on the bar's length, and
+  that on the room. `DecorationBaker::keepRoom` gives the larger one as long as
+  the bar is about as long as it was then and holds the same (`holds`, set from
+  `PanelScene.barOrder`; `DecorationJob.alongABar` names the look).
 
 Tests: tst_PanelButtons (every look: places, nothing cut off, edges, one at
 each end or together, wands, the buttons coming out), tst_DecorationReach,
+`test_aBarThatFitsComesToRest`, `test_aBarGivesRoomBack` (tst_PanelButtons),
+`test_aNarrowFrameStaysWhole`, `test_anIconOnATipStaysInItsArch`,
 `test_noArchStandsBetweenIcons`, `test_eachIconHasItsOwnArch`,
 `test_aBarsIconsStandInsideItsLook`, `test_iconsOnAThinLookKeepTheirSize`,
 `test_barWidgetsStandInsideTheBandItself`, `test_barWidgetsEndBeforeAPointedEnd`,
@@ -222,7 +231,12 @@ click lets its others come out of it, in a line into the screen.
 - **Right-click on a bar's widget** opened the dock's menu on every Arch Dock
   bar: Plasma opens that of the first widget it finds under the pointer, and
   the dock lies under the whole bar. It now has a mask with the other widgets
-  left out (`dockMask`).
+  left out (`dockMask`), those that are buttons on the panel too.
+- **The window of the buttons' colours** keeps the bar shown like a popup, but
+  is no menu (`barSettingsOpen`, `menuOpen` in the dock's `main.qml`): Panel
+  Studio's profiles do not wait for it to be closed.
+- The buttons that have come out go when the bar moves the one they belong to
+  (`HiltButtons.leaveBehind`).
 - **Testing**: Plasma's session module acts on the real session over the system
   bus, even from a private desktop. The buttons are only ever clicked with a
   stand-in for it, on a desktop without a system bus.
@@ -245,6 +259,8 @@ Tests: `test_whatStandsOnAHiltIsAPartOfIt`,
 (tst_DecorationScene), `test_aWaveIsSeenOnce`, `test_plainFirstThenFiner`
 (tst_PanelDecoration2D), all of tst_ContourLines, `aFriezeRunsAlongThePanel`,
 `aThickBandShowsNoLineInItsPicture`, `aRodRunsOnWhereItsEndIsHidden`,
+`test_theyGoWhenTheirButtonIsMoved`, `test_theKeyboardLetsGoOfThem`
+(tst_BarView), `test_aBladesButtonsAreDrawnOnce` (tst_PanelDecoration2D),
 `averagedPicturesStayWhereTheyAre`,
 `aCutOutPictureEndsAtItsSides`, `lightRunsOverWhatStaysAsItIs`,
 `aShadowIsGoneBeforeTheWindowEnds` (DecorationLightingTest),

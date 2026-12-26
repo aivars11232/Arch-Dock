@@ -23,6 +23,7 @@ CustomMaterial {
     property real lightFlicker: light ? light.flicker : 0
     property real lightSeed: light ? light.seed : 0
     property real lightSpacing: light ? light.lineSpacing : 2.2
+    property real lightFinerPixels: light ? light.finerPixels : 1
     property real lightBrightness: light ? light.brightness : 1
     // How much of what lies behind it the light hides: its colours stay as
     // strong as the look's on any desktop.

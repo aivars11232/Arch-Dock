@@ -18,6 +18,8 @@ CustomMaterial {
     // The scan lines' spacing in the view's pixels, and how bright it is:
     // past 1 the view's glow spreads its light round it.
     property real lineSpacing: 2.2
+    // How many of those lie where one does on a display that is not scaled.
+    property real finerPixels: 1
     property real brightness: 1.3
 
     shadingMode: CustomMaterial.Unshaded

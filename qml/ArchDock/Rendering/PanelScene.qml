@@ -2525,6 +2525,12 @@ Item {
         const side = Math.max(0, (surfaceSpanThickness - surfaceBand) / 2)
         return ({ start: surfaceBand / 2, end: surfaceBand / 2, sideStart: side, sideEnd: side })
     }
+    // What stands along the bar, in its order: its widgets and its groups of
+    // icons. What stands first decides how much room the look's end needs.
+    readonly property string barOrder: !inBar ? "" : (barWidgetSpans || []).map(function(span) { return ["-", Number(span[0])] })
+        .concat(barGroups.map(function(group) { return [String(group.id), Number((segmentPlaces || ({}))[group.id])] }))
+        .filter(function(own) { return isFinite(own[1]) }).sort(function(a, b) { return a[1] - b[1] })
+        .map(function(own) { return own[0] }).join(" ")
     // In a bar, the bar's own window inside the surface's box, which a
     // decoration keeps inside: its ends at the bar's ends and its band no
     // deeper than the bar. This scene is deeper than the bar (room for
@@ -2536,8 +2542,8 @@ Item {
         if (!inBar || !surfaceSpanned || skinSpansBar || !panelDecoration.length) return null
         const box = surfaceBox, inset = surfaceLineInset, deep = surfaceSpanThickness, toEdge = barFit ? barFit.toEdge : 0
         return verticalLayout
-            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset), toEdge: toEdge, near: barNear })
-            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep, toEdge: toEdge, near: barNear })
+            ? ({ x: (box.width - deep) / 2, y: inset, width: deep, height: Math.max(1, box.height - 2 * inset), toEdge: toEdge, near: barNear, holds: barOrder })
+            : ({ x: inset, y: (box.height - deep) / 2, width: Math.max(1, box.width - 2 * inset), height: deep, toEdge: toEdge, near: barNear, holds: barOrder })
     }
     // The room a dock standing at a bar's end keeps there: its own padding
     // keeps its icons clear of a round end, not of a skin's ends.
@@ -2602,7 +2608,7 @@ Item {
         return ({ places: (place.pieces || [place.at]).map(function(at) {
                       return turnedRound ? length - from - at * half : from + at * half }),
                   size: Number(place.size) * half,
-                  look: { decoration: panelDecoration, choices: decorationChoices, halfWidth: half, opacity: panelOpacity,
+                  look: { decoration: panelDecoration, choices: decorationChoices, halfWidth: half, size: Number(place.size) * half, opacity: panelOpacity,
                           still: reducedMotion, hologram: buttonHologram } })
     }
     // What draws a holographic panel as light, for the buttons that come out

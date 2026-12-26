@@ -32,7 +32,7 @@ void MAIN()
     vec3 seen = facing < 0.0 ? -normal : normal;
     float rim = pow(max(0.0, 1.0 - abs(facing)), 3.0);
     float change = length(vec2(dFdx(lum), dFdy(lum)));
-    float inner = clamp(change * 7.0, 0.0, 1.0) * (1.0 - farSide);
+    float inner = clamp(change * finerPixels * 7.0, 0.0, 1.0) * (1.0 - farSide);
     float outer = rim;
     // The light: from above the eye, a little to its left.
     vec3 forward = normalize(CAMERA_DIRECTION);

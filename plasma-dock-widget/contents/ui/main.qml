@@ -391,7 +391,7 @@ PlasmoidItem {
         dragInProgress: entryDragActive || panelDropActive,
         popupOpen: presentationController.popupOpen || presentationController.windowPreviewOpen,
         // A hover preview gives way to the wheel; a folder or menu does not.
-        modalPopupOpen: presentationController.popupOpen,
+        modalPopupOpen: menuOpen,
         rendererFallback: "",
         presentationState: presentationController.surfaceState,
         transitionState: presentationController.transitionState,
@@ -554,6 +554,11 @@ PlasmoidItem {
     // being moved along it.
     property bool barPointerInside: false
     property bool barWidgetOpen: false
+    // Set by the bar: the window of its buttons' colours is open. That keeps
+    // the bar open too, but it is no menu: the dock moves on under the pointer,
+    // and nothing done in Panel Studio has to wait for it.
+    property bool barSettingsOpen: false
+    readonly property bool menuOpen: entryMenuOpen || (drawsBarSurface && barWidgetOpen && !barSettingsOpen)
     property bool barWidgetMoving: false
     // Read by the bar: the pointer opens this dock where it touches the bar.
     readonly property bool barOpensToPointer: drawsBarSurface && opensOnHover
@@ -1294,7 +1299,7 @@ PlasmoidItem {
     readonly property var reportedGuards: ({
         pointerInside: presentationController.pointerInside,
         revealZoneActive: presentationController.revealZoneActive,
-        popupOpen: presentationController.popupOpen || presentationController.windowPreviewOpen,
+        popupOpen: root.menuOpen || presentationController.windowPreviewOpen,
         dragActive: presentationController.dragActive,
         keyboardFocus: presentationController.keyboardFocus,
         editMode: presentationController.editMode

@@ -55,6 +55,10 @@ class DecorationBaker : public QObject
     // { out, in }: the room across the band an edge panel has; the band is
     // drawn narrower if the decoration would not fit. Unset: as asked.
     Q_PROPERTY(QVariant fit READ fit WRITE setFit NOTIFY inputChanged)
+    // What stands along a bar, in its order: with other things on it, or in
+    // another order, what the look's ends need is measured anew (keepRoom).
+    // The pictures are the same.
+    Q_PROPERTY(QString holds READ holds WRITE setHolds NOTIFY inputChanged)
     // { x, y, width, height, fade }: the window the panel is seen through;
     // the pictures fade out at its edge. Unset: no window.
     Q_PROPERTY(QVariant clip READ clip WRITE setClip NOTIFY inputChanged)
@@ -203,6 +207,8 @@ public:
     void setEnds(qreal ends);
     QVariant fit() const { return m_fit; }
     void setFit(const QVariant &fit);
+    QString holds() const { return m_holds; }
+    void setHolds(const QString &holds);
     QVariant clip() const { return m_clip; }
     void setClip(const QVariant &clip);
     QVariant outline() const { return m_outline; }
@@ -314,11 +320,11 @@ private:
     // A bar as long as what it holds starts that where its look's ends let it,
     // and at another length they lie otherwise: it would go to and fro between
     // two lengths for ever. What once needed more room keeps it while the bar
-    // is about as long as it was then.
+    // is about as long as it was then and holds the same.
     void keepRoom(Fitted &fitted, Places &places);
 
     QUrl m_directory;
-    QString m_decoration;
+    QString m_decoration, m_holds;
     QVariant m_decorationData, m_path, m_iconPlaces, m_choices, m_fit, m_clip, m_outline;
     qreal m_halfWidth = 24;
     bool m_animated = true;
@@ -351,8 +357,15 @@ private:
     {
         qreal given = 0, length = 0;
     };
-    QString m_roomsOf;
-    std::array<Room, 6> m_rooms;
+    struct Rooms
+    {
+        QString of;
+        qreal length = 0;
+        std::array<Room, 6> room;
+    };
+    // Those of the last few looks and orders, the latest first: while a bar is
+    // laid out anew its order may be another for a moment.
+    QList<Rooms> m_rooms;
     QVariantList m_buttonPictures;
     QString m_error;
     QList<ArchDock::DecorationBake> m_frames;
