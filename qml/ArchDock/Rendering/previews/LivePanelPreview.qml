@@ -73,12 +73,42 @@ Item {
         return isFinite(value) && value > 0 ? value : 0
     }
     // How thick it is: a Plasma panel grows for a decoration that rises past
-    // its band, up to half its screen, as Arch Dock makes it.
+    // its band, up to half its screen, as Arch Dock makes it; a bar for its
+    // widgets and for icons that hang from its look, as far as its host lets it
+    // (BarLayout's grownThickness).
     readonly property real drawnThickness: {
+        if (edgeHost === "bar") {
+            const most = Math.max(Math.floor(edgeThickness * 1.7), drawnMode === "vertical" ? 135 : 120)
+            return edgeThickness > 0 ? Math.max(edgeThickness, Math.min(barWanted, most)) : 0
+        }
         const wanted = edgeHost === "plasma" && edgeThickness > 0 ? panelScene.thicknessWanted : 0
         const definition = panelDefinition || ({})
         const across = Number((drawnMode === "vertical" ? definition.screenWidth : definition.screenHeight) || 0)
         return Math.max(edgeThickness, across > 0 ? Math.min(wanted, Math.floor(across / 2)) : wanted)
+    }
+    // How thick the bar's look asks it to be: taken once the scene knows, which
+    // is told how thick the bar is.
+    property real barWanted: 0
+    Binding {
+        target: root
+        property: "barWanted"
+        value: root.drawsBar ? panelScene.barThicknessWanted : 0
+        delayed: true
+    }
+    // Whether the bar holds a widget that stands inside its look, as the bar
+    // itself tells: not its launcher and spacers, nor, on a look or a theme,
+    // the first power button and user switcher, which are parts of that.
+    readonly property bool barHoldsWidgets: {
+        if (!drawsBar)
+            return false
+        const bare = ["", "kickoff", "kicker", "kickerdash", "panelspacer", "marginsseparator"]
+        const parts = panelScene.wearsDecoration || panelScene.skinSpansBar ? ["lock_logout", "userswitcher"] : []
+        return Array.from((panelDefinition || ({})).barWidgets || []).some(function(widget) {
+            const name = (String(widget).split(":")[1] || "").replace("org.kde.plasma.", ""), part = parts.indexOf(name)
+            if (part >= 0)
+                parts.splice(part, 1)
+            return part < 0 && bare.indexOf(name) < 0
+        })
     }
     // The dock's own row, from the panel's settings alone, as the dock widget
     // lays an edge panel's row out: its cell, and the room it keeps round its
@@ -471,7 +501,8 @@ Item {
             panelLength: root.edgeHost === "plasma" && root.drawsEdgePanel
                 && (root.panelDefinition || ({})).dynamic === false
                 ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
-            surfaceSpanThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
+            surfaceSpanThickness: root.edgeHost === "bar" ? root.drawnThickness : 0
+            barHasWidgets: root.barHoldsWidgets
             surfaceSpanBefore: hiltDrawnAtEnd ? 0 : root.barHiltRoom
             surfaceSpanAfter: hiltDrawnAtEnd ? root.barHiltRoom : root.barHiltEndRoom
             segmentPlaces: root.barGroupPlaces
@@ -503,7 +534,7 @@ Item {
             panelDecorated: panelScene.wearsDecoration
             screenEdge: panelScene.screenEdge
             standsOnPanel: true
-            panelThickness: panelScene.freeHost ? 0 : root.edgeThickness > 0 ? root.edgeThickness
+            panelThickness: panelScene.freeHost ? 0 : root.edgeThickness > 0 ? (root.drawsBar ? root.drawnThickness : root.edgeThickness)
                 : panelScene.verticalLayout ? panelScene.width : panelScene.height
             tileShape: String(root.iconValue(
                 "shape", "iconShape", "rounded"))

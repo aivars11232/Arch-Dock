@@ -239,11 +239,13 @@ const symbolsOf = [
     [/^(kdeconnect|phone|smartphone)/, () => "phone"],
     [/^(printer|document-print)/, () => "printer"],
     [/^(update-|software-update|system-software-update|plasmadiscover)/, () => "update"],
-    [/^(input-keyboard|input-caps|input-num|keyboard)/, () => "keyboard"],
-    [/^input-touchpad/, () => "touchpad"],
+    // (Which lock is on, a virtual keyboard or a touchpad switched off, and a
+    // camera that is not filming are told by Plasma's own icons, which stay.)
+    [/^(input-keyboard(?!-virtual-)|keyboard)/, () => "keyboard"],
+    [/^input-touchpad(?!-off)/, () => "touchpad"],
     [/^(arrow|go|pan)-up$/, () => "up"], [/^(arrow|go|pan)-down$/, () => "down"],
     [/^(arrow|go|pan)-(left|previous)$|^go-previous$/, () => "left"], [/^(arrow|go|pan)-(right|next)$|^go-next$/, () => "right"],
-    [/^camera/, () => "camera"],
+    [/^camera(?!-(off|ready))/, () => "camera"],
     [/^(system-lock-screen|object-locked|lock)$/, () => "lock"],
     [/^(security-|firewall)/, () => "shield"],
     [/^system-shutdown$/, () => "power"], [/^(system-reboot|view-refresh)$/, () => "restart"], [/^system-log-out$/, () => "leave"],

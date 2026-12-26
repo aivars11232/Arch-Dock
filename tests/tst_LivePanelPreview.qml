@@ -505,10 +505,35 @@ TestCase {
             tryVerify(function() { return scene.barButtonsPast > 1 }, 30000, edge)
             const down = edge === "left" || edge === "right", away = edge === "left" || edge === "top" ? 1 : -1
             // Across, the panel and what hangs past it; along, all that is drawn.
-            const box = scene.surfaceBox, shown = scene.effectBounds, deep = 76 + scene.barButtonsPast
-            insidePreview(preview, scene, down ? Qt.rect(box.x + box.width / 2 - (away > 0 ? 38 : deep - 38), shown.y, deep, shown.height)
-                                               : Qt.rect(shown.x, box.y + box.height / 2 - (away > 0 ? 38 : deep - 38), shown.width, deep), edge)
+            const box = scene.surfaceBox, shown = scene.effectBounds, thick = preview.drawnThickness, deep = thick + scene.barButtonsPast
+            insidePreview(preview, scene, down ? Qt.rect(box.x + box.width / 2 - (away > 0 ? thick / 2 : deep - thick / 2), shown.y, deep, shown.height)
+                                               : Qt.rect(shown.x, box.y + box.height / 2 - (away > 0 ? thick / 2 : deep - thick / 2), shown.width, deep), edge)
         }
+    }
+
+    // A bar's picture grows as the bar does: for icons that hang from its look,
+    // and for its widgets; not with that switched off.
+    function test_barPictureGrowsAsTheBarDoes() {
+        failOnWarning(/Binding loop detected/)
+        for (const edge of ["top", "bottom", "left", "right"]) {
+            const preview = createEdgePreview(edge, "bar", { panelDecoration: "oak-branch" }), scene = preview.panelSceneItem
+            tryVerify(function() { return preview.drawnThickness > 100 }, 10000, edge)
+            compare(preview.drawnThickness, Math.min(scene.barThicknessWanted, edge === "left" || edge === "right" ? 135 : 129))
+            compare(scene.surfaceSpanThickness, preview.drawnThickness)
+            verify(scene.barFit.icon > 0.9 * scene.iconSize, edge + ": icons of " + scene.barFit.icon)
+            preview.panelDefinition = edgeDefinition(edge, { panelDecoration: "oak-branch", barGrows: false })
+            tryCompare(preview, "drawnThickness", 76)
+            verify(scene.barFit.icon < 0.8 * scene.iconSize, edge)
+        }
+        const clock = "w3:org.kde.plasma.digitalclock", power = "w4:org.kde.plasma.lock_logout"
+        const plain = createEdgePreview("bottom", "bar", { panelDecoration: "wizard-emerald", barWidgets: ["w1:org.kde.plasma.kickoff", power, "dock"] })
+        verify(!plain.barHoldsWidgets)
+        compare(plain.panelSceneItem.barHolds, 0)
+        plain.panelDefinition = edgeDefinition("bottom", { panelDecoration: "wizard-emerald", barWidgets: ["dock", clock] })
+        verify(plain.barHoldsWidgets)
+        tryVerify(function() { return plain.drawnThickness > 76 && plain.drawnThickness <= 129 }, 10000)
+        plain.panelDefinition = edgeDefinition("bottom", { barWidgets: [power, "dock"] })
+        verify(plain.barHoldsWidgets, "on a plain bar a power button stands on glass")
     }
 
     // A side panel's picture asks for its length; a top or bottom panel's, a

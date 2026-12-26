@@ -647,6 +647,9 @@ Handle place (`panelDecorationHandlePlace`: 0 to 1 along the panel).
 - Panel Studio's picture of a bar (`LivePanelPreview`: `barHiltRoom`,
   `barGroupPlaces`) leaves the hilt its room as the bar does: before the icons,
   after them, or between them.
+- That picture is as thick as the bar grows (`drawnThickness`, `barWanted`,
+  `barHoldsWidgets`; the host's rule is `BarLayout::grownThickness`). Test:
+  `test_barPictureGrowsAsTheBarDoes`.
 
 Tests: `test_aHiltAtThePanelsOtherEnd`, `test_theEndsOfALine`,
 `test_whereAHiltLies`, `test_aHiltSlidAlongABar` (tst_DecorationScene),

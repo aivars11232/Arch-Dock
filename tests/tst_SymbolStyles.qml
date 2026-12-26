@@ -36,6 +36,11 @@ TestCase {
             ["weather-showers-scattered-day", "rain"], ["weather-storm", "storm"], ["media-playback-playing-symbolic", "play"],
             ["system-lock-screen", "lock"], ["system-shutdown-symbolic", "power"], ["system-reboot", "restart"], ["system-reboot-symbolic", "restart"],
             ["system-log-out-symbolic", "leave"], ["system-switch-user", "user"], ["system-suspend", "sleep"], ["system-suspend-hibernate", "hibernate"],
+            ["camera-on-symbolic", "camera"], ["input-keyboard-symbolic", "keyboard"], ["input-touchpad-on", "touchpad"],
+            // Plasma's own icon tells these from the ones above.
+            ["camera-off-symbolic", ""], ["camera-ready-symbolic", ""], ["input-caps-on-symbolic", ""], ["input-num-on-symbolic", ""],
+            ["input-combo-on-symbolic", ""], ["input-keyboard-virtual-off-symbolic", ""], ["input-keyboard-virtual-show-symbolic", ""],
+            ["input-touchpad-off", ""],
             // No style has these: they stay what they are.
             ["firefox", ""], ["org.kde.dolphin", ""], ["battery-profile-performance-symbolic", ""], ["", ""]
         ].map(function(row) { return { tag: row[0] || "none", icon: row[0], symbol: row[1] } })
