@@ -302,6 +302,75 @@ TestCase {
         verify(DecorationJob.measurements.length <= 12)
     }
 
+    // A bar that fits what it holds is as long as that and the room its look
+    // needs at its ends, and drawn at that length the look may need another.
+    // It comes to rest all the same.
+    function test_aBarThatFitsComesToRest_data() {
+        return [["frost-crystal", 317, true], ["dragon-scale", 317, true], ["owl-feather", 300, false], ["serpent-coil", 333, true],
+                ["raptor-hull", 317, false], ["alien-vents", 333, false]].map(function(own) {
+            return { tag: own[0] + (own[2] ? "" : ", no buttons"), id: own[0], content: own[1], pieces: own[2] ? both : null } })
+    }
+    function test_aBarThatFitsComesToRest(row) {
+        const made = createTemporaryObject(fitting, testCase, { decoration: row.id, long: row.content + 80, choices: { hiltPieces: row.pieces } })
+        const lengths = []
+        for (let next = made.long; lengths.length < 12 && next !== lengths[lengths.length - 1];) {
+            lengths.push(next)
+            made.long = next
+            tryCompare(made, "measured", next, 20000)
+            // (A clock's width goes with the height it is given.)
+            next = Math.ceil(margin + Math.max(26, made.clearStart) + row.content + 1.6 * Math.max(24, made.reachIn + made.reachOut)
+                             + Math.max(26, margin + made.clearEnd))
+        }
+        verify(lengths.length < 12, "it goes on for ever: " + lengths.join(", "))
+        const values = function(from) { return JSON.stringify([from.clearStart, from.clearEnd, from.reachIn, from.reachOut, from.buttons && from.buttons.hold]) }
+        // In other colours it stays as it is.
+        const kept = values(made)
+        made.measured = -1
+        made.choices = { hiltPieces: row.pieces, main: "#ff8800", palette: ["#20d060"] }
+        tryCompare(made, "measured", made.long, 20000)
+        compare(values(made), kept)
+        // Much longer it is measured as one that was never shorter.
+        const long = made.long + 400
+        made.long = long
+        const other = createTemporaryObject(fitting, testCase, { decoration: row.id, long: long, choices: { hiltPieces: row.pieces } })
+        tryCompare(made, "measured", long, 20000)
+        tryCompare(other, "measured", long, 20000)
+        compare(values(made), values(other))
+    }
+    Component {
+        id: fitting
+        DecorationBaker {
+            property int long: 400
+            // How long it was when it was drawn last.
+            property int measured: -1
+            readonly property real toEdge: DecorationReach.barFit(decoration, 24 * 1.7, testCase.thick).toEdge
+            directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
+            path: ({ points: [...Array(25).keys()].map(k => ({ x: testCase.margin + k / 24 * (long - 2 * testCase.margin), y: testCase.thick / 2 + toEdge })),
+                     closed: false, within: true, outward: { x: 0, y: -1 } })
+            halfWidth: 26
+            fit: ({ out: testCase.thick / 2 - testCase.margin + toEdge, in: testCase.thick / 2 - testCase.margin - toEdge })
+            scale: 0.2
+            animated: false
+            onBaked: measured = long
+        }
+    }
+
+    // On a look whose lights go through all colours a button keeps its own, as
+    // those that come out of it do.
+    function test_aButtonsLightKeepsItsColour() {
+        const from = asked("alien-chassis-dark", "bottom", { hiltPieces: [both[0], Object.assign({ symbolColour: "#ff0000" }, both[1])] })
+        const colours = function(phase) {
+            const lights = { buttons: [], look: [] }
+            for (const e of together(JSON.parse(DecorationJob.sceneText(from.text, phase, from.half))).elements)
+                if (e.glow || e.emissive > 0) lights[e.owner === undefined ? "look" : "buttons"].push([e.glow, e.albedo && e.albedo.colour])
+            return lights
+        }
+        const first = colours(0), later = colours(0.3)
+        verify(first.buttons.length > 0 && first.look.length > 0)
+        compare(JSON.stringify(later.buttons), JSON.stringify(first.buttons))
+        verify(JSON.stringify(later.look) !== JSON.stringify(first.look), "the look's own go on")
+    }
+
     // The power widget's others come out of its button in a line, as pieces of
     // the look, joined under their symbols where they hold to each other.
     function test_theOthersComeOutOfIt_data() { return looks.map(function(id) { return { tag: id, id: id } }) }

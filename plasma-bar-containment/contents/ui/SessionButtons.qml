@@ -223,6 +223,8 @@ Item {
         property string key: ""
         function choose(button) {
             key = button
+            // A new one each time: it says nothing of the icon it said last.
+            active = false
             active = true
             item.open()
         }

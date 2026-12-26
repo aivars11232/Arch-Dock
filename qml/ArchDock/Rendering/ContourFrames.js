@@ -1487,7 +1487,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     const room = interval[1] - interval[0]
                     if (room < halfWidth * 0.6) continue
                     const w = room * (0.45 + 0.35 * hash(index, seed)), h = 0.5 + 0.5 * hash(index, seed + 1)
-                    const cs = interval[0] + room * (0.25 + 0.5 * hash(index, seed + 2)), ct = (hash(index, seed + 3) - 0.5) * 0.6
+                    const cs = clamp(interval[0] + room * (0.25 + 0.5 * hash(index, seed + 2)), interval[0] + w / 2, interval[1] - w / 2)
+                    const ct = (hash(index, seed + 3) - 0.5) * 0.6
                     result.push({ kind: line.kind, closed: true, width: width, colour: colour, cap: "butt",
                                   points: [[cs - w / 2, ct - h / 2], [cs + w / 2, ct - h / 2], [cs + w / 2, ct + h / 2], [cs - w / 2, ct + h / 2]] })
                     if (hash(index, seed + 4) < 0.6)

@@ -599,7 +599,9 @@ Item {
                 ButtonPictures {
                     objectName: "panel-decoration-scroll"
                     anchors.fill: parent
+                    // (A blade's hilt has none: its pictures are all buttons.)
                     first: decorationBaker.buttons ? decorationBaker.buttons.pieces.length : 0
+                    count: decorationBaker.buttons ? Math.max(0, decorationBaker.buttonPictures.length - first) : 0
                     baker: decorationBaker
                     visible: !root.scrollGrows
                     level: root.drawnLevel

@@ -520,6 +520,22 @@ TestCase {
         compare(applet.enabled, true)
     }
 
+    // The one the keyboard was on is let go of as they go: nothing of it moves
+    // on out of sight.
+    function test_theKeyboardLetsGoOfThem() {
+        const made = makePower(), session = made.session
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), drawing = find(window.contentItem, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        keyClick(Qt.Key_Up)
+        compare(drawing.pointed, 0)
+        keyClick(Qt.Key_Escape)
+        tryCompare(window, "visible", false)
+        compare(drawing.pointed, -1)
+    }
+
     // A power widget with one button shown is that button, and acts itself.
     function test_aSinglePowerButtonIsItself() {
         const made = makePower({ names: ["requestShutDown"] }), session = made.session

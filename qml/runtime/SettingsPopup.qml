@@ -1778,7 +1778,7 @@ Window {
                     qsTr("They are not gone: click the light at the wand's tip and it makes them, then click the one you want. Click the light again and they go back.") + " " + menu));
             else if (byKey.panelDecorationHandleSide)
                 rows.push(readOnlyRow(qsTr("Launcher or power button"), qsTr("The wand's light"),
-                    qsTr("It is not gone: the light at the wand's tip is the button. Click the light to use it.")));
+                    qsTr("It is not gone: the light at the wand's tip is the button. Click the light to use it; where it makes more than one button, click the one you want.")));
             add("panelDecorationHandleSide", { label: qsTr("Light at"),
                 options: [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }],
                 description: qsTr("The end the wand's light is at. You can also take hold of it on the panel and slide it to the other end.") });

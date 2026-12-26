@@ -159,11 +159,14 @@ function cutBack(path, slots, start, end) {
 // What was measured last, by what it was measured for: a decoration's every
 // frame is laid out the same, and so it is in any other colours.
 const colourChoices = ["main", "light", "mainFinish", "lightFinish", "hue", "saturation", "brightness", "colour", "symbolColour"]
+function choicesBut(choices, left) {
+    return JSON.stringify(choices || ({}), function(name, value) {
+        return value === null || left.indexOf(name) >= 0 ? undefined : value })
+}
 var measurements = []
 function measured(kind, input, halfWidth, measure) {
     const key = JSON.stringify([kind, halfWidth, input.decoration, input.path, input.slots, input.ends, input.fit])
-        + JSON.stringify(input.choices || ({}), function(name, value) {
-            return value === null || colourChoices.indexOf(name) >= 0 ? undefined : value })
+        + choicesBut(input.choices, colourChoices)
     const known = measurements.filter(function(m) { return m.key === key })[0] || { key: key, value: measure() }
     measurements = [known].concat(measurements.filter(function(m) { return m !== known })).slice(0, 12)
     return known.value
@@ -358,6 +361,18 @@ function fitted(input, halfWidth) {
              designedOut: reach.out / halfWidth, designedIn: reach.in / halfWidth }
 }
 
+// What a look along a bar was measured for but the bar's length and the look's
+// colours, and that length: the baker keeps by it the room the look once
+// needed (DecorationBaker.keepRoom).
+function alongABar(input, halfWidth) {
+    const path = input.path, points = path.points
+    if (path.within !== true || path.closed === true) return ({})
+    let length = 0
+    for (let i = 1; i < points.length; ++i) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+    return { look: JSON.stringify([halfWidth, input.decoration, path.outward, input.fit])
+                 + choicesBut(input.choices, colourChoices.concat(["palette", "metal", "material"])), length: length }
+}
+
 // What the baker needs before the frames: how many there are (0 for a still
 // decoration), the loop's length in seconds, and how it is drawn there.
 function prepare(text) {
@@ -368,7 +383,8 @@ function prepare(text) {
     const halfWidth = Math.max(1, Number(input.halfWidth) || 24)
     const frames = input.animated ? Scene.motionFrames(decoration) : 0
     return JSON.stringify(Object.assign({ frames: frames, loop: frames ? Scene.motionLoop(decoration) : 0 },
-        input.fit ? measured("fit", input, halfWidth, function() { return fitted(input, halfWidth) })
+        input.fit ? Object.assign(alongABar(input, halfWidth),
+                                  measured("fit", input, halfWidth, function() { return fitted(input, halfWidth) }))
             : { halfWidth: halfWidth, reachOut: 0, reachIn: 0, clearStart: 0, clearEnd: 0, designedOut: 0, designedIn: 0 }))
 }
 

@@ -193,6 +193,7 @@ Window {
         }
         function stop() {
             slide.stop()
+            chosen = -1
             pointed = -1
             pressed = -1
             drawing.outFrom = 0

@@ -1102,7 +1102,8 @@ function scene(decoration, path, halfWidth, slots, options) {
         for (const element of elements) {
             const lit = element.emissive > 0 || element.glow || element.lens || element.flame
             const picture = element.albedo && element.albedo.strip
-            if (motion.cycle !== undefined && lit && !picture) {
+            // (Not a button's: those that come out of it stand still, in its colour.)
+            if (motion.cycle !== undefined && lit && !picture && element.owner === undefined) {
                 const share = motion.cycle / (2 * Math.PI)
                 if (element.glow) element.glow = turnHue(element.glow, share)
                 if (element.lens) element.lens.colour = turnHue(element.lens.colour, share)

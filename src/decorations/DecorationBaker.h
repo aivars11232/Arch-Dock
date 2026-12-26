@@ -15,6 +15,7 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+#include <array>
 #include <atomic>
 #include <memory>
 
@@ -173,6 +174,10 @@ public:
         qreal reachIn = 0, reachOut = 0;
         qreal clearStart = 0, clearEnd = 0;
         qreal designedIn = 0, designedOut = 0;
+        // Along a bar: what it was measured for but the bar's length and the
+        // colours, and that length.
+        QString look;
+        qreal length = 0;
     };
 
     explicit DecorationBaker(QObject *parent = nullptr);
@@ -306,6 +311,11 @@ private:
     void takeNewSettings();
     void setBusy(bool busy);
     void clearPictures(const QString &error);
+    // A bar as long as what it holds starts that where its look's ends let it,
+    // and at another length they lie otherwise: it would go to and fro between
+    // two lengths for ever. What once needed more room keeps it while the bar
+    // is about as long as it was then.
+    void keepRoom(Fitted &fitted, Places &places);
 
     QUrl m_directory;
     QString m_decoration;
@@ -334,6 +344,15 @@ private:
     qreal m_loop = 0;
     Fitted m_fitted;
     Places m_places;
+    // The room given at the ends, across the band and to the buttons (keepRoom;
+    // more of it is a larger number), and how long the bar was when it last had
+    // to be more (0: never yet).
+    struct Room
+    {
+        qreal given = 0, length = 0;
+    };
+    QString m_roomsOf;
+    std::array<Room, 6> m_rooms;
     QVariantList m_buttonPictures;
     QString m_error;
     QList<ArchDock::DecorationBake> m_frames;

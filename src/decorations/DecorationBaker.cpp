@@ -578,7 +578,8 @@ void bake(ArchDock::DecorationScripts &scripts, Request request)
                    prepared.value(QLatin1String("reachIn")).toDouble(), prepared.value(QLatin1String("reachOut")).toDouble(),
                    prepared.value(QLatin1String("clearStart")).toDouble(), prepared.value(QLatin1String("clearEnd")).toDouble(),
                    prepared.value(QLatin1String("designedIn")).toDouble(),
-                   prepared.value(QLatin1String("designedOut")).toDouble()};
+                   prepared.value(QLatin1String("designedOut")).toDouble(),
+                   prepared.value(QLatin1String("look")).toString(), prepared.value(QLatin1String("length")).toDouble()};
     if (request.relief) return makeSolid(job, request, loop.fitted.halfWidth, cancelled);
     loop.outline = outlineOf(
         QJsonDocument::fromJson(request.input.toUtf8()).object().value(QLatin1String("outline")));
@@ -764,6 +765,7 @@ void DecorationBaker::clearPictures(const QString &error)
     m_loop = 0;
     m_fitted = {};
     m_places = {};
+    m_roomsOf.clear();
     m_surface.reset();
     m_solid.reset();
     m_tubes.reset();
@@ -850,6 +852,36 @@ void DecorationBaker::start()
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }
 
+void DecorationBaker::keepRoom(Fitted &fitted, Places &places)
+{
+    const bool known = !fitted.look.isEmpty() && fitted.look == m_roomsOf;
+    if (!known) m_rooms = {};
+    m_roomsOf = fitted.look;
+    if (fitted.look.isEmpty()) return;
+    QVariantMap buttons = places.buttons.toMap(), hold = buttons.value(QStringLiteral("hold")).toMap();
+    const QString start = QStringLiteral("start"), end = QStringLiteral("end");
+    std::array<qreal, 6> room{fitted.clearStart, fitted.clearEnd, -fitted.reachIn, -fitted.reachOut,
+                              hold.value(start).toReal(), hold.value(end).toReal()};
+    for (std::size_t k = 0; k < room.size(); ++k)
+    {
+        Room &kept = m_rooms[k];
+        if (known && room[k] > kept.given)
+            kept.length = fitted.length;
+        else if (kept.length > 0 && std::abs(fitted.length - kept.length) <= 6 * m_halfWidth)
+            room[k] = kept.given;
+        kept.given = room[k];
+    }
+    fitted.clearStart = room[0];
+    fitted.clearEnd = room[1];
+    fitted.reachIn = -room[2];
+    fitted.reachOut = -room[3];
+    if (hold.isEmpty()) return;
+    hold.insert(start, room[4]);
+    hold.insert(end, room[5]);
+    buttons.insert(QStringLiteral("hold"), hold);
+    places.buttons = buttons;
+}
+
 void DecorationBaker::acceptFrame(int generation, int index, int count, qreal loop, const Fitted &fitted,
                                   const Places &places, const ArchDock::DecorationBake &bake, Pass pass)
 {
@@ -878,6 +910,7 @@ void DecorationBaker::acceptFrame(int generation, int index, int count, qreal lo
         m_loop = loop;
         m_fitted = fitted;
         m_places = places;
+        keepRoom(m_fitted, m_places);
         m_error.clear();
     }
     else if (index != frames.size())

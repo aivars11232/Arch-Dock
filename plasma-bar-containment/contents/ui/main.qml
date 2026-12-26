@@ -1147,6 +1147,8 @@ ContainmentItem {
             Loader {
                 id: launcherChooser
                 function choose() {
+                    // A new one each time: it says nothing of the icon it said last.
+                    active = false
                     active = true
                     item.open()
                 }

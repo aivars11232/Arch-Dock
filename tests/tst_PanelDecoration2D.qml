@@ -209,6 +209,23 @@ TestCase {
         verify(renderer.playing)
     }
 
+    // Each button on a blade's hilt is drawn once: by what moves it.
+    function test_aBladesButtonsAreDrawnOnce_data() { return [{ tag: "plasma-blade-blue" }, { tag: "twin-plasma-blade" }] }
+    function test_aBladesButtonsAreDrawnOnce(data) {
+        const geometry = rowGeometry(5)
+        const renderer = made({ decoration: data.tag, geometry: geometry, edge: "bottom", iconCentres: centresOn(geometry, 5), animated: false,
+                                choices: { hiltPieces: [{ icon: "start-here-kde", kind: "symbol", button: false },
+                                                        { icon: "system-shutdown", kind: "symbol", button: true }] } })
+        tryVerify(function() { return renderer.rendererReady && renderer.baker.buttonPictures.length === 2 }, 30000)
+        const drawn = function(item) {
+            let count = String(item.objectName).startsWith("button-picture-") ? 1 : 0
+            for (const child of item.children) count += drawn(child)
+            return count
+        }
+        tryVerify(function() { return drawn(renderer) > 0 })
+        compare(drawn(renderer), 2)
+    }
+
     // On a free panel, whose picture is not slid, a held hilt is drawn at each
     // gap it comes to; on an edge panel its picture goes with the pointer.
     function test_aHeldHiltIsDrawnWhereItIs() {

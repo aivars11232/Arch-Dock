@@ -53,6 +53,17 @@ TestCase {
         }
     }
 
+    // The rooms drawn on a map lie on it, however long it is.
+    function test_aMapsRoomsLieOnIt() {
+        const contour = DecorationCatalogue.decoration("wizards-map").contour
+        for (const to of [700, 1300, 1900, 2500]) {
+            const path = { points: [{ x: 0, y: 0 }, { x: to, y: 0 }], closed: false, outward: { x: 0, y: -1 } }
+            const rooms = ContourFrames.flatDecoration(contour, path, half, [], { step: 6 }).lines.filter(function(l) { return l.kind === "plan" && l.closed })
+            verify(rooms.length > 0)
+            for (const room of rooms) for (const p of room.points) verify(p.x >= 0 && p.x <= to, "at " + p.x.toFixed(0) + " of " + to)
+        }
+    }
+
     // A line beside the middle bends with the panel's shaped end: as far from
     // the edge there as along it, to the middle of the end.
     function test_aLineBendsWithTheEnd_data() {
