@@ -4,7 +4,7 @@ import ArchDock.Rendering 1.0
 import "../qml/ArchDock/Rendering/DecorationJob.js" as DecorationJob
 
 // The decoration scene builder (DecorationScene.js) in QML's own engine:
-// every decoration builds on a bar and on a ring, a moving one's loop meets
+// every decoration builds on a bar, a ring and a star, a moving one's loop meets
 // itself, each offers the colour settings it has, icons' places land where
 // the icons are, and stones are cut.
 TestCase {
@@ -25,14 +25,56 @@ TestCase {
         return { points: points, closed: true }
     }
 
-    function test_everyDecorationBuildsOnABarAndARing() {
+    // A panel with sharp corners: its path has a point at each and none between.
+    function pointed(points) {
+        const path = []
+        for (let k = 0; k < points; ++k) {
+            const a = 2 * Math.PI * k / points, far = points === 12 && k % 2 ? 95 : 165
+            path.push({ x: 300 + far * Math.sin(a), y: 300 - far * Math.cos(a) })
+        }
+        return { points: path, closed: true }
+    }
+
+    function test_everyDecorationBuildsOnEachPath_data() {
+        return [{ tag: "bar", path: bar() }, { tag: "ring", path: ring() }, { tag: "triangle", path: pointed(3) }, { tag: "star", path: pointed(12) }]
+    }
+    function test_everyDecorationBuildsOnEachPath(data) {
         verify(DecorationCatalogue.decorations.length >= 160)
         for (const decoration of DecorationCatalogue.decorations) {
-            for (const path of [bar(), ring()]) {
-                const scene = DecorationScene.scene(decoration, path, 26, [60, 240, 420, 600], { step: 4 })
-                verify(scene.elements.length > 0, decoration.id)
-                verify(scene.bounds.width > 0 && scene.bounds.height > 0, decoration.id)
+            const scene = DecorationScene.scene(decoration, data.path, 26, [60, 240, 420, 600], { step: 4 })
+            verify(scene.elements.length > 0, decoration.id)
+            // (One dot without a size leaves the whole picture without one.)
+            verify(scene.bounds.width > 0 && scene.bounds.height > 0, decoration.id)
+        }
+    }
+
+    // What is round all round in a 3D scene is as thick at a sharp corner as
+    // anywhere, and its middle lies on the panel's line.
+    function test_roundBodiesKeepTheirWidthAtSharpCorners_data() {
+        const rows = []
+        for (const id of ["marble-column", "oak-branch", "plasma-blade-blue"])
+            for (const points of [3, 12]) rows.push({ tag: id + ", " + points + " corners", id: id, path: pointed(points) })
+        return rows
+    }
+    function test_roundBodiesKeepTheirWidthAtSharpCorners(data) {
+        const wide = function(path) {
+            const scene = DecorationScene.scene(DecorationCatalogue.decoration(data.id), path, 26, [], { step: 2, solids: true })
+            const lines = scene.plasma ? scene.plasma.lines : scene.tubes.filter(function(tube) { return tube.body })
+            compare(lines.length, 1)
+            return lines[0].points
+        }
+        const usual = wide(ring()).map(function(p) { return p[2] })
+        const least = Math.min.apply(null, usual), most = Math.max.apply(null, usual)
+        const corners = data.path.points.concat([data.path.points[0]])
+        for (const p of wide(data.path)) {
+            verify(p[2] > least - 1 && p[2] < most + 1, p[2] + " is not between " + least + " and " + most)
+            let away = Infinity
+            for (let k = 1; k < corners.length; ++k) {
+                const a = corners[k - 1], x = corners[k].x - a.x, y = corners[k].y - a.y
+                const u = Math.max(0, Math.min(1, ((p[0] - a.x) * x + (p[1] - a.y) * y) / (x * x + y * y)))
+                away = Math.min(away, Math.hypot(p[0] - a.x - x * u, p[1] - a.y - y * u))
             }
+            verify(away < 3, away + " px from the panel's line")
         }
     }
 

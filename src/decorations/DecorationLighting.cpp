@@ -1019,8 +1019,9 @@ QImage drawInto(int w, int h, const Element &e, QPointF origin, const QBrush &br
 // half-widths high; an upright one (bark, wood, straw) is turned so its
 // grain runs along; one drawn like a frieze (rows of ornament) keeps its
 // middle row on the band's. A closed band carries it round its first half and back,
-// mirrored, round its second, so the ends meet. Screen tiling under it
-// covers whatever the pieces leave (the outer side of a sharp corner).
+// mirrored, round its second, so the ends meet. Where the path turns, each of
+// the two pieces paints as far as the turn's middle. Screen tiling under them
+// covers whatever they leave.
 QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImage &picture,
                      const BandPath &band, float hw, const QBrush &underneath)
 {
@@ -1053,30 +1054,68 @@ QImage drawAlongBand(int w, int h, const Element &e, QPointF origin, const QImag
             std::copy_n(picture.constScanLine(y), picture.bytesPerLine(), laid.scanLine(laid.height() - 1 - y));
         }
     }
+    // `fromEdge` and `toEdge`: how its two ends run across the band.
+    struct Piece { QPointF a, dir, fromEdge, toEdge; double s0, len; };
+    std::vector<Piece> pieces;
     for (std::size_t i = 1; i <= last; ++i)
     {
-        const QPointF a = band.points[i - 1], b = band.points[i % count];
-        const double s0 = band.at[i - 1], s1 = band.at[i];
-        const double len = s1 - s0;
+        const double s0 = band.at[i - 1], len = band.at[i] - s0;
         if (len < 0.01) continue;
-        const QPointF dir = (b - a) / len;
-        const QPointF nd(-dir.y(), dir.x());
-        const double before = (!band.closed && i == 1) ? 8.0 * hw : 1.0;
-        const double after = (!band.closed && i == last) ? 8.0 * hw : 1.0;
-        const double across = 6.0 * hw;
+        const QPointF dir = (band.points[i % count] - band.points[i - 1]) / len, across(-dir.y(), dir.x());
+        // A long side the picture turns back on is two pieces.
+        const double turn = band.closed && len > hw ? total / 2 - s0 : 0;
+        const bool two = turn > 1 && turn < len - 1;
+        pieces.push_back({band.points[i - 1], dir, across, across, s0, two ? turn : len});
+        if (two) pieces.push_back({band.points[i - 1] + dir * turn, dir, across, across, s0 + turn, len - turn});
+    }
+    for (std::size_t i = 0; i < pieces.size(); ++i)
+    {
+        if (i == 0 && !band.closed) continue;
+        Piece &one = pieces[(i + pieces.size() - 1) % pieces.size()], &next = pieces[i];
+        const double ahead = QPointF::dotProduct(one.dir, next.dir);
+        if (ahead < -0.98) continue;
+        const QPointF middle(-one.dir.y() - next.dir.y(), one.dir.x() + next.dir.x());
+        one.toEdge = next.fromEdge = middle / (1 + ahead);
+    }
+    // What lies nearest comes last: a piece of a small ring reaches over to the
+    // ring's other side, one of a spiral to its next turn.
+    bool near = false;
+    for (std::size_t i = 0; i < count && !near; ++i)
+        for (std::size_t j = i + 1; j < count && !near; ++j)
+        {
+            const double along = band.at[j] - band.at[i], apart = QLineF(band.points[i], band.points[j]).length();
+            near = apart < 7.5 * hw && (band.closed ? std::min(along, total - along) : along) > 1.5 * apart;
+        }
+    const std::vector<double> reaches = near ? std::vector<double>{6.0 * hw, 2.0 * hw, 1.0 * hw} : std::vector<double>{6.0 * hw};
+    for (const double across : reaches)
+    for (std::size_t i = 0; i < pieces.size(); ++i)
+    {
+        const Piece &piece = pieces[i];
+        const QPointF dir = piece.dir, nd(-dir.y(), dir.x());
+        const double s0 = piece.s0, len = piece.len;
+        const double before = (!band.closed && i == 0) ? 8.0 * hw : 1.0;
+        const double after = (!band.closed && i + 1 == pieces.size()) ? 8.0 * hw : 1.0;
+        const QPointF a = piece.a, from = a - dir * before, to = a + dir * (len + after);
+        // Between the middles of two corners it narrows, to where they meet.
         QPolygonF quad;
-        quad << a - dir * before + nd * across << b + dir * after + nd * across
-             << b + dir * after - nd * across << a - dir * before - nd * across;
+        for (const double side : {across, -across})
+        {
+            const double narrower = QPointF::dotProduct(piece.fromEdge - piece.toEdge, dir) * side;
+            const double share = narrower > len + before + after ? (len + before + after) / narrower : 1;
+            const QPointF first = from + piece.fromEdge * side * share, second = to + piece.toEdge * side * share;
+            if (side > 0) quad << first << second;
+            else quad << second << first;
+        }
         if (!reach.intersects(quad.boundingRect())) continue;
         const bool mirrored = band.closed && (s0 + len / 2) > total / 2;
         QTransform t;
         if (e.strip || e.frieze)
         {
             const double lift = e.strip ? 1.35 * hw : 0.5 * k * picture.height();
-            const double from = s0 + e.shift, back = total - s0 + e.shift;
+            const double gone = s0 + e.shift, back = total - s0 + e.shift;
             if (!mirrored)
                 t = QTransform(k * dir.x(), k * dir.y(), k * nd.x(), k * nd.y(),
-                               a.x() - from * dir.x() - lift * nd.x(), a.y() - from * dir.y() - lift * nd.y());
+                               a.x() - gone * dir.x() - lift * nd.x(), a.y() - gone * dir.y() - lift * nd.y());
             else
                 t = QTransform(-k * dir.x(), -k * dir.y(), k * nd.x(), k * nd.y(),
                                a.x() + back * dir.x() - lift * nd.x(), a.y() + back * dir.y() - lift * nd.y());

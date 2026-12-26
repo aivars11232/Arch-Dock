@@ -4347,6 +4347,7 @@ void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
 void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
 {
     QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
     PanelWindow backend(engine);
     auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
         ->contextProperty("panelRegistry").value<QObject *>());
@@ -21462,6 +21463,7 @@ return done.join(", ");
         QJSEngine script;
         const QJSValue bar = script.evaluate(QStringLiteral(
             "({ pieceSlots: [], firstSlot: { place: 1 }, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
+            "   rowRoom: { '10': {}, 'group:a': {}, '9': {} },"
             "   appletOrder: ['10', '5', '9'], savedGaps() { return Object.assign({}, this.appletGaps) } })"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
             "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"

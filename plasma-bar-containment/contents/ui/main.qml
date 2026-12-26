@@ -672,12 +672,16 @@ ContainmentItem {
             kept[token] = root.rowRoom[token].saved
         return kept
     }
-    // How much gave way, and where the bar ends that it did so for.
+    // How much gave way, before each (`own`, by token) and in all, and where the
+    // bar ends that it did so for.
     function heldBack() {
+        const own = {}
         let held = 0
-        for (const token in root.rowRoom)
-            held += root.rowRoom[token].saved - root.rowRoom[token].gap
-        return { room: held, end: root.barLong - root.addSpotLong }
+        for (const token in root.rowRoom) {
+            own[token] = root.rowRoom[token].saved - root.rowRoom[token].gap
+            held += own[token]
+        }
+        return { room: held, own: own, end: root.barLong - root.addSpotLong }
     }
     // How long the bar may be for the free room on it (the bar host sets it in
     // the bar's view; 0: not known).
@@ -1988,9 +1992,10 @@ ContainmentItem {
             return rooms
         }
         // What gave way for want of room is not lost: with something still at the
-        // bar's end it is added to the last free room on the bar, which gives
-        // way by as much again at once, so all stand where they were put, and
-        // comes back on a longer bar. Where nothing moved, all stays as saved.
+        // bar's end it is added to the last free room on the bar, but for what
+        // each behind that gave way itself. As much gives way again at once, the
+        // last first, so all stand where they were put, and it comes back on a
+        // longer bar. Where nothing moved, all stays as saved.
         const withHeld = function(rooms, sequence) {
             const last = sequence[sequence.length - 1]
             if (!(held.room > 0) || !last || last.end < held.end - root.roomAfter(last.slot, true) - 1)
@@ -1998,9 +2003,15 @@ ContainmentItem {
             const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
                 && (k === 0 || sequence[k - 1].slot.place < span.slot.place))
             const free = sequence.filter(span => rooms[span.slot.token] > 0).pop()
-            if (free && !stays)
-                rooms[free.slot.token] += held.room
-            else
+            if (free && !stays) {
+                let rest = held.room
+                sequence.slice(sequence.indexOf(free) + 1).forEach(span => {
+                    const own = span.slot === moving ? 0 : held.own[span.slot.token] || 0
+                    rooms[span.slot.token] = own
+                    rest -= own
+                })
+                rooms[free.slot.token] += rest
+            } else
                 for (const span of sequence)
                     rooms[span.slot.token] = span.slot === moving && !stays ? 0 : saved[span.slot.token] || 0
             return rooms
@@ -2128,7 +2139,8 @@ ContainmentItem {
     // before the record's place of the widget drawn next (the record holds
     // the dock once, and the application menu drawn on the start cap). How
     // the bar stood before goes with the move: Arch Dock may refuse it.
-    function applyPlan(moving, plan) {
+    // `arrived`: it has just come to the bar.
+    function applyPlan(moving, plan, arrived) {
         if (!plan)
             return
         if (plan.changeEnds) {
@@ -2139,7 +2151,9 @@ ContainmentItem {
         // Anything else the plan left out, as a group without icons just now or
         // a piece of a hilt, keeps its free room and its place after what it
         // stood behind, or else before what it stood in front of: behind the
-        // moved one too, where that passed nothing.
+        // moved one too, where that passed nothing. A button of the look that
+        // ends the bar still does, with its own free room for when the look goes
+        // and what the moved one left free, or took, at the row's end.
         const tokens = [], saved = root.savedGaps(), gaps = Object.assign({}, plan.gaps)
         for (const slot of root.pieceSlots)
             if (slot !== moving && !plan.sequence.includes(slot) && !(root.firstSlot && root.firstSlot.place < slot.place)) {
@@ -2153,9 +2167,22 @@ ContainmentItem {
         const planned = plan.sequence.map(slot => slot.token)
         const passed = root.sequence.filter(token => planned.includes(token)).join(";") !== planned.join(";")
         const stood = root.sequence.filter(token => !passed || token !== moving.token)
+        const inRow = root.sequence.filter(token => token in root.rowRoom && !root.pieceSlots.some(slot => slot.token === token)
+                                                    && (token !== moving.token || !passed && !arrived))
+        const farEnd = spans => spans.reduce((far, span) => Math.max(far, span.end), 0)
+        let opened = plan.free && !arrived ? farEnd(root.drawnSpans(null))
+            - Math.max(farEnd(root.drawnSpans(moving)), plan.at + plan.length + moving.editRoom) : 0
+        const endsBar = token => root.pieceSlots.some(slot => slot.token === token)
+            && root.sequence.indexOf(token) > root.sequence.indexOf(inRow[inRow.length - 1])
         stood.forEach((token, k) => {
             if (tokens.includes(token))
                 return
+            if (endsBar(token)) {
+                gaps[token] = Math.max(0, Number(root.appletGaps[token] || 0) + opened)
+                opened = 0
+                tokens.push(token)
+                return
+            }
             gaps[token] = saved[token]
             const next = stood.slice(k + 1).find(other => tokens.includes(other))
             tokens.splice(k > 0 ? tokens.indexOf(stood[k - 1]) + 1 : next ? tokens.indexOf(next) : tokens.length, 0, token)
@@ -2204,7 +2231,7 @@ ContainmentItem {
                 return
             const length = root.vertical ? slot.height : slot.width
             root.applyPlan(slot, root.planMove(slot, drop.along - length / 2 - root.nearEnd(slot), drop.along,
-                                               root.spansBefore(slot, drop.spans), drop.held))
+                                               root.spansBefore(slot, drop.spans), drop.held), true)
         }
     }
 

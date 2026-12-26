@@ -107,9 +107,11 @@ the branch.
   ends, and a widget may have grown. What becomes a part of the look (a power
   widget among the others) leaves the free room before it to the next in the
   row; one that is the bar's last keeps its own for when the look goes. What
-  gave way is still saved (`savedGaps`, `heldBack`), also when something is
-  moved meanwhile: the bar is shorter while the widget window stands beside it,
-  and edit mode needs more room at a wand's light. Two buttons that change
+  gave way is still saved (`savedGaps`, `heldBack`), each with its own, also
+  when something is moved meanwhile: the bar is shorter while the widget window
+  stands beside it, and edit mode needs more room at a wand's light. A button of
+  the look that ends the bar still does when something is moved past all in the
+  row, away from its end or comes new (`applyPlan`). Two buttons that change
   places leave the free room where it is (`pieceGaps`).
 - **The buttons in a look's middle, slid along a bar**, go with the pointer
   (`PanelDecoration2D.buttonSlide`), and the look is made anew on the way as
@@ -256,8 +258,28 @@ click lets its others come out of it, in a line into the screen.
   out from end to end, and none runs past the edge or under a clasp. A rod
   whose end lies under a coin or a cap runs on there as it is
   (DecorationLighting.cpp, `roundHeights`).
+- **On a panel with sharp corners** (a triangle, a star, a grid) what runs beside
+  the path on the inner side of a corner ends where the two sides meet
+  (`ContourFrames.insideCorner`): each ran on over the other side, and where
+  both lay the band had a hole. A line that is not everywhere as far from the
+  path goes on from the one side to the other at once (`withoutSpurs`), an edge
+  that is wider on one side where the two cross first (`edgeRoundCorners`), and
+  the outer side goes round the corner as a curve (`cornerTurns`). What has a
+  shape of its own (gems, candles, gauges, branches, tendrils, runes) keeps it
+  there (`besideWhole`); of a row's gems and beads that the corner folds onto
+  each other one stands in it, if it has the room (`rowRoundCorners`), and the
+  console's screens, vents and a map's rooms leave it free (`clearOfCorners`).
+  A light or a plate across the corner goes round it with the path
+  (`bentRoundCorners`), a vine in a curve, and of two woven waves each goes on
+  in the other (`wavesRoundCorners`). A body or a blade of plasma that is round
+  all round is swept along the path as it is (`across`), not along the
+  shortened edges.
 - **A material laid along the panel** (`grain: "along"`, element `frieze`) runs
-  along it on every edge, as a frieze does; it lay across an upright one.
+  along it on every edge, as a frieze does; it lay across an upright one. Each
+  piece of the path paints as far as the middle of the turn to the next one,
+  and what lies nearest comes last (`drawAlongBand`): on a triangle, a star, a
+  spiral, a Möbius strip or a ring of up to six icons later pieces painted
+  over other sides, whose picture and grain jumped there.
 - **Finer pictures** (`DecorationBaker.finer`): a flat look is lit at twice the
   size it is shown and averaged (`ArchDock::averaged`), below a scale of 1.5. A
   small one at once; a larger one is shown plain first and replaced when the

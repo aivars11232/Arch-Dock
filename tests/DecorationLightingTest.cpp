@@ -656,6 +656,66 @@ private slots:
         QVERIFY2(std::abs(above - below) < 0.2 * (above + below), qPrintable(QStringLiteral("%1 and %2").arg(above).arg(below)));
     }
 
+    // A picture laid along a closed band is on each side of it what it is as
+    // far along a straight one, whatever other side lies near: once round its
+    // first half and back round its second.
+    void aPictureKeepsItsPlaceOnClosedBands_data()
+    {
+        QTest::addColumn<QList<QPointF>>("path");
+        QList<QPointF> triangle, star, circle;
+        for (int k = 0; k < 3; ++k) triangle << QPointF(200 + 140 * std::sin(k * 2 * M_PI / 3), 200 - 140 * std::cos(k * 2 * M_PI / 3));
+        for (int k = 0; k < 12; ++k) star << QPointF(200 + (k % 2 ? 98 : 170) * std::sin(k * M_PI / 6), 200 - (k % 2 ? 98 : 170) * std::cos(k * M_PI / 6));
+        for (int k = 0; k < 72; ++k) circle << QPointF(200 + 60 * std::sin(k * M_PI / 36), 200 - 60 * std::cos(k * M_PI / 36));
+        QTest::newRow("triangle") << triangle;
+        QTest::newRow("star") << star;
+        QTest::newRow("small ring") << circle;
+    }
+    void aPictureKeepsItsPlaceOnClosedBands()
+    {
+        QFETCH(QList<QPointF>, path);
+        const qreal hw = 20;
+        const auto worn = [hw](QJsonObject body, QRect bounds, const QJsonObject &along) {
+            body.insert(QStringLiteral("role"), QStringLiteral("body"));
+            body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("nebula-southern-ring")},
+                                                               {QStringLiteral("strip"), true}, {QStringLiteral("relief"), 0}});
+            return decorationSurface(sceneOf({body}, bounds, hw, along), materials(), 1);
+        };
+        double length = 0;
+        for (int k = 0; k < path.size(); ++k) length += QLineF(path[k], path[(k + 1) % path.size()]).length();
+        const int half = int(length / 2);
+        const DecorationSurface straight = worn(rectangle(0, 10, half + 40, 40), QRect(0, 0, half + 40, 60), straightPath(0, half + 40, 30));
+        const DecorationSurface closed = worn(rectangle(0, 0, 400, 400), QRect(0, 0, 400, 400),
+                                              QJsonObject{{QStringLiteral("points"), ring(path)},
+                                                          {QStringLiteral("closed"), true}});
+        QVERIFY2(straight.error.isEmpty() && closed.error.isEmpty(), qPrintable(straight.error + closed.error));
+        const auto off = [](const DecorationSurface &one, QPointF p, const DecorationSurface &other, QPointF q) {
+            int most = 0;
+            for (int c = 0; c < 3; ++c)
+                most = std::max(most, std::abs(int(uchar(one.albedo[4 * (qsizetype(p.y()) * one.size.width() + qsizetype(p.x())) + c]))
+                                               - int(uchar(other.albedo[4 * (qsizetype(q.y()) * other.size.width() + qsizetype(q.x())) + c]))));
+            return most;
+        };
+        int places = 0, wrong = 0;
+        double from = 0;
+        for (int k = 0; k < path.size(); ++k)
+        {
+            const QLineF side(path[k], path[(k + 1) % path.size()]);
+            const QPointF dir = (side.p2() - side.p1()) / side.length(), across(-dir.y(), dir.x());
+            for (double s = 0.5; s < side.length(); s += 1)
+                for (const int t : {-6, 0, 6})
+                {
+                    // (Not in a sharp corner, where the two sides meet.)
+                    if (side.length() > 30 && (s < 12 || s > side.length() - 12)) continue;
+                    const double at = from + s;
+                    ++places;
+                    if (off(closed, side.p1() + dir * s + across * t, straight, QPointF(std::min(at, length - at), 30 + t)) > 60) ++wrong;
+                }
+            from += side.length();
+        }
+        QVERIFY(places > 500);
+        QVERIFY2(wrong < 0.04 * places, qPrintable(QStringLiteral("%1 of %2 places have another part of the picture").arg(wrong).arg(places)));
+    }
+
     // A band thicker than a long picture reaches has no line where that
     // begins again.
     void aThickBandShowsNoLineInItsPicture()

@@ -94,6 +94,198 @@ TestCase {
         verify(dashes.dash)
     }
 
+    // On a panel with sharp corners the sides' outlines and lines end where they
+    // meet: none runs on over the other side, leaving a hole there, or into the
+    // corner and back out. Its tips are round.
+    function test_sidesMeetAtSharpCorners_data() {
+        const rows = []
+        for (const id of ["cyber-frame", "wizard-emerald", "marble-column", "starship-bridge", "white-gold-tiara"])
+            for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        // One of the two sides wider there than the other.
+        rows.push({ tag: "pods, triangle", id: "alien-pods-green", shape: "triangle", slots: [0, 110, 220, 330, 440, 550, 660, 770] })
+        return rows
+    }
+    function pointed(shape) {
+        const points = []
+        if (shape === "star")
+            for (let k = 0; k < 12; ++k) points.push({ x: Math.sin(k * Math.PI / 6) * (k % 2 ? 98 : 170), y: -Math.cos(k * Math.PI / 6) * (k % 2 ? 98 : 170) })
+        else points.push({ x: 0, y: -170 }, { x: 147, y: 85 }, { x: -147, y: 85 })
+        return { points: points, closed: true }
+    }
+    function test_sidesMeetAtSharpCorners(data) {
+        const made = ContourFrames.flatDecoration(DecorationCatalogue.decoration(data.id).contour, pointed(data.shape), half, data.slots || [], { step: 3 })
+        const rings = []
+        for (const shape of made.shapes) for (const ring of shape.rings) rings.push({ points: ring, closed: true })
+        for (const line of made.lines) if (["edge", "loop", "middle"].indexOf(line.kind) >= 0) rings.push(line)
+        verify(rings.length > 0)
+        const side = function(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+        const apart = function(one, other) { return one > 0.01 && other < -0.01 || one < -0.01 && other > 0.01 }
+        for (const ring of rings) {
+            const round = ring.closed ? ring.points.concat([ring.points[0]]) : ring.points
+            const all = round.filter(function(p, k) { return k === 0 || Math.hypot(p.x - round[k - 1].x, p.y - round[k - 1].y) > 0.05 })
+            for (let k = 1; k < all.length; ++k) {
+                const a = all[k - 1], b = all[k]
+                for (let j = k + 2; j < all.length; ++j) {
+                    const c = all[j - 1], d = all[j]
+                    if (apart(side(a, b, c), side(a, b, d)) && apart(side(c, d, a), side(c, d, b)))
+                        fail("crosses itself at " + a.x.toFixed(1) + ", " + a.y.toFixed(1))
+                }
+                const next = all[k + 1]
+                if (!next) continue
+                const long = Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(next.x - b.x, next.y - b.y)
+                verify(((b.x - a.x) * (next.x - b.x) + (b.y - a.y) * (next.y - b.y)) / long > -0.97, "turns back at " + b.x.toFixed(1) + ", " + b.y.toFixed(1))
+            }
+        }
+        if (data.id !== "marble-column") return
+        // The corner's top, seen as a curve: no edge there is longer than 3 px.
+        const tip = made.shapes[0].rings[0].filter(function(p) { return p.y < -170 - 0.6 * half })
+        verify(tip.length > 8)
+        for (let k = 1; k < tip.length; ++k) verify(Math.hypot(tip[k].x - tip[k - 1].x, tip[k].y - tip[k - 1].y) < 3 || Math.abs(tip[k].x - tip[k - 1].x) > half)
+    }
+
+    // An ornament that stands at such a corner is as large as elsewhere, not bent
+    // round it or cut off by it, and the gems of a row do not lie on each other.
+    function test_ornamentsKeepTheirShapeAtSharpCorners_data() {
+        const rows = []
+        for (const id of ["white-gold-tiara", "floating-candles", "starship-red-core", "oak-branch", "alien-hud"])
+            for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        return rows
+    }
+    function test_ornamentsKeepTheirShapeAtSharpCorners(data) {
+        const area = function(part) {
+            let sum = 0
+            for (const ring of part.rings) {
+                let own = 0
+                ring.forEach(function(p, k) { const q = ring[(k + 1) % ring.length]; own += p.x * q.y - q.x * p.y })
+                sum += Math.abs(own) / 2
+            }
+            return sum
+        }
+        const like = function(part) { return part.kind + part.fill + Math.round(part.size.width) }
+        const contour = DecorationCatalogue.decoration(data.id).contour, slots = []
+        for (let k = 0; k < 12; ++k) slots.push(20 + k * 73)
+        const least = ({})
+        for (const part of ContourFrames.flatDecoration(contour, { points: [{ x: 0, y: 0 }, { x: 900, y: 0 }], closed: false, outward: { x: 0, y: -1 } }, half, slots, { step: 3 }).parts)
+            least[like(part)] = Math.min(area(part), least[like(part)] || Infinity)
+        const made = ContourFrames.flatDecoration(contour, pointed(data.shape), half, slots, { step: 3 }).parts
+        verify(made.length > 0)
+        let seen = 0
+        for (const part of made) {
+            if (!least[like(part)]) continue
+            ++seen
+            verify(area(part) > 0.95 * least[like(part)], like(part) + " has " + area(part) + " of " + least[like(part)])
+        }
+        verify(seen > 0)
+        const gems = made.filter(function(part) { return part.kind === "gem" && part.size.width < 0.32 * half })
+        for (let k = 0; k < gems.length; ++k)
+            for (let j = 0; j < k; ++j)
+                if (gems[j].size.width === gems[k].size.width)
+                    verify(Math.hypot(gems[j].centre.x - gems[k].centre.x, gems[j].centre.y - gems[k].centre.y) > 0.5 * gems[k].size.width, "two gems in one place")
+    }
+
+    // Neither is a console's screen or a room on a map: it keeps its right angles.
+    function test_framesAreWholeAtSharpCorners_data() {
+        const rows = []
+        for (const id of ["starship-light-table", "starship-console-amber", "wizards-map"])
+            for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        return rows
+    }
+    function test_framesAreWholeAtSharpCorners(data) {
+        const slots = []
+        for (let k = 0; k < 6; ++k) slots.push(30 + k * 180)
+        const made = ContourFrames.flatDecoration(DecorationCatalogue.decoration(data.id).contour, pointed(data.shape), half, slots, { step: 3 })
+        const frames = made.lines.filter(function(line) { return line.closed && !line.fill && (line.kind === "plan" || line.kind === "widgets" && line.opacity === 0.45) })
+        verify(frames.length >= 6, frames.length + " frames")
+        for (const frame of frames) {
+            compare(frame.points.length, 4)
+            frame.points.forEach(function(p, k) {
+                const q = frame.points[(k + 1) % 4], r = frame.points[(k + 2) % 4]
+                const one = Math.hypot(q.x - p.x, q.y - p.y), other = Math.hypot(r.x - q.x, r.y - q.y)
+                verify(one > 0.25 * half, "a side of " + one)
+                verify(Math.abs((q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y)) < 0.01 * one * other, "a slanted side")
+            })
+        }
+    }
+
+    // A light that lies across such a corner goes round it with the panel's
+    // edge, and does not cut it off.
+    function test_lightsGoRoundSharpCorners() {
+        const path = pointed("star"), all = path.points.concat([path.points[0]])
+        const away = function(x, y) {
+            let least = Infinity
+            for (let k = 1; k < all.length; ++k) {
+                const a = all[k - 1], dx = all[k].x - a.x, dy = all[k].y - a.y
+                const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)))
+                least = Math.min(least, Math.hypot(a.x + dx * u - x, a.y + dy * u - y))
+            }
+            return least
+        }
+        const chips = ContourFrames.flatDecoration(DecorationCatalogue.decoration("starship-command-deck").contour, path, half, [], { step: 3 })
+            .lines.filter(function(line) { return line.kind === "chips" })
+        verify(chips.length > 12)
+        for (const chip of chips) {
+            const from = Math.min.apply(null, chip.points.map(function(p) { return away(p.x, p.y) }))
+            chip.points.forEach(function(p, k) {
+                const q = chip.points[(k + 1) % chip.points.length]
+                verify(away((p.x + q.x) / 2, (p.y + q.y) / 2) > from - 1, "cuts a corner at " + p.x.toFixed(1) + ", " + p.y.toFixed(1))
+            })
+        }
+    }
+
+    // A vine and a weave go on round such a corner: nowhere do they run along
+    // the line on which the corner's two sides meet.
+    function test_wavesGoRoundSharpCorners_data() {
+        const rows = []
+        for (const id of ["elven-vine", "celtic-knot", "plasma-conduit", "green-gold-nouveau"])
+            for (const shape of ["triangle", "star"]) rows.push({ tag: id + ", " + shape, id: id, shape: shape })
+        return rows
+    }
+    function test_wavesGoRoundSharpCorners(data) {
+        const path = pointed(data.shape)
+        const waves = ContourFrames.flatDecoration(DecorationCatalogue.decoration(data.id).contour, path, half, [], { step: 3 })
+            .lines.filter(function(line) { return line.kind === "wave" })
+        verify(waves.length > 0)
+        for (const wave of waves)
+            for (let k = 1; k < wave.points.length; ++k) {
+                const p = wave.points[k - 1], q = wave.points[k], long = Math.hypot(q.x - p.x, q.y - p.y)
+                for (const corner of path.points) {
+                    const far = Math.hypot(corner.x, corner.y), beside = function(at) { return Math.abs(at.x * corner.y - at.y * corner.x) / far }
+                    verify(long < 5 || beside(p) > 0.5 || beside(q) > 0.5 || p.x * corner.x + p.y * corner.y < 0,
+                           "runs along the corner's middle at " + p.x.toFixed(1) + ", " + p.y.toFixed(1))
+                }
+            }
+        // Woven ones are whole: each end is where another begins.
+        const open = waves.filter(function(wave) { return !wave.closed })
+        for (const wave of open) {
+            const end = wave.points[wave.points.length - 1]
+            verify(open.some(function(other) { return Math.hypot(other.points[0].x - end.x, other.points[0].y - end.y) < 1.5 }), "ends at " + end.x.toFixed(1) + ", " + end.y.toFixed(1))
+        }
+    }
+
+    // Dots there: each has its size, and none that is shown lies past the corner,
+    // on the other side's.
+    function test_dotsStayOnTheirSide() {
+        for (const id of ["starry-night", "wizard-sapphire", "starship-light-table"]) {
+            const contour = DecorationCatalogue.decoration(id).contour, path = pointed("star")
+            let shown = 0, gone = 0
+            for (const line of ContourFrames.flatDecoration(contour, path, half, [], { step: 3 }).lines) {
+                if (!line.dots) continue
+                if (line.sizes) compare(line.sizes.length, line.points.length, id)
+                for (const p of line.points) if (p.gone) ++gone; else ++shown
+            }
+            verify(shown > 10, id)
+            verify(gone > 0, id)
+        }
+    }
+
+    // Streaks of light rush out past the band.
+    function test_streaksAreDrawn() {
+        const path = { points: [{ x: 0, y: 0 }, { x: long, y: 0 }], closed: false, outward: { x: 0, y: -1 } }
+        const made = ContourFrames.flatDecoration({ lines: [{ kind: "streaks", count: 8 }] }, path, half, [], { step: 6 })
+        compare(made.lines.length, 8)
+        for (const line of made.lines) compare(line.points.length, 2)
+    }
+
     // Beads run round the ends as far apart as along the panel.
     function test_beadsRunRoundTheEnds() {
         let seen = 0

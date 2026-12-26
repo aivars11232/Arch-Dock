@@ -692,7 +692,10 @@ function scene(decoration, path, halfWidth, slots, options) {
             }
             // A round body that grew (a trunk, a branch, a wand), not a
             // polished band: made solid, it is round all the way round.
-            if (body.round === true) elements[elements.length - 1].solid = "round"
+            if (body.round === true) {
+                elements[elements.length - 1].solid = "round"
+                if (settings.solids === true && s.across) elements[elements.length - 1].across = rings(s.across)
+            }
         })
     // A part, strip or line lit in a light tent keeps that (only where it is
     // asked for, so the designs as they were stay as they were).
@@ -961,7 +964,10 @@ function scene(decoration, path, halfWidth, slots, options) {
     }
     const layerElement = function(layer) {
         const element = shining(layerElementPlain(layer), layer.gleam)
-        if (layer.plasma > 0 && element.glow) element.plasma = layer.plasma
+        if (layer.plasma > 0 && element.glow) {
+            element.plasma = layer.plasma
+            if (settings.solids === true && layer.across) element.across = rings(layer.across)
+        }
         // (A field of light fades out: no edge of it is seen.)
         if (layer.feather > 0) element.feather = layer.feather * hw
         return element
@@ -987,7 +993,9 @@ function scene(decoration, path, halfWidth, slots, options) {
         if (motion && motion.flow !== undefined && l.kind === "wave") base.streams = true
         if (l.dots) {
             for (let k = 0; k < l.points.length; ++k) {
-                const pt = l.points[k], r = Math.max(0.8, l.width) * (l.sizes ? l.sizes[k] : 1) * (l.plain ? 1 : 1.1)
+                const pt = l.points[k]
+                if (pt.gone) continue
+                const r = Math.max(0.8, l.width) * (l.sizes ? l.sizes[k] : 1) * (l.plain ? 1 : 1.1)
                 const glowing = !(l.kind === "dots" || l.plain)
                 // Studs are metal unless they say otherwise (pearls, enamel
                 // beads); a bead that is not metal is glossy.
@@ -1156,7 +1164,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             result.plasma = { colour: gas[0].albedo.colour, core: gas[gas.length - 1].albedo.colour,
                               finish: gas[0].lightFinish || "",
                               lines: gas.filter(function(e) { return e.plasma === gas[0].plasma })
-                                        .reduce(function(lines, e) { return lines.concat(centreLines(e.rings)) }, []) }
+                                        .reduce(function(lines, e) { return lines.concat(centreLines(e.across || e.rings)) }, []) }
             for (const line of result.plasma.lines) {
                 // A layer's strip goes round a closed panel as one that ends
                 // where it began.
@@ -1193,7 +1201,7 @@ function scene(decoration, path, halfWidth, slots, options) {
             const looks = { albedo: e.albedo, recolour: e.recolour, adjust: e.adjust, finish: e.finish,
                             metal: e.metal, rough: e.rough, coat: e.coat }
             if (e.role === "body") {
-                for (const line of centreLines(e.rings))
+                for (const line of centreLines(e.across || e.rings))
                     tubes.push(Object.assign({ points: line.points, closed: line.closed, body: true, cap: cap }, looks))
             } else {
                 // Drawn by its outline alone (a hilt, a column's shaft, a

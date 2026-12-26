@@ -26,6 +26,7 @@
             const tokens = kept.Arrangement.split(";").filter(token => token)
             return tokens.concat(row.children.map(slot => slot.token).filter(token => !tokens.includes(token)))
         })
+        get("arrangement", () => kept.Arrangement.split(";").filter(token => token))
         get("appletGaps", () => {
             const own = {}
             for (const entry of kept.AppletGaps.split(";").filter(entry => entry))
@@ -114,9 +115,13 @@
         const wrong = [], tried = {}
         const say = function(what, made, before) { if (wrong.length < 12) wrong.push(what + ": " + before + " -> " + made.state()) }
         const atEnd = made => made.end > made.barLong - 1.01
+        // After a move on a bar that was short for a time each of the others is
+        // back where it stood, or still where it was shown then.
+        const strays = (row, one, long, shown) => row.filter((slot, k) => slot !== one && Math.abs(slot.from - long[k]) > 1.01
+                                                                          && Math.abs(slot.from - shown[k]) > 1.01).map(slot => slot.token)
         for (let round = 0; round < rounds; ++round) {
-            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = round % 5
-            const row = made.inRow(), last = row[row.length - 1], short = 1920 - 150 - any(400)
+            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = round % 6
+            const row = made.inRow(), long = row.map(slot => slot.from), last = row[row.length - 1], short = 1920 - 150 - any(400)
             const one = row[any(row.length)]
             tried[kind] = (tried[kind] || 0) + 1
             if (kind === 0) {
@@ -139,22 +144,31 @@
                 made.resize(1920)
                 if (plan.free && still && !atEnd(made))
                     say("no longer at the end, " + one.token + " by " + shift, made, before)
+                if (plan.free && strays(row, one, long, from).length)
+                    say("not back: " + strays(row, one, long, from) + ", " + one.token + " by " + shift, made, before)
             } else if (kind === 2) {
                 // One let go from the widget window, beside which the bar is short,
                 // and which closes before or after that has its place.
                 made.resize(short)
+                const from = row.map(slot => slot.from)
                 const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
                 const held = made.heldBack(), come = made.add({ token: "99", ownAlong: 30 + any(150) }), at = any(short)
                 made.resize(any(2) ? short : 1920)
                 const plan = made.planMove(come, at - come.width / 2 - made.nearEnd(come), at, made.spansBefore(come, spans), held)
-                made.applyPlan(come, plan)
+                made.applyPlan(come, plan, true)
                 made.resize(1920)
                 if (plan.free && !atEnd(made))
                     say("no longer at the end, one of " + come.width + " came at " + at, made, before)
+                // (Let go behind the last one, it stands at the end itself.)
+                if (plan.free && plan.sequence.indexOf(come) < row.length && strays(row, null, long, from).length)
+                    say("not back: " + strays(row, null, long, from) + ", one of " + come.width + " came at " + at, made, before)
             } else if (kind === 3) {
                 // A look with places for some of them put on, one moved a little, the
                 // look taken off: the same order, and the free room before a power
-                // button at the end is still there.
+                // button at the end is still there. (Also on a bar nothing was
+                // ever moved on, which has no order of its own.)
+                if (any(3) === 0)
+                    made.kept.Arrangement = ""
                 made.look = true
                 made.widgetRoom = { start: any(50), end: any(50) }
                 made.lay()
@@ -168,8 +182,30 @@
                 made.lay()
                 if (plan.free && made.kept.Arrangement !== order)
                     say("another order, " + moved.token + " by " + shift, made, before)
-                if (plan.free && last.piece && last.from + last.width < 1919 - Math.abs(shift))
+                if (plan.free && last.piece && last.from + last.width < 1918)
                     say("the end left, " + moved.token + " by " + shift, made, before)
+            } else if (kind === 4) {
+                // The same, one moved far or come from the widget window: it stands
+                // where it was shown, and the power button is at the end again.
+                made.look = true
+                made.lay()
+                const shown = made.inRow(), comes = any(2) === 0, at = any(1920)
+                if (!shown.length)
+                    continue
+                const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
+                const moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
+                made.lay()
+                const plan = comes ? made.planMove(moved, at - moved.width / 2 - made.nearEnd(moved), at, made.spansBefore(moved, spans))
+                                   : made.planMove(moved, at - moved.width / 2 - moved.from, at)
+                made.applyPlan(moved, plan, comes)
+                made.lay()
+                if (plan.free && Math.abs(moved.from - plan.at) > 1.01)
+                    say("not where it was shown, " + moved.token + " to " + at, made, before)
+                made.look = false
+                made.lay()
+                // (Icons that come first in the row on the look keep no gap there.)
+                if (last.piece && plan.free && last.from + last.width < 1918 - (moved.group ? made.iconGap : 0))
+                    say("the end left, " + moved.token + " to " + at, made, before)
             } else {
                 // More room at the look's end and strips beside each, for the time of
                 // edit mode only.
