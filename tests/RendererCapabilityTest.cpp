@@ -1208,8 +1208,8 @@ private slots:
             scene->setProperty("panelDefinition", definition);
             QTRY_COMPARE(renderer->property("effectiveQuality").toString(), quality);
             const QVariantMap state = plainValue(renderer->property("qualityState")).toMap();
-            QVERIFY(state.value(QStringLiteral("targetWidth")).toInt() <= 2048);
-            QVERIFY(state.value(QStringLiteral("targetHeight")).toInt() <= 2048);
+            QVERIFY(state.value(QStringLiteral("targetWidth")).toInt() <= renderer->property("textureLimit").toInt());
+            QVERIFY(state.value(QStringLiteral("targetHeight")).toInt() <= renderer->property("textureLimit").toInt());
             if (quality == QStringLiteral("low"))
             {
                 if (low.isEmpty()) low = state;
@@ -7080,7 +7080,7 @@ void RendererCapabilityTest::edgePanelIconsKeepThePointerAsTheyMove()
                 .arg(renderer->property("textureLimit").toInt()).arg(renderer->property("resolutionScale").toDouble())
                 .arg(renderer->property("glowRoom").toDouble()).arg(renderer->property("glowRoomBesidesMotion").toDouble())
                 .arg(renderer->property("viewWidth").toDouble()).arg(renderer->property("viewHeight").toDouble());
-            QCOMPARE(renderer->property("boundedScale").toDouble(), 0.75);
+            QCOMPARE(renderer->property("boundedScale").toDouble(), renderer->property("resolutionScale").toDouble());
             QVERIFY2(roomX > 0 && roomX < roomY, qPrintable(QStringLiteral(
                 "a long panel keeps less room along than across: %1 and %2").arg(roomX).arg(roomY)));
         }
@@ -7933,7 +7933,11 @@ void RendererCapabilityTest::edgePanelDrawsAtItsRenderQuality()
         {QStringLiteral("medium"), {QStringLiteral("MSAA"), QStringLiteral("High")}},
         {QStringLiteral("high"), {QStringLiteral("SSAA"), QStringLiteral("VeryHigh")}}};
     // Each quality's render scale and largest texture side, as
-    // docs/shared-renderer.md lists them.
+    // docs/shared-renderer.md lists them: in the display's own pixels, so on
+    // a scaled one both are as many times larger, up to 4096 a side.
+    const double ratio = view.window.devicePixelRatio();
+    if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
+        QCOMPARE(ratio, qEnvironmentVariable("QT_SCALE_FACTOR").toDouble());
     const QHash<QString, QPair<double, double>> sizing{
         {QStringLiteral("low"), {0.75, 1024.0}}, {QStringLiteral("medium"), {1.0, 2048.0}},
         {QStringLiteral("high"), {1.0, 2048.0}}};
@@ -7963,8 +7967,8 @@ void RendererCapabilityTest::edgePanelDrawsAtItsRenderQuality()
         QTRY_COMPARE_WITH_TIMEOUT(view.renderer->property("effectiveQuality").toString(), quality, 5000);
         const double width = view.renderer->property("viewWidth").toDouble();
         const double height = view.renderer->property("viewHeight").toDouble();
-        const double scale = std::min(sizing.value(quality).first,
-            sizing.value(quality).second / std::max({1.0, width, height}));
+        const double scale = std::min(sizing.value(quality).first * ratio,
+            std::min(4096.0, sizing.value(quality).second * ratio) / std::max({1.0, width, height}));
         const QVariantMap state = plainValue(view.renderer->property("qualityState")).toMap();
         QCOMPARE(state.value(QStringLiteral("targetWidth")).toInt(), std::max(1, int(std::ceil(width * scale))));
         QCOMPARE(state.value(QStringLiteral("targetHeight")).toInt(), std::max(1, int(std::ceil(height * scale))));

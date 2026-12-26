@@ -718,6 +718,15 @@ run_private_session() {
                 }
         sed -n '/Edge render quality/p;/Edge plate panelpaper/p;/^Totals:/p' \
             "$ARCHDOCK_RENDERING_LOG_DIR/quality-edge-3d.log"
+        printf 'Checking a 3D edge panel drawn in the pixels of a display scaled to 200%% under private KWin.\n'
+        ARCHDOCK_TEST_RHI=1 ARCHDOCK_TEST_EDGE_3D=1 ARCHDOCK_RENDERING_IMPORT_ROOT="$QML_IMPORT_PATH" QT_SCALE_FACTOR=2 \
+            "$ARCHDOCK_RENDERING_CAPABILITY_TEST" edgePanelDrawsAtItsRenderQuality:bottom \
+                >"$ARCHDOCK_RENDERING_LOG_DIR/scaled-edge-3d.log" 2>&1 || {
+                    keep_full_log "$ARCHDOCK_RENDERING_LOG_DIR/scaled-edge-3d.log"
+                    tail -n 160 "$ARCHDOCK_RENDERING_LOG_DIR/scaled-edge-3d.log" >&2
+                    return 1
+                }
+        sed -n '/Edge render quality/p;/^Totals:/p' "$ARCHDOCK_RENDERING_LOG_DIR/scaled-edge-3d.log"
         # Panel Studio drawn with real graphics: a 3D edge panel's 3D page
         # and the preview's hovered icon in 3D.
         printf 'Checking Panel Studio'"'"'s 3D page and hover preview of a 3D edge panel under private KWin.\n'

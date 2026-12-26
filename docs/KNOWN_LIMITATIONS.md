@@ -907,7 +907,8 @@ stops at 1.25 and pitch at 60 degrees until the free transform work (the
 owner's next phase). Nothing drawn is cut at the panel's box any more: the
 3D view grows past it as far as the scene reaches, up to the screen's size,
 at the cost of rendering the larger area; beyond about 2048 pixels across
-it is drawn at a lower resolution and scaled.
+(as many times more as the display is scaled, up to 4096) it is drawn at a
+lower resolution and scaled.
 
 ## Hardware evidence
 

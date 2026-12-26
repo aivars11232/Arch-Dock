@@ -146,6 +146,10 @@ crashing; restoring valid inputs can select the mesh scene again.
 | medium (the default) | 1.0 | 2048 | multisampling, High |
 | high | 1.0 | 2048 | supersampling, Very high (four times the pixels) |
 
+These are at 100% display scaling. On a scaled display a scene is drawn in the
+display's own pixels: the render scale and the largest axis are multiplied by
+the scaling (at 200% twice), the axis up to 4096.
+
 Free panels and edge panels in 3D offer the same three on Panels > 3D (an
 edge panel's 3D page holds its Tilt, which a round blade of light does not
 have, and its Render quality). Arch Dock's own bars are drawn flat.

@@ -88,10 +88,13 @@ Item {
     // the stands are not pixelly at the cost of every redraw.
     readonly property string effectiveQuality:
         ["low", "medium", "high"].includes(quality) ? quality : "medium"
-    readonly property real resolutionScale: effectiveQuality === "low" ? 0.75 : 1
+    // On a scaled display it draws the display's own pixels, not the scaled
+    // ones: at 200% twice as many each way (`pixelRatio`).
+    readonly property real pixelRatio: Math.max(1, Number(root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio) || 1)
+    readonly property real resolutionScale: (effectiveQuality === "low" ? 0.75 : 1) * pixelRatio
     // Medium draws as large as high does (a wide edge panel stays sharp);
     // only its smoothing is lighter.
-    readonly property int textureLimit: effectiveQuality === "low" ? 1024 : 2048
+    readonly property int textureLimit: Math.min(4096, Math.round((effectiveQuality === "low" ? 1024 : 2048) * pixelRatio))
     readonly property real boundedScale: Math.min(resolutionScale,
         textureLimit / Math.max(1, viewWidth, viewHeight))
     readonly property int targetWidth: Math.max(1, Math.ceil(viewWidth * boundedScale))
