@@ -27,6 +27,12 @@
         <entry name="Arrangement" type="String">
             <default></default>
         </entry>
+        <!-- The system tray's symbols in the order they were dragged to: their
+             items' ids joined by ";" (TrayOrder.js). What it does not name
+             stands where Plasma has it. -->
+        <entry name="TrayOrder" type="String">
+            <default></default>
+        </entry>
         <!-- The ids of the dock's groups of icons, joined by ";", in the
              saved order of its segments. The bar host writes it, and tells
              by it when that order has changed and the Arrangement follows. -->

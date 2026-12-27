@@ -27,6 +27,17 @@ them. A profile's copy of a bar has them there too, without the list.
   `PanelScene` what they are like, and `renderers/WidgetGlass.qml` with
   `shaders/glass.frag` draws them into the panel's own picture, which they blur
   and bend; they lie in the look, not over it.
+- `barGlass` is "together" (the tray, the bell and the tray's arrow have one
+  each beside the others'), "one" (all that stand side by side share one, and
+  the arrow stays in it), "each" or "off". The application menu and the power
+  button keep their own places and are in none of them.
+- **The tray's symbols are dragged into an order of the viewer's** along the
+  bar, whichever bubbles it has. Plasma has no setting for that order: the
+  containment draws each symbol in another's place (`trayParts`, `partTray`;
+  `TrayOrder.js` holds the rules) and keeps the order in its own config
+  (`TrayOrder`). A new symbol stands where Plasma has it, one that is hidden
+  for a while comes back to its place. Drawn out past the tray's ends, a symbol
+  takes the whole tray with it. The clock cannot stand between two of them.
 - `WidgetGlass.js` holds the rules: how strong a veil each kind has, whether
   the letters on it are light or dark, and how much more of a veil it takes for
   them to be read. `ItemPicture.tones` measures what lies under a bubble.

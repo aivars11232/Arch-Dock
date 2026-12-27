@@ -1,15 +1,17 @@
 // The row of a bar without its windows: the functions of the bar's own main.qml
 // (plasma-bar-containment/contents/ui/main.qml), run on made-up widgets laid
 // out as its GridLayout lays them out. PanelWindowCapabilityTest evaluates this
-// file and calls check() with that source; it answers with what went wrong.
-(function(source) {
+// file and calls check() with that source and TrayOrder.js's; it answers with
+// what went wrong.
+(function(source, trayOrder) {
+    const TrayOrder = new Function(trayOrder.replace(".pragma library", "") + "\nreturn { keys, arranged, moved, kept }")()
     const body = name => source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{\\n([\\s\\S]*?)\\n    \\}\\n"))
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
                    "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "leastRoom", "glassParts",
                    "borderUnder", "withParts"]
-    // The bubbles of glass its widgets stand on: "off", "together" or "each".
+    // The bubbles of glass its widgets stand on: "off", "one", "together" or "each".
     let glass = "off"
 
     // `widgets`: { token, ownAlong, group, piece, launcher, takesNoRoom }; a piece
@@ -619,9 +621,14 @@
             const row = { children: [] }, endCap = { x: 960, y: 4, width: 32 }
             const root = { vertical: false, flipped: false, glassed: true, glass: "together", glassRoom: 8, glassBetween: 4, glassAcross: 3, glassDeep: 30, editStrip: 0,
                            alonePlugins: ["org.kde.plasma.systemtray", "bell"], bellPlugin: "bell", trayExpander: { parent: endCap, visible: true },
-                           trayShifts: [], trayPartGap: 20 }
-            for (const name of ["rowStandsBack", "glassPlaces", "glassParts", "trayCells", "trayParts"])
-                root[name] = new Function("root", "row", "endCap", "Loader", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, endCap, function() {})
+                           trayShifts: [], trayPartGap: 20, trayAsked: [], trayDrag: null, queueWidgetPlaces: () => {} }
+            const Plasmoid = { configuration: {} }
+            const trayShift = { createObject: (item, own) => Object.assign({ x: 0, y: 0 }, own) }
+            root.pushWidgetPlaces = () => root.partTray()
+            for (const name of ["rowStandsBack", "glassPlaces", "glassParts", "trayCells", "trayParts", "partTray", "along",
+                                "takeTraySymbol", "dragTraySymbol", "letTraySymbolGo"])
+                root[name] = new Function("root", "row", "endCap", "Loader", "TrayOrder", "Plasmoid", "trayShift",
+                    "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, endCap, function() {}, TrayOrder, Plasmoid, trayShift)
             const told = () => root.glassPlaces().map(own => own.x + "+" + own.width + (own.back ? " back" : "")).join(", ")
             const seen = function(what, children, flipped, trayAt, wanted) {
                 row.children = children
@@ -664,6 +671,56 @@
             seen("the arrow after two rows", [tray(740, [icon("a", 0), icon("b", 0, 24), icon("c", 40)], 140)], false, 960, "732+96, 832+56")
             root.trayExpander.visible = false
             seen("no hidden icons", [tray(740, [icon("a", 0), icon("b", 40), icon("c", 80)], 120)], false, 960, "732+136")
+            // One bubble round all: the clock, the bell and the tray with its arrow.
+            root.glass = "one"
+            root.trayExpander.visible = true
+            seen("one bubble", [child(3, 600, true), named(child(4, 664, true), "bell"), tray(728, [icon("a", 0), icon("bell", 40)], 120)],
+                 false, 960, "592+264")
+            // A symbol of the tray is dragged along it: it follows the pointer, the
+            // others make room, and the arrow stays the last.
+            const four = [icon("a", 0), icon("b", 40), icon("b", 80), icon("c", 120)]
+            root.trayExpander = icon("", 160, 0, { parent: row })
+            const held = tray(0, four, 200)
+            held.applet.mapToItem = (own, x) => ({ x: x - own.mapToItem().x, y: 5 })
+            for (const own of four.concat(root.trayExpander)) {
+                own.contains = point => point.x >= 0 && point.x < 40
+                const at = own.mapToItem()
+                own.mapToItem = () => ({ x: at.x + (root.trayShifts.find(one => one.cell === own) || { x: 0 }).x, y: at.y })
+            }
+            const standing = () => four.concat(root.trayExpander).map(own => own.mapToItem().x).join(" ")
+            root.mapToItem = (item, x, y) => ({ x: x, y: y })
+            const is = function(what, got, meant) { if (String(got) !== meant) wrong.push(what + ": " + got + " instead of " + meant) }
+            is("the arrow is no symbol to drag", root.takeTraySymbol(held, { x: 170, y: 5 }), "false")
+            is("a symbol taken", root.takeTraySymbol(held, { x: 10, y: 5 }), "true")
+            root.dragTraySymbol({ x: 95, y: 5 })
+            is("on its way", standing(), "85 0 40 120 160")
+            root.letTraySymbolGo()
+            is("the order it is let go in", Plasmoid.configuration.TrayOrder, "b;b#2;a;c")
+            root.trayAsked = Plasmoid.configuration.TrayOrder.split(";")
+            root.partTray()
+            is("let go", standing(), "80 0 40 120 160")
+            // One that has been moved is taken where it stands, and dragged back.
+            root.takeTraySymbol(held, { x: 90, y: 5 })
+            root.dragTraySymbol({ x: 4, y: 5 })
+            root.letTraySymbolGo()
+            is("dragged back", Plasmoid.configuration.TrayOrder, "a;b;b#2;c")
+            // Let go where it was, nothing is written down.
+            root.trayAsked = []
+            Plasmoid.configuration.TrayOrder = ""
+            root.partTray()
+            root.takeTraySymbol(held, { x: 50, y: 5 })
+            root.dragTraySymbol({ x: 56, y: 5 })
+            root.letTraySymbolGo()
+            root.partTray()
+            is("let go where it was", standing() + Plasmoid.configuration.TrayOrder, "0 40 80 120 160")
+            root.trayAsked = ["b", "b#2", "a", "c"]
+            root.partTray()
+            // Out of the tray's ends it is no longer the symbol that moves.
+            root.takeTraySymbol(held, { x: 90, y: 5 })
+            is("drawn out", root.dragTraySymbol({ x: 260, y: 5 }) + " " + root.trayDrag, "false null")
+            is("nothing changed by that", standing(), "80 0 40 120 160")
+            is("one not shown keeps its place", TrayOrder.kept(["c", "a"], ["a", "x", "b", "c", "y"]), "c,y,a,x,b")
+            is("one that is new stays where Plasma has it", TrayOrder.arranged(["a", "new", "b"], ["b", "gone", "a"]), "b,new,a")
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

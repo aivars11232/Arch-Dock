@@ -1942,7 +1942,7 @@ Window {
     // What a bar's clock, tray and other widgets stand on.
     function barWidgetRows() {
         const names = {
-            barGlass: { off: qsTr("None"), together: qsTr("Together, the tray apart"), each: qsTr("One for each") },
+            barGlass: { off: qsTr("None"), one: qsTr("All in one"), together: qsTr("Together, the tray apart"), each: qsTr("One for each") },
             barGlassKind: { clear: qsTr("Clear"), frosted: qsTr("Frosted"), tinted: qsTr("Tinted"), dark: qsTr("Dark"), light: qsTr("Light"), panel: qsTr("Like the panel") },
             barGlassShape: { round: qsTr("Round ends"), rounded: qsTr("Rounded corners"), square: qsTr("Square"), cut: qsTr("Cut corners"), panel: qsTr("Like the panel") },
             barGlassText: { auto: qsTr("Automatic"), light: qsTr("Light"), dark: qsTr("Dark") },

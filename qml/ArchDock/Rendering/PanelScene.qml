@@ -2880,12 +2880,12 @@ Item {
     // panel and dark text on a light one.
     property real surfaceLightness: -1
     // The glass a bar's widgets stand on: none, one round those standing next
-    // to each other ("together") or one for each; read by the bar, with how
-    // much room there is in it before and after them.
+    // to each other ("together", the tray apart, "one" with it) or one for each;
+    // read by the bar, with how much room there is in it before and after them.
     readonly property string barGlass: {
         if (!inBar || !surfaceSpanned) return "off"
         const choice = String(settings.barGlass || "together")
-        return ["off", "each"].includes(choice) ? choice : "together"
+        return ["off", "one", "each"].includes(choice) ? choice : "together"
     }
     // More where its ends come to a point, above all on a bar that stands
     // upright: a clock's date goes from side to side of it there, and would

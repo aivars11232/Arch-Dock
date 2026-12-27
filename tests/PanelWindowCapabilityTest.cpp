@@ -4425,11 +4425,12 @@ void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
     QJSEngine script;
     const QJSValue model = script.evaluate(sourceText(QStringLiteral("tests/BarRowModel.js")));
     QVERIFY2(model.isCallable(), qPrintable(model.toString()));
-    const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml"))});
+    const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")),
+                                       sourceText(QStringLiteral("plasma-bar-containment/contents/ui/TrayOrder.js"))});
     QVERIFY2(check.isCallable(), qPrintable(check.toString()));
     QCOMPARE(check.call({640}).toString(), QString());
     // The same with its widgets on bubbles of glass.
-    for (const char *glass : {"together", "each"})
+    for (const char *glass : {"one", "together", "each"})
         QCOMPARE(check.call({120, QString::fromLatin1(glass)}).toString(), QString());
 }
 

@@ -1481,7 +1481,7 @@ const QVector<Descriptor> &schemaFields()
         // empty), how its edge shines, the room in it, and its letters.
         panel("barGlass", Access::Editor, Type::String, Normalization::ChoiceLower,
               QStringLiteral("together"), "surface.parameters3D.barGlass", {}, {},
-              {"off", "together", "each"}, true, true,
+              {"off", "one", "together", "each"}, true, true,
               editor("panels-widgets", "Bubble", "combo", {"studio"}, "bar-widgets")),
         panel("barGlassKind", Access::Editor, Type::String, Normalization::ChoiceLower,
               QStringLiteral("frosted"), "surface.parameters3D.barGlassKind", {}, {},

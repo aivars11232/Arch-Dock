@@ -6,6 +6,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasmoid
 import ArchDock.Rendering 1.0
+import "TrayOrder.js" as TrayOrder
 
 // An Arch Dock bar: the widgets it holds in a row along its screen edge (a
 // column on a side edge). The bar host sizes the bar's window, as long as
@@ -226,11 +227,11 @@ ContainmentItem {
     // dock drawing those under them (WidgetGlass): "together" one round all
     // that stand next to each other, but the tray, the notifications and the
     // tray's button for the icons it hides, each on its own (`alonePlugins`),
-    // "each" one for each, or "off". A
+    // "one" round them too, "each" one for each, or "off". A
     // launcher's icon the dock draws, what shows nothing, and what fills the
     // bar's free room have none.
     readonly property string glass: dockApplet && dockApplet.barGlass !== undefined ? String(dockApplet.barGlass) : "off"
-    readonly property bool glassed: glass === "together" || glass === "each"
+    readonly property bool glassed: ["one", "together", "each"].includes(glass)
     readonly property var spacerPlugins: ["org.kde.plasma.panelspacer", "org.kde.latte.spacer"]
     readonly property var glasslessPlugins: spacerPlugins.concat("org.kde.plasma.marginsseparator")
     readonly property string bellPlugin: "org.kde.plasma.notifications"
@@ -240,7 +241,7 @@ ContainmentItem {
     // Whether what stands before and after has a bubble each.
     function glassParts(before, after) {
         const alone = slot => Boolean(slot && slot.plasmaApplet) && root.alonePlugins.includes(String(slot.plasmaApplet.pluginName))
-        return root.glass === "each" || alone(before) || alone(after)
+        return root.glass === "each" || (root.glass !== "one" && (alone(before) || alone(after)))
     }
     // The tray's icons shown in the bar.
     function trayCells(item, depth = 0) {
@@ -256,32 +257,45 @@ ContainmentItem {
         return cells.filter(cell => cell.item.width >= 1 && cell.item.height >= 1)
     }
     // Those in groups along the bar, one for each bubble: the bell and the arrow
-    // for the hidden ones, where that is among them, have one each. (Not one
-    // that stands in a column with others.) From where to where each group is
-    // in the tray, before `partTray` moved them apart.
+    // for the hidden ones, where that is among them, have one each, unless one
+    // bubble holds all. (Not one that stands in a column with others.) From
+    // where to where each group is in the tray, before `partTray` moved them
+    // apart, and how far each symbol stands from where Plasma has it, in the
+    // order it was dragged to (TrayOrder).
+    readonly property var trayAsked: String(Plasmoid.configuration.TrayOrder || "").split(";").filter(key => key.length > 0)
+    onTrayAskedChanged: queueWidgetPlaces()
     function trayParts(slot) {
         const arrow = root.trayExpander && root.trayExpander.parent !== endCap && root.trayExpander.visible ? root.trayExpander : null
-        const cells = root.trayCells(slot.applet).concat(arrow ? [{ item: arrow, itemId: root.bellPlugin }] : []).map(function(cell) {
+        const cells = root.trayCells(slot.applet).concat(arrow ? [{ item: arrow, itemId: "" }] : []).map(function(cell) {
             const item = cell.item, at = item.mapToItem(slot.applet, 0, 0), moved = root.trayShifts.find(one => one && one.cell === item)
-            const from = root.vertical ? at.y - (moved ? moved.y : 0) : at.x - (moved ? moved.x : 0)
-            return { item: item, from: from, to: from + (root.vertical ? item.height : item.width), alone: cell.itemId === root.bellPlugin }
-        }).sort((one, other) => one.from - other.from)
+            const x = at.x - (moved ? moved.x : 0), y = at.y - (moved ? moved.y : 0)
+            return { item: item, itemId: cell.itemId, from: root.vertical ? y : x, across: root.vertical ? x : y,
+                     to: (root.vertical ? y : x) + (root.vertical ? item.height : item.width) }
+        }).sort((one, other) => one.from - other.from || one.across - other.across)
+        const symbols = cells.filter(cell => cell.item !== arrow), keys = TrayOrder.keys(symbols.map(cell => cell.itemId))
+        const order = TrayOrder.arranged(keys, root.trayDrag ? root.trayDrag.order : root.trayAsked)
+        const placed = cells.map(function(place) {
+            const key = place.item === arrow ? "" : order[symbols.indexOf(place)]
+            const cell = place.item === arrow ? place : symbols[keys.indexOf(key)]
+            return { item: cell.item, key: key, from: place.from, to: place.to, along: place.from - cell.from, across: place.across - cell.across,
+                     alone: root.glass !== "one" && (cell.item === arrow || cell.itemId === root.bellPlugin) }
+        })
         const parts = []
         let after = false
-        for (const cell of cells) {
-            const alone = cell.alone && !cells.some(other => other !== cell && other.from < cell.to - 1 && other.to > cell.from + 1)
+        for (const cell of placed) {
+            const alone = cell.alone && !placed.some(other => other !== cell && other.from < cell.to - 1 && other.to > cell.from + 1)
             if (!parts.length || alone || after)
-                parts.push({ from: cell.from, to: cell.to, items: [] })
+                parts.push({ from: cell.from, to: cell.to, cells: [] })
             const part = parts[parts.length - 1]
             part.to = Math.max(part.to, cell.to)
-            part.items.push(cell.item)
+            part.cells.push(cell)
             after = alone
         }
         return parts
     }
     // Moves them apart, as far as two widgets on bubbles stand; the tray's place
     // in the row is so much longer (`trayPartRoom`).
-    readonly property real trayPartGap: 2 * glassRoom + glassBetween
+    readonly property real trayPartGap: glassed ? 2 * glassRoom + glassBetween : 0
     property real trayPartRoom: 0
     property var trayShifts: []
     Component {
@@ -291,6 +305,49 @@ ContainmentItem {
             readonly property real cellAt: cell ? cell.x + cell.y : 0
             onCellAtChanged: root.queueWidgetPlaces()
         }
+    }
+    // Out of edit mode a symbol dragged along the tray goes to another place in
+    // it, the others making room: which one, from where, how far the pointer
+    // has it, and the order they have then. Drawn out of the tray's ends it
+    // takes the whole tray with it (false: no longer a symbol's own way).
+    property var trayDrag: null
+    function takeTraySymbol(slot, point) {
+        const at = root.mapToItem(slot.applet, point.x, point.y)
+        const cells = root.trayParts(slot).reduce((all, part) => all.concat(part.cells), [])
+        const taken = cells.find(cell => cell.key.length > 0 && cell.item.contains(slot.applet.mapToItem(cell.item, at.x, at.y)))
+        if (!taken || cells.filter(cell => cell.key.length > 0).length < 2)
+            return false
+        const shift = root.trayShifts.find(one => one && one.cell === taken.item)
+        const order = cells.filter(cell => cell.key.length > 0).map(cell => cell.key)
+        root.trayDrag = { slot: slot, item: taken.item, key: taken.key, pressed: point, by: 0,
+                          start: shift ? (root.vertical ? shift.y : shift.x) : 0, before: order, order: order }
+        return true
+    }
+    function dragTraySymbol(point) {
+        const drag = root.trayDrag, at = root.mapToItem(drag.slot.applet, point.x, point.y), along = root.vertical ? at.y : at.x
+        const places = []
+        root.trayParts(drag.slot).forEach((part, k) => part.cells.forEach(cell => {
+            if (cell.key.length > 0)
+                places.push({ from: cell.from + k * root.trayPartGap, to: cell.to + k * root.trayPartGap })
+        }))
+        const first = places[0], last = places[places.length - 1]
+        if (!first || along < first.from - (first.to - first.from) || along > last.to + (last.to - last.from)) {
+            root.trayDrag = null
+            root.partTray()
+            return false
+        }
+        const away = place => Math.abs(along - (place.from + place.to) / 2)
+        const nearest = places.reduce((best, place, k) => away(place) < away(places[best]) ? k : best, 0)
+        root.trayDrag = Object.assign({}, drag, { by: root.along(point) - root.along(drag.pressed), order: TrayOrder.moved(drag.order, drag.key, nearest) })
+        root.pushWidgetPlaces()
+        return true
+    }
+    function letTraySymbolGo() {
+        const drag = root.trayDrag
+        root.trayDrag = null
+        if (drag.order.join(";") !== drag.before.join(";"))
+            Plasmoid.configuration.TrayOrder = TrayOrder.kept(drag.order, root.trayAsked).join(";")
+        root.queueWidgetPlaces()
     }
     // The tray makes its icons anew when a notification comes or one is hidden:
     // the new ones are moved too, once each has loaded.
@@ -314,29 +371,31 @@ ContainmentItem {
         }
     }
     function partTray() {
-        const slot = root.traySlot, parts = slot && slot.glassed ? root.trayParts(slot) : []
+        const slot = root.traySlot, parts = slot && slot.applet ? root.trayParts(slot) : []
         const shifts = root.trayShifts.filter(one => one && one.cell)
-        const set = function(shift, by) {
-            shift.x = root.vertical ? 0 : by
-            shift.y = root.vertical ? by : 0
+        const set = function(shift, along, across) {
+            shift.x = root.vertical ? across : along
+            shift.y = root.vertical ? along : across
         }
         for (const shift of shifts)
-            if (!parts.some(part => part.items.includes(shift.cell)))
-                set(shift, 0)
+            if (!parts.some(part => part.cells.some(cell => cell.item === shift.cell)))
+                set(shift, 0, 0)
         parts.forEach(function(part, k) {
-            for (const item of part.items) {
+            for (const cell of part.cells) {
+                const item = cell.item, held = root.trayDrag !== null && root.trayDrag.item === item
+                const along = held ? root.trayDrag.start + root.trayDrag.by : cell.along + k * root.trayPartGap
                 let shift = shifts.find(one => one.cell === item)
-                if (!shift && k > 0) {
+                if (!shift && (along !== 0 || cell.across !== 0)) {
                     shift = trayShift.createObject(item, { cell: item })
                     item.transform = [shift]
                     shifts.push(shift)
                 }
                 if (shift)
-                    set(shift, k * root.trayPartGap)
+                    set(shift, along, cell.across)
             }
         })
         root.trayShifts = shifts
-        const first = parts.length ? parts[0].items.find(item => item !== root.trayExpander) : null
+        const first = parts.length ? parts[0].cells.map(cell => cell.item).find(item => item !== root.trayExpander) : null
         if (first)
             root.trayHolder = first.parent
         root.trayPartRoom = Math.max(0, parts.length - 1) * root.trayPartGap
@@ -1472,7 +1531,8 @@ ContainmentItem {
     readonly property Item trayApplet: traySlot ? traySlot.applet : null
     // Whether the bar has its end free for that button; where the power button
     // or the launcher has it, it stays among the tray's icons.
-    readonly property bool trayOnCap: trayApplet !== null && endCaps.end > 0
+    // (Nor does it leave the one bubble round all.)
+    readonly property bool trayOnCap: trayApplet !== null && endCaps.end > 0 && glass !== "one"
     onTrayOnCapChanged: seatTrayExpander()
     onTrayAppletChanged: {
         if (trayExpander && trayApplet === null) {
@@ -2009,17 +2069,24 @@ ContainmentItem {
                 onActiveChanged: {
                     if (active && slot.spacer && root.takeHilt(point(centroid.scenePressPosition)))
                         return
+                    if (active && slot === root.traySlot && root.takeTraySymbol(slot, point(centroid.scenePressPosition)))
+                        return
                     if (active)
                         root.beginMove(slot, point(centroid.scenePressPosition))
                     else if (root.slidingHilt)
                         root.letHiltGo()
+                    else if (root.trayDrag)
+                        root.letTraySymbolGo()
                     else
                         root.endMove(slot, point(centroid.scenePosition))
                 }
                 onCentroidChanged: {
                     if (active && root.slidingHilt)
                         root.slideHilt(point(centroid.scenePosition))
-                    else if (active)
+                    else if (active && root.trayDrag) {
+                        if (!root.dragTraySymbol(point(centroid.scenePosition)))
+                            root.beginMove(slot, point(centroid.scenePressPosition))
+                    } else if (active)
                         root.dragMove(slot, point(centroid.scenePosition))
                 }
             }
