@@ -105,7 +105,7 @@ Item {
         const bare = ["", "kickoff", "kicker", "kickerdash", "panelspacer", "marginsseparator", "taskmanager", "icontasks"]
         const parts = panelScene.wearsDecoration || panelScene.skinSpansBar ? ["lock_logout", "userswitcher"] : []
         return Array.from((panelDefinition || ({})).barWidgets || []).some(function(widget) {
-            const name = (String(widget).split(":")[1] || "").replace("org.kde.plasma.", ""), part = parts.indexOf(name)
+            const name = (String(widget).split(":")[1] || "").split(".").pop(), part = parts.indexOf(name)
             if (part >= 0)
                 parts.splice(part, 1)
             return part < 0 && bare.indexOf(name) < 0
