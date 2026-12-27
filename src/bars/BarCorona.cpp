@@ -439,9 +439,23 @@ BarCorona::BarCorona(QObject *parent)
     const auto screensChanged = [this]
     {
         for (uint id = 0; id < numScreens(); ++id)
+        {
             Q_EMIT screenGeometryChanged(id);
+            Q_EMIT availableScreenRectChanged(id);
+            Q_EMIT availableScreenRegionChanged(id);
+        }
     };
-    connect(qGuiApp, &QGuiApplication::screenAdded, this, screensChanged);
+    const auto watch = [this, screensChanged](const QScreen *screen)
+    {
+        connect(screen, &QScreen::geometryChanged, this, screensChanged);
+    };
+    for (const QScreen *screen : QGuiApplication::screens())
+        watch(screen);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, [watch, screensChanged](const QScreen *screen)
+    {
+        watch(screen);
+        screensChanged();
+    });
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, screensChanged);
 
     m_toggle.setSingleShot(true);

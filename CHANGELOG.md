@@ -86,6 +86,11 @@ of the look you wear, and everything on the bar stands inside it.
 - Changing a colour of a look on a bar is drawn in about a third of the time.
 - **Panel Studio's list of widgets** shows its one-colour icons in the colour of
   the text. On a light Plasma theme they were dark on dark.
+- **Widgets know which screen their bar is on.** With two screens a task manager
+  on a bar, set to the windows of its own screen, listed those of both.
+- **The keyboard.** In the list of an app's windows Enter presses the button Tab
+  stands on; it went to another window. In an opened folder only the item Enter
+  opens is lit.
 
 **A bubble for the clock and the tray**
 

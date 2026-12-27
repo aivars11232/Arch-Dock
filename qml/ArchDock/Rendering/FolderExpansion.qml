@@ -429,8 +429,9 @@ QQC2.Pane {
                         standAppearance: root.standAppearance
                         showIndicator: false
                         disabled: child.modelData.selectable !== true
-                        hovered: pointer.containsMouse || (root.keyboardSelection
-                            && root.selectedChildId === String(child.modelData.id))
+                        // One is lit: the one Enter opens.
+                        hovered: root.keyboardSelection ? root.selectedChildId === String(child.modelData.id)
+                                                        : pointer.containsMouse
                         reducedMotion: root.reducedMotion
                         glyphMotion: MotionChannels.motionFor(motion.channels, "icon", { size: root.geometry.iconSize })
                     }

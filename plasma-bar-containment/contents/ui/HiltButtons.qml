@@ -375,7 +375,7 @@ Window {
                         else if (content.pointed === piece.index)
                             content.pointed = -1
                     }
-                    onPositionChanged: point()
+                    onPositionChanged: if (containsMouse) point()
                     // The pointer and the keyboard share one choice, that of
                     // whichever moved last: what is lit is what Enter starts.
                     function point() {

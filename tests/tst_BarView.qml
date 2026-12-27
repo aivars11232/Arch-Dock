@@ -658,6 +658,24 @@ TestCase {
         compare(started, lit)
     }
 
+    // Pressed and let go of beside it: nothing starts, and it is not lit.
+    function test_oneThatIsLetGoOfIsNotLit() {
+        const made = makePower(), session = made.session
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), content = window.contentItem, drawing = find(content, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        const button = find(content, "hilt-button-" + window.buttons[1].key)
+        mouseMove(button, 15, 15)
+        tryCompare(drawing, "pointed", 1)
+        mousePress(button, 15, 15)
+        for (const away of [20, 60, 90]) mouseMove(button, 15 + away, 15, -1, Qt.LeftButton)
+        mouseRelease(button, 105, 15)
+        compare(session.open, true)
+        compare(drawing.pointed, -1)
+    }
+
     // The bar grows by an icon while they are out: they go, for the button they
     // came out of is no longer there. A pixel is nothing.
     function test_theyGoWhenTheirButtonIsMoved() {

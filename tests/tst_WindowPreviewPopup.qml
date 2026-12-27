@@ -297,6 +297,29 @@ TestCase {
         compare(dismissal.count, 1)
     }
 
+    // Tab goes to a window's own row and buttons; Enter does what has the focus.
+    function test_enterPressesTheFocusedButton() {
+        const item = popup()
+        item.windows = rows()
+        item.forceActiveFocus()
+        tryCompare(item, "activeFocus", true)
+        compare(item.selectedWindowId, "one")
+        for (const key of [Qt.Key_Return, Qt.Key_Enter]) {
+            const before = windowAction.count
+            const close = findChild(item, "window-close-two")
+            close.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(key)
+            compare(activation.count, 0)
+            compare(windowAction.count, before + 1)
+            compare(windowAction.signalArguments[before][0], "two")
+            compare(windowAction.signalArguments[before][1], "close")
+        }
+        findChild(item, "window-preview-two").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(activation.count, 1)
+        compare(activation.signalArguments[0][0], "two")
+    }
+
     function test_hostLocations_data() {
         return [
             { tag: "top", edge: "top", normal: { x: 0, y: 1 }, location: PlasmaCore.Types.TopEdge },

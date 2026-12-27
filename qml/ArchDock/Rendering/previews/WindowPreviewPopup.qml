@@ -159,6 +159,8 @@ QQC2.Pane {
                 highlighted: row.windowId === root.selectedWindowId
                 Accessible.name: text
                 onClicked: root.activateWindow(row.windowId)
+                // Reached with Tab it is the one Enter goes to.
+                onActiveFocusChanged: if (activeFocus) root.selectedWindowId = row.windowId
 
                 contentItem: Row {
                     spacing: 8
@@ -205,6 +207,9 @@ QQC2.Pane {
                             QQC2.ToolTip.text: text
                             onClicked: root.requestWindowAction(row.windowId,
                                 row.shownWindow.minimized ? "restore" : "minimize")
+                            // (By itself a button takes the space bar only.)
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
                         }
                         QQC2.ToolButton {
                             id: closeAction
@@ -218,6 +223,8 @@ QQC2.Pane {
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.text: text
                             onClicked: root.requestWindowAction(row.windowId, "close")
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
                         }
                     }
                 }

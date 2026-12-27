@@ -2691,6 +2691,45 @@ TestCase {
             compare(item.selectedChildId, "child-" + (shown[1].index + step), "after " + step + " keys")
         }
     }
+    // The ids of the children drawn as pointed at.
+    function litOnes(item) {
+        const found = []
+        const look = function(at) {
+            for (const part of at.children) {
+                if (part.standAppearance !== undefined && part.glyphMotion !== undefined && part.hovered === true)
+                    found.push(String(part.entry.id))
+                look(part)
+            }
+        }
+        look(item)
+        return found.join(" ")
+    }
+    // After an arrow key with the pointer at rest on another child only the one
+    // Enter opens is lit; the pointer's is again once it moves.
+    function test_onlyTheOneEnterOpensIsLit() {
+        const fan = fanView(12, true).item
+        verify(waitForRendering(fan))
+        const shown = fan.track.entries.filter(function(entry) { return entry.onTrack })
+        mouseMove(fan, shown[1].x, shown[1].y)
+        tryCompare(fan, "selectedChildId", "child-" + shown[1].index)
+        compare(litOnes(fan), fan.selectedChildId)
+        fan.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        compare(fan.selectedChildId, "child-" + (shown[1].index + 1))
+        compare(litOnes(fan), fan.selectedChildId)
+        const grid = popup("grid", 48), place = findChild(grid, "folder-name-1")
+        const middle = place.mapToItem(grid, place.width / 2, -10)
+        mouseMove(grid, middle.x, middle.y)
+        tryCompare(grid, "selectedChildId", "child-1")
+        compare(litOnes(grid), "child-1")
+        grid.forceActiveFocus()
+        keyClick(Qt.Key_Right)
+        compare(grid.selectedChildId, "child-2")
+        compare(litOnes(grid), "child-2")
+        for (let on = 1; on <= 4; ++on) mouseMove(grid, middle.x + on, middle.y + on)
+        tryCompare(grid, "selectedChildId", "child-1")
+        compare(litOnes(grid), "child-1")
+    }
     function test_fanDrawsItsPanelAndKeepsPressesOnIt() {
         const view = fanView(8, true)
         const item = view.item

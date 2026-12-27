@@ -486,6 +486,10 @@ void BarHost::layoutBars()
             bar->hide();
             continue;
         }
+        // Its widgets ask it which screen they are on: Plasma's task manager
+        // for one, told to list the windows of its own screen only.
+        if (Plasma::Containment *containment = bar->containment())
+            containment->setScreen(uint(QGuiApplication::screens().indexOf(screen)));
         auto edge = std::find_if(edges.begin(), edges.end(), [&](const Edge &candidate)
         {
             return candidate.screen == screen && candidate.edge == record.edge;

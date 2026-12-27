@@ -189,6 +189,11 @@ layout="$XDG_CONFIG_HOME/arch-dock-bars-appletsrc"
     || fail "the bars' layout does not hold a dock in each bar: $(tr '\n' ' ' <"$layout")"
 printf 'PASS: a dock widget is in each bar, told its panel\n'
 
+# Each bar's containment is told its screen, for the widgets that ask: Plasma's
+# number for none is 4294967295.
+bars_on_screen() { grep -c '^lastScreen=0$' "$layout"; }
+expect 'each bar knows which screen it is on' '3' bars_on_screen
+
 # The list changes: the left bar goes, and the first bar moves to the middle,
 # where it would cover the end bar; it stands aside of it, a gap away.
 write_records '[
