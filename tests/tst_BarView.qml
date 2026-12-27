@@ -625,6 +625,39 @@ TestCase {
         compare(drawing.pointed, -1)
     }
 
+    // Enter starts the one that is lit, never another: the arrows go on from
+    // the one the pointer rests on, and the pointer takes over when it moves.
+    function test_enterStartsTheOneThatIsLit() {
+        const made = makePower(), session = made.session
+        session.onHilt = true
+        session.toggle()
+        const window = windowOf(session), content = window.contentItem, drawing = find(content, "hilt-buttons")
+        tryCompare(drawing, "ready", true, 20000)
+        tryCompare(drawing, "out", 1)
+        const over = function(index, off) { mouseMove(find(content, "hilt-button-" + window.buttons[index].key), (off || 0) + 15, 15) }
+        verify(window.buttons.length > 2)
+        let started = ""
+        window.pressed.connect(key => started = key)
+        over(1)
+        tryCompare(drawing, "pointed", 1)
+        keyClick(Qt.Key_Up)
+        compare(drawing.pointed, 2, "on from the one under the pointer")
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Down)
+        compare(drawing.pointed, 0)
+        over(1, 2)
+        tryCompare(drawing, "pointed", 1)
+        keyClick(Qt.Key_Return)
+        compare(started, "", "it is the pointer's")
+        compare(session.open, true)
+        keyClick(Qt.Key_Up)
+        const lit = window.buttons[drawing.pointed].key
+        compare(drawing.pointed, 2)
+        keyClick(Qt.Key_Return)
+        tryCompare(window, "visible", false)
+        compare(started, lit)
+    }
+
     // The bar grows by an icon while they are out: they go, for the button they
     // came out of is no longer there. A pixel is nothing.
     function test_theyGoWhenTheirButtonIsMoved() {

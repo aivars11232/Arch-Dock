@@ -2803,6 +2803,11 @@ endif()
 
 install(TARGETS arch-dock RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES LICENSE packaging/LICENSING.md DESTINATION share/licenses/arch-dock)
+# The notices of what others made and Arch Dock carries: the code that shapes an
+# icon into a solid, and the photographs some looks are made of.
+install(FILES thirdparty/pymcubes/LICENSE DESTINATION share/licenses/arch-dock RENAME LICENSE.PyMCubes)
+install(FILES thirdparty/meshoptimizer/LICENSE.md DESTINATION share/licenses/arch-dock RENAME LICENSE.meshoptimizer.md)
+install(FILES qml/ArchDock/Rendering/materials/CREDITS.md DESTINATION share/licenses/arch-dock RENAME MATERIAL-CREDITS.md)
 # After Qt, Plasma or Arch Dock itself is updated, pacman says when the
 # installed Arch Dock no longer fits them. pacman reads hooks only from
 # /usr/share/libalpm/hooks, so the hook names its script there.

@@ -166,6 +166,8 @@ of the look you wear, and everything on the bar stands inside it.
 
 - After an update the Updates page can look for the next one. It kept waiting
   for the old one to end.
+- The package holds the licence notices and credits of the code and the
+  photographs by others that Arch Dock uses.
 
 ## 0.1.1-58 — 2026-12-25
 

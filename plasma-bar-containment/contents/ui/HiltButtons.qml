@@ -361,7 +361,7 @@ Window {
                     height: width
                     radius: width / 2
                     color: "white"
-                    opacity: area.pressed ? 0.22 : area.containsMouse || content.chosen === piece.index ? 0.12 : 0
+                    opacity: area.pressed ? 0.22 : drawing.pointed === piece.index ? 0.12 : 0
                     Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
                 }
                 MouseArea {
@@ -371,9 +371,16 @@ Window {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onContainsMouseChanged: {
                         if (containsMouse)
-                            content.pointed = piece.index
+                            point()
                         else if (content.pointed === piece.index)
                             content.pointed = -1
+                    }
+                    onPositionChanged: point()
+                    // The pointer and the keyboard share one choice, that of
+                    // whichever moved last: what is lit is what Enter starts.
+                    function point() {
+                        content.pointed = piece.index
+                        content.chosen = -1
                     }
                     readonly property bool pressedLeft: (pressedButtons & Qt.LeftButton) !== 0
                     onPressedLeftChanged: content.pressed = pressedLeft ? piece.index : -1
@@ -416,6 +423,11 @@ Window {
                 }
             }
         }
+        // On from the one that is lit, whether by the pointer or the keyboard.
+        function step(by) {
+            chosen = Math.max(0, Math.min(root.buttons.length - 1, drawing.pointed + by))
+            pointed = -1
+        }
         Keys.onPressed: event => {
             const further = root.way.y < 0 ? Qt.Key_Up : root.way.y > 0 ? Qt.Key_Down : root.way.x > 0 ? Qt.Key_Right : Qt.Key_Left
             const back = { [Qt.Key_Up]: Qt.Key_Down, [Qt.Key_Down]: Qt.Key_Up,
@@ -423,9 +435,9 @@ Window {
             if (event.key === Qt.Key_Escape)
                 root.close()
             else if (event.key === further || event.key === Qt.Key_Tab)
-                chosen = Math.min(root.buttons.length - 1, chosen + 1)
+                step(1)
             else if (event.key === back || event.key === Qt.Key_Backtab)
-                chosen = Math.max(0, chosen - 1)
+                step(-1)
             else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Select].includes(event.key) && chosen >= 0)
                 press(chosen)
             else

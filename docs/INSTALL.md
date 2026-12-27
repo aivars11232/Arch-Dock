@@ -834,7 +834,8 @@ Original Arch Dock work is GPL-3.0-or-later unless separately declared. The
 package records GPL-3.0-or-later plus MIT for its preserved MIT components.
 The complete GPL text is installed as `/usr/share/licenses/arch-dock/LICENSE`;
 the component/resource matrix and MIT notice ship in
-`/usr/share/licenses/arch-dock/LICENSING.md`. Unknown-rights references remain
+`/usr/share/licenses/arch-dock/LICENSING.md`, beside the notices of the code and
+the photographs by others that Arch Dock carries. Unknown-rights references remain
 NOASSERTION/non-installable and outside relicensing. See
 [packaging/LICENSING.md](../packaging/LICENSING.md) for each declaration's scope.
 

@@ -1335,7 +1335,7 @@ private:
                                  QStringLiteral("opens"), QStringLiteral("launcher"), QStringLiteral("margin"),
                                  QStringLiteral("joins"), QStringLiteral("lift"), QStringLiteral("ofBody"),
                                  QStringLiteral("seat"), QStringLiteral("slim"), QStringLiteral("knots"),
-                                 QStringLiteral("x"), QStringLiteral("y")}, at);
+                                 QStringLiteral("hollow"), QStringLiteral("x"), QStringLiteral("y")}, at);
             oneOf(part, QStringLiteral("kind"), at, {QStringLiteral("ellipse"), QStringLiteral("dome"), QStringLiteral("box"),
                   QStringLiteral("trapezoid"), QStringLiteral("capsule"), QStringLiteral("polygon"), QStringLiteral("strut"),
                   QStringLiteral("branch"), QStringLiteral("crystal"), QStringLiteral("star"), QStringLiteral("ring"),
@@ -1379,7 +1379,7 @@ private:
             bounded(part, QStringLiteral("knots"), at, 0, 1);
             for (const QString flag : {QStringLiteral("alternate"), QStringLiteral("ink"), QStringLiteral("sheen"),
                                        QStringLiteral("covers"), QStringLiteral("opens"), QStringLiteral("joins"),
-                                       QStringLiteral("ofBody")})
+                                       QStringLiteral("ofBody"), QStringLiteral("hollow")})
                 boolean(part, flag, at);
             // Drawn with a bar's application launcher or without one, or with
             // one whose icon is whole or stands on a plate.
