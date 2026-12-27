@@ -31,6 +31,7 @@ private slots:
     void groupedPreviewsFollowWindowChangesAndSelectById();
     void individualActionsRevalidateMembershipAndCapability();
     void desktopActionsUseNativeValidationAndLaunch();
+    void openingAnApplicationsFileStartsIt();
     void folderSnapshotsUseTheBoundedProvider();
     void onlyEntryRelevantWindowChangesRebuildTheDock();
     void windowsKeptOffTheTaskbarAreNoApplications();
@@ -255,6 +256,7 @@ void DockModelTest::individualActionsRevalidateMembershipAndCapability()
     QVERIFY(!transient.value("canNewInstance").toBool());
     QVERIFY(!transient.value("canPin").toBool());
     QVERIFY(transient.value("desktopActions").toList().isEmpty());
+    QVERIFY(!transient.value("canOpenWith").toBool());
 }
 
 void DockModelTest::desktopActionsUseNativeValidationAndLaunch()
@@ -296,6 +298,31 @@ void DockModelTest::desktopActionsUseNativeValidationAndLaunch()
         QStringLiteral("Actions"), QStringLiteral("applications-system")), path);
     QVERIFY(DockModel::desktopEntryActions(path).value("desktopActions").toList().isEmpty());
     QVERIFY(!model.launchDesktopEntry(path, QStringLiteral("WriteNote")));
+}
+
+// An icon a panel holds itself is the address of its desktop file. A click on
+// it starts the application; asking which application opens the file is a
+// choice of its own, offered wherever there is a file to open.
+void DockModelTest::openingAnApplicationsFileStartsIt()
+{
+    const QString marker = m_desktopDirectory.filePath(QStringLiteral("opened"));
+    const QString path = writeDesktopEntry(QStringLiteral("org.example.opened.desktop"),
+        QStringLiteral("Opened"), QStringLiteral("applications-system"),
+        QStringLiteral("/usr/bin/touch \"%1\"").arg(marker));
+    QVERIFY(!path.isEmpty());
+    QFile file(path);
+    QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
+    WindowModel source;
+    DockModel model(source);
+    QVERIFY(model.openUrl(QUrl::fromLocalFile(path)));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker), 5000);
+    QVERIFY(!model.openUrl(QUrl{}));
+    QVERIFY(!model.openUrlWith(QUrl{}));
+
+    QVERIFY(model.pinUrl(QUrl::fromLocalFile(m_desktopDirectory.path())));
+    const auto folder = model.panelEntries(QStringLiteral("launcher")).constLast().toMap();
+    QVERIFY(folder.value(QStringLiteral("isFolder")).toBool());
+    QVERIFY(folder.value(QStringLiteral("canOpenWith")).toBool());
 }
 
 void DockModelTest::folderSnapshotsUseTheBoundedProvider()

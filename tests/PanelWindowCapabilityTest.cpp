@@ -7979,6 +7979,10 @@ void PanelWindowCapabilityTest::desktopLaunchIsBoundToTheSelectedPanelEntry()
     QCOMPARE(entry.value("appId").toString(), entryId);
     QVERIFY(entry.value("canNewInstance").toBool());
     QCOMPARE(entry.value("desktopActions").toList().size(), 1);
+    QVERIFY(entry.value("canOpenWith").toBool());
+    QVERIFY(!window.openDockEntryWith(QStringLiteral("missing"), entryId));
+    QVERIFY(!window.openDockEntryWith(QStringLiteral("bottom"), entryId));
+    QVERIFY(!window.openDockEntryWith(panelId, QStringLiteral("unknown")));
     QVERIFY(!window.launchDockEntry(QStringLiteral("missing"), entryId, QString{}));
     QVERIFY(!window.launchDockEntry(QStringLiteral("bottom"), entryId, QString{}));
     QVERIFY(!window.launchDockEntry(panelId, QStringLiteral("unknown"), QString{}));
@@ -18521,17 +18525,18 @@ void PanelWindowCapabilityTest::studioSegmentMotionOnlyWithABackgroundOfItsOwn()
     QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     // The segments the Segments page offers "Surface motion on hover" under.
-    const auto motionRows = [](QObject *studio) {
+    const auto rowsOf = [](QObject *studio, const QString &key) {
         QVariant rows;
         QMetaObject::invokeMethod(studio, "panelSegmentRows", Q_RETURN_ARG(QVariant, rows));
         QList<int> indices;
         for (const QVariant &value : jsList(rows))
         {
-            if (value.toMap().value(QStringLiteral("segmentKey")).toString() == QLatin1String("motionProfile"))
+            if (value.toMap().value(QStringLiteral("segmentKey")).toString() == key)
                 indices.append(value.toMap().value(QStringLiteral("segmentIndex")).toInt());
         }
         return indices;
     };
+    const auto motionRows = [&](QObject *studio) { return rowsOf(studio, QStringLiteral("motionProfile")); };
     const auto offeredOn = [&](const QString &id) {
         std::unique_ptr<QObject> studio = openStudio(component, id, 1, 5);
         return studio ? motionRows(studio.get()) : QList<int>{-1};
@@ -18546,6 +18551,15 @@ void PanelWindowCapabilityTest::studioSegmentMotionOnlyWithABackgroundOfItsOwn()
     QCOMPARE(offeredOn(QStringLiteral("bottom")), QList<int>{1});
     QCOMPARE(offeredOn(bar), (QList<int>{0, 1}));
     QCOMPARE(offeredOn(free), (QList<int>{0, 1}));
+    // "Resting state": not on a bar's Inherited segment, which shows nothing
+    // under the bar's look that it could close to.
+    const auto closesOn = [&](const QString &id) {
+        std::unique_ptr<QObject> studio = openStudio(component, id, 1, 5);
+        return studio ? rowsOf(studio.get(), QStringLiteral("presentation")) : QList<int>{-1};
+    };
+    QCOMPARE(closesOn(bar), QList<int>{1});
+    QCOMPARE(closesOn(free), (QList<int>{0, 1}));
+    QCOMPARE(closesOn(QStringLiteral("bottom")), (QList<int>{0, 1}));
     QCOMPARE(apply(QStringLiteral("bottom"), segments(true)), QString());
     QCOMPARE(offeredOn(QStringLiteral("bottom")), (QList<int>{0, 1}));
 

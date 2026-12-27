@@ -2507,7 +2507,10 @@ Window {
                 item.description = qsTr("Use -1 to inherit the panel setting.");
                 rows.push(item);
             }
-            rows.push(row("presentation", qsTr("Resting state"), "combo", "open", ["open", "closed"]));
+            // Under a bar's look a segment with no background of its own has
+            // nothing to close to, and always stays open.
+            if (!editedPanelIsBar || !["", "inherited"].includes(String(segment.background || "")))
+                rows.push(row("presentation", qsTr("Resting state"), "combo", "open", ["open", "closed"]));
             // Along a Plasma-held edge panel the panel's band runs under the
             // segment, which moves only a Solid background of its own.
             if (!plasmaHeldPanel() || segment.background === "solid") {

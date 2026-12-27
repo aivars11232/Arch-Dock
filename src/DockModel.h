@@ -93,7 +93,11 @@ public:
     void removePinnedApplications(const QStringList &appIds);
     Q_INVOKABLE bool isFolder(int row) const;
     Q_INVOKABLE QVariantList folderEntries(int row) const;
-    Q_INVOKABLE bool openUrl(const QUrl &url) const;
+    // Opens an address as a click on it does: an application's desktop file
+    // starts the application, anything else goes to its default application.
+    Q_INVOKABLE bool openUrl(const QUrl &url);
+    // Asks with KDE's own window which application opens the address.
+    bool openUrlWith(const QUrl &url);
     Q_INVOKABLE bool panelEntryMatches(int row, const QString &panelType) const;
     Q_INVOKABLE int panelEntryPosition(int row, const QString &panelType) const;
     Q_INVOKABLE int panelEntryCount(const QString &panelType) const;

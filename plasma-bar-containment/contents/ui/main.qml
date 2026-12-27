@@ -147,7 +147,8 @@ ContainmentItem {
     // bar's free room have none.
     readonly property string glass: dockApplet && dockApplet.barGlass !== undefined ? String(dockApplet.barGlass) : "off"
     readonly property bool glassed: glass === "together" || glass === "each"
-    readonly property var glasslessPlugins: ["org.kde.plasma.panelspacer", "org.kde.plasma.marginsseparator"]
+    readonly property var spacerPlugins: ["org.kde.plasma.panelspacer", "org.kde.latte.spacer"]
+    readonly property var glasslessPlugins: spacerPlugins.concat("org.kde.plasma.marginsseparator")
     // What shows applications' own icons, which no style of symbols replaces.
     readonly property var appIconPlugins: ["org.kde.plasma.icon", "org.kde.plasma.quicklaunch"]
     // Whether the tray's button on the panel's end has a bubble of its own: in
@@ -1188,6 +1189,26 @@ ContainmentItem {
         function onIconSizeChanged() { root.resizeTrayExpander() }
         function onVisibleChanged() { root.queueWidgetPlaces() }
     }
+    // Plasma turns that button's arrow round while its popup is open. In a bar
+    // it always points into the screen, where the popup opens: the arrow Plasma
+    // shows closed stays as it is, and the one it shows open is left out.
+    readonly property var trayArrows: trayExpander
+        ? Array.from(trayExpander.children).filter(child => child instanceof Kirigami.Icon) : []
+    Binding {
+        target: root.trayArrows.length === 2 ? root.trayArrows[0] : null
+        property: "rotation"
+        value: 0
+    }
+    Binding {
+        target: root.trayArrows.length === 2 ? root.trayArrows[0] : null
+        property: "opacity"
+        value: 1
+    }
+    Binding {
+        target: root.trayArrows.length === 2 ? root.trayArrows[1] : null
+        property: "visible"
+        value: false
+    }
     function resizeTrayExpander() {
         if (root.trayApplet !== null && endCap.width > 0)
             root.seatTrayExpander()
@@ -1768,7 +1789,7 @@ ContainmentItem {
             // Edit mode: a spacer shows where it is, and its end is dragged to
             // give it its own size (it then stops filling the bar), as on
             // Plasma's own panels.
-            readonly property bool spacer: plasmaApplet !== null && plasmaApplet.pluginName === "org.kde.plasma.panelspacer"
+            readonly property bool spacer: plasmaApplet !== null && root.spacerPlugins.includes(String(plasmaApplet.pluginName))
             Rectangle {
                 anchors.fill: parent
                 z: 999
@@ -1794,8 +1815,14 @@ ContainmentItem {
                 }
                 onPositionChanged: function(mouse) {
                     const settings = slot.plasmaApplet.configuration
-                    settings.expanding = false
-                    settings.length = Math.max(4, Math.round(startLength + root.along(mapToItem(root, mouse.x, mouse.y)) - startAlong))
+                    const length = Math.max(4, Math.round(startLength + root.along(mapToItem(root, mouse.x, mouse.y)) - startAlong))
+                    if (slot.plasmaApplet.pluginName === "org.kde.latte.spacer") {
+                        settings.lengthType = 0 // in pixels
+                        settings.lengthPixels = length
+                    } else {
+                        settings.expanding = false
+                        settings.length = length
+                    }
                 }
                 Rectangle {
                     anchors.centerIn: parent

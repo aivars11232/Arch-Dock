@@ -681,7 +681,24 @@ PlasmoidItem {
         DockWindowPolicy.holdDropSwitch(held, wanted)
     }
     onHoldsPlasmaPanelDropsChanged: holdPlasmaPanelDrops()
-    onParentChanged: Qt.callLater(holdPlasmaPanelDrops)
+    onParentChanged: Qt.callLater(followParent)
+    function followParent() {
+        holdPlasmaPanelDrops()
+        desktopContainer = findDesktopContainer()
+    }
+    // The desktop's container holding this widget, null in a panel.
+    property Item desktopContainer: null
+    function findDesktopContainer() {
+        let container = root.parent
+        while (container && !(container.applet && container.layout && container.applet.plasmoid
+               && container.applet.plasmoid.id === Plasmoid.id))
+            container = container.parent
+        return container || null
+    }
+    DesktopFrameHold {
+        target: root.desktopContainer && root.desktopContainer.editModeCondition !== undefined ? root.desktopContainer : null
+        plasmaEditMode: root.plasmaEditMode
+    }
     Connections {
         target: root.heldDropSwitch
         ignoreUnknownSignals: true
@@ -909,10 +926,7 @@ PlasmoidItem {
         refreshConfiguration(function() {
             Qt.callLater(function() {
                 if (String(Plasmoid.configuration.auditionRestoreGeometry || "") !== raw) return;
-                let container = root.parent;
-                while (container && !(container.applet && container.layout &&
-                       container.applet.plasmoid && container.applet.plasmoid.id === Plasmoid.id))
-                    container = container.parent;
+                const container = root.findDesktopContainer();
                 if (!container || typeof container.layout.save !== "function") return;
                 // Plasma can reposition a managed container when its size
                 // hints grow. Finish resizing before setting the requested
@@ -1018,6 +1032,10 @@ PlasmoidItem {
                 typeof onOutcome === "string" ? onOutcome : ""], refresh);
             return;
         }
+        if (methodName === "openDockEntryWith") {
+            callDock(methodName, [panelId, appId], refresh);
+            return;
+        }
         if (methodName === "activateDockEntry") {
             activateEntry(appId, onOutcome);
             return;
@@ -1068,20 +1086,18 @@ PlasmoidItem {
         let targetAppId = appId;
         if (ownsEntries) {
             // A pinned desktop entry with a running instance activates that
-            // instance through the application model; otherwise the entry's
-            // URL is opened.
+            // instance through the application model; otherwise Arch Dock
+            // opens the entry's file, which starts an application where this
+            // window could only ask what to open its desktop file with.
             targetAppId = FreeEntryPolicy.actionAppId(root.entries, appId);
             const targetUrl = targetAppId === appId
                 ? FreeEntryPolicy.openedUrl(root.entries, appId) : "";
-            if (targetUrl.length > 0) {
-                if (Qt.openUrlExternally(targetUrl)) {
+            if (targetUrl.length > 0 && !dockService.registered) {
+                if (Qt.openUrlExternally(targetUrl))
                     report("succeeded", "");
-                    return;
-                }
-                if (!dockService.registered) {
+                else
                     report("failed", "no-url-handler");
-                    return;
-                }
+                return;
             }
         }
         if (!dockService.registered) {
@@ -1560,14 +1576,6 @@ PlasmoidItem {
                 return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
                          width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) }
             }
-            // The desktop's container holding this widget.
-            function placedItem() {
-                let container = root.parent
-                while (container && !(container.applet && container.layout && container.applet.plasmoid
-                       && container.applet.plasmoid.id === Plasmoid.id))
-                    container = container.parent
-                return container
-            }
             // Started by its first report. A timer, not the time of day: the
             // computer's clock may be set back.
             Timer {
@@ -1588,7 +1596,7 @@ PlasmoidItem {
             // A free panel Plasma had no room for at the size it first asked
             // takes its place on the desktop once it asks for another one.
             function takeRoom() {
-                const container = root.freeSurface && root.panelId.length > 0 ? placedItem() : null
+                const container = root.freeSurface && root.panelId.length > 0 ? root.findDesktopContainer() : null
                 if (!container) return
                 // Told first: the container reports its move as it is made.
                 const moving = movingItself
@@ -1607,7 +1615,7 @@ PlasmoidItem {
             }
             function reportArea() {
                 if (!root.freeSurface || root.panelId.length === 0 || !dockService.registered) return
-                if (!placedContainer) placedContainer = placedItem()
+                if (!placedContainer) placedContainer = root.findDesktopContainer()
                 const area = seenArea()
                 if (!(area.width > 0 && area.height > 0)) return
                 const room = folderTrack.childExtent * panelScene.drawnIconScale()
@@ -1647,7 +1655,7 @@ PlasmoidItem {
                     const screen = { x: representation.Screen.virtualX, y: representation.Screen.virtualY,
                                      width: representation.Screen.width, height: representation.Screen.height }
                     const move = LayoutEngine.keepApart(area, others, screen)
-                    const container = placedContainer || placedItem()
+                    const container = placedContainer || root.findDesktopContainer()
                     if (Math.hypot(move.x, move.y) < 0.5 || !container || !container.layout
                             || typeof container.layout.save !== "function") {
                         savePlace()
@@ -2392,6 +2400,7 @@ PlasmoidItem {
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
                     barGlassPlaces: root.drawsBarSurface ? root.barGlassPlaces || [] : []
                     barHasWidgets: root.drawsBarSurface && root.barHasWidgets
+                    barEmptyRoom: emptyHint.signs
                     hiltPieces: JSON.stringify((root.drawsBarSurface ? root.barWidgetPlaces || [] : [])
                         .filter(function(place) { return place.cap === true })
                         .sort(function(a, b) { return a.piece - b.piece })
@@ -2547,7 +2556,11 @@ PlasmoidItem {
                     spacing: Kirigami.Units.smallSpacing
                     // On an empty panel; on a free panel with icons also while
                     // Arch Dock is stopped (see backendStopped).
-                    visible: root.entries.length === 0 || (root.backendStopped && !compact)
+                    visible: (root.entries.length === 0 && signs) || (root.backendStopped && !compact)
+                    // Among a bar's widgets it is as empty as Plasma's own list
+                    // of open applications: no sign, unless it asks to start
+                    // Arch Dock again, or the bar is being edited.
+                    readonly property bool signs: !(root.drawsBarSurface && root.barHasWidgets) || retries || root.plasmaEditing
                     // Along an edge or in a bar the panel is too thin for words:
                     // its sign alone, sized to the panel, the words when the
                     // pointer rests on it, and a click on it does what the
@@ -3084,7 +3097,7 @@ PlasmoidItem {
 
     Component.onCompleted: {
         Qt.callLater(takeTileReach)
-        Qt.callLater(holdPlasmaPanelDrops)
+        Qt.callLater(followParent)
         Plasmoid.setInternalAction("configure", configurePanelStudioAction);
         root.bootstrapFreeDock();
         root.refresh();

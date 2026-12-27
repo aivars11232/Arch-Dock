@@ -1004,7 +1004,7 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const auto barHoldsMore = [&](const QStringList &without) {
         static const QStringList bare{QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
                                       QStringLiteral("org.kde.plasma.kickerdash"), QStringLiteral("org.kde.plasma.panelspacer"),
-                                      QStringLiteral("org.kde.plasma.marginsseparator")};
+                                      QStringLiteral("org.kde.latte.spacer"), QStringLiteral("org.kde.plasma.marginsseparator")};
         QStringList parts = partsOfLook;
         return candidate.host.edgeHost == QLatin1String("bar")
             && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)

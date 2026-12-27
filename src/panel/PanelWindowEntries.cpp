@@ -103,11 +103,12 @@ QVariantMap freeUrlEntry(const QUrl &url,
         QStringLiteral("stableIdentity"),
         ArchDock::IconEntryIdentity::forEntry(entry));
     const QVariantMap launcher = DockModel::desktopEntryActions(info.absoluteFilePath());
-    // The widget opens a clicked address itself.
+    // For a widget that has to open a clicked address without Arch Dock.
     entry.insert(QStringLiteral("openedUrl"), openedUrl(entryId).toString(QUrl::FullyEncoded));
     entry.insert(QStringLiteral("canPin"), true);
     entry.insert(QStringLiteral("canNewInstance"), launcher.value(QStringLiteral("canNewInstance")));
     entry.insert(QStringLiteral("desktopActions"), launcher.value(QStringLiteral("desktopActions")));
+    entry.insert(QStringLiteral("canOpenWith"), true);
     return entry;
 }
 }
@@ -763,36 +764,40 @@ bool PanelWindow::requestDockWindowAction(
     return m_dockModel.requestApplicationWindowAction(appId, windowId, action);
 }
 
-bool PanelWindow::launchDockEntry(
-    const QString &panelId, const QString &appId, const QString &desktopAction)
+// The file or address behind an entry the panel holds, empty for any other.
+QUrl PanelWindow::dockEntryUrl(const QString &panelId, const QString &appId) const
 {
-    if (appId.startsWith(QStringLiteral("status:"))) return false;
+    if (appId.startsWith(QStringLiteral("status:"))) return {};
     const auto definition = m_panelRegistry.panelDefinition(panelId);
     if (!definition)
     {
-        return false;
+        return {};
     }
-    for (const auto &value : dockEntriesForPanel(panelId, definition->content.type))
+    const QVariantList entries = dockEntriesForPanel(panelId, definition->content.type);
+    const bool held = std::any_of(entries.cbegin(), entries.cend(), [&](const QVariant &entry)
+        { return entry.toMap().value(QStringLiteral("appId")).toString() == appId; });
+    if (!held)
     {
-        const auto entry = value.toMap();
-        if (entry.value(QStringLiteral("appId")).toString() != appId)
-        {
-            continue;
-        }
-        QString desktopPath;
-        if (ArchDock::PanelContent::isUrlEntryId(appId))
-        {
-            const auto url = QUrl::fromEncoded(appId.mid(9).toUtf8());
-            if (url.isLocalFile())
-                desktopPath = url.toLocalFile();
-        }
-        else
-        {
-            desktopPath = m_dockModel.desktopFileForApplication(appId);
-        }
-        return m_dockModel.launchDesktopEntry(desktopPath, desktopAction);
+        return {};
     }
-    return false;
+    if (ArchDock::PanelContent::isUrlEntryId(appId))
+    {
+        return openedUrl(appId);
+    }
+    const QString path = appId.startsWith(QStringLiteral("file:"))
+        ? appId.mid(5) : m_dockModel.desktopFileForApplication(appId);
+    return path.isEmpty() ? QUrl{} : QUrl::fromLocalFile(path);
+}
+
+bool PanelWindow::launchDockEntry(
+    const QString &panelId, const QString &appId, const QString &desktopAction)
+{
+    return m_dockModel.launchDesktopEntry(dockEntryUrl(panelId, appId).toLocalFile(), desktopAction);
+}
+
+bool PanelWindow::openDockEntryWith(const QString &panelId, const QString &appId)
+{
+    return m_dockModel.openUrlWith(dockEntryUrl(panelId, appId));
 }
 
 bool PanelWindow::minimizeDockEntry(const QString &appId)

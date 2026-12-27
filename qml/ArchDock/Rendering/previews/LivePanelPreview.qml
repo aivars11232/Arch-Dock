@@ -504,6 +504,7 @@ Item {
                 ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.drawnThickness : 0
             barHasWidgets: root.barHoldsWidgets
+            barEmptyRoom: !root.barHoldsWidgets
             surfaceSpanBefore: hiltDrawnAtEnd ? 0 : root.barHiltRoom
             surfaceSpanAfter: hiltDrawnAtEnd ? root.barHiltRoom : root.barHiltEndRoom
             segmentPlaces: root.barGroupPlaces

@@ -15,13 +15,15 @@
 #include <KFileItem>
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/DesktopExecParser>
+#include <KIO/JobUiDelegate>
+#include <KIO/JobUiDelegateFactory>
+#include <KIO/OpenUrlJob>
 #include <KService>
 #include <KServiceAction>
 #include <KSycoca>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
-#include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -55,6 +57,28 @@ namespace
         KService::Ptr service(new KService(file.absoluteFilePath()));
         return service->isValid() && service->isApplication() && !service->isDeleted()
             ? service : KService::Ptr{};
+    }
+
+    bool canReach(const QUrl &url)
+    {
+        return url.isValid()
+            && (!url.isLocalFile() || ArchDock::NetworkDrives::instance().answers(url.toLocalFile()));
+    }
+
+    // Starts a KDE opening job that may ask the user something.
+    void startWithDialogs(KJob *job)
+    {
+        // KIO's widget library brings the dialogs once it is loaded; naming its
+        // class here is what links it.
+        KJobUiDelegate *dialogs = KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, nullptr);
+        if (!qobject_cast<KIO::JobUiDelegate *>(dialogs))
+            qWarning() << "Arch Dock cannot ask how to open an address: KDE's dialogs are missing.";
+        job->setUiDelegate(dialogs);
+        QObject::connect(job, &KJob::result, job, [](KJob *result) {
+            if (result->error() && result->error() != KIO::ERR_USER_CANCELED)
+                qWarning() << "Arch Dock could not open an address:" << result->errorText();
+        });
+        job->start();
     }
 
     bool visibleDesktopAction(const KServiceAction &action)
@@ -677,11 +701,33 @@ QVariantList DockModel::folderEntries(int row) const
         .value(QStringLiteral("entries")).toList();
 }
 
-bool DockModel::openUrl(const QUrl &url) const
+bool DockModel::openUrl(const QUrl &url)
 {
-    return url.isValid()
-        && (!url.isLocalFile() || ArchDock::NetworkDrives::instance().answers(url.toLocalFile()))
-        && QDesktopServices::openUrl(url);
+    if (!canReach(url))
+    {
+        return false;
+    }
+    if (url.isLocalFile() && launchDesktopEntry(url.toLocalFile(), QString{}))
+    {
+        return true;
+    }
+    auto *job = new KIO::OpenUrlJob(url, this);
+    job->setShowOpenOrExecuteDialog(true);
+    startWithDialogs(job);
+    return true;
+}
+
+bool DockModel::openUrlWith(const QUrl &url)
+{
+    if (!canReach(url))
+    {
+        return false;
+    }
+    // KDE's launcher asks for the application when it is given none.
+    auto *job = new KIO::ApplicationLauncherJob(this);
+    job->setUrls({url});
+    startWithDialogs(job);
+    return true;
 }
 
 bool DockModel::panelEntryMatches(int row, const QString &panelType) const
@@ -764,6 +810,8 @@ QVariantMap DockModel::entrySnapshot(const DockApplication &application) const
         {QStringLiteral("canPin"), application.pinned || !desktopPath.isEmpty()},
         {QStringLiteral("canNewInstance"), launcher.value(QStringLiteral("canNewInstance"))},
         {QStringLiteral("desktopActions"), launcher.value(QStringLiteral("desktopActions"))},
+        {QStringLiteral("canOpenWith"), !desktopPath.isEmpty()
+             || application.appId.startsWith(QStringLiteral("file:"))},
         {QStringLiteral("running"), running},
         {QStringLiteral("active"), active},
         {QStringLiteral("minimized"), minimized},

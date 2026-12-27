@@ -1905,7 +1905,9 @@ TestCase {
         }
         // A blade's hilt is where the bar's row starts, at whichever end: what
         // stands at the other stands right at that.
-        const blade = side => bar("plasma-blade-blue", pieces, side).barWidgetRoom, one = blade("start"), other = blade("end")
+        const lit = bar("plasma-blade-blue", pieces, "start"), one = lit.barWidgetRoom, other = bar("plasma-blade-blue", pieces, "end").barWidgetRoom
+        // What stands next to it starts where its hilt ends.
+        fuzzyCompare(one.clearStart, lit.barHiltSpan[1], 2)
         for (const end of ["clearStart", "clearEnd"]) fuzzyCompare(other[end], one[end], 1, end)
         verify(one.clearEnd < one.clearStart / 2, JSON.stringify(one))
     }
@@ -2371,6 +2373,36 @@ TestCase {
         compare(bar.segmentLayout.segments[1].id, "files")
         verify(!bar.segmentSurfaces.itemAt(1).visible, "an empty segment draws nothing in a bar")
         compare(bar.segmentLayout.geometry.width, bar.segmentLayout.segments[0].width)
+    }
+
+    // A segment told to rest closed showed nothing at all under a bar's look:
+    // no band, no grip to point at, and its icons gone until a widget's window
+    // opened. One with a background of its own closes to its grip as before.
+    function test_aBarsSegmentIsNeverClosedOutOfSight() {
+        const segments = twoSegments()
+        for (const own of segments)
+            own.presentation = "closed"
+        const bar = createScene({ panelDefinition: definition({ segments: segments }), orderedEntries: segmentedEntries(),
+                                  runtimeState: { hoveredEntry: -1 }, surfaceSpanBefore: 100, surfaceSpanAfter: 400,
+                                  surfaceSpanThickness: 76 }, shownParent())
+        verify(bar.segmentSurfaces.itemAt(1).visible)
+        tryCompare(bar.segmentSurfaces.itemAt(1), "expanded", false)
+        verify(!bar.segmentSurfaces.itemAt(0).visible)
+        verify(bar.segmentSurfaces.itemAt(0).expanded)
+        verify(bar.entryItemAt(0).visible, "its icon stays on the bar")
+    }
+
+    // An empty dock keeps an icon's room in a bar for its sign, and none where
+    // it shows none (among the bar's widgets).
+    function test_anEmptyDockAmongWidgetsTakesNoRoom() {
+        const bar = createScene({ panelDefinition: definition({}), orderedEntries: [], surfaceSpanBefore: 100,
+                                  surfaceSpanAfter: 400, surfaceSpanThickness: 76 }, shownParent())
+        compare(bar.barGroups.length, 1)
+        compare(bar.barGroups[0].length, bar.iconSize)
+        bar.barEmptyRoom = false
+        compare(bar.barGroups[0].length, 0)
+        bar.orderedEntries = segmentedEntries().slice(0, 1)
+        verify(bar.barGroups[0].length > 0, "an icon has its room again")
     }
 
     // A free row's segments draw the panel's look as the whole panel would:

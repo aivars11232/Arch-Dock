@@ -3,11 +3,14 @@ import QtQuick.Window
 import QtTest
 import "../plasma-dock-widget/contents/ui/DockWindowPolicy.js" as DockWindowPolicy
 import "../plasma-dock-widget/contents/ui/SceneDefinition.js" as SceneDefinition
+import "../plasma-dock-widget/contents/ui" as Dock
 import "../qml/runtime/VisibilityStatus.js" as VisibilityStatus
 
 TestCase {
     id: testCase
     name: "DockWindowPolicy"
+    width: 400; height: 300
+    when: windowShown
 
     // Only a Plasma edge panel always shown draws its stands and holograms
     // in Arch Dock's window over the panel; a bar never does.
@@ -365,6 +368,69 @@ TestCase {
         verify(!DockWindowPolicy.takeDesktopRoom({ editMode: true, width: 10, height: 10 }, desktop, 844, 461))
         verify(!DockWindowPolicy.takeDesktopRoom(null, null, 844, 461))
         verify(!DockWindowPolicy.takeDesktopRoom({ width: 10, height: 10 }, {}, 844, 461))
+        desktop.destroy()
+    }
+
+    Component {
+        id: frameHold
+        Dock.DesktopFrameHold {}
+    }
+
+    // On Plasma's own desktop: a panel's icon held, clicked, or pressed and
+    // then switched off under the pointer opens no edit frame, but in Plasma's
+    // edit mode.
+    function test_noEditFrameFromAPress_data() {
+        return [{ tag: "as Plasma has it", held: false }, { tag: "held", held: true }]
+    }
+    function test_noEditFrameFromAPress(data) {
+        let desktop = null
+        try {
+            desktop = Qt.createQmlObject(`
+                import QtQuick
+                import org.kde.plasma.private.containmentlayoutmanager as Desktop
+                Desktop.AppletsLayout {
+                    property alias panel: held
+                    property alias icon: pressed
+                    property int clicks: 0
+                    readonly property int manual: Desktop.ItemContainer.Manual
+                    readonly property int afterHold: Desktop.ItemContainer.AfterPressAndHold
+                    width: 400; height: 300
+                    Desktop.ItemContainer {
+                        id: held
+                        x: 50; y: 50; width: 200; height: 150
+                        editModeCondition: Desktop.ItemContainer.AfterPressAndHold
+                        contentItem: Item {
+                            MouseArea { id: pressed; width: 60; height: 60; onClicked: parent.parent.parent.clicks += 1 }
+                        }
+                    }
+                }`, testCase.parent) // (what stands in a TestCase is never seen)
+        } catch (error) {
+            skip("Plasma's desktop module is not installed")
+        }
+        const panel = desktop.panel, icon = desktop.icon, long = Application.styleHints.mousePressAndHoldInterval + 300
+        const hold = createTemporaryObject(frameHold, testCase, { target: data.held ? panel : null })
+        compare(panel.editModeCondition, data.held ? desktop.manual : desktop.afterHold)
+        waitForRendering(desktop, 500)
+        mousePress(icon, 20, 20)
+        wait(long)
+        compare(panel.editMode, !data.held, "held")
+        mouseRelease(icon, 20, 20)
+        panel.cancelEdit()
+        mousePress(icon, 20, 20)
+        icon.enabled = false
+        mouseRelease(icon, 20, 20)
+        wait(long)
+        verify(!panel.editMode, "switched off under the pointer")
+        panel.cancelEdit()
+        icon.enabled = true
+        const before = desktop.clicks
+        mouseClick(icon, 20, 20)
+        compare(desktop.clicks, before + 1, "a click stays the icon's")
+        panel.cancelEdit()
+        hold.plasmaEditMode = true
+        compare(panel.editModeCondition, desktop.afterHold, "Plasma's own again in its edit mode")
+        hold.plasmaEditMode = false
+        compare(panel.editModeCondition, data.held ? desktop.manual : desktop.afterHold)
         desktop.destroy()
     }
 

@@ -601,6 +601,26 @@ TestCase {
         verify(seen.indexOf("running-stopped") >= 0)
     }
 
+    // Choosing the application is in the menu of every icon with a file behind
+    // it, an application's, a folder's or a document's.
+    function test_theMenuOffersToChooseTheApplication() {
+        const requests = [];
+        const item = createHostedEntry({
+            entry: entry({ canNewInstance: true, canOpenWith: true }),
+            invoke: function(method, appId) { requests.push({ method: method, appId: appId }); }
+        });
+        verify(item.openEntryContextMenu());
+        tryCompare(item, "contextMenuVisible", true);
+        const choose = findChild(item, "openWithAction");
+        verify(choose !== null && choose.visible);
+        verify(waitForRendering(choose));
+        mouseClick(choose, choose.width / 2, choose.height / 2);
+        tryCompare(item, "contextMenuVisible", false);
+        compare(requests, [{ method: "openDockEntryWith", appId: item.entry.appId }]);
+        item.entry = entry({ canOpenWith: false });
+        verify(!item.requestOpenWith());
+    }
+
     function test_desktopActionsUseTheNamedBackendRouteAndReleaseTheMenu() {
         let requests = []
         let menuGuard = false
@@ -648,6 +668,7 @@ TestCase {
         verify(tagged !== null)
         compare(tagged.text, "<\u200Bimg src=\"http://example.invalid/x.png\"> Tag")
         // The menu stays open here; inputEnabled = false below closes it.
+        compare(findChild(item, "openWithAction").visible, false, "nothing behind the icon to open")
         item.entry = entry({ canNewInstance: true, desktopActions: [] })
         verify(!item.requestDesktopAction("Write"))
         verify(item.openEntryContextMenu())

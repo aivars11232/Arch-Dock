@@ -762,6 +762,7 @@ target_link_libraries(
           KF6::Kirigami
           KF6::Service
           KF6::KIOGui
+          KF6::KIOWidgets
           KF6::Package)
 
 target_compile_definitions(
@@ -1588,7 +1589,8 @@ if(BUILD_TESTING)
             Qt6::Gui
             Qt6::Test
             KF6::Service
-            KF6::KIOGui)
+            KF6::KIOGui
+            KF6::KIOWidgets)
   target_compile_definitions(
     panel-registry-test
     PRIVATE ARCHDOCK_SOURCE_THEME_PACKAGE_ROOT="${ARCHDOCK_SOURCE_THEME_PACKAGE_ROOT}"
@@ -1643,7 +1645,8 @@ if(BUILD_TESTING)
             Qt6::Gui
             Qt6::Test
             KF6::Service
-            KF6::KIOGui)
+            KF6::KIOGui
+            KF6::KIOWidgets)
   add_test(NAME dock-model-test COMMAND dock-model-test)
   set_tests_properties(
     dock-model-test
@@ -1803,6 +1806,7 @@ if(BUILD_TESTING)
             KF6::Kirigami
             KF6::Service
             KF6::KIOGui
+            KF6::KIOWidgets
             KF6::Package)
   target_compile_definitions(
     panel-window-capability-test

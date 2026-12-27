@@ -375,6 +375,9 @@ Item {
     // Set by the bar: whether it holds a clock, a tray or any other widget that
     // stands inside its look.
     property bool barHasWidgets: false
+    // Set by the dock: whether it keeps one icon's room for its sign while it
+    // holds no icon. Among widgets nothing is left where the last icon was.
+    property bool barEmptyRoom: true
     property real barHiltAt: -1
     property bool barHiltParts: false
     property string barHiltGroup: ""
@@ -2461,14 +2464,14 @@ Item {
     // puts the groups by those places, so the places must not feed back.
     readonly property var barGroups: {
         if (!inBar) return []
-        // Holding nothing, the dock keeps one icon's room among the bar's
-        // widgets, where its sign inviting drops stands; the same with its
-        // only icon in the decoration's seat, which is not in the row. A hilt
-        // the bar grows for stands beside it, as beside one icon alone.
+        // Holding nothing, the dock keeps one icon's room, where its sign
+        // inviting drops stands (barEmptyRoom); the same with its only icon in
+        // the decoration's seat, which is not in the row. A hilt the bar grows
+        // for stands beside it, as beside one icon alone.
         if (rowEntryCount === 0) {
-            const room = hiltRoomAt(layoutScale * lookIconFit)
-            return [Object.assign({ id: "main", length: iconSize + room },
-                                  room > 0 ? { hiltAt: (iconSize + room) / 2, hiltAlone: true, hiltExtra: room } : ({}))]
+            const room = hiltRoomAt(layoutScale * lookIconFit), own = barEmptyRoom ? iconSize : 0
+            return [Object.assign({ id: "main", length: own + room },
+                                  room > 0 ? { hiltAt: (own + room) / 2, hiltAlone: true, hiltExtra: room } : ({}))]
         }
         if (!segmentedScene)
             return [barGroup("main", rowRects, null)]
@@ -3980,8 +3983,12 @@ Item {
             // Under the look drawn along a bar, a segment shows a band of its
             // own only where it was given a background of its own; holding no
             // icon among others that do, it has no length there and shows none.
-            visible: root.collapseProgress < 1 && run.width > 0 && run.height > 0 && (!root.surfaceSpanned
-                || ![undefined, "inherited"].includes(run.definition.background))
+            // One that shows none does not close: nothing would be left to
+            // point at, and its icons would be gone from the bar.
+            readonly property bool drawsBand: !root.surfaceSpanned
+                || ![undefined, "inherited"].includes(run.definition.background)
+            forceOpen: !drawsBand
+            visible: root.collapseProgress < 1 && run.width > 0 && run.height > 0 && drawsBand
             opacity: 1 - root.collapseProgress
         }
     }

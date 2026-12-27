@@ -353,6 +353,8 @@ public slots:
                                  const QString &action);
     bool launchDockEntry(const QString &panelId, const QString &appId,
                          const QString &desktopAction);
+    // Asks which application opens the entry's file or folder.
+    bool openDockEntryWith(const QString &panelId, const QString &appId);
     bool minimizeDockEntry(const QString &appId);
     bool closeDockEntry(const QString &appId);
     bool closeAllDockEntry(const QString &appId);
@@ -531,6 +533,7 @@ private:
     [[nodiscard]] ArchDock::PresetPreviewRecord profileHostRecord(
         const ArchDock::PanelDefinition &definition) const;
     [[nodiscard]] QUrl panelFolderUrl(const QString &panelId, const QString &appId) const;
+    [[nodiscard]] QUrl dockEntryUrl(const QString &panelId, const QString &appId) const;
 
     enum class NativePanelDiscoveryStatus
     {

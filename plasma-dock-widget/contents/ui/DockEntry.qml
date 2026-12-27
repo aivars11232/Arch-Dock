@@ -371,6 +371,15 @@ Item {
         return true
     }
 
+    // The user picks the application that opens the entry's file or folder.
+    function requestOpenWith() {
+        if (!contextInteractionAllowed || entry.canOpenWith !== true)
+            return false
+        contextMenu.close()
+        invoke("openDockEntryWith", entry.appId)
+        return true
+    }
+
     // Running is a continuous state, so `running-started` is satisfied by the
     // controller's own `running` property. Only stopping is a discrete event.
     property bool entryRunning: Boolean(entry && entry.running)
@@ -928,6 +937,14 @@ Item {
             onObjectRemoved: (index, object) => contextMenu.removeItem(object)
         }
         QQC2.MenuSeparator { visible: root.entry.canNewInstance === true }
+        QQC2.MenuItem {
+            objectName: "openWithAction"
+            text: qsTr("Open With…")
+            icon.name: "document-open"
+            visible: root.entry.canOpenWith === true
+            enabled: root.contextInteractionAllowed
+            onTriggered: root.requestOpenWith()
+        }
         QQC2.MenuItem {
             objectName: "showFolderContentsAction"
             text: qsTr("Show contents…")
