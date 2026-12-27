@@ -2077,6 +2077,13 @@ bool PanelSettingsSchema::isTransactionPanelField(const QString &key)
                      field->access == PanelSettingsFieldAccess::LegacyMutable);
 }
 
+bool PanelSettingsSchema::standsPlain(const QString &key, const QVariant &value)
+{
+    if (key == QStringLiteral("presentationMode") || key == QStringLiteral("collapseMechanism"))
+        return value.toString() == QStringLiteral("open");
+    return key == QStringLiteral("layoutAngle") && qFuzzyIsNull(value.toDouble());
+}
+
 bool PanelSettingsSchema::isTransactionGlobalField(const QString &key)
 {
     const PanelSettingsFieldDescriptor *field = globalDescriptor(key);

@@ -3003,11 +3003,9 @@ PanelWindow::preparePanelSettingsDraftOn(
             // retained; only a change to a field the panel does not offer is
             // refused.
             // (`opened` was opened above, whatever the snapshot says. Standing
-            // open is no way to close: every look can.)
-            const bool standsOpen = (it.key() == QStringLiteral("presentationMode")
-                                     || it.key() == QStringLiteral("collapseMechanism"))
-                && candidateValues.value(it.key()).toString() == QStringLiteral("open");
-            if (opened.contains(it.key()) || standsOpen ||
+            // open and straight is something every look can.)
+            if (opened.contains(it.key()) ||
+                ArchDock::PanelSettingsSchema::standsPlain(it.key(), candidateValues.value(it.key())) ||
                 candidateValues.value(it.key(), field->defaultValue) ==
                     currentValues.value(it.key(), field->defaultValue))
             {

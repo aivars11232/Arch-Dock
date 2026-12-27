@@ -185,6 +185,9 @@ public:
                                             const QString &key);
     [[nodiscard]] static bool isTransactionPanelField(const QString &key);
     [[nodiscard]] static bool isTransactionGlobalField(const QString &key);
+    // Whether the value is one every look can take, also where the field is
+    // not offered: standing open, and not turned.
+    [[nodiscard]] static bool standsPlain(const QString &key, const QVariant &value);
     [[nodiscard]] static bool supportsMutationInterface(
         PanelSettingsFieldScope scope,
         const QString &key,

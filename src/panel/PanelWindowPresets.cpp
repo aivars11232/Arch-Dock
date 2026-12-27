@@ -902,7 +902,17 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
                 }
                 recommendedId = iconCopyId;
             }
-            const auto saved = store.save(PresetApplication::panelSnapshot(source, draft, name), &error);
+            // A preset holds no decoration. A way to close that only a
+            // lightsaber gave goes with it: kept, the preset could not be
+            // used on any panel.
+            auto kept = draft;
+            QVariantMap bare = draft.toLegacyMap();
+            bare.insert(QStringLiteral("panelDecoration"), QString{});
+            const auto undecorated = PanelDefinition::fromLegacyMap(bare);
+            if (undecorated && m_panelRegistry.resolvePanelCapabilities(*undecorated).reason
+                    == ArchDock::CapabilityReasonCode::PresentationMechanismUnavailable)
+                kept.presentation.mode = kept.presentation.collapseMechanism = QStringLiteral("open");
+            const auto saved = store.save(PresetApplication::panelSnapshot(source, kept, name), &error);
             if (saved) id = saved->identity.id;
             else if (!iconCopyId.isEmpty()) (void)store.removeIconPreset(iconCopyId);
         }
@@ -1041,11 +1051,11 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             for (const QVariant &value : panelSettingsEditorFields(candidate,
                      m_panelRegistry.resolvePanelCapabilities(candidate), QStringLiteral("studio")))
                 active.insert(value.toMap().value(QStringLiteral("key")).toString());
-            // The saved panel's way to close goes with a look that has none:
-            // that the preset stands open is said, not left out.
+            // The saved panel's way to close, or its turn, goes with a look
+            // that has none: that the preset stands open and straight is
+            // said, not left out.
             const auto opens = [&after](const QString &key) {
-                return (key == QStringLiteral("presentationMode") || key == QStringLiteral("collapseMechanism"))
-                    && after.value(key).toString() == QStringLiteral("open");
+                return PanelSettingsSchema::standsPlain(key, after.value(key));
             };
             for (auto it = after.cbegin(); it != after.cend(); ++it)
             {

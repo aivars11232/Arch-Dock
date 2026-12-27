@@ -6919,6 +6919,11 @@ void PanelWindowCapabilityTest::everyPresetFollowsEveryOther()
         QVERIFY2(saved.value("success").toBool(), qPrintable(look + ' ' + saved.value("errorMessage").toString()));
         takesAll(free, look, onAFreePanel);
     }
+    // Turned, it takes the looks that cannot turn as well.
+    const auto turned = backend.applyPanelSettingsTransaction(free, registry->panelDefinition(free)->settingsRevision,
+        {{"completeThemeId", ""}, {"panelThemeId", ""}, {"rendererTier", "procedural2d"}, {"layout", "horizontal"}, {"layoutAngle", 45.0}});
+    QVERIFY2(turned.value("success").toBool(), qPrintable(turned.value("errorMessage").toString()));
+    takesAll(free, "turned", onAFreePanel);
     QVERIFY2(refused.isEmpty(), qPrintable(refused.join('\n')));
 }
 
@@ -21136,6 +21141,24 @@ void PanelWindowCapabilityTest::savedPanelPresetsBringTheirIconsBack()
     result = begin(mine);
     QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
     QCOMPARE(iconPresetOfTrial(), QStringLiteral("original-clean"));
+    QVERIFY(session->cancel().value("success").toBool());
+
+    // A preset has no decoration: saved while a lightsaber rests closed, it
+    // stands open, and can be used.
+    QVERIFY(begin(QStringLiteral("obsidian-glass-dock")).value("success").toBool());
+    for (const QVariantMap &choice : {QVariantMap{{"panelDecoration", "plasma-blade-violet"}},
+                                      QVariantMap{{"panelDecoration", "plasma-blade-violet"},
+                                                  {"presentationMode", "collapsed"}, {"collapseMechanism", "collapse-horizontal"}}}) {
+        result = session->updateDraft(choice);
+        QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    }
+    QCOMPARE(trial().value("presentationMode").toString(), QStringLiteral("collapsed"));
+    result = session->saveAsCustomPreset(QStringLiteral("Blade"));
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QVERIFY(session->cancel().value("success").toBool());
+    result = begin(result.value("presetId").toString());
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QCOMPARE(trial().value("presentationMode").toString() + trial().value("collapseMechanism").toString(), QStringLiteral("openopen"));
     QVERIFY(session->cancel().value("success").toBool());
 }
 

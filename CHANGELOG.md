@@ -133,9 +133,9 @@ of the look the bar wears, and everything on the bar stands inside it.
 - **A bubble like the panel.** It can take after the look instead: rivets on a
   hull, leaves on a vine, facets on a gem, water, frost, embers, glass panes,
   old parchment.
-- **A thin bar grows to hold them.** Where a look has too little room for the
-  clock and the tray, the bar is made deeper than you set it until they fit
-  inside. That can be turned off.
+- **A thin bar grows to hold its clock and tray.** Where a look has too little
+  room for them, the bar is made deeper than you set it until they fit inside.
+  That can be turned off.
 
 **Thirty styles for letters and symbols**
 
