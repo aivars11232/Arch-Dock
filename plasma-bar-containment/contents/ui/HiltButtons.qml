@@ -8,8 +8,8 @@ import ArchDock.Input 1.0
 import ArchDock.Rendering 1.0
 
 // The buttons of a bar's power widget, come out of its one button on a blade's
-// hilt, or on any other panel decoration, into the screen, as pieces of that
-// (HiltButtons2D); or all the buttons a wand's light makes. They go back when
+// hilt, on any other panel decoration or in the bar's row, into the screen, as
+// pieces of that (HiltButtons2D); or all the buttons a wand's light makes. They go back when
 // the button on the panel is pressed again, with Escape, and as soon as
 // something else is clicked.
 // It is a popup of the bar's window, as a menu is, for KWin keeps any other
@@ -33,6 +33,8 @@ Window {
     readonly property alias drawn: drawing
     property var buttons: []
     property int most: 0
+    // Whether the window with their colours has them: those of the look's own.
+    property bool hasSettings: true
     property var motion: null
     readonly property real pace: motion ? Number(motion.pace) : Kirigami.Units.longDuration
     signal pressed(string key)
@@ -295,7 +297,8 @@ Window {
                 return Math.max(Math.abs(at.x - origin.x + root.way.x * root.rimmed),
                                 Math.abs(at.y - origin.y + root.way.y * root.rimmed)) <= (root.ownSize || size) / 2
             }
-            decoration: root.look ? String(root.look.decoration) : ""
+            decoration: root.look ? String(root.look.decoration || "") : ""
+            glass: root.look && root.look.glass ? root.look.glass : null
             choices: root.look ? root.look.choices : ({})
             halfWidth: (root.look ? Number(root.look.halfWidth) : 1) * root.fit
             // (Like the one they come out of.)
@@ -417,6 +420,7 @@ Window {
             PlasmaExtras.MenuItem {
                 text: qsTr("Colours, Order and Movement of the Buttons…")
                 icon: "color-management"
+                visible: root.hasSettings
                 onClicked: {
                     root.closeNow()
                     root.settingsWanted()

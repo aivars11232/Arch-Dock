@@ -135,6 +135,7 @@ ContainmentItem {
     function pushWidgetPlaces() {
         if (!root.dockApplet)
             return
+        root.partTray()
         root.dockApplet.barWidgetPlaces = root.widgetPlaces()
         if (root.dockApplet.barGlassPlaces !== undefined)
             root.dockApplet.barGlassPlaces = root.glassPlaces()
@@ -142,18 +143,123 @@ ContainmentItem {
     function queueWidgetPlaces() { Qt.callLater(root.pushWidgetPlaces) }
     // The clock, the tray and the other widgets stand on bubbles of glass, the
     // dock drawing those under them (WidgetGlass): "together" one round all
-    // that stand next to each other, "each" one for each, or "off". A
+    // that stand next to each other, but the tray, the notifications and the
+    // tray's button for the icons it hides, each on its own (`alonePlugins`),
+    // "each" one for each, or "off". A
     // launcher's icon the dock draws, what shows nothing, and what fills the
     // bar's free room have none.
     readonly property string glass: dockApplet && dockApplet.barGlass !== undefined ? String(dockApplet.barGlass) : "off"
     readonly property bool glassed: glass === "together" || glass === "each"
     readonly property var spacerPlugins: ["org.kde.plasma.panelspacer", "org.kde.latte.spacer"]
     readonly property var glasslessPlugins: spacerPlugins.concat("org.kde.plasma.marginsseparator")
+    readonly property string bellPlugin: "org.kde.plasma.notifications"
+    readonly property var alonePlugins: ["org.kde.plasma.systemtray", bellPlugin]
     // What shows applications' own icons, which no style of symbols replaces.
     readonly property var appIconPlugins: ["org.kde.plasma.icon", "org.kde.plasma.quicklaunch"]
-    // Whether the tray's button on the panel's end has a bubble of its own: in
-    // the point of one that comes to a point it would stand on its tip.
-    readonly property bool glassApart: glass === "each" || (glassed && dockApplet.barGlassPointed === true)
+    // Whether what stands before and after has a bubble each.
+    function glassParts(before, after) {
+        const alone = slot => Boolean(slot && slot.plasmaApplet) && root.alonePlugins.includes(String(slot.plasmaApplet.pluginName))
+        return root.glass === "each" || alone(before) || alone(after)
+    }
+    // The tray's icons shown in the bar.
+    function trayCells(item, depth = 0) {
+        const cells = []
+        for (const child of item && depth < 12 ? item.children : []) {
+            if (!child.visible)
+                continue
+            if (typeof child.itemId === "string" && child.itemId.length > 0)
+                cells.push({ item: child.parent instanceof Loader ? child.parent : child, itemId: child.itemId })
+            else
+                cells.push(...root.trayCells(child, depth + 1))
+        }
+        return cells.filter(cell => cell.item.width >= 1 && cell.item.height >= 1)
+    }
+    // Those in groups along the bar, one for each bubble: the bell and the arrow
+    // for the hidden ones, where that is among them, have one each. (Not one
+    // that stands in a column with others.) From where to where each group is
+    // in the tray, before `partTray` moved them apart.
+    function trayParts(slot) {
+        const arrow = root.trayExpander && root.trayExpander.parent !== endCap && root.trayExpander.visible ? root.trayExpander : null
+        const cells = root.trayCells(slot.applet).concat(arrow ? [{ item: arrow, itemId: root.bellPlugin }] : []).map(function(cell) {
+            const item = cell.item, at = item.mapToItem(slot.applet, 0, 0), moved = root.trayShifts.find(one => one && one.cell === item)
+            const from = root.vertical ? at.y - (moved ? moved.y : 0) : at.x - (moved ? moved.x : 0)
+            return { item: item, from: from, to: from + (root.vertical ? item.height : item.width), alone: cell.itemId === root.bellPlugin }
+        }).sort((one, other) => one.from - other.from)
+        const parts = []
+        let after = false
+        for (const cell of cells) {
+            const alone = cell.alone && !cells.some(other => other !== cell && other.from < cell.to - 1 && other.to > cell.from + 1)
+            if (!parts.length || alone || after)
+                parts.push({ from: cell.from, to: cell.to, items: [] })
+            const part = parts[parts.length - 1]
+            part.to = Math.max(part.to, cell.to)
+            part.items.push(cell.item)
+            after = alone
+        }
+        return parts
+    }
+    // Moves them apart, as far as two widgets on bubbles stand; the tray's place
+    // in the row is so much longer (`trayPartRoom`).
+    readonly property real trayPartGap: 2 * glassRoom + glassBetween
+    property real trayPartRoom: 0
+    property var trayShifts: []
+    Component {
+        id: trayShift
+        Translate {
+            property Item cell: null
+            readonly property real cellAt: cell ? cell.x + cell.y : 0
+            onCellAtChanged: root.queueWidgetPlaces()
+        }
+    }
+    // The tray makes its icons anew when a notification comes or one is hidden:
+    // the new ones are moved too, once each has loaded.
+    property Item trayHolder: null
+    Connections {
+        target: root.trayHolder
+        function onVisibleChildrenChanged() {
+            root.queueWidgetPlaces()
+            trayMade.tries = 0
+            trayMade.restart()
+        }
+    }
+    Timer {
+        id: trayMade
+        property int tries: 0
+        interval: 100
+        onTriggered: {
+            root.queueWidgetPlaces()
+            if (++tries < 20 && root.trayHolder && Array.from(root.trayHolder.children).some(child => child instanceof Loader && child.visible && !child.item))
+                restart()
+        }
+    }
+    function partTray() {
+        const slot = root.traySlot, parts = slot && slot.glassed ? root.trayParts(slot) : []
+        const shifts = root.trayShifts.filter(one => one && one.cell)
+        const set = function(shift, by) {
+            shift.x = root.vertical ? 0 : by
+            shift.y = root.vertical ? by : 0
+        }
+        for (const shift of shifts)
+            if (!parts.some(part => part.items.includes(shift.cell)))
+                set(shift, 0)
+        parts.forEach(function(part, k) {
+            for (const item of part.items) {
+                let shift = shifts.find(one => one.cell === item)
+                if (!shift && k > 0) {
+                    shift = trayShift.createObject(item, { cell: item })
+                    item.transform = [shift]
+                    shifts.push(shift)
+                }
+                if (shift)
+                    set(shift, k * root.trayPartGap)
+            }
+        })
+        root.trayShifts = shifts
+        const first = parts.length ? parts[0].items.find(item => item !== root.trayExpander) : null
+        if (first)
+            root.trayHolder = first.parent
+        root.trayPartRoom = Math.max(0, parts.length - 1) * root.trayPartGap
+    }
     // The room in it before its first widget and after its last, between two
     // of them, and round a widget across the bar.
     readonly property real glassRoom: glassed ? Number(dockApplet.barGlassRoom || 0) : 0
@@ -179,7 +285,7 @@ ContainmentItem {
     function glassGap(before, after) {
         const own = before && before.glassed, next = after && after.glassed
         if (own && next)
-            return root.glass === "each" ? 2 * root.glassRoom + root.glassBetween : 0
+            return root.glassParts(before, after) ? 2 * root.glassRoom + root.glassBetween : 0
         return own || next ? root.glassRoom + (before && !before.spacer && !after.spacer ? root.glassBetween : 0) : 0
     }
     // Whether what is in the row stands as on a bar that runs from its end back:
@@ -208,25 +314,26 @@ ContainmentItem {
         const stands = Array.from(row.children).filter(child => child.glassed && child.visible && !child.dying)
             .map(child => ({ slot: child, from: (root.vertical ? child.y : child.x) + child.drawnShift }))
             .sort((one, other) => one.from - other.from)
+        let before = null
         for (const one of stands) {
             const slot = one.slot, long = root.vertical ? slot.height : slot.width
             const near = root.vertical ? slot.x : slot.y, deep = root.vertical ? slot.width : slot.height
-            if (long >= 1 && deep >= 1)
-                add(one.from, one.from + long, near - root.glassAcross, near + deep + root.glassAcross, root.glass === "each")
+            const parts = slot === root.traySlot ? root.trayParts(slot) : []
+            if (parts.length > 1)
+                parts.forEach((part, k) => add(one.from + part.from + k * root.trayPartGap, one.from + part.to + k * root.trayPartGap,
+                                               near - root.glassAcross, near + deep + root.glassAcross, true))
+            else if (long >= 1 && deep >= 1)
+                add(one.from, one.from + long, near - root.glassAcross, near + deep + root.glassAcross,
+                    root.glassParts(before, slot))
+            before = slot
         }
-        // The tray's button for the icons it hides, on the panel's end: in the
-        // middle of the glass's own round end, or of a bubble of its own.
+        // The tray's button for the icons it hides, on the panel's end, in the
+        // middle of a bubble of its own.
         if (root.glassed && root.trayExpander && root.trayExpander.parent === endCap && root.trayExpander.visible && endCap.width > 0) {
             const middle = (root.vertical ? endCap.y : endCap.x) + endCap.width / 2
             const across = (root.vertical ? endCap.x : endCap.y) + endCap.width / 2
-            const tray = bubbles.length && laidBack === root.flipped ? bubbles[root.flipped ? 0 : bubbles.length - 1] : null
-            const half = root.glassDeep / 2, from = middle - half, to = middle + half
-            if (tray && !root.glassApart && from < tray.to + root.glassBetween + root.editStrip
-                    && to > tray.from - root.glassBetween - root.editStrip) {
-                tray.from = Math.min(tray.from, from)
-                tray.to = Math.max(tray.to, to)
-            } else
-                bubbles.push({ from: from, to: to, near: across - half, far: across + half, back: root.flipped })
+            const half = root.glassDeep / 2
+            bubbles.push({ from: middle - half, to: middle + half, near: across - half, far: across + half, back: root.flipped })
         }
         return bubbles.map(one => root.vertical
             ? { x: one.near, y: one.from, width: one.far - one.near, height: one.to - one.from, back: one.back }
@@ -273,7 +380,8 @@ ContainmentItem {
                                              click: String(Plasmoid.configuration.ButtonClick ?? "press"),
                                              opening: String(Plasmoid.configuration.ButtonOpening ?? ""),
                                              speed: Number(Plasmoid.configuration.ButtonSpeed) || 1 })
-    readonly property real buttonPace: Kirigami.Units.longDuration > 1 && !(launcherPlace && launcherPlace.look && launcherPlace.look.still)
+    readonly property var rowLook: dockApplet && dockApplet.barRowLook ? dockApplet.barRowLook : { glass: ({}), choices: ({}) }
+    readonly property real buttonPace: Kirigami.Units.longDuration > 1 && !(launcherPlace && launcherPlace.look || rowLook).still
         ? Kirigami.Units.longDuration / buttonMovement.speed : 0
     readonly property var buttonMotion: Object.assign({ pace: buttonPace }, buttonMovement)
     readonly property int pointedPiece: editing ? -1 : pieceSlots.findIndex(slot => slot.startPiece !== null && slot.startPiece.hovered)
@@ -713,7 +821,7 @@ ContainmentItem {
     function roomAfter(slot, last) {
         const round = slot.glassed ? root.glassRoom : 0
         // On glass of its own, that button needs the room for it too.
-        const cap = !(root.trayCapRoom > 0) ? 0 : root.glassed && !slot.spacer && (round > 0 ? root.glassApart : true)
+        const cap = !(root.trayCapRoom > 0) ? 0 : root.glassed && !slot.spacer
             ? Math.max(round > 0 ? 0 : root.trayCapRoom, root.trayCapMiddle + root.glassDeep / 2 + root.glassBetween + round) : root.trayCapRoom
         return !last ? 0 : Math.max(Number(root.widgetRoom.end || 0) + round, root.clearOf(slot, "End") + round, cap,
                                     slot.group && root.flipped ? root.groupLead : 0)
@@ -889,7 +997,7 @@ ContainmentItem {
                 return true
         return false
     }
-    readonly property Item traySlot: endCaps.end > 0 ? slotWith(["org.kde.plasma.systemtray"]) : null
+    readonly property Item traySlot: slotWith(["org.kde.plasma.systemtray"])
     // The first and last widgets along the row; what stands on the look's
     // start piece is out of it, and what takes no room there is no end of it.
     function endSlot(last) {
@@ -1146,11 +1254,11 @@ ContainmentItem {
     readonly property real trayCapMiddle: Math.max(Number(endCaps.end || 0) / 2,
         Number(widgetRoom.clearEnd || 0) > 0 ? Number(widgetRoom.clearEnd) + (glassed
             ? Math.round(0.2 * trayCapButton + Number(dockApplet.barGlassCorner || 0) * Math.max(0, glassDeep / 2 - 0.2 * trayCapButton)) : 0) : 0)
-    readonly property real trayCapRoom: !trayApplet ? 0
+    readonly property real trayCapRoom: !trayOnCap ? 0
         : Math.max(Number(endCaps.end), trayCapMiddle + trayCapButton / 2)
     Item {
         id: endCap
-        visible: root.trayApplet !== null
+        visible: root.trayOnCap
         // Inside the look's band, which may stand beside the bar's middle and
         // come to a point at the bar's end.
         readonly property real aside: root.widgetRoom.clearEnd === undefined ? 0
@@ -1209,8 +1317,23 @@ ContainmentItem {
         property: "visible"
         value: false
     }
+    // Among the tray's icons it is as large as on the panel's end.
+    Binding {
+        target: root.trayArrows.length === 2 ? root.trayArrows[0] : null
+        property: "scale"
+        value: target === null || root.trayOnCap ? 1
+            : Math.min(1, (root.vertical ? root.width : root.height) / 2 / Math.max(1, target.width, target.height))
+    }
+    // With its popup open it has no label: Plasma's "Close popup" beside the
+    // arrow looks like a button of its own. (The arrow Plasma shows open says
+    // when that is; any window of the bar's, the label too, counts as open.)
+    Binding {
+        target: root.trayArrows.length === 2 ? root.trayExpander : null
+        property: "active"
+        value: !(root.trayArrows.length === 2 && root.trayArrows[1].opacity > 0)
+    }
     function resizeTrayExpander() {
-        if (root.trayApplet !== null && endCap.width > 0)
+        if (root.trayOnCap && endCap.width > 0)
             root.seatTrayExpander()
     }
     function seat(slot) {
@@ -1238,7 +1361,7 @@ ContainmentItem {
     function seatTrayExpander() {
         if (!trayExpander)
             return
-        const onCap = root.trayApplet !== null
+        const onCap = root.trayApplet !== null && root.trayOnCap
         trayExpander.anchors.centerIn = undefined
         trayExpander.anchors.horizontalCenterOffset = 0
         trayExpander.anchors.verticalCenterOffset = 0
@@ -1255,6 +1378,10 @@ ContainmentItem {
         root.queueWidgetPlaces()
     }
     readonly property Item trayApplet: traySlot ? traySlot.applet : null
+    // Whether the bar has its end free for that button; where the power button
+    // or the launcher has it, it stays among the tray's icons.
+    readonly property bool trayOnCap: trayApplet !== null && endCaps.end > 0
+    onTrayOnCapChanged: seatTrayExpander()
     onTrayAppletChanged: {
         if (trayExpander && trayApplet === null) {
             seatTrayExpander()
@@ -1363,9 +1490,11 @@ ContainmentItem {
             Binding {
                 target: slot.applet
                 property: root.vertical ? "anchors.bottomMargin" : "anchors.rightMargin"
-                value: slot.ride.tuck
+                value: slot.ride.tuck + slot.partRoom
                 when: slot.applet !== null
             }
+            // The tray's groups of icons stand apart on their bubbles.
+            readonly property real partRoom: root.traySlot === slot ? root.trayPartRoom : 0
             // Where the light is not yet, nothing is there to click: the
             // click goes to the dock under it.
             enabled: ride.seen > 0
@@ -1379,7 +1508,7 @@ ContainmentItem {
             readonly property bool takesNoRoom: dying || (group && !(groupLength > 0))
             // Over a blade's hilt, dark metal (in a bar with no free room for it
             // anywhere), a widget is drawn light.
-            readonly property bool onHilt: !group && root.hiltSpan !== null
+            readonly property bool onHilt: !group && root.hiltSpan !== null && !(root.launcherPlace && root.launcherPlace.plain)
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
                 && (root.vertical ? y + height / 2 : x + width / 2) < Number(root.hiltSpan[1])
             // On a bubble of glass, as that has it.
@@ -1392,7 +1521,7 @@ ContainmentItem {
             SymbolDresser {
                 widget: slot.plasmaApplet !== null && !slot.iconDrawnByDock && !root.pieceSlots.includes(slot)
                     && !root.glasslessPlugins.includes(String(slot.plasmaApplet.pluginName))
-                    && !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.applet : null
+                    && !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.folded ? foldedButton : slot.applet : null
                 dress: root.symbols
                 onLight: !slot.drawnLight
                 ground: slot.onHilt && !slot.glassed ? null : root.symbolGround
@@ -1413,6 +1542,16 @@ ContainmentItem {
                 && root.sessionPlugins.includes(String(plasmaApplet.pluginName))
             readonly property var session: sessionButtons.item
             readonly property string hiltIcon: session ? session.hiltIcon : ""
+            // In the row the power widget is one button too, as long
+            // along the bar as the bar is deep, up to a large icon's size. What
+            // comes out of it is drawn as the dock says (PanelScene.barRowLook).
+            readonly property bool folded: session !== null && session.folds && !root.pieceSlots.includes(slot)
+            // On glass its bubble is as long as it is deep.
+            readonly property real foldedSize: Math.min(across, Kirigami.Units.iconSizes.large)
+            readonly property real foldedAlong: glassed ? Math.max(foldedSize / 2, root.glassDeep - 2 * root.glassRoom) : foldedSize
+            // Those that come out of it on glass are as large as its own bubble.
+            readonly property var foldedLook: Object.assign({}, root.rowLook, root.rowLook.glass
+                ? { halfWidth: root.glassDeep / 2, size: root.glassDeep } : { halfWidth: foldedSize * 0.4, size: foldedSize * 0.8 })
             onHiltIconChanged: root.queueWidgetPlaces()
             // The colours chosen for the buttons drawn for it on the panel, by
             // name, and those of the one that stands there.
@@ -1492,9 +1631,9 @@ ContainmentItem {
                     corona: Plasmoid.corona
                     onHilt: root.bladeHilt && root.pieceSlots.includes(slot)
                     still: !root.editing && !root.slidingHilt
-                    handle: slot.startPiece
+                    handle: onHilt ? slot.startPiece : slot
                     edge: Plasmoid.location
-                    look: root.launcherPlace ? root.launcherPlace.look : null
+                    look: !onHilt ? slot.foldedLook : root.launcherPlace ? root.launcherPlace.look : null
                     piece: Math.max(0, root.pieceSlots.indexOf(slot))
                     colours: slot.ownColours
                     motion: root.buttonMotion
@@ -1507,9 +1646,42 @@ ContainmentItem {
                 property: "opacity"
                 // Nor is the full block a spacer draws in edit mode: it would
                 // hide a hilt under it. The bar marks the spacer itself.
-                value: slot.iconDrawnByDock || (slot.sessionWidget && root.pieceSlots.includes(slot))
+                value: slot.iconDrawnByDock || slot.folded || (slot.sessionWidget && root.pieceSlots.includes(slot))
                     || (slot.spacer && root.editing) ? 0 : 1
                 restoreMode: Binding.RestoreBindingOrValue
+            }
+            PlasmaCore.ToolTipArea {
+                id: foldedButton
+                objectName: "folded-button"
+                z: 1
+                anchors.fill: parent
+                visible: slot.folded
+                active: visible && !slot.session.open
+                mainText: slot.session ? slot.session.title : ""
+                location: Plasmoid.location
+                Accessible.role: Accessible.Button
+                Accessible.name: mainText
+                Accessible.onPressAction: slot.session.toggle()
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    // (As large as the tray's own arrow.)
+                    width: Math.round(slot.foldedSize * 0.7)
+                    height: width
+                    source: slot.hiltIcon
+                    active: foldedArea.containsMouse
+                    color: Kirigami.Theme.textColor
+                }
+                MouseArea {
+                    id: foldedArea
+                    anchors.fill: parent
+                    // (Its whole bubble.)
+                    anchors.margins: slot.glassed ? -root.glassRoom : 0
+                    enabled: !root.editing
+                    hoverEnabled: true
+                    // (Drawn before it is pressed.)
+                    onEntered: slot.session.prepare()
+                    onClicked: slot.session.toggle()
+                }
             }
             // Where it stands on the look's start piece (`pieceSlots`), over the
             // row.
@@ -1909,8 +2081,10 @@ ContainmentItem {
                     return groupLength
                 if (!hints)
                     return 0
+                if (folded)
+                    return foldedAlong
                 const minimum = root.vertical ? hints.minimumHeight : hints.minimumWidth
-                return fillsAlong ? preferredAlong : minimum > 0 ? minimum : across
+                return fillsAlong ? preferredAlong : (minimum > 0 ? minimum : across) + partRoom
             }
             readonly property real preferredAlong: Math.max(ownAlong, pastHilt)
             // The length it asks for by itself.
@@ -1919,6 +2093,8 @@ ContainmentItem {
                     return groupLength
                 if (!hints)
                     return 0
+                if (folded)
+                    return foldedAlong
                 const preferred = root.vertical ? hints.preferredHeight : hints.preferredWidth
                 const own = root.vertical ? applet.implicitHeight : applet.implicitWidth
                 const minimum = root.vertical ? hints.minimumHeight : hints.minimumWidth
@@ -1926,10 +2102,10 @@ ContainmentItem {
                 // bar has, as on Plasma's panels: it never makes the bar longer.
                 if (fillsAlong)
                     return Math.max(0, minimum)
-                return Math.max(minimumAlong, preferred > 0 ? preferred : own)
+                return Math.max(minimumAlong, (preferred > 0 ? preferred : own) + partRoom)
             }
-            readonly property real maximumAlong: group ? groupLength : !hints ? Infinity
-                : (root.vertical ? hints.maximumHeight : hints.maximumWidth)
+            readonly property real maximumAlong: group ? groupLength : !hints ? Infinity : folded ? foldedAlong
+                : (root.vertical ? hints.maximumHeight : hints.maximumWidth) + partRoom
             readonly property bool fillsAlong: !group && hints !== null
                 && (root.vertical ? hints.fillHeight : hints.fillWidth)
             readonly property bool filler: spacer && fillsAlong

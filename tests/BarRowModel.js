@@ -7,7 +7,7 @@
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
-                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap"]
+                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "glassParts"]
     // The bubbles of glass its widgets stand on: "off", "together" or "each".
     let glass = "off"
 
@@ -20,7 +20,7 @@
         const root = { look: false, barLong: length, mostLong: length, vertical: false, flipped: false, endCaps: { start: 0, end: 0 },
                        iconGap: 8, groupLead: 0, hiltEnd: 0, launcherAtStart: false, editStrip: 0, stripLong: 22, trayCapRoom: 0, addSpotLong: 0,
                        alongStart: 0, bladeHilt: true, launcherPlace: { both: false }, widgetRoom: { start: 0, end: 0 }, appletOrder: [],
-                       dockPlasmaApplet: { id: 900 }, moves: 0, glass: glass, glassApart: glass === "each",
+                       dockPlasmaApplet: { id: 900 }, moves: 0, glass: glass, alonePlugins: ["org.kde.plasma.systemtray", "org.kde.plasma.notifications"],
                        glassRoom: glass === "off" ? 0 : 8, glassBetween: 4, glassDeep: 32, trayCapMiddle: 0 }
         const Plasmoid = { configuration: kept, applets: [root.dockPlasmaApplet], corona: { moveWidget: function(own, applet, index, places, gaps) {
             ++root.moves
@@ -554,9 +554,10 @@
             const child = (inRow, x, glassed) => ({ inRow: inRow, x: x, y: 8, width: 60, height: 24, drawnShift: 0, visible: true, glassed: glassed, dying: false })
             const row = { children: [] }, endCap = { x: 960, y: 4, width: 32 }
             const root = { vertical: false, flipped: false, glassed: true, glass: "together", glassRoom: 8, glassBetween: 4, glassAcross: 3, glassDeep: 30, editStrip: 0,
-                           glassApart: false, trayExpander: { parent: endCap, visible: true } }
-            for (const name of ["rowStandsBack", "glassPlaces"])
-                root[name] = new Function("root", "row", "endCap", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, endCap)
+                           alonePlugins: ["org.kde.plasma.systemtray", "bell"], bellPlugin: "bell", trayExpander: { parent: endCap, visible: true },
+                           trayShifts: [], trayPartGap: 20 }
+            for (const name of ["rowStandsBack", "glassPlaces", "glassParts", "trayCells", "trayParts"])
+                root[name] = new Function("root", "row", "endCap", "Loader", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, endCap, function() {})
             const told = () => root.glassPlaces().map(own => own.x + "+" + own.width + (own.back ? " back" : "")).join(", ")
             const seen = function(what, children, flipped, trayAt, wanted) {
                 row.children = children
@@ -568,6 +569,37 @@
             seen("bubbles, just turned", [child(9997, 0, false), child(9996, 700, true), child(9995, 770, true)], true, 8, "692+146, 9+30 back")
             seen("bubbles, turned", [child(9997, 940, false), child(9996, 240, true), child(9995, 170, true)], true, 8, "162+146 back, 9+30 back")
             seen("the only widget", [child(3, 700, true)], false, 960, "692+76, 961+30")
+            seen("next to the tray's button", [child(3, 890, true)], false, 960, "882+76, 961+30")
+            // The tray and the notifications have their own, wherever they stand;
+            // the bell among the tray's icons too: last, first and between them,
+            // moved already or not. Each icon has as much room on either side.
+            const named = (own, plugin) => Object.assign(own, { plasmaApplet: { pluginName: plugin } })
+            const icon = (name, x, y, own) => Object.assign({ visible: true, itemId: name, width: 40, height: 24, children: [],
+                                                              mapToItem: () => ({ x: x, y: y || 0 }) }, own || {})
+            const tray = function(x, icons, wide) {
+                const own = Object.assign(named(child(5, x, true), "org.kde.plasma.systemtray"), { width: wide })
+                own.applet = { children: [{ visible: true, children: [] }, { visible: true, children: icons }] }
+                root.traySlot = own
+                return own
+            }
+            seen("the tray", [child(3, 600, true), child(4, 664, true), tray(740, [icon("a", 0), icon("b", 40), icon("c", 80)], 120)],
+                 false, 960, "592+140, 732+136, 961+30")
+            root.traySlot = null
+            seen("notifications", [child(3, 600, true), named(child(4, 680, true), "bell")], false, 960, "592+76, 672+76, 961+30")
+            seen("the bell last", [tray(740, [icon("a", 0), icon("b", 40), icon("bell", 80)], 140)], false, 960, "732+96, 832+56, 961+30")
+            seen("the bell first", [tray(740, [icon("bell", 0), icon("b", 40), icon("c", 80)], 140)], false, 960, "732+56, 792+96, 961+30")
+            const three = [icon("a", 0), icon("bell", 60), icon("c", 120), icon("gone", 40, 0, { visible: false })]
+            root.trayShifts = [{ cell: three[1], x: 20, y: 0 }, null, { cell: three[2], x: 40, y: 0 }]
+            seen("the bell between, moved already", [tray(740, three, 160)], false, 960, "732+56, 792+56, 852+56, 961+30")
+            root.trayShifts = []
+            seen("two rows", [tray(740, [icon("a", 0), icon("b", 0, 24), icon("bell", 40), icon("c", 40, 24)], 80)], false, 960, "732+96, 961+30")
+            // On a look with no end piece free the arrow stays there too.
+            root.trayExpander = icon("", 80, 0, { parent: row })
+            seen("the arrow among the icons", [tray(740, [icon("a", 0), icon("b", 40)], 140)], false, 960, "732+96, 832+56")
+            seen("the arrow next to the bell", [tray(740, [icon("a", 0), icon("bell", 40)], 160)], false, 960, "732+56, 792+56, 852+56")
+            seen("the arrow after two rows", [tray(740, [icon("a", 0), icon("b", 0, 24), icon("c", 40)], 140)], false, 960, "732+96, 832+56")
+            root.trayExpander.visible = false
+            seen("no hidden icons", [tray(740, [icon("a", 0), icon("b", 40), icon("c", 80)], 120)], false, 960, "732+136")
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

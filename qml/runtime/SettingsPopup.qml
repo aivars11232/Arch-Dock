@@ -1845,9 +1845,13 @@ Window {
         const byKey = ({});
         for (const field of fields)
             byKey[field.key] = field;
-        // A skin along a bar has them on its end pieces.
-        if (!byKey.panelDecoration)
+        // A skin along a bar has them on its end pieces, and a bar without a
+        // decoration on its round ends.
+        const onEnds = function() {
             return buttonRows(byKey, { at: String(panelValue("panelDecorationButtons", "")) === "together" ? "start" : "both" });
+        };
+        if (!byKey.panelDecoration)
+            return onEnds();
         const rows = [Object.assign({}, byKey.panelDecoration, {
             label: qsTr("Decoration"),
             description: qsTr("Remakes the panel's outline: a starship's hull, a nebula, a branch, a wand. None wears the panelpaper again.")
@@ -1855,7 +1859,7 @@ Window {
         const id = String(panelValue("panelDecoration", ""));
         const decoration = id.length > 0 ? DecorationCatalogue.decoration(id) : null;
         if (!decoration)
-            return rows;
+            return rows.concat(onEnds());
         const controls = decorationControls(id);
         const add = function(key, extra) {
             if (byKey[key])
@@ -1938,7 +1942,7 @@ Window {
     // What a bar's clock, tray and other widgets stand on.
     function barWidgetRows() {
         const names = {
-            barGlass: { off: qsTr("None"), together: qsTr("One round all side by side"), each: qsTr("One for each") },
+            barGlass: { off: qsTr("None"), together: qsTr("Together, the tray apart"), each: qsTr("One for each") },
             barGlassKind: { clear: qsTr("Clear"), frosted: qsTr("Frosted"), tinted: qsTr("Tinted"), dark: qsTr("Dark"), light: qsTr("Light"), panel: qsTr("Like the panel") },
             barGlassShape: { round: qsTr("Round ends"), rounded: qsTr("Rounded corners"), square: qsTr("Square"), cut: qsTr("Cut corners"), panel: qsTr("Like the panel") },
             barGlassText: { auto: qsTr("Automatic"), light: qsTr("Light"), dark: qsTr("Dark") },

@@ -50,6 +50,8 @@ Item {
         Qt.callLater(root.look)
     }
     function look() {
+        // (Asked for before this went away, it may be called when it is gone.)
+        if (typeof clear !== "function") return
         queued = false
         if (!on) {
             clear()

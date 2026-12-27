@@ -20,6 +20,9 @@ Item {
     property var choices: ({})
     property real halfWidth: 20
     property real buttonSize: 0
+    // Glass like a bar's bubbles, for those of a look with no such pieces
+    // (PanelScene.barRowLook, `glass`; null for none).
+    property var glass: null
     // Whether they hold to the one they come out of.
     property bool joined: true
     // The scroll of the look that runs over that one (DecorationScene.buttonPlaces,
@@ -98,15 +101,18 @@ Item {
     readonly property bool hangs: !joined && entry !== null && ButtonSlides.natureOf(entry) === "hung"
     readonly property string opening: motion && ["each", "pop", "roll", "fade"].includes(String(motion.opening)) ? String(motion.opening) : ""
     readonly property bool conjured: opening === "" && entry !== null && !blade && DecorationScene.conjuresButtons(entry)
-    readonly property bool possible: entry !== null && (blade || buttonSize > 0) && icons.length > 0
+    readonly property bool possible: (entry !== null || glass !== null) && (blade || buttonSize > 0) && icons.length > 0
     // How large each is, how far apart their middles are, and how far the last
     // reaches from the hilt's.
     readonly property real size: !possible ? 0 : blade ? Number(entry.hilt.launcher.size) * halfWidth : buttonSize
     readonly property real radius: possible ? size / 2 / halfWidth : 0
-    readonly property real step: possible ? DecorationScene.buttonStep(entry, radius, way.y !== 0) * halfWidth : 0
+    readonly property real step: glass && possible ? size + glassGap : possible ? DecorationScene.buttonStep(entry, radius, way.y !== 0) * halfWidth : 0
     readonly property real reach: icons.length * step + size / 2
     // How far from one to the next where the hilt's is so large.
+    readonly property real glassGap: 4
     function stepOf(halfWidth, buttonSize) {
+        if (glass)
+            return buttonSize + glassGap
         const own = blade ? Number(entry.hilt.launcher.size) * halfWidth : buttonSize
         return entry && own > 0 && halfWidth > 0 ? DecorationScene.buttonStep(entry, own / 2 / halfWidth, way.y !== 0) * halfWidth : 0
     }
@@ -119,7 +125,7 @@ Item {
     readonly property real rim: size / 2 - 1
     readonly property real least: Math.min(rim, Math.floor(size * 0.3))
     readonly property real edge: {
-        const first = ready && !blade ? decorationBaker.buttonPictures[0] : null
+        const first = ready && !blade && !glass ? decorationBaker.buttonPictures[0] : null
         if (!first || !first.rims) return rim
         const own = way.x > 0 ? first.rims.right : way.x < 0 ? first.rims.left : way.y > 0 ? first.rims.down : first.rims.up
         return own > 0 ? Math.max(least, Math.min(rim, own - 0.5)) : rim
@@ -127,7 +133,7 @@ Item {
     // What joins them runs under the hilt's in the bar's window (ButtonNecks),
     // where that reaches past it, as far as that does, but not under the first
     // of them: seen through, that would show it. (Whole pixels short of that.)
-    readonly property bool necksUnder: !blade && barEdge > rim
+    readonly property bool necksUnder: !blade && !glass && barEdge > rim
     readonly property real necksFrom: {
         if (!necksUnder) return edge
         const first = ready ? decorationBaker.buttonPictures[0] : null, own = first ? first.rims : null
@@ -135,7 +141,7 @@ Item {
         const over = barEdge - (step - (back > 0 ? back : size / 2) - 2)
         return over <= 0 ? barEdge : Math.max(edge, barEdge - Math.ceil(over * pixels) / pixels)
     }
-    readonly property bool ready: possible && decorationBaker.frames > 0 && decorationBaker.error.length === 0
+    readonly property bool ready: glass ? possible : possible && decorationBaker.frames > 0 && decorationBaker.error.length === 0
     // Whether all of them are drawn, one having been added to those there are.
     readonly property bool allDrawn: ready && !decorationBaker.busy
     // How far one is from its place while they slide out or in.
@@ -193,7 +199,7 @@ Item {
         visible: own !== null && root.out > 0
     }
     ButtonNecks {
-        buttons: root
+        buttons: root.glass ? null : root
         origin: root.origin
         from: root.necksFrom
     }
@@ -211,6 +217,10 @@ Item {
             anchors.fill: parent
             // (Out, one may grow over the hilt's.)
             clip: root.out < 1 || root.conjured
+            Loader {
+                active: root.glass !== null
+                sourceComponent: GlassButtons { buttons: root; room: pieces.parent }
+            }
             ButtonPictures {
                 count: root.icons.length
                 x: root.corner.x - pieces.parent.x + decorationBaker.bounds.x

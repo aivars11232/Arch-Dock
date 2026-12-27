@@ -3,10 +3,11 @@ import QtQuick
 import org.kde.plasma.core as PlasmaCore
 
 // The buttons of Plasma's power widget (Lock/Logout), or its user switcher as
-// one button, on an Arch Dock bar. On a blade's hilt, and in the place any other
-// decoration has for it (PanelScene.barLauncherPlace), there is room for one:
-// where the widget has several, one opens them (`folds`), and they come out of
-// it (HiltButtons). And icons of the viewer's own for them, which those widgets
+// one button, on an Arch Dock bar. Where the widget has several, one opens them
+// (`folds`), and they come out of it into the screen like a drawer
+// (HiltButtons): on a blade's hilt, in the place any other decoration has for it
+// (PanelScene.barLauncherPlace), and in the row of a bar with no such place. And
+// icons of the viewer's own for them, which those widgets
 // have no setting for: an icon is chosen from the widget's menu, for the button
 // it was opened on, and kept with the widget's settings (BarCorona::ownIcons).
 Item {
@@ -15,8 +16,9 @@ Item {
     required property var plasmaApplet
     required property Item applet
     property var corona: null
-    // It stands as a part of a blade's hilt: the piece it is, the screen edge
-    // the bar stands on, and how the hilt is drawn (PanelScene.barLauncherPlace).
+    // It stands as a part of a blade's hilt. The item its one button is, the
+    // screen edge the bar stands on, and how those that come out are drawn
+    // (PanelScene.barLauncherPlace, `look`).
     property bool onHilt: false
     property Item handle: null
     // Not while the bar is edited or its hilt slid.
@@ -38,8 +40,8 @@ Item {
     property var buttons: []
     // The window with all the buttons on the panel is asked for.
     signal settingsWanted()
-    readonly property bool folds: onHilt && buttons.length > 1
-    // What stands on the hilt.
+    readonly property bool folds: buttons.length > 1
+    // What its one button shows. (No arrow: that is the tray's.)
     readonly property string hiltIcon: folds ? String(own.open || "system-shutdown")
         : buttons.length ? String(buttons[0].icon) : ""
     readonly property string title: String(plasmaApplet.title || "")
@@ -49,7 +51,7 @@ Item {
     // What holds the power widget's buttons, laid out one after another.
     readonly property Item buttonRow: powerWidget && applet ? applet.fullRepresentationItem : null
     // The icons chosen, by the button's name in its widget; `open` for the one
-    // on the hilt that opens the others.
+    // that opens the others.
     property var own: corona && typeof corona.ownIcons === "function" ? corona.ownIcons(plasmaApplet) : ({})
 
     visible: false
@@ -134,8 +136,8 @@ Item {
         function onVisibleChanged() { Qt.callLater(root.update) }
     }
 
-    // On the hilt the widget lies unseen under its one button, and does nothing
-    // of its own there where that opens the others.
+    // The widget lies unseen under the one button that opens the others, and
+    // does nothing of its own there.
     Binding {
         when: root.folds && root.applet !== null
         target: root.applet
@@ -145,7 +147,7 @@ Item {
     }
     readonly property bool opens: folds && still
     onOpensChanged: if (!opens && window.item) window.item.closeNow()
-    // Made as the pointer comes to the hilt's button, so that they are drawn
+    // Made as the pointer comes to that button, so that they are drawn
     // once it is pressed.
     function prepare() { if (opens) window.active = true }
     function toggle() {
@@ -173,6 +175,7 @@ Item {
             item.piece = Qt.binding(() => root.piece)
             item.buttons = Qt.binding(() => root.buttons)
             item.motion = Qt.binding(() => root.motion)
+            item.hasSettings = Qt.binding(() => root.onHilt)
         }
         Connections {
             target: window.item
@@ -191,14 +194,8 @@ Item {
         function onIconChanged() { Qt.callLater(root.update) }
         function onActivated() { if (root.opens && !root.open) root.toggle() }
         function onContextualActionsAboutToShow() {
-            if (root.folds) {
-                root.pointed = { key: "open", title: root.title, own: Boolean(root.own.open) }
-                return
-            }
-            const under = Array.from(root.buttonRow ? root.buttonRow.children : [])
-                .find(child => child.configKey !== undefined && child.containsMouse === true)
-            root.pointed = root.buttons.length === 1 ? root.buttons[0]
-                : under ? root.buttons.find(button => button.key === under.configKey) || null : null
+            root.pointed = root.folds ? { key: "open", title: root.title, own: Boolean(root.own.open) }
+                : root.buttons.length ? root.buttons[0] : null
         }
     }
     // The user switcher shows an icon only as a part of a hilt.

@@ -4459,7 +4459,7 @@ void PanelWindowCapabilityTest::aWidgetIsWhereItsSlotIs()
     QCOMPARE(told.toString(), QStringLiteral("643 4 160, 403 4 30, 7 9 40"));
     const QString code = source.simplified();
     QVERIFY(code.contains(QStringLiteral("readonly property var ride: root.pieceSlots.includes(slot) ? root.stillRide : root.lightRide(")));
-    QVERIFY(code.contains(QStringLiteral("&& !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.applet : null dress: root.symbols")));
+    QVERIFY(code.contains(QStringLiteral("&& !root.appIconPlugins.includes(String(slot.plasmaApplet.pluginName)) ? slot.folded ? foldedButton : slot.applet : null dress: root.symbols")));
 }
 
 // On any other look a bar's launcher and power button are parts of it too, and
@@ -4491,20 +4491,22 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     struct Case { QStringList widgets; bool side, buttons; };
     const QList<Case> cases{{{QStringLiteral("dock")}, false, false}, {{menu, QStringLiteral("dock")}, true, false},
                             {{QStringLiteral("dock"), power}, true, false}, {{menu, power, QStringLiteral("dock")}, true, true}};
-    const auto check = [&](const char *look) {
+    const auto check = [&](const char *look, bool ways = true) {
         for (const Case &each : cases)
         {
             QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", each.widgets}}));
             QVERIFY2(shown(bar, side) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             QVERIFY2(shown(bar, buttons) == each.buttons, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             // How they slide, while there is one to slide.
-            QVERIFY2(shown(bar, slides) == each.side, qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
+            QVERIFY2(shown(bar, slides) == (each.side && ways), qPrintable(QString::fromLatin1(look) + each.widgets.join(' ')));
             // Which one, where only one is there.
             if (each.side)
                 QCOMPARE(fieldByKey(backend.panelSettingsEditorSnapshot(bar, "studio").value("panelFields").toList(), side)
                     .value("barButtons").toString(), QString(each.buttons ? "" : each.widgets.contains(menu) ? "launcher" : "power"));
         }
     };
+    // With no decoration they are on its round ends, where they only glide.
+    check("plain ", false);
     QVERIFY(apply(bar, {{"panelDecoration", "wizard-emerald"}}));
     check("wizard-emerald ");
     QVERIFY(apply(bar, {{buttons, "together"}}));
@@ -5030,9 +5032,16 @@ void PanelWindowCapabilityTest::studioEdgePanelIn3DShowsItsPanelpaper()
                  qPrintable(options.join(',')));
         const qsizetype colour = page.shown.indexOf(QStringLiteral("color"));
         QVERIFY2(colour >= 0, qPrintable(id + QStringLiteral(": ") + page.shown.join(',')));
-        for (const QString &key : {QStringLiteral("panelLookBackground"), QStringLiteral("panelLookColour"),
-                                   QStringLiteral("lookMotionSpeed")})
+        for (const QString &key : {QStringLiteral("panelLookBackground"), QStringLiteral("panelLookColour")})
             QVERIFY2(page.shown.indexOf(key) > colour, qPrintable(id + QStringLiteral(": ") + page.shown.join(',')));
+        // How fast it moves is on Animations.
+        QVERIFY(!page.shown.contains(QStringLiteral("lookMotionSpeed")));
+        QVariant movement;
+        QMetaObject::invokeMethod(popup.get(), "panelAnimationRows", Q_RETURN_ARG(QVariant, movement));
+        const QVariantList moves = toList(movement);
+        QVERIFY(std::any_of(moves.cbegin(), moves.cend(), [](const QVariant &row) {
+            return row.toMap().value("key").toString() == QStringLiteral("lookMotionSpeed");
+        }));
         QVERIFY2(!page.reset, qPrintable(id));
         const qsizetype errors = typeErrors.size();
         resetMaterial(popup.get());
@@ -16307,6 +16316,7 @@ void PanelWindowCapabilityTest::anEmptyPanelInvitesOnlyTheDropsItTakes()
     };
     const QString takesDrops = part("readonly property bool takesDrops: ([^\\n]*)\\n");
     const QString message = part("readonly property string message: (.*?)\\n\\s*function retry");
+    QVERIFY(applet.contains(QStringLiteral("visible: emptyHint.retries || emptyHint.unbound || !emptyHint.takesDrops")));
     const QString sign = part("source: (dockService\\.registered.*?\"network-disconnect\")");
     QVERIFY(!takesDrops.isEmpty() && !message.isEmpty() && !sign.isEmpty());
     QQmlEngine engine;
@@ -16327,7 +16337,7 @@ void PanelWindowCapabilityTest::anEmptyPanelInvitesOnlyTheDropsItTakes()
         const QStringList takes = shown(type, true);
         QCOMPARE(takes.size(), 2);
         QVERIFY2(takes.first().startsWith(invitation), qPrintable(takes.first()));
-        QCOMPARE(takes.last(), QStringLiteral("list-add"));
+        // (It has no sign: `visible`, below.)
         const QStringList refuses = shown(type, false);
         QVERIFY2(refuses.first().contains(QStringLiteral("takes no drops")), qPrintable(refuses.first()));
         QCOMPARE(refuses.last(), QStringLiteral("dialog-information"));
@@ -21870,7 +21880,7 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     // In edit mode a spacer's own full block is not shown: it hid a hilt, and
     // the launcher in it, under a spacer. The bar's see-through mark is.
     QVERIFY(sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")).simplified()
-                .contains(QStringLiteral("value: slot.iconDrawnByDock || (slot.sessionWidget && root.pieceSlots.includes(slot)) "
+                .contains(QStringLiteral("value: slot.iconDrawnByDock || slot.folded || (slot.sessionWidget && root.pieceSlots.includes(slot)) "
                                                 "|| (slot.spacer && root.editing) ? 0 : 1")));
     // The line where a popup meets its bar is placed by the popup's padding,
     // as in Plasma's own popup container (there are no such margins: the
@@ -22013,14 +22023,14 @@ const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
 const root = { launcherPlugins: ["menu"], sessionPlugins: [], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
     editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayCapRoom: 0, addSpotLong: 0, nearEnd: slot => slot.x,
-    glass: "off", glassApart: false, glassRoom: 0, glassBetween: 4, glassDeep: 32, trayCapMiddle: 26,
+    glass: "off", alonePlugins: ["tray"], glassRoom: 0, glassBetween: 4, glassDeep: 32, trayCapMiddle: 26,
     along: point => point.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
 root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
 root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18; root.ownGaps = %19;
-root.buttonKind = %20; root.glassGap = %21;
+root.buttonKind = %20; root.glassGap = %21; root.glassParts = %22;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -22138,12 +22148,12 @@ const told = function(most, between, strip) {
 };
 plans.push(told(0, [], 0), told(700, [], 0), told(700, [], 22), told(100, [], 0), told(0, [slot("fills", 2, 0, 0, filler)], 0));
 // Bubbles of glass: room in each before and after what stands in it, between
-// two of them where each has its own, and for the one of the tray's button on
-// the panel's end, which is its own on pointed ones too.
+// two of them where each has its own, as the tray always has, and for the one
+// of the tray's button on the panel's end.
 Object.assign(root, { appletGaps: {}, pieceSlots: [], mostLong: 0, glassed: true, glassRoom: 8, trayCapRoom: 40 });
 row.children = [icons(0, 0), slot("clock", 1, 0, 48, { glassed: true }), slot("tray", 2, 0, 120, { glassed: true })];
-for (const [glass, apart] of [["together", false], ["together", true], ["each", true]]) {
-    Object.assign(root, { glass: glass, glassApart: apart });
+for (const glass of ["together", "each"]) {
+    root.glass = glass;
     plans.push(["clock", "tray"].map(token => root.rowRoom[token].lead).concat([root.roomAfter(row.children[2], true)]).join(" "));
 }
 // Icons that stand last leave that button's bubble its room too.
@@ -22155,7 +22165,8 @@ return plans.join(" / ");
             .arg(taken(QStringLiteral("clearOf")), taken(QStringLiteral("pieceOrder")), taken(QStringLiteral("movePiece")),
                  taken(QStringLiteral("atOtherEnds")), taken(QStringLiteral("pieceSize")), taken(QStringLiteral("keptGaps")),
                  taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps")))
-            .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind")), taken(QStringLiteral("glassGap"))));
+            .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind")), taken(QStringLiteral("glassGap")),
+                 taken(QStringLiteral("glassParts"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -22168,7 +22179,7 @@ return plans.join(" / ");
                                                  " / power icons clock menu / power icons clock menu / ends"
                                                  " / menu icons clock user power / 8 / 240 / stays"
                                                  " / 40 0 0 500 / 40 0 0 472 / 40 0 0 472 / 40 0 0 0 / 40 0 500 0"
-                                                 " / 12 0 40 / 12 0 54 / 12 20 54 / 46"));
+                                                 " / 12 20 54 / 12 20 54 / 46"));
     }
     // The place a widget was dropped at waits for that widget, and only for a
     // while: Arch Dock may refuse it, and the next one of its kind stands

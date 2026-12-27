@@ -1680,8 +1680,12 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             if (key == QStringLiteral("panelDecorationHandleSide") && barLauncher != barPower)
                 field.insert(QStringLiteral("barButtons"), barLauncher ? QStringLiteral("launcher") : QStringLiteral("power"));
             // A skin along a bar has the launcher and the power button on its
-            // end pieces.
-            if (candidate.host.edgeHost == QLatin1String("bar") && tier == ArchDock::RendererTier::Skinned2D
+            // end pieces, and one with no decoration on its round ends, where
+            // they only glide.
+            if (candidate.host.edgeHost == QLatin1String("bar")
+                && (tier == ArchDock::RendererTier::Skinned2D
+                    || (tier == ArchDock::RendererTier::Procedural2D && key != QStringLiteral("panelDecorationSlide")
+                        && !panelWearsDecoration(candidate, tier, generatedPlatform)))
                 && (key == QStringLiteral("panelDecorationHandleSide") || key == QStringLiteral("panelDecorationButtons")
                     || key == QStringLiteral("panelDecorationSlide")))
             {

@@ -55,6 +55,7 @@ SymbolDresser 1.0 renderers/SymbolDresser.qml
 ButtonPictures 1.0 renderers/ButtonPictures.qml
 HangingSwing 1.0 renderers/HangingSwing.qml
 ButtonNecks 1.0 renderers/ButtonNecks.qml
+GlassButtons 1.0 renderers/GlassButtons.qml
 GrowingScroll 1.0 renderers/GrowingScroll.qml
 PanelSkin2D 1.0 renderers/PanelSkin2D.qml
 PanelSkinLayer2D 1.0 renderers/PanelSkinLayer2D.qml

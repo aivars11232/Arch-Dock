@@ -1520,9 +1520,21 @@ TestCase {
         // The dock's own padding keeps its icons clear of a round end.
         compare(dark.barDockRoom.start, 0)
         compare(dark.barDockRoom.end, 0)
-        // The round ends are the bar's menu and hidden-icons buttons.
+        // The round ends are the launcher's and the power button's, whichever
+        // stands there, and the hidden-icons button's where neither does.
+        compare(dark.barEndCaps.start, 0)
+        compare(dark.barEndCaps.end, 68)
+        dark.hiltPieces = JSON.stringify([{ icon: "start-here-kde", colour: "", symbolColour: "", button: false }])
         compare(dark.barEndCaps.start, 68)
         compare(dark.barEndCaps.end, 68)
+        fuzzyCompare(dark.barLauncherPlace.places[0], 34, 0.01)
+        verify(dark.barLauncherPlace.plain)
+        dark.hiltPieces = JSON.stringify([{ icon: "start-here-kde", colour: "", symbolColour: "", button: false },
+                                          { icon: "system-shutdown", colour: "", symbolColour: "", button: true }])
+        compare(dark.barEndCaps.end, 0)
+        fuzzyCompare(dark.barLauncherPlace.places[1], dark.barLength - 34, 0.01)
+        verify(dark.barWidgetRoom.end >= 68)
+        dark.hiltPieces = "[]"
         tryVerify(function() { return dark.surfaceLightness >= 0 }, 5000)
         verify(dark.surfaceLightness < 0.42, "a dark band measured " + dark.surfaceLightness)
         const light = createScene(Object.assign({

@@ -89,7 +89,9 @@ Application Menu, Application Dashboard, your own picture on them too) are
 drawn as the dock's icons, with its tiles, 3D icons and holograms. On a bar
 that wears a decoration or a frame, the application menu and the power button
 are parts of that look instead (a wand makes them when its light is clicked);
-right-click one for its icon, colours, order and movements.
+right-click one for its icon, colours, order and movements. Everywhere on
+a bar the power button is one button: click it and Lock, Sleep and the others
+come out into the screen like a drawer.
 
 **Panel Studio.** One window per panel: General, Size, Appearance,
 Behavior, Segments, Presets, Animations, Hologram, Widgets and 3D pages for

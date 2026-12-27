@@ -474,17 +474,19 @@ TestCase {
         return null
     }
 
-    // In the row the power widget stands as Plasma draws it. On a hilt it is
-    // one button, which the others come out of and go back into.
-    function test_thePowerButtonOpensTheOthers() {
+    // The power widget is one button, with the power symbol, which the others
+    // come out of and go back into: on a hilt, and in the bar's row, on glass
+    // or as pieces of a skin.
+    function test_thePowerButtonOpensTheOthers_data() {
+        return [{ tag: "on a hilt", onHilt: true, look: { decoration: "plasma-blade-blue", choices: {}, halfWidth: 24 } },
+                { tag: "in the row", onHilt: false, look: { decoration: "skin", choices: {}, halfWidth: 19, size: 38 } },
+                { tag: "on glass", onHilt: false, look: { decoration: "", glass: ({}), choices: {}, halfWidth: 30, size: 60 } }]
+    }
+    function test_thePowerButtonOpensTheOthers(data) {
         const made = makePower(), session = made.session, applet = made.applet
-        compare(session.folds, false)
-        compare(applet.enabled, true)
-        session.toggle()
-        compare(windowOf(session), null, "nothing opens in the row")
-
-        session.onHilt = true
         compare(session.folds, true)
+        session.onHilt = data.onHilt
+        session.look = data.look
         compare(session.hiltIcon, "system-shutdown")
         compare(applet.enabled, false, "the widget under it does nothing of its own")
         session.toggle()
@@ -499,6 +501,8 @@ TestCase {
         applet.names.forEach(function(name, index) {
             const piece = find(content, "hilt-button-" + name)
             verify(piece && piece.enabled, name)
+            // On glass nothing but its bubble and its symbol is drawn.
+            compare(find(content, "glass-button-" + index) !== null, data.look.glass !== undefined, name)
             const middle = piece.mapToItem(content, piece.width / 2, piece.height / 2)
             fuzzyCompare(middle.x + window.x, at.x, 1.01, name)
             fuzzyCompare(middle.y + window.y, at.y - (index + 1) * drawing.step, 1.01, name)
@@ -526,8 +530,6 @@ TestCase {
         session.toggle()
         compare(session.open, false, "not while the bar is edited")
         compare(applet.pressed.length, 1)
-        session.onHilt = false
-        compare(applet.enabled, true)
     }
 
     // More of them than the screen has room for beside a deep bar are smaller, the
@@ -713,13 +715,10 @@ TestCase {
         const actions = plasmoid.contextualActions
         compare(actions.length, 2)
         plasmoid.contextualActionsAboutToShow()
-        compare(session.pointed.key, "requestLogout", "the one under the pointer")
-        compare(actions[0].visible, true)
-        verify(actions[0].text.includes("Name of requestLogout"))
-        compare(actions[1].visible, false, "it has the widget's own icon")
-        session.onHilt = true
-        plasmoid.contextualActionsAboutToShow()
         compare(session.pointed.key, "open")
+        compare(actions[0].visible, true)
+        verify(actions[0].text.includes("Lock/Logout"))
+        compare(actions[1].visible, false, "it has the widget's own icon")
         session.setIcon("open", "/home/me/power.svg")
         compare(made.keeper.kept, { open: "/home/me/power.svg" })
         compare(session.hiltIcon, "/home/me/power.svg")

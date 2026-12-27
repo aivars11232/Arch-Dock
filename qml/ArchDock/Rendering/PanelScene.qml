@@ -143,7 +143,8 @@ Item {
     // Every other decoration has what takes its place in a bar alone
     // (PanelButtons, `handle`): where the bar's application launcher and power
     // button stand, side by side at one of its ends or one at each, made as
-    // parts of the look. A skin along a bar has them on its end pieces.
+    // parts of the look. A skin along a bar has them on its end pieces, and any
+    // other bar on its round ends.
     readonly property var bladeHilt: inBar && String(resolvedRendererTier) === "skinned2d" && skinMetadataUsable
         ? DecorationScene.buttonsOnSkin(DecorationCatalogue.skin(themeId), activeThemeSlice, activeThemeContentRegion,
                                         { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: hiltPieceList,
@@ -151,7 +152,12 @@ Item {
         : panelDecoration.length && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
         ? (DecorationScene.hiltAsAsked(DecorationCatalogue.decoration(panelDecoration) || null,
                                        { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: inBar ? hiltPieceList : null })
-           || ({})).hilt || null : null
+           || ({})).hilt || null
+        : onPlainBand ? DecorationScene.buttonsOnBand((surfaceBand - 4) / (surfaceBand / 2), 4 / (surfaceBand / 2),
+                                                      { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: hiltPieceList }) : null
+    // A bar with no decoration and no skin has them on its round ends.
+    readonly property bool onPlainBand: inBar && surfaceSpanned && surfaceBand > 8 && !panelDecoration.length
+        && String(resolvedRendererTier) === "procedural2d"
     readonly property bool barButtons: bladeHilt !== null && bladeHilt.handle === true
     // Side by side ("together"), one at each end ("both"), or as the look has
     // them ("").
@@ -185,7 +191,7 @@ Item {
     readonly property real hiltHome: hiltSide === "end" ? 1 : 0
     readonly property bool hiltGoesOver: bladeHilt !== null && bladeHilt.at !== "middle" && hasTwoEnds
     readonly property string hiltWay: String(settings.panelDecorationSlide || "first")
-    readonly property var hiltSlideWay: bladeHilt === null ? null
+    readonly property var hiltSlideWay: bladeHilt === null ? null : bladeHilt.plain ? ({})
         : ButtonSlides.slideOf(panelDecoration, hiltWay, String((decorationChoices || ({})).light || ""), bladeHilt.skin ? DecorationCatalogue.skin(themeId) : null)
     // Only what changes on a look that was there before is seen on its way: not
     // what a panel starts with, nor its saved settings coming in, nor another look.
@@ -289,13 +295,17 @@ Item {
     property var buttonMotion: null
     property int buttonPointed: -1
     property int buttonPressed: -1
+    // Where one of those the dock itself draws, a plain bar's launcher, is on
+    // its way to the other end.
+    readonly property var buttonStill: ({ x: 0, y: 0, scale: 1, opacity: 1 })
+    function buttonStanding(index) { return skinSlide.item && index >= 0 ? skinSlide.item.standing(index) : buttonStill }
     // The buttons that come out of one of them now, and which that is
     // (PanelDecoration2D).
     property var buttonsOut: null
     property int buttonOpened: -1
     // What only the panel's own surface wears, not its stands.
     readonly property var surfaceDecorationChoices: {
-        if (!bladeHilt || bladeHilt.skin) return decorationChoices
+        if (!bladeHilt || bladeHilt.skin || bladeHilt.plain) return decorationChoices
         const own = ({})
         if (barButtons ? bladeHilt.drawn : hiltPieceList.length && bladeHilt.launcher) own.hiltPieces = hiltPieceList
         if (barButtons && bladeHilt.drawn && buttonHold.length) own.hiltHold = buttonHold
@@ -314,6 +324,7 @@ Item {
     readonly property var buttonsDrawn: barButtons ? surfaceLoader.decorationButtons : null
     readonly property real buttonHalf: {
         if (bladeHilt && bladeHilt.skin) return surfaceSpanThickness / 2
+        if (bladeHilt && bladeHilt.plain) return surfaceBand / 2
         const decoration = surfaceLoader.decorationItem, baker = decoration ? decoration.baker : null
         return baker && baker.drawnHalfWidth > 0 ? Number(baker.drawnHalfWidth)
             : barFit ? barFit.halfWidth : Math.max(6, iconSize * layoutScale / 1.7)
@@ -2732,7 +2743,7 @@ Item {
                       sideEnd: outFirst ? sideIn : sideOut })
         }
         const side = Math.max(0, (surfaceSpanThickness - surfaceBand) / 2)
-        return ({ start: surfaceBand / 2, end: surfaceBand / 2, sideStart: side, sideEnd: side, air: 0 })
+        return ({ start: surfaceBand / 2, end: Math.max(surfaceBand / 2, barHiltEndSpan ? buttonHolds.end : 0), sideStart: side, sideEnd: side, air: 0 })
     }
     // What stands along the bar, in its order: its widgets and its groups of
     // icons. What stands first decides how much room the look's end needs. While
@@ -2786,7 +2797,7 @@ Item {
     // buttons coming out of that one are drawn by. Null where there is none.
     readonly property var barLauncherPlace: {
         if (barButtons) {
-            if (!inBar || !surfaceSpanned || !(skinSpansBar || surfaceLoader.decorationActive)) return null
+            if (!inBar || !surfaceSpanned || !(skinSpansBar || onPlainBand || surfaceLoader.decorationActive)) return null
             const drawn = buttonsDrawn ? buttonsDrawn.pieces : [], length = barLength, margin = buttonMargin, half = buttonHalf
             const places = bladeHilt.pieces.map(function(piece, k) {
                 const at = drawn[k] ? drawn[k].at : piece.at
@@ -2794,16 +2805,18 @@ Item {
                 return at === "end" ? length - margin - away : margin + away
             })
             const size = drawn.length ? Number(drawn[0].size) : bladeHilt.pieces.length ? bladeHilt.pieces[0].size * half : 2 * half
-            return ({ handle: true, both: bladeHilt.at === "both" && !bladeHilt.conjures && !bladeHilt.far, conjures: bladeHilt.conjures === true, places: places.length ? places : [half], size: size,
+            return ({ handle: true, plain: bladeHilt.plain === true, both: bladeHilt.at === "both" && !bladeHilt.conjures && !bladeHilt.far, conjures: bladeHilt.conjures === true, places: places.length ? places : [half], size: size,
                       across: !drawn.length ? 0 : Number(verticalLayout ? drawn[0].x : drawn[0].y) - barNear - surfaceSpanThickness / 2,
                       look: { decoration: bladeHilt.skin || panelDecoration, choices: bladeHilt.skin ? ({}) : decorationChoices,
                               halfWidth: half, size: size,
+                              glass: bladeHilt.plain ? barRowLook.glass : null,
                               // The scroll over them, where each is for that, and how far
                               // from them the bar reaches into the screen (HiltButtons2D).
                               scroll: buttonsDrawn ? buttonsDrawn.scroll || null : null,
                               // (`toEnd`: how far from one it is to the bar's end there;
                               // `size`: its own, as at a look's two ends they may differ.)
-                              stand: drawn.map(function(piece) { return ({ at: piece.at, s: piece.s, x: piece.x, y: piece.y,
+                              stand: bladeHilt.plain ? bladeHilt.pieces.map(function(piece) { return ({ at: piece.at, s: piece.s, x: 0, y: 0, size: piece.size * half, toEnd: 0 }) })
+                                  : drawn.map(function(piece) { return ({ at: piece.at, s: piece.s, x: piece.x, y: piece.y,
                                                                           size: Number(piece.size), toEnd: margin + Number(piece.away) }) }),
                               barEdge: Number((surfaceLoader.decorationItem || ({})).buttonsToEdge || 0),
                               levels: (surfaceLoader.decorationItem || ({})).ownLevels || null,
@@ -2823,6 +2836,15 @@ Item {
                   look: { decoration: panelDecoration, choices: decorationChoices, halfWidth: half, size: Number(place.size) * half, opacity: panelOpacity,
                           still: reducedMotion, hologram: buttonHologram, halo: buttonHalo } })
     }
+    // How the buttons are drawn that come out of a bar's power button where the
+    // look has no place of its own for that: as those of its skin, or on glass
+    // like the button's own (GlassButtons).
+    readonly property var barRowLook: ({ decoration: String(resolvedRendererTier) === "skinned2d" ? DecorationCatalogue.skin(themeId).id : "",
+                                         glass: String(resolvedRendererTier) === "skinned2d" ? null
+                                             : { made: barGlassMade, shape: barGlassShape, worn: barGlassWorn, shine: barGlassShine,
+                                                 none: barGlass === "off", lightInk: barGlass === "off" && surfaceLightness >= 0 ? surfaceLightness < 0.5 : barGlassMade.light,
+                                                 under: barGlassUnder ? barGlassUnder.colour : null, dress: barSymbols, ground: barSymbolGround },
+                                         choices: ({}), opacity: panelOpacity, still: reducedMotion, hologram: buttonHologram, halo: buttonHalo })
     // What draws a holographic panel as light, for the buttons that come out
     // of the one on it, and how far its glow reaches round them.
     readonly property Component buttonHologram: surfaceLoader.panelHologramDrawn ? surfaceLoader.panelHologramLayer : null
@@ -2887,6 +2909,7 @@ Item {
                                        look: barGlassWorn,
                                        colour: colour ? { r: colour.r, g: colour.g, b: colour.b } : null }, barGlassUnder)
     }
+    readonly property real barGlassShine: Math.max(0, Math.min(1, Number(settings.barGlassEdge === undefined ? 0.6 : settings.barGlassEdge)))
     readonly property string barGlassInk: barGlass === "off" ? "" : barGlassMade.light ? "light" : "dark"
     // The same places on the look's own box. (Those told for a bar that runs the
     // other way, `back`, are turned with it: the new ones come a moment later.)
@@ -3854,6 +3877,7 @@ Item {
     }
     // The glass under a bar's widgets, over its look and under its icons.
     WidgetGlass {
+        id: widgetGlass
         objectName: "widget-glass"
         x: root.surfaceBox.x
         y: root.surfaceBox.y
@@ -3865,7 +3889,7 @@ Item {
         glass: root.barGlassMade
         shape: root.barGlassShape
         worn: root.barGlassWorn
-        shine: Math.max(0, Math.min(1, Number(root.settings.barGlassEdge === undefined ? 0.6 : root.settings.barGlassEdge)))
+        shine: root.barGlassShine
         lengthwise: root.verticalLayout
         ride: function(place) {
             const along = (root.verticalLayout ? place.y : place.x) - root.surfaceLineInset
@@ -3874,8 +3898,15 @@ Item {
     }
     // The launcher and the power button on a skin along a bar, plates on its
     // end pieces, each drawn as those that come out of the power button; a
-    // holographic panel's of light, as its skin is.
+    // holographic panel's of light, as its skin is. On a band with neither skin
+    // nor decoration the power button's bubble (the dock draws the launcher).
     Item {
+        id: ownButtons
+        readonly property bool wanted: Boolean(root.bladeHilt && (root.bladeHilt.skin || root.bladeHilt.plain))
+        // (A skin along a bar lies as if that ran across the screen.)
+        readonly property bool down: wanted && root.bladeHilt.plain === true && root.verticalLayout
+        readonly property real line: down ? width / 2 : height / 2
+        readonly property real from: root.surfaceLineInset
         x: root.surfaceBox.x
         y: root.surfaceBox.y
         width: root.surfaceBox.width
@@ -3885,7 +3916,7 @@ Item {
         // On their way to the skin's other end.
         Loader {
             id: skinSlide
-            readonly property bool wanted: root.hiltGoesOver && Boolean(root.bladeHilt.skin) && skinButtons.count > 0 && !root.reducedMotion
+            readonly property bool wanted: root.hiltGoesOver && ownButtons.wanted && skinButtons.count > 0 && !root.reducedMotion
                 && (root.hiltHeld || root.hiltShare !== root.hiltHome)
             property bool on: false
             onWantedChanged: if (wanted) on = true
@@ -3896,43 +3927,49 @@ Item {
                 slide: root.hiltSlideWay
                 course: {
                     const own = root.barLauncherPlace, length = root.barLength
-                    return ({ homes: !own ? [] : own.places.map(at => ({ along: at, across: height / 2, size: Number(own.size), to: length - at })),
+                    return ({ homes: !own ? [] : own.places.map((at, k) => ({ along: ownButtons.from + at, across: ownButtons.line,
+                                  size: Number((own.look.stand[k] || own).size), to: ownButtons.from + length - at })),
                               share: Math.abs(root.hiltShare - root.hiltHome) })
                 }
                 held: root.hiltHeld
-                outward: ({ x: 0, y: root.screenEdge === "top" ? 1 : -1 })
-                line: height / 2
+                down: ownButtons.down
+                outward: down ? ({ x: root.screenEdge === "left" ? 1 : -1, y: 0 }) : ({ x: 0, y: root.screenEdge === "top" ? 1 : -1 })
+                line: ownButtons.line
                 half: root.buttonHalf
-                room: ({ out: height / 2, in: height / 2 })
-                last: root.barLength
+                room: ({ out: ownButtons.line, in: ownButtons.line })
+                first: ownButtons.from
+                last: ownButtons.from + root.barLength
                 over: skinMarks
                 onRested: if (!skinSlide.wanted) skinSlide.on = false
             }
         }
         Repeater {
             id: skinButtons
-            model: root.bladeHilt && root.bladeHilt.skin && root.barLauncherPlace ? root.bladeHilt.pieces.length : 0
+            model: ownButtons.wanted && root.barLauncherPlace ? root.bladeHilt.pieces.length : 0
             HiltButtons2D {
                 required property int index
-                readonly property real along: Number((root.barLauncherPlace || ({ places: [] })).places[index] || 0)
+                readonly property real along: ownButtons.from + Number((root.barLauncherPlace || ({ places: [] })).places[index] || 0)
+                readonly property point seat: ownButtons.down ? Qt.point(ownButtons.line, along) : Qt.point(along, ownButtons.line)
                 objectName: "skin-button-" + index
                 anchors.fill: parent
                 decoration: root.bladeHilt ? String(root.bladeHilt.skin || "") : ""
                 halfWidth: root.buttonHalf
-                buttonSize: root.barLauncherPlace ? Number(root.barLauncherPlace.size) : 0
+                glass: root.bladeHilt && root.bladeHilt.plain ? Object.assign({ onPanel: true, sees: widgetGlass.look }, root.barRowLook.glass) : null
+                visible: !glass || (root.hiltPieceList[index] || ({})).button === true
+                buttonSize: root.barLauncherPlace ? Number((root.barLauncherPlace.look.stand[index] || root.barLauncherPlace).size) : 0
                 icons: root.hiltPieceList.slice(index, index + 1)
                 motion: root.reducedMotion ? null : root.buttonMotion
                 pointed: root.buttonPointed === index ? 0 : -1
                 pressed: root.buttonPressed === index ? 0 : -1
                 joined: false
-                way: ({ x: 1, y: 0 })
+                way: ownButtons.down ? ({ x: 0, y: 1 }) : ({ x: 1, y: 0 })
                 rises: ({ x: 0, y: root.screenEdge === "top" ? 1 : -1 })
-                origin: Qt.point(along - step, height / 2)
+                origin: Qt.point(seat.x - way.x * step, seat.y - way.y * step)
                 readonly property var way0: skinSlide.item ? skinSlide.item.standing(index) : ({ x: 0, y: 0, scale: 1, turn: 0, opacity: 1, wide: 1, high: 1 })
-                opacity: root.panelOpacity * way0.opacity * (skinSlide.item ? 1 : root.barRide(along - size / 2, size).seen)
+                opacity: root.panelOpacity * way0.opacity * (skinSlide.item ? 1 : root.barRide(along - ownButtons.from - size / 2, size).seen)
                 transform: [
-                    Scale { origin.x: along; origin.y: height / 2; xScale: way0.scale * way0.wide; yScale: way0.scale * way0.high },
-                    Rotation { origin.x: along; origin.y: height / 2; angle: way0.turn },
+                    Scale { origin.x: seat.x; origin.y: seat.y; xScale: way0.scale * way0.wide; yScale: way0.scale * way0.high },
+                    Rotation { origin.x: seat.x; origin.y: seat.y; angle: way0.turn },
                     Translate { x: way0.x; y: way0.y }
                 ]
             }

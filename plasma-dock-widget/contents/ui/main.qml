@@ -85,7 +85,6 @@ PlasmoidItem {
     readonly property string barGlassInk: barScene ? barScene.barGlassInk : ""
     readonly property real barGlassCorner: barScene ? barScene.barGlassCorner : 0
     // Whether it comes to a point at its ends.
-    readonly property bool barGlassPointed: barScene ? barScene.barGlassForm === 2 : false
     property var barGlassPlaces: []
     // Set by the bar: whether it holds a clock, a tray or any other widget that
     // stands inside its look. Read by it: how deep it has to be for them to (0:
@@ -116,6 +115,7 @@ PlasmoidItem {
     // button stand as pieces of that hilt, or as parts of any other decoration
     // ({ places, size } along it, null for neither).
     readonly property var barLauncherPlace: barScene ? barScene.barLauncherPlace : null
+    readonly property var barRowLook: barScene ? barScene.barRowLook : null
     // Read by the bar: whether it runs from its end back to its start, as its
     // hilt is there.
     readonly property bool barRunsBack: barScene ? barScene.runsBack === true : false
@@ -2610,9 +2610,11 @@ PlasmoidItem {
                                 Math.min(emptyHint.parent.width, emptyHint.parent.height) - 2 * Kirigami.Units.smallSpacing))
                             : Kirigami.Units.iconSizes.medium
                         height: width
+                        // An empty panel that takes what is dropped on it has
+                        // no sign.
+                        visible: emptyHint.retries || emptyHint.unbound || !emptyHint.takesDrops
                         source: dockService.registered
-                            ? (root.requestFailed ? "data-error" : emptyHint.unbound || !emptyHint.takesDrops
-                                ? "dialog-information" : "list-add")
+                            ? (root.requestFailed ? "data-error" : "dialog-information")
                             : "network-disconnect"
                         // White on the dark notice over icons, as its words
                         // are; elsewhere the panel's own colours.
@@ -2696,7 +2698,8 @@ PlasmoidItem {
                             || ({ id: "", icon: "", title: "", cap: false, rect: Qt.rect(0, 0, 0, 0) })
                         objectName: "bar-widget-icon-" + modelData.id
                         // On a blade's hilt it is drawn as a part of that.
-                        visible: !(modelData.cap && root.barLauncherPlace)
+                        visible: !(modelData.cap && root.barLauncherPlace && !root.barLauncherPlace.plain)
+                        readonly property var stand: root.barScene && modelData.cap ? root.barScene.buttonStanding(modelData.piece) : ({ x: 0, y: 0, scale: 1, opacity: 1 })
                         // On the look's start piece as large as the piece holds
                         // it; along the bar as large as the dock's own icons.
                         readonly property real size: modelData.cap
@@ -2711,17 +2714,17 @@ PlasmoidItem {
                         width: size
                         height: size
                         readonly property var ride: root.barRide(root.vertical ? y : x, size, true)
-                        opacity: ride.seen
-                        scale: ride.scale
+                        opacity: ride.seen * stand.opacity
+                        scale: ride.scale * stand.scale
                         transform: Translate {
-                            x: root.vertical ? 0 : widgetIconPlace.ride.shift
-                            y: root.vertical ? widgetIconPlace.ride.shift : 0
+                            x: (root.vertical ? 0 : widgetIconPlace.ride.shift) + widgetIconPlace.stand.x
+                            y: (root.vertical ? widgetIconPlace.ride.shift : 0) + widgetIconPlace.stand.y
                         }
                         // On a blade's hilt, dark metal, its symbol is light. The
                         // colour itself is set: an item turned to another colour
                         // set while it runs gets black from Plasma.
                         Kirigami.Theme.inherit: false
-                        Kirigami.Theme.textColor: DockWindowPolicy.onSpan(root.barHiltSpan,
+                        Kirigami.Theme.textColor: DockWindowPolicy.onSpan(root.barLauncherPlace && root.barLauncherPlace.plain ? null : root.barHiltSpan,
                             root.vertical ? modelData.rect.y : modelData.rect.x,
                             root.vertical ? modelData.rect.height : modelData.rect.width)
                             ? darkPanelColours.Kirigami.Theme.textColor : root.Kirigami.Theme.textColor

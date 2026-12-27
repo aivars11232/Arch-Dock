@@ -562,6 +562,27 @@ TestCase {
             verify(made.hold.start <= free.hold.start)
         }
     }
+    // On a bar with neither decoration nor skin each has an end of its own, and
+    // what stands next to one keeps clear of it.
+    function test_aPlainBarHasAnEndForEach() {
+        const deep = 1.8, gap = 0.2, launcher = { button: false }, power = { button: true }
+        const two = PanelButtons.onBand(deep, gap, { hiltPieces: [launcher, power], hiltHold: "both" })
+        compare(two.at, "both")
+        compare(two.pieces.map(function(piece) { return piece.at }).join(" "), "start end")
+        compare(two.pieces.map(function(piece) { return piece.s }).join(" "), "1 1")
+        compare(two.pieces.map(function(piece) { return piece.size }).join(" "), "1 " + deep)
+        for (const at of ["start", "end"]) verify(two.hold[at] >= 2)
+        const swapped = PanelButtons.onBand(deep, gap, { hiltPieces: [launcher, power], hiltHold: "both", hiltEnd: "end" })
+        compare(swapped.pieces.map(function(piece) { return piece.at }).join(" "), "end start")
+        const alone = PanelButtons.onBand(deep, gap, { hiltPieces: [power], hiltHold: "both" })
+        compare(alone.pieces[0].at, "end")
+        compare(alone.hold.start, null)
+        const together = PanelButtons.onBand(deep, gap, { hiltPieces: [launcher, power], hiltHold: "together" }), pieces = together.pieces
+        compare(pieces[0].at, pieces[1].at)
+        const near = pieces[0].s < pieces[1].s ? pieces : [pieces[1], pieces[0]]
+        fuzzyCompare(near[1].s - near[0].s, (near[0].size + near[1].size) / 2 + gap, 0.001)
+        fuzzyCompare(together.hold[pieces[0].at], near[1].s + near[1].size / 2 + gap, 0.001)
+    }
     // On a hull too short for its third head beside the two at its end, the
     // place kept for that is where it is drawn.
     function test_theThirdHeadIsWhereItIsToldToBe() {

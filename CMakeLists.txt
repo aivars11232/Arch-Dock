@@ -233,6 +233,7 @@ set(ARCHDOCK_RENDERING_MODULE_FILES
     renderers/SymbolDresser.qml
     renderers/ButtonPictures.qml
     renderers/ButtonNecks.qml
+    renderers/GlassButtons.qml
     renderers/HangingSwing.qml
     renderers/GrowingScroll.qml
     renderers/PanelSkin2D.qml

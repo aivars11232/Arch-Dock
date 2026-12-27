@@ -1152,6 +1152,25 @@ function onSkin(skin, cap, content, choices) {
     return { at: places.length > 1 ? "both" : places[0].at, handle: true, skin: skin.id, hold: hold, past: { start: 0, end: 0 },
              drawn: pieces.length > 0, pieces: told }
 }
+// On a panel's own band, which has round ends and no decoration, in half-widths
+// of it: the launcher as large as the band is half deep, in the middle of its
+// end as ever, and the power button on a bubble of glass `size` large, there
+// too. `gap`: what is kept free next to such a bubble.
+function onBand(size, gap, choices) {
+    const pieces = choices.hiltPieces || [], told = [], hold = { start: null, end: null }
+    const places = placesFor({ at: "both" }, pieces, choices)
+    for (const place of places) {
+        let reach = 0
+        place.pieces.forEach(function(each, n) {
+            const own = each.piece.button === true ? size : 1, s = n > 0 ? reach + gap + own / 2 : 1
+            told[each.k] = { at: place.at, s: s, size: own, drop: 0, aside: 0 }
+            reach = s + own / 2
+            hold[place.at] = Math.max(2, reach + gap)
+        })
+    }
+    return { at: places.length > 1 ? "both" : places[0].at, handle: true, plain: true, hold: hold, past: { start: 0, end: 0 },
+             drawn: pieces.length > 0, pieces: told }
+}
 // The decoration's own parts but those the buttons take the place of, which
 // stay at an end that has none.
 function without(parts, instead, taken) {

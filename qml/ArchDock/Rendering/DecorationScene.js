@@ -364,6 +364,8 @@ function buttonsOnSkin(skin, slice, region, choices) {
     const half = Number(slice.sourceRect.height) / 2, start = Number(region.rect.x) - Number(slice.sourceRect.x || 0)
     return Buttons.onSkin(skin, Number(slice.fixedStart || 0) / half, start / half, choices)
 }
+// The same on a panel's own band, with no decoration.
+function buttonsOnBand(size, gap, choices) { return Buttons.onBand(size, gap, choices) }
 // How far past a bar the buttons on a decoration reach into the screen, in
 // half-widths of its band; `room`: how far the bar does.
 function buttonsPastBar(decoration, choices, out, room) {
