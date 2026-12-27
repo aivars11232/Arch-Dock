@@ -10,13 +10,12 @@ arch-dock-update-1, latest and immutable on GitHub; checks in the audit
 folder's `evidence/PACKAGE-59/`. An update from 58 with four bars and two free
 panels kept every place, look and widget.
 
-## A bar's decoration in depth — 2026-12-27 (after 0.1.1-59)
+## A bar's look in depth — 2026-12-28 (after 0.1.1-59)
 
-Arch Dock's own bars have a 3D page in Panel Studio (Panels > 3D) once they wear
-a decoration. A bar is seen from straight in front, where a tilted scene looks
+Arch Dock's own bars have a 3D page in Panel Studio (Panels > 3D). A bar is seen from straight in front, where a tilted scene looks
 the same as the flat drawing, so it has no 3D switch; the page has what makes a
-difference there. All three are 1 as designed, and nothing changes until one is
-set:
+difference there, and nothing changes until it is set. With a decoration it has
+three sliders, 1 as designed:
 
 - **Relief depth** (`barRelief`, 0 to 2): how deep the materials' relief and
   what is carved into the body are. **Body thickness** (`barBodyThickness`, 0.3
@@ -38,6 +37,19 @@ materials, relief and thickness are seen; Studio shows a row nowhere else.
 fails where a list and the drawing disagree: a mean difference of 3 of 255 is
 "seen". `ARCHDOCK_DEPTH_LIST=1` prints what each has; a new decoration goes on
 the lists by it. Blades of light are measured where they are lit.
+
+Without a decoration it is the panelpaper that stands out, 0 (flat) until set:
+**Relief depth** (`barPaperRelief`, 0 to 1) lights the look's own pattern from
+the relief map that belongs to its texture, **Body thickness**
+(`barPaperThickness`, 0 to 1) rounds the body towards its edges. Both are drawn
+by `shaders/paper-depth.frag`, a layer over the look inside
+`PanelProcedural2D.qml` that is only there while one of them is set, with the
+light from the top left. `LayoutEngine.depthOfLook` says on which looks each is
+seen: relief on magma, metallic, organic, pedestal and platform (light, water and
+smooth plates look as flat with it as without), a body on all but lightning and
+aurora. `test_aBarsPaperStandsOut` prints and checks on the graphics card that
+what is offered changes the bar by more than 3 of 255. How wide a plain bar is,
+its own thickness already sets.
 
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 

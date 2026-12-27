@@ -4269,12 +4269,12 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsOwnSettings()
     }
     // A bar is not offered 3D (barsAreNotOffered3D): set to it, it is drawn
     // in its flat look, with none of a scene's settings
-    // (aBarsDecorationInDepth: those of its decoration, once it wears one).
+    // (aBarsDecorationInDepth: those of its look or decoration).
     const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
     QVERIFY(!bar.isEmpty());
     QVERIFY(apply(bar, {{"rendererTier", "true3d"}}).value("success").toBool());
     for (const QString &key : ownKeys(fieldsOf(bar)))
-        QVERIFY2(fieldByKey(fieldsOf(bar), key).value("inactive").toBool(), qPrintable(key));
+        QVERIFY2(fieldByKey(fieldsOf(bar), key).value("inactive").toBool() != key.startsWith("barPaper"), qPrintable(key));
     QCOMPARE(apply(bar, {{"scene3DQuality", "high"}}).value("errorCode").toString(),
              QStringLiteral("unavailable-panel-field"));
     // A saved profile's copy of the 3D panel: chosen there, the desktop's
@@ -4640,14 +4640,14 @@ void PanelWindowCapabilityTest::aBarsDecorationInDepth()
     const auto apply = [&](const QString &id, const QVariantMap &values) {
         return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
     };
-    const QStringList all{"barRelief", "barBodyThickness", "barBodyWidth"};
+    const QStringList all{"barRelief", "barBodyThickness", "barBodyWidth"}, paper{"barPaperRelief", "barPaperThickness"};
     // Those of a panel that can be set now, in Studio's order.
     const auto active = [&](const QString &id) {
         QStringList keys;
         for (const QVariant &row : backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList())
         {
             const QVariantMap field = row.toMap();
-            if (all.contains(field.value("key").toString()) && !field.value("inactive").toBool())
+            if ((all + paper).contains(field.value("key").toString()) && !field.value("inactive").toBool())
                 keys << field.value("key").toString();
         }
         return keys;
@@ -4669,16 +4669,31 @@ void PanelWindowCapabilityTest::aBarsDecorationInDepth()
             if (const QString key = row.toMap().value("key").toString(); !key.isEmpty())
             {
                 keys << key;
-                if (all.contains(key) && row.toMap().value("description").toString().isEmpty())
+                if ((all + paper).contains(key) && row.toMap().value("description").toString().isEmpty())
                     keys << QStringLiteral("(not explained)");
             }
         return keys;
     };
     const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
     QVERIFY(!bar.isEmpty());
-    // A plain bar has none of it.
-    QCOMPARE(active(bar), QStringList());
+    // Without a decoration it is the look's own pattern and body: glass has no
+    // pattern that is seen to stand out, light in an empty sky no body either.
+    const auto looks = [&](const char *look) { return apply(bar, {{"appearance", look}}).value("success").toBool(); };
+    QCOMPARE(active(bar), paper);
+    QVERIFY(looks("glass"));
+    QCOMPARE(page(bar), QStringList{"barPaperThickness"});
+    QVERIFY(looks("aurora"));
     QCOMPARE(page(bar), QStringList{"none"});
+    QVERIFY(looks("magma"));
+    QCOMPARE(page(bar), paper);
+    // Flat until chosen, and kept when Arch Dock starts again.
+    const auto keptPaper = [&](const QVariantMap &from) {
+        return QList<double>{from.value("barPaperRelief").toDouble(), from.value("barPaperThickness").toDouble()};
+    };
+    QCOMPARE(keptPaper(backend.panelRendererConfiguration(bar)), QList<double>({0.0, 0.0}));
+    QVERIFY(apply(bar, {{"barPaperRelief", 0.6}, {"barPaperThickness", 0.35}}).value("success").toBool());
+    QCOMPARE(keptPaper(PanelRegistry().panelDefinition(bar)->toLegacyMap()), QList<double>({0.6, 0.35}));
+    QCOMPARE(keptPaper(backend.panelRendererConfiguration(bar)), QList<double>({0.6, 0.35}));
     // Stone has a relief and a body; polished gold no relief that is seen, light
     // alone no thickness.
     const auto wears = [&](const char *look) { return apply(bar, {{"panelDecoration", look}}).value("success").toBool(); };
@@ -4711,7 +4726,8 @@ void PanelWindowCapabilityTest::aBarsDecorationInDepth()
     {
         QVERIFY(apply(other, {{"panelDecoration", "castle-battlement"}}).value("success").toBool());
         QCOMPARE(active(other), QStringList());
-        QCOMPARE(apply(other, {{"barBodyWidth", 2.0}}).value("errorCode").toString(), QStringLiteral("unavailable-panel-field"));
+        for (const char *key : {"barBodyWidth", "barPaperThickness"})
+            QCOMPARE(apply(other, {{key, 1.5}}).value("errorCode").toString(), QStringLiteral("unavailable-panel-field"));
     }
 }
 

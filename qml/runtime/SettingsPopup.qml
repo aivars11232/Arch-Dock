@@ -2029,7 +2029,7 @@ Window {
                 : qsTr("Light round the panel's shape: how strong, how far it reaches out of the panel, and its colour (the look's own when empty).")));
         if (subtabAvailable(1, 10))
             rows.push({ kind: "actions", label: qsTr("3D"),
-                description: editedPanelIsBar ? qsTr("How deep, thick and wide the decoration is, is on the 3D page.")
+                description: editedPanelIsBar ? qsTr("How far the panel stands out is on the 3D page.")
                     : qsTr("Drawing this panel in 3D, and every 3D setting, is on the 3D page."),
                 actions: [{ label: qsTr("Open the 3D page"), icon: "view-preview", action: "open-3d-page",
                             available: true }] });
@@ -2037,22 +2037,25 @@ Window {
     }
 
     // A bar is drawn from straight in front, where a tilted scene would look
-    // the same: its 3D page has how deep, thick and wide its decoration is, of
-    // those what is seen on it (DecorationScene.depthControls).
+    // the same: its 3D page has how deep, thick and wide its decoration is, or
+    // how deep and thick its panelpaper, of those what is seen on it
+    // (DecorationScene.depthControls, LayoutEngine.depthOfLook).
     function barDepthRows() {
         const decoration = DecorationCatalogue.decoration(String(panelValue("panelDecoration", "")));
-        if (!decoration)
-            return [];
-        const seen = DecorationScene.depthControls(decoration, String(panelValue("panelDecorationMaterial", "")));
+        const seen = decoration ? DecorationScene.depthControls(decoration, String(panelValue("panelDecorationMaterial", "")))
+            : LayoutEngine.depthOfLook(panelValue("appearance", "glass"));
         const says = {
+            barPaperRelief: qsTr("How far its pattern stands out: 0 is flat."),
+            barPaperThickness: qsTr("How round its body is towards its edges: 0 is a flat strip, 1 round all the way across."),
             barRelief: qsTr("How deep its material's pattern and what is carved into it are: 0 is smooth, 1 as designed."),
             barBodyThickness: qsTr("How far its body stands out: a thin flat plate below 1, thick with broad edges above it."),
             barBodyWidth: qsTr("How many times as wide its body is. The bar grows for it as far as it can; the icons and widgets keep their size.")
         };
         const rows = fieldsForSection("panels-3d").filter(function(row) {
-            return says[row.key] !== undefined && (row.key !== "barRelief" || seen.relief) && (row.key !== "barBodyThickness" || seen.thickness);
+            return says[row.key] !== undefined && (row.key.indexOf("Relief") < 0 || seen.relief) && (row.key.indexOf("Thickness") < 0 || seen.thickness);
         }).map(function(row) { return Object.assign({}, row, { description: says[row.key] }); });
-        return rows.length === 0 ? [] : [section(qsTr("3D"), qsTr("How far the panel's decoration stands out."), true)].concat(rows);
+        return rows.length === 0 ? [] : [section(qsTr("3D"), decoration ? qsTr("How far the panel's decoration stands out.")
+            : qsTr("How far the panel's look stands out."), true)].concat(rows);
     }
 
     // The one home of 3D editing. A compatible free panel draws its own look

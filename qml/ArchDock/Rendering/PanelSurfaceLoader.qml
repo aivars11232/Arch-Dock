@@ -115,6 +115,9 @@ Item {
     // The picture's relief on a flat panel: how far, and whether its light
     // or its dark parts stand out.
     property real pictureDepth: 0.8
+    // How far a flat look stands out along a bar (PanelProcedural2D).
+    property real paperRelief: 0
+    property real paperThickness: 0
     property bool pictureRaisesDark: false
     property real pictureLevel: 0.38
     property real pictureContrast: 0.35
@@ -709,6 +712,8 @@ Item {
             appearance: root.appearance
             picture: root.picture
             pictureDepth: root.pictureDepth
+            paperRelief: root.paperRelief
+            paperThickness: root.paperThickness
             pictureRaisesDark: root.pictureRaisesDark
             pictureLevel: root.pictureLevel
             pictureContrast: root.pictureContrast

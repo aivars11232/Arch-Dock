@@ -3815,6 +3815,8 @@ Item {
         appearance: root.appearance
         picture: root.picture
         pictureDepth: root.pictureDepth
+        paperRelief: root.inBar ? Math.max(0, Math.min(1, Number(root.settings.barPaperRelief) || 0)) : 0
+        paperThickness: root.inBar ? Math.max(0, Math.min(1, Number(root.settings.barPaperThickness) || 0)) : 0
         pictureRaisesDark: root.pictureRaisesDark
         pictureLevel: root.pictureLevel
         pictureContrast: root.pictureContrast

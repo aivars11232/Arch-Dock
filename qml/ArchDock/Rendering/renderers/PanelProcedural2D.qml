@@ -135,6 +135,21 @@ Item {
     property real pictureLevel: 0.38
     property real pictureContrast: 0.35
     property real pictureSmoothing: 0
+    // Along a bar: how deep the relief of its pattern is, and how far in from
+    // its side its body is round, each 0 (flat, as it is drawn) to 1.
+    property real paperRelief: 0
+    property real paperThickness: 0
+    readonly property var paperDepth: LayoutEngine.depthOfLook(appearance)
+    // The band in the canvas, its round ends too: where it is laid.
+    readonly property rect paperBand: {
+        const points = surfacePath.points, across = Number(geometry.bandWidth || 0)
+        if (!(across > 0) || surfacePath.closed || points.length < 2) return Qt.rect(0, 0, 0, 0)
+        const first = points[0], last = points[points.length - 1], down = bandRunsDown
+        const half = across / 2, extent = down ? height : width
+        const from = Math.max(0, Math.min(down ? first.y : first.x, down ? last.y : last.x) - half)
+        const to = Math.min(extent, Math.max(down ? first.y : first.x, down ? last.y : last.x) + half)
+        return down ? Qt.rect(first.x - half, from, across, to - from) : Qt.rect(from, first.y - half, to - from, across)
+    }
     // One repeat of the picture across the band: twice as tall as the band
     // is wide, at the picture's own proportions.
     readonly property int tileHeight: Math.max(48, Math.round(surfaceStyle.lineWidth * 2))
@@ -868,6 +883,40 @@ Item {
             function onPanelOpacityChanged() { canvas.requestPaint() }
             function onSparkleIntensityChanged() { canvas.requestPaint() }
             function onMaterialSourceChanged() { canvas.loadMaterial() }
+        }
+
+        // It stands out where the viewer asks for that on a bar: light and
+        // shade laid over the picture, as it moves and shows.
+        Loader {
+            x: root.paperBand.x
+            y: root.paperBand.y
+            width: root.paperBand.width
+            height: root.paperBand.height
+            active: GraphicsInfo.api !== GraphicsInfo.Software && width > 1 && height > 1 && canvas.materialLoaded
+                && (root.paperDepth.relief > 0 && root.paperRelief > 0.001 || root.paperDepth.thickness && root.paperThickness > 0.001)
+            sourceComponent: ShaderEffect {
+                id: standing
+                objectName: "procedural-paper-depth"
+                Image {
+                    id: pattern
+                    // (Many of its pixels lie in one of the bar's.)
+                    mipmap: true
+                    source: Qt.resolvedUrl("../materials/" + (root.paperDepth.relief > 0 ? root.surfaceStyle.material : "glass") + "-normal.png")
+                    visible: false
+                }
+                readonly property var normals: pattern
+                readonly property real relief: root.paperDepth.relief * Math.min(1, root.paperRelief)
+                readonly property real edge: root.paperDepth.thickness ? Math.min(1, root.paperThickness) * Math.min(width, height) / 2 : 0
+                readonly property real down: root.bandRunsDown ? 1 : 0
+                readonly property vector2d size: Qt.vector2d(width, height)
+                // The pattern lies once over the whole band, or, where it is
+                // water or lava, at its own size (paintPicture).
+                readonly property bool natural: root.surfaceStyle.ownColours
+                readonly property vector2d repeats: !natural ? Qt.vector2d(1, 1)
+                    : Qt.vector2d(Math.max(width, height) / 512, Math.min(width, height) / 512)
+                readonly property vector2d start: natural ? Qt.vector2d(0, 0.5) : Qt.vector2d(0, 0)
+                fragmentShader: Qt.resolvedUrl("../shaders/paper-depth.frag.qsb")
+            }
         }
     }
 

@@ -3079,6 +3079,75 @@ TestCase {
         return view
     }
 
+    // Along a bar a look stands out where the viewer asks for it, and is drawn as
+    // ever at 0; Studio offers what is seen on it (LayoutEngine.depthOfLook):
+    // there it changes what is drawn plainly, and nothing past the band's ends.
+    function test_aBarsPaperStandsOut_data() {
+        return ["glass", "crystal", "neon", "minimal", "plasma", "lightning", "aurora", "lime", "floating-glass", "metallic", "futuristic",
+                "organic", "platform", "plate", "pedestal", "river", "magma"].map(function(look) { return { tag: look, look: look } })
+    }
+    function test_aBarsPaperStandsOut(data) {
+        if (GraphicsInfo.api === GraphicsInfo.Software) skip("drawn flat in software")
+        const seen = LayoutEngine.depthOfLook(data.look)
+        for (const layout of ["horizontal", "vertical"]) {
+            const view = createTemporaryObject(flatLookComponent, testCase), look = view.look, side = layout === "vertical"
+            look.reducedMotion = true
+            look.appearance = data.look
+            look.layout = layout
+            look.geometry = Object.assign({}, LayoutEngine.metrics(layout, 5, 48, 8, 1, 120, 2, 18, false, 0, 4),
+                                          { width: side ? 76 : 640, height: side ? 640 : 76, bandWidth: 70, bandToEnds: true })
+            const depth = function() { return findChild(look, "procedural-paper-depth") }
+            const canvas = findChild(look, "procedural-surface-canvas")
+            tryCompare(look, "materialReady", true, 20000)
+            let done = 0
+            canvas.painted.connect(() => ++done)
+            canvas.requestPaint()
+            tryVerify(function() { return done > 0 }, 5000)
+            wait(100)
+            compare(depth(), null)
+            const flat = grabImage(view.contentItem), band = look.paperBand, round = Math.min(band.width, band.height) / 2
+            fuzzyCompare(round, 35, 0.01)
+            verify(Math.max(band.width, band.height) > 600, String(band))
+            // How much of it differs, of 255, inside the band and past it.
+            const changed = function(relief, thickness) {
+                look.paperRelief = relief
+                look.paperThickness = thickness
+                tryVerify(function() { return depth() !== null }, 3000)
+                wait(100)
+                const now = grabImage(view.contentItem)
+                let sum = 0, count = 0, past = 0
+                for (let y = 1; y < (side ? 700 : 90); y += 2) for (let x = 1; x < (side ? 90 : 700); x += 2) {
+                    const off = Math.max(Math.abs(flat.red(x, y) - now.red(x, y)), Math.abs(flat.green(x, y) - now.green(x, y)), Math.abs(flat.blue(x, y) - now.blue(x, y)))
+                    const away = Math.hypot(x + 0.5 - Math.max(band.x + round, Math.min(band.x + band.width - round, x + 0.5)),
+                                            y + 0.5 - Math.max(band.y + round, Math.min(band.y + band.height - round, y + 0.5)))
+                    if (away < round) { sum += off; ++count } else if (away > round + 1.5) past = Math.max(past, off)
+                }
+                compare(past, 0, "past the band")
+                verify(count > 5000)
+                return sum / count
+            }
+            const told = [seen.relief ? changed(1, 0) : 0, seen.thickness ? changed(0, 0.3) : 0, seen.thickness ? changed(0, 1) : 0]
+            console.info("PAPER", data.look, layout, told.map(function(value) { return value.toFixed(1) }).join(" "))
+            if (seen.relief) verify(told[0] > 3, "relief " + told[0])
+            if (seen.thickness) verify(told[1] > 2 && told[2] > told[1] + 1, "thickness " + told)
+            // As flat as before again.
+            look.paperRelief = look.paperThickness = 0
+            tryVerify(function() { return depth() === null }, 3000)
+            wait(50)
+            verify(grabImage(view.contentItem).equals(flat), "as before")
+        }
+    }
+    // They are a bar's: told to its look, and to no other panel's.
+    function test_aBarsPaperIsToldOfItsDepth() {
+        const own = { appearance: "platform", barPaperRelief: 0.4, barPaperThickness: 7 }
+        const bar = createScene({ panelDefinition: definition(own), orderedEntries: row(3), surfaceSpanBefore: 20, surfaceSpanAfter: 120, surfaceSpanThickness: 76 })
+        compare(bar.visualPanel.paperRelief, 0.4)
+        compare(bar.visualPanel.paperThickness, 1)
+        const free = createScene({ panelDefinition: definition(own), orderedEntries: row(3) })
+        compare(free.visualPanel.paperRelief, 0)
+        compare(free.visualPanel.paperThickness, 0)
+    }
+
     // A spiral's texture ends where its line does: no piece of it sticks out
     // past the bend.
     function test_aSpiralsTextureStaysInsideItsLine() {

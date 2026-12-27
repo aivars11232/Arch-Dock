@@ -1696,6 +1696,18 @@ function lookTexture(look, palette) {
     return list && list.indexOf(chosen) >= 0 ? name + "-" + chosen : name;
 }
 
+// What of a flat look is seen to stand out along a bar: the relief of its
+// pattern, and a body with round edges, not where it is light in an empty sky.
+// The relief is how many times as steep as in the look's normal map it is at
+// full, so that shallow wood stands out as far as lava's crust; 0 where it
+// would look as flat as without: light, water, a smooth plate.
+function depthOfLook(look) {
+    const name = String(look || "").trim().toLowerCase();
+    const steeper = { magma: 0.9, metallic: 3.5, organic: 5, pedestal: 8, platform: 5 };
+    return { relief: steeper[name] || 0,
+             thickness: name !== "lightning" && name !== "aurora" };
+}
+
 // The looks that take no glow: a thing that does not shine (wood, stone, a
 // lime), a picture worn as the thing it shows, or water. The same rule
 // hides the Glow rows in Panel Studio, so a hidden row also draws nothing.

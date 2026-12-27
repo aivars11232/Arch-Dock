@@ -1553,6 +1553,16 @@ const QVector<Descriptor> &schemaFields()
               1.0, "surface.parameters3D.barBodyWidth", 1.0, 2.0, {}, true, true,
               editor("panels-3d", "Body width", "slider", {"studio"}, "bar-depth",
                      {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        // A plain bar's panelpaper: how deep its pattern's relief is, and how
+        // far in from its side the body is round; 0 is flat, as it always was.
+        panel("barPaperRelief", Access::Editor, Type::Real, Normalization::RealRange,
+              0.0, "surface.parameters3D.barPaperRelief", 0.0, 1.0, {}, true, true,
+              editor("panels-3d", "Relief depth", "slider", {"studio"}, "bar-depth",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("barPaperThickness", Access::Editor, Type::Real, Normalization::RealRange,
+              0.0, "surface.parameters3D.barPaperThickness", 0.0, 1.0, {}, true, true,
+              editor("panels-3d", "Body thickness", "slider", {"studio"}, "bar-depth",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
         // Light round each icon's picture.
         panel("iconGlow", Access::Editor, Type::Real, Normalization::RealRange,
               0.0, "surface.parameters3D.iconGlow", 0.0, 1.0, {}, true, true,
