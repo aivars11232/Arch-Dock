@@ -90,7 +90,7 @@ of the look you wear, and everything on the bar stands inside it.
   on a bar, set to the windows of its own screen, listed those of both.
 - **The keyboard.** In the list of an app's windows Enter presses the button Tab
   stands on; it went to another window. In an opened folder only the item Enter
-  opens is lit.
+  opens is lit. Tab goes to the buttons of the window the arrow keys chose.
 - **KRunner is no app on the dock.** While it was open, a panel of open apps
   showed one more icon without a name. So it was with notifications, other
   launchers and tool windows a program keeps off the taskbar.
@@ -174,6 +174,17 @@ of the look you wear, and everything on the bar stands inside it.
 - **3D panels are sharp at display scaling.** At 125 to 200 % they were drawn
   at the size of 100 % and enlarged, so they looked soft. At 100 % nothing
   changes.
+
+**Panel Studio and free panels**
+
+- **A preset tried on a panel with a decoration shows its look.** The
+  decoration lay over it and nothing seemed to change. Cancel brings it back.
+- **While you try a preset, every choice is taken.** After a change that only
+  one look has, another look could not be picked any more.
+- **Free panels keep apart** also after you moved or scaled one in 3D. A
+  profile or a preview pushes none of them away.
+- **A one-colour icon in 3D takes its colour** from its tile when that changes.
+  It kept the old one until the next start.
 
 **Updates**
 

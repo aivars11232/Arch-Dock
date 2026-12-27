@@ -66,6 +66,9 @@ std::optional<PanelSettingsTransactionDraft> PresetApplication::preparePanel(
             values.remove(key);
     }
     if (recommendedIcons) values.insert(recommendedIcons->panelValues());
+    // The preset gives the panel its look, which a decoration the panel wears
+    // would cover. One chosen in the trial stays.
+    values.insert(QStringLiteral("panelDecoration"), QString{});
     // An Edge changed in a trial between a top or bottom edge and a side
     // edge turns the preset's own width and height with it, unless the trial
     // sets them too (PanelEdgeSize.h).

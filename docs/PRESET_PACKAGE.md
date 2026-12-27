@@ -238,7 +238,7 @@ An existing audition must be rolled back before a replacement begins.
 | Action | Result |
 | --- | --- |
 | Apply as Active | Commit one valid settings revision, or verify token conversion and adopt exactly one temporary host |
-| Save as Custom Preset | Save a complete normalized panel/icon snapshot with a new user ID and lineage; keep audition active without applying |
+| Save as Custom Preset | Save the panel or icon fields listed above, normalized, with a new user ID and lineage; keep audition active without applying |
 | Set as Default | Change only future creation, with independent panel and icon selections |
 | Cancel / Revert | Restore the original normalized configuration and verified host state, or remove the temporary host; Revert leaves the browser open |
 | Restore Built-in Defaults | Reload the immutable built-in into the current draft; commit still requires Apply |

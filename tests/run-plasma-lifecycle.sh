@@ -53,6 +53,9 @@ validate_lifecycle_stop_after() {
           -z "${ARCHDOCK_PROFILE_MATRIX_GROUP:-}" && -z "$selector" ]]; then
         timeout_limit=900
         default_timeout=900
+    elif [[ "$matrix_group" == icons* ]]; then
+        # Every icon preset in one session: five minutes on a slow machine.
+        default_timeout=360
     fi
     ARCHDOCK_SESSION_TIMEOUT="${ARCHDOCK_SESSION_TIMEOUT:-$default_timeout}"
     [[ "$ARCHDOCK_SESSION_TIMEOUT" =~ ^[0-9]+$ ]] &&
@@ -219,9 +222,14 @@ record_session_result() {
 }
 
 cleanup_outer() {
-    if [[ -n "$ARCHDOCK_LIFECYCLE_STATE_ROOT" ]]; then
-        rm -rf "$ARCHDOCK_LIFECYCLE_STATE_ROOT"
-    fi
+    [[ -n "$ARCHDOCK_LIFECYCLE_STATE_ROOT" ]] || return 0
+    # A helper of the closed session may still write its cache for a moment.
+    local attempt
+    for ((attempt = 0; attempt < 40; ++attempt)); do
+        rm -rf "$ARCHDOCK_LIFECYCLE_STATE_ROOT" 2>/dev/null && return 0
+        sleep 0.25
+    done
+    rm -rf "$ARCHDOCK_LIFECYCLE_STATE_ROOT"
 }
 
 panel_call() {

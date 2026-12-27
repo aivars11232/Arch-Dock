@@ -249,6 +249,19 @@ TestCase {
         compare(scene.solidPictureUrl, picture, "and takes no new picture")
         scene.hovered = false
 
+        // A symbol of one colour turns light on a dark tile and dark on a
+        // light one: its picture is taken anew, under another name.
+        const onTile = colour => ({ iconTileIconScale: 100, iconTileMode: "custom",
+                                    iconTileColor: colour, iconTileOpacity: 1 })
+        scene.tileSettings = onTile("#101010")
+        wait(400)
+        picture = scene.solidPictureUrl
+        scene.tileSettings = onTile("#f0f0f0")
+        tryVerify(() => scene.solidPictureUrl !== picture, 5000, "a picture in the symbol's other colour")
+        scene.tileSettings = { iconTileIconScale: 100 }
+        wait(400)
+        picture = scene.solidPictureUrl
+
         // As a slider is dragged: only the last step is taken.
         let taken = 0
         const count = function() { ++taken }

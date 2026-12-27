@@ -1522,7 +1522,34 @@ PlasmoidItem {
             property bool placeToSave: false
             property bool movingItself: false
             property Item placedContainer: null
-            property string placeKey: ""
+            // While its owner may move it in 3D: with its handles, or in
+            // Panel Studio, open on it. The place and scale it had then.
+            readonly property bool editedInSpace: Boolean(root.configuration.sceneEditActive)
+                || Boolean(root.configuration.studioHoldsShown)
+            property string placeBeforeEdit: ""
+            function placeInSpace() {
+                const c = root.configuration
+                return [c.scene3DPositionX, c.scene3DPositionY, c.scene3DPositionZ, c.scene3DScale,
+                        c.scene3DScaleX, c.scene3DScaleY].join(",")
+            }
+            onEditedInSpaceChanged: {
+                if (!editedInSpace)
+                    editOver.restart()
+                else if (!editOver.running)
+                    placeBeforeEdit = placeInSpace()
+            }
+            // It moves away from another panel only once the edit is over,
+            // not under its owner's hand, and changes that were dropped have
+            // gone from it by then.
+            Timer {
+                id: editOver
+                interval: 500
+                onTriggered: {
+                    if (!representation.editedInSpace
+                            && representation.placeInSpace() !== representation.placeBeforeEdit)
+                        representation.placeChanged()
+                }
+            }
             function seenArea() {
                 const bounds = panelScene.seenBounds()
                 const a = panelScene.mapToGlobal(bounds.x, bounds.y)
@@ -1695,19 +1722,6 @@ PlasmoidItem {
                     // An Arch Dock that has just started knows nothing yet.
                     representation.reportedSeen = 0
                     areaReport.restart()
-                }
-            }
-            // A 3D panel moved or scaled with its handles or in Panel Studio.
-            Connections {
-                target: root
-                function onConfigurationChanged() {
-                    const c = root.configuration || {}
-                    const key = [c.scene3DPositionX, c.scene3DPositionY, c.scene3DPositionZ, c.scene3DScale,
-                                 c.scene3DScaleX, c.scene3DScaleY].join(",")
-                    if (key === representation.placeKey) return
-                    const first = representation.placeKey.length === 0
-                    representation.placeKey = key
-                    if (!first) representation.placeChanged()
                 }
             }
 

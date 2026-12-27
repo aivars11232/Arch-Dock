@@ -127,6 +127,16 @@ QQC2.Pane {
     }
     Keys.onUpPressed: event => { moveSelection(-1); event.accepted = true }
     Keys.onDownPressed: event => { moveSelection(1); event.accepted = true }
+    // Tab from the list itself goes to the lit window's buttons, not to the
+    // first window's. (From a button on, Tab never comes up to here.)
+    Keys.onTabPressed: event => {
+        const row = windowList.itemAtIndex(indexForId(selectedWindowId))
+        const next = row ? row.nextItemInFocusChain(true) : null
+        if (next)
+            next.forceActiveFocus(Qt.TabFocusReason)
+        else
+            event.accepted = false
+    }
     Keys.onReturnPressed: event => { activateWindow(selectedWindowId); event.accepted = true }
     Keys.onEnterPressed: event => { activateWindow(selectedWindowId); event.accepted = true }
 

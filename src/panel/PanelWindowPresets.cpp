@@ -1047,6 +1047,7 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             if (!validated)
             {
                 qWarning() << "Preset draft field validation failed:" << outcome.errorCode << outcome.errorMessage;
+                prepared.refusedField = outcome.errorField;
                 return fail(outcome.errorCode);
             }
             // The full candidate already passed the shared pure transaction,

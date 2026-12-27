@@ -68,6 +68,22 @@ void PresetPreviewSessionTest::panelPreparationPreservesIndependentIcons()
     QCOMPARE(paired->candidatePanel.motion.iconProfile, icon->icon.motion.profileId);
     QCOMPARE(paired->candidatePanel.presetOrigin->panelPresetId, panel->identity.id);
     QCOMPARE(paired->candidatePanel.presetOrigin->iconPresetId, icon->identity.id);
+
+    // A decoration the panel wears would cover the preset's look: it goes,
+    // unless one is chosen in the trial.
+    before.surface.parameters3D.insert(QStringLiteral("panelDecoration"), QStringLiteral("raptor-hull"));
+    before = before.normalized();
+    const auto worn = [](const auto &draft) {
+        return draft->candidatePanel.toLegacyMap().value(QStringLiteral("panelDecoration")).toString();
+    };
+    QCOMPARE(before.toLegacyMap().value(QStringLiteral("panelDecoration")).toString(), QStringLiteral("raptor-hull"));
+    const auto bare = PresetApplication::preparePanel(before, {}, *panel, {}, {});
+    QVERIFY(bare);
+    QCOMPARE(worn(bare), QString());
+    const auto chosen = PresetApplication::preparePanel(before, {}, *panel,
+        {{QStringLiteral("panelDecoration"), QStringLiteral("old-oak-trunk")}}, {});
+    QVERIFY(chosen);
+    QCOMPARE(worn(chosen), QStringLiteral("old-oak-trunk"));
 }
 
 void PresetPreviewSessionTest::iconPreparationRejectsEveryPanelMutation()

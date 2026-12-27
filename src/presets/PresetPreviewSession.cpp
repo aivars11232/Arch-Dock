@@ -187,7 +187,12 @@ bool PresetPreviewSession::installDraft(Prepared prepared, QString *error)
     prepared.draft.candidatePanel.host = m_prepared->draft.candidatePanel.host;
     prepared.draft.candidatePanel.host.screenIndex = screenIndex;
     prepared.draft.candidatePanel.host.screenId = screenId;
-    if (m_operations.validateDraft && !m_operations.validateDraft(prepared, error)) return false;
+    prepared.refusedField.clear();
+    if (m_operations.validateDraft && !m_operations.validateDraft(prepared, error))
+    {
+        m_refusedField = prepared.refusedField;
+        return false;
+    }
     const auto previous = m_prepared->draft.candidatePanel;
     m_prepared = std::move(prepared);
     ++m_revision;
@@ -224,7 +229,13 @@ QVariantMap PresetPreviewSession::updateDraft(const QVariantMap &customizations)
     if (!draft) return outcome(false, error.isEmpty() ? QStringLiteral("invalid-preview-draft") : error);
     auto prepared = *m_prepared;
     prepared.draft = *draft;
-    if (!installDraft(std::move(prepared), &error)) return outcome(false, error);
+    m_refusedField.clear();
+    if (!installDraft(std::move(prepared), &error))
+    {
+        auto refused = outcome(false, error);
+        if (!m_refusedField.isEmpty()) refused.insert(QStringLiteral("errorField"), m_refusedField);
+        return refused;
+    }
     m_customizations = customizations;
     return outcome(true);
 }

@@ -1045,6 +1045,17 @@ Window {
             const edits = EditorModel.copyValue(draft.panelChanges || {});
             for (const key of Object.keys(edits)) changes[key] = edits[key];
             const result = auditionService.updateDraft(changes);
+            // As below: a change to a setting another choice has just taken
+            // away goes, the rest are shown. Each try drops one.
+            const refused = result && result.errorCode === "unavailable-panel-field" ? String(result.errorField || "") : "";
+            if (refused.length > 0 && changes[refused] !== undefined) {
+                delete changes[refused];
+                const kept = EditorModel.copyValue(auditionCustomizations);
+                delete kept[refused];
+                auditionCustomizations = kept;
+                stageSession(EditorModel.setPanelValue(draft, refused, draft.panelBaseline[refused]));
+                return refreshProjection();
+            }
             if (!auditionSucceeded(result)) return false;
             auditionCustomizations = changes;
             return loadAuditionEditor();
@@ -3122,7 +3133,9 @@ Window {
             selectedPresetId = auditionPresetId;
             loadAuditionEditor();
         } else if (action === "save-custom") {
-            presetNoticeText = qsTr("Saved a reusable custom preset. The desktop preview is still active.");
+            presetNoticeText = auditionKind === "panel"
+                ? qsTr("Saved: size, layout, base look, icons and motion. A decoration and the bar, glow and 3D settings are not part of a preset; Apply keeps them on this panel. The desktop preview is still active.")
+                : qsTr("Saved a reusable custom preset. The desktop preview is still active.");
             presetNoticeIsError = false;
         }
         return true;

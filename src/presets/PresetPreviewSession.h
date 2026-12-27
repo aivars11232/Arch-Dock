@@ -33,6 +33,9 @@ public:
         std::optional<IconPresetDefinition> iconPreset;
         std::optional<IconPresetDefinition> recommendedIcons;
         QVariantMap fallback;
+        // The setting `validateDraft` refused because the draft's panel does
+        // not offer it.
+        QString refusedField;
     };
     struct Operations
     {
@@ -94,6 +97,7 @@ private:
     std::optional<Prepared> m_prepared;
     QVariantMap m_customizations;
     QString m_error;
+    QString m_refusedField;
     int m_revision = 0;
     bool m_committed = false;
 };

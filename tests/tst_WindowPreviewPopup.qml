@@ -352,6 +352,18 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(windowAction.count, 0)
         compare(activation.count, 3)
+
+        // Tab goes on from the window the arrow chose, to its buttons.
+        item.takeKeys()
+        compare(item.selectedWindowId, "two")
+        for (const reached of ["window-state-two", "window-close-two"]) {
+            keyClick(Qt.Key_Tab)
+            verify(findChild(item, reached).activeFocus, reached)
+        }
+        keyClick(Qt.Key_Return)
+        compare(windowAction.count, 1)
+        compare(windowAction.signalArguments[0][0], "two")
+        compare(windowAction.signalArguments[0][1], "close")
         keyClick(Qt.Key_Escape)
         compare(dismissal.count, 1)
     }

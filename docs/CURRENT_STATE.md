@@ -1012,6 +1012,10 @@ can be pressed for a moment where the new platform's front then covers it
 - A panel that goes while a trial runs on it ends the trial
   (`presetPreviewHostGone`), also at the next recovery. While one runs, the
   panel's own icons, seat and bar widgets are refused (`presetTrialRefusal`).
+  `PresetApplication::preparePanel` takes a worn `panelDecoration` off, unless
+  the trial's own changes choose one. A refused field is named in
+  `updateDraft`'s answer (`errorField`); Panel Studio drops that change and
+  tries the others again.
 - What stands on a bar and the record agree again after a refusal: a refused
   drag is taken back (`BarCorona::takeBackMove`), and a widget removed with
   its own menu during a trial leaves the record once the trial is over
@@ -4289,7 +4293,8 @@ any more ("My current plasma layout don't touch, work only with Arch Dock").
   other side of the dock, a stack the next side. After its owner moved it -
   the widget's desktop container moved, or a Studio change of place
   (`setPresetFreeHostGeometry` `keepApart`), or its 3D place or scale
-  changed - a panel standing closer to another than the larger room and 8
+  changed in an edit now over (`editOver`: `sceneEditActive`,
+  `studioHoldsShown`) - a panel standing closer to another than the larger room and 8
   pixels moves straight away from it, just far enough
   (`LayoutEngine.keepApart`), within the screen. A profile, a preview, a
   panel put back or the first seconds after starting move nothing. Replica

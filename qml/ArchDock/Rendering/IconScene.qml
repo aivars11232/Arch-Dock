@@ -601,7 +601,7 @@ Item {
     readonly property string solidLayout: [logicalSize, glyph.width, glyph.height, tileRenderingEnabled,
         tileRenderingEnabled ? [tileValue("iconTileIconScale", 100, 25, 150), tileValue("iconTileIconOffsetX", 0, -40, 40),
                                 tileValue("iconTileIconOffsetY", 0, -40, 40)].join(" ") : "",
-        glyphTint, glyphIsMask, resolvedIconStyle.styleId,
+        glyphTint, glyphIsMask, symbolInk, resolvedIconStyle.styleId,
         styledLayersActive && showReflection && styleReflection.layerCount > 0].join("|")
     // The layout the solid was last taken with.
     property string solidLayoutTaken: ""

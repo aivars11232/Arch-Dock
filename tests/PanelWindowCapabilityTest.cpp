@@ -1418,6 +1418,7 @@ private slots:
     void presetTrialsLeaveAPanelOnItsEdge();
     void aPanelsIconsStayAsTheyAreDuringATrial();
     void studioSaysWhatATrialIsWhileItLasts();
+    void aTrialShowsItsLookAndTakesEveryChoice();
     void aTrialOverGivesStudioTheSavedPanel();
     void aRemovedPanelLeavesStudio();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
@@ -6740,6 +6741,57 @@ void PanelWindowCapabilityTest::studioSaysWhatATrialIsWhileItLasts()
     QVERIFY(opened.toBool());
     popup->setProperty("subTabIndex", 0);
     QCOMPARE(line(), QStringLiteral("New panel, not on the desktop yet"));
+}
+
+// A preset tried on a panel with a decoration shows its own look, and Cancel
+// brings the decoration back. A choice in the trial that takes away a setting
+// changed in it before is made, and that change goes, as outside a trial.
+void PanelWindowCapabilityTest::aTrialShowsItsLookAndTakesEveryChoice()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    QVERIFY(backend.applyPanelSettingsTransaction(bar, registry->panelDefinition(bar)->settingsRevision,
+        {{"panelDecoration", "raptor-hull"}}).value("success").toBool());
+    const auto drawn = [&](const QString &key) { return backend.panelRendererConfiguration(bar).value(key); };
+    QCOMPARE(drawn("panelDecoration").toString(), QStringLiteral("raptor-hull"));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", bar},
+        {"mainTabIndex", 1}, {"subTabIndex", 6}}));
+    QVERIFY2(popup != nullptr, qPrintable(component.errorString()));
+    QVariant started;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "startPresetAudition", Q_RETURN_ARG(QVariant, started),
+                                      Q_ARG(QVariant, QStringLiteral("obsidian-glass-dock")), Q_ARG(QVariant, false)));
+    QVERIFY2(started.toBool() && session->active(), qPrintable(popup->property("studioError").toString()));
+    QCOMPARE(drawn("panelDecoration").toString(), QString());
+
+    const auto choose = [&](const QString &key, const QVariant &value) {
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value)));
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "flushProjection"));
+        QCOMPARE(popup->property("studioError").toString(), QString());
+        QCOMPARE(drawn(key), value);
+    };
+    choose("appearance", "crystal");
+    const double sparkle = drawn("sparkleIntensity").toDouble();
+    choose("sparkleIntensity", 0.9);
+    choose("appearance", "glass");
+    QCOMPARE(drawn("sparkleIntensity").toDouble(), sparkle);
+    choose("iconSize", 40);
+
+    QVERIFY(session->cancel().value("success").toBool());
+    QCOMPARE(drawn("panelDecoration").toString(), QStringLiteral("raptor-hull"));
 }
 
 // However a trial ends, Panel Studio then shows the saved settings of the
@@ -21319,6 +21371,9 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              // asked: that place is saved too.
              QStringLiteral("movingItself = placeToSave = true container.x += move.x container.y += move.y"),
              QStringLiteral("root.callDock(\"freePanelMoved\", [root.panelId])"),
+             // One moved or scaled in 3D counts as moved once that edit is over.
+             QStringLiteral("if (!representation.editedInSpace && representation.placeInSpace() "
+                            "!== representation.placeBeforeEdit) representation.placeChanged()"),
              // A panel copied with Plasma's Clone Panel has a widget with the
              // same panel id: the menu names the widget it was opened on.
              QStringLiteral("root.callDock(\"moveEdgePanelIntoBar\", [root.panelId, Number(Plasmoid.id)]"),
