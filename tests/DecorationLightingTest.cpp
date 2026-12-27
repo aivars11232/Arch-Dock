@@ -146,6 +146,23 @@ private slots:
         QVERIFY(top.lightness() > bottom.lightness());
     }
 
+    // The materials' pictures are let go of once nothing is built any more,
+    // and read again for the next look, which is the same.
+    void materialPicturesAreLetGo()
+    {
+        QJsonObject body = rectangle(20, 40, 280, 40);
+        body.insert(QStringLiteral("role"), QStringLiteral("body"));
+        body.insert(QStringLiteral("albedo"), QJsonObject{{QStringLiteral("texture"), QStringLiteral("leather-red")}});
+        const auto drawn = [&] {
+            return bakeDecoration(sceneOf({body}, QRect(0, 0, 320, 120)), materials(), 1).layers.value(QStringLiteral("base"));
+        };
+        const QImage first = drawn();
+        QVERIFY(!first.isNull());
+        QVERIFY(forgetMaterialPictures() > 0);
+        QCOMPARE(forgetMaterialPictures(), 0);
+        QCOMPARE(drawn(), first);
+    }
+
     // A part shaped as an icon has the picture's outline and colours, upright
     // and as large as its place holds; made of a material it keeps that.
     void aPartTakesAnIconsShapeAndColours()

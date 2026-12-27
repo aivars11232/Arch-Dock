@@ -1014,8 +1014,9 @@ can be pressed for a moment where the new platform's front then covers it
   panel's own icons, seat and bar widgets are refused (`presetTrialRefusal`).
   `PresetApplication::preparePanel` takes a worn `panelDecoration` off, unless
   the trial's own changes choose one. A refused field is named in
-  `updateDraft`'s answer (`errorField`); Panel Studio drops that change and
-  tries the others again.
+  `updateDraft`'s answer (`errorField`), and a way to close that the look does
+  not have as `presentation-mechanism-unavailable`; Panel Studio drops those
+  changes (`refusedChanges`) and tries the others again.
 - What stands on a bar and the record agree again after a refusal: a refused
   drag is taken back (`BarCorona::takeBackMove`), and a widget removed with
   its own menu during a trial leaves the record once the trial is over
@@ -1254,7 +1255,8 @@ can be pressed for a moment where the new platform's front then covers it
   and empties the surface's `cover`, `rise` and edge maps once its mesh is
   cut.
 - Fifteen seconds after the last job or mesh `DecorationWorker` lets its
-  scripts go and hands the freed memory back (`malloc_trim`, 4 to 5 ms in
+  scripts and the materials' pictures (`forgetMaterialPictures`, by
+  `whenTidied`) go and hands the freed memory back (`malloc_trim`, 4 to 5 ms in
   plasmashell, on the worker's thread). Only the 3D edit's handles are
   pickable: for every pickable mesh Qt keeps a tree of its triangles (12 MB
   for a decoration), and nothing else asks Qt what lies under a point.

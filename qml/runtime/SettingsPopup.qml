@@ -1031,6 +1031,14 @@ Window {
             refreshProjection();
     }
 
+    // The changes a refusal is about: the field it names, or a way to close
+    // the look does not have (`reason`).
+    function refusedChanges(refusal, reason) {
+        if (refusal && refusal.errorCode === "unavailable-panel-field")
+            return [String(refusal.errorField || "")];
+        return reason === "presentation-mechanism-unavailable" ? ["presentationMode", "collapseMechanism"] : [];
+    }
+
     function refreshProjection() {
         projectionTimer.stop();
         const draft = currentSession();
@@ -1046,14 +1054,19 @@ Window {
             for (const key of Object.keys(edits)) changes[key] = edits[key];
             const result = auditionService.updateDraft(changes);
             // As below: a change to a setting another choice has just taken
-            // away goes, the rest are shown. Each try drops one.
-            const refused = result && result.errorCode === "unavailable-panel-field" ? String(result.errorField || "") : "";
-            if (refused.length > 0 && changes[refused] !== undefined) {
-                delete changes[refused];
-                const kept = EditorModel.copyValue(auditionCustomizations);
-                delete kept[refused];
-                auditionCustomizations = kept;
-                stageSession(EditorModel.setPanelValue(draft, refused, draft.panelBaseline[refused]));
+            // away goes, the rest are shown. Each try drops at least one.
+            const refused = refusedChanges(result, result && result.errorCode)
+                .filter(function(key) { return changes[key] !== undefined; });
+            if (refused.length > 0) {
+                const taken = EditorModel.copyValue(auditionCustomizations);
+                let kept = draft;
+                for (const key of refused) {
+                    delete taken[key];
+                    if (edits[key] !== undefined)
+                        kept = EditorModel.setPanelValue(kept, key, draft.panelBaseline[key]);
+                }
+                auditionCustomizations = taken;
+                stageSession(kept);
                 return refreshProjection();
             }
             if (!auditionSucceeded(result)) return false;
@@ -1080,8 +1093,7 @@ Window {
             // that disappears is, and the rest are shown. Each try drops a
             // change, so the tries end.
             const error = projected || ({});
-            const refused = error.errorCode === "unavailable-panel-field" ? [String(error.errorField || "")]
-                : error.errorMessage === "presentation-mechanism-unavailable" ? ["presentationMode", "collapseMechanism"] : [];
+            const refused = refusedChanges(error, error.errorMessage);
             let kept = draft;
             for (const key of refused)
                 if (draft.panelChanges[key] !== undefined)

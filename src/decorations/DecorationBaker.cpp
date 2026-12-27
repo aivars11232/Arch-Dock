@@ -880,6 +880,7 @@ void DecorationBaker::start()
         request.spareIcons.append(spare);
     }
     request.baker = this;
+    ArchDock::DecorationWorker::whenTidied([] { ArchDock::forgetMaterialPictures(); });
     ArchDock::DecorationWorker::post([request](ArchDock::DecorationScripts &scripts) { bake(scripts, request); });
 }
 

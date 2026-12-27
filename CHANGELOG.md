@@ -181,6 +181,8 @@ of the look you wear, and everything on the bar stands inside it.
   decoration lay over it and nothing seemed to change. Cancel brings it back.
 - **While you try a preset, every choice is taken.** After a change that only
   one look has, another look could not be picked any more.
+- **Less memory after choosing a look.** The pictures of every material you had
+  looked at in Panel Studio stayed in memory, up to about 100 MB.
 - **Free panels keep apart** also after you moved or scaled one in 3D. A
   profile or a preview pushes none of them away.
 - **A one-colour icon in 3D takes its colour** from its tile when that changes.

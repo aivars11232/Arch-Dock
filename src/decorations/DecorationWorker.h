@@ -45,6 +45,8 @@ void post(std::function<void(DecorationScripts &)> job, Turn turn = InTurn);
 // and the memory the building no longer needs go back to the system. Posting
 // a job says so too.
 void tidyLater();
+// What else is let go of then, on the worker's thread.
+void whenTidied(void (*letGo)());
 // True once the application has started to quit: a job then stops.
 bool stopping();
 } // namespace DecorationWorker

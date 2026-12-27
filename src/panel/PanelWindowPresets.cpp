@@ -999,8 +999,12 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
         if ((prepared.iconPreset && !prepared.iconPreset->icon.perStateAnimationOverrides.isEmpty()) ||
             (prepared.recommendedIcons && !prepared.recommendedIcons->icon.perStateAnimationOverrides.isEmpty()))
             return fail(QStringLiteral("per-state-icon-motion-unavailable"));
-        if (!m_panelRegistry.resolvePanelCapabilities(candidate).available)
-            return fail(QStringLiteral("preview-capability-unavailable"));
+        // A way to close that only the look before had is named: Panel Studio
+        // then lets go of it.
+        const auto capabilities = m_panelRegistry.resolvePanelCapabilities(candidate);
+        if (!capabilities.available)
+            return fail(capabilities.reason == ArchDock::CapabilityReasonCode::PresentationMechanismUnavailable
+                    ? QStringLiteral("presentation-mechanism-unavailable") : QStringLiteral("preview-capability-unavailable"));
         QString projectionError;
         if (!m_panelRegistry.themeRuntimeProjection(candidate, &projectionError) && !projectionError.isEmpty())
             return fail(projectionError);

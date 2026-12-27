@@ -554,11 +554,21 @@ std::vector<float> roundHeights(const std::vector<float> &distance, int w, int h
     return top;
 }
 
-// The materials' pictures, read once.
+// The materials' pictures, read once while looks are being built.
+struct MaterialPictures
+{
+    QMutex mutex;
+    QHash<QString, QImage> cache;
+};
+MaterialPictures &materialPictures()
+{
+    static MaterialPictures kept;
+    return kept;
+}
+
 QImage materialPicture(const QString &directory, const QString &texture, bool heights)
 {
-    static QMutex mutex;
-    static QHash<QString, QImage> cache;
+    auto &[mutex, cache] = materialPictures();
     const QString key = directory + QLatin1Char('|') + texture + (heights ? QStringLiteral("|h") : QString());
     QMutexLocker lock(&mutex);
     const auto found = cache.constFind(key);
@@ -3025,6 +3035,15 @@ void fillSurfaceMargins(DecorationSurface &surface)
     const std::vector<int> nearest = nearestOf(inside, surface.size.width(), surface.size.height());
     fillColourMargins(surface, inside, nearest);
     fillLightMargins(surface, inside, nearest);
+}
+
+qsizetype forgetMaterialPictures()
+{
+    auto &[mutex, cache] = materialPictures();
+    QMutexLocker lock(&mutex);
+    const qsizetype count = cache.size();
+    cache = {};
+    return count;
 }
 
 } // namespace ArchDock

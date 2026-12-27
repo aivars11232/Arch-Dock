@@ -188,4 +188,8 @@ struct EdgePoint
 };
 EdgePoint edgePoint(float along, QVector2D alongSlope, float height, QVector2D heightSlope, float level, float deep);
 
+// Lets go of the materials' pictures read so far, about a megabyte each, and
+// says how many. The next look reads its own again.
+qsizetype forgetMaterialPictures();
+
 } // namespace ArchDock

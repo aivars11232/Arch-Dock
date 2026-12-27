@@ -86,6 +86,7 @@ namespace
 {
 
 std::atomic<bool> quitting{false};
+std::atomic<void (*)()> alsoTidied{nullptr};
 
 // How long nothing new has to be built before the worker tidies up: longer
 // than the pauses of someone trying looks in the Studio.
@@ -116,6 +117,7 @@ public:
     {
         if (quitting) return;
         scripts.reset();
+        if (const auto letGo = alsoTidied.load()) letGo();
 #ifdef __GLIBC__
         malloc_trim(0);
 #endif
@@ -194,6 +196,11 @@ void DecorationWorker::tidyLater()
     if (quitting) return;
     WorkerContext *context = worker()->context;
     QMetaObject::invokeMethod(context, [context]() { context->quiet.start(); }, Qt::QueuedConnection);
+}
+
+void DecorationWorker::whenTidied(void (*letGo)())
+{
+    alsoTidied = letGo;
 }
 
 bool DecorationWorker::stopping()

@@ -919,6 +919,9 @@ PlasmoidItem {
                 // position, so that relayout cannot replace the move.
                 root.commandedMove = true;
                 root.commandedMoveKeepsApart = requested.keepApart === true;
+                // A profile's place in 3D is no edit of Panel Studio's, open on it.
+                if (requested.keepApart !== true && root.activeDockRepresentation)
+                    root.activeDockRepresentation.placeBeforeEdit = root.activeDockRepresentation.placeInSpace();
                 container.width = requested.width + container.leftPadding + container.rightPadding;
                 container.height = requested.height + container.topPadding + container.bottomPadding;
                 root.pendingAuditionGeometry = {raw: raw, requested: requested, container: container};

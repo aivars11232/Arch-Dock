@@ -6789,6 +6789,12 @@ void PanelWindowCapabilityTest::aTrialShowsItsLookAndTakesEveryChoice()
     choose("appearance", "glass");
     QCOMPARE(drawn("sparkleIntensity").toDouble(), sparkle);
     choose("iconSize", 40);
+    // So does a way to close that only the look before had.
+    choose("panelDecoration", "plasma-blade-violet");
+    choose("presentationMode", "collapsed");
+    choose("panelDecoration", "old-oak-trunk");
+    QCOMPARE(drawn("presentationMode").toString(), QStringLiteral("open"));
+    choose("iconSize", 44);
 
     QVERIFY(session->cancel().value("success").toBool());
     QCOMPARE(drawn("panelDecoration").toString(), QStringLiteral("raptor-hull"));
