@@ -162,6 +162,7 @@ namespace
         window.onCurrentDesktop = state.value(QStringLiteral("onCurrentDesktop")).toBool(true);
         window.hidden = state.value(QStringLiteral("hidden")).toBool();
         window.opacity = std::clamp(state.value(QStringLiteral("opacity")).toDouble(1.0), 0.0, 1.0);
+        window.skipTaskbar = state.value(QStringLiteral("skipTaskbar")).toBool();
         window.canActivate = state.value(QStringLiteral("canActivate")).toBool();
         window.canMinimize = state.value(QStringLiteral("canMinimize")).toBool();
         window.canClose = state.value(QStringLiteral("canClose")).toBool();

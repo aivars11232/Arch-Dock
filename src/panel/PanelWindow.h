@@ -507,6 +507,10 @@ signals:
     void nativePanelRecoveryFinished();
     void barHostRecordsChanged();
     void barHostWindowsChanged();
+    // The viewer slid the handle of a panel's blade of light, or the buttons
+    // on its decoration, on the desktop itself (setPanelDecorationHandle):
+    // `key` is the setting that place was saved in.
+    void panelDecorationHandleSet(const QString &panelId, const QString &key);
 
 private Q_SLOTS:
     // KWin's org.kde.KWin showingDesktopChanged.

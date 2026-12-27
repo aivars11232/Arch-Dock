@@ -33,7 +33,8 @@ public:
         CanCloseRole,
         OnCurrentDesktopRole,
         HiddenRole,
-        OpacityRole
+        OpacityRole,
+        SkipTaskbarRole
     };
     Q_ENUM(Role)
 

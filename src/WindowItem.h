@@ -33,6 +33,9 @@ public:
     bool hidden = false;
     // How solid KWin draws it, 1 for not see-through at all.
     double opacity = 1.0;
+    // Kept off the taskbar by KWin (KRunner, other overlays, tool windows):
+    // no application's window on the dock.
+    bool skipTaskbar = false;
     bool canActivate = false;
     bool canMinimize = false;
     bool canClose = false;

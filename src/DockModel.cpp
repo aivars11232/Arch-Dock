@@ -167,16 +167,18 @@ DockModel::DockModel(WindowModel &windowModel, QObject *parent)
     connect(&m_windowModel, &QAbstractItemModel::modelReset, this, refresh);
     connect(&m_windowModel, &QAbstractItemModel::rowsInserted, this, refresh);
     connect(&m_windowModel, &QAbstractItemModel::rowsRemoved, this, refresh);
-    // The dock shows no window geometry, screen, maximized or fullscreen
-    // state. A window being dragged reports its geometry on every frame; such
-    // updates must not rebuild every entry and refresh every panel.
+    // The dock shows no window geometry, screen, virtual desktop, maximized
+    // or fullscreen state. A window being dragged reports its geometry on
+    // every frame, and another virtual desktop changes many windows at once;
+    // such updates must not rebuild every entry and refresh every panel.
     connect(&m_windowModel, &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles)
             {
                 static const QList<int> ignored{
                     WindowModel::FrameGeometryRole, WindowModel::ScreenIndexRole,
                     WindowModel::MaximizedRole, WindowModel::FullScreenRole,
-                    WindowModel::HiddenRole, WindowModel::OpacityRole};
+                    WindowModel::HiddenRole, WindowModel::OpacityRole,
+                    WindowModel::OnCurrentDesktopRole};
                 const bool shown = roles.isEmpty() || std::any_of(roles.cbegin(), roles.cend(),
                     [](int role) { return !ignored.contains(role); });
                 if (shown)
@@ -1316,6 +1318,10 @@ void DockModel::rebuild(bool onlyIfChanged)
     QStringList openIds;
     for (const WindowItem &window : m_windowModel.windows())
     {
+        if (window.skipTaskbar)
+        {
+            continue;
+        }
         const QString appId = applicationIdForWindow(window);
         if (appId.isEmpty())
         {

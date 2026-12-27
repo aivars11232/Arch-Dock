@@ -91,6 +91,14 @@ of the look you wear, and everything on the bar stands inside it.
 - **The keyboard.** In the list of an app's windows Enter presses the button Tab
   stands on; it went to another window. In an opened folder only the item Enter
   opens is lit.
+- **KRunner is no app on the dock.** While it was open, a panel of open apps
+  showed one more icon without a name. So it was with notifications, other
+  launchers and tool windows a program keeps off the taskbar.
+- **Buttons or a handle slid back by hand** to where they were saved stay there
+  while Panel Studio holds another place for them. They went back by
+  themselves.
+- Another virtual desktop costs a panel of open apps nothing any more; it read
+  all its icons again for every window that went out of sight.
 
 **A bubble for the clock and the tray**
 

@@ -83,7 +83,7 @@ PlasmaCore.Dialog {
         requested = true
         if (keyboardOpened) {
             requestActivate()
-            preview.forceActiveFocus()
+            preview.takeKeys()
         }
         return true
     }

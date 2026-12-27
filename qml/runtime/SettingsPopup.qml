@@ -3330,6 +3330,19 @@ Window {
             if ((embeddedRendererPreview.visible || root.segmentsPageShown) && !liveEntriesTimer.running)
                 liveEntriesTimer.start()
         }
+        // The handle or the buttons slid on the desktop: a change to that
+        // place not applied here is older than the hand, and goes. Slid back
+        // to the saved place it would come back otherwise, as nothing saved
+        // has changed then. The reload this commit asks for does the rest.
+        function onPanelDecorationHandleSet(panelId, key) {
+            if (String(panelId) !== root.selectedPanelId || root.profileMode || root.auditionBusy
+                    || (root.editorSession.panelChanges || {})[key] === undefined)
+                return;
+            root.stageSession(EditorModel.setPanelValue(root.currentSession(), key,
+                root.editorSession.panelBaseline[key]));
+            if (!root.hasPendingChanges)
+                root.clearLivePreview();
+        }
     }
     Timer {
         id: liveEntriesTimer

@@ -85,6 +85,15 @@ QQC2.Pane {
         const next = Math.max(0, Math.min(windowCount - 1, previous + delta))
         selectedWindowId = String(windows[next].windowId)
         windowList.positionViewAtIndex(next, ListView.Contain)
+        // Enter goes to this window now, no more to a button Tab was on.
+        windowList.focus = false
+    }
+
+    // The keys come to the list itself, not to the button or row in it that
+    // had them last (a Pane hands them back to that one).
+    function takeKeys() {
+        windowList.focus = false
+        forceActiveFocus()
     }
 
     function requestWindowAction(windowId, action) {
@@ -139,6 +148,8 @@ QQC2.Pane {
             model: root.windowRows
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            // The arrows choose among the windows above (moveSelection).
+            keyNavigationEnabled: false
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
             delegate: QQC2.ItemDelegate {
@@ -207,6 +218,7 @@ QQC2.Pane {
                             QQC2.ToolTip.text: text
                             onClicked: root.requestWindowAction(row.windowId,
                                 row.shownWindow.minimized ? "restore" : "minimize")
+                            onActiveFocusChanged: if (activeFocus) root.selectedWindowId = row.windowId
                             // (By itself a button takes the space bar only.)
                             Keys.onReturnPressed: clicked()
                             Keys.onEnterPressed: clicked()
@@ -223,6 +235,7 @@ QQC2.Pane {
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.text: text
                             onClicked: root.requestWindowAction(row.windowId, "close")
+                            onActiveFocusChanged: if (activeFocus) root.selectedWindowId = row.windowId
                             Keys.onReturnPressed: clicked()
                             Keys.onEnterPressed: clicked()
                         }

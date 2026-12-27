@@ -33,6 +33,7 @@ private slots:
     void desktopActionsUseNativeValidationAndLaunch();
     void folderSnapshotsUseTheBoundedProvider();
     void onlyEntryRelevantWindowChangesRebuildTheDock();
+    void windowsKeptOffTheTaskbarAreNoApplications();
     void desktopEntriesAreReadWithDesktopEntryRules();
     void capitalLettersInADesktopFileNameKeepTheApplication();
     void windowClassFindsTheDesktopFileAnUnknownAppIdHides();
@@ -503,10 +504,13 @@ void DockModelTest::onlyEntryRelevantWindowChangesRebuildTheDock()
     QVERIFY(windowModel.updateWindow(window));
     window.screenIndex = 1;
     QVERIFY(windowModel.updateWindow(window));
+    // Another virtual desktop in use: the dock shows none of that either.
+    window.onCurrentDesktop = false;
+    QVERIFY(windowModel.updateWindow(window));
     QCOMPARE(resets.count(), 0);
     QCOMPARE(counts.count(), 0);
     // The window model names only the role that changed.
-    QCOMPARE(roles.count(), 32);
+    QCOMPARE(roles.count(), 33);
     QCOMPARE(roles.first().at(2).value<QList<int>>(),
              QList<int>{WindowModel::FrameGeometryRole});
 
@@ -516,6 +520,43 @@ void DockModelTest::onlyEntryRelevantWindowChangesRebuildTheDock()
     QCOMPARE(model.panelEntries(QStringLiteral("tasks")).constFirst().toMap()
                  .value(QStringLiteral("windowTitles")).toStringList(),
              QStringList{QStringLiteral("Editor - changed")});
+}
+
+// What KWin keeps off the taskbar (KRunner, a launcher's or a notification's
+// overlay, a tool window) is no application here either, nor one more window
+// of an open application; it is as soon as KWin puts it there.
+void DockModelTest::windowsKeptOffTheTaskbarAreNoApplications()
+{
+    WindowModel windowModel;
+    WindowItem editor;
+    editor.internalId = QStringLiteral("window-one");
+    editor.desktopFileName = QStringLiteral("org.example.editor");
+    editor.caption = QStringLiteral("Editor");
+    WindowItem tool = editor;
+    tool.internalId = QStringLiteral("window-tool");
+    tool.caption = QStringLiteral("Colours");
+    tool.skipTaskbar = true;
+    WindowItem runner;
+    runner.internalId = QStringLiteral("window-runner");
+    runner.desktopFileName = QStringLiteral("org.example.runner");
+    runner.caption = QStringLiteral("Runner");
+    runner.skipTaskbar = true;
+    windowModel.setWindows({editor, tool});
+    DockModel model(windowModel);
+    windowModel.addWindow(runner);
+    const auto entries = [&model] { return model.panelEntries(QStringLiteral("tasks")); };
+    QCOMPARE(entries().size(), 1);
+    QCOMPARE(entries().constFirst().toMap().value(QStringLiteral("windowCount")).toInt(), 1);
+    // The windows themselves stay known: they may lie over a panel.
+    QCOMPARE(windowModel.windows().size(), 3);
+
+    tool.skipTaskbar = false;
+    QVERIFY(windowModel.updateWindow(tool));
+    QCOMPARE(entries().size(), 1);
+    QCOMPARE(entries().constFirst().toMap().value(QStringLiteral("windowCount")).toInt(), 2);
+    runner.skipTaskbar = false;
+    QVERIFY(windowModel.updateWindow(runner));
+    QCOMPARE(entries().size(), 2);
 }
 
 // Desktop entries follow the Desktop Entry rules, not a generic INI reader's:

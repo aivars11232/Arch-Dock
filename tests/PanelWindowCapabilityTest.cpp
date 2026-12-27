@@ -1282,6 +1282,7 @@ private slots:
     void panelsNobodyNamedFollowTheirShape();
     void studioDraftsShowOnTheDesktopAtOnce();
     void studioChangesShowOnTheDesktopAtOnce();
+    void aHandleSlidByHandWinsOverStudiosDraft();
     void profilePanelsAreEditedInTheProfileOnly();
     void profilePanelsAreOfferedTheRoomOfTheirProfile();
     void studioEditsAProfilesPanel();
@@ -2814,6 +2815,72 @@ void PanelWindowCapabilityTest::studioChangesShowOnTheDesktopAtOnce()
         qobject_cast<QQuickWindow *>(popup.get())->close();
         QCOMPARE(drawn("panelGlow").toDouble(), 0.7);
     }
+}
+
+// The handle of a blade of light slid back on the desktop to where it was
+// saved, while Panel Studio holds another place for it: what the hand did
+// last stands, and the other changes in Panel Studio stay.
+void PanelWindowCapabilityTest::aHandleSlidByHandWinsOverStudiosDraft()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    const QString side = QStringLiteral("panelDecorationHandleSide");
+    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+        {{"type", "launcher"}, {"layout", "horizontal"}, {"panelDecoration", "plasma-blade-red"}})
+        .value("success").toBool());
+    const auto drawn = [&](const QString &key) { return backend.panelRendererConfiguration(panel).value(key); };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", panel}}));
+    auto *studio = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(studio);
+    studio->show();
+    QVERIFY(QTest::qWaitForWindowExposed(studio));
+    const auto set = [&popup](const QString &key, const QVariant &value) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value));
+    };
+    const auto inStudio = [&popup](const QString &key) {
+        QVariant value;
+        QMetaObject::invokeMethod(popup.get(), "panelValue", Q_RETURN_ARG(QVariant, value),
+                                  Q_ARG(QVariant, key), Q_ARG(QVariant, QVariant()));
+        return value;
+    };
+    QCOMPARE(drawn(side).toString(), QStringLiteral("start"));
+
+    // The place alone: nothing is left to apply.
+    QVERIFY(set(side, "end"));
+    QCOMPARE(drawn(side).toString(), QStringLiteral("end"));
+    QVERIFY(popup->property("hasPendingChanges").toBool());
+    QVERIFY(backend.setPanelDecorationHandle(panel, QStringLiteral("start")));
+    QTest::qWait(100);
+    QCOMPARE(drawn(side).toString(), QStringLiteral("start"));
+    QCOMPARE(inStudio(side).toString(), QStringLiteral("start"));
+    QVERIFY(!popup->property("hasPendingChanges").toBool());
+
+    // Beside another change, which stays and is still shown.
+    const double size = drawn("layoutRadius").toDouble();
+    QVERIFY(set(side, "end"));
+    QVERIFY(set("panelGlow", 0.7));
+    QVERIFY(backend.setPanelDecorationHandle(panel, QStringLiteral("start")));
+    QTRY_COMPARE(drawn(side).toString(), QStringLiteral("start"));
+    QTest::qWait(100);
+    QCOMPARE(drawn(side).toString(), QStringLiteral("start"));
+    QCOMPARE(inStudio(side).toString(), QStringLiteral("start"));
+    QCOMPARE(drawn("panelGlow").toDouble(), 0.7);
+    QCOMPARE(drawn("layoutRadius").toDouble(), size);
+    QVERIFY(popup->property("hasPendingChanges").toBool());
+
+    // Slid to a new place it stands there, in Panel Studio too.
+    QVERIFY(backend.setPanelDecorationHandle(panel, QStringLiteral("end")));
+    QTRY_COMPARE(inStudio(side).toString(), QStringLiteral("end"));
+    QCOMPARE(drawn(side).toString(), QStringLiteral("end"));
+    QCOMPARE(drawn("panelGlow").toDouble(), 0.7);
 }
 
 namespace
@@ -9231,6 +9298,12 @@ void PanelWindowCapabilityTest::windowsOffTheTaskListStillCoverBars()
     QVERIFY(!model.windows().first().onCurrentDesktop);
     QCOMPARE(changedRoles.count(), 1);
     QVERIFY(changedRoles.first().at(2).value<QList<int>>().contains(WindowModel::OnCurrentDesktopRole));
+
+    // One KWin keeps off the taskbar says so too.
+    QVERIFY(!model.windows().first().skipTaskbar);
+    watcher.windowUpdated("app", "org.kde.dolphin", "org.kde.dolphin", "dolphin", "Files", true, false,
+                          QStringLiteral("{\"skipTaskbar\": true}"));
+    QVERIFY(model.windows().first().skipTaskbar);
 
     watcher.windowRemoved("studio");
     watcher.windowRemoved("shot");

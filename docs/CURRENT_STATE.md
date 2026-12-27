@@ -288,7 +288,8 @@ click lets its others come out of it, in a line into the screen.
   is a popup of the bar's window that asks for no adjustment
   (`_q_waylandPopupConstraintAdjustment`). It feels the pointer only over the
   buttons (`WindowInputShape`), which also puts their names beside the line and
-  not over the next button.
+  not over the next button. The pointer and the arrow keys share one choice,
+  that of whichever moved last: the lit one is the one Enter starts.
 - **Icons of one's own** for them: from the right-click menu, kept with the
   widget's settings (`BarCorona::ownIcons`, group `ArchDockIcons`).
 - **Colours of one's own, their order and how they move**, on every look:
@@ -625,7 +626,9 @@ Handle place (`panelDecorationHandlePlace`: 0 to 1 along the panel).
 
 - `PanelScene`: `hiltSide` and `hiltPlace` as set, or as the hilt is held
   (`hiltSlid`): `holdHilt`, `slideHilt`, `dropHilt`. Let go, `hiltPlaced` goes
-  to the backend (`setPanelDecorationHandle`). On the dock `hiltGrip` takes the
+  to the backend (`setPanelDecorationHandle`), whose
+  `panelDecorationHandleSet` makes Panel Studio drop a place it holds
+  unapplied: the hand did it last. On the dock `hiltGrip` takes the
   pointer; on a bar its own `hiltGrip`, the launcher in the hilt and a spacer
   lying over it (`takeHilt`).
 - The other end: `DecorationScene.turned` swaps the decoration's start and end.
@@ -3393,6 +3396,8 @@ Plasma widgets in bars.
   is kept (`QT_WAYLAND_DISABLE_FIXED_POSITIONS` set while Qt starts, as
   plasmashell does) for the dock's popups and `OverflowHost`; a move asks
   for a frame, which carries the new place to the compositor.
+  `BarHost::layoutBars` tells each containment its screen's number, which
+  widgets ask for (a task manager that lists its own screen's windows).
   `ReservedStrip`: one see-through 1 px surface per screen edge on the
   bottom layer, taking no input, reserving the deepest reserving bar's
   thickness and margin (corner-anchored surfaces cannot reserve).
@@ -3481,6 +3486,9 @@ Plasma widgets in bars.
   `WindowModel::OnCurrentDesktopRole`. `WindowWatcher` keeps Arch Dock's own
   windows and Spectacle's off the task list but in `untrackedWindows()`,
   which also cover bars; its report parsing is one helper (`windowItem`).
+  Windows KWin keeps off the taskbar (`skipTaskbar`: KRunner and other
+  overlays, tool windows) stay in `WindowModel`, as they may cover a panel;
+  `DockModel::rebuild` leaves them out.
   `tests/eis-pointer.py` moves or pushes the pointer of a private test KWin
   through KWin's EIS input, checking first that the KWin is the test's own.
   Tests: `PanelVisibilityTest::barsDodgeAnyWindowOverThem`,

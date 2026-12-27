@@ -320,6 +320,42 @@ TestCase {
         compare(activation.signalArguments[0][0], "two")
     }
 
+    // An arrow key goes to another window and takes the keys with it: Enter
+    // then raises the window that is lit, never the button left behind. So
+    // does a list opened anew from the keyboard.
+    function test_arrowsLeaveTheFocusedButton() {
+        const item = popup()
+        item.forceActiveFocus()
+        tryCompare(item, "activeFocus", true)
+        const close = findChild(item, "window-close-two")
+        close.forceActiveFocus(Qt.TabFocusReason)
+        compare(item.selectedWindowId, "two", "a button's window is the lit one")
+        keyClick(Qt.Key_Up)
+        compare(item.selectedWindowId, "one")
+        verify(!close.activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(windowAction.count, 0)
+        compare(activation.count, 1)
+        compare(activation.signalArguments[0][0], "one")
+
+        findChild(item, "window-state-one").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Down)
+        compare(item.selectedWindowId, "two")
+        keyClick(Qt.Key_Enter)
+        compare(windowAction.count, 0)
+        compare(activation.count, 2)
+        compare(activation.signalArguments[1][0], "two")
+
+        close.forceActiveFocus(Qt.TabFocusReason)
+        item.takeKeys()
+        verify(item.activeFocus && !close.activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(windowAction.count, 0)
+        compare(activation.count, 3)
+        keyClick(Qt.Key_Escape)
+        compare(dismissal.count, 1)
+    }
+
     function test_hostLocations_data() {
         return [
             { tag: "top", edge: "top", normal: { x: 0, y: 1 }, location: PlasmaCore.Types.TopEdge },

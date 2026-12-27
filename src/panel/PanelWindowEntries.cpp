@@ -1069,8 +1069,11 @@ bool PanelWindow::setPanelDecorationHandle(const QString &panelId, const QString
             return false;
         values.insert(QStringLiteral("panelDecorationHandlePlace"), along);
     }
-    return applyPanelSettingsTransaction(panelId, definition->settingsRevision, values, {})
-        .value(QStringLiteral("success")).toBool();
+    if (!applyPanelSettingsTransaction(panelId, definition->settingsRevision, values, {})
+             .value(QStringLiteral("success")).toBool())
+        return false;
+    emit panelDecorationHandleSet(panelId, values.firstKey());
+    return true;
 }
 
 bool PanelWindow::seatPanelUrl(const QString &panelId, const QString &url)

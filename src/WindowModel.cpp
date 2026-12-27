@@ -215,6 +215,7 @@ bool WindowModel::updateWindow(const WindowItem &window)
         compare(current.onCurrentDesktop == window.onCurrentDesktop, OnCurrentDesktopRole);
         compare(current.hidden == window.hidden, HiddenRole);
         compare(qFuzzyCompare(current.opacity, window.opacity), OpacityRole);
+        compare(current.skipTaskbar == window.skipTaskbar, SkipTaskbarRole);
         if (changed.isEmpty())
         {
             return true;
@@ -312,6 +313,9 @@ QVariant WindowModel::data(const QModelIndex &index, int role) const
     case OpacityRole:
         return window.opacity;
 
+    case SkipTaskbarRole:
+        return window.skipTaskbar;
+
     default:
         return {};
     }
@@ -337,5 +341,6 @@ QHash<int, QByteArray> WindowModel::roleNames() const
         {CanCloseRole, "canClose"},
         {OnCurrentDesktopRole, "onCurrentDesktop"},
         {HiddenRole, "hidden"},
-        {OpacityRole, "opacity"}};
+        {OpacityRole, "opacity"},
+        {SkipTaskbarRole, "skipTaskbar"}};
 }
