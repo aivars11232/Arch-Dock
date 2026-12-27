@@ -922,6 +922,12 @@ Item {
                     && Math.abs(value - designed) > 1e-6)
                 choices[choice] = value
         }
+        // A bar's look in depth: how tall its body stands, how deep its relief is.
+        for (const [key, choice] of inBar ? [["barBodyThickness", "thickness"], ["barRelief", "relief"]] : []) {
+            const value = Number(definition[key])
+            if (definition[key] !== undefined && definition[key] !== null && Number.isFinite(value) && Math.abs(value - 1) > 1e-6)
+                choices[choice] = Math.max(0, Math.min(2, value))
+        }
         return choices
     }
     readonly property bool decorationAnimated: settings.panelDecorationAnimation !== false
@@ -2627,10 +2633,12 @@ Item {
     // side, and how large its icons are, which stand inside it
     // (DecorationReach.barFit).
     readonly property var barFit: inBar && surfaceSpanned && !skinSpansBar && surfaceLoader.decorationActive
-        ? DecorationReach.barFit(panelDecoration, iconSize * layoutScale, surfaceSpanThickness, barHolds, screenEdge) : null
+        ? DecorationReach.barFit(panelDecoration, barUsualFit ? barUsualFit.icon : iconSize * layoutScale, surfaceSpanThickness, barHolds, screenEdge, barBandWider) : null
     // What the look is drawn by there (DecorationScene.alongBar).
-    readonly property var barForm: barFit ? ({ full: barHolds > 0 || barFit.hung === true, icon: barFit.hung ? barFit.icon : 0,
-                                               away: barFit.hung ? barFit.toEdge - barFit.iconToEdge : 0 }) : null
+    readonly property var barForm: barFit ? Object.assign({ full: barHolds > 0 || barFit.hung === true, icon: barFit.hung ? barFit.icon : 0,
+                                                            away: barFit.hung ? barFit.toEdge - barFit.iconToEdge : 0 },
+                                                          barWiderBy > 1 ? { wider: barWiderBy } : null,
+                                                          barFit.hung && barUsualFit ? { rise: 2 * (barUsualFit.toEdge - barUsualFit.iconToEdge) / barUsualFit.icon } : null) : null
     // Whether the icons hang beside the look (from a branch's twigs, from a
     // vine), and whether one swings there as the pointer comes onto it: the way
     // the pointer goes along them, or, come to from beside them, the other way
@@ -2656,9 +2664,26 @@ Item {
     readonly property real usualWidgetRoom: verticalLayout ? 40 : 28
     readonly property real barHolds: inBar && surfaceSpanned && barHasWidgets && settings.barGrows !== false
         ? usualWidgetRoom + (barGlass !== "off" ? 9 : 1) : 0
+    // How many times as wide as usual the viewer has a decoration's band made
+    // (Studio's Body width): the bar, set to be `barSetThickness` thick, grows
+    // for it, and what stands on it keeps the size it has usually
+    // (`barUsualFit`). Half how wide the band is then; 0: as wide as usual.
+    property real barSetThickness: 0
+    readonly property real barBodyWidth: !inBar || !surfaceSpanned || skinSpansBar || !panelDecoration.length ? 1
+        : Math.max(1, Math.min(2, Number(settings.barBodyWidth) || 1))
+    readonly property var barUsualFit: {
+        const set = barSetThickness > 0 ? barSetThickness : surfaceSpanThickness
+        return !(barBodyWidth > 1) ? null
+            : DecorationReach.usualFit(panelDecoration, iconSize * layoutScale, set, barHolds, screenEdge,
+                                       settings.barGrows === false ? 0 : Math.max(1.7 * set, verticalLayout ? 135 : 120))
+    }
+    readonly property real barBandWider: barUsualFit ? barBodyWidth * barUsualFit.halfWidth : 0
+    readonly property real barWiderBy: barUsualFit && barFit ? Math.max(1, barFit.halfWidth / barUsualFit.halfWidth) : 1
     // Half how wide a decoration's band is made where the bar has the room.
-    readonly property real barBandAsked: Math.max(iconSize * layoutScale / 1.7, DecorationReach.bandFor(panelDecoration, barHolds, iconSize * layoutScale))
+    readonly property real barBandAsked: barBandWider > 0 ? barBandWider : Math.max(iconSize * layoutScale / 1.7, DecorationReach.bandFor(panelDecoration, barHolds, iconSize * layoutScale))
     readonly property real barThicknessWanted: {
+        if (barBandWider > 0)
+            return DecorationReach.depthFor(panelDecoration, barBandWider, barHolds, barUsualFit.icon, screenEdge)
         if (!(barHolds > 0)) return inBar && surfaceSpanned && !skinSpansBar && settings.barGrows !== false && DecorationReach.hanging[panelDecoration]
             ? DecorationReach.barDepth(panelDecoration, 0, iconSize * layoutScale, screenEdge) : 0
         if (skinSpansBar) {
@@ -2721,7 +2746,7 @@ Item {
     // room the band reaches at its narrowest, for the glass they stand on.)
     readonly property real leastWidgetRoom: {
         const baker = verticalLayout && barFit && !barFit.thin && surfaceLoader.decorationItem ? surfaceLoader.decorationItem.baker : null
-        const across = baker && baker.reachIn > 0 && baker.reachOut > 0 ? Number(baker.reachIn) + Number(baker.reachOut) : usualWidgetRoom + 8
+        const across = baker && baker.reachIn > 0 && baker.reachOut > 0 ? (Number(baker.reachIn) + Number(baker.reachOut)) / barWiderBy : usualWidgetRoom + 8
         return Math.min(surfaceSpanThickness, Math.max(Math.min(30, usualWidgetRoom), Math.min(usualWidgetRoom, across - (barGlass !== "off" ? 8 : 0))))
     }
     readonly property var barWidgetRoom: {
@@ -2750,7 +2775,10 @@ Item {
             const nearest = [Math.max(0, roomIn + Math.min(0, roomOut)), Math.max(0, roomOut + Math.min(0, roomIn))]
             // (No larger beside its icons than on any other look: on one much
             // wider than they are, in its middle.)
-            const spare = Math.max(0, surfaceSpanThickness - nearest[0] - nearest[1] - Math.max(leastWidgetRoom + 9, 1.1 * iconSize * layoutScale * lookIconFit)) / 2
+            // (Nor than on the same look made no wider.)
+            const large = Math.min(Math.max(leastWidgetRoom + 9, 1.1 * iconSize * layoutScale * lookIconFit),
+                                   barWiderBy > 1 ? Math.max(leastWidgetRoom, (reachIn + reachOut) / barWiderBy) : Infinity)
+            const spare = Math.max(0, surfaceSpanThickness - nearest[0] - nearest[1] - large) / 2
             const sideIn = nearest[0] + spare, sideOut = nearest[1] + spare
             // Into the screen is up from a bottom bar and left from a right one.
             const outFirst = screenEdge === "bottom" || screenEdge === "right"
@@ -2763,7 +2791,7 @@ Item {
             // Nor does the last icon stand on the cap of a broom's handle.
             const last = barHiltEndSpan ? buttonHolds.end : barButtons && bladeHilt.far ? 1.2 * half : 0
             const near = (surfaceLoader.decorationBlades.length === 1 ? bladeMadeBack : runsBack) ? 1 : 0, far = 1 - near
-            return ({ least: leastWidgetRoom, air: Math.min(sideIn, sideOut, more > 0 ? 3 : Math.max(1, 0.1 * half - 0.5)), clearStart: clear[near], clearEnd: clear[far],
+            return ({ least: leastWidgetRoom, air: Math.min(sideIn, sideOut, more > 0 ? 3 : Math.max(1, 0.1 * half / barWiderBy - 0.5)), clearStart: clear[near], clearEnd: clear[far],
                       iconStart: seat[near], iconEnd: seat[far], start: barBandAsked, end: Math.max(barBandAsked, last), sideStart: outFirst ? sideOut : sideIn,
                       sideEnd: outFirst ? sideIn : sideOut })
         }

@@ -638,6 +638,7 @@ ContainmentItem {
     }
     readonly property real wantedThickness: dockApplet && dockApplet.barThicknessWanted !== undefined
         ? Math.max(0, Number(dockApplet.barThicknessWanted)) : 0
+    readonly property real widerBy: dockApplet && dockApplet.barBodyWidth !== undefined ? Number(dockApplet.barBodyWidth) : 1
     // How far past the bar's inner side the dock's stands, holograms and
     // grown or moving icons reach, and where they show there, in the bar's
     // own coordinates: the bar's window reaches that far (the bar's view).

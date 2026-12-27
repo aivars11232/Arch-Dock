@@ -91,6 +91,8 @@ PlasmoidItem {
     // as deep as it was set).
     property bool barHasWidgets: false
     readonly property real barThicknessWanted: barScene ? barScene.barThicknessWanted : 0
+    // How many times as wide as usual its look is made.
+    readonly property real barBodyWidth: barScene ? barScene.barBodyWidth : 1
     // Read by the bar: how its widgets' letters and symbols are drawn, and on
     // what they stand.
     readonly property var barSymbols: barScene ? barScene.barSymbols : null
@@ -2452,6 +2454,7 @@ PlasmoidItem {
                         ? Math.max(-barRoomAtEnd, root.barSurfaceAfter + (root.vertical ? dockContent.height - y - height
                                                                                        : dockContent.width - x - width)) : 0
                     surfaceSpanThickness: root.drawsBarSurface ? root.barSurfaceThickness : 0
+                    barSetThickness: root.drawsBarSurface ? Number(root.vertical ? root.configuration.width : root.configuration.height) || 0 : 0
                     // A bar filling its edge is as long as the edge leaves it.
                     barSetLength: {
                         if (!root.drawsBarSurface) return 0;

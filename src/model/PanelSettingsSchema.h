@@ -124,6 +124,8 @@ enum class EditorCapability
     IconSolid,
     // What a bar's clock, tray and other widgets stand on and look like.
     BarWidgets,
+    // How deep, tall and wide the decoration along a bar is.
+    BarDepth,
     Count
 };
 

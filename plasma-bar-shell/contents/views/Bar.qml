@@ -48,6 +48,7 @@ Item {
     // How deep it asks to be for what stands on it (0: as deep as it was set).
     readonly property int wantedThickness: containment && containment.wantedThickness !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedThickness))) : 0
+    readonly property real widerBy: containment && containment.widerBy !== undefined ? Number(containment.widerBy) : 1
     readonly property int wantedReach: containment && containment.wantedReach !== undefined
         ? Math.max(0, Math.ceil(Number(containment.wantedReach))) : 0
     readonly property int wantedEdgeReach: containment && containment.wantedEdgeReach !== undefined

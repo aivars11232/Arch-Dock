@@ -59,6 +59,9 @@ public:
     // How deep it asks to be for its widgets to stand inside its look (0: as
     // deep as it was set).
     [[nodiscard]] int wantedThickness() const;
+    // How many times as wide as usual the viewer has its look made: it may be
+    // so much deeper.
+    [[nodiscard]] double widerBy() const;
     // How far past the bar's inner side what it shows reaches (its dock's
     // stands and holograms): its window is that much deeper, so that they
     // are not cut at the window's edge, take their own clicks and hide with

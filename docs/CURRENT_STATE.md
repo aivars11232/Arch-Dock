@@ -10,6 +10,35 @@ arch-dock-update-1, latest and immutable on GitHub; checks in the audit
 folder's `evidence/PACKAGE-59/`. An update from 58 with four bars and two free
 panels kept every place, look and widget.
 
+## A bar's decoration in depth — 2026-12-27 (after 0.1.1-59)
+
+Arch Dock's own bars have a 3D page in Panel Studio (Panels > 3D) once they wear
+a decoration. A bar is seen from straight in front, where a tilted scene looks
+the same as the flat drawing, so it has no 3D switch; the page has what makes a
+difference there. All three are 1 as designed, and nothing changes until one is
+set:
+
+- **Relief depth** (`barRelief`, 0 to 2): how deep the materials' relief and
+  what is carved into the body are. **Body thickness** (`barBodyThickness`, 0.3
+  to 2): how far the body stands out, its edges as much broader; metal rims grow
+  no thicker than designed. Both go with the scene
+  (`DecorationScene.scene`: `relief`, `thickness`) to
+  `DecorationLighting.cpp::buildField`.
+- **Body width** (`barBodyWidth`, 1 to 2): how many times as wide the band is.
+  The bar grows for it (`PanelScene.barThicknessWanted`, `widerBy` in Bar.qml,
+  `BarLayout::grownThickness`: its limit is as many times as high), whether it
+  grows for its widgets or not. What stands on it keeps the size it has on the
+  usual band (`DecorationReach.usualFit`, `PanelScene.barUsualFit`), and the
+  shoots icons hang from come out of the wider wood as they did
+  (`barForm.rise`).
+
+`DecorationScene.depthControls` says on which decorations, and in which
+materials, relief and thickness are seen; Studio shows a row nowhere else.
+`decoration-lighting-test` draws all of them with each slider at its ends and
+fails where a list and the drawing disagree: a mean difference of 3 of 255 is
+"seen". `ARCHDOCK_DEPTH_LIST=1` prints what each has; a new decoration goes on
+the lists by it. Blades of light are measured where they are lit.
+
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 
 The clock, the tray and Plasma's other widgets on Arch Dock's own bars stand on

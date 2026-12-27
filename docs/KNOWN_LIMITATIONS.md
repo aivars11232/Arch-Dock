@@ -21,7 +21,9 @@ editing model. They lay their row out along their edge, horizontal at the top
 and bottom and vertical at the sides; their renderer tiers are procedural and
 skinned 2D, and true 3D on a Plasma-held edge panel (a thin plate along the
 edge). Arch Dock's own bars are drawn flat: a bar set to 3D is drawn in its
-flat look. Whole-panel free rotation, ring/arc layouts and baked 2.5D belong
+flat look. How deep, thick and wide a bar's decoration is, is on its 3D page,
+where that is seen on the decoration; panelpapers and frame themes have no such
+settings. Whole-panel free rotation, ring/arc layouts and baked 2.5D belong
 to supported desktop-hosted free panels. Opening and closing mechanisms belong
 to edge panels: a free panel stands open. The shared capability resolver
 controls availability and explanatory UI; a draft value alone is not evidence

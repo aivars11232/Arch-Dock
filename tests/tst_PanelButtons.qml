@@ -1019,6 +1019,46 @@ TestCase {
         half = 24
     }
 
+    // In wood made twice as wide an icon hangs from the same shoot, out of its
+    // bark as far beside the icon as in the usual one, its leaves no thicker.
+    function test_aShootIsTheSameInWiderWood_data() { return test_aShootGrowsOutOfTheWood_data() }
+    function test_aShootIsTheSameInWiderWood(row) {
+        for (const edge of ["bottom", "top", "left", "right"]) {
+            const side = edge === "left" || edge === "right", most = side ? 135 : 120
+            const usual = DecorationReach.usualFit(row.id, 48, 70, 0, edge, most), slots = [180, 260, 340]
+            // Its tips and forks, from the icon's middle; how thick the leaves are.
+            const leaves = []
+            const hangs = function(wider) {
+                half = wider * usual.halfWidth
+                thick = DecorationReach.depthFor(row.id, half, 0, usual.icon, edge)
+                const drawn = DecorationReach.barFit(row.id, usual.icon, thick, 0, edge, half), points = [], toEdge = drawn.toEdge
+                const outward = { bottom: { x: 0, y: -1 }, top: { x: 0, y: 1 }, left: { x: 1, y: 0 }, right: { x: -1, y: 0 } }[edge]
+                const line = thick / 2 - (side ? outward.x : outward.y) * toEdge, away = toEdge - drawn.iconToEdge
+                for (let k = 0; k <= 24; ++k) points.push(side ? { x: line, y: margin + k * 25 } : { x: margin + k * 25, y: line })
+                const text = JSON.stringify({ decoration: row.id, path: { points: points, closed: false, within: true, outward: outward,
+                                                  bar: Object.assign(formOf(drawn, 0), wider > 1 ? { wider: wider, rise: 2 * (usual.toEdge - usual.iconToEdge) / usual.icon } : {}) }, slots: slots, halfWidth: drawn.halfWidth, ends: 0,
+                                              fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: { hiltPieces: [] } })
+                const made = together(JSON.parse(DecorationJob.sceneText(text, -1, drawn.halfWidth)))
+                leaves.push(made.elements.filter(function(e) { return String(e.albedo && e.albedo.texture).indexOf("leaf") >= 0 })
+                                .map(function(e) { return [e.height * drawn.halfWidth, e.bevel * drawn.halfWidth] }))
+                // (Of each twig the end, and how far its wood reaches back where
+                // it leaves the shoot.)
+                return made.elements.filter(function(e) { return e.grown }).map(function(e, k) {
+                    const at = margin + slots[k], out = line + (side ? outward.x : outward.y) * away
+                    return e.spines.map(function(spine) { return spine[spine.length - 1] }).concat(e.rings.slice(1).map(function(ring) { return ring[0] }))
+                        .map(function(p) { return side ? [p[0] - out, p[1] - at] : [p[0] - at, p[1] - out] }) })
+            }
+            const was = hangs(1), now = hangs(2), name = row.id + " " + edge
+            compare(now.length, was.length, name)
+            verify(was.length >= 3 && leaves[0].length > 0, name)
+            leaves[0].forEach(function(had, k) { for (const n of [0, 1]) fuzzyCompare(leaves[1][k][n], had[n], 0.3, name + ": a leaf as thick") })
+            was.slice(0, slots.length).forEach(function(limbs, k) { limbs.forEach(function(p, n) {
+                verify(Math.hypot(p[0] - now[k][n][0], p[1] - now[k][n][1]) < 0.12 * usual.icon, name + " " + [k, n] + ": " + p + " is " + now[k][n]) }) })
+        }
+        thick = 76
+        half = 24
+    }
+
     // Moss's edge goes up and down and its shoots bend: small icons close
     // together have their shoots' feet in it all the same.
     function test_aBentShootsFootIsInTheMoss() {

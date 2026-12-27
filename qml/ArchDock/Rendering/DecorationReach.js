@@ -240,14 +240,25 @@ function thinner(own) { return Math.min(own[2] / 0.85, 2.4 * own[2] / (own[0] + 
 // on); 0 for one that asks for nothing: thinner than what stands on it, or not
 // known here.
 function barDepth(id, holds, icon, edge) {
-    const half = bandFor(id, holds, icon), own = fuller[id] || reaches[id], hung = hanging[id]
-    if (!(half > 0)) return 0
-    return Math.ceil(hung ? (hung[1] + hung[2]) * half + (1 + airUnder(edge)) * icon : (own[0] + own[1]) * half) + 2 * barMargin
+    return depthFor(id, bandFor(id, holds, icon), holds, icon, edge)
 }
 // Half how wide its band is then.
 function bandFor(id, holds, icon) {
     const own = reaches[id], hung = hanging[id], room = hung ? hung[3] : fuller[id] ? fuller[id][2] : own && !thinner(own) ? own[5] : 0
     return Math.max(holds > 0 && room > 0 ? holds / room : 0, hung ? leastWood * icon / (hung[1] + hung[2]) : 0)
+}
+
+// How deep it has to be for a band `half` wide each way from its line.
+function depthFor(id, half, holds, icon, edge) {
+    const own = holds > 0 && fuller[id] || reaches[id], hung = hanging[id]
+    if (!own || !(half > 0)) return 0
+    return Math.ceil(hung ? Math.max((hung[1] + hung[2]) * half + (1 + airUnder(edge)) * icon, (hung[0] + hung[1]) * half)
+                          : (own[0] + own[1]) * half) + 2 * barMargin
+}
+// How it lies on a bar set to `set` pixels that grows, up to `most` (0: it does
+// not), for what it holds (barFit).
+function usualFit(id, icon, set, holds, edge, most) {
+    return barFit(id, icon, Math.max(set, Math.min(barDepth(id, holds, icon, edge), most)), holds, edge)
 }
 
 // How far the icons hang from the wood, by their own size: under it (a bar at
@@ -258,9 +269,9 @@ function airUnder(edge) { return edge === "top" ? 0.26 : 0.08 }
 // screen's edge, as thick as they and the bar's widgets ask, and they hang on
 // its other side as large as was set (`hung`). Where the bar has no room for
 // both, both are smaller.
-function hangingFit(id, icon, thick, holds, edge) {
+function hangingFit(id, icon, thick, holds, edge, half) {
     const own = hanging[id], out = own[0], inward = own[1], deep = inward + own[2]
-    const room = thick - 2 * barMargin, tall = 1 + airUnder(edge), asked = bandFor(id, holds, icon)
+    const room = thick - 2 * barMargin, tall = 1 + airUnder(edge), asked = half > 0 ? half : bandFor(id, holds, icon)
     const share = Math.min(1, room / (deep * asked + tall * icon))
     const wide = Math.max(4, Math.min(asked * share, room / (out + inward)))
     const held = Math.max(6, Math.floor(Math.min(icon * share, (room - deep * wide) / tall)))
@@ -279,12 +290,13 @@ function hangingFit(id, icon, thick, holds, edge) {
 // of them starts for its arch or step to be whole (`bay`). Whole pixels, but
 // for the half-width. `thin`: thinner than what stands on it, by its nature.
 // `hung`: they hang beside it (hangingFit; `edge`: the screen's the bar is on).
+// `half`: half how wide the band is to be instead.
 // Null for a decoration not known here.
-function barFit(id, icon, thick, holds, edge) {
+function barFit(id, icon, thick, holds, edge, half) {
     const own = reaches[id], drawn = holds > 0 && fuller[id] || own
     if (!own || !(icon > 0) || !(thick > 2 * barMargin)) return null
-    if (hanging[id]) return hangingFit(id, icon, thick, holds, edge)
-    const asked = Math.max(6, icon / 1.7, bandFor(id, holds, icon)), room = thick / 2 - barMargin, out = drawn[0], inward = drawn[1]
+    if (hanging[id]) return hangingFit(id, icon, thick, holds, edge, half)
+    const asked = half > 0 ? half : Math.max(6, icon / 1.7, bandFor(id, holds, icon)), room = thick / 2 - barMargin, out = drawn[0], inward = drawn[1]
     const wide = Math.min(asked, 2 * room / (out + inward))
     const toEdge = Math.round(Math.max(0, wide * out - room) - Math.max(0, wide * inward - room))
     const halfWidth = Math.max(4, Math.min(wide, (room + toEdge) / out, (room - toEdge) / inward))

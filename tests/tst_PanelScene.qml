@@ -1847,6 +1847,68 @@ TestCase {
         verify(low >= line - wood[1] * half - 0.6 && high <= line + wood[2] * half + 0.6, low + " to " + high)
         verify(high - low >= (side ? 40 : 24) - 0.6, "widgets " + (high - low))
     }
+    // A bar's look made wider (Studio's Body width): the bar is to grow for it,
+    // and in one that has, the look is as many times as wide while the icons and
+    // the room of the widgets stay as they are; on a bar that does not grow for
+    // what is on it too. Not without a look.
+    function test_aBarsBodyMadeWider_data() {
+        const rows = []
+        for (const look of ["castle-battlement", "golden-throne", "oak-branch", "wizard-emerald", "bamboo-grove", "plasma-blade-red"])
+            for (const edge of ["bottom", "right"]) rows.push({ tag: look + " " + edge, look: look, edge: edge })
+        return rows
+    }
+    function test_aBarsBodyMadeWider(data) {
+        const side = data.edge === "right", most = side ? 135 : 120, set = 70
+        const made = function(own, icons) {
+            const scene = createScene({ panelDefinition: definition(Object.assign({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 48,
+                                            edge: data.edge, screenEdge: data.edge, layout: side ? "vertical" : "horizontal" }, own)),
+                                        orderedEntries: row(4), surfaceSpanBefore: 60, surfaceSpanAfter: 600, barSetThickness: set, surfaceSpanThickness: set,
+                                        barVertical: side, barHasWidgets: true })
+            const wider = scene.barBodyWidth
+            scene.surfaceSpanThickness = Math.max(set, Math.min(scene.barThicknessWanted, most * wider))
+            if (own.panelDecoration !== "")
+                tryVerify(function() { return scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.reachOut > 0
+                                              && Math.abs(scene.visualPanel.baker.drawnHalfWidth - scene.barFit.halfWidth) < 0.03 * scene.barFit.halfWidth }, 30000)
+            return scene
+        }
+        const measure = function(scene) {
+            const room = scene.barWidgetRoom, rect = scene.entryRects[1]
+            return { icon: side ? rect.width : rect.height, room: scene.surfaceSpanThickness - room.sideStart - room.sideEnd, air: room.air,
+                     half: scene.visualPanel.baker.drawnHalfWidth }
+        }
+        for (const [grows, times] of [[true, 1.5], [true, 2], [false, 1.5]]) {
+            const usual = made({ barGrows: grows }), was = measure(usual)
+            compare(usual.barWiderBy, 1)
+            compare(usual.barBandWider, 0)
+            const wide = made({ barBodyWidth: times, barGrows: grows }), now = measure(wide), told = times + (grows ? ": " : ", not growing: ")
+            fuzzyCompare(wide.barWiderBy, times, 0.03 * times, told + "as many times as wide")
+            fuzzyCompare(now.half, times * was.half, 0.04 * times * was.half, told + "and drawn so")
+            // (A thin blade has the room for it already.)
+            verify(wide.barThicknessWanted > 1.3 * now.half, told + "the bar is to be " + wide.barThicknessWanted)
+            verify(wide.surfaceSpanThickness > usual.surfaceSpanThickness + 10 || data.look === "plasma-blade-red", told + "the bar has grown")
+            fuzzyCompare(now.icon, was.icon, 1.01, told + "the icons")
+            fuzzyCompare(now.room, was.room, 2.01, told + "the widgets' room")
+            // (Where the band had been narrower than they are, their bubbles
+            // stand in it now, not over its edges.)
+            if (grows) fuzzyCompare(now.air, was.air, 1.01, told + "the bubbles' room")
+        }
+        const plain = made({ barBodyWidth: 2, panelDecoration: "" })
+        compare(plain.barBodyWidth, 1)
+        compare(plain.barWiderBy, 1)
+    }
+    // Its relief and thickness are told to the look on a bar alone.
+    function test_aBarsLookInDepth() {
+        const own = { panelDecoration: "castle-battlement", panelDecorationAnimation: false, barRelief: 0, barBodyThickness: 1.6 }
+        const bar = createScene({ panelDefinition: definition(own), orderedEntries: row(3), surfaceSpanBefore: 60, surfaceSpanAfter: 300, surfaceSpanThickness: 76 })
+        compare(bar.decorationChoices.relief, 0)
+        compare(bar.decorationChoices.thickness, 1.6)
+        bar.panelDefinition = definition(Object.assign({}, own, { barRelief: 1, barBodyThickness: 9 }))
+        compare(bar.decorationChoices.relief, undefined)
+        compare(bar.decorationChoices.thickness, 2)
+        const free = createScene({ panelDefinition: definition(own), orderedEntries: row(3) })
+        compare(free.decorationChoices.relief, undefined)
+        compare(free.decorationChoices.thickness, undefined)
+    }
     // One the pointer comes onto swings by the twig it hangs from, the way the
     // pointer went, and settles while that rests on it; where the pointer finds
     // it does not move.

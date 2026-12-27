@@ -22,8 +22,11 @@
 //   step, phase }, `phase` the share (0 to 1) of the decoration's motion
 //   loop to draw (motionLoop, motionFrames).
 // choices: { light, lightFinish, main, mainFinish, palette, metal, material,
-//   hue, saturation, brightness }: every decoration can change colour, and
-//   its body can be made of another material; empty means as designed.
+//   hue, saturation, brightness, thickness, relief }: every decoration can
+//   change colour, and its body can be made of another material; empty means
+//   as designed. `thickness` and `relief`: how many times as tall as designed
+//   it stands, and how many times as deep its materials' relief and what is
+//   carved into it are.
 
 function paint(colour) {
     const c = String(colour || "#000000")
@@ -432,7 +435,9 @@ function hullOf(decoration, laid, asked, halfWidth) {
 // { full: whether it holds something that stands inside the look or hangs from
 // it, widgets or its icons; icon, away: how
 // large the icons are that hang beside it, and how far their middles are from
-// its line, 0 where they stand on it }, in pixels). `hung`: those icons, in
+// its line, 0 where they stand on it, in pixels; wider: how many times as wide
+// as usual the band is made; rise: how far from its line they were on the usual
+// one, in halves of an icon's size }). `hung`: those icons, in
 // half-widths of the band (`places`: how far apart they hang, the room each has
 // before it), once that is known, for PanelButtons to grow their shoots.
 function alongBar(decoration, bar, halfWidth, slots) {
@@ -443,7 +448,7 @@ function alongBar(decoration, bar, halfWidth, slots) {
     const places = (slots || []).slice().sort(function(a, b) { return a - b })
     if (hangs && contour.lines) contour.lines = contour.lines.map(function(line) {
         return line.kind === "tendrils" ? Object.assign({}, line, { avoid: 2 * radius }) : line })
-    return Object.assign({}, decoration, { contour: contour, hung: !hangs ? undefined : { radius: radius, away: bar.away / halfWidth,
+    return Object.assign({}, decoration, { contour: contour, wider: bar.wider || 1, hung: !hangs ? undefined : { radius: radius, away: bar.away / halfWidth, rise: bar.rise,
         rooms: places.map(function(at, k) { return k > 0 ? Math.max(0, (at - places[k - 1]) / halfWidth - 2 * radius) : 2 * radius }) } })
 }
 
@@ -931,8 +936,9 @@ function scene(decoration, path, halfWidth, slots, options) {
                  spines: (part.spines || []).map(function(spine) {
                      return spine.map(function(p) { return [round1(p.x), round1(p.y), round1(p.width)] }) }),
                  profile: part.kind === "flame" ? "flat" : part.hollow ? "groove" : turned ? "lathe" : round ? "dome" : tube ? "tube" : "bevel",
-                 height: part.hollow ? Math.min(0.5, 0.45 * Math.min(part.size.width, part.size.height) / hw) : turned ? part.size.height / 2 / hw : part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22,
-                 bevel: 0.1,
+                 height: part.hollow ? Math.min(0.5, 0.45 * Math.min(part.size.width, part.size.height) / hw) : turned ? part.size.height / 2 / hw
+                     : (part.kind === "lens" ? 0.5 : round ? 0.55 : tube ? 0.45 : 0.22) * (part.rises || 1),
+                 bevel: 0.1 * (part.rises || 1),
                  stack: true, metal: metal, rough: rough, coat: coat, opacity: part.opacity,
                  emissive: part.kind === "lens" ? 0.95 : part.kind === "flame" ? 1 : light ? 0.85 : 0,
                  group: light ? lightGroup(part.kind, index, false) : "",
@@ -1312,6 +1318,9 @@ function scene(decoration, path, halfWidth, slots, options) {
     const exact = function(value) { return Math.round(value * 1e5) / 1e5 }
     const result = { hw: hw, path: { points: (path.points || []).map(function(p) { return [exact(p.x), exact(p.y)] }), closed: path.closed === true },
                      elements: elements, launcher: d.launcher, bounds: bounds, groups: groups }
+    // (Told only where they are not as designed.)
+    for (const depth of ["thickness", "relief"])
+        if (choices[depth] !== undefined && Number(choices[depth]) !== 1) result[depth] = Number(choices[depth])
     if (settings.solids === true) {
         // A picture of what gives its own light (a nebula, a deep field)
         // keeps its own colours in a 3D scene: a third of its colour its own
@@ -1832,6 +1841,42 @@ function sampleScene(decoration, options) {
     for (let k = 0; k <= 40; ++k) sample.push({ x: 40 + k * 20, y: 100 })
     return scene(decoration, { points: sample, closed: false, outward: { x: 0, y: -1 } }, 24,
                  [80, 200, 320, 440, 560, 680, 800], Object.assign({ step: 4 }, options || ({})))
+}
+
+// The decorations whose relief is seen to change, by its material or by what is
+// carved into it; the materials that have as much of their own; and the
+// decorations a thicker body does not show on, light alone or all but flat
+// (decoration-lighting-test measures them all).
+const reliefSeen = [
+    "alien-pods-green", "alien-pods-white", "alien-pods-black", "alien-area", "alien-vents", "alien-core",
+    "cyber-frame", "mecha-plate", "quantum-wave", "hex-hive", "spellbook", "owl-feather", "steampunk-brass",
+    "bamboo-grove", "castle-battlement", "frost-crystal", "gilded-porcelain", "enchanted-moss", "azure-palace",
+    "iridescent-shell", "gold-leaf-scroll", "plasma-arc", "alien-chassis-lunar", "alien-chassis-dark",
+    "twisted-vine", "grapevine", "jungle-liana", "oak-branch", "driftwood", "mossy-trunk", "old-oak-trunk",
+    "cedar-log", "cracked-pillar", "river-pebbles", "star-cruiser-hull", "crimson-gold-banner",
+    "sapphire-bronze-banner", "gilded-grimoire", "starship-viewport", "bright-gold-guilloche",
+    "gold-leaf-byzantine", "rose-gold-torsade", "red-gold-cabochon", "purple-gold-halo", "grey-gold-engine-turned",
+    "silver-bright-cut", "platinum-deco-baguettes", "copper-torc",
+]
+const reliefMaterials = [
+    "gold-leaf", "polished-copper", "diamond", "blue-agate", "honey-onyx", "green-ice", "castle-stone",
+    "dark-honeycomb", "white-honeycomb", "diamond-plate", "corrugated-steel", "carbon-weave", "iridescent-shell",
+    "bamboo", "parchment", "velvet", "moss", "gilded-porcelain", "azure-tiles", "oak-bark", "grey-bark",
+    "mossy-bark", "birch-bark", "cedar-bark", "brown-bark", "straw", "old-straw", "hemp-rope", "worn-red-paint",
+    "blue-travertine", "old-plaster", "river-pebbles", "gravel",
+]
+const thicknessUnseen = [
+    "neon-grid", "force-field", "carina-nebula", "pillars-of-creation", "southern-ring-nebula", "tarantula-nebula",
+    "deep-field", "alien-hud", "starship-tactical", "floating-candles",
+    "plasma-blade-blue", "plasma-blade-green", "plasma-blade-red", "plasma-blade-violet", "twin-plasma-blade",
+]
+// Whether a decoration's relief and the thickness of its body are seen as they
+// change, with the material its body was made of instead, if any.
+function depthControls(decoration, material) {
+    if (!decoration) return ({ relief: false, thickness: false })
+    const other = material && decoration.material && Catalogue.material(material)
+    return { relief: other ? reliefMaterials.indexOf(String(material)) >= 0 : reliefSeen.indexOf(decoration.id) >= 0,
+             thickness: thicknessUnseen.indexOf(decoration.id) < 0 }
 }
 
 // The colour settings that fit a decoration: light

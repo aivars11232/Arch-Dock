@@ -65,6 +65,7 @@ BarWindow::BarWindow(Plasma::Corona *corona, Plasma::Containment *containment, c
     {
         connect(root, SIGNAL(wantedLengthChanged()), this, SIGNAL(wantedLengthChanged()));
         connect(root, SIGNAL(wantedThicknessChanged()), this, SIGNAL(wantedThicknessChanged()));
+        connect(root, SIGNAL(widerByChanged()), this, SIGNAL(wantedThicknessChanged()));
         connect(root, SIGNAL(wantedReachChanged()), this, SIGNAL(wantedReachChanged()));
         connect(root, SIGNAL(wantedEdgeReachChanged()), this, SIGNAL(wantedEdgeReachChanged()));
         connect(root, SIGNAL(wantedEndReachChanged()), this, SIGNAL(wantedEndReachChanged()));
@@ -95,6 +96,12 @@ int BarWindow::wantedThickness() const
 {
     const QQuickItem *root = rootObject();
     return root ? std::max(0, root->property("wantedThickness").toInt()) : 0;
+}
+
+double BarWindow::widerBy() const
+{
+    const QQuickItem *root = rootObject();
+    return root ? root->property("widerBy").toDouble() : 1;
 }
 
 int BarWindow::wantedReach() const

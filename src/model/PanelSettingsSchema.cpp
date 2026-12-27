@@ -1538,6 +1538,21 @@ const QVector<Descriptor> &schemaFields()
               0.5, "surface.parameters3D.barSymbolStrength", 0.0, 1.0, {}, true, true,
               editor("panels-widgets", "Depth", "slider", {"studio"}, "bar-widgets",
                      {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        // The decoration along a bar in depth: its materials' relief and what
+        // is carved into it, how far its body stands out, and how wide that
+        // is; each by what its design has (1).
+        panel("barRelief", Access::Editor, Type::Real, Normalization::RealRange,
+              1.0, "surface.parameters3D.barRelief", 0.0, 2.0, {}, true, true,
+              editor("panels-3d", "Relief depth", "slider", {"studio"}, "bar-depth",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("barBodyThickness", Access::Editor, Type::Real, Normalization::RealRange,
+              1.0, "surface.parameters3D.barBodyThickness", 0.3, 2.0, {}, true, true,
+              editor("panels-3d", "Body thickness", "slider", {"studio"}, "bar-depth",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
+        panel("barBodyWidth", Access::Editor, Type::Real, Normalization::RealRange,
+              1.0, "surface.parameters3D.barBodyWidth", 1.0, 2.0, {}, true, true,
+              editor("panels-3d", "Body width", "slider", {"studio"}, "bar-depth",
+                     {}, {{QStringLiteral("step"), 0.05}, {QStringLiteral("decimals"), 2}})),
         // Light round each icon's picture.
         panel("iconGlow", Access::Editor, Type::Real, Normalization::RealRange,
               0.0, "surface.parameters3D.iconGlow", 0.0, 1.0, {}, true, true,
@@ -1938,6 +1953,7 @@ QString editorCapabilityName(EditorCapability capability)
     case EditorCapability::Hologram: return QStringLiteral("hologram");
     case EditorCapability::IconSolid: return QStringLiteral("icon-solid");
     case EditorCapability::BarWidgets: return QStringLiteral("bar-widgets");
+    case EditorCapability::BarDepth: return QStringLiteral("bar-depth");
     case EditorCapability::Count: break;
     }
     return QString{};

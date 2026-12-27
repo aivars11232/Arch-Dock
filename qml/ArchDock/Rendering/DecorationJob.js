@@ -202,8 +202,9 @@ function cutBack(path, slots, start, end) {
 }
 
 // What was measured last, by what it was measured for: a decoration's every
-// frame is laid out the same, and so it is in any other colours.
-const colourChoices = ["main", "light", "mainFinish", "lightFinish", "hue", "saturation", "brightness", "colour", "symbolColour"]
+// frame is laid out the same, and so it is in any other colours and depth.
+const colourChoices = ["main", "light", "mainFinish", "lightFinish", "hue", "saturation", "brightness", "colour", "symbolColour",
+                       "thickness", "relief"]
 function choicesBut(choices, left) {
     return JSON.stringify(choices || ({}), function(name, value) {
         return value === null || left.indexOf(name) >= 0 ? undefined : value })

@@ -518,7 +518,7 @@ void BarHost::layoutBars()
     const auto thicknessOf = [this](const BarRecord *record)
     {
         const auto *window = m_bars.value(record->id);
-        return grownThickness(record->thickness, window ? window->wantedThickness() : 0, record->vertical());
+        return grownThickness(record->thickness, window ? window->wantedThickness() : 0, record->vertical(), window ? window->widerBy() : 1);
     };
 
     QSet<QString> reserving;

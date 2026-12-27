@@ -1298,6 +1298,7 @@ private slots:
     void aHiltStandsWhereItIsSlid();
     void aBarsButtonsHaveTheirPlaces();
     void aBarsWidgetsHaveTheirGlassAndLetters();
+    void aBarsDecorationInDepth();
     void whatABarsRowSavesComesBack();
     void aWidgetIsWhereItsSlotIs();
     void edgePanelIn3DWearsItsOwnPanelpaper();
@@ -4267,11 +4268,13 @@ void PanelWindowCapabilityTest::edgePanelIn3DOffersItsOwnSettings()
         }
     }
     // A bar is not offered 3D (barsAreNotOffered3D): set to it, it is drawn
-    // in its flat look, with no 3D settings of its own.
+    // in its flat look, with none of a scene's settings
+    // (aBarsDecorationInDepth: those of its decoration, once it wears one).
     const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
     QVERIFY(!bar.isEmpty());
     QVERIFY(apply(bar, {{"rendererTier", "true3d"}}).value("success").toBool());
-    QVERIFY(ownKeys(fieldsOf(bar)).isEmpty());
+    for (const QString &key : ownKeys(fieldsOf(bar)))
+        QVERIFY2(fieldByKey(fieldsOf(bar), key).value("inactive").toBool(), qPrintable(key));
     QCOMPARE(apply(bar, {{"scene3DQuality", "high"}}).value("errorCode").toString(),
              QStringLiteral("unavailable-panel-field"));
     // A saved profile's copy of the 3D panel: chosen there, the desktop's
@@ -4621,6 +4624,95 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     QVERIFY(shown(bar, rests));
     QVERIFY(apply(bar, {{"collapseMechanism", "open"}, {rests, "open"}, {"panelDecoration", ""}}));
     QVERIFY(shown(bar, rests));
+}
+
+// How deep, thick and wide a bar's decoration is, is on Studio's 3D page: of
+// those what is seen on that one, on a bar and nowhere else. What is chosen is
+// kept, also by a saved profile's copy, and a bar has no page without any.
+void PanelWindowCapabilityTest::aBarsDecorationInDepth()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const auto apply = [&](const QString &id, const QVariantMap &values) {
+        return backend.applyPanelSettingsTransaction(id, registry->panelDefinition(id)->settingsRevision, values);
+    };
+    const QStringList all{"barRelief", "barBodyThickness", "barBodyWidth"};
+    // Those of a panel that can be set now, in Studio's order.
+    const auto active = [&](const QString &id) {
+        QStringList keys;
+        for (const QVariant &row : backend.panelSettingsEditorSnapshot(id, "studio").value("panelFields").toList())
+        {
+            const QVariantMap field = row.toMap();
+            if (all.contains(field.value("key").toString()) && !field.value("inactive").toBool())
+                keys << field.value("key").toString();
+        }
+        return keys;
+    };
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // What the 3D page has for it; "none": there is no such page.
+    const auto page = [&](const QString &id) {
+        std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+            {"selectedPanelId", id}, {"mainTabIndex", 1}, {"subTabIndex", 10}}));
+        QVariant available, rows;
+        QMetaObject::invokeMethod(popup.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, available), Q_ARG(QVariant, 1), Q_ARG(QVariant, 10));
+        if (!available.toBool())
+            return QStringList{"none"};
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        QStringList keys;
+        for (const QVariant &row : rows.metaType() == QMetaType::fromType<QJSValue>()
+                 ? rows.value<QJSValue>().toVariant().toList() : rows.toList())
+            if (const QString key = row.toMap().value("key").toString(); !key.isEmpty())
+            {
+                keys << key;
+                if (all.contains(key) && row.toMap().value("description").toString().isEmpty())
+                    keys << QStringLiteral("(not explained)");
+            }
+        return keys;
+    };
+    const QString bar = backend.createBar(QStringLiteral("bottom"), QStringLiteral("launcher"));
+    QVERIFY(!bar.isEmpty());
+    // A plain bar has none of it.
+    QCOMPARE(active(bar), QStringList());
+    QCOMPARE(page(bar), QStringList{"none"});
+    // Stone has a relief and a body; polished gold no relief that is seen, light
+    // alone no thickness.
+    const auto wears = [&](const char *look) { return apply(bar, {{"panelDecoration", look}}).value("success").toBool(); };
+    QVERIFY(wears("castle-battlement"));
+    QCOMPARE(active(bar), all);
+    QCOMPARE(page(bar), all);
+    QVERIFY(wears("golden-throne"));
+    QCOMPARE(page(bar), QStringList({"barBodyThickness", "barBodyWidth"}));
+    QVERIFY(wears("neon-grid"));
+    QCOMPARE(page(bar), QStringList{"barBodyWidth"});
+    // The body made of something else has that one's relief.
+    QVERIFY(wears("golden-throne"));
+    QVERIFY(apply(bar, {{"panelDecorationMaterial", "castle-stone"}}).value("success").toBool());
+    QCOMPARE(page(bar), all);
+    QVERIFY(apply(bar, {{"panelDecorationMaterial", ""}}).value("success").toBool());
+    // Kept, within what each can be, when Arch Dock starts again.
+    QVERIFY(wears("castle-battlement"));
+    QVERIFY(apply(bar, {{"barRelief", 0.0}, {"barBodyThickness", 0.5}, {"barBodyWidth", 1.75}}).value("success").toBool());
+    const auto kept = [&](const QVariantMap &from) {
+        return QList<double>{from.value("barRelief").toDouble(), from.value("barBodyThickness").toDouble(), from.value("barBodyWidth").toDouble()};
+    };
+    QCOMPARE(kept(PanelRegistry().panelDefinition(bar)->toLegacyMap()), QList<double>({0.0, 0.5, 1.75}));
+    // The bar's own drawing is told of them.
+    QCOMPARE(kept(backend.panelRendererConfiguration(bar)), QList<double>({0.0, 0.5, 1.75}));
+    apply(bar, {{"barRelief", 9.0}, {"barBodyThickness", 0.0}, {"barBodyWidth", 9.0}});
+    for (const double value : kept(PanelRegistry().panelDefinition(bar)->toLegacyMap()))
+        QVERIFY2(value >= 0.0 && value <= 2.0, qPrintable(QString::number(value)));
+    // A panel Plasma holds and a free one have the 3D settings they had.
+    for (const QString &other : {QStringLiteral("bottom"), registry->addFreePanel()})
+    {
+        QVERIFY(apply(other, {{"panelDecoration", "castle-battlement"}}).value("success").toBool());
+        QCOMPARE(active(other), QStringList());
+        QCOMPARE(apply(other, {{"barBodyWidth", 2.0}}).value("errorCode").toString(), QStringLiteral("unavailable-panel-field"));
+    }
 }
 
 // A bar's clock, tray and other widgets stand on bubbles of glass, with

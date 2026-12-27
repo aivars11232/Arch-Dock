@@ -2481,9 +2481,10 @@ function limbRings(spec, depth) {
         right.push([centre[k][0] + nx * half, centre[k][1] + ny * half])
     }
     // (One of one piece with what it grows from sinks into its middle only,
-    // `seat`: it has no root of its own to show on the other side.)
+    // `seat`: it has no root of its own to show on the other side. `rises`: by
+    // what share of the usual one made for a wider band is told to stand out.)
     const h0 = headings[0], seated = spec.seat !== undefined
-    const back = seated ? finite(spec.seat, 0) : 0.12 + width * 0.3, collar = seated ? 0 : width * 0.22
+    const back = seated ? finite(spec.seat, 0) : 0.12 * (spec.rises || 1) + width * 0.3, collar = seated ? 0 : width * 0.22
     const root = function(point, side) {
         return [point[0] - Math.sin(h0) * back + side * Math.cos(h0) * collar,
                 point[1] - Math.cos(h0) * back - side * Math.sin(h0) * collar]
@@ -2498,7 +2499,7 @@ function limbRings(spec, depth) {
             const between = function(a, b) { return a + (b - a) * past }
             const own = spec.ofBody ? { ofBody: true, wobble: 1.5 * wobble, slim: 0.8 * slim, seat: 0.12 * between(wide[k], wide[k + 1]),
                                         flare: 0.16 * between(wide[k], wide[k + 1]) } : ({})
-            rings = rings.concat(limbRings(Object.assign({ seed: seed + 5, tip: tip, knots: knots }, own, fork, {
+            rings = rings.concat(limbRings(Object.assign({ seed: seed + 5, tip: tip, knots: knots, rises: spec.rises }, own, fork, {
                 x: between(centre[k][0], centre[k + 1][0]), y: between(centre[k][1], centre[k + 1][1]),
                 angle: headingAt(u) * 180 / Math.PI + finite(fork.angle, 35),
                 width: finite(fork.width, (width + (tip - width) * u) * 0.7),
@@ -2749,7 +2750,7 @@ function placedParts(contour, runs, moving, still, length, closed, slots, halfWi
                 kind: String(part.kind),
                 rings: local.map(function(ring) { return ring.map(place) }),
                 spines: spines,
-                bevel: finite(part.bevel, solid ? 0.06 : 0) * halfWidth,
+                bevel: finite(part.bevel, solid ? 0.06 : 0) * (part.rises || 1) * halfWidth,
                 colour: colourOf(decoration, part.colour, decoration.colours.light),
                 z: part.z === "front" ? "front" : "back",
                 fill: colourOf(decoration, part.fill, part.material ? "" : decoration.colours.body),
@@ -2763,7 +2764,9 @@ function placedParts(contour, runs, moving, still, length, closed, slots, halfWi
                 sheen: part.sheen === true,
                 // no light under it shines through or round it
                 covers: part.covers === true,
-                lift: part.lift,
+                lift: part.lift === undefined ? undefined : part.lift * (part.rises || 1),
+                // how far it stands out, by the usual
+                rises: part.rises || 1,
                 // how strong its glow is, where it is not the usual
                 gain: part.gain,
                 // an opening through everything under it

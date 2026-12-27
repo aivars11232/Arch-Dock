@@ -78,7 +78,7 @@ Item {
     // (BarLayout's grownThickness).
     readonly property real drawnThickness: {
         if (edgeHost === "bar") {
-            const most = Math.max(Math.floor(edgeThickness * 1.7), drawnMode === "vertical" ? 135 : 120)
+            const most = Math.floor(Math.max(Math.floor(edgeThickness * 1.7), drawnMode === "vertical" ? 135 : 120) * panelScene.barBodyWidth)
             return edgeThickness > 0 ? Math.max(edgeThickness, Math.min(barWanted, most)) : 0
         }
         const wanted = edgeHost === "plasma" && edgeThickness > 0 ? panelScene.thicknessWanted : 0
@@ -503,6 +503,7 @@ Item {
                 && (root.panelDefinition || ({})).dynamic === false
                 ? Math.max(0, root.plasmaPanelLength - madeDecorationAlong) : 0
             surfaceSpanThickness: root.edgeHost === "bar" ? root.drawnThickness : 0
+            barSetThickness: root.edgeHost === "bar" ? root.edgeThickness : 0
             barHasWidgets: root.barHoldsWidgets
             barEmptyRoom: !root.barHoldsWidgets
             surfaceSpanBefore: hiltDrawnAtEnd ? 0 : root.barHiltRoom

@@ -878,6 +878,7 @@ if(BUILD_TESTING)
 
   # The decoration lighting, by itself: what a scene's pictures hold.
   qt_add_executable(decoration-lighting-test tests/DecorationLightingTest.cpp
+    src/decorations/DecorationWorker.h src/decorations/DecorationWorker.cpp
     src/decorations/DecorationLighting.h src/decorations/DecorationLighting.cpp
     src/decorations/DecorationRelief.h src/decorations/DecorationRelief.cpp
     src/decorations/DecorationTubes.h src/decorations/DecorationTubes.cpp
@@ -887,8 +888,9 @@ if(BUILD_TESTING)
   target_include_directories(decoration-lighting-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/decorations)
   target_include_directories(decoration-lighting-test SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/meshoptimizer")
-  target_link_libraries(decoration-lighting-test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+  target_link_libraries(decoration-lighting-test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Test)
   target_compile_definitions(decoration-lighting-test PRIVATE
+    ARCHDOCK_DECORATION_SCRIPTS="${CMAKE_CURRENT_SOURCE_DIR}/qml/ArchDock/Rendering"
     ARCHDOCK_DECORATION_MATERIALS="${CMAKE_CURRENT_SOURCE_DIR}/qml/ArchDock/Rendering/materials")
   add_test(NAME decoration-lighting-test COMMAND decoration-lighting-test)
   set_tests_properties(decoration-lighting-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

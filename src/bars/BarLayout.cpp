@@ -82,9 +82,9 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap,
     return placed;
 }
 
-int grownThickness(int set, int wanted, bool vertical)
+int grownThickness(int set, int wanted, bool vertical, double wider)
 {
-    return std::max(set, std::min(wanted, std::max(set * 17 / 10, vertical ? 135 : 120)));
+    return std::max(set, std::min(wanted, int(std::max(set * 17 / 10, vertical ? 135 : 120) * std::clamp(wider, 1.0, 2.0))));
 }
 
 TakenEnds takenAtCorners(const QRect &screen, const QRect &side, const QList<QRect> &across)

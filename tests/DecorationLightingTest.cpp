@@ -7,6 +7,7 @@
 #include "DecorationLighting.h"
 #include "DecorationRelief.h"
 #include "DecorationTubes.h"
+#include "DecorationWorker.h"
 #include "LightMesh.h"
 
 #include <QColor>
@@ -24,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <thread>
 
 using namespace ArchDock;
 
@@ -1643,6 +1645,96 @@ private slots:
                     "%1 instead of %2 high at %3, %4").arg(*is).arg(*was).arg(x).arg(y)));
             }
         QVERIFY(points > 3000 && edge < 20);
+    }
+
+    // Panel Studio offers a bar's Relief depth and Body thickness on the
+    // decorations where they are seen, and in the materials a body can be made
+    // of (DecorationScene.depthControls): there the slider's ends change what is
+    // drawn plainly.
+    void depthIsOfferedWhereItShows()
+    {
+        struct Seen { QString id, material; double relief = 0, thickness = 0; bool offersRelief = false, offersThickness = false, hilt = false; };
+        const QString scripts = QStringLiteral(ARCHDOCK_DECORATION_SCRIPTS);
+        const auto script = [&](DecorationScripts &from, const char *name) {
+            QString error;
+            const QJSValue module = from.module(scripts + QLatin1Char('/') + QLatin1String(name), &error);
+            if (module.isUndefined()) qWarning() << error;
+            return module;
+        };
+        std::vector<Seen> all;
+        {
+            DecorationScripts from;
+            const QJSValue catalogue = script(from, "DecorationCatalogue.js"), scene = script(from, "DecorationScene.js");
+            const auto add = [&](const QJSValue &decoration, const QString &material) {
+                const QJSValue offered = scene.property("depthControls").call({decoration, QJSValue(material)});
+                all.push_back({decoration.property("id").toString(), material, 0, 0, offered.property("relief").toBool(), offered.property("thickness").toBool(),
+                               decoration.hasProperty("hilt")});
+            };
+            const QJSValue decorations = catalogue.property("decorations"), made = catalogue.property("materials");
+            for (int k = 0; k < decorations.property("length").toInt(); ++k) add(decorations.property(quint32(k)), {});
+            const QJSValue plain = catalogue.property("decoration").call({QStringLiteral("mecha-plate")});
+            for (int k = 0; k < made.property("length").toInt(); ++k) add(plain, made.property(quint32(k)).property("id").toString());
+        }
+        QVERIFY(all.size() > 200);
+        const auto measure = [&](std::size_t from, std::size_t step) {
+            DecorationScripts own;
+            const QJSValue job = script(own, "DecorationJob.js");
+            for (std::size_t k = from; k < all.size(); k += step)
+            {
+                Seen &one = all[k];
+                // (Of a blade of light what is seen is that, most of its length,
+                // not its hilt.)
+                const int wide = one.hilt ? 400 : 200, high = 68, first = one.hilt ? 290 : 0;
+                QJsonArray points;
+                for (int n = 0; n <= 40; ++n) points.append(QJsonObject{{"x", 4 + (wide - 8) * n / 40.0}, {"y", high / 2.0}});
+                const QJsonObject path{{"points", points}, {"closed", false}, {"within", true}, {"outward", QJsonObject{{"x", 0}, {"y", -1}}}};
+                const auto drawn = [&](const char *name, double value) {
+                    QJsonObject choices;
+                    if (!one.material.isEmpty()) choices["material"] = one.material;
+                    if (name) choices[QLatin1String(name)] = value;
+                    const QString text = QString::fromUtf8(QJsonDocument(QJsonObject{{"decoration", one.id}, {"path", path}, {"halfWidth", 24},
+                        {"slots", QJsonArray{70, 130}}, {"choices", choices}, {"ends", 0},
+                        {"fit", QJsonObject{{"out", high / 2 - 4}, {"in", high / 2 - 4}}}}).toJson(QJsonDocument::Compact));
+                    const QJsonObject told = QJsonDocument::fromJson(job.property("prepare").call({text}).toString().toUtf8()).object();
+                    const QString scene = job.property("sceneText").call({text, -1.0, told.value("halfWidth").toDouble()}).toString();
+                    return averaged(bakeDecoration(QJsonDocument::fromJson(scene.toUtf8()).object(), materials(), 2), 2).layers.value(QStringLiteral("base"));
+                };
+                const QImage usual = drawn(nullptr, 1);
+                // How much what is drawn differs, of 255.
+                const auto changed = [&](const QImage &other) {
+                    if (other.size() != usual.size() || usual.isNull()) return -1.0;
+                    int covered = 0;
+                    double sum = 0;
+                    for (int y = 0; y < usual.height(); ++y)
+                        for (int x = first; x < usual.width(); ++x)
+                        {
+                            const QRgb a = usual.pixel(x, y), b = other.pixel(x, y);
+                            if (qAlpha(a) < 128) continue;
+                            ++covered;
+                            sum += std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b))});
+                        }
+                    return covered ? sum / covered : 0;
+                };
+                one.relief = std::max(changed(drawn("relief", 0)), changed(drawn("relief", 2)));
+                one.thickness = std::max(changed(drawn("thickness", 0.3)), changed(drawn("thickness", 2)));
+            }
+        };
+        std::vector<std::thread> threads;
+        for (std::size_t k = 0; k < 4; ++k) threads.emplace_back(measure, k, std::size_t(4));
+        for (std::thread &thread : threads) thread.join();
+        // (ARCHDOCK_DEPTH_LIST=1 tells how much each does.)
+        const bool list = qEnvironmentVariableIsSet("ARCHDOCK_DEPTH_LIST");
+        QStringList wrong;
+        for (const Seen &one : all)
+        {
+            const QString told = QStringLiteral("%1 %2 relief %3 thickness %4").arg(one.id, one.material.isEmpty() ? QStringLiteral("-") : one.material)
+                .arg(one.relief, 0, 'f', 1).arg(one.thickness, 0, 'f', 1);
+            if (list) qInfo().noquote() << "DEPTH" << told;
+            const auto right = [](bool offered, double shows) { return offered ? shows > 2.8 : shows < 3.2; };
+            if (!right(one.offersRelief, one.relief) || (one.material.isEmpty() && !right(one.offersThickness, one.thickness)))
+                wrong << told;
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
     }
 };
 

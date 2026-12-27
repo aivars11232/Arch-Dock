@@ -57,8 +57,9 @@ QList<BarPlacement> placeOnEdge(QList<BarRequest> bars, int edgeLength, int gap 
 
 // How deep a bar set to `set` pixels is made for what stands on it, which asks
 // for `wanted`: no less than set, and no more than 1.7 times that, or 120
-// pixels (135 down a side) where that is more.
-int grownThickness(int set, int wanted, bool vertical);
+// pixels (135 down a side) where that is more; `wider` times that for a look
+// the viewer has made so much wider.
+int grownThickness(int set, int wanted, bool vertical, double wider = 1);
 
 // How much of a left or right edge of `screen` is taken at its top and its
 // bottom by `across`, the panels and bars along the screen's top and bottom.

@@ -779,9 +779,11 @@ function seated(own, scale, place, drop, trim) {
 
 // What of a button is made of the look's own material is a piece of the panel:
 // it follows the viewer's colour and material for that. (Not where that is the
-// metal of the look's trims, which has a choice of its own.)
-function ofPanel(part, look, decoration) {
+// metal of the look's trims, which has a choice of its own.) `kept`: it is as
+// large as on the usual band where that is made wider, and stands out no more.
+function ofPanel(part, look, decoration, kept) {
     if (part.material && part.material === decoration.material && look.trim !== decoration.material) part.material = true
+    if (kept && decoration.wider > 1) part.rises = 1 / decoration.wider
     return part
 }
 
@@ -803,9 +805,11 @@ function largestOf(choices) { return Number(choices.icon) > 0 ? largestByIcon / 
 // shoots as far out as looks natural, past the bar too (`reach`).
 function growth(decoration, look, room, out, largest) {
     if (decoration.hung) {
-        // In a row with the icons that hang there, as large as they.
+        // In a row with the icons that hang there, as large as they. (In wood
+        // made wider than usual their shoots start as far under its bark as in
+        // the usual one, and come out of it in the same bow.)
         const own = decoration.hung.radius, away = decoration.hung.away
-        return { own: own, hangs: away, wood: { x: -out.x, y: out.y }, away: away / own, thick: woodHalf(decoration), reach: away + (pastMiddle(out) + 0.12) * own }
+        return { own: own, hangs: away, wood: { x: -out.x, y: out.y }, away: Math.min(away / own, decoration.hung.rise || Infinity), thick: woodHalf(decoration), reach: away + (pastMiddle(out) + 0.12) * own }
     }
     if (look.nature === "head") {
         // (Its inner side runs on from the hull's.)
@@ -830,7 +834,7 @@ function hangingIcons(decoration, look, out) {
         const shoot = shootOf(Object.assign({}, look, { wood: own.wood, away: own.away, icon: true, room: room / own.own, k: k }), true)
         for (const loose of shoot) {
             const part = ofPanel(seated(loose, own.own, { at: "icons", skip: k, every: 1000, button: true, aside: out.x * own.hangs },
-                                        out.y * own.away, look.trim), look, decoration)
+                                        out.y * own.hangs / own.own, look.trim), look, decoration, true)
             if (loose.grown) part.grown = 1.1 * own.thick
             parts.push(part)
         }
@@ -942,7 +946,8 @@ function put(decoration, choices) {
             for (const loose of d.own.parts) {
                 const each = look.scrolled && loose.hangs && d.k >= 0 ? onWire(look, loose, curl, radius, { s: at, into: into, out: out, room: room }) : loose
                 // (The hull's line is bent out to them there.)
-                const part = ofPanel(seated(each, radius, { at: place.at, s: at, button: true, aside: grownInto ? 0 : aside }, grownInto ? 0 : drop / radius, look.trim), look, decoration)
+                const part = ofPanel(seated(each, radius, { at: place.at, s: at, button: true, aside: grownInto ? 0 : aside }, grownInto ? 0 : drop / radius, look.trim), look, decoration,
+                                     radius > 0.99 * largest || decoration.hung !== undefined)
                 if (d.k >= 0) part.piece = d.k
                 // The wire of a scroll runs over its leaves, and over the
                 // stalk that crosses it.

@@ -150,6 +150,10 @@ private slots:
         QCOMPARE(grownThickness(100, 400, false), 170);
         QCOMPARE(grownThickness(70, 400, true), 135);
         QCOMPARE(grownThickness(200, 180, true), 200);
+        // A look made wider has that much more room.
+        QCOMPARE(grownThickness(70, 400, false, 1.5), 180);
+        QCOMPARE(grownThickness(70, 150, false, 1.5), 150);
+        QCOMPARE(grownThickness(70, 400, false, 0), 120);
     }
 
     void anUnknownAlignmentIsTheMiddle()

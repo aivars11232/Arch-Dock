@@ -212,6 +212,28 @@ TestCase {
         }
     }
 
+    // Made twice as wide as usual a band has a bar as deep as it asks: it is
+    // twice as wide there and the icons on it, or beside it, are as large as
+    // before; in a bar less deep both keep inside it.
+    function test_aBandMadeWider_data() {
+        const rows = []
+        for (const edge of ["bottom", "left"]) for (const holds of [0, 1]) rows.push({ tag: edge + (holds ? " with widgets" : ""), edge: edge, holds: holds * (edge === "left" ? 49 : 37) })
+        return rows
+    }
+    function test_aBandMadeWider(row) {
+        const most = row.edge === "left" ? 135 : 120
+        for (const id of Object.keys(DecorationReach.reaches)) {
+            const usual = DecorationReach.usualFit(id, 48, 70, row.holds, row.edge, most), half = 2 * usual.halfWidth
+            const deep = DecorationReach.depthFor(id, half, row.holds, usual.icon, row.edge)
+            const fit = DecorationReach.barFit(id, usual.icon, deep, row.holds, row.edge, half)
+            verify(Math.abs(fit.halfWidth - half) < 0.02 * half + 0.6, id + ": " + fit.halfWidth + " of " + half)
+            verify(fit.icon >= usual.icon - 1 && fit.icon <= usual.icon, id + ": icons of " + fit.icon + ", were " + usual.icon)
+            const held = DecorationReach.barFit(id, usual.icon, 90, row.holds, row.edge, half), own = DecorationReach.hanging[id] || row.holds > 0 && DecorationReach.fuller[id] || DecorationReach.reaches[id]
+            verify((own[0] + own[1]) * held.halfWidth <= 90 - 2 * DecorationReach.barMargin + 1.5, id + ": in the bar, " + held.halfWidth)
+        }
+        compare(DecorationReach.depthFor("nowhere", 30, row.holds, 48, row.edge), 0)
+    }
+
     // An arch or a step the band rises in stands round an icon, never between
     // two of them.
     function test_noArchStandsBetweenIcons() {

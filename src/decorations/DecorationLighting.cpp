@@ -1510,6 +1510,10 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
     const double pixels = double(bounds.width()) * bounds.height() * scale * scale;
     if (pixels > double(maximumPixels)) scale *= std::sqrt(double(maximumPixels) / pixels);
     field.scale = scale;
+    // How much taller than designed it all stands, and how much deeper its
+    // materials' relief and what is carved into it are.
+    const float thick = float(scene.value(QLatin1String("thickness")).toDouble(1));
+    const float deep = float(scene.value(QLatin1String("relief")).toDouble(1));
     const int W = std::max(1, int(std::ceil(bounds.width() * scale)));
     const int H = std::max(1, int(std::ceil(bounds.height() * scale)));
     const QTransform toPicture = QTransform::fromScale(scale, scale) * QTransform::fromTranslate(-bounds.x() * scale, -bounds.y() * scale);
@@ -1567,6 +1571,8 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
     {
         if (cancelled && cancelled()) return QStringLiteral("cancelled");
         Element e = readElement(value.toObject(), toPicture, scale);
+        // A thicker plate's edge is as much wider as it is taller.
+        if (e.profile == QLatin1String("bevel")) e.bevel *= thick;
         QRectF area = e.shape.boundingRect();
         if (e.type == QLatin1String("stroke")) area.adjust(-e.width, -e.width, e.width, e.width);
         area.adjust(-pad, -pad, pad, pad);
@@ -1731,7 +1737,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                         relief[std::size_t(y) * w + x] = float(qRed(line[x])) / 255.0f / al;
                     }
                 }
-                reliefScale = e.relief * hw * 0.09f;
+                reliefScale = e.relief * hw * 0.09f * deep;
             }
         }
         else if (e.gradient)
@@ -1974,6 +1980,11 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     }
             }
         }
+        // (Metal drawn out into a rim is round already: taller, it would only
+        // look thinner.)
+        const float taller = e.profile == QLatin1String("groove") ? deep
+            : e.type == QLatin1String("stroke") ? std::min(thick, 1.0f) : thick;
+        if (taller != 1) for (float &height : profile) height *= taller;
         if (e.profile == QLatin1String("groove")) for (Rgb &c : colour) for (float &v : c) v *= 0.85f;
 
         // Stack it into the field.
@@ -2021,7 +2032,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         }
         const bool lightElement = e.emissive > 0.5f && !e.hasLens && e.coat <= 0;
         const bool lineElement = e.emissive > 0.5f && e.type == QLatin1String("stroke");
-        const float liftHeight = e.lift ? *e.lift * hw : 0;
+        const float liftHeight = e.lift ? *e.lift * hw * thick : 0;
         // How softly a shoot's side runs into what it grew out of.
         const float joint = 0.2f * hw;
         for (int y = 0; y < h; ++y)

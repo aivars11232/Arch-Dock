@@ -1756,6 +1756,13 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                 inactive = key != QStringLiteral("barGlass") && (glassValue("barGlass", "together") == QStringLiteral("off")
                     || (key == QStringLiteral("barGlassColour") && glassValue("barGlassKind", "frosted") != QStringLiteral("tinted")));
             break;
+        case ArchDock::EditorCapability::BarDepth:
+            // Of the decoration along a bar: which of them its relief and its
+            // thickness show on Panel Studio knows (DecorationScene.js). It
+            // is as wide as the bar grows for it.
+            available = candidate.host.edgeHost == QLatin1String("bar");
+            inactive = !panelWearsDecoration(candidate, tier, generatedPlatform);
+            break;
         case ArchDock::EditorCapability::DecorationColours:
             // Which colours a decoration takes is its own: Panel Studio
             // offers only those (DecorationScene.colourControls).
