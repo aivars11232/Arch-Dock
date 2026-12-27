@@ -1,5 +1,15 @@
 # Arch Dock current state
 
+## Release 0.1.1-59 — 27 December 2026
+
+Everything below marked "after 0.1.1-58" is in it. The code was read for bugs
+thirty-four times before it; the last readings found only small ones, all
+corrected. The whole test set passed at the first try on the released commit
+(039e1c0), on three machines that draw in software. Tag v0.1.1-59, signed with
+arch-dock-update-1, latest and immutable on GitHub; checks in the audit
+folder's `evidence/PACKAGE-59/`. An update from 58 with four bars and two free
+panels kept every place, look and widget.
+
 ## Glass bubbles and symbol styles on a bar — 2026-12-26 (after 0.1.1-58)
 
 The clock, the tray and Plasma's other widgets on Arch Dock's own bars stand on

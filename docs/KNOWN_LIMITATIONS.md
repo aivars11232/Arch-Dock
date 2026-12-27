@@ -852,6 +852,10 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   without a seat, or 3D, can be chosen only after the panel is made larger,
   its icons smaller, or that icon taken out of the seat: it has no room in
   the row.
+- An imported decoration package stands in the way of a preset that brings no
+  theme of its own, Holographic Semicircle among them: clear it first
+  (Decoration package, Clear). A preset saved in 0.1.1-57 or -58 from a closed
+  lightsaber stays unusable; save it again.
 - A bar's widget removed before a preset is tried and brought back with
   Plasma's Undo during the trial is taken off again. Press Undo before the
   trial or after it.
