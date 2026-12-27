@@ -2147,10 +2147,10 @@ void PanelWindowCapabilityTest::panelGlowIsOfferedWhereItIsDrawn()
         std::unique_ptr<QObject> popup(component.createWithInitialProperties({
             {"selectedPanelId", free}, {"mainTabIndex", 1}, {"subTabIndex", 2}}));
         if (!popup) return -1;
-        QVariant appearance;
-        QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, appearance));
+        QVariant movement;
+        QMetaObject::invokeMethod(popup.get(), "panelAnimationRows", Q_RETURN_ARG(QVariant, movement));
         int found = 0;
-        for (const QVariant &row : toList(appearance))
+        for (const QVariant &row : toList(movement))
         {
             const QString key = row.toMap().value("key").toString();
             found += key == QStringLiteral("panelDecorationAnimation") || key == QStringLiteral("panelDecorationSpeed");
@@ -4589,6 +4589,35 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
     // the skin's, whatever decoration was worn before.
     offered.remove(look);
     QVERIFY(ways().size() == 3 && !ways().contains(QStringLiteral("first Hull wave")));
+
+    // How a look moves is on Animations, not on Appearance; a branch has
+    // nothing that opens and closes, a bar with no decoration and one that is
+    // closed already are offered that.
+    const auto keysOn = [&](const char *page) {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), page, Q_RETURN_ARG(QVariant, rows));
+        QStringList keys;
+        for (const QVariant &one : rows.value<QJSValue>().toVariant().toList())
+            if (!one.toMap().value("key").toString().isEmpty())
+                keys << one.toMap().value("key").toString();
+        return keys;
+    };
+    const QString rests = QStringLiteral("presentationMode");
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, QStringLiteral("dock")}}}));
+    QVERIFY(apply(bar, {{"panelDecoration", "oak-branch"}}));
+    popup.reset(opened());
+    QVERIFY2(keysOn("panelAnimationRows").contains(slides), qPrintable(keysOn("panelAnimationRows").join(' ')));
+    QVERIFY2(!keysOn("panelAnimationRows").contains(rests), qPrintable(keysOn("panelAnimationRows").join(' ')));
+    QVERIFY(keysOn("panelAppearanceRows").contains(side) && !keysOn("panelAppearanceRows").contains(slides));
+    QVERIFY(apply(bar, {{"panelDecoration", "raptor-hull"}}));
+    popup.reset(opened());
+    QVERIFY(keysOn("panelAnimationRows").contains(QStringLiteral("panelDecorationAnimation")));
+    QVERIFY(!keysOn("panelAppearanceRows").contains(QStringLiteral("panelDecorationAnimation")));
+    QVERIFY(!shown(bar, rests));
+    QVERIFY(apply(bar, {{"collapseMechanism", "collapse-horizontal"}, {rests, "collapsed"}}));
+    QVERIFY(shown(bar, rests));
+    QVERIFY(apply(bar, {{"collapseMechanism", "open"}, {rests, "open"}, {"panelDecoration", ""}}));
+    QVERIFY(shown(bar, rests));
 }
 
 // A bar's clock, tray and other widgets stand on bubbles of glass, with

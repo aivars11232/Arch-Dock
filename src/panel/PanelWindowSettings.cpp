@@ -1458,6 +1458,15 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             {
                 inactive = true;
             }
+            // A branch, a banner or a wand has nothing that opens and closes:
+            // that is offered on one only while it rests closed already, for
+            // it to be opened again.
+            if (available && !wearsBlade() && panelWearsDecoration(candidate, tier, generatedPlatform)
+                && candidate.presentation.collapseMechanism == QStringLiteral("open")
+                && candidate.presentation.mode == QStringLiteral("open"))
+            {
+                inactive = true;
+            }
             if (available && key == QStringLiteral("collapseMechanism"))
             {
                 field.insert(QStringLiteral("choices"), mechanisms);

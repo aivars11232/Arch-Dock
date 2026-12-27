@@ -1723,15 +1723,15 @@ Window {
     }
 
     // A 3D platform's look - its material and texture (neon, lightning,
-    // aurora...), colour, and the look's own background, colours and
-    // motion - on Appearance with the rest of the panel's look. The 3D page keeps where and how the
-    // platform stands.
+    // aurora...), colour, and the look's own background and colours - on
+    // Appearance with the rest of the panel's look. The 3D page keeps where
+    // and how the platform stands.
     function scene3DLookRows() {
         if (!scene3DQualityVisible)
             return [];
         const fields = fieldsForSection("panels-3d");
         const picked = ["scene3DMaterial", "scene3DColor", "panelLookBackground",
-                        "panelLookColour", "lookMotionSpeed"].map(function(key) {
+                        "panelLookColour"].map(function(key) {
             return fields.find(function(row) { return row.key === key; });
         }).filter(function(row) { return row !== undefined; });
         if (picked.length === 0)
@@ -1816,7 +1816,7 @@ Window {
             add("panelDecorationHandleSide", { label: qsTr("Light at"),
                 options: [{ value: "start", label: sides[1].label }, { value: "end", label: sides[0].label }],
                 description: qsTr("The end the wand's light is at. You can also take hold of it on the panel and slide it to the other end.") });
-            return rows.concat(slideRows(byKey));
+            return rows;
         }
         add("panelDecorationButtons", {
             options: [{ value: "designed", label: qsTr("As designed") }, { value: "together", label: qsTr("Side by side") },
@@ -1833,14 +1833,14 @@ Window {
                           : only === "launcher" ? qsTr("The end the application launcher is at.")
                           : apart ? qsTr("The end the application launcher is at; the power button is at the other.")
                           : qsTr("The end the application launcher and the power button are at.")) + " " + slide });
-        return rows.concat(slideRows(byKey));
+        return rows;
     }
 
     // The panel's decoration: chosen from its tree, then only the settings
     // the chosen one has, since a setting that cannot apply is not shown:
     // its lights' and body's colours and finishes, its palette, its trims'
-    // metal, its picture's colours, its body's material, and its animation
-    // where that shows.
+    // metal, its picture's colours and its body's material. How it moves is
+    // on Animations (lookMotionRows).
     function decorationRows(fields) {
         const byKey = ({});
         for (const field of fields)
@@ -1872,7 +1872,6 @@ Window {
                 + (editedPanelIsBar ? " " + qsTr("Right-click the application launcher or the power button on it for its icon, its colours, their order and how they move.") : "") });
         if (!buttons) add("panelDecorationHandlePlace", { label: qsTr("Handle place"),
             description: qsTr("How far along the panel its handle is, which makes one blade longer and the other shorter; 0.5 is the middle. You can also take hold of the handle on the panel and slide it.") });
-        if (!buttons) rows.push.apply(rows, slideRows(byKey));
         const finishes = { solid: qsTr("Solid"), chameleon: qsTr("Chameleon"), iridescent: qsTr("Iridescent"),
                            rainbow: qsTr("Rainbow"), "metallic-rainbow": qsTr("Metallic rainbow") };
         const finishOptions = function(field) {
@@ -1912,10 +1911,27 @@ Window {
             add("panelDecorationStrength", { description: qsTr("How strong the picture's colours are.") });
             add("panelDecorationBrightness");
         }
-        if (decorationAnimationShows(decoration)) {
+        return rows;
+    }
+
+    // How what the panel wears moves: a decoration's lights and motion where
+    // those show, how the handle or the buttons on it slide, and how fast a
+    // panelpaper's plasma, water or lava flows.
+    function lookMotionRows() {
+        const byKey = ({}), rows = [];
+        for (const field of fieldsForSection("panels-appearance").concat(scene3DQualityVisible ? fieldsForSection("panels-3d") : []))
+            byKey[field.key] = field;
+        const add = function(key, extra) {
+            if (byKey[key])
+                rows.push(Object.assign({}, byKey[key], extra || ({})));
+        };
+        const decoration = byKey.panelDecoration ? DecorationCatalogue.decoration(String(panelValue("panelDecoration", ""))) : null;
+        if (decoration && decorationAnimationShows(decoration)) {
             add("panelDecorationAnimation", { description: qsTr("Its lights and motion, as it was made to move.") });
             add("panelDecorationSpeed");
         }
+        rows.push.apply(rows, slideRows(byKey));
+        add("lookMotionSpeed");
         return rows;
     }
 
@@ -1971,6 +1987,10 @@ Window {
 
     function panelAppearanceRows() {
         const rows = schemaSectionRows("panels-appearance", qsTr("Appearance"), qsTr("Surface styling for the selected panel."));
+        // How it moves is on Animations (lookMotionRows).
+        const flow = rows.findIndex(function(row) { return row.key === "lookMotionSpeed"; });
+        if (flow >= 0)
+            rows.splice(flow, 1);
         // The decoration's settings go under its own heading.
         const decorationFields = rows.filter(function(row) { return String(row.key || "").indexOf("panelDecoration") === 0; });
         for (let index = rows.length - 1; index >= 0; --index)
@@ -2204,9 +2224,10 @@ Window {
         return [section(label, description, true)];
     }
 
-    // The panel's own motion. Opening and closing belong to edge panels whose
-    // host and theme can draw a mechanism, motion along the path to free
-    // panels; a group with nothing to offer is not shown. Motion is listed
+    // The panel's own motion. What it wears moves its own way; opening and
+    // closing belong to edge panels whose host and look can draw a mechanism,
+    // motion along the path to free panels; a group with nothing to offer is
+    // not shown. Motion is listed
     // in the order it is decided: whether it runs, what it moves, how fast,
     // when, and how far the wheel moves it.
     function panelAnimationRows() {
@@ -2219,10 +2240,12 @@ Window {
         const rotation = motionKeys.map(function(key) {
             return fields.find(function(row) { return row.key === key; });
         }).filter(function(row) { return row !== undefined; });
-        const rows = [];
+        const rows = [], look = lookMotionRows();
+        if (look.length)
+            rows.push.apply(rows, [section(qsTr("The look's movement"), qsTr("How what this panel wears moves."), true)].concat(look));
         if (opening.length) {
             rows.push(section(qsTr("Opening and closing"),
-                qsTr("Choose the resting state, reveal trigger and motion. Preview is a draft until Apply."), true));
+                qsTr("Choose the resting state, reveal trigger and motion. Preview is a draft until Apply."), rows.length === 0));
             rows.push.apply(rows, opening);
             // The panel on the desktop, opened or closed as saved: not a
             // profile's copy.
