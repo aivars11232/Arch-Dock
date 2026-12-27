@@ -1481,6 +1481,9 @@ struct Field
     double scale = 1;
     int W = 0, H = 0;
     float hw = 0;
+    // From where it is lit: the left (1) or the right (-1), above (1) or
+    // below (-1).
+    float lightX = 1, lightY = 1;
     QTransform toPicture;
     BandPath band;
     Plane A, RGB, HEIGHT, METAL, ROUGH, COAT, GLEAM, INK, BODY, LIGHT, LINE, OWN;
@@ -2104,6 +2107,9 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
     field.W = W;
     field.H = H;
     field.hw = hw;
+    const QJsonObject light = scene.value(QLatin1String("light")).toObject();
+    field.lightX = light.value(QLatin1String("x")).toDouble(1) < 0 ? -1 : 1;
+    field.lightY = light.value(QLatin1String("y")).toDouble(1) < 0 ? -1 : 1;
     field.toPicture = toPicture;
     field.band = std::move(band);
     field.A = std::move(A);
@@ -2230,7 +2236,7 @@ QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QR
             ny[i] = -gy / len;
             nz[i] = 1 / len;
         }
-    float L[3] = {-0.5f, -0.62f, 0.6f};
+    float L[3] = {-0.5f * field.lightX, -0.62f * field.lightY, 0.6f};
     {
         const float l = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
         for (float &v : L) v /= l;
@@ -2287,8 +2293,8 @@ QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QR
     // slopes, and fades out where that turns down to the side), a strip light at
     // the left, a dark room, a little bounce from the floor; sharp on polished
     // surfaces, spread out on rough ones.
-    const auto studio = [](const Rgb &n) {
-        const float ndv = std::max(0.0f, n[2]), rx = 2 * ndv * n[0], ry = 2 * ndv * n[1];
+    const auto studio = [&field](const Rgb &n) {
+        const float ndv = std::max(0.0f, n[2]), rx = 2 * ndv * n[0] * field.lightX, ry = 2 * ndv * n[1] * field.lightY;
         const auto soft = [](float v, float lo, float hi, float width) {
             return clamp01((v - lo) / width) * clamp01((hi - v) / width);
         };
@@ -2380,7 +2386,7 @@ QImage litSurfaces(const Field &field, const Plane &held, const std::optional<QR
 // What a field's surfaces are lit from, told apart by two hashes of it.
 std::array<std::size_t, 2> keyOf(const Field &field, const Plane &held)
 {
-    std::array<std::size_t, 2> key{std::size_t(field.W), std::size_t(field.H)};
+    std::array<std::size_t, 2> key{std::size_t(field.W) * (field.lightX < 0 ? 3 : 1), std::size_t(field.H) * (field.lightY < 0 ? 3 : 1)};
     for (const Plane *plane : {&field.A, &field.RGB, &field.HEIGHT, &field.METAL, &field.ROUGH, &field.COAT,
                                &field.GLEAM, &field.INK, &field.LIGHT, &held})
         for (std::size_t &each : key)

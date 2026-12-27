@@ -19,6 +19,9 @@
 // `opens` leaves nothing of what lies under it; `folds` folds a paper body;
 // `bar` what is different of its contour along a bar (`contour`) and along one
 // that holds widgets, which stand inside it (`full`; DecorationScene.alongBar);
+// `heldAtEdge` marks one held by its outer side, which lies at the screen's
+// edge along one (DecorationScene.atEdge); `streakAtEdge` one whose glossy
+// tube shows its bright streak on that side (DecorationScene.lightAtEdge);
 // `classic` marks the first designs, whose textures keep their own grain
 // direction and scale.
 // A material's `metal`, `rough` and `coat` say how it answers light
@@ -1814,6 +1817,7 @@ var decorations = [
         colours: {body: "#020c14", edge: "#3fe0ff66", light: "#3fe0ff", accent: "#00b4ff"}
       } },
     { id: "alien-vortex", name: "Alien Vortex", family: "alien",
+      streakAtEdge: true,
       material: {id: "black-gloss-plastic"},
       room: [2.4, 2.4],
       animation: [{kind: "spin", period: 2.4}, {kind: "flow", speed: 1.5}],
@@ -1833,6 +1837,7 @@ var decorations = [
         colours: {body: "#05070b", edge: "#000000aa", light: "#8fe0ff", accent: "#1e8fff"}
       } },
     { id: "alien-green-gauges", name: "Alien Green Gauges", family: "alien",
+      streakAtEdge: true,
       material: {id: "black-gloss-plastic"},
       room: [2.2, 2.2],
       animation: [{kind: "spin", period: 4}, {kind: "blink", period: 0.8}],
@@ -2096,6 +2101,7 @@ var decorations = [
         colours: {body: "#e6cf9f", edge: "#00000055", light: "#2b1a0e", accent: "#2b1a0e"}
       } },
     { id: "crimson-gold-banner", name: "Crimson and Gold Banner", family: "wizard-houses",
+      heldAtEdge: true,
       material: {id: "velvet", tint: "#8a1c1c"},
       room: [0.8, 0.8],
       animation: [{kind: "sway", period: 3, amount: 0.12}],
@@ -2120,6 +2126,7 @@ var decorations = [
         colours: {body: "#8a1c1c", edge: "#00000088", light: "#e6be5a", accent: "#e6be5a"}
       } },
     { id: "emerald-silver-banner", name: "Emerald and Silver Banner", family: "wizard-houses",
+      heldAtEdge: true,
       material: {id: "velvet", tint: "#1d5a34"},
       room: [0.8, 0.8],
       animation: [{kind: "sway", period: 3, amount: 0.12}],
@@ -2144,6 +2151,7 @@ var decorations = [
         colours: {body: "#1d5a34", edge: "#00000088", light: "#d8dde3", accent: "#d8dde3"}
       } },
     { id: "sapphire-bronze-banner", name: "Sapphire and Bronze Banner", family: "wizard-houses",
+      heldAtEdge: true,
       material: {id: "velvet", tint: "#1c3170"},
       room: [0.8, 0.8],
       animation: [{kind: "sway", period: 3, amount: 0.12}],
@@ -2168,6 +2176,7 @@ var decorations = [
         colours: {body: "#1c3170", edge: "#00000088", light: "#c8925a", accent: "#c8925a"}
       } },
     { id: "amber-black-banner", name: "Amber and Black Banner", family: "wizard-houses",
+      heldAtEdge: true,
       material: {id: "velvet", tint: "#d9a320"},
       room: [0.8, 0.8],
       animation: [{kind: "sway", period: 3, amount: 0.12}],

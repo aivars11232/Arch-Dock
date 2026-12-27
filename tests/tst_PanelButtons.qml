@@ -75,6 +75,49 @@ TestCase {
     }
     function icons(made) { return made.elements.filter(function(e) { return e.icon }) }
 
+    // A house banner is held by its pole at the screen's edge, whichever that
+    // is, its fringe hanging into the screen, all of it inside the bar.
+    function test_aBannerIsHeldAtTheEdge_data() {
+        const rows = []
+        for (const id of ["crimson-gold-banner", "emerald-silver-banner", "sapphire-bronze-banner", "amber-black-banner"])
+            for (const edge of ["bottom", "top", "left", "right"]) rows.push({ tag: id + " " + edge, id: id, edge: edge })
+        return rows
+    }
+    function test_aBannerIsHeldAtTheEdge(data) {
+        const from = asked(data.id, data.edge, {}), out = from.outward
+        const made = JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)).elements
+        // How far into the screen from the bar's middle a place is.
+        const into = function(p) { return (p[0] - thick / 2) * (from.down ? out.x : 0) + (p[1] - thick / 2) * (from.down ? 0 : out.y) }
+        const places = function(list) { return [].concat.apply([], list.map(function(e) { return pointsOf(e).map(into) })) }
+        const cloth = places(made.filter(function(e) { return e.role === "body" }))
+        const threads = places(made.filter(function(e) { return e.role === "line" && e.kind === "fringe" }))
+        const knobs = places(made.filter(function(e) { return e.role === "part" }))
+        verify(cloth.length > 0 && threads.length > 0 && knobs.length > 0, data.tag)
+        const least = function(list) { return Math.min.apply(null, list) }, most = function(list) { return Math.max.apply(null, list) }
+        verify(most(knobs) < (least(cloth) + most(cloth)) / 2, "the pole is at the edge")
+        verify(most(threads) > most(cloth), "the fringe hangs into the screen")
+        verify(least(threads) > (least(cloth) + most(cloth)) / 2, "all of it")
+        verify(least(knobs) >= -thick / 2 && most(threads) <= thick / 2, "inside the bar")
+    }
+
+    // The bright streak down a tube of black gloss lies at the screen's edge:
+    // it is lit from there. Every other look is lit from above on the left, as
+    // a free panel is.
+    function test_aStreakLiesAtTheEdge() {
+        const lit = function(id, edge) {
+            const from = asked(id, edge, {})
+            return JSON.parse(DecorationJob.sceneText(from.text, -1, from.half)).light
+        }
+        for (const id of ["alien-vortex", "alien-green-gauges"]) {
+            compare(lit(id, "right"), { x: -1, y: 1 })
+            compare(lit(id, "bottom"), { x: 1, y: -1 })
+            compare(lit(id, "left"), { x: 1, y: 1 })
+            compare(lit(id, "top"), { x: 1, y: 1 })
+        }
+        compare(lit("polished-gold-tennis", "right"), undefined)
+        compare(DecorationScene.lightAtEdge(DecorationCatalogue.decoration("alien-vortex"), null), null)
+    }
+
     // Each is told where its icon is drawn, stands clear of the other, and
     // nothing of the look is cut off by the bar's ends or its sides.
     function checked(id, edge, choices, name) {

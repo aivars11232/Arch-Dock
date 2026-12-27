@@ -44,7 +44,8 @@ function decorationOf(input, halfWidth) {
                           icon: Number(input.path.icon || 0) / halfWidth }, input.choices)
         : input.choices
     if (typeof input.decoration === "string") {
-        const worn = Scene.alongBar(Catalogue.decoration(input.decoration) || null, input.path && input.path.bar, halfWidth, input.slots)
+        const worn = Scene.alongBar(Scene.atEdge(Catalogue.decoration(input.decoration) || null, Boolean(own)),
+                                     input.path && input.path.bar, halfWidth, input.slots)
         return Scene.hiltAsAsked(Scene.buttonsOut(worn, choices), choices)
     }
     return input.decoration && typeof input.decoration === "object" && input.decoration.contour
@@ -468,9 +469,11 @@ function fitted(input, halfWidth) {
         if (!laid) return 0
         const taken = cut(laid, end), other = hilt.turned === true ? !end : end, whole = cut(plainly, other)
         // They may stand on a part as large as a broom's bristles, but not on
-        // the cap of its handle, nor of a blade's hilt at whichever end that is.
+        // the cap of its handle, at whichever end that is. A blade's hilt ends
+        // where its light starts, which is what was taken.
         if (whole > 4 * halfWidth && taken < whole + 1) return 0
-        return taken + Math.max((other ? band.end : band.start) / halfWidth, (hilt.at === "end" ? end : !other) && hilt.cap > 0 ? hilt.cap + 0.12 : 0) * drawn
+        const capped = (hilt.at === "end" ? end : !other) && hilt.cap > 0 && hilt.mouth === undefined
+        return taken + Math.max((other ? band.end : band.start) / halfWidth, capped ? hilt.cap + 0.12 : 0) * drawn
     }
     return { halfWidth: drawn,
              reachOut: Math.min(reach.out, band.out) / halfWidth * drawn, reachIn: Math.min(reach.in, band.in) / halfWidth * drawn,
@@ -537,6 +540,8 @@ function sceneText(text, phase, halfWidth) {
     const layout = laidOut(input, Number(halfWidth))
     const scene = Scene.scene(decoration, layout.path, Number(halfWidth), layout.slots, options)
     if (input.clip) scene.clip = input.clip
+    const light = input.relief ? null : Scene.lightAtEdge(decoration, input.path && input.path.outward)
+    if (light) scene.light = light
     if (input.relief) scene.iconPoints = layout.seats || (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
     // Its blades of light, and how far each starts from the end of the path
     // asked for that lies behind it (`behind`): how long a hilt at that end is.

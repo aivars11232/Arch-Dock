@@ -144,6 +144,12 @@ private slots:
         const QColor top = pixel(bake, QStringLiteral("base"), {160, 41.5});
         const QColor bottom = pixel(bake, QStringLiteral("base"), {160, 78.5});
         QVERIFY(top.lightness() > bottom.lightness());
+        // Lit from below, the other way round.
+        QJsonObject turned = sceneOf({body}, QRect(0, 0, 320, 120));
+        turned.insert(QStringLiteral("light"), QJsonObject{{QStringLiteral("x"), 1}, {QStringLiteral("y"), -1}});
+        const DecorationBake below = bakeDecoration(turned, materials(), 1);
+        QVERIFY(pixel(below, QStringLiteral("base"), {160, 78.5}).lightness()
+                > pixel(below, QStringLiteral("base"), {160, 41.5}).lightness());
     }
 
     // The materials' pictures are let go of once nothing is built any more,

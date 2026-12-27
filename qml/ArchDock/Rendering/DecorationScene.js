@@ -445,6 +445,31 @@ function alongBar(decoration, bar, halfWidth, slots) {
         rooms: places.map(function(at, k) { return k > 0 ? Math.max(0, (at - places[k - 1]) / halfWidth - 2 * radius) : 2 * radius }) } })
 }
 
+// A decoration held by its outer side (`heldAtEdge` in the catalogue: a
+// banner's pole), as it is drawn along a screen's edge: that side lies at the
+// edge and the other one, its fringe, hangs into the screen. Any other look,
+// and one on a free panel, stays as it is.
+function atEdge(decoration, onEdge) {
+    if (!decoration || !decoration.heldAtEdge || !onEdge) return decoration
+    const other = { outer: "inner", inner: "outer" }, contour = decoration.contour
+    const exchanged = function(list, key) {
+        return (list || []).map(function(one) {
+            return other[one[key]] ? Object.assign({}, one, { [key]: other[one[key]] }) : one })
+    }
+    return Object.assign({}, decoration, { contour: Object.assign({}, contour, {
+        outer: contour.inner, inner: contour.outer,
+        layers: exchanged(contour.layers, "side"), lines: exchanged(contour.lines, "side"), parts: exchanged(contour.parts, "on") }) })
+}
+
+// From where a decoration is lit along a screen's edge ({ x, y }: from the
+// left 1 or the right -1, from above 1 or below -1), null as anywhere else.
+// The bright streak down a tube of black gloss (`streakAtEdge` in the
+// catalogue) lies on the side the light comes from: at the edge.
+function lightAtEdge(decoration, outward) {
+    if (!decoration || !decoration.streakAtEdge || !outward) return null
+    return { x: outward.x < 0 ? -1 : 1, y: outward.y < 0 ? -1 : 1 }
+}
+
 // The decoration as its hilt is asked for.
 function hiltAsAsked(decoration, choices) { return turned(withPieces(decoration, choices), choices) }
 
