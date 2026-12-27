@@ -97,8 +97,32 @@ const desktop = {
 function desktops() { return [desktop]; }
 function desktopById(id) { return Number(id) === 1 ? desktop : null; }
 function desktopForScreen(screen) { return Number(screen) === 0 ? desktop : null; }
-function panels() { return []; }
-function panelById(id) { return null; }
+var panelList = [];
+function panels() { return panelList; }
+function panelById(id) { return panelList.find(function(panel) { return panel.id === Number(id); }) || null; }
+function makePanel(id, mark, held) {
+    const keeps = function(thing, groups) {
+        let group = 'General';
+        Object.defineProperty(thing, 'currentConfigGroup', { set: function(path) { group = String(path[0]); } });
+        thing.readConfig = function(key, fallback) {
+            const values = groups[group] || {};
+            return key in values ? values[key] : fallback;
+        };
+        return thing;
+    };
+    const panel = keeps({ id: id, screen: 0 }, { ArchDock: mark });
+    let inside = held.map(function(one) {
+        const widget = keeps({ id: one.id, type: one.type }, { General: one });
+        widget.remove = function() { inside = inside.filter(function(other) { return other !== widget; }); };
+        return widget;
+    });
+    panel.widgets = function(type) {
+        return inside.filter(function(widget) { return type === undefined || widget.type === type; });
+    };
+    panel.widgetById = function(id) { return inside.find(function(widget) { return widget.id === id; }) || null; };
+    panel.remove = function() { panelList = panelList.filter(function(other) { return other !== panel; }); };
+    panelList.push(panel);
+}
 function standing(panelId) {
     return widgets.filter(function(widget) {
         widget.currentConfigGroup = ['General'];
@@ -112,10 +136,25 @@ function standing(panelId) {
     // What went wrong in the desktop itself or in a script it ran.
     QString error() const { return m_error; }
 
-    // Plasma's answer, for a script about desktops.
+    // A panel of Plasma's, with Arch Dock's marks on it and the widgets it
+    // holds, both as JSON: [{ id, type, and the widget's settings }].
+    void addPanel(int id, const QString &mark, const QString &widgets)
+    {
+        run(QStringLiteral("makePanel(%1, %2, %3);").arg(QString::number(id), mark, widgets));
+        m_holdsPanels = true;
+    }
+    // How many widgets a panel of Plasma's holds; -1 when it is gone.
+    int panelWidgets(int id)
+    {
+        return run(QStringLiteral("panelById(%1) ? panelById(%1).widgets().length : -1").arg(id)).toInt();
+    }
+
+    // Plasma's answer, for a script about desktops, or about the panels
+    // added here.
     std::optional<QString> answer(const QString &script)
     {
-        if (!script.contains(QStringLiteral("desktops()")) && !script.contains(QStringLiteral("desktopById(")) &&
+        if (!(m_holdsPanels && script.contains(QStringLiteral("panelById("))) &&
+            !script.contains(QStringLiteral("desktops()")) && !script.contains(QStringLiteral("desktopById(")) &&
             !script.contains(QStringLiteral("desktopForScreen(")))
         {
             return std::nullopt;
@@ -186,6 +225,7 @@ private:
     }
 
     QJSEngine m_engine;
+    bool m_holdsPanels = false;
     QString m_error;
 };
 }

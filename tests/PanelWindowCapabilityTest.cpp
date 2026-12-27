@@ -1416,6 +1416,8 @@ private slots:
     void studioEdgeMoveKeepsTheThickness();
     void removalReportsAndRefusals();
     void studioAddsBars();
+    void addPanelMenuAddsAnEmptyBar();
+    void aPanelArchDockDoesNotHaveIsRemoved();
     void presetTrialsOnANewPanelAreBars();
     void presetTrialsLeaveAPanelOnItsEdge();
     void aPanelsIconsStayAsTheyAreDuringATrial();
@@ -6431,23 +6433,166 @@ void PanelWindowCapabilityTest::studioAddsBars()
             added.removeAll(id);
         QCOMPARE(added.size(), 1);
         QCOMPARE(registry->panelValue(added.first(), "edge").toString(), QStringLiteral("left"));
+        QCOMPARE(registry->panelValue(added.first(), "type").toString(), QStringLiteral("empty"));
+        QCOMPARE(registry->panelValue(added.first(), "width").toInt(), 76);
         QCOMPARE(registry->panelDefinition(added.first())->host.edgeHost, QStringLiteral("bar"));
         QTRY_COMPARE(popup->property("selectedPanelId").toString(), added.first());
         QTRY_COMPARE(bars(), count);
     }
-    // Top, a built-in edge panel that is hidden with nothing of it in
-    // Plasma, comes back as a bar; no panel is added.
+    // A built-in edge panel that never stood is no panel to bring back.
+    const auto kept = [&backend] {
+        QStringList names;
+        for (const QVariant &entry : backend.removedPanels())
+            if (entry.toMap().value("key").toString().startsWith(QStringLiteral("built-in:")))
+                names.append(entry.toMap().value("key").toString());
+        return names;
+    };
+    QCOMPARE(kept(), QStringList{});
+    // Side, removed while it had the sizes of a top panel, is one; a new
+    // panel on its edge is an empty one beside it.
+    QVERIFY(registry->updatePanelChecked("side", {{"edgeHost", "bar"}, {"visible", false}, {"edge", "right"},
+                                                  {"width", 720}, {"height", 76}}));
+    QCOMPARE(kept(), QStringList{QStringLiteral("built-in:side")});
     const int panels = registry->panelIds().size();
-    QVERIFY(add(QStringLiteral("top")));
-    QCOMPARE(registry->panelIds().size(), panels);
-    QCOMPARE(registry->panelDefinition("top")->host.edgeHost, QStringLiteral("bar"));
-    QVERIFY(registry->panelValue("top", "visible").toBool());
-    QTRY_COMPARE(popup->property("selectedPanelId").toString(), QStringLiteral("top"));
-    QTRY_COMPARE(bars(), 3);
+    QVERIFY(add(QStringLiteral("right")));
+    QCOMPARE(registry->panelIds().size(), panels + 1);
+    QVERIFY(!registry->panelValue("side", "visible").toBool());
+    // (With the hidden one, which the bar host knows of too.)
+    QTRY_COMPARE(bars(), 4);
+    // Brought back it is a panel along the side, not one 720 pixels thick.
+    QVERIFY(backend.bringBackRemovedPanel(QStringLiteral("built-in:side")).value("success").toBool());
+    QVERIFY(registry->panelValue("side", "visible").toBool());
+    QCOMPARE(registry->panelValue("side", "width").toInt(), 76);
+    QCOMPARE(registry->panelValue("side", "height").toInt(), 720);
+    QCOMPARE(kept(), QStringList{});
+    QVERIFY(!backend.bringBackRemovedPanel(QStringLiteral("built-in:side")).value("success").toBool());
+    QTRY_COMPARE(bars(), 4);
     // Bottom stays the Plasma panel it is, its edge taken.
     QCOMPARE(registry->panelDefinition("bottom")->host.edgeHost, QStringLiteral("plasma"));
     QVERIFY(backend.occupiedScreenEdges().contains(QStringLiteral("bottom")));
     QVERIFY(!backend.occupiedScreenEdges().contains(QStringLiteral("left")));
+}
+
+// An entry of Plasma's Add Panel menu leaves a Plasma panel that carries the
+// order: it is checked, goes, and an empty bar comes to the edge.
+void PanelWindowCapabilityTest::addPanelMenuAddsAnEmptyBar()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+        QSKIP(qPrintable(why));
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    QVERIFY(registry);
+    const auto order = [&desktop](int panel, const QString &edge) {
+        desktop.addPanel(panel, QStringLiteral("{}"),
+            QStringLiteral(R"([{"id":%1,"type":"org.archdock.control","bootstrapAction":"create-bar-%2",)"
+                           R"("bootstrapToken":"token-%3","bootstrapPanelId":%3}])").arg(panel + 1).arg(edge).arg(panel));
+    };
+    const auto code = [](const QVariantMap &answer) { return answer.value(QStringLiteral("errorCode")).toString(); };
+
+    // Another edge than the one ordered, a token that is not the panel's and
+    // no edge at all change nothing.
+    order(80, QStringLiteral("left"));
+    const QStringList before = registry->panelIds();
+    QCOMPARE(code(window.createBarFromTemplate(80, QStringLiteral("token-80"), QStringLiteral("right"))),
+             QStringLiteral("bridge-not-verified"));
+    QCOMPARE(code(window.createBarFromTemplate(80, QStringLiteral("token-81"), QStringLiteral("left"))),
+             QStringLiteral("bridge-not-verified"));
+    QCOMPARE(code(window.createBarFromTemplate(80, QStringLiteral("token-80"), QStringLiteral("free"))),
+             QStringLiteral("bridge-not-verified"));
+    QCOMPARE(registry->panelIds(), before);
+    QCOMPARE(desktop.panelWidgets(80), 1);
+
+    const QVariantMap made =
+        window.createBarFromTemplate(80, QStringLiteral("token-80"), QStringLiteral("left"));
+    QVERIFY2(made.value(QStringLiteral("success")).toBool(), qPrintable(code(made)));
+    const QString bar = made.value(QStringLiteral("panelId")).toString();
+    QVERIFY(!before.contains(bar));
+    QCOMPARE(desktop.panelWidgets(80), -1);
+    QCOMPARE(registry->panelDefinition(bar)->host.edgeHost, QStringLiteral("bar"));
+    QCOMPARE(registry->panelValue(bar, QStringLiteral("edge")).toString(), QStringLiteral("left"));
+    QCOMPARE(registry->panelValue(bar, QStringLiteral("type")).toString(), QStringLiteral("empty"));
+    QVERIFY(window.dockEntriesForPanel(bar, QStringLiteral("empty")).isEmpty());
+    // Asked again, its answer lost on the way, it is the same bar.
+    const qsizetype count = registry->panelIds().size();
+    QCOMPARE(window.createBarFromTemplate(80, QStringLiteral("token-80"), QStringLiteral("left"))
+                 .value(QStringLiteral("panelId")).toString(), bar);
+    QCOMPARE(registry->panelIds().size(), count);
+
+    // Where one of Plasma's own panels stands there is no bar, the panel that
+    // carried the order goes all the same, and Panel Studio says why.
+    bus.shell.plasmasEdges = {QStringLiteral("right")};
+    order(90, QStringLiteral("right"));
+    const QVariantMap refused =
+        window.createBarFromTemplate(90, QStringLiteral("token-90"), QStringLiteral("right"));
+    QVERIFY(!refused.value(QStringLiteral("success")).toBool());
+    QVERIFY(refused.value(QStringLiteral("message")).toString().contains(QStringLiteral("right edge")));
+    QCOMPARE(desktop.panelWidgets(90), -1);
+    QCOMPARE(registry->panelIds().size(), count);
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
+}
+
+// Remove Panel in a panel Arch Dock has no record of, such as the ones its
+// Add Panel entries made before 0.1.1-60.
+void PanelWindowCapabilityTest::aPanelArchDockDoesNotHaveIsRemoved()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+        QSKIP(qPrintable(why));
+    ArchDockTest::FakePlasmaDesktop &desktop = bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    const auto dock = [](int id, const QString &panel) {
+        return QStringLiteral(R"({"id":%1,"type":"org.archdock.dock","panelId":"%2"})").arg(id).arg(panel);
+    };
+    const QString clock = QStringLiteral(R"(,{"id":99,"type":"org.kde.plasma.digitalclock"})");
+    const auto remove = [&window](const QString &panel, int widget) {
+        return window.removePanelOfWidget(panel, {}, widget);
+    };
+    const auto done = [](const QVariantMap &answer) { return answer.value(QStringLiteral("success")).toBool(); };
+
+    // The Plasma panel goes with the widget it was made for.
+    desktop.addPanel(170, QStringLiteral("{}"), QStringLiteral("[%1]").arg(dock(171, QStringLiteral("template-170"))));
+    // A widget that names another panel, or no number at all, takes nothing.
+    QVERIFY(!done(remove(QStringLiteral("template-7"), 171)));
+    const QVariantMap unnumbered = remove(QStringLiteral("template-170"), -1);
+    QCOMPARE(unnumbered.value(QStringLiteral("errorCode")).toString(), QStringLiteral("panel-not-found"));
+    QVERIFY(!unnumbered.value(QStringLiteral("message")).toString().isEmpty());
+    QCOMPARE(desktop.panelWidgets(170), 1);
+    QVERIFY(done(remove(QStringLiteral("template-170"), 171)));
+    QCOMPARE(desktop.panelWidgets(170), -1);
+
+    // Beside a clock only Arch Dock's widget goes.
+    desktop.addPanel(180, QStringLiteral("{}"),
+                     QStringLiteral("[%1]").arg(dock(181, QStringLiteral("template-180")) + clock));
+    QVERIFY(done(remove(QStringLiteral("template-180"), 181)));
+    QCOMPARE(desktop.panelWidgets(180), 1);
+
+    // A panel marked as another Arch Dock panel stays; a copy that Plasma's
+    // Clone Panel made of a panel since removed goes.
+    desktop.addPanel(190, QStringLiteral(R"({"panelId":"panel-5"})"),
+                     QStringLiteral("[%1]").arg(dock(191, QStringLiteral("template-190"))));
+    QVERIFY(done(remove(QStringLiteral("template-190"), 191)));
+    QCOMPARE(desktop.panelWidgets(190), 0);
+    desktop.addPanel(200, QStringLiteral(R"({"panelId":"panel-gone"})"),
+                     QStringLiteral("[%1]").arg(dock(201, QStringLiteral("panel-gone"))));
+    QVERIFY(done(remove(QStringLiteral("panel-gone"), 201)));
+    QCOMPARE(desktop.panelWidgets(200), -1);
+
+    // A widget left on the desktop.
+    const int left = desktop.add(QStringLiteral("panel-lost"), QStringLiteral("token"), QPoint(10, 10));
+    QVERIFY(done(remove(QStringLiteral("panel-lost"), left)));
+    QCOMPARE(desktop.widgetOf(QStringLiteral("panel-lost")), -1);
+
+    // Without an answer from Plasma nothing is said to be removed.
+    bus.shell.away = true;
+    const QVariantMap silent = remove(QStringLiteral("template-170"), 171);
+    QVERIFY(!done(silent));
+    QVERIFY(!silent.value(QStringLiteral("message")).toString().isEmpty());
+    QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 
 void PanelWindowCapabilityTest::presetTrialsOnANewPanelAreBars()
@@ -8531,6 +8676,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aLostPanelIsPutBackOnceNothingHoldsItUp"),
         QStringLiteral("aBarHostThatComesUpAfterTheLastBarIsAskedToQuit"),
         QStringLiteral("theBarsStayWhileTheSavedPanelsCannotBeRead"),
+        QStringLiteral("addPanelMenuAddsAnEmptyBar"),
+        QStringLiteral("aPanelArchDockDoesNotHaveIsRemoved"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
         QStringLiteral("switchedOffPanelsHoldNothingUp"),
@@ -24656,7 +24803,7 @@ void PanelWindowCapabilityTest::studioSaysWhatPlasmaCutsOnAHidingPanel()
     }
     const QString popupSource = sourceText(QStringLiteral("qml/runtime/SettingsPopup.qml")).simplified();
     QVERIFY(popupSource.contains(QStringLiteral("panelController.moveEdgePanelIntoBar(selectedPanelId)")));
-    QCOMPARE(popupSource.count(QStringLiteral("showEdgePanelAsBar(")), 1);
+    QVERIFY(!popupSource.contains(QStringLiteral("showEdgePanelAsBar(")));
 
     // Moved into a bar, the line and the offer go.
     {

@@ -294,7 +294,7 @@ that edge: Plasma sends KWin the change and does not complete it.
 A copy of an edge panel made with Plasma's Clone Panel is not a panel of Arch
 Dock's: it shows the first one's icons, and Remove Panel and Make it an Arch
 Dock bar are refused in it. Take it away with Delete Panel in Plasma's edit
-mode.
+mode. Once the first one is gone, Remove Panel takes the copy away too.
 
 KDE's own widgets (the clock, the application launcher, Panel Colorizer)
 can be added to an edge panel with Plasma's Add Widgets, since it is a

@@ -8,6 +8,7 @@
 
 #include "../NativeContainmentLifecycle.h"
 #include "../integration/PlasmaPanelScreenGuard.h"
+#include "../model/PanelEdgeSize.h"
 #include "../PanelPlacement.h"
 #include "../persistence/RemovedPanelStore.h"
 #include "../PlasmaScriptResult.h"
@@ -1587,18 +1588,13 @@ QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QStri
 {
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
-    // A widget whose panel Arch Dock no longer has: there is nothing of
-    // Arch Dock's to remove, and the widget itself goes in Plasma's edit
-    // mode, which the widget says. A new panel a preset is tried on has no
-    // record yet: removing it ends the trial.
+    // A panel Arch Dock has no record of, such as those its Add Panel entries
+    // made before 0.1.1-60, is only what stands in Plasma. A new panel a
+    // preset is tried on has no record yet: removing it ends the trial.
     if (!m_panelRegistry.panelIds().contains(panelId) &&
         !(m_presetAudition && m_presetAudition->previewDefinition(panelId)))
     {
-        qInfo() << "A widget asked to remove panel" << panelId << ", which Arch Dock no longer has.";
-        return {{QStringLiteral("success"), false},
-                {QStringLiteral("errorCode"), QStringLiteral("panel-not-found")},
-                {QStringLiteral("message"),
-                 tr("Arch Dock no longer has this panel; remove the widget in Plasma's edit mode.")}};
+        return removeLeftoverWidget(panelId, appletId);
     }
     // A panel number is never given out again, but a widget left over from
     // before that rule can still carry the number of a newer panel: its
@@ -1631,8 +1627,88 @@ QVariantMap PanelWindow::removePanelOfWidget(const QString &panelId, const QStri
     return removePanel(panelId);
 }
 
+QVariantMap PanelWindow::removeLeftoverWidget(const QString &panelId, int appletId)
+{
+    const auto stays = [&panelId](const QString &errorCode, const QString &message)
+    {
+        qInfo().noquote() << QStringLiteral("What is left of panel %1 stays (%2).").arg(panelId, errorCode);
+        return QVariantMap{{QStringLiteral("success"), false},
+                           {QStringLiteral("errorCode"), errorCode},
+                           {QStringLiteral("message"), message}};
+    };
+    // While the saved panels cannot be read every panel looks like one Arch
+    // Dock does not have.
+    if (m_panelRegistry.persistenceBlocked())
+        return stays(QStringLiteral("panels-not-read"),
+                     tr("Arch Dock could not read its saved panels, so it removes none. Open Panel Studio to see why."));
+    if (profileBusy())
+        return stays(QStringLiteral("profile-recovery-or-apply-active"), profileRefusal());
+    if (panelId.isEmpty() || appletId < 0)
+        return stays(QStringLiteral("panel-not-found"),
+                     tr("Arch Dock does not have this panel; remove it in Plasma's edit mode."));
+
+    // Its answer is four times the number of what held the widget, plus what
+    // went: 1 the panel, 2 the widget in a panel, 3 the widget on a desktop.
+    const QString script = QStringLiteral(R"JS(
+let outcome = 0;
+const isLeftover = function(widget) {
+    if (!widget || widget.type !== "org.archdock.dock")
+        return false;
+    widget.currentConfigGroup = ["General"];
+    return String(widget.readConfig("panelId", "")) === %2;
+};
+const everyPanel = panels();
+for (let index = 0; index < everyPanel.length && outcome === 0; ++index) {
+    const panel = panelById(Number(everyPanel[index].id));
+    const widget = panel ? panel.widgetById(%1) : null;
+    if (!isLeftover(widget))
+        continue;
+    panel.currentConfigGroup = ["ArchDock"];
+    const mark = String(panel.readConfig("panelId", ""));
+    const alone = panel.widgets().length === 1 && (mark === "" || mark === %2);
+    outcome = Number(panel.id) * 4 + (alone ? 1 : 2);
+    if (alone)
+        panel.remove();
+    else
+        widget.remove();
+}
+const everyDesktop = desktops();
+for (let index = 0; index < everyDesktop.length && outcome === 0; ++index) {
+    const desktop = desktopById(Number(everyDesktop[index].id));
+    const widget = desktop ? desktop.widgetById(%1) : null;
+    if (!isLeftover(widget))
+        continue;
+    outcome = Number(desktop.id) * 4 + 3;
+    widget.remove();
+}
+print("ARCHDOCK_RESULT:" + String(outcome));
+)JS").arg(appletId).arg(plasmaScriptStringLiteral(panelId));
+    const std::optional<int> outcome = evaluatePlasmaScriptResultOptional(script);
+    if (!outcome)
+        return stays(QStringLiteral("owned-host-query-failed"), tr("Plasma did not answer. Try again in a moment."));
+    if (*outcome <= 0)
+        return stays(QStringLiteral("panel-not-found"),
+                     tr("Arch Dock does not have this panel; remove it in Plasma's edit mode."));
+
+    // Plasma removes after the script has run, so only a second one tells.
+    const int holder = *outcome / 4;
+    const int what = *outcome % 4;
+    const std::optional<int> left = evaluatePlasmaScriptResultOptional(
+        QStringLiteral("const holder = %1(%2); print('ARCHDOCK_RESULT:' + String(holder%3 ? 1 : 0));")
+            .arg(what == 3 ? QStringLiteral("desktopById") : QStringLiteral("panelById"), QString::number(holder),
+                 what == 1 ? QString{} : QStringLiteral(" && holder.widgetById(%1)").arg(appletId)));
+    if (left != 0)
+        return stays(QStringLiteral("native-removal-refused"),
+                     tr("Plasma did not remove this panel. Try again, or remove it in Plasma's edit mode."));
+    qInfo().noquote() << QStringLiteral("What was left of panel %1 in Plasma is removed: %2.")
+                             .arg(panelId, what == 1 ? QStringLiteral("its panel") : QStringLiteral("its widget"));
+    return {{QStringLiteral("success"), true}};
+}
+
 namespace
 {
+const QString builtInKey = QStringLiteral("built-in:");
+
 // What kind of panel a kept record was, as Panel Studio names it.
 QString removedPanelKind(const QVariantMap &record)
 {
@@ -1657,6 +1733,17 @@ QVariantList PanelWindow::removedPanels() const
             {QStringLiteral("removedAt"), entry.removedAt.toLocalTime()},
             {QStringLiteral("cause"), entry.cause}});
     }
+    for (const QString &panelId : m_panelRegistry.panelIds())
+    {
+        if (!builtInPanelRemoved(panelId))
+            continue;
+        const QVariantMap record = m_panelRegistry.panelSnapshot(panelId);
+        result.append(QVariantMap{
+            {QStringLiteral("key"), builtInKey + panelId},
+            {QStringLiteral("name"), m_panelRegistry.panelName(panelId)},
+            {QStringLiteral("kind"), removedPanelKind(record)},
+            {QStringLiteral("edge"), record.value(QStringLiteral("edge")).toString()}});
+    }
     return result;
 }
 
@@ -1673,6 +1760,21 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
     };
     if (profileBusy())
         return failed(QStringLiteral("profile-recovery-or-apply-active"), profileRefusal());
+
+    if (key.startsWith(builtInKey))
+    {
+        const QString panelId = key.mid(builtInKey.size());
+        if (!builtInPanelRemoved(panelId))
+            return failed(QStringLiteral("removed-panel-not-found"), tr("This panel is not hidden any more."));
+        const QString edge = m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString();
+        if (occupiedEdgesOfScreen(screenIndexForPanel(panelId)).contains(edge))
+            return failed(QStringLiteral("edge-taken"),
+                          tr("Another panel already stands on the screen's %1 edge. Remove it first.").arg(edge));
+        if (!showEdgePanelAsBar(panelId))
+            return failed(QStringLiteral("panel-creation-failed"), tr("The panel could not be added. Try again."));
+        return {{QStringLiteral("success"), true}, {QStringLiteral("panelId"), panelId},
+                {QStringLiteral("message"), QString{}}};
+    }
 
     ArchDock::RemovedPanelStore store;
     const auto entry = store.entry(key);
@@ -1737,6 +1839,11 @@ QVariantMap PanelWindow::bringBackRemovedPanel(const QString &key)
     QVariantMap values = record;
     for (const QString &hostKey : hostKeys) values.remove(hostKey);
     values.insert(QStringLiteral("visible"), true);
+    if (kind == QStringLiteral("bar") && ArchDock::sizesNeverTurned(record))
+    {
+        values.insert(QStringLiteral("width"), record.value(QStringLiteral("height")));
+        values.insert(QStringLiteral("height"), record.value(QStringLiteral("width")));
+    }
     // Its old name, unless another panel has taken it meanwhile.
     const QString name = values.value(QStringLiteral("name")).toString();
     for (const QString &otherId : m_panelRegistry.panelIds())

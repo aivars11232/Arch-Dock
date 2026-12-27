@@ -2981,22 +2981,8 @@ Window {
                 return;
             }
             // An edge panel is a bar of Arch Dock's own, which can stand
-            // beside others on its edge. Bottom, Top and Side, the built-in
-            // edge panels, come back when their edge is picked while they are
-            // hidden, as the Plasma panels they were, or as bars where they
-            // never were; any other one is a new dock with nothing on it yet.
-            const builtIn = Array.from(panelRegistry.panelIds).find(function(id) {
-                return panelRegistry.isBuiltIn(id) && String(panelRegistry.panelValue(id, "edge")) === edge
-                    && !Boolean(panelRegistry.panelValue(id, "visible"));
-            });
-            if (builtIn !== undefined) {
-                if (panelController.showEdgePanelAsBar(builtIn))
-                    openPanelEditor(builtIn);
-                else
-                    studioError = profileRefusal || qsTr("Could not add %1 to the desktop.").arg(panelRegistry.panelName(builtIn));
-                return;
-            }
-            const panelId = String(panelController.createBar(edge, "launcher") || "");
+            // beside others on its edge, with nothing on it yet.
+            const panelId = String(panelController.createBar(edge, "empty") || "");
             if (panelId.length > 0)
                 openPanelEditor(panelId);
             else
@@ -3898,10 +3884,12 @@ Window {
                                 : modelData.kind === "bar" ? qsTr("bar on the %1 edge").arg(String(modelData.edge || ""))
                                 : qsTr("panel on the %1 edge").arg(String(modelData.edge || ""))
                             textFormat: Text.PlainText
-                            text: qsTr("%1 (%2), removed %3")
-                                .arg(String(modelData.name || qsTr("Panel")))
-                                .arg(kindText)
-                                .arg(Qt.formatDateTime(modelData.removedAt, "d MMM yyyy, HH:mm"))
+                            readonly property string panelText: qsTr("%1 (%2)")
+                                .arg(String(modelData.name || qsTr("Panel"))).arg(kindText)
+                            text: modelData.removedAt
+                                ? qsTr("%1, removed %2").arg(panelText)
+                                    .arg(Qt.formatDateTime(modelData.removedAt, "d MMM yyyy, HH:mm"))
+                                : panelText
                             color: root.studioTheme.text
                             elide: Text.ElideRight
                         }

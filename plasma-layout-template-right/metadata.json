@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/LayoutTemplate",
+    "KPlugin": {
+        "Id": "org.archdock.plasma.desktop.rightPanel",
+        "Name": "Empty Arch Dock Panel: Right",
+        "Description": "Adds an empty Arch Dock panel on the screen's right edge.",
+        "Icon": "org.archdock.ArchDock",
+        "Version": "1.0.0",
+        "License": "MIT",
+        "ServiceTypes": [
+            "Plasma/LayoutTemplate"
+        ]
+    },
+    "X-Plasma-ContainmentCategories": [
+        "panel"
+    ],
+    "X-Plasma-Shell": "plasmashell"
+}

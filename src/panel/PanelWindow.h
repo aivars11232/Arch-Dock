@@ -175,7 +175,7 @@ public slots:
     void showPanelSettings(const QString &panelId);
     // The Studio's page for a new free or edge panel, where the Studio
     // opened on its own starts (a panel's own menu has no Add panel).
-    void showNewPanelPage();
+    void showNewPanelPage(const QString &edge = QStringLiteral("free"), const QString &problem = {});
     // The edges of the screen new panels go to where a panel already
     // stands: Arch Dock's, Plasma's own or another dock's. An edge panel is
     // only added where none does; there is one panel to an edge.
@@ -185,6 +185,14 @@ public slots:
     // (arch-dock-bars) instead of Plasma, so that it can stand beside other
     // bars on its edge. Its id, or nothing when the edge or type is unknown.
     QString createBar(const QString &edge, const QString &type);
+    // A new panel with nothing on it: a bar on an edge, or a free panel for
+    // "free". Panel Studio opens on it, or says why there is none.
+    QVariantMap addEmptyPanel(const QString &edge);
+    // The same for an edge of Plasma's Add Panel menu, whose template left a
+    // Plasma panel that only carries the order: it is checked and taken away
+    // before the bar comes. Asked again with the same token, it is the same
+    // bar.
+    QVariantMap createBarFromTemplate(int containmentId, const QString &ownershipToken, const QString &edge);
     // The bars the bar host shows, as the JSON list it reads (one object per
     // bar: its id, what it holds, its screen, edge, alignment, order,
     // thickness, length, margin, visibility and whether windows keep clear
@@ -422,11 +430,13 @@ public slots:
     // a leftover widget carrying the number of a newer panel is refused. An
     // edge panel's widget names its own number (appletId), a bar's own dock
     // none (-1): one in a copy of the panel, made with Plasma's Clone Panel,
-    // is refused.
+    // is refused. What a panel Arch Dock does not have left in Plasma goes
+    // too (removeLeftoverWidget).
     QVariantMap removePanelOfWidget(const QString &panelId, const QString &ownerToken, int appletId = -1);
     // Panels removed earlier whose settings are kept, newest first, for
     // Panel Studio: { key, name, kind ("free", "bar" or "edge"), edge,
-    // removedAt, cause }.
+    // removedAt, cause }. A built-in panel its owner removed is only hidden:
+    // it comes last, without a time.
     QVariantList removedPanels() const;
     // Makes a new panel of the kept one's kind with its settings, and drops
     // the kept copy: { success, panelId, errorCode, message }.
@@ -772,7 +782,8 @@ private:
     [[nodiscard]] ArchDock::FreePanelController::HostOperations freePanelHostOperations() const;
     [[nodiscard]] std::optional<int> verifiedFreeTemplateBridgeScreen(
         int containmentId,
-        const QString &ownershipToken) const;
+        const QString &ownershipToken,
+        const QString &action = QStringLiteral("create-circular-free-panel")) const;
     [[nodiscard]] std::optional<int> freePanelHostMatchCount(
         const QString &panelId,
         const QString &ownershipToken) const;
@@ -787,9 +798,19 @@ private:
     // panels. For a removed panel brought back it holds the `screen` and
     // `screenId` the panel goes to, and no preset is put on it: its own
     // settings follow, and they do not name what the preset would have set
-    // and the panel had not.
+    // and the panel had not. A new bar can name its screen too
+    // (`broughtBack` false); `refusal` says why there is no bar, where one of
+    // Plasma's panels is the reason.
     QString addNativePanel(const QString &edge, const QString &type, const QVariantMap &keptScreen);
-    QString addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen);
+    QString addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen,
+                   bool broughtBack = true, QString *refusal = nullptr);
+    QVariantMap addEmptyBar(const QString &edge, int screenIndex);
+    // A built-in edge panel its owner removed: hidden, but there before.
+    [[nodiscard]] bool builtInPanelRemoved(const QString &panelId) const;
+    // Takes away what a panel Arch Dock has no record of left in Plasma: its
+    // widget `appletId`, with the Plasma panel round it when that holds
+    // nothing else and is no other Arch Dock panel's.
+    QVariantMap removeLeftoverWidget(const QString &panelId, int appletId);
     // occupiedScreenEdges for screen `screenIndex` (-1: no screen).
     [[nodiscard]] QStringList occupiedEdgesOfScreen(int screenIndex) const;
     [[nodiscard]] ArchDock::FreePanelHostDiscoveryResult discoverOwnedFreePanelHost(
@@ -825,7 +846,8 @@ private:
         const QString &ownershipToken) const;
     [[nodiscard]] ArchDock::FreePanelRemovalOutcome removeVerifiedFreeTemplateBridge(
         int containmentId,
-        const QString &ownershipToken) const;
+        const QString &ownershipToken,
+        const QString &action = QStringLiteral("create-circular-free-panel")) const;
     [[nodiscard]] QScreen *screenForPanel(const QString &panelId) const;
     [[nodiscard]] QString screenIdForIndex(int screenIndex) const;
     // Plasma numbers the screens in an order of its own. Everywhere in Arch
@@ -1429,6 +1451,8 @@ private:
     // The removed bars brought back since Arch Dock started: each one's new
     // id, and the id it had (BarRecord::formerId).
     QHash<QString, QString> m_formerBarIds;
+    // The bars made for Plasma's Add Panel menu, by their templates' tokens.
+    QHash<QString, QString> m_templateBars;
     QTimer m_barWindowsTimer;
     mutable QVariantMap m_installedBarWidgets;
     mutable bool m_installedBarWidgetsRead = false;

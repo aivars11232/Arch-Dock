@@ -58,6 +58,21 @@ TestCase {
         compare(requestSpy.count, 1);
     }
 
+    // An edge of Plasma's Add Panel menu is asked for in the same way.
+    function test_everyEdgeIsAskedForOnce_data() {
+        return [{tag: "bottom", asked: true}, {tag: "top", asked: true}, {tag: "left", asked: true},
+                {tag: "right", asked: true}, {tag: "middle", asked: false}];
+    }
+    function test_everyEdgeIsAskedForOnce(data) {
+        const coordinator = createCoordinator();
+        makeReady(coordinator, 41);
+        coordinator.action = "create-bar-" + data.tag;
+        wait(20);
+        compare(coordinator.ready, data.asked);
+        compare(coordinator.barEdge, data.asked ? data.tag : "");
+        compare(requestSpy.count, data.asked ? 1 : 0);
+    }
+
     function test_nudgesAreCoalescedWhileRequestIsPending() {
         const coordinator = createCoordinator();
         makeReady(coordinator, 19);

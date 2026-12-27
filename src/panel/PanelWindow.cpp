@@ -874,6 +874,12 @@ void PanelWindow::showPanelSettings(const QString &panelId)
         {
             presentUtilityWindow(settingsWindow(), panelId);
         }
+        else if (!panelId.isEmpty() && !(m_presetAudition && m_presetAudition->previewDefinition(panelId)))
+        {
+            showNewPanelPage(QStringLiteral("free"),
+                             tr("Arch Dock has no settings for that panel: it is one of Plasma's, with Arch Dock's "
+                                "icons in it. Remove Panel in its menu takes it away; add an Arch Dock panel here."));
+        }
         return;
     }
 
@@ -918,14 +924,16 @@ void PanelWindow::setUpdatesForTesting(QObject *standIn)
 }
 #endif
 
-void PanelWindow::showNewPanelPage()
+void PanelWindow::showNewPanelPage(const QString &edge, const QString &problem)
 {
     QWindow *studio = settingsWindow();
     if (studio)
     {
         QVariant opened;
         QMetaObject::invokeMethod(studio, "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
-                                  Q_ARG(QVariant, QStringLiteral("free")));
+                                  Q_ARG(QVariant, edge));
+        if (!problem.isEmpty())
+            studio->setProperty("studioError", problem);
     }
     presentUtilityWindow(studio, m_panelRegistry.activePanelId());
 }

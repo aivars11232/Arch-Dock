@@ -7,9 +7,9 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.workspace.dbus as PlasmaDBus
 
 // The Arch Dock Control applet: a small panel button whose menu opens Panel
-// Studio, creates native Arch Dock panels and toggles auto-hide through the
-// backend. It also carries out the free panel layout template's request
-// (BootstrapCoordinator).
+// Studio, adds Arch Dock panels and toggles auto-hide through the backend. It
+// also carries out the request of the layout templates in Plasma's Add Panel
+// menu (BootstrapCoordinator).
 PlasmoidItem {
     id: root
 
@@ -80,8 +80,8 @@ PlasmoidItem {
             callDock("showSettings");
     }
 
-    function createPanel(edge, type) {
-        callDock("createNativePanel", [edge, type]);
+    function createPanel(edge) {
+        callDock("addEmptyPanel", [edge]);
     }
 
     BootstrapCoordinator {
@@ -91,7 +91,9 @@ PlasmoidItem {
         token: root.bootstrapToken
         panelId: root.bootstrapPanelId
         onRequest: function(panelId, token) {
-            root.callDock("createFreePanelFromTemplate", [panelId, token],
+            const edge = bootstrapCoordinator.barEdge;
+            root.callDock(edge.length > 0 ? "createBarFromTemplate" : "createFreePanelFromTemplate",
+                edge.length > 0 ? [panelId, token, edge] : [panelId, token],
                 function(result) {
                     const value = root.normalizeReply(result);
                     const transaction = Array.isArray(value) && value.length === 1
@@ -171,36 +173,25 @@ PlasmoidItem {
                 onClicked: addPanelMenu.open()
 
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.text: qsTr("Add an Arch Dock panel")
+                QQC2.ToolTip.text: qsTr("Add an empty Arch Dock panel")
 
                 QQC2.Menu {
                     id: addPanelMenu
 
                     Repeater {
                         model: [
-                            { label: qsTr("Empty panel"), type: "empty" },
-                            { label: qsTr("Launcher panel"), type: "launcher" },
-                            { label: qsTr("Tasks panel"), type: "tasks" },
-                            { label: qsTr("Hybrid panel"), type: "hybrid" }
+                            { label: qsTr("Bottom edge"), edge: "bottom" },
+                            { label: qsTr("Top edge"), edge: "top" },
+                            { label: qsTr("Left edge"), edge: "left" },
+                            { label: qsTr("Right edge"), edge: "right" },
+                            { label: qsTr("Free panel"), edge: "free" }
                         ]
 
-                        delegate: QQC2.Menu {
-                            id: typeMenu
+                        delegate: QQC2.MenuItem {
+                            required property var modelData
 
-                            property string dockType: modelData.type
-
-                            title: modelData.label
-
-                            Repeater {
-                                model: ["top", "bottom", "left", "right"]
-
-                                delegate: QQC2.MenuItem {
-                                    property string edge: modelData
-
-                                    text: edge.charAt(0).toUpperCase() + edge.slice(1)
-                                    onTriggered: root.createPanel(edge, typeMenu.dockType)
-                                }
-                            }
+                            text: modelData.label
+                            onTriggered: root.createPanel(modelData.edge)
                         }
                     }
                 }

@@ -1878,7 +1878,8 @@ if(BUILD_TESTING)
   # No Arch Dock panel on an edge where a panel of Plasma's own stands, the
   # pass that makes missing panels while Plasma is slow to answer or still
   # loads its layout, and when the backend keeps its bar host and its start at
-  # login. The same stand-ins and screen, on a private bus of its own.
+  # login; the entries of Plasma's Add Panel menu, and a Plasma panel left by an
+  # older one. The same stand-ins and screen, on a private bus of its own.
   add_test(NAME plasma-own-edge-test
     COMMAND env -u DISPLAY WAYLAND_DISPLAY=archdock-test-no-display
       dbus-run-session -- $<TARGET_FILE:panel-window-capability-test>
@@ -1888,7 +1889,9 @@ if(BUILD_TESTING)
       noPanelIsTakenForLostWhilePlasmaLoads
       aLostPanelIsPutBackOnceNothingHoldsItUp
       aBarHostThatComesUpAfterTheLastBarIsAskedToQuit
-      theBarsStayWhileTheSavedPanelsCannotBeRead)
+      theBarsStayWhileTheSavedPanelsCannotBeRead
+      addPanelMenuAddsAnEmptyBar
+      aPanelArchDockDoesNotHaveIsRemoved)
   set_tests_properties(plasma-own-edge-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-cache")
   # An edge panel switched off or removed goes from Plasma and is made there
@@ -2942,18 +2945,11 @@ install(
 install(
   DIRECTORY plasma-bar-shell/
   DESTINATION share/plasma/shells/org.archdock.barshell)
-install(
-  DIRECTORY plasma-layout-template/
-  DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.emptyPanel)
-install(
-  DIRECTORY plasma-layout-template-launcher/
-  DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.launcherPanel)
-install(
-  DIRECTORY plasma-layout-template-tasks/
-  DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.tasksPanel)
-install(
-  DIRECTORY plasma-layout-template-hybrid/
-  DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.hybridPanel)
+foreach(edge IN ITEMS bottom top left right)
+  install(
+    DIRECTORY plasma-layout-template-${edge}/
+    DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.${edge}Panel)
+endforeach()
 install(
   DIRECTORY plasma-layout-template-free/
   DESTINATION share/plasma/layout-templates/org.archdock.plasma.desktop.circularFreeDock)

@@ -1,9 +1,8 @@
 import QtQuick
 
-// Finishes the "free panel" layout template: the short-lived native panel
-// that template created asks the Arch Dock backend, with retries, to create
-// the real free panel on its screen, after which the backend removes the
-// temporary panel.
+// Finishes the panels of Plasma's Add Panel menu: the short-lived native panel
+// such a template created asks the Arch Dock backend, with retries, for the
+// real panel, free or on an edge, and the backend removes the temporary one.
 Item {
     id: root
 
@@ -15,7 +14,9 @@ Item {
     property int maximumRetryInterval: 4000
     property bool requestPending: false
     property int attempts: 0
-    readonly property bool ready: action === "create-circular-free-panel"
+    // The edge a bar was asked for; empty for a free panel.
+    readonly property string barEdge: (/^create-bar-(top|bottom|left|right)$/.exec(action) || ["", ""])[1]
+    readonly property bool ready: (action === "create-circular-free-panel" || barEdge.length > 0)
         && panelId >= 0 && token.length > 0
 
     signal request(int panelId, string token)

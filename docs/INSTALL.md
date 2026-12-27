@@ -171,7 +171,7 @@ Arch Dock draws its panels inside Plasma widgets. Two kinds exist:
   rotation belong to free panels.
 - **Free panels** are desktop widgets. Open Arch Dock from the application
   menu, pick **Free panel** and press **Add to desktop**, or use the
-  desktop's **Add Panel > Arch Dock Circular Free Dock**. The "Arch Dock" entry
+  desktop's **Add Panel > Empty Arch Dock Panel: Free**. The "Arch Dock" entry
   in Plasma's widget list is the same widget without a panel behind it; a
   widget added from there explains where panels are created.
 

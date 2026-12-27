@@ -905,7 +905,8 @@ ArchDock::FreePanelController::HostOperations PanelWindow::freePanelHostOperatio
 
 std::optional<int> PanelWindow::verifiedFreeTemplateBridgeScreen(
     int containmentId,
-    const QString &ownershipToken) const
+    const QString &ownershipToken,
+    const QString &action) const
 {
     if (containmentId < 0 || ownershipToken.isEmpty())
     {
@@ -924,7 +925,7 @@ if (bridgePanel && Number(bridgePanel.id) === %1) {
             continue;
         control.currentConfigGroup = ["General"];
         if (String(control.readConfig("bootstrapAction", "")) ===
-                "create-circular-free-panel" &&
+                %3 &&
             String(control.readConfig("bootstrapToken", "")) === %2 &&
             Number(control.readConfig("bootstrapPanelId", -1)) === %1) {
             const screen = Number(bridgePanel.screen);
@@ -939,8 +940,8 @@ if (matches !== 1)
     verifiedScreen = -1;
 print("ARCHDOCK_RESULT:" + String(verifiedScreen + 1));
 )JS")
-                               .arg(containmentId)
-                               .arg(plasmaScriptStringLiteral(ownershipToken));
+                               .arg(QString::number(containmentId), plasmaScriptStringLiteral(ownershipToken),
+                                    plasmaScriptStringLiteral(action));
     const std::optional<int> marker = evaluatePlasmaScriptResultOptional(script);
     if (!marker.has_value() || *marker < 1)
     {
@@ -1680,7 +1681,8 @@ print("ARCHDOCK_RESULT:" + String(locked ? -1 : found.length));
 
 ArchDock::FreePanelRemovalOutcome PanelWindow::removeVerifiedFreeTemplateBridge(
     int containmentId,
-    const QString &ownershipToken) const
+    const QString &ownershipToken,
+    const QString &action) const
 {
     if (containmentId < 0 || ownershipToken.isEmpty())
     {
@@ -1702,7 +1704,7 @@ if (!bridgePanel) {
             continue;
         control.currentConfigGroup = ["General"];
         if (String(control.readConfig("bootstrapAction", "")) ===
-                "create-circular-free-panel" &&
+                %3 &&
             String(control.readConfig("bootstrapToken", "")) === %2 &&
             Number(control.readConfig("bootstrapPanelId", -1)) === %1) {
             matchingControlId = Number(control.id);
@@ -1716,7 +1718,7 @@ if (!bridgePanel) {
             control.type === "org.archdock.control") {
             control.currentConfigGroup = ["General"];
             if (String(control.readConfig("bootstrapAction", "")) ===
-                    "create-circular-free-panel" &&
+                    %3 &&
                 String(control.readConfig("bootstrapToken", "")) === %2 &&
                 Number(control.readConfig("bootstrapPanelId", -1)) === %1) {
                 currentPanel.remove();
@@ -1727,8 +1729,8 @@ if (!bridgePanel) {
 }
 print("ARCHDOCK_RESULT:" + String(outcome));
 )JS")
-                               .arg(containmentId)
-                               .arg(plasmaScriptStringLiteral(ownershipToken));
+                               .arg(QString::number(containmentId), plasmaScriptStringLiteral(ownershipToken),
+                                    plasmaScriptStringLiteral(action));
     return freePanelRemovalOutcome(evaluatePlasmaScriptResultOptional(script));
 }
 

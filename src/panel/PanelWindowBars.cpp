@@ -7,6 +7,7 @@
 
 #include "PanelWindow.h"
 #include "PanelWindowHelpers.h"
+#include "../model/PanelEdgeSize.h"
 
 #include <KPackage/PackageLoader>
 #include <KPluginMetaData>
@@ -96,10 +97,71 @@ bool PanelWindow::barHosted(const QString &panelId) const
 
 QString PanelWindow::createBar(const QString &edge, const QString &type)
 {
-    return addBar(edge, type, {});
+    return addBar(edge, type, {}, false);
 }
 
-QString PanelWindow::addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen)
+QVariantMap PanelWindow::addEmptyPanel(const QString &edge)
+{
+    if (edge.trimmed().toLower() == QLatin1String("free"))
+        return createFreePanel();
+    if (ArchDock::Updates::UpdateHold::held())
+        return ArchDock::Updates::UpdateHold::refusedChange();
+    if (profileBusy()) return profileRefusedChange();
+    return addEmptyBar(edge, 0);
+}
+
+QVariantMap PanelWindow::createBarFromTemplate(int containmentId, const QString &ownershipToken, const QString &edge)
+{
+    if (ArchDock::Updates::UpdateHold::held())
+        return ArchDock::Updates::UpdateHold::refusedChange();
+    if (profileBusy()) return profileRefusedChange();
+
+    const QString made = m_templateBars.value(ownershipToken);
+    if (!made.isEmpty() && m_panelRegistry.panelIds().contains(made))
+        return {{QStringLiteral("success"), true}, {QStringLiteral("panelId"), made}};
+    const auto refused = [](const QString &errorCode)
+    {
+        qWarning().noquote() << "No bar is added from Plasma's Add Panel menu:" << errorCode;
+        return QVariantMap{{QStringLiteral("success"), false}, {QStringLiteral("errorCode"), errorCode}};
+    };
+    const QString action = QStringLiteral("create-bar-") + edge;
+    const std::optional<int> screen = isNativeDockPanelEdge(edge)
+        ? verifiedFreeTemplateBridgeScreen(containmentId, ownershipToken, action) : std::nullopt;
+    if (!screen)
+        return refused(QStringLiteral("bridge-not-verified"));
+    // It goes first: while it stands it is a panel of Plasma's own, beside
+    // which no bar comes to its edge.
+    if (removeVerifiedFreeTemplateBridge(containmentId, ownershipToken, action)
+        != ArchDock::FreePanelRemovalOutcome::Removed)
+        return refused(QStringLiteral("bridge-not-removed"));
+    const QVariantMap added = addEmptyBar(edge, *screen);
+    if (added.value(QStringLiteral("success")).toBool())
+        m_templateBars.insert(ownershipToken, added.value(QStringLiteral("panelId")).toString());
+    return added;
+}
+
+QVariantMap PanelWindow::addEmptyBar(const QString &edge, int screenIndex)
+{
+    QString refusal;
+    const QString panelId = addBar(edge, QStringLiteral("empty"),
+                                   {{QStringLiteral("screen"), screenIndex},
+                                    {QStringLiteral("screenId"), screenIdForIndex(screenIndex)}},
+                                   false, &refusal);
+    if (!panelId.isEmpty())
+    {
+        showPanelSettings(panelId);
+        return {{QStringLiteral("success"), true}, {QStringLiteral("panelId"), panelId}};
+    }
+    if (refusal.isEmpty())
+        refusal = tr("The panel could not be added. Try again.");
+    showNewPanelPage(edge, refusal);
+    return {{QStringLiteral("success"), false},
+            {QStringLiteral("errorCode"), QStringLiteral("panel-creation-failed")},
+            {QStringLiteral("message"), refusal}};
+}
+
+QString PanelWindow::addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen,
+                            bool broughtBack, QString *refusal)
 {
     // While an update runs nothing is changed (UpdateHold), so the restart
     // that ends it cuts off nothing.
@@ -114,10 +176,11 @@ QString PanelWindow::addBar(const QString &edge, const QString &type, const QVar
         return {};
     }
     // A new panel starts on the first screen.
-    if (const auto refusal = plasmasPanelRefusal(
+    if (const auto inTheWay = plasmasPanelRefusal(
             {}, normalizedEdge, keptScreen.value(QStringLiteral("screen"), 0).toInt(), true))
     {
-        qWarning().noquote() << "No bar is added:" << *refusal;
+        qWarning().noquote() << "No bar is added:" << *inTheWay;
+        if (refusal) *refusal = *inTheWay;
         return {};
     }
     notePlasmaPanelNumbers(ArchDock::PanelNumberStore::Kind::Panel);
@@ -132,7 +195,7 @@ QString PanelWindow::addBar(const QString &edge, const QString &type, const QVar
         return {};
     }
     QString defaultError;
-    if (keptScreen.isEmpty() && !applyPresetDefaultsToNewPanel(panelId, &defaultError))
+    if (!broughtBack && !applyPresetDefaultsToNewPanel(panelId, &defaultError))
         qWarning() << "Could not apply preset defaults to the new bar" << panelId << defaultError;
     scheduleBarRecordsUpdate();
     return panelId;
@@ -246,14 +309,33 @@ bool PanelWindow::showEdgePanelAsBar(const QString &panelId)
     }
     // A panel switched off or removed comes back as it was; only one that
     // has never been a Plasma panel (its recovery never began) becomes a bar.
+    QVariantMap changes;
     if (!barHosted(panelId) && nativePanelId(panelId) < 0 && nativeOwnershipToken(panelId).trimmed().isEmpty()
         && m_panelRegistry.panelValue(panelId, QStringLiteral("nativeRecoveryState")).toString() == QLatin1String("idle")
         && !m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool())
     {
-        if (!m_panelRegistry.updatePanelChecked(panelId, {{QStringLiteral("edgeHost"), QStringLiteral("bar")}}))
-            return false;
+        changes.insert(QStringLiteral("edgeHost"), QStringLiteral("bar"));
     }
+    // A bar saved with the sizes of the edge it was moved from would come up
+    // hundreds of pixels thick.
+    const QVariantMap record = m_panelRegistry.panelSnapshot(panelId);
+    if ((barHosted(panelId) || !changes.isEmpty()) && ArchDock::sizesNeverTurned(record))
+    {
+        changes.insert(QStringLiteral("width"), record.value(QStringLiteral("height")));
+        changes.insert(QStringLiteral("height"), record.value(QStringLiteral("width")));
+    }
+    if (!changes.isEmpty() && !m_panelRegistry.updatePanelChecked(panelId, changes))
+        return false;
     return setPanelVisible(panelId, true);
+}
+
+bool PanelWindow::builtInPanelRemoved(const QString &panelId) const
+{
+    return m_panelRegistry.isBuiltIn(panelId)
+        && !m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool()
+        && (barHosted(panelId) || !nativeOwnershipToken(panelId).trimmed().isEmpty()
+            || m_panelRegistry.panelValue(panelId, QStringLiteral("nativeRecoveryState")).toString()
+                != QLatin1String("idle"));
 }
 
 QList<ArchDock::Bars::BarWidget> PanelWindow::barWidgetsOf(const QString &panelId) const
