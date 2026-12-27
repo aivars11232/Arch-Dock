@@ -55,7 +55,7 @@ uninstalling are in [the installation guide](docs/INSTALL.md).
 ## What it does
 
 **Looks.** Eighteen looks for a panel (glass, crystal, neon, aurora,
-metallic, organic, river, magma, picture…), with 243 real texture pictures
+metallic, organic, river, magma, picture…), with more than 200 real texture pictures
 for the material looks (CC0 photographs of real materials, not drawn noise), glow with its own reach
 and intensity, your own picture as "panelpaper", and relief. **160 panel
 decorations** in families such as gems, stone, precious metals, nature,

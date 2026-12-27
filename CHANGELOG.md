@@ -3,65 +3,87 @@
 ## 0.1.1-59 — 2026-12-27
 
 On Arch Dock's own bars the application menu and the power button become parts
-of the look you wear, and everything on the bar stands inside it.
+of the look the bar wears, and everything on the bar stands inside it.
+
+**What is new**
+
+- **The application menu and the power button are parts of the panel's look**
+  on every bar that wears a decoration or a frame. Choose one in Panel Studio,
+  Panels > Appearance.
+- **The buttons slide along the panel by hand**, on each look in three ways of
+  its own.
+- **The buttons take your own icons, colours and order.**
+- **The clock, the tray and the icons stand inside the look** and grow with it.
+- **A bubble of glass holds the clock and the tray**, so they can be read on
+  any look.
+- **The clock's letters and the symbols come in thirty styles.**
+- **Icons hang from branches, vines and trunks** and swing when you point at
+  them.
+- **Every look is drawn finer**: lines meet, corners are whole, edges smooth.
+- **3D panels are sharp at display scaling.**
+- **Presets show their look on a panel with a decoration.**
+- **KRunner is no longer shown as an app on the dock.**
+- **The Updates page looks for the next update** after one was installed.
 
 **Application menu and power button**
 
-- **They are the end of a lightsaber's handle.** Both stand on the handle as
-  its round end pieces, with Plasma's user switcher if the bar has one, and
+- **On a lightsaber the buttons are the end of the handle.** Both stand on it
+  as its round end pieces, with Plasma's user switcher if the bar has one, and
   nothing else does. The power button is one button: click it and Lock,
   Restart, Shut down and the others come out of it, made like the handle.
-- **Every other look has its own.** Slices of wood hanging from shoots that grow
-  out of the branch, pieces of ice or crystal, a raptor's head, or round ends
-  like a handle's. Within scrolls the scroll grows taller with the buttons that
-  come out. A wand has them in the light at its tip: click the light and it
-  makes them.
-- **Together or one at each end.** Panel Studio, Panels > Appearance: Launcher
-  and power button, and at which end they are. On the panel you can take hold
-  of them and slide them there.
-- **Slide them and the panel plays along.** They go with the pointer from one
-  end to the other, and each look has three ways of its own for that: a hull
-  that swells round the raptor's heads like a wave, coins that roll, leaves
-  that fall, a ship that jumps to warp, a page that turns, a lightsaber that
-  turns round. Panel Studio, Panels > Appearance, Slides like: choose one and
-  the panel shows it once.
-- **Icons ride on a lightsaber's light.** Slide its handle and the icons go into
-  it with the light, the clock and the tray like a drawer, and come out with it
-  the other way once the handle has turned round. They do the same as a blade
-  opens and closes. The application menu and the power button stay on the
+- **Every other decoration has buttons of its own.** Slices of wood hanging
+  from shoots that grow out of the branch, pieces of ice or crystal, a raptor's
+  head, or round ends like a handle's. Within scrolls the scroll grows taller
+  with the buttons that come out. A wand has them in the light at its tip:
+  click the light and it makes them.
+- **Both buttons together, or one at each end.** Panel Studio, Panels >
+  Appearance: Launcher and power button, and at which end they are. On the
+  panel you can take hold of them and slide them there.
+- **The panel plays along as you slide the buttons.** They go with the pointer
+  from one end to the other, and each look has three ways of its own for that:
+  a hull that swells round the raptor's heads like a wave, coins that roll,
+  leaves that fall, a ship that jumps to warp, a page that turns, a lightsaber
+  that turns round. Panel Studio, Panels > Appearance, Slides like: choose one
+  and the panel shows it once.
+- **Icons ride on a lightsaber's light.** Slide its handle and the icons go
+  into it with the light, the clock and the tray like a drawer, and come out
+  with it the other way once the handle has turned round. They do the same as a
+  blade opens and closes. The application menu and the power button stay on the
   handle. Along its light, or off and on again, it is as a twin blade's on its
   way: open at either end, with the two buttons in its middle.
-- **The raptor's heads are the ends of its hull.** The hull grows into them, and
-  so it does wherever they are on their way, past the third one in its middle.
-- **As large as they should be beside the icons.** The buttons are hardly larger
-  than the panel's icons, however thick the look makes the bar, and the clock
-  and the tray stay as large as on any other look.
-- **Your own icons.** Right-click a power button, Choose Icon. The application
-  menu's icon is its own setting; both fill their button and keep their own
-  colours, whatever theme the buttons wear.
-- **Your own colours and order.** Right-click any of them, Colours, Order and
-  Movement of the Buttons: sixteen themes, or a colour for each button and for
-  its symbol; take hold of a row and slide it to change which comes first.
-- **They go with the panel.** Give the panel another colour, material, metal or
-  palette and the pieces of it that are buttons change too. Their symbols turn
-  light or dark where they could not be seen otherwise.
-- **They move.** A button grows, rises, lights up, swings, wobbles, breathes or
-  turns when you point at it, sinks in, bounces, turns, flashes or sends out a
-  ring of light when you click it, and there are five ways for the others to
+- **The raptor's heads are the ends of its hull.** The hull grows into them,
+  and so it does wherever they are on their way, past the third one in its
+  middle.
+- **Buttons as large as they should be beside the icons.** They are hardly
+  larger than the panel's icons, however thick the look makes the bar, and the
+  clock and the tray stay as large as on any other look.
+- **Your own icons on the buttons.** Right-click a power button, Choose Icon.
+  The application menu's icon is its own setting; both fill their button and
+  keep their own colours, whatever theme the buttons wear.
+- **Your own colours and order for the buttons.** Right-click any of them,
+  Colours, Order and Movement of the Buttons: sixteen themes, or a colour for
+  each button and for its symbol; take hold of a row and slide it to change
+  which comes first.
+- **The buttons go with the panel.** Give the panel another colour, material,
+  metal or palette and the pieces of it that are buttons change too. Their
+  symbols turn light or dark where they could not be seen otherwise.
+- **The buttons move.** One grows, rises, lights up, swings, wobbles, breathes
+  or turns when you point at it, sinks in, bounces, turns, flashes or sends out
+  a ring of light when you click it, and there are five ways for the others to
   come out. Each can be chosen, with its speed, or turned off. Those that hang
   from a branch or a vine swing when you point at them.
 - The panel's own lines no longer run across the buttons.
-- **They always have room.** They stand in the look on a bar without icons too,
-  and beside a thick bar on a low screen they are drawn smaller until all of
-  them fit.
-- **On the racing broom** they are on its brush. With one at each end, the gold
-  end of the handle grows and holds the other.
+- **The buttons always have room.** They stand in the look on a bar without
+  icons too, and beside a thick bar on a low screen they are drawn smaller
+  until all of them fit.
+- **The racing broom has the buttons on its brush.** With one at each end, the
+  gold end of the handle grows and holds the other.
 
 **On a bar**
 
-- **The clock, the tray and the icons stand inside the look** and grow with it
-  when you make the bar thicker.
-- **Icons hang from the branches, the vines, the two trunks and the moss**, each
+- The clock, the tray and the icons grow with the look when you make the bar
+  thicker.
+- Icons hang from the branches, the vines, the two trunks and the moss, each
   from a shoot of its own, as the application menu and the power button do. The
   wood is as thick as they ask for and the bar grows with it; the clock and the
   tray stand in it. Point at one and it swings on its twig, then settles (not
@@ -73,9 +95,9 @@ of the look you wear, and everything on the bar stands inside it.
 - **The clock at the end stays on the bar.** Room you left free between two
   widgets gives way when the others need it. The last widget was pushed past
   the bar's end, or the bar grew longer than you had set it.
-- **Panel Studio lists what stands on a bar in the order it stands there**, also
-  after you drag the icons past a widget. The next move in that list put them
-  back.
+- **Panel Studio lists what stands on a bar in the order it stands there**,
+  also after you drag the icons past a widget. The next move in that list put
+  them back.
 - **A widget you uninstall keeps its settings and its place on the bar** and is
   back with both once it is installed again. It lost them. The sign that stands
   for it can be taken off the bar too.
@@ -84,16 +106,17 @@ of the look you wear, and everything on the bar stands inside it.
 - **The plus sign of an empty bar** or edge panel stands inside the look, where
   the first icon will be.
 - Changing a colour of a look on a bar is drawn in about a third of the time.
-- **Panel Studio's list of widgets** shows its one-colour icons in the colour of
-  the text. On a light Plasma theme they were dark on dark.
-- **Widgets know which screen their bar is on.** With two screens a task manager
-  on a bar, set to the windows of its own screen, listed those of both.
-- **The keyboard.** In the list of an app's windows Enter presses the button Tab
-  stands on; it went to another window. In an opened folder only the item Enter
-  opens is lit. Tab goes to the buttons of the window the arrow keys chose.
-- **KRunner is no app on the dock.** While it was open, a panel of open apps
-  showed one more icon without a name. So it was with notifications, other
-  launchers and tool windows a program keeps off the taskbar.
+- **Panel Studio's list of widgets** shows its one-colour icons in the colour
+  of the text. On a light Plasma theme they were dark on dark.
+- **Widgets know which screen their bar is on.** With two screens a task
+  manager on a bar, set to the windows of its own screen, listed those of both.
+- **The keyboard finds the lit item.** In the list of an app's windows Enter
+  presses the button Tab stands on; it went to another window. In an opened
+  folder only the item Enter opens is lit. Tab goes to the buttons of the
+  window the arrow keys chose.
+- While KRunner was open, a panel of open apps showed one more icon without a
+  name. So it was with notifications, other launchers and tool windows a
+  program keeps off the taskbar.
 - **Buttons or a handle slid back by hand** to where they were saved stay there
   while Panel Studio holds another place for them. They went back by
   themselves.
@@ -102,12 +125,12 @@ of the look you wear, and everything on the bar stands inside it.
 
 **A bubble for the clock and the tray**
 
-- **They stand on a bubble of glass**, partly see-through, so they can be read
-  on any look. One bubble round those side by side or one for each; clear,
-  frosted, tinted, dark or light glass; round, rounded, square or cut ends.
-  How much shows through, the shine of its edge, the room in it and its text
-  can be set, or turn it off: Panel Studio, Panels > Widgets.
-- **Like the panel.** The bubble can take after the look instead: rivets on a
+- **The bubble is partly see-through glass**, so the two can be read on any
+  look. One bubble round those side by side or one for each; clear, frosted,
+  tinted, dark or light glass; round, rounded, square or cut ends. How much
+  shows through, the shine of its edge, the room in it and its text can be set,
+  or turn it off: Panel Studio, Panels > Widgets.
+- **A bubble like the panel.** It can take after the look instead: rivets on a
   hull, leaves on a vine, facets on a gem, water, frost, embers, glass panes,
   old parchment.
 - **A thin bar grows to hold them.** Where a look has too little room for the
@@ -116,17 +139,18 @@ of the look you wear, and everything on the bar stands inside it.
 
 **Thirty styles for letters and symbols**
 
-- **The clock, Wi-Fi, Bluetooth, sound, battery, the power buttons and the
-  other symbols** can be drawn in one of thirty styles made for Arch Dock:
-  modern, classic, by hand, as on screens, from the future and playful ones.
-  Letters, digits and symbols belong together, and light and shadow make them
-  stand out like solid things.
-- **Their colours are yours**: as the style is made, like the panel, porcelain,
-  many colours, clear glass, chrome, gold, candy, embers or a colour of your
-  own, and how far they stand out. They turn lighter or darker where they
-  could not be read.
-- **Like the panel** picks the style and the colours that go with the look the
-  bar wears. An app's own coloured icon stays as it is.
+- **Thirty styles made for Arch Dock** for the clock, Wi-Fi, Bluetooth, sound,
+  battery and the other symbols, and for a power button that is not part of a
+  look: modern, classic, by hand, as on screens, from the future and playful
+  ones. Letters, digits and symbols belong together, and light and shadow make
+  them stand out like solid things.
+- **The colours of letters and symbols are yours**: as the style is made, like
+  the panel, porcelain, many colours, clear glass, chrome, gold, candy, embers
+  or a colour of your own, and how far they stand out. They turn lighter or
+  darker where they could not be read.
+- **Letters and symbols like the panel**: this choice picks the style and the
+  colours that go with the look the bar wears. An app's own coloured icon stays
+  as it is.
 
 **Finer drawing**
 
@@ -134,19 +158,19 @@ of the look you wear, and everything on the bar stands inside it.
   round them, into their points, up to a clasp or a shield. Many stopped short,
   ran out past the edge or crossed each other there.
 - **Whole corners.** On triangles, stars and grids every look left a small hole
-  at the inner corners, with lines crossing there, and its tips were many-sided.
-  The two sides now meet in one line, and the tips are round. Vines, ribbons
-  and rows of lights go round the corner with the panel. A spiral's inner end
-  curls on instead of running into its next turn, and with five or ten icons
-  its two ends are no longer joined across it. A grid of one row or column no
-  longer has a slit down its middle.
+  at the inner corners, with lines crossing there, and its tips were
+  many-sided. The two sides now meet in one line, and the tips are round.
+  Vines, ribbons and rows of lights go round the corner with the panel. A
+  spiral's inner end curls on instead of running into its next turn, and with
+  five or ten icons its two ends are no longer joined across it. A grid of one
+  row or column no longer has a slit down its middle.
 - **Pictures stay in place.** On small rings, polygons, stars, spirals and
   Möbius strips a material's picture and grain jumped where one side was
   painted over another. Each side now keeps its own.
 - **Finer edges.** Below 150 % display scaling flat looks are drawn with twice
-  the detail and smoothed, so edges and thin lines are less stepped. Light on
-  a round end or a dome is even all the way round, and the edges of
-  reflections in metal, glass and lacquer are smooth.
+  the detail and smoothed, so edges and thin lines are less stepped. Light on a
+  round end or a dome is even all the way round, and the edges of reflections
+  in metal, glass and lacquer are smooth.
 - **Glows fade out** before the panel's window ends. Candle flames, halos and
   nebulae were cut off with a straight line.
 - **The marble column's scrolls are carved** in its capital, and a tree's
@@ -154,33 +178,34 @@ of the look you wear, and everything on the bar stands inside it.
 - **Patterns run along the panel on every edge.** The marks of quantum waves,
   gilded porcelain and iridescent shells lay across a panel on the left or
   right.
-- **Knot holes are holes**, with a rim of bark round them. On the Old Oak Trunk,
-  the Oak Branch, the Cedar Log and Driftwood they were dark discs lying on the
-  bark. On 3D panels the bark hid them, and the old oak's mushrooms were flat
-  slivers at its sides; both now stand there in full. The small black spikes at
-  the inner side of a round Cedar Log and Driftwood are gone.
+- **Knot holes are holes**, with a rim of bark round them. On the Old Oak
+  Trunk, the Oak Branch, the Cedar Log and Driftwood they were dark discs lying
+  on the bark. On 3D panels the bark hid them, and the old oak's mushrooms were
+  flat slivers at its sides; both now stand there in full. The small black
+  spikes at the inner side of a round Cedar Log and Driftwood are gone.
 - **3D stands wear the panel.** Set to Same as the panel, the stands on round
   trunks, branches, columns, banners and chassis were almost black, some with
   black fins. They have the panel's own surface now, and no fins.
 - **The vine on a leaf ends in the leaf's tip.** It ran out past the leaf, and
   while it moved it was seen twice. The vine itself is finer.
 - **Alien Legend is level.** The whole band ran down to its right end.
-- **Grey and black materials take the colour you choose.** Red on concrete
-  only made it a lighter grey, and polished marble and silver took a quarter to
-  half of it.
+- **Grey and black materials take the colour you choose.** Red on concrete only
+  made it a lighter grey, and polished marble and silver took a quarter to half
+  of it.
 
 **Scaled displays**
 
-- **3D panels are sharp at display scaling.** At 125 to 200 % they were drawn
-  at the size of 100 % and enlarged, so they looked soft. At 100 % nothing
-  changes.
+- At 125 to 200 % 3D panels were drawn at the size of 100 % and enlarged, so
+  they looked soft. At 100 % nothing changes.
 
 **Panel Studio and free panels**
 
-- **A preset tried on a panel with a decoration shows its look.** The
-  decoration lay over it and nothing seemed to change. Cancel brings it back.
+- A preset tried on a panel with a decoration shows its look. The decoration
+  lay over it and nothing seemed to change. Cancel brings it back.
 - **While you try a preset, every choice is taken.** After a change that only
   one look has, another look could not be picked any more.
+- **Every preset can be tried after any other one.** Some were refused on a
+  panel that rests collapsed or that wears a drawn theme.
 - **Less memory after choosing a look.** The pictures of every material you had
   looked at in Panel Studio stayed in memory, up to about 100 MB.
 - **Free panels keep apart** also after you moved or scaled one in 3D. A

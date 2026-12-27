@@ -1013,7 +1013,9 @@ can be pressed for a moment where the new platform's front then covers it
   (`presetPreviewHostGone`), also at the next recovery. While one runs, the
   panel's own icons, seat and bar widgets are refused (`presetTrialRefusal`).
   `PresetApplication::preparePanel` takes a worn `panelDecoration` off, unless
-  the trial's own changes choose one. A refused field is named in
+  the trial's own changes choose one, and the theme where the preset has none.
+  A preset without a renderer tier brings its preview's where its theme cannot
+  be drawn the panel's way. A refused field is named in
   `updateDraft`'s answer (`errorField`), and a way to close that the look does
   not have as `presentation-mechanism-unavailable`; Panel Studio drops those
   changes (`refusedChanges`) and tries the others again.

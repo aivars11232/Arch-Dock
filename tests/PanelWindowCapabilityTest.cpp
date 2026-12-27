@@ -1419,6 +1419,7 @@ private slots:
     void aPanelsIconsStayAsTheyAreDuringATrial();
     void studioSaysWhatATrialIsWhileItLasts();
     void aTrialShowsItsLookAndTakesEveryChoice();
+    void everyPresetFollowsEveryOther();
     void aTrialOverGivesStudioTheSavedPanel();
     void aRemovedPanelLeavesStudio();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
@@ -6798,6 +6799,127 @@ void PanelWindowCapabilityTest::aTrialShowsItsLookAndTakesEveryChoice()
 
     QVERIFY(session->cancel().value("success").toBool());
     QCOMPARE(drawn("panelDecoration").toString(), QStringLiteral("raptor-hull"));
+
+    // A preset that never closes stands open on a panel saved closing, also
+    // one at the side, and Cancel closes it again. Applied, it stays open.
+    const auto resting = [&](const QString &panel) {
+        const auto shown = backend.panelRendererConfiguration(panel);
+        return shown.value("presentationMode").toString() + ' ' + shown.value("collapseMechanism").toString();
+    };
+    const QString side = backend.createBar(QStringLiteral("left"), QStringLiteral("launcher"));
+    for (const auto &[panel, closing] : {std::pair{bar, QStringLiteral("collapse-horizontal")},
+                                         std::pair{bar, QStringLiteral("split")},
+                                         std::pair{side, QStringLiteral("collapse-vertical")}}) {
+        QVariantMap request{{"kind", "panel"}, {"presetId", "mechanical-collapsible-rail"}, {"panelId", panel},
+                            {"newPanel", false}, {"useRecommendedIcons", false}};
+        if (closing == QStringLiteral("split")) {
+            // Only a look brings this one: the preset with the rail does.
+            QVERIFY(session->beginPreview(request).value("success").toBool());
+            QVERIFY(session->applyAsActive().value("success").toBool());
+        } else {
+            const auto saved = backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+                {{"panelDecoration", ""}, {"completeThemeId", ""}, {"presentationMode", "collapsed"}, {"collapseMechanism", closing},
+                 {"collapseAxis", closing == "collapse-vertical" ? "vertical" : "horizontal"}});
+            QVERIFY2(saved.value("success").toBool(), qPrintable(closing + ' ' + saved.value("errorMessage").toString()));
+        }
+        const QString before = resting(panel);
+        QVERIFY2(before.endsWith(closing), qPrintable(before));
+        request["presetId"] = "obsidian-glass-dock";
+        auto trial = session->beginPreview(request);
+        QVERIFY2(trial.value("success").toBool(), qPrintable(closing + ' ' + trial.value("errorCode").toString()));
+        QCOMPARE(resting(panel), QStringLiteral("open open"));
+        QVERIFY(session->cancel().value("success").toBool());
+        QCOMPARE(resting(panel), before);
+        QVERIFY(session->beginPreview(request).value("success").toBool());
+        trial = session->applyAsActive();
+        QVERIFY2(trial.value("success").toBool(), qPrintable(closing + ' ' + trial.value("errorCode").toString()));
+        QCOMPARE(resting(panel), QStringLiteral("open open"));
+    }
+}
+
+// A preset that a new panel takes is taken after any other preset too, and by
+// a panel with another look: what the look before could do, how it was drawn
+// and how it closed, never stands in the way of the next one.
+void PanelWindowCapabilityTest::everyPresetFollowsEveryOther()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(registry && session);
+    const auto endTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    QStringList presets;
+    for (const QFileInfo &file : QDir(QFINDTESTDATA("../data/presets/panels")).entryInfoList({"*.json"}, QDir::Files))
+        if (file.baseName() != QStringLiteral("builtin-panel-presets"))
+            presets.append(file.baseName());
+    QVERIFY(presets.size() >= 14);
+    // Without Plasma a free panel's trial ends at its host, after the look
+    // was looked at. The reason is what counts.
+    const auto tried = [&](const QString &panel, const QString &preset) {
+        const auto result = session->beginPreview({{"kind", "panel"}, {"presetId", preset}, {"panelId", panel},
+                                                   {"newPanel", false}, {"useRecommendedIcons", false}});
+        return result.value("success").toBool() ? QStringLiteral("taken") : result.value("errorCode").toString();
+    };
+    QStringList refused;
+    const auto takesAll = [&](const QString &panel, const QString &worn, const QHash<QString, QString> &fresh) {
+        for (auto it = fresh.cbegin(); it != fresh.cend(); ++it) {
+            const QString answer = tried(panel, it.key());
+            if (session->active())
+                session->cancel();
+            if (answer != it.value())
+                refused.append(worn + " -> " + it.key() + ": " + answer + " for " + it.value());
+        }
+    };
+    const auto freshAnswers = [&](const QString &panel) {
+        QHash<QString, QString> answers;
+        for (const QString &preset : std::as_const(presets)) {
+            // One that is no preset for this kind of panel makes a new panel.
+            const bool edge = panel.startsWith(QStringLiteral("free")) ||
+                !QStringList{"circular-blue-ring", "holographic-semicircle", "octagonal-platform", "orange-arc-dock"}.contains(preset);
+            if (!edge)
+                continue;
+            answers.insert(preset, tried(panel, preset));
+            if (session->active())
+                session->cancel();
+        }
+        return answers;
+    };
+
+    const QString bar = backend.createBar(QStringLiteral("top"), QStringLiteral("launcher"));
+    const auto onABar = freshAnswers(bar);
+    QCOMPARE(onABar.size(), presets.size() - 4);
+    for (auto it = onABar.cbegin(); it != onABar.cend(); ++it)
+        QVERIFY2(it.value() == QStringLiteral("taken"), qPrintable(it.key() + ' ' + it.value()));
+    for (const QString &worn : onABar.keys()) {
+        const QString answer = tried(bar, worn);
+        if (answer != QStringLiteral("taken")) {
+            refused.append("applying " + worn + ": " + answer);
+            continue;
+        }
+        QVERIFY2(session->applyAsActive().value("success").toBool(), qPrintable(worn));
+        takesAll(bar, worn, onABar);
+    }
+
+    const QString free = registry->addFreePanel();
+    const auto onAFreePanel = freshAnswers(free);
+    QCOMPARE(onAFreePanel.size(), presets.size());
+    QStringList looks{"sci-fi-chassis-dark", "ring-platform-blue"};
+    if (ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT)
+        looks.append("mesh-platform-cyan");
+    for (const QString &look : std::as_const(looks)) {
+        const auto worn = registry->themeCandidate(free, look, "complete");
+        QVERIFY2(worn.value("success").toBool(), qPrintable(look));
+        const auto saved = backend.applyPanelSettingsTransaction(free, registry->panelDefinition(free)->settingsRevision,
+            worn.value("values").toMap());
+        QVERIFY2(saved.value("success").toBool(), qPrintable(look + ' ' + saved.value("errorMessage").toString()));
+        takesAll(free, look, onAFreePanel);
+    }
+    QVERIFY2(refused.isEmpty(), qPrintable(refused.join('\n')));
 }
 
 // However a trial ends, Panel Studio then shows the saved settings of the

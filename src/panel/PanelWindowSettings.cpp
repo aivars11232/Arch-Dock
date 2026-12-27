@@ -3002,8 +3002,12 @@ PanelWindow::preparePanelSettingsDraftOn(
             // this panel. A value that stays as it is changes nothing and is
             // retained; only a change to a field the panel does not offer is
             // refused.
-            // (`opened` was opened above, whatever the snapshot says.)
-            if (opened.contains(it.key()) ||
+            // (`opened` was opened above, whatever the snapshot says. Standing
+            // open is no way to close: every look can.)
+            const bool standsOpen = (it.key() == QStringLiteral("presentationMode")
+                                     || it.key() == QStringLiteral("collapseMechanism"))
+                && candidateValues.value(it.key()).toString() == QStringLiteral("open");
+            if (opened.contains(it.key()) || standsOpen ||
                 candidateValues.value(it.key(), field->defaultValue) ==
                     currentValues.value(it.key(), field->defaultValue))
             {

@@ -218,6 +218,15 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
         }
         auto draft = PresetApplication::preparePanel(*snapshot, m_settings.transactionSnapshot(),
             preset, {}, prepared.recommendedIcons, errorCode);
+        // A preset that does not say how it is drawn leaves the panel's way.
+        // Where its theme cannot be drawn that way, it brings its own.
+        if (draft && preset.panel.configuration.surface.rendererTier.isEmpty() &&
+            !m_panelRegistry.resolvePanelCapabilities(draft->candidatePanel).renderer.effectiveTier)
+        {
+            preset.panel.configuration.surface.rendererTier = preset.preview.rendererTier;
+            draft = PresetApplication::preparePanel(*snapshot, m_settings.transactionSnapshot(),
+                preset, {}, prepared.recommendedIcons, errorCode);
+        }
         if (!draft) return std::nullopt;
         prepared.draft = *draft;
     }
@@ -1032,6 +1041,12 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
             for (const QVariant &value : panelSettingsEditorFields(candidate,
                      m_panelRegistry.resolvePanelCapabilities(candidate), QStringLiteral("studio")))
                 active.insert(value.toMap().value(QStringLiteral("key")).toString());
+            // The saved panel's way to close goes with a look that has none:
+            // that the preset stands open is said, not left out.
+            const auto opens = [&after](const QString &key) {
+                return (key == QStringLiteral("presentationMode") || key == QStringLiteral("collapseMechanism"))
+                    && after.value(key).toString() == QStringLiteral("open");
+            };
             for (auto it = after.cbegin(); it != after.cend(); ++it)
             {
                 const auto *field = PanelSettingsSchema::panelDescriptor(it.key());
@@ -1040,11 +1055,15 @@ ArchDock::PresetPreviewSession::Operations PanelWindow::presetAuditionOperations
                 // content. Only the frozen source may supply those dormant
                 // values; unavailable custom edits still pass the editor gate.
                 const bool dormantPresetValue = field && field->editor.isPresented() &&
-                    !active.contains(it.key()) && it.value() == frozenValues.value(it.key());
+                    !active.contains(it.key()) && it.value() == frozenValues.value(it.key()) && !opens(it.key());
                 if (PanelSettingsSchema::isTransactionPanelField(it.key()) && before.value(it.key()) != it.value() &&
                     !dormantPresetValue)
                     changes.insert(it.key(), it.value());
             }
+            // An empty theme is left out of the record: taken off, it is told.
+            for (const QString &key : {QStringLiteral("completeThemeId"), QStringLiteral("panelThemeId")})
+                if (before.contains(key) && !after.contains(key))
+                    changes.insert(key, QString{});
             PanelSettingsTransactionOutcome outcome;
             const auto validated = preparePanelSettingsDraft(prepared.record.panelId, stored->settingsRevision,
                 changes, {}, &outcome);

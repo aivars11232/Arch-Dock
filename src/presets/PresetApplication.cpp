@@ -69,6 +69,9 @@ std::optional<PanelSettingsTransactionDraft> PresetApplication::preparePanel(
     // The preset gives the panel its look, which a decoration the panel wears
     // would cover. One chosen in the trial stays.
     values.insert(QStringLiteral("panelDecoration"), QString{});
+    // So does a preset without a theme: the theme before it goes.
+    if (!values.contains(QStringLiteral("completeThemeId")))
+        values.insert(QStringLiteral("completeThemeId"), QString{});
     // An Edge changed in a trial between a top or bottom edge and a side
     // edge turns the preset's own width and height with it, unless the trial
     // sets them too (PanelEdgeSize.h).
