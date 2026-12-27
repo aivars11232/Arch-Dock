@@ -835,6 +835,30 @@ target_link_libraries(
           Plasma::Plasma
           Plasma::PlasmaQuick
           LayerShellQt::Interface)
+target_compile_definitions(arch-dock-bars PRIVATE
+  ARCHDOCK_BAR_WIDGETS="${CMAKE_INSTALL_FULL_LIBDIR}/arch-dock/bar-widgets")
+
+# The bars' own bell, under the name of Plasma's Notifications widget: a
+# folder of its own, which only the bars' program looks in.
+find_package(KF6CoreAddons REQUIRED)
+set(ARCHDOCK_BAR_BELL_UI main.qml BellSource.qml BellIcon.qml BellList.qml BellEntry.qml QuietSwitch.qml qmldir)
+list(TRANSFORM ARCHDOCK_BAR_BELL_UI PREPEND plasma-bar-bell/ui/)
+add_library(archdock-bar-bell MODULE
+  plasma-bar-bell/BellPlugin.cpp
+  plasma-bar-bell/BellChoice.h
+  plasma-bar-bell/BellChoice.cpp)
+qt_add_resources(archdock-bar-bell archdock-bar-bell-ui
+  PREFIX /qt/qml/plasma/applet/org/archdock/bell
+  BASE plasma-bar-bell/ui
+  FILES ${ARCHDOCK_BAR_BELL_UI})
+target_link_libraries(archdock-bar-bell PRIVATE
+  Qt6::Core Qt6::DBus Qt6::Qml KF6::CoreAddons Plasma::Plasma)
+set_target_properties(archdock-bar-bell PROPERTIES
+  PREFIX "" OUTPUT_NAME org.kde.plasma.notifications
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bar-widgets/plasma/applets")
+add_dependencies(arch-dock-bars archdock-bar-bell)
+install(TARGETS archdock-bar-bell
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/arch-dock/bar-widgets/plasma/applets)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -914,6 +938,20 @@ if(BUILD_TESTING)
             -import ${ARCHDOCK_RENDERING_IMPORT_ROOT}
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_BarView.qml)
   set_tests_properties(bar-view-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # The bars' own bell: which bell they take, and that it hears what Plasma's
+  # desktop, a stand-in on a private bus, tells of notifications.
+  qt_add_executable(bar-bell-test tests/BarBellTest.cpp
+    plasma-bar-bell/BellChoice.h plasma-bar-bell/BellChoice.cpp)
+  target_include_directories(bar-bell-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plasma-bar-bell)
+  target_link_libraries(bar-bell-test PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml KF6::CoreAddons Qt6::Test)
+  target_compile_definitions(bar-bell-test PRIVATE
+    ARCHDOCK_BAR_BELL="$<TARGET_FILE:archdock-bar-bell>"
+    ARCHDOCK_BAR_BELL_UI="file:${CMAKE_CURRENT_SOURCE_DIR}/plasma-bar-bell/ui")
+  add_dependencies(bar-bell-test archdock-bar-bell)
+  add_test(NAME bar-bell-test COMMAND dbus-run-session -- $<TARGET_FILE:bar-bell-test>)
+  set_tests_properties(bar-bell-test PROPERTIES
+    TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
   # Arch Dock's bars, by themselves: where each stands on its edge, and what
   # the backend's list of them says.
@@ -2965,7 +3003,7 @@ if(BUILD_TESTING)
       archdock-input archdock-inputplugin
       archdock-decorations archdock-decorationsplugin
       archdock-decorations3d archdock-decorations3dplugin
-      archdock-integration archdock-integrationplugin)
+      archdock-integration archdock-integrationplugin archdock-bar-bell)
     if(TARGET ${checked_target})
       list(APPEND ARCHDOCK_PRIVATE_CHECK_FILES "$<TARGET_FILE:${checked_target}>")
     endif()

@@ -1,0 +1,5 @@
+singleton BellSource 1.0 BellSource.qml
+BellIcon 1.0 BellIcon.qml
+BellList 1.0 BellList.qml
+BellEntry 1.0 BellEntry.qml
+QuietSwitch 1.0 QuietSwitch.qml

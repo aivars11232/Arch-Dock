@@ -273,7 +273,13 @@ decoration a clock's text can reach the decoration's side edge, Plasma's
 clock drawing no smaller than its smallest font. A bar that fits its content
 and holds nothing yet is shorter than a few long looks (racing broom, raptor
 hull, twin lightsaber), which are cut at it until the first icons are on it;
-the knotted wand's star shines only up to the bar's end. Live window previews in a bar need the installed entry
+the knotted wand's star shines only up to the bar's end. A bar's notification
+bell is Arch Dock's own while Plasma's desktop receives the notifications, as
+Plasma tells them to one program only: it knows those that came since the bars
+started, shows no running file copies, answers no message from its list, and a
+button in the list works only while the application that sent it runs. With no
+bell of Plasma's on the desktop the bars take Plasma's own; for that they start
+again once, about 15 seconds after the change. Live window previews in a bar need the installed entry
 `org.archdock.ArchDock.Bars.desktop`, by which KWin grants the bar host the
 interfaces they use; a bar host run from a build tree runs without them.
 A bar whose dock has stands or holograms, grown or moving icons or a glow

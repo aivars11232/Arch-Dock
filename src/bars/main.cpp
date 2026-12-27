@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QDBusConnection>
 #include <QDebug>
+#include <QFileInfo>
 #include <QQuickWindow>
 #include <QSocketNotifier>
 
@@ -76,6 +77,10 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("arch-dock-bars"));
     app.setDesktopFileName(QStringLiteral("org.archdock.ArchDock.Bars"));
     app.setQuitOnLastWindowClosed(false);
+    // The widgets made for the bars alone (their bell) come before Plasma's of
+    // the same name; a program run from its build folder has them beside it.
+    const QString besideWidgets = app.applicationDirPath() + QStringLiteral("/bar-widgets");
+    app.addLibraryPath(QFileInfo::exists(besideWidgets) ? besideWidgets : QStringLiteral(ARCHDOCK_BAR_WIDGETS));
 
     if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
     {

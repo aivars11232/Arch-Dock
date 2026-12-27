@@ -10,7 +10,7 @@ depends=('glibc' 'gcc-libs' 'qt6-base' 'qt6-declarative'
          'qt6-svg' 'qt6-wayland' 'qt6-5compat' 'kirigami' 'kservice' 'kio'
          'kglobalaccel' 'kglobalacceld' 'libplasma>=6.8' 'plasma-workspace'
          'plasma-desktop' 'kwin' 'layer-shell-qt>=6.8' 'kpackage' 'kconfig' 'plasma5support'
-         'polkit' 'knotifications' 'libarchive' 'openssl')
+         'polkit' 'knotifications' 'libarchive' 'openssl' 'kcoreaddons' 'kitemmodels')
 makedepends=('cmake' 'make' 'gcc' 'pkgconf' 'qt6-quick3d' 'qt6-shadertools' 'onnxruntime-cpu')
 optdepends=('qt6-quick3d: optional true 3D rendering; ordinary renderers work without it'
             'kpipewire: optional live window thumbnails'
