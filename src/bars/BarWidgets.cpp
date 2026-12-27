@@ -206,10 +206,19 @@ BarArrangement reorderedGroups(const BarArrangement &kept, const QStringList &gr
         if (next < standing.size() && standing.contains(place))
             place = standing.at(next++);
 
+    // Parts of a group that moved, with widgets between them, are one again.
     const QStringList moved = movedNames(stood, stand);
+    const auto partOfMoved = [&](const QString &place)
+    {
+        const qsizetype cut = place.indexOf(QLatin1Char('~'));
+        return cut > 0 && standing.contains(place.left(cut)) && (moved.isEmpty() || moved.contains(place.mid(6, cut - 6)));
+    };
+    result.places.removeIf(partOfMoved);
     result.gaps.removeIf([&](const QString &gap)
     {
         const QString place = gap.left(gap.lastIndexOf(QLatin1Char(':')));
+        if (partOfMoved(place))
+            return true;
         return moved.isEmpty() ? standing.contains(place)
                                : std::any_of(moved.cbegin(), moved.cend(),
                                              [&](const QString &group) { return place == placeOf(group); });

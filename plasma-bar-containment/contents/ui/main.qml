@@ -68,6 +68,86 @@ ContainmentItem {
         return lengths
     }
     onGroupIdsChanged: syncGroups()
+    // A widget put between two icons of a group parts it: the group goes on
+    // behind it under a name of its own, "<segment>~<the icon it starts with>"
+    // (PanelScene.barCuts).
+    readonly property var groupCuts: arrangement.filter(token => token.startsWith("group:") && token.includes("~"))
+        .map(token => token.slice(6))
+    Binding {
+        when: root.dockApplet !== null
+        target: root.dockApplet
+        property: "barCuts"
+        value: root.groupCuts
+        restoreMode: Binding.RestoreNone
+    }
+    // The icons of each group as they stood last, and those the parts are to
+    // start with once an icon that was dragged has its new place.
+    property var iconsStood: ({})
+    property var headsWanted: null
+    // (A moment later: the dock works its groups out from what this sets.)
+    onDockGroupsChanged: Qt.callLater(root.followIcons)
+    // With the icon it started with gone, a part starts with the next in it.
+    // One that has none left waits for its icon to come back.
+    function followIcons() {
+        const stand = {}, all = []
+        for (const group of dockGroups) {
+            stand[group.id] = group.icons || []
+            all.push(...stand[group.id])
+        }
+        if (!all.length)
+            return
+        const heads = {}
+        if (headsWanted && headsWanted.order !== all.join("\n")) {
+            Object.assign(heads, headsWanted.heads)
+            headsWanted = null
+        }
+        for (const part of groupCuts) {
+            const next = part in heads || part in stand ? undefined : (iconsStood[part] || []).find(icon => all.includes(icon))
+            if (next !== undefined)
+                heads[part] = next
+        }
+        iconsStood = stand
+        startParts(heads)
+    }
+    // Lets parts start with other icons ({ <part>: <icon> }), "" for one that
+    // has none any more and is let go.
+    function startParts(heads) {
+        const named = place => {
+            const part = place.slice(6)
+            return !place.startsWith("group:") || !(part in heads) ? place
+                : heads[part] === "" ? "" : "group:" + part.split("~")[0] + "~" + encodeURIComponent(heads[part])
+        }
+        const places = arrangement.map(named).filter((place, k, all) => place !== "" && all.indexOf(place) === k)
+        if (places.join(";") === arrangement.join(";"))
+            return
+        const gaps = String(Plasmoid.configuration.AppletGaps || "").split(";").filter(gap => gap.length > 0)
+            .map(gap => [named(gap.slice(0, gap.lastIndexOf(":"))), gap.slice(gap.lastIndexOf(":"))]).filter(gap => gap[0] !== "")
+        Plasmoid.configuration.AppletGaps = gaps.map(gap => gap.join("")).join(";")
+        Plasmoid.configuration.Arrangement = places.join(";")
+        Plasmoid.configuration.writeConfig()
+    }
+    Connections {
+        target: root.dockApplet
+        ignoreUnknownSignals: true
+        // An icon was dragged from one part to another; `ordered`: its place
+        // among the icons is still to change.
+        function onBarPartsStart(heads, ordered) {
+            headsForgotten.stop()
+            root.headsWanted = null
+            if (!ordered) {
+                root.startParts(heads)
+                return
+            }
+            root.headsWanted = { heads: heads, order: root.dockGroups.reduce((all, group) => all.concat(group.icons || []), []).join("\n") }
+            headsForgotten.start()
+        }
+    }
+    // Arch Dock may refuse the icon its new place.
+    Timer {
+        id: headsForgotten
+        interval: 3000
+        onTriggered: root.headsWanted = null
+    }
     // The gap between the dock's icons, and the dock's own room before its
     // first icon: a group keeps them where it follows something, or is first.
     readonly property real iconGap: dockApplet && dockApplet.barIconGap !== undefined
@@ -95,6 +175,7 @@ ContainmentItem {
     onGroupPlacesChanged: Qt.callLater(root.pushGroupPlaces)
     onDockAppletChanged: {
         Qt.callLater(root.pushGroupPlaces)
+        Qt.callLater(root.pushHoldsWidgets)
         root.queueWidgetPlaces()
     }
     function pushGroupPlaces() {
@@ -288,6 +369,17 @@ ContainmentItem {
             return root.glassParts(before, after) ? 2 * root.glassRoom + root.glassBetween : 0
         return own || next ? root.glassRoom + (before && !before.spacer && !after.spacer ? root.glassBetween : 0) : 0
     }
+    // The least free room each in the row keeps before it, in the row's order.
+    // A widget between two of a group's icons stands as far from the one before
+    // it as from the one after it, which keeps an icon gap (`leadOf`).
+    function leastRoom(slots, k) {
+        if (k === 0)
+            return 0
+        const slot = slots[k], before = slots[k - 1], segment = own => own.token.split("~")[0]
+        const amongIcons = before.group && !slot.group && !slot.spacer
+            && slots.slice(k + 1).some(next => next.group && segment(next) === segment(before))
+        return root.glassGap(before, slot) + (amongIcons ? root.iconGap : 0)
+    }
     // Whether what is in the row stands as on a bar that runs from its end back:
     // the row is laid out a moment after the bar was turned round.
     function rowStandsBack() {
@@ -478,12 +570,12 @@ ContainmentItem {
     // bar has to be for that (0: as deep as it was set): the bar host makes it
     // so.
     readonly property bool holdsWidgets: Array.from(row.children).some(child => child.standsInLook === true && child.visible && !child.dying)
-    Binding {
-        when: root.dockApplet !== null && root.dockApplet.barHasWidgets !== undefined
-        target: root.dockApplet
-        property: "barHasWidgets"
-        value: root.holdsWidgets
-        restoreMode: Binding.RestoreNone
+    // (Told to the dock a moment later: its answer decides which widgets stand
+    // on the look's start piece, and those do not count here.)
+    onHoldsWidgetsChanged: Qt.callLater(root.pushHoldsWidgets)
+    function pushHoldsWidgets() {
+        if (root.dockApplet && root.dockApplet.barHasWidgets !== undefined)
+            root.dockApplet.barHasWidgets = root.holdsWidgets
     }
     readonly property real wantedThickness: dockApplet && dockApplet.barThicknessWanted !== undefined
         ? Math.max(0, Number(dockApplet.barThicknessWanted)) : 0
@@ -864,7 +956,7 @@ ContainmentItem {
         }
         const gaps = saved.slice()
         // The free room before one holds the glass round it too.
-        const least = k => k > 0 ? root.glassGap(shown[k - 1], shown[k]) : 0
+        const least = k => root.leastRoom(shown, k)
         const laid = function() {
             const room = Object.assign({}, left)
             let before = 0
@@ -2263,6 +2355,25 @@ ContainmentItem {
     // is outlined, its widgets are dragged along it, and a widget dragged
     // from Plasma's widget window is dropped onto it.
     readonly property bool editing: Plasmoid.corona ? Plasmoid.corona.editMode : false
+    // Where a group of icons (`span`: where it stands) parts for `moving` with
+    // the pointer over it: between the two of them nearest the pointer, unless
+    // an end of the group is nearer.
+    function borderUnder(moving, span, pointer) {
+        const group = !span || !span.slot.group || (moving && moving.group) || root.dockGroups.length > 15 ? undefined
+            : root.dockGroups.find(group => "group:" + group.id === span.slot.token)
+        if (!group)
+            return null
+        const long = Number(group.length)
+        let best = null, away = Math.min(Math.abs(pointer - span.start), Math.abs(span.start + long - pointer))
+        for (const border of group.borders || []) {
+            const at = span.start + border.at
+            if (Math.abs(pointer - at) < away) {
+                best = { at: at, part: "group:" + border.part, of: span.slot.token }
+                away = Math.abs(pointer - at)
+            }
+        }
+        return best
+    }
     // Where a widget dropped at `point` goes: how many of the bar's widgets
     // stand before it, and where along the bar the line between them is.
     function dropPlace(point) {
@@ -2295,8 +2406,9 @@ ContainmentItem {
         for (let k = index; k < spans.length && next < 0; ++k)
             if (spans[k].slot.plasmaApplet)
                 next = root.appletOrder.indexOf(String(spans[k].slot.plasmaApplet.id))
+        const border = root.borderUnder(null, spans.find(span => along >= span.start && along < span.end), along)
         return { index: next >= 0 ? next : root.appletOrder.length,
-                 at: index === 0 && spans.length > 0 && isFinite(spans[0].start)
+                 at: border ? border.at : index === 0 && spans.length > 0 && isFinite(spans[0].start)
                      ? spans[0].start : index === spans.length ? before : (before + after) / 2 }
     }
 
@@ -2390,7 +2502,7 @@ ContainmentItem {
         // the row will then draw what comes before; what already stands there
         // with the room it keeps, keeps that.
         const freeRooms = function(sequence, capHeld) {
-            const rooms = {}
+            const rooms = {}, slots = sequence.map(span => span.slot)
             let before = 0
             sequence.forEach((span, k) => {
                 const slot = span.slot
@@ -2401,7 +2513,7 @@ ContainmentItem {
                 const drawn = own => before + own + (root.flipped ? root.wholeRoom(own + length) - own - length : 0)
                 const beside = slot.filler || (k > 0 && sequence[k - 1].slot.filler)
                 // (The glass round either takes some of it.)
-                const least = k > 0 ? root.glassGap(sequence[k - 1].slot, slot) : 0
+                const least = root.leastRoom(slots, k)
                 let room = beside ? 0 : kept[slot.token] || 0
                 if (!beside && Math.abs(drawn(lead + Math.max(room, least)) - span.start) > 0.5)
                     room = drawn(lead + least) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
@@ -2424,7 +2536,8 @@ ContainmentItem {
             const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
                 && (k === 0 || sequence[k - 1].slot.place < span.slot.place))
             // (The glass's own room, which none gives up, is not free.)
-            const free = sequence.filter((span, k) => rooms[span.slot.token] > (k > 0 ? root.glassGap(sequence[k - 1].slot, span.slot) : 0)).pop()
+            const slots = sequence.map(span => span.slot)
+            const free = sequence.filter((span, k) => rooms[span.slot.token] > root.leastRoom(slots, k)).pop()
             if (free && !stays) {
                 let rest = held.room
                 const from = sequence.indexOf(free) + 1
@@ -2468,6 +2581,12 @@ ContainmentItem {
             && !spans.some(span => start < span.end + roomBetween(span.slot, moving) - 0.5
                 && start + size > span.start - roomBetween(moving, span.slot) + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
+        const border = root.borderUnder(moving, under, pointer)
+        if (border) {
+            const parted = spans.map(span => span.slot)
+            parted.splice(spans.indexOf(under) + 1, 0, moving)
+            return { free: false, sequence: parted, gaps: asSaved, at: border.at, parts: border }
+        }
         let start = root.nearEnd(onPiece ? moving.startPiece : moving) + shift
         if (under) {
             start = pointer < (under.start + under.end) / 2 ? under.start - roomBetween(moving, under.slot) - size
@@ -2684,6 +2803,42 @@ ContainmentItem {
         }
         return { tokens: tokens, gaps: gaps }
     }
+    // The places along the bar with a group parted for the moved widget
+    // (`borderUnder`), and with parts of one that have nothing left between
+    // them, and no free room, as one again. Those it was taken out from between
+    // close up; what is behind them stays where it is, if all else did.
+    function withParts(tokens, gaps, moving, border, stay) {
+        const parts = root.dockGroups.map(group => "group:" + group.id)
+        const stands = token => parts.includes(token) || token === moving.token
+            || Array.from(row.children).some(slot => slot.token === token && !slot.takesNoRoom && !root.pieceSlots.includes(slot))
+        const stood = root.sequence.filter(stands), from = stood.indexOf(moving.token)
+        let places = tokens
+        if (border) {
+            places = tokens.filter(token => token !== border.part)
+            places.splice(places.indexOf(moving.token) + 1, 0, border.part)
+            parts.splice(parts.indexOf(border.of) + 1, 0, border.part)
+            gaps[border.part] = 0
+        }
+        let last = "", left = 0
+        return places.filter(token => {
+            if (!stands(token))
+                return true
+            const free = Number(gaps[token] || 0)
+            const joins = token.includes("~") && last !== "" && parts.indexOf(last) === parts.indexOf(token) - 1
+                && last.split("~")[0] === token.split("~")[0]
+                && (!(free > 0) || (from > 0 && stood[from - 1] === last && stood[from + 1] === token))
+            if (joins) {
+                parts.splice(parts.indexOf(token), 1)
+                left += stay ? free : 0
+            } else {
+                if (left > 0)
+                    gaps[token] = free + left
+                left = 0
+                last = token
+            }
+            return !joins
+        })
+    }
     // Keeps where a moved widget or group landed: the arrangement along the
     // bar, everything's free room, and the order in the bar's record, which has
     // all in one row, the dock once: where its first icons stand. The settings
@@ -2697,7 +2852,8 @@ ContainmentItem {
             dockApplet.changeBarEnds()
             return
         }
-        const placed = root.withPieces(moving, plan, arrived), tokens = placed.tokens, gaps = placed.gaps
+        const placed = root.withPieces(moving, plan, arrived), gaps = placed.gaps
+        const tokens = root.withParts(placed.tokens, gaps, moving, plan.parts, plan.stay)
         const entries = []
         for (const token of tokens)
             if (Number(gaps[token] || 0) > 0)

@@ -1503,6 +1503,63 @@ TestCase {
         tryVerify(function() { return Math.abs(bar.barHiltAt - from) < 1 }, 1000)
     }
 
+    // Widgets put between the icons of a bar part them: each part is a group
+    // the bar gives a place of its own, in the same look, and no icon leaves its
+    // segment. Where the row can be parted is half way between two icons.
+    function test_aBarsIconsPartRoundWidgets_data() {
+        return [{ tag: "flat", more: ({}) }, { tag: "down a side", more: { barVertical: true, screenEdge: "right" }, own: { layout: "vertical" } },
+                { tag: "a decoration", more: ({}), own: { panelDecoration: "oak-branch" } }]
+    }
+    function test_aBarsIconsPartRoundWidgets(data) {
+        const bar = createScene(Object.assign({ panelDefinition: definition(data.own || ({})), orderedEntries: row(6), surfaceSpanBefore: 100,
+                                                surfaceSpanAfter: 300, surfaceSpanThickness: 76 }, data.more))
+        verify(waitForRendering(bar))
+        const names = bar.orderedEntries.map(function(entry) { return String(entry.id || entry.appId) })
+        const along = function(index) { const rect = bar.entryRects[index]; return bar.barVertical ? rect.y + rect.height / 2 : rect.x + rect.width / 2 }
+        compare(bar.barGroups.length, 1)
+        const whole = bar.barGroups[0], pitch = along(1) - along(0)
+        verify(pitch > 0)
+        compare(whole.icons, names)
+        compare(whole.borders.length, 5)
+        whole.borders.forEach(function(border, k) {
+            compare(border.part, "main~" + encodeURIComponent(names[k + 1]))
+            fuzzyCompare(border.at, (k + 0.5) * pitch + (whole.length - 5 * pitch) / 2, 0.6)
+        })
+        const part = whole.borders[2].part
+        bar.barCuts = [part, "main~gone"]
+        compare(bar.barGroups.map(function(group) { return group.id }), ["main", part])
+        compare(bar.barGroups.map(function(group) { return group.icons.length }), [3, 3])
+        fuzzyCompare(bar.barGroups[0].length, bar.barGroups[1].length, 0.6)
+        const places = { main: 120 }
+        places[part] = 420
+        bar.segmentPlaces = places
+        tryVerify(function() { return Math.abs(along(3) - along(0) - 300) < 1 }, 2000)
+        fuzzyCompare(along(2) - along(0), 2 * pitch, 0.6)
+        fuzzyCompare(along(5) - along(3), 2 * pitch, 0.6)
+        verify(bar.surfaceSpanned)
+        compare(bar.orderedEntries.filter(function(entry) { return String(entry.segmentId || "main") !== "main" }).length, 0)
+        // Nothing between them any more: one row again.
+        bar.barCuts = []
+        compare(bar.barGroups.length, 1)
+        // On a panel that is no bar there is nothing to part.
+        const free = createScene({ panelDefinition: definition(), orderedEntries: row(6), barCuts: [part] })
+        verify(!free.segmentedScene)
+    }
+
+    // A look spans a bar because the bar has a depth, not because of where the
+    // scene stands in it: that follows from the icons, whose size is the look's.
+    function test_aLookSpansABarByItsDepthAlone() {
+        const bar = createScene({ panelDefinition: definition({ panelDecoration: "twin-plasma-blade", panelDecorationAnimation: false }),
+                                  orderedEntries: row(6), surfaceSpanBefore: 100, surfaceSpanAfter: 300 })
+        verify(!bar.surfaceSpanned)
+        bar.surfaceSpanThickness = 76
+        verify(bar.surfaceSpanned)
+        verify(bar.barFit !== null)
+        bar.surfaceSpanBefore = 0
+        bar.surfaceSpanAfter = 0
+        verify(bar.surfaceSpanned)
+    }
+
     // The panel drawn along an Arch Dock bar keeps the bar's widgets inside
     // it: clear of the flat band's round ends and inside its sides. How
     // light it is drawn is measured from the drawing, for the widgets' text.

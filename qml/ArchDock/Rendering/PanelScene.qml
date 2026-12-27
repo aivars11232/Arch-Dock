@@ -406,7 +406,7 @@ Item {
     // the widgets ask for. Parting a group changes none of it, though it
     // changes where everything stands and may make the bar longer.
     readonly property string barHiltContent: inBar && middleHilt ? JSON.stringify([
-        barSetLength, (orderedEntries || []).map(function(entry) { return String(entry.segmentId || "") }),
+        barSetLength, (laidEntries || []).map(function(entry) { return String(entry.segmentId || "") }),
         iconSize * layoutScale, iconSpacing, hiltHalfLength(iconSize * layoutScale),
         (barWidgetSpans || []).map(function(span) { return Math.round(Number(span[2]) || 0) })]) : ""
     onBarHiltContentChanged: Qt.callLater(placeBarHilt)
@@ -1545,8 +1545,17 @@ Item {
     readonly property bool editModeActive:
         Boolean(runtimeState ? runtimeState.editMode : false)
     readonly property var segmentDefinitions: settings.segments || []
-    readonly property bool segmentedScene:
-        resolvedRendererTier === "procedural2d"
+    // Set by a bar: the parts its row of icons has with widgets between them
+    // (LayoutEngine.partedRow), and the segments and icons as they are laid out
+    // for that.
+    property var barCuts: []
+    readonly property var partedRow: inBar && barCuts && barCuts.length > 0
+        && ["horizontal", "vertical", "adaptive"].includes(layoutPath) && ["procedural2d", "skinned2d"].includes(String(resolvedRendererTier))
+        ? LayoutEngine.partedRow(segmentDefinitions, orderedEntries || [], barCuts, String(resolvedRendererTier) === "skinned2d") : null
+    readonly property var laidSegments: partedRow ? partedRow.segments : segmentDefinitions
+    readonly property var laidEntries: partedRow ? partedRow.entries : orderedEntries
+    readonly property bool segmentedScene: partedRow !== null
+        || resolvedRendererTier === "procedural2d"
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
         && (segmentDefinitions.length > 1 || segmentDefinitions.some(function(segment) {
             return ![undefined, "inherited"].includes(segment.background)
@@ -1570,7 +1579,7 @@ Item {
     function edgeLookLengthAt(fit) {
         const padding = Math.max(0, fitPadding), scale = layoutScale * lookIconFit * fit
         const row = segmentedScene ? LayoutEngine.segmentGeometry(
-            segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing, scale,
+            laidSegments, laidEntries, layoutPath, iconSize, iconSpacing, scale,
             padding, verticalLayout, layoutAngle, pathOrientation, geometryCompatibilityProfile,
             placementEdge, segmentPlaces, edgeSmallestPlace(fit), segmentHiltAt(scale), seatedIndex, runsBack).geometry
             : LayoutEngine.metrics(layoutPath, rowEntryCount, iconSize, iconSpacing, scale,
@@ -1623,7 +1632,7 @@ Item {
     readonly property real edgeLengthShort: edgeLengthFit < 1
         ? Math.max(0, edgeLookLength - edgeLookLengthAt(edgeLengthFit)) : 0
     readonly property var segmentLayout: segmentedScene ? LayoutEngine.segmentGeometry(
-        segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
+        laidSegments, laidEntries, layoutPath, iconSize, iconSpacing,
         layoutScale * lookIconFit * edgeLengthFit, layoutPadding, verticalLayout, layoutAngle,
         pathOrientation, geometryCompatibilityProfile, normalEdge, segmentPlaces,
         edgeSmallestPlace(edgeLengthFit), segmentHiltAt(layoutScale * lookIconFit * edgeLengthFit), seatedIndex,
@@ -2487,7 +2496,7 @@ Item {
         if (!segmentedScene)
             return [barGroup("main", rowRects, null)]
         const packed = LayoutEngine.segmentGeometry(
-            segmentDefinitions, orderedEntries, layoutPath, iconSize, iconSpacing,
+            laidSegments, laidEntries, layoutPath, iconSize, iconSpacing,
             layoutScale * lookIconFit, layoutPadding, verticalLayout, layoutAngle,
             pathOrientation, geometryCompatibilityProfile, placementEdge, undefined, undefined,
             segmentHiltAt(layoutScale * lookIconFit), seatedIndex)
@@ -2507,9 +2516,9 @@ Item {
         const room = segmentedScene && id !== barHiltGroup ? 0 : hiltRoomAt(scale)
         const own = (indices ? indices.map(function(index) { return rects[index] }) : rects)
             .filter(function(rect) { return rect && rect.x > -1000 })
-        const segment = segmentedScene ? segmentDefinitions.filter(function(own) { return String(own.id) === id })[0] : null
+        const segment = segmentedScene ? laidSegments.filter(function(own) { return String(own.id) === id })[0] : null
         const spacing = segment && Number(segment.spacing) >= 0 ? Number(segment.spacing) : iconSpacing
-        const icons = { count: own.length, slot: (iconSize + spacing) * scale }
+        const icons = Object.assign({ count: own.length, slot: (iconSize + spacing) * scale }, barGroupIcons(id, rects, indices))
         if (!(room > 0) || !own.length) return Object.assign({ id: id, length: length }, icons)
         const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width"
         const middle = function(rect) { return Number(rect[along]) + Number(rect[size]) / 2 }
@@ -2518,6 +2527,20 @@ Item {
         const at = next ? (middle(last) + middle(next)) / 2 : middle(last) + room / 2
         return Object.assign({ id: id, length: next ? length : length + room, hiltAt: at - Number(own[0][along]),
                                hiltAlone: !next, hiltExtra: next ? Math.max(0, room - icons.slot) : room }, icons)
+    }
+    // Its icons by id, in their order, and where between two of them something
+    // else can be put: how far from the side of the first (whichever way the
+    // row runs), and the part of it that then goes on behind that (`barCuts`).
+    function barGroupIcons(id, rects, indices) {
+        const along = barVertical ? "y" : "x", size = barVertical ? "height" : "width", segment = id.split("~")[0]
+        const own = (indices || rects.map(function(rect, index) { return index })).filter(function(index) {
+            return rects[index] && rects[index].x > -1000 && orderedEntries[index] }).sort(function(a, b) { return a - b })
+        const idOf = function(index) { return String(orderedEntries[index].id || orderedEntries[index].appId || "") }
+        const middle = function(index) { return Number(rects[index][along]) + Number(rects[index][size]) / 2 }
+        return { icons: own.map(idOf), borders: own.slice(1).map(function(index, k) {
+            return { at: Math.abs((middle(own[k]) + middle(index)) / 2 - middle(own[0])) + Number(rects[own[0]][size]) / 2,
+                     part: segment + "~" + encodeURIComponent(idOf(index)) }
+        }) }
     }
     // How far the icons in `rects` (those at `indices`, or all) reach along
     // the bar, from the first to the end of the last.
@@ -2568,9 +2591,11 @@ Item {
     // Along a bar the surface spans the bar in segments too: the segments
     // are the groups of icons the bar lays out among its widgets, under the
     // one look drawn along the whole bar.
-    readonly property bool surfaceSpanned: (surfaceSpanBefore > 0 || surfaceSpanAfter > 0 || surfaceSpanThickness > 0)
+    // (Told by the bar's depth alone: how far it reaches past this scene
+    // follows from where its groups stand, which follow from the look's icons.)
+    readonly property bool surfaceSpanned: inBar
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
-        && (!segmentedScene || inBar) && !bakedMetadataUsable && resolvedRendererTier !== "true3d"
+        && !bakedMetadataUsable && resolvedRendererTier !== "true3d"
     // A skin along a bar is drawn whole, its ends and rims as deep as the
     // bar, its middle stretched between them; the icons stand in its content
     // region, drawn smaller where they would not fit it.
@@ -3996,7 +4021,7 @@ Item {
             // The segment's icon in a decoration's seat holds it open too,
             // though it has no place in it.
             entryHovered: {
-                const entry = root.orderedEntries[Number(root.runtimeState.hoveredEntry ?? -1)]
+                const entry = root.laidEntries[Number(root.runtimeState.hoveredEntry ?? -1)]
                 return entry !== undefined && String(entry.segmentId || "main") === String(run.id)
             }
             motionCatalog: root.motionCatalog
@@ -4032,7 +4057,7 @@ Item {
 
     function segmentItemForEntry(index) {
         if (!segmentedScene) return null
-        const owner = String((orderedEntries[index] || {}).segmentId || "main")
+        const owner = String((laidEntries[index] || {}).segmentId || "main")
         for (let i = 0; i < segmentRepeater.count; ++i) {
             const item = segmentRepeater.itemAt(i)
             if (item && item.definition.id === owner) return item

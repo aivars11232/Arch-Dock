@@ -1045,6 +1045,36 @@ function entryGeometry(layout, index, count, rawGeometry, angle, polygonSides,
 // as an ordinary panel. Entries already carry backend-validated segment IDs.
 // `skip`: the index of an entry that stands elsewhere (in a decoration's
 // seat); no place is laid out for it and it has no output.
+// A bar's row of icons where widgets stand between them. `cuts` names the parts
+// that go on behind one: "<segment>~<the icon it starts with>". Each is laid out
+// as a segment of its own, like the one it is part of, which keeps what comes
+// before; the icons still belong to that one. `whole`: the look has all icons
+// in one row, whatever segments they are in. Null with nothing parted.
+function partedRow(segments, entries, cuts, whole) {
+    const head = function(entry) { return "~" + encodeURIComponent(String(entry.id || entry.appId || "")); };
+    const of = function(entry) { return whole ? "main" : String(entry.segmentId || "main"); };
+    const own = (!whole && segments && segments.length ? segments.slice(0, 16) : [{ id: "main" }])
+        .sort(function(a, b) { return Number(a.order || 0) - Number(b.order || 0); });
+    const laid = [], names = entries.map(of), left = (cuts || []).slice(0, 16 - own.length);
+    for (const segment of own) {
+        const id = String(segment.id);
+        let part = id;
+        laid.push(Object.assign({}, segment, { order: laid.length }));
+        entries.forEach(function(entry, i) {
+            if (of(entry) !== id) return;
+            const found = left.findIndex(function(cut) {
+                return whole ? cut.slice(cut.indexOf("~")) === head(entry) : cut === id + head(entry); });
+            if (found >= 0) {
+                part = left.splice(found, 1)[0];
+                laid.push(Object.assign({}, segment, { id: part, order: laid.length }));
+            }
+            names[i] = part;
+        });
+    }
+    return laid.length === own.length ? null
+        : { segments: laid, entries: entries.map(function(entry, i) { return Object.assign({}, entry, { segmentId: names[i] }); }) };
+}
+
 function segmentGeometry(segments, entries, layout, size, spacing, scale,
                          padding, vertical, angle, orientation, profile, edge,
                          places, smallest, hilt, skip, back) {

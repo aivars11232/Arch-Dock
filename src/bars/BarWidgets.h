@@ -47,7 +47,8 @@ QStringList barWidgetEntries(const QList<BarWidget> &widgets);
 // How a bar stands arranged, as its containment keeps it in its settings
 // AppletOrder, Arrangement, AppletGaps and GroupOrder: what it holds in its
 // record's order, the places along it, once anything on it was dragged, of
-// its widgets and of its dock's groups of icons ("group:<id>"), the free room
+// its widgets and of its dock's groups of icons ("group:<id>", and
+// "group:<id>~<icon>" for one that goes on behind a widget), the free room
 // kept before them ("<place>:<pixels>"), and the ids of the dock's groups in
 // its record's order. The widgets and the dock go by one name each in the
 // first three: their applet ids there, their keys while the bar is away.

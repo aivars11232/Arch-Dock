@@ -105,6 +105,17 @@ PlasmoidItem {
     // start and the look's end lands on the bar's end, not past it.
     readonly property real barGroupLead: barScene ? Number(barScene.barGroupsStart || 0) : 0
     property var barGroupPlaces: ({})
+    // Set by the bar: the parts its groups of icons have where widgets stand
+    // between them (PanelScene). Told to it: which icon each part starts with
+    // now that one was dragged from one to another ({ <part>: <icon>, "" for
+    // none }), and whether that one's place among the icons changes too.
+    property var barCuts: []
+    signal barPartsStart(var heads, bool ordered)
+    function moveAmongParts(movedId, targetId, beforeId) {
+        const heads = FreeEntryPolicy.partHeads(barGroups, movedId, targetId, beforeId)
+        if (Object.keys(heads).length > 0)
+            barPartsStart(heads, beforeId !== null)
+    }
     // Read by the bar: where a blade of light's hilt lies along it ([from, to],
     // null for none), which its icons start after when it is at the bar's
     // start and on which its widgets stand light, the hilt being dark metal.
@@ -2398,6 +2409,7 @@ PlasmoidItem {
                         : Number(decorationAlongRoom.offsetY || 0) + rowShift.y + (root.vertical ? representation.growthShift : 0)
                     barVertical: root.vertical
                     segmentPlaces: root.drawsBarSurface ? (root.barGroupPlaces || ({})) : ({})
+                    barCuts: root.drawsBarSurface ? root.barCuts : []
                     barGlassPlaces: root.drawsBarSurface ? root.barGlassPlaces || [] : []
                     barHasWidgets: root.drawsBarSurface && root.barHasWidgets
                     barEmptyRoom: emptyHint.signs
@@ -2945,6 +2957,7 @@ PlasmoidItem {
             acceptDrops: root.configuration.acceptDrops
             invoke: root.invokeEntry
             reorder: root.reorderEntry
+            moveAmongParts: root.moveAmongParts
             setFolderView: root.setFolderView
             pinUrls: root.pinDroppedUrls
             setHoveredIndex: function(value) { root.hoveredIndex = value }

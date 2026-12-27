@@ -212,6 +212,22 @@ private slots:
         QCOMPARE(now.gaps, list("3:20"));
     }
 
+    // A group with a widget between its icons is in parts, which stay where they
+    // are until that group moves: then it is one again.
+    void aPartedGroupThatMovesIsOneAgain()
+    {
+        const auto list = [](const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' ')); };
+        const BarArrangement kept{list("1 2 3"), list("group:a 3 group:a~x%3Ay group:b 1"),
+                                  list("group:a~x%3Ay:20 1:10"), list("a b")};
+        QCOMPARE(reorderedGroups(kept, list("a b c"), QStringLiteral("2")).places, kept.places);
+        const BarArrangement now = reorderedGroups(kept, list("b a"), QStringLiteral("2"));
+        QCOMPARE(now.places, list("group:b 3 group:a 1"));
+        QCOMPARE(now.gaps, list("1:10"));
+        // The dock moved in Studio's list takes all its parts along.
+        QCOMPARE(reorderedArrangement(kept, list("2 1 3"), QStringLiteral("2")).places,
+                 list("group:a group:a~x%3Ay group:b 1 3"));
+    }
+
     // A bar taken away and brought back: its widgets have new applet ids.
     void anArrangementOutlivesItsWidgetsIds()
     {

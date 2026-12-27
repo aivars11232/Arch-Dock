@@ -61,6 +61,32 @@ function actionAppId(entries, appId) {
     return entry && entry.runningAppId ? String(entry.runningAppId) : String(appId || "");
 }
 
+// Which icon each part of a bar's groups of icons starts with once `movedId` was
+// let go beside `targetId`, in the part that one stands in: { <part>: <icon> } for
+// those that change, "" for one left without icons. `parts` are the groups as
+// the bar has them, { id, icons }, a part's id "<segment>~<icon>"; `beforeId` is
+// the icon it goes before, "" for the last place, null where the row's order
+// stays.
+function partHeads(parts, movedId, targetId, beforeId) {
+    const from = parts.findIndex(part => (part.icons || []).includes(movedId));
+    const to = parts.findIndex(part => (part.icons || []).includes(targetId));
+    const segment = part => String(part.id).split("~")[0];
+    if (from < 0 || to < 0 || (from === to && beforeId === null) || segment(parts[from]) !== segment(parts[to]))
+        return {};
+    const heads = {};
+    parts.forEach((part, k) => {
+        if (!String(part.id).includes("~") || (k !== from && k !== to))
+            return;
+        const icons = part.icons.filter(icon => icon !== movedId);
+        const at = beforeId === null ? (from < to ? 0 : icons.length) : icons.indexOf(beforeId);
+        if (k === to)
+            icons.splice(at < 0 ? icons.length : at, 0, movedId);
+        if (icons[0] !== part.icons[0])
+            heads[part.id] = icons.length ? icons[0] : "";
+    });
+    return heads;
+}
+
 // Where an icon let go at `point` goes: the id of the entry it lands before,
 // "" for the last place, or null when the row stays as it is. `row` holds the
 // panel's entries in their order,

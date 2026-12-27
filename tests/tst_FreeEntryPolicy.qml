@@ -120,6 +120,26 @@ TestCase {
         return { x: 100 * Math.cos(angle), y: 100 * Math.sin(angle) };
     }
 
+    // An icon dragged past a widget that stands between a bar's icons joins
+    // those it was let go beside.
+    function test_iconPassesWhatStandsBetweenABarsIcons_data() {
+        return [
+            { tag: "past it, its place among them kept", moved: "c", target: "d", before: null, heads: { "main~d": "c" } },
+            { tag: "back past it", moved: "d", target: "c", before: null, heads: { "main~d": "e" } },
+            { tag: "farther on", moved: "a", target: "e", before: "e", heads: ({}) },
+            { tag: "to the front of those behind", moved: "a", target: "d", before: "d", heads: { "main~d": "a" } },
+            { tag: "to the end of those before", moved: "a", target: "c", before: "d", heads: ({}) },
+            { tag: "the first behind it to the last place", moved: "d", target: "f", before: "", heads: { "main~d": "e" } },
+            { tag: "the only one of its part", moved: "g", target: "a", before: "a", heads: { "main~g": "" } },
+            { tag: "to another segment", moved: "a", target: "x", before: "x", heads: ({}) }
+        ];
+    }
+    function test_iconPassesWhatStandsBetweenABarsIcons(data) {
+        const parts = [{ id: "main", icons: ["a", "b", "c"] }, { id: "main~d", icons: ["d", "e", "f"] }, { id: "main~g", icons: ["g"] },
+                       { id: "other", icons: ["x"] }];
+        compare(JSON.stringify(FreeEntryPolicy.partHeads(parts, data.moved, data.target, data.before)), JSON.stringify(data.heads));
+    }
+
     function test_iconLandsWhereItIsLetGo_data() {
         return [
             { tag: "left-to-right", way: { x: 1, y: 0 } },

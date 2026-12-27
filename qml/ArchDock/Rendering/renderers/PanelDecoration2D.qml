@@ -230,7 +230,9 @@ Item {
         : decorationBaker.blades.length === 1 && Number(decorationBaker.blades[0].behind) > 0)
     readonly property real madeShare: shareOf(decorationBaker.buttons)
     function shareOf(buttons) {
-        return buttons ? (buttons.turned ? 1 : 0) : slidesOver && decorationBaker.blades[0].dx + decorationBaker.blades[0].dy < 0 ? 1 : 0
+        // (Between two looks the blades may be gone already.)
+        const blade = slidesOver ? decorationBaker.blades[0] : null
+        return buttons ? (buttons.turned ? 1 : 0) : blade && blade.dx + blade.dy < 0 ? 1 : 0
     }
     readonly property bool slideWanted: rendererReady && slideCourse.homes.length > 0 && !reducedMotion && bladesOut >= 1
         && (slidesOver ? hiltHeld || Math.abs(hiltShare - madeShare) > 0.0005 : hiltHeld && (barHiltAt >= 0 || !inBar) || hiltSlide !== 0)

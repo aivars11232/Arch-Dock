@@ -22023,14 +22023,14 @@ const row = { children: [] }, Qt = { point: (x, y) => ({ x: x, y: y }) };
 const root = { launcherPlugins: ["menu"], sessionPlugins: [], endCaps: { start: 52, end: 0 }, bladeHilt: false, pieceSlots: [], launcherAtStart: false,
     hiltSpan: null, hiltEnd: 0, vertical: false, alongStart: 0, alongEnd: 800, barLong: 800, groupLead: 20, iconGap: 8,
     editStrip: 0, flipped: false, widgetRoom: ({}), appletGaps: ({}), trayCapRoom: 0, addSpotLong: 0, nearEnd: slot => slot.x,
-    glass: "off", alonePlugins: ["tray"], glassRoom: 0, glassBetween: 4, glassDeep: 32, trayCapMiddle: 26,
+    dockGroups: [], glass: "off", alonePlugins: ["tray"], glassRoom: 0, glassBetween: 4, glassDeep: 32, trayCapMiddle: 26,
     along: point => point.x };
 root.drawnSpans = moving => row.children.filter(child => child !== moving)
     .map(child => ({ slot: child, start: child.x, end: child.x + child.width })).sort((a, b) => a.start - b.start);
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
 root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
 root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18; root.ownGaps = %19;
-root.buttonKind = %20; root.glassGap = %21; root.glassParts = %22;
+root.buttonKind = %20; root.glassGap = %21; root.glassParts = %22; root.leastRoom = %23; root.borderUnder = %24;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -22166,7 +22166,8 @@ return plans.join(" / ");
                  taken(QStringLiteral("atOtherEnds")), taken(QStringLiteral("pieceSize")), taken(QStringLiteral("keptGaps")),
                  taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps")))
             .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind")), taken(QStringLiteral("glassGap")),
-                 taken(QStringLiteral("glassParts"))));
+                 taken(QStringLiteral("glassParts")), taken(QStringLiteral("leastRoom")),
+                 taken(QStringLiteral("borderUnder"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -22249,7 +22250,9 @@ return done.join(", ");
             "({ pieceSlots: [], firstSlot: { place: 1 }, arrangement: ['10', 'group:a', '9'], sequence: ['10', 'group:a', '9'],"
             "   rowRoom: { '10': {}, 'group:a': {}, '9': {} },"
             "   appletOrder: ['10', '5', '9'], savedGaps() { return Object.assign({}, this.appletGaps) },"
-            "   ownGaps() { return this.savedGaps() }, appletGaps: {}, wholeRoom: Math.ceil, widgetRoom: {}, iconGap: 8, stripLong: 22 })"));
+            "   ownGaps() { return this.savedGaps() }, appletGaps: {}, wholeRoom: Math.ceil, widgetRoom: {}, iconGap: 8, stripLong: 22,"
+            "   dockGroups: [] })"));
+        script.evaluate(QStringLiteral("var row = { children: [] }"));
         const QJSValue plasmoid = script.evaluate(QStringLiteral(
             "({ configuration: { Arrangement: '10;group:a;9', AppletGaps: '9:30', writeConfig() {} },"
             "   applets: [1, 2, 3, 4, 5, 9, 10].map(id => ({ id: id })),"
@@ -22263,7 +22266,8 @@ return done.join(", ");
             return script.evaluate(QStringLiteral("(function(root, Plasmoid) { return (%1) })").arg(source.captured(1)))
                 .call({bar, plasmoid});
         };
-        QJSValue(bar).setProperty(QStringLiteral("withPieces"), barFunction(QStringLiteral("withPieces")));
+        for (const QString &name : {QStringLiteral("withPieces"), QStringLiteral("withParts")})
+            QJSValue(bar).setProperty(name, barFunction(name));
         const auto barState = [&] {
             return script.evaluate(QStringLiteral(
                 "(function(plasmoid) { const kept = plasmoid.configuration;"

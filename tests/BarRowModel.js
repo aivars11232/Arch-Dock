@@ -7,7 +7,8 @@
         || source.match(new RegExp("\\n    function " + name + "\\(([^\\n]*)\\) \\{(.*)\\}\\n"))
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
-                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "glassParts"]
+                   "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "leastRoom", "glassParts",
+                   "borderUnder", "withParts"]
     // The bubbles of glass its widgets stand on: "off", "together" or "each".
     let glass = "off"
 
@@ -29,6 +30,26 @@
             root.appletOrder.splice(index, 0, String(applet.id))
         } } }
         const get = (name, value) => Object.defineProperty(root, name, { get: value })
+        // The dock's one group of icons, parted as the arrangement has it: icons 40
+        // long with 8 between them.
+        root.icons = []
+        get("dockGroups", () => {
+            const parts = [{ id: "main", icons: [] }]
+            for (const icon of root.icons) {
+                if (root.arrangement.includes("group:main~" + icon))
+                    parts.push({ id: "main~" + icon, icons: [] })
+                parts[parts.length - 1].icons.push(icon)
+            }
+            return parts.map(part => Object.assign(part, { length: Math.max(0, part.icons.length * 48 - 8),
+                borders: part.icons.slice(1).map((icon, k) => ({ at: k * 48 + 44, part: "main~" + icon })) }))
+        })
+        root.partIcons = function() {
+            const parts = root.dockGroups.filter(part => part.icons.length)
+            row.children = row.children.filter(slot => !slot.group)
+            for (const part of parts)
+                root.add({ token: "group:" + part.id, ownAlong: part.length, group: true })
+            return root.lay()
+        }
         get("sequence", () => {
             const tokens = kept.Arrangement.split(";").filter(token => token)
             return tokens.concat(row.children.map(slot => slot.token).filter(token => !tokens.includes(token)))
@@ -391,6 +412,49 @@
         // (What follows is told in places without glass.)
         if (glass !== "off")
             return wrong.join("\n")
+        // A spacer put between two icons parts them there, wherever the group is,
+        // on a bar that runs back too. Put between two others it leaves those whole,
+        // and so it does taken to free room, where it alone moves.
+        for (const flipped of [false, true]) {
+            const made = bar(1920, "", "", [{ token: "1", ownAlong: 100 }, { token: "group:main", ownAlong: 376, group: true }, { token: "2", ownAlong: 60 }])
+            made.flipped = flipped
+            made.icons = "abcdefgh".split("")
+            made.partIcons()
+            const spacer = () => made.slot("2")
+            const to = function(at) {
+                const plan = made.planMove(spacer(), at - 30 - spacer().from, at)
+                made.applyPlan(spacer(), plan)
+                made.partIcons()
+                return plan
+            }
+            const expect = function(what, arranged) {
+                if (made.kept.Arrangement !== arranged || !recorded(made))
+                    say(what + (flipped ? ", running back" : ""), made, arranged)
+            }
+            const start = made.slot("group:main").from, third = start + 3 * 48 - 4
+            const plan = to(third + 9)
+            if (plan.free || Math.abs(plan.at - third) > 1.01)
+                say("no line between the icons", made, String(plan.at))
+            expect("not between the icons", "1;group:main;2;group:main~d")
+            // (As far from the icons before it as from those after it.)
+            if (Math.abs(spacer().from - (made.slot("group:main").from + 3 * 48)) > 1.01 || Math.abs(made.slot("group:main~d").from - spacer().from - 68) > 1.01)
+                say("the icons did not part round it", made, String(start))
+            // Another widget moved then does not make that gap free room of its own.
+            const other = made.slot("1"), gone = made.planMove(other, 1400, other.from + other.width / 2 + 1400)
+            if (gone.gaps && Number(gone.gaps["2"] || 0) !== 0)
+                say("the gap was taken for free room", made, JSON.stringify(gone.gaps))
+            // Over a group's end it goes beside that, as ever.
+            to(made.slot("group:main").from + 5)
+            expect("beside the icons", "1;2;group:main")
+            to(made.slot("group:main").from + 6 * 48 - 4)
+            to(made.slot("group:main").from + 2 * 48 - 4)
+            const second = made.kept.Arrangement
+            expect("between two others", "1;group:main;2;group:main~c")
+            to(1500)
+            expect("back in the row", "1;group:main;2")
+            if (Math.abs(spacer().from - 1470) > 1.01 || made.slot("group:main").ownAlong !== 376)
+                say("not taken out", made, second)
+        }
         // The clock at the bar's end taken past what a launcher in mid-bar stands
         // behind: that stays there.
         const middle = bar(1920, "1;2;3", "1:300;3:1070", [{ token: "1", ownAlong: 300 }, { token: "2", ownAlong: 50, piece: true, launcher: true },

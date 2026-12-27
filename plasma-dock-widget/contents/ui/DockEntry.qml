@@ -177,6 +177,10 @@ Item {
     property var panelEntries: function() { return root.parent ? root.parent.children : [] }
     // Whether their row closes on itself, as a ring's does.
     property var rowClosed: function() { return false }
+    // Told where an icon was let go: it, the icon it was let go beside, and the
+    // one it stands before now ("" for the last place, null where its place
+    // among them stays).
+    property var moveAmongParts: function(movedId, targetId, beforeId) {}
     // Whether the decoration's launcher seat takes an icon let go at a point
     // of the window.
     property var overSeat: function(scenePoint) { return false }
@@ -704,6 +708,9 @@ Item {
                             root.setSeat("");
                         const before = FreeEntryPolicy.placeBefore(
                             root.rowPlaces(), appId, String(target.entry.appId), point, root.rowClosed());
+                        // (On a bar a widget may stand between the two.)
+                        if (before !== null || (root.entry.isStatus !== true && root.entry.panelEntryId !== ""))
+                            root.moveAmongParts(appId, String(target.entry.appId), before);
                         if (before !== null)
                             target.reorder(appId, before);
                     }
