@@ -120,7 +120,8 @@ PanelAttempt attemptPanel(const PanelPresetDefinition &preset,
                           const QVariantList &themeCatalog,
                           const QVector<RendererAvailability> &renderers,
                           const PlatformCapabilityProfile &platform,
-                          const std::function<bool(const QString &)> &themeUsable)
+                          const std::function<bool(const QString &)> &themeUsable,
+                          const std::function<std::optional<ThemeCapabilityProfile>(const PanelDefinition &)> &profileOf)
 {
     PanelAttempt attempt;
     const QString themeId = definition.surface.completeThemeId.trimmed();
@@ -138,7 +139,7 @@ PanelAttempt attemptPanel(const PanelPresetDefinition &preset,
         }
     }
     const std::optional<ThemeCapabilityProfile> profile =
-        themeProfile(themeCatalog, themeId);
+        profileOf ? profileOf(definition) : themeProfile(themeCatalog, themeId);
     if (!profile.has_value())
     {
         attempt.reasonCode = capabilityReasonCodeName(
@@ -155,7 +156,11 @@ PanelAttempt attemptPanel(const PanelPresetDefinition &preset,
         attempt.reasonCode = capabilityReasonCodeName(attempt.resolution.reason);
         return attempt;
     }
-    for (const QString &capability : preset.compatibility.requiredCapabilities)
+    // A preset of the user's own has what it needs in its settings; the list
+    // it was saved with may be that of the preset it was made from.
+    const QStringList required = preset.identity.builtIn
+        ? preset.compatibility.requiredCapabilities : QStringList{};
+    for (const QString &capability : required)
     {
         if (!capabilityAvailable(attempt.resolution, *profile, capability))
         {
@@ -369,7 +374,8 @@ PresetCompatibility PresetCapabilityResolver::resolvePanelPreset(
     const QVariantList &themeCatalog,
     const QVector<RendererAvailability> &renderers,
     const PlatformCapabilityProfile &platform,
-    const std::function<bool(const QString &themeId)> &themeUsable)
+    const std::function<bool(const QString &themeId)> &themeUsable,
+    const std::function<std::optional<ThemeCapabilityProfile>(const PanelDefinition &)> &profileOf)
 {
     const PanelDefinition &declared = preset.panel.configuration;
     PresetCompatibility result;
@@ -377,7 +383,7 @@ PresetCompatibility PresetCapabilityResolver::resolvePanelPreset(
     result.requestedRendererTier = preset.preview.rendererTier;
 
     const PanelAttempt primary = attemptPanel(
-        preset, declared, themeCatalog, renderers, platform, themeUsable);
+        preset, declared, themeCatalog, renderers, platform, themeUsable, profileOf);
     if (primary.available)
     {
         // A renderer-tier fallback inside the same theme is reported by the
@@ -403,7 +409,7 @@ PresetCompatibility PresetCapabilityResolver::resolvePanelPreset(
     fallbackDefinition.surface.panelThemeId = preset.fallback.themeId;
     fallbackDefinition.surface.rendererTier.clear();
     const PanelAttempt fallback = attemptPanel(
-        preset, fallbackDefinition, themeCatalog, renderers, platform, themeUsable);
+        preset, fallbackDefinition, themeCatalog, renderers, platform, themeUsable, profileOf);
 
     result.reasonCode = primary.reasonCode;
     result.missingRequiredCapabilities = primary.missingRequired;

@@ -68,13 +68,16 @@ public:
         const IconPresetDefinition &preset);
 
     // `themeUsable` reports whether a theme's resources can be loaded now; an
-    // absent callback means every catalog theme is usable.
+    // absent callback means every catalog theme is usable. `profileOf` says
+    // what the panel's look can do, the 3D platform generated for it too;
+    // without it the catalog's word counts.
     [[nodiscard]] static PresetCompatibility resolvePanelPreset(
         const PanelPresetDefinition &preset,
         const QVariantList &themeCatalog,
         const QVector<RendererAvailability> &renderers,
         const PlatformCapabilityProfile &platform,
-        const std::function<bool(const QString &themeId)> &themeUsable = {});
+        const std::function<bool(const QString &themeId)> &themeUsable = {},
+        const std::function<std::optional<ThemeCapabilityProfile>(const PanelDefinition &)> &profileOf = {});
 
     [[nodiscard]] static PresetCompatibility resolveIconPreset(
         const IconPresetDefinition &preset,

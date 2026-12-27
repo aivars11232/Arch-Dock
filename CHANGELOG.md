@@ -206,6 +206,8 @@ of the look the bar wears, and everything on the bar stands inside it.
   one look has, another look could not be picked any more.
 - **Every preset can be tried after any other one.** Some were refused on a
   panel that rests collapsed or that wears a drawn theme.
+- **Presets of your own come back as you saved them.** One saved in 3D came
+  back flat, one saved with a closed lightsaber could not be used again.
 - **Less memory after choosing a look.** The pictures of every material you had
   looked at in Panel Studio stayed in memory, up to about 100 MB.
 - **Free panels keep apart** also after you moved or scaled one in 3D. A

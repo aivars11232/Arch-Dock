@@ -217,6 +217,9 @@ PanelPresetDefinition PresetApplication::panelSnapshot(
     result.compatibility.hostKinds = {PanelDefinition::hostKindName(draft.host.kind)};
     result.compatibility.layouts = {draft.layout.pathType};
     result.compatibility.orientations = {result.preview.previewMode};
+    // What the source could not do without, its way to close for one, is not
+    // asked of a panel changed since: what this one does is in its settings.
+    result.compatibility.requiredCapabilities.clear();
     result.preview.deterministicPreviewSeed = QString::fromLatin1(
         QCryptographicHash::hash(QJsonDocument(QJsonObject::fromVariantMap(
             result.panelValues())).toJson(QJsonDocument::Compact),

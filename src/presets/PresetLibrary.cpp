@@ -474,6 +474,10 @@ QVariantMap PresetLibrary::panelCard(const PanelPresetDefinition &preset) const
             [this](const QString &themeId)
             {
                 return themeUsable(themeId);
+            },
+            [this](const PanelDefinition &panel)
+            {
+                return m_registry.themeCapabilityProfile(panel);
             });
     const PanelDefinition &declared = preset.panel.configuration;
     const std::optional<IconPresetDefinition> recommended =
@@ -529,10 +533,15 @@ QVariantMap PresetLibrary::panelCard(const PanelPresetDefinition &preset) const
             : styles.resolve(drawn.iconStyle.styleReference);
         drawn.iconStyle.styleReference =
             style.value(QStringLiteral("resolvedStyleId")).toString();
+        // Drawn in 3D on a platform made for it, the picture needs that
+        // platform as the panel on the desktop gets it.
+        QVariantMap theme = resolvedTheme(compatibility.effectiveThemeId);
+        if (compatibility.effectiveRendererTier == QStringLiteral("true3d") &&
+            !theme.contains(QStringLiteral("scene3D")))
+            if (const auto live = m_registry.themeRuntimeProjection(drawn)) theme.insert(*live);
         card.insert(QStringLiteral("preview"), QVariantMap{
             {QStringLiteral("panelDefinition"), previewCandidate(drawn, style)},
-            {QStringLiteral("themeDefinition"),
-             resolvedTheme(compatibility.effectiveThemeId)},
+            {QStringLiteral("themeDefinition"), theme},
             {QStringLiteral("previewMode"), preset.preview.previewMode},
         });
     }

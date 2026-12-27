@@ -203,6 +203,14 @@ std::optional<ArchDock::PresetPreviewSession::Prepared> PanelWindow::preparePres
             preset.panel.configuration.surface.rendererTier =
                 prepared.fallback.value(QStringLiteral("effectiveRendererTier")).toString();
         }
+        // A bar is flat: a preset saved in 3D is drawn there as its theme is.
+        if (isBar(*snapshot) && preset.panel.configuration.surface.rendererTier == QStringLiteral("true3d"))
+        {
+            const auto look = m_panelRegistry.themeCapabilityProfile(preset.panel.configuration);
+            preset.panel.configuration.surface.rendererTier = look && look->preferredRendererTier
+                    && *look->preferredRendererTier != RendererTier::True3D
+                ? rendererTierName(*look->preferredRendererTier) : rendererTierName(RendererTier::Procedural2D);
+        }
         const bool recommended = request.value(QStringLiteral("useRecommendedIcons"), temporary ||
             !snapshot->presetOrigin || snapshot->presetOrigin->iconPresetId.isEmpty()).toBool();
         if (recommended && !preset.panel.recommendedIconPresetId.isEmpty())

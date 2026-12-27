@@ -16,6 +16,8 @@
 #include "IntentionalStop.h"
 #include "persistence/PendingRemovalStore.h"
 #include "persistence/RemovedPanelStore.h"
+#include "presets/PresetApplication.h"
+#include "presets/PresetLibrary.h"
 #include "presets/PresetPreviewSession.h"
 #include "presets/UserPresetStore.h"
 #include "themes/ThemePackage.h"
@@ -21159,6 +21161,49 @@ void PanelWindowCapabilityTest::savedPanelPresetsBringTheirIconsBack()
     result = begin(result.value("presetId").toString());
     QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
     QCOMPARE(trial().value("presentationMode").toString() + trial().value("collapseMechanism").toString(), QStringLiteral("openopen"));
+    QVERIFY(session->cancel().value("success").toBool());
+
+    // The preset with the closing rail, opened and given another theme, comes
+    // back with that theme.
+    QVERIFY(begin(QStringLiteral("mechanical-collapsible-rail")).value("success").toBool());
+    result = session->updateDraft({{"presentationMode", "open"}, {"collapseMechanism", "open"}, {"rendererTier", "procedural2d"},
+        {"completeThemeId", "obsidian-glass"}, {"panelThemeId", "obsidian-glass"}});
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    result = session->saveAsCustomPreset(QStringLiteral("Opened rail"));
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QVERIFY(session->cancel().value("success").toBool());
+    result = begin(result.value("presetId").toString());
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QCOMPARE(trial().value("completeThemeId").toString(), QStringLiteral("obsidian-glass"));
+
+    // Saved from a panel drawn in 3D it is drawn in 3D again, with its theme;
+    // on a bar, which is flat, with that theme.
+    auto deep = *session->previewDefinition(session->status().value("panelId").toString());
+    deep.host.edgeHost = QStringLiteral("plasma");
+    deep.surface.completeThemeId = deep.surface.panelThemeId = QStringLiteral("neon-segments");
+    deep.surface.rendererTier = QStringLiteral("true3d");
+    const auto source = store.panelPresets().first();
+    const auto saved = store.save(ArchDock::PresetApplication::panelSnapshot(source, deep, QStringLiteral("In 3D")));
+    QVERIFY(saved);
+    QVERIFY(session->cancel().value("success").toBool());
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()->contextProperty("panelRegistry").value<QObject *>());
+    const ArchDock::PresetLibrary library(*registry, ArchDock::PresetLibrary::locateBuiltInRoot(), store.rootDirectory());
+    QVariantMap card, pictured;
+    for (const QVariant &value : library.panelPresets(QStringLiteral("user")))
+        if (value.toMap().value("id").toString() == saved->identity.id) {
+            card = value.toMap().value("compatibility").toMap();
+            pictured = value.toMap().value("preview").toMap().value("themeDefinition").toMap();
+        }
+    QVERIFY(card.value("available").toBool());
+    QCOMPARE(card.value("effectiveThemeId").toString(), QStringLiteral("neon-segments"));
+    if (ARCHDOCK_QUICK3D_BUILT && ARCHDOCK_SCENE3D_BUILT) {
+        QCOMPARE(card.value("effectiveRendererTier").toString(), QStringLiteral("true3d"));
+        QVERIFY(pictured.contains("scene3D"));
+    }
+    result = begin(saved->identity.id);
+    QVERIFY2(result.value("success").toBool(), qPrintable(result.value("errorCode").toString()));
+    QCOMPARE(trial().value("completeThemeId").toString(), QStringLiteral("neon-segments"));
+    QCOMPARE(trial().value("rendererTier").toString(), QStringLiteral("procedural2d"));
     QVERIFY(session->cancel().value("success").toBool());
 }
 
