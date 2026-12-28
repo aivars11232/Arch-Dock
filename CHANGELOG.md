@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.1.1-60 — 2026-12-28
+
+What was found while using 0.1.1-59 is put right, mostly on Arch Dock's own
+bars, and they get a bell and a 3D page of their own.
+
+**What is new**
+
+- **Five empty panels in Plasma's Add Panel menu**: one for each edge of the
+  screen and a free one. Nothing is on a new one until you put it there.
+- **The application menu and the power button have the two ends of every bar**,
+  also of one without a decoration.
+- **A widget or a spacer can stand between two icons of a bar.**
+- **A bell for bars**: it shows the notifications Plasma shows.
+- **The tray's symbols in the order you like, and one bubble for all** if you
+  want it.
+- **Panels > 3D for bars**: how deep a look's relief is, how thick its body is
+  and how wide.
+- **Open With… in the right-click menu** of applications, folders and files.
+
+**Put right**
+
+- **Applications, folders and files on a bar open again.** A click asked which
+  application to use instead. What opens also comes to the front now, from a
+  folder's opening too, when its program was running behind another window.
+- **No icon hides out of reach.** On a bar whose icons were set to rest closed
+  (Panel Studio, Panels > Segments) they came out only while a widget's window
+  was open. They stay in sight there now. When the last open application is
+  closed nothing takes its place on a bar with other widgets.
+- **Panels that could not be removed** as Arch Dock's own, because Plasma had
+  taken them over or Arch Dock had no record of them, are removed from their
+  own menu like any other.
+- **House banners hang from the edge of the screen**: the pole lies at the edge
+  and the fringe hangs into the screen, on all four edges. The bright streak of
+  Alien Vortex and Alien Green Gauges lies at the edge too.
+- **Plasma's edit frame no longer appears on a free panel** while you click or
+  point at it. It is there in Plasma's edit mode only.
+- **A folder clicked while another one is open on a free panel** opens where it
+  stands, not where the first one was.
+- **A flat panel's neon glow and lightning background** change as soon as they
+  are switched on or off.
+- **The first time a bar wears a decoration** its end is no longer cut off for
+  a moment.
+- **A bar with only a clock or a tray, as long as they are,** no longer starts
+  outside its window.
+- **A bar along a side edge says why it refuses something** in a note beside it.
+  The words were squeezed into the bar's width.
+- **Two bars on one edge**: when one grows, the free room on the other gives
+  way. Its clock or tray could be pushed out of sight.
+- **A spacer's handle in edit mode** sets the length you drag it to, also on a
+  bar at the end of the edge, where it ran away to many times that.
+- **Deleting a saved profile asks first.** A second click deleted the next one.
+- **Icons on a USB drive or another disk** come back by themselves when it is
+  put in while Arch Dock runs.
+- **A segment that holds an application you have uninstalled** can be changed
+  again.
+- **A 3D panel whose stands wear your own picture stays in 3D** with many icons
+  too, and a river's reflections follow the panel when you tilt or move it.
+- **A name you give a panel stays**, "Dock panel" and "Panel 2" too. They were
+  changed at the next start.
+- **Launchers whose command needs a shell** start by a click instead of saying
+  "Launch failed".
+- **An icon's endless movement on a click** stops where it began, not halfway.
+- **A new free panel you never moved** is kept where it stands: a saved profile
+  put it in another place.
+- **With two screens**, a panel of Plasma's that Arch Dock draws with stands,
+  holograms or glow goes along when Plasma moves it to the other screen. It
+  stayed behind, and the panel looked empty.
+- **Panel Studio can always be closed**, also when a preset you were trying
+  cannot be taken back because its screen is gone.
+- **"Use theme default" beside a segment's colour** gives it the usual colour. It
+  held up every other change until you picked a colour again.
+- **A pinned application installed from another place** (a Flatpak replaced by the
+  distribution's package) starts by its icon again.
+- **Wine programs on a free panel** show on their own icon that they run. A
+  second icon appeared beside it.
+- **A folder near a corner of the screen** no longer opens with some of its
+  contents off the screen.
+- **Removing your last panel** no longer brings back a bottom panel at the next
+  start.
+- **Panel Studio names the end a power button alone is at** ("Power button at").
+- **A decoration's own page is right again**: how it moves is under Animations,
+  and nothing is offered that does nothing on that look.
+
+**Bars**
+
+- **The power button opens like a drawer.** Click the power symbol and Lock,
+  Restart, Shut down and the others come out beside it; click it again, or
+  anywhere else, and they go back in.
+- **Each in a bubble of its own**: the clock, the tray's symbols, its arrow and
+  the bell. Panel Studio, Panels > Widgets, Bubble: choose All in one for a
+  single bubble round all of them.
+- **The tray's symbols are put in order by dragging** one along the bar. The
+  order stays with the bar.
+- **The tray's arrow points to its open window**, not away from it. A Latte
+  spacer shows nothing.
+- **3D for bars** (Panel Studio, Panels > 3D). With a decoration: Relief depth,
+  Body thickness and Body width; the bar grows for a wider body and what
+  stands on it keeps its size. Without one: Relief depth and Body thickness of
+  the look. Each is offered only where it can be seen, and nothing looks
+  different until you set it.
+- **The clock and the tray stand right beside a lightsaber's handle.**
+
 ## 0.1.1-59 — 2026-12-27
 
 On Arch Dock's own bars the application menu and the power button become parts
