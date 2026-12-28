@@ -32,11 +32,20 @@ Window {
 
     // (By a text of what they depend on, as the look is another object each
     // time the panel is drawn.)
-    readonly property string designedFor: JSON.stringify([look ? String(look.decoration) : "", look ? look.choices : ({})])
+    readonly property string designedFor: {
+        const under = glass && glass.under || { r: 0.5, g: 0.5, b: 0.5 }
+        return JSON.stringify([look ? String(look.decoration) : "", look ? look.choices : ({}),
+                               glass ? { r: under.r, g: under.g, b: under.b } : null, glass !== null && glass.lightInk === true])
+    }
     readonly property var designed: {
         const own = JSON.parse(designedFor)
-        return drawer.designedColours(own[0], own[1])
+        return own[2] ? { button: named(own[2]), symbol: own[3] ? "#fcfcfc" : "#232629" } : drawer.designedColours(own[0], own[1])
     }
+    // On a bar without a decoration they are bubbles of glass, which move in
+    // one way only; the application menu's is an icon like the dock's own there,
+    // and takes no colours.
+    readonly property var glass: look && look.glass ? look.glass : null
+    readonly property var paintable: rows.filter(row => !(glass && row.launcher))
     // Those on the panel, then those that come out of one of them.
     readonly property var groups: {
         const on = rows.filter(row => !row.sub), found = [{ title: qsTr("On the panel"), rows: on }]
@@ -81,6 +90,7 @@ Window {
     ]
     // Whether any button comes out of another.
     property bool comesOut: true
+    readonly property var offered: movements.filter(own => own.kind === "opening" ? comesOut : !glass)
     // A movement just chosen is shown on the drawings here.
     property string shown: ""
     function tryOut(kind) {
@@ -142,6 +152,7 @@ Window {
         id: line
         property var row: ({ title: "", key: "", colour: "", symbolColour: "", icon: "", launcher: false, own: false })
         property alias handle: grip.data
+        readonly property bool plain: root.glass !== null && row.launcher === true
         signal stepped(int by)
         hoverEnabled: true
         down: false
@@ -170,7 +181,9 @@ Window {
                     readonly property real large: parent.width * 0.84
                     readonly property real scaling: root.look && Number(root.look.size) > 0 ? large / Number(root.look.size) : 1
                     anchors.fill: parent
+                    visible: !line.plain
                     joined: false
+                    glass: root.glass
                     decoration: root.look ? String(root.look.decoration) : ""
                     choices: root.look ? root.look.choices : ({})
                     halfWidth: root.look ? Number(root.look.halfWidth) * scaling : 1
@@ -191,6 +204,14 @@ Window {
                         duration: root.pace * 2
                     }
                 }
+                Kirigami.Icon {
+                    objectName: "plain-icon"
+                    anchors.centerIn: parent
+                    width: drawn.large
+                    height: width
+                    visible: line.plain
+                    source: line.row.icon
+                }
                 MouseArea {
                     id: area
                     anchors.fill: parent
@@ -204,6 +225,8 @@ Window {
             }
             Colour {
                 objectName: "button-colour"
+                enabled: !line.plain
+                opacity: enabled ? 1 : 0
                 dialogTitle: qsTr("Colour of the Button “%1”").arg(line.row.title)
                 chosen: line.row.colour
                 own: root.designed.button
@@ -212,7 +235,10 @@ Window {
             // (A picture keeps its own colours, and only its button's change.)
             Colour {
                 objectName: "symbol-colour"
-                enabled: !drawn.ready || drawn.baker.buttonPictures[0].signs !== false
+                enabled: {
+                    const own = drawn.ready ? drawn.baker.buttonPictures[0] : null
+                    return !line.plain && !(own && own.signs === false)
+                }
                 opacity: enabled ? 1 : 0
                 dialogTitle: qsTr("Colour of the Symbol “%1”").arg(line.row.title)
                 chosen: line.row.symbolColour
@@ -251,6 +277,7 @@ Window {
 
         GridLayout {
             Layout.fillWidth: true
+            visible: root.paintable.length > 0
             columns: 4
             rowSpacing: Kirigami.Units.smallSpacing
             columnSpacing: Kirigami.Units.smallSpacing
@@ -263,14 +290,14 @@ Window {
                     required property int index
                     objectName: "theme-" + index
                     // (Whatever order they have been put in since.)
-                    readonly property bool worn: root.rows.length > 0
-                        && root.rows.map((row, k) => modelData.of(row.key, k).join()).sort().join() ===
-                           root.rows.map(row => [row.colour, row.symbolColour].join()).sort().join()
+                    readonly property bool worn: root.paintable.length > 0
+                        && root.paintable.map((row, k) => modelData.of(row.key, k).join()).sort().join() ===
+                           root.paintable.map(row => [row.colour, row.symbolColour].join()).sort().join()
                     Layout.fillWidth: true
                     hoverEnabled: true
                     padding: Kirigami.Units.smallSpacing
                     text: modelData.name
-                    onClicked: root.rows.slice().forEach((row, k) => {
+                    onClicked: root.paintable.slice().forEach((row, k) => {
                         const own = modelData.of(row.key, k)
                         if (row.colour !== own[0] || row.symbolColour !== own[1])
                             root.coloured(row, own[0], own[1])
@@ -322,6 +349,7 @@ Window {
         // One colour for all, under what the two columns are.
         RowLayout {
             Layout.fillWidth: true
+            visible: root.paintable.length > 0
             Layout.rightMargin: Kirigami.Units.smallSpacing + 1 + scroll.width - scroll.availableWidth
             spacing: Kirigami.Units.largeSpacing
             Controls.Label {
@@ -342,9 +370,9 @@ Window {
                     objectName: "all-button-colours"
                     anchors.horizontalCenter: parent.horizontalCenter
                     dialogTitle: qsTr("Colour of All Buttons")
-                    chosen: root.rows.length > 0 && root.rows.every(row => row.colour === root.rows[0].colour) ? root.rows[0].colour : ""
+                    chosen: root.paintable.length > 0 && root.paintable.every(row => row.colour === root.paintable[0].colour) ? root.paintable[0].colour : ""
                     own: root.designed.button
-                    onPicked: colour => root.rows.forEach(row => root.coloured(row, colour, row.symbolColour))
+                    onPicked: colour => root.paintable.forEach(row => root.coloured(row, colour, row.symbolColour))
                 }
             }
             Column {
@@ -357,9 +385,9 @@ Window {
                     objectName: "all-symbol-colours"
                     anchors.horizontalCenter: parent.horizontalCenter
                     dialogTitle: qsTr("Colour of All Symbols")
-                    chosen: root.rows.length > 0 && root.rows.every(row => row.symbolColour === root.rows[0].symbolColour) ? root.rows[0].symbolColour : ""
+                    chosen: root.paintable.length > 0 && root.paintable.every(row => row.symbolColour === root.paintable[0].symbolColour) ? root.paintable[0].symbolColour : ""
                     own: root.designed.symbol
-                    onPicked: colour => root.rows.forEach(row => root.coloured(row, row.colour, colour))
+                    onPicked: colour => root.paintable.forEach(row => root.coloured(row, row.colour, colour))
                 }
             }
             Item { implicitWidth: tools.width }
@@ -451,7 +479,15 @@ Window {
                                             listItem: line
                                             listView: list
                                             onDragActiveChanged: if (dragActive) list.sliding = true
-                                            onMoveRequested: (from, to) => order.move(from, to, 1)
+                                            // (Its keyboard mode drops nothing: each step is one on the panel.)
+                                            onMoveRequested: (from, to) => {
+                                                if (dragActive) {
+                                                    order.move(from, to, 1)
+                                                } else {
+                                                    root.moved(line.row, to - from)
+                                                    refused.restart()
+                                                }
+                                            }
                                             onDropped: {
                                                 list.sliding = false
                                                 const by = place.index - group.own.rows.indexOf(line.row)
@@ -481,17 +517,16 @@ Window {
         GridLayout {
             objectName: "movements"
             // (Nothing moves where the animations are switched off.)
-            visible: root.pace > 0
+            visible: root.pace > 0 && root.offered.length > 0
             Layout.fillWidth: true
             columns: 4
             rowSpacing: Kirigami.Units.smallSpacing
             columnSpacing: Kirigami.Units.largeSpacing
             Repeater {
-                // (Coming out is the last of them.)
-                model: (root.movements.length - (root.comesOut ? 0 : 1)) * 2
+                model: root.offered.length * 2
                 Loader {
                     required property int index
-                    readonly property var own: root.movements[Math.floor(index / 2)]
+                    readonly property var own: root.offered[Math.floor(index / 2)] || ({ kind: "", label: "", ways: [] })
                     Layout.fillWidth: index % 2 === 1
                     Layout.alignment: index % 2 === 1 ? Qt.AlignVCenter : Qt.AlignRight | Qt.AlignVCenter
                     sourceComponent: index % 2 === 1 ? ways : label
@@ -524,8 +559,7 @@ Window {
                 objectName: "movement-speed"
                 Layout.fillWidth: true
                 // Nothing moves: it would change nothing.
-                visible: root.movement.hover !== "none" || root.movement.click !== "none"
-                    || (root.comesOut && root.movement.opening !== "none")
+                visible: root.offered.some(own => root.movement[own.kind] !== "none")
                 from: 0.4
                 to: 2
                 value: Number(root.movement.speed)

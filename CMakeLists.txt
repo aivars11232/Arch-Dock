@@ -955,7 +955,7 @@ if(BUILD_TESTING)
   add_dependencies(bar-bell-test archdock-bar-bell)
   add_test(NAME bar-bell-test COMMAND dbus-run-session -- $<TARGET_FILE:bar-bell-test>)
   set_tests_properties(bar-bell-test PROPERTIES
-    TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QPA_PLATFORMTHEME=generic;QT_NO_XDG_DESKTOP_PORTAL=1")
 
   # Arch Dock's bars, by themselves: where each stands on its edge, and what
   # the backend's list of them says.

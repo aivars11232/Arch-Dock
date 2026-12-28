@@ -20,11 +20,18 @@ Item {
     readonly property string words: "plasma_applet_org.kde.plasma.notifications"
     readonly property var urls: Array.from(model.urls || [])
     readonly property bool picture: urls.length > 0 && /^file:.*\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(String(urls[0]))
+    // (By a text of it, for the buttons not to be made anew with each
+    // notification that comes.)
+    readonly property string can: {
+        const own = BellSource.known[model.notificationId], from = own && own.can || model
+        return JSON.stringify({ names: Array.from(from.actionNames || []), labels: Array.from(from.actionLabels || []),
+                                fallback: from.hasDefaultAction === true, view: String(from.defaultActionLabel || "") })
+    }
     readonly property var actions: {
-        const names = Array.from(model.actionNames || []), labels = Array.from(model.actionLabels || [])
-        const list = names.map((name, k) => ({ name: name, label: String(labels[k] || name) }))
-        if (model.hasDefaultAction)
-            list.unshift({ name: "default", label: String(model.defaultActionLabel || i18ndc(words, "@action:button", "View")) })
+        const can = JSON.parse(root.can)
+        const list = can.names.map((name, k) => ({ name: name, label: String(can.labels[k] || name) }))
+        if (can.fallback)
+            list.unshift({ name: "default", label: can.view || i18ndc(words, "@action:button", "View") })
         else if (urls.length > 0)
             list.unshift({ name: "", label: i18ndc(words, "@action:button", "View") })
         return list
@@ -147,7 +154,9 @@ Item {
                 PlasmaComponents3.ToolButton {
                     required property var modelData
                     flat: false
-                    text: modelData.label
+                    width: Math.min(implicitWidth, parent.width)
+                    // (A button would read tags in it, and fetch the pictures they name.)
+                    text: modelData.label.replace(/<[^>]*>/g, "")
                     onClicked: modelData.name.length > 0 ? BellSource.act(root.model.notificationId, modelData.name, root.model.resident)
                                                          : Qt.openUrlExternally(root.urls[0])
                 }

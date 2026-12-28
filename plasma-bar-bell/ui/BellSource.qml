@@ -61,17 +61,52 @@ Item {
             && !settings.historyBlacklistedApplications.includes(String(role(row, Roles.DesktopEntryRole) || ""))
             && !settings.historyBlacklistedServices.includes(String(role(row, Roles.NotifyRcNameRole) || ""))
     }
+    function since(row) {
+        const Roles = NotificationManager.Notifications
+        return role(row, Roles.UpdatedRole) || role(row, Roles.CreatedRole)
+    }
+    // Whether Plasma would show a popup of one now.
+    function pops(row) {
+        const Roles = NotificationManager.Notifications, urgency = role(row, Roles.UrgencyRole)
+        if ((root.quiet || root.held) && !(urgency === Roles.CriticalUrgency && settings.criticalPopupsInDoNotDisturbMode))
+            return false
+        return (urgency !== Roles.LowUrgency || settings.lowPriorityPopups)
+            && !settings.popupBlacklistedApplications.includes(String(role(row, Roles.DesktopEntryRole) || ""))
+            && !settings.popupBlacklistedServices.includes(String(role(row, Roles.NotifyRcNameRole) || ""))
+    }
+    // What the model does not keep of each, by its number: { from, unseen, can,
+    // closed }, when it came or was changed last; whether it had no popup then,
+    // and so gets none later either; what it can do, which the model forgets
+    // some minutes after that, though Plasma still does it; and whether Plasma
+    // has told that it is over.
+    property var known: ({})
+    function take() {
+        const Roles = NotificationManager.Notifications, all = {}
+        for (let row = 0; root.model && row < root.model.rowCount(); ++row) {
+            const id = role(row, Roles.IdRole), from = (since(row) || new Date(0)).getTime(), past = root.known[id]
+            const own = past && past.from === from ? Object.assign({}, past)
+                                                   : { from: from, unseen: !pops(row), can: null, closed: false }
+            if (!role(row, Roles.ExpiredRole) && !own.closed)
+                own.can = { actionNames: Array.from(role(row, Roles.ActionNamesRole) || []),
+                            actionLabels: Array.from(role(row, Roles.ActionLabelsRole) || []),
+                            hasDefaultAction: role(row, Roles.HasDefaultActionRole) === true,
+                            defaultActionLabel: String(role(row, Roles.DefaultActionLabelRole) || "") }
+            all[id] = own
+        }
+        root.known = all
+        count()
+    }
     // When one's popup is gone, in ms since 1970. Plasma tells it only of one
     // that can do nothing more; one with buttons just has had its time.
     function goneAt(row) {
         const Roles = NotificationManager.Notifications, time = role(row, Roles.TimeoutRole)
-        if (root.quiet || role(row, Roles.ExpiredRole))
+        const own = root.known[role(row, Roles.IdRole)]
+        if (role(row, Roles.ExpiredRole) || own && own.unseen || !pops(row))
             return 0
-        const from = role(row, Roles.UpdatedRole) || role(row, Roles.CreatedRole)
-        return time === 0 ? Infinity : from.getTime() + (time > 0 ? time : settings.popupTimeout)
+        return time === 0 ? Infinity : since(row).getTime() + (time > 0 ? time : settings.popupTimeout)
     }
     function count() {
-        const Roles = NotificationManager.Notifications, now = Date.now()
+        const now = Date.now()
         let fresh = 0, past = 0, next = Infinity
         for (let row = 0; root.model && row < root.model.rowCount(); ++row) {
             const gone = goneAt(row)
@@ -79,7 +114,7 @@ Item {
                 next = Math.min(next, gone)
             } else if (kept(row)) {
                 ++past
-                if ((role(row, Roles.UpdatedRole) || role(row, Roles.CreatedRole)) > root.lastRead)
+                if (since(row) > root.lastRead)
                     ++fresh
             }
         }
@@ -98,6 +133,7 @@ Item {
     function markRead() { root.lastRead = new Date() }
     onLastReadChanged: count()
     onQuietChanged: count()
+    onHeldChanged: count()
 
     function close(id) {
         root.ask("org.freedesktop.Notifications", "CloseNotification", [new PlasmaDBus.uint32(id)])
@@ -160,12 +196,26 @@ Item {
             }
             root.ask("org.kde.NotificationManager", "UnRegisterWatcher")
             root.ask("org.kde.NotificationManager", "RegisterWatcher")
+            // (Nor does it tell whether popups are held back, unless that changes.)
+            server.updateAll()
+        }
+    }
+    PlasmaDBus.SignalWatcher {
+        busType: PlasmaDBus.BusType.Session
+        service: "org.freedesktop.Notifications"
+        path: "/org/freedesktop/Notifications"
+        iface: "org.freedesktop.Notifications"
+        // (Plasma keeps one with buttons, and tells this only once they are gone.)
+        function dbusNotificationClosed(id, reason) {
+            const own = root.known[Number(id)]
+            if (own)
+                root.known = Object.assign({}, root.known, { [Number(id)]: Object.assign({}, own, { can: null, closed: true }) })
         }
     }
     Connections {
         target: root.model
-        function onRowsInserted() { Qt.callLater(root.count) }
-        function onRowsRemoved() { Qt.callLater(root.count) }
-        function onDataChanged() { Qt.callLater(root.count) }
+        function onRowsInserted() { Qt.callLater(root.take) }
+        function onRowsRemoved() { Qt.callLater(root.take) }
+        function onDataChanged() { Qt.callLater(root.take) }
     }
 }

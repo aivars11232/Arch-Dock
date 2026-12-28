@@ -14,8 +14,10 @@
 #include <QPluginLoader>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QStandardPaths>
 #include <QTest>
 
+using namespace Qt::StringLiterals;
 using ArchDock::Bars::BellChoice;
 using Bell = ArchDock::Bars::BellChoice::Bell;
 
@@ -109,6 +111,8 @@ class BarBellTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // Plasma's settings for notifications as they are at first, not the user's.
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
     void theBellFollowsWhoHoldsTheNotifications_data()
     {
         QTest::addColumn<QString>("holder");
@@ -146,28 +150,9 @@ private Q_SLOTS:
 
     void itHearsWhatPlasmasDesktopTells()
     {
-        Desktop desktop;
-        new Manager(&desktop);
-        auto *server = new Server(&desktop);
-        desktop.start();
-
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData("import QtQuick\nimport \"" ARCHDOCK_BAR_BELL_UI "\" as Bell\n"
-                          "QtObject { property var source: Bell.BellSource\n"
-                          "  function titles() { const h = source.history, all = []\n"
-                          "    for (let k = 0; k < h.rowCount(); ++k) all.push(h.data(h.index(k, 0), role))\n"
-                          "    return all.join() }\n"
-                          "  property int role: 0\n"
-                          "  Component.onCompleted: Bell.BellSource.listen({ listener: made => made.createObject(null) }) }", QUrl(QStringLiteral("file:///bell-test.qml")));
-        std::unique_ptr<QObject> holder(component.create());
-        QVERIFY2(holder, qPrintable(component.errorString()));
-        auto *source = holder->property("source").value<QObject *>();
-        QVERIFY(source);
+        ring();
         auto *history = source->property("history").value<QAbstractItemModel *>();
         QVERIFY(history);
-        QTRY_VERIFY(desktop.registrations > desktop.listenersGone);
-        QTest::qWait(100);
 
         // While its popup is seen it is not an unread one.
         desktop.tell(1, QStringLiteral("first"));
@@ -217,18 +202,145 @@ private Q_SLOTS:
         QTRY_COMPARE(desktop.closed, QList<uint>{1});
         QTRY_COMPARE(history->rowCount(), 0);
 
+        // One that stays until it is closed counts where Plasma showed no
+        // popup of it, also once popups are let through again.
+        desktop.tell(6, QStringLiteral("shown"), {}, 0);
+        QTRY_COMPARE(history->rowCount(), 1);
+        QTest::qWait(50);
+        QCOMPARE(source->property("unread").toInt(), 0);
+        server->hold(true);
+        QTRY_VERIFY(source->property("held").toBool());
+        desktop.tell(7, QStringLiteral("held back"), {}, 0);
+        QTRY_COMPARE(source->property("unread").toInt(), 2);
+        server->hold(false);
+        QTRY_VERIFY(!source->property("held").toBool());
+        QTRY_COMPARE(source->property("unread").toInt(), 1);
+        QCOMPARE(source->property("clearable").toInt(), 1);
+        desktop.gone(6, 2);
+        desktop.gone(7, 2);
+        QTRY_COMPARE(history->rowCount(), 0);
+
         // Plasma's desktop started again: what it told before is gone, and it
-        // is asked again to tell.
+        // is asked again to tell. It does not say that it holds nothing back
+        // any more.
         desktop.tell(4, QStringLiteral("old"));
         QTRY_COMPARE(history->rowCount(), 1);
+        server->hold(true);
+        QTRY_VERIFY(source->property("held").toBool());
         desktop.stop();
         QTRY_COMPARE(history->rowCount(), 0);
         const int before = desktop.registrations;
+        server->held = false;
         desktop.start();
         QTRY_COMPARE(desktop.registrations, before + 1);
+        QTRY_VERIFY(!source->property("held").toBool());
         desktop.tell(1, QStringLiteral("anew"));
         QTRY_COMPARE(history->rowCount(), 1);
+        desktop.gone(1, 2);
+        QTRY_COMPARE(history->rowCount(), 0);
     }
+
+    // The buttons stay on one in the list as long as Plasma keeps them, as
+    // wide as there is room, and read no tags.
+    void theListKeepsTheButtons()
+    {
+        ring();
+        auto *model = source->property("model").value<QAbstractItemModel *>();
+        QVERIFY(model);
+        const auto ask = [this](const char *what) {
+            QVariant answer;
+            QMetaObject::invokeMethod(holder.get(), what, Q_RETURN_ARG(QVariant, answer));
+            return answer;
+        };
+
+        const QString longest = QStringLiteral("Something said with very many words ").repeated(5).trimmed();
+        desktop.tell(1, QStringLiteral("with buttons"), {}, 300,
+                     {QStringLiteral("default"), QStringLiteral("View"), QStringLiteral("open"),
+                      QStringLiteral("<img src='http://127.0.0.1:9/a.png'>Open"), QStringLiteral("long"), longest});
+        const QString all = QStringLiteral("View|Open|") + longest;
+        QTRY_COMPARE(ask("labels").toString(), all);
+        QTRY_VERIFY(ask("widest").toReal() > 200);
+        QVERIFY2(ask("widest").toReal() <= 240, qPrintable(ask("widest").toString()));
+
+        // The model lets go of them after a while, Plasma does not.
+        QVERIFY(QMetaObject::invokeMethod(model, "expire", Q_ARG(uint, 1)));
+        QTRY_VERIFY(model->index(0, 0).data(model->roleNames().key("expired")).toBool());
+        QVERIFY(model->index(0, 0).data(model->roleNames().key("actionNames")).toStringList().isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(ask("labels").toString(), all);
+
+        // Its application is gone, or one of them was pressed elsewhere.
+        desktop.gone(1, 1);
+        QTRY_COMPARE(ask("labels").toString(), QString());
+        QCOMPARE(model->rowCount(), 1);
+        desktop.gone(1, 2);
+        QTRY_COMPARE(model->rowCount(), 0);
+    }
+
+private:
+    // The bell's list in a window, once for all: a program listens to Plasma's
+    // desktop once.
+    void ring()
+    {
+        if (holder)
+            return;
+        new Manager(&desktop);
+        server = new Server(&desktop);
+        desktop.start();
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+            import QtQuick.Window
+            import "BELL" as Bell
+            Window {
+                property var source: Bell.BellSource
+                property int role: 0
+                function i18nd(area, text) { return text }
+                function i18ndc(area, about, text) { return text }
+                function i18ndcp(area, about, one, more, count) { return more }
+                function titles() {
+                    const own = source.history
+                    return Array.from({ length: own.rowCount() }, (none, k) => own.data(own.index(k, 0), role)).join()
+                }
+                // The first one's buttons, as they are seen from the left.
+                function buttons() {
+                    const found = [], look = item => {
+                        for (const child of item.children) {
+                            if (child.modelData !== undefined && child.modelData.name !== undefined)
+                                found.push(child)
+                            look(child)
+                        }
+                    }
+                    if (list.itemAt(0))
+                        look(list.itemAt(0))
+                    return found.reverse()
+                }
+                function labels() { return buttons().map(own => own.text).join("|") }
+                function widest() { return Math.max(0, ...buttons().map(own => own.width)) }
+                width: 260
+                height: 400
+                visible: true
+                Repeater {
+                    id: list
+                    delegate: Bell.BellEntry { width: 240 }
+                }
+                Component.onCompleted: {
+                    source.listen({ listener: made => made.createObject(null) })
+                    list.model = source.history
+                }
+            })"_ba.replace("BELL", ARCHDOCK_BAR_BELL_UI), QUrl(QStringLiteral("file:///bell-test.qml")));
+        holder.reset(component.create());
+        QVERIFY2(holder, qPrintable(component.errorString()));
+        source = holder->property("source").value<QObject *>();
+        QVERIFY(source);
+        QTRY_VERIFY(desktop.registrations > desktop.listenersGone);
+        QTest::qWait(100);
+    }
+
+    Desktop desktop;
+    Server *server = nullptr;
+    QQmlEngine engine;
+    std::unique_ptr<QObject> holder;
+    QObject *source = nullptr;
 };
 
 QTEST_MAIN(BarBellTest)

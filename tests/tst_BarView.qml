@@ -881,6 +881,72 @@ TestCase {
         tryVerify(() => find(window.contentItem, "movement-opening") !== null)
         window.pace = 0
         compare(find(window.contentItem, "movements").visible, false, "nor can it, with the animations off")
+
+        // The keyboard's way with a row's handle: each step is one on the
+        // panel, and the list follows that.
+        window.rows = rows
+        tryVerify(() => above("launcher", "open"))
+        const grip = item => {
+            for (const child of item.children) {
+                const found = child.reorderModeActive !== undefined ? child : grip(child)
+                if (found)
+                    return found
+            }
+            return null
+        }
+        const handle = grip(line("open"))
+        verify(handle)
+        tells(() => handle.moveRequested(1, 0), ["open -1"])
+        verify(above("launcher", "open"), "not before the panel has it so")
+        window.close()
+    }
+
+    // On a bar with its look alone they are bubbles of glass, and the menu's an
+    // icon like the dock's own: nothing is offered that changes nothing there.
+    function test_theButtonsWindowOfAPlainBar() {
+        const component = Qt.createComponent(Qt.resolvedUrl("../plasma-bar-containment/contents/ui/ButtonSettings.qml"))
+        verify(component.status === Component.Ready, component.errorString())
+        const row = (key, launcher, sub) => ({ token: launcher ? "menu" : "one", key: key, title: "Title " + key, icon: "system-shutdown",
+                                               launcher: launcher, own: false, sub: sub, colour: "", symbolColour: "" })
+        const window = createTemporaryObject(component, null, {
+            look: { decoration: "", choices: {}, halfWidth: 24, size: 40, glass: { under: { r: 0.2, g: 0.4, b: 0.6 }, lightInk: true, shape: "round" } },
+            rows: [row("launcher", true, false), row("open", false, false), row("lockScreen", false, true)],
+            movement: { hover: "grow", click: "none", opening: "", speed: 1 } })
+        verify(window)
+        const told = []
+        window.coloured.connect((own, colour, symbol) => told.push([own.key, colour, symbol].join("|")))
+        const tells = (act, all) => { told.length = 0; act(); compare(told, all) }
+        window.show()
+        const line = key => find(window.contentItem, "button-row-" + key)
+        tryVerify(() => line("lockScreen") !== null)
+        // Each is seen as it is on the bar.
+        for (const key of ["open", "lockScreen"]) {
+            tryVerify(() => find(line(key), "glass-button-0") !== null)
+            verify(find(line(key), "glass-button-0").visible && !find(line(key), "plain-icon").visible)
+            compare(find(line(key), "button-colour").color, "#336699")
+            compare(find(line(key), "symbol-colour").color, "#fcfcfc")
+        }
+        verify(find(line("launcher"), "plain-icon").visible)
+        verify(!find(line("launcher"), "button-colour").enabled && !find(line("launcher"), "symbol-colour").enabled)
+        verify(find(line("launcher"), "icon").enabled)
+        // Its colours are nobody's: neither from a theme nor from "all".
+        const gold = window.themes.findIndex(own => own.name === "Gold")
+        tells(() => find(window.contentItem, "theme-" + gold).clicked(), ["open|#d9a93a|#1b1408", "lockScreen|#d9a93a|#1b1408"])
+        tells(() => find(window.contentItem, "all-button-colours").accepted("#ff0000"), ["open|#ff0000|", "lockScreen|#ff0000|"])
+        window.rows = window.rows.map(own => own.launcher ? own : Object.assign({}, own, { colour: "#d9a93a", symbolColour: "#1b1408" }))
+        verify(find(window.contentItem, "theme-" + gold).worn)
+        // How they come out is theirs to choose, and how fast.
+        verify(find(window.contentItem, "movement-hover") === null && find(window.contentItem, "movement-click") === null)
+        compare(find(window.contentItem, "movement-opening").count, 6)
+        const speed = find(window.contentItem, "movement-speed")
+        verify(speed.visible)
+        window.movement = { hover: "grow", click: "bounce", opening: "none", speed: 1 }
+        verify(!speed.visible)
+        // With nothing that comes out, and with the menu's alone.
+        window.comesOut = false
+        compare(find(window.contentItem, "movements").visible, false)
+        window.rows = window.rows.slice(0, 1)
+        verify(!find(window.contentItem, "theme-0").visible && !find(window.contentItem, "all-button-colours").visible)
         window.close()
     }
 }
