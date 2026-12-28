@@ -95,6 +95,15 @@ function recolourLight(hex, target) {
     return out + (alpha.length < 2 ? "0" + alpha : alpha)
 }
 
+// The same for a light wholly of the chosen colour: a pale one no paler than
+// it, though neither so dark nor so pale that its colour is lost.
+function wholeLight(hex, target) {
+    const made = recolourLight(hex, target)
+    if (colourless(target) || colourless(made)) return made
+    const own = hexToHsl(made), most = Math.max(0.45, Math.min(0.65, hexToHsl(target)[2]))
+    return hslToHex(own[0], own[1], Math.min(own[2], most)) + made.slice(7)
+}
+
 // The chosen main colour as hue (degrees), strength and brightness (HSV).
 function mainColour(hex) {
     const c = paint(hex).c
@@ -835,7 +844,7 @@ function scene(decoration, path, halfWidth, slots, options) {
     // other a bevelled slab; a soft one (a nebula) fades at its edges.
     // A net of light needs its pane to stand in a 3D scene: its lines alone
     // are too thin for a solid.
-    const pane = settings.solids === true && (decoration.contour.lines || []).some(function(line) { return line.kind === "hexgrid" })
+    const pane = settings.solids === true && hasNet(decoration)
     if (body.fill !== "none")
         d.shapes.forEach(function(s, index) {
             const albedo = albedoOf(decoration.material, s.colour,
@@ -1259,15 +1268,17 @@ function scene(decoration, path, halfWidth, slots, options) {
     // The viewer's colours: lights to the chosen hue, the body to the chosen
     // colour (its grain kept), a picture's hue, strength and brightness, and
     // the finishes (chameleon, iridescent, rainbow, metallic rainbow).
+    const burning = settings.solids === true && decoration.lightsTakeColour === true
+    const recoloured = burning ? wholeLight : recolourLight
     for (const element of elements) {
         const lit = element.emissive > 0 || element.glow || element.lens || element.flame
         const picture = element.albedo && element.albedo.strip
         if (choices.light && lit && !picture) {
-            if (element.glow) element.glow = recolourLight(element.glow, choices.light)
-            if (element.lens) element.lens.colour = recolourLight(element.lens.colour, choices.light)
-            if (element.albedo && element.albedo.colour) element.albedo.colour = recolourLight(element.albedo.colour, choices.light)
+            if (element.glow) element.glow = recoloured(element.glow, choices.light)
+            if (element.lens) element.lens.colour = recoloured(element.lens.colour, choices.light)
+            if (element.albedo && element.albedo.colour) element.albedo.colour = recoloured(element.albedo.colour, choices.light)
             if (element.albedo && element.albedo.gradient)
-                element.albedo.gradient = element.albedo.gradient.map(function(c) { return recolourLight(c, choices.light) })
+                element.albedo.gradient = element.albedo.gradient.map(function(c) { return recoloured(c, choices.light) })
             // A flame keeps its own hue under a colour that has none.
             if (element.flame && !colourless(choices.light)) element.flameHue = hexToHsl(choices.light)[0] * 360
         }
@@ -1338,6 +1349,9 @@ function scene(decoration, path, halfWidth, slots, options) {
         // Lines of nearly white light, one over another: no brighter in a 3D
         // scene than on a flat panel, or they burn white.
         if (decoration.lightsAsDrawn === true) result.lightsAsDrawn = true
+        // Beams that burn white there are seen in a colour chosen for them.
+        if (burning && (choices.light && !colourless(choices.light) || choices.lightFinish === "rainbow"))
+            result.lightsKeepColour = true
         // A soft body (one that fades at its edges, a nebula's) has no
         // straight wall round it: its edge is rounded.
         result.roundEdges = (body.feather || 0) > 0
@@ -1885,10 +1899,19 @@ function depthControls(decoration, material) {
              thickness: thicknessUnseen.indexOf(decoration.id) < 0 }
 }
 
-// The colour settings that fit a decoration: light
-// colour, main colour, palette, picture colours, metal; each with what the
-// decoration is as designed.
-function colourControls(decoration) {
+// Whether a decoration's body is seen in a 3D scene: one that covers less than
+// half is no solid there, but for the pane a net of light stands on.
+function hasNet(decoration) {
+    return ((decoration.contour || {}).lines || []).some(function(line) { return line.kind === "hexgrid" })
+}
+function bodyStands(decoration) {
+    return !(((decoration.contour || {}).body || {}).opacity < 0.5) || hasNet(decoration)
+}
+
+// The colour settings that fit a decoration, on a flat panel or a 3D one
+// (`solid`): light colour, main colour, palette, picture colours, metal; each
+// with what the decoration is as designed.
+function colourControls(decoration, solid) {
     if (!decoration) return ({})
     const s = sampleScene(decoration)
     const result = ({})
@@ -1897,7 +1920,7 @@ function colourControls(decoration) {
     for (const e of s.elements) {
         const picture = e.albedo && e.albedo.strip
         if (picture) pictures = true
-        if ((e.role === "body" || e.bodyMaterial) && !picture) mains = true
+        if ((e.role === "body" && !(solid === true && !bodyStands(decoration)) || e.bodyMaterial) && !picture) mains = true
         if ((e.emissive > 0 || e.glow || e.lens || e.flame) && !picture) {
             const colour = e.lens ? e.lens.colour : e.glow || (e.albedo && e.albedo.colour)
             if (colour) {
@@ -1915,7 +1938,7 @@ function colourControls(decoration) {
     }
     walk(decoration)
     const lights = Object.keys(lightColours).sort(function(a, b) { return lightColours[b] - lightColours[a] })
-    if (lights.length) result.light = { colour: lights[0] }
+    if (lights.length) result.light = { colour: solid === true && decoration.lightsTakeColour === true ? "#ffffff" : lights[0] }
     if (mains) result.main = { colour: String(((decoration.contour || {}).colours || {}).body || "#808080") }
     const palette = ((decoration.contour || {}).segments || {}).colours
         || ((decoration.contour || {}).lines || []).reduce(function(found, l) {

@@ -1772,15 +1772,16 @@ Window {
                 icon: "edit-reset", action: "reset-3d-material", available: true}]}]);
     }
 
-    // The colour settings each decoration has, and whether it is plasma
-    // (DecorationScene.colourControls), worked out once per decoration.
+    // The colour settings each decoration has, flat or in 3D, and whether it
+    // is plasma (DecorationScene.colourControls), worked out once for each.
     property var decorationControlsCache: ({})
     function decorationControls(id) {
-        if (decorationControlsCache[id] === undefined) {
+        const key = id + (scene3DQualityVisible ? "/3d" : "");
+        if (decorationControlsCache[key] === undefined) {
             const decoration = DecorationCatalogue.decoration(id);
-            decorationControlsCache[id] = decoration ? DecorationScene.colourControls(decoration) : ({});
+            decorationControlsCache[key] = decoration ? DecorationScene.colourControls(decoration, scene3DQualityVisible) : ({});
         }
-        return decorationControlsCache[id];
+        return decorationControlsCache[key];
     }
 
     // Whether its animation shows on the panel as it is drawn, with the

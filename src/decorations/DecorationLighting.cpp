@@ -674,6 +674,9 @@ struct BandPath
         if (horizontal) return box.width() > 0 ? float((x - box.left()) / box.width()) : 0;
         return box.height() > 0 ? float((y - box.top()) / box.height()) : 0;
     }
+    // The hue of a rainbow along it, a little more than once through; round a
+    // closed band just once, or its end would not meet its start.
+    float rainbow(float x, float y) const { return along(x, y) * (closed ? 1.0f : 1.1f); }
 };
 
 // One element of the scene, read from its JSON with every length in the
@@ -1803,7 +1806,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                     else
                     {
                         const float along = band.along(X, Y);
-                        const Rgb rainbow = spectrum(along * 1.1f + 0.06f * std::sin(float(2 * M_PI) * along));
+                        const Rgb rainbow = spectrum(band.rainbow(X, Y) + 0.06f * std::sin(float(2 * M_PI) * along));
                         const float level = clamp01(light * 1.25f);
                         if (e.finish == QLatin1String("metallic-rainbow"))
                             for (int k = 0; k < 3; ++k) colour[i][k] = rainbow[k] * (0.55f + 0.45f * level);
@@ -1828,7 +1831,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
                 for (int x = 0; x < w; ++x)
                 {
                     const std::size_t i = std::size_t(y) * w + x;
-                    rainbowLight[i] = spectrum(band.along(float(x0 + x), float(y0 + y)) * 1.1f);
+                    rainbowLight[i] = spectrum(band.rainbow(float(x0 + x), float(y0 + y)));
                     const float lum = clamp01(colour[i][0] * 0.3f + colour[i][1] * 0.59f + colour[i][2] * 0.11f);
                     const float pale = clamp01((lum - 0.85f) / 0.15f) * 0.7f;
                     for (int k = 0; k < 3; ++k) colour[i][k] = rainbowLight[i][k] * (1 - pale) + pale;
@@ -1840,7 +1843,7 @@ QString buildField(Field &field, const QJsonObject &scene, const QString &materi
         if (e.hasLens)
         {
             const Rgb base = e.lightFinish == QLatin1String("rainbow")
-                                 ? spectrum(band.along(float(e.lensCentre.x()), float(e.lensCentre.y())) * 1.1f)
+                                 ? spectrum(band.rainbow(float(e.lensCentre.x()), float(e.lensCentre.y())))
                                  : e.lensColour;
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x)
@@ -2222,6 +2225,21 @@ float toneMap(float v) { return clamp01(v / (1 + 0.12f * v)); }
 
 // A picture's value as linear light, as the 3D scene's shaders turn a colour.
 float linearLight(float v) { return v * (v * (v * 0.305306011f + 0.682171111f) + 0.012522878f); }
+// A light of a colour, as bright as it was, in a 3D scene's linear light. The
+// scene's bloom lays the light it spreads over it, which on a screen is about
+// 0.6 times as strong again: what the colour has less of than its strongest
+// part is that much lower, so that with its glow it is seen as it was chosen.
+void holdColour(float *rgb)
+{
+    const float most = std::max({rgb[0], rgb[1], rgb[2]});
+    if (!(most > 0)) return;
+    for (int k = 0; k < 3; ++k)
+    {
+        const float share = rgb[k] / most, held = linearLight(share / 1.6f) * std::min(1.0f, most);
+        const float t = clamp01((share - 0.85f) / 0.15f), strong = t * t * (3 - 2 * t);
+        rgb[k] = held + (most - held) * strong;
+    }
+}
 
 // The base: a field's surfaces lit, over the shadow they cast, with the light
 // that is in no group (`held`), and the veil over them where `shine` is one.
@@ -2800,7 +2818,10 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
     // Each group's own light, as bright as the flat lighting has it before
     // it is held to what a picture can show (a 3D scene's bloom spreads what
     // is brighter), and a share of the glow its lights give round them; or
-    // just as the flat picture shows it, in the scene's linear light.
+    // just as the flat picture shows it, in the scene's linear light. A look
+    // whose beams keep a chosen colour (`lightsKeepColour`) has it in linear
+    // light too, as bright: taken as it is, nearly every one came out white.
+    const bool keepColour = scene.value(QLatin1String("lightsKeepColour")).toBool();
     for (auto g = field.groups.cbegin(); g != field.groups.cend(); ++g)
     {
         if (g->right < 0) continue;
@@ -2828,6 +2849,8 @@ DecorationSurface decorationSurface(const QJsonObject &scene, const QString &mat
                     row[std::size_t(x - rect.left()) * 4 + std::size_t(k)] = v;
                     if (v > 0.002f) lit = true;
                 }
+            if (keepColour)
+                for (std::size_t at = 0; at < row.size(); at += 4) holdColour(&row[at]);
             qFloatToFloat16(out + std::size_t(y - rect.top()) * row.size(), row.data(), qsizetype(row.size()));
         }
         if (!lit) continue;

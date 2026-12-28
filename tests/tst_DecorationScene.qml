@@ -346,6 +346,48 @@ TestCase {
         // anything else.
         const filigree = controls("yellow-gold-filigree")
         verify(filigree.main === undefined && filigree.material === undefined)
+        // The laser gate's pane is see-through: a 3D panel has only its beams
+        // and nothing its body's colour would show on. Every other look has
+        // the same there.
+        verify(controls("laser-gate").light !== undefined && controls("laser-gate").main !== undefined)
+        const fewer = DecorationCatalogue.decorations.filter(function(one) {
+            const flat = DecorationScene.colourControls(one), solid = DecorationScene.colourControls(one, true)
+            return JSON.stringify(flat) !== JSON.stringify(solid)
+        })
+        compare(fewer.map(function(one) { return one.id }), ["laser-gate"])
+        const beams = DecorationScene.colourControls(fewer[0], true)
+        compare(beams.main, undefined)
+        compare(beams.light.colour, "#ffffff", "as they are seen there until a colour is chosen")
+    }
+
+    // The laser gate's beams are wholly of a chosen colour in a 3D scene,
+    // their stands' too; as designed, in a white and on a flat panel they are
+    // as they were.
+    function test_beamsTakeAChosenColourWhole() {
+        const gate = DecorationCatalogue.decoration("laser-gate")
+        const beams = function(decoration, choices, solid) {
+            const scene = DecorationScene.scene(decoration, ring(), 26, [60, 240, 420, 600], { step: 4, choices: choices, solids: solid })
+            return { kept: scene.lightsKeepColour === true, colours: scene.elements.filter(function(e) { return e.role === "line" })
+                         .map(function(e) { return e.albedo.colour }) }
+        }
+        for (const decoration of [gate, DecorationScene.standPiece(gate)]) {
+            const plain = beams(decoration, {}, true), blue = beams(decoration, { light: "#2060ff" }, true)
+            verify(plain.colours.length > 0)
+            verify(!plain.kept)
+            verify(plain.colours.every(function(c) { return c === "#ffc0c0" }), plain.colours)
+            verify(blue.kept)
+            verify(blue.colours.every(function(c) { return c === "#2060ff" }), blue.colours)
+            verify(beams(decoration, { lightFinish: "rainbow" }, true).kept)
+            verify(!beams(decoration, { light: "#ffffff" }, true).kept)
+            const flat = beams(decoration, { light: "#2060ff" }, false)
+            verify(!flat.kept)
+            verify(flat.colours.every(function(c) { return c === "#c0d2ff" }), flat.colours)
+        }
+        const others = DecorationCatalogue.decorations.filter(function(one) {
+            return DecorationScene.scene(one, ring(), 26, [60, 240, 420, 600],
+                                         { step: 4, choices: { light: "#2060ff" }, solids: true }).lightsKeepColour === true
+        })
+        compare(others.map(function(one) { return one.id }), ["laser-gate"])
     }
 
     function test_iconPlacesLandWhereTheIconsAre() {

@@ -4676,10 +4676,12 @@ def run_interaction_matrix(free_panel):
                 + (root / "logs/icon-tiles-native.log").read_text())
         # A 3D edge panel's and bar's Appearance and Pedestals pages as Panel
         # Studio draws them with real graphics: its panelpaper list, and its
-        # Auto stands' height on Pedestals > 3D.
+        # Auto stands' height on Pedestals > 3D; and the colours a see-through
+        # decoration has in 3D.
         with (root / "logs/edge-3d-studio-native.log").open("w") as edge_log:
             edge = subprocess.run([str(pathlib.Path(os.environ["ARCHDOCK_BUILD_DIR"]) / "panel-window-capability-test"),
-                                   "studioEdgePanelIn3DShowsItsPanelpaper", "edgeAutoStandsIn3DOfferPedestalHeight"],
+                                   "studioEdgePanelIn3DShowsItsPanelpaper", "edgeAutoStandsIn3DOfferPedestalHeight",
+                                   "studioColoursThatShowOnTheLaserGate"],
                                   env=environment, stdout=edge_log, stderr=subprocess.STDOUT, timeout=90)
             assert edge.returncode == 0, ("native 3D edge panel Studio pages failed\n"
                 + (root / "logs/edge-3d-studio-native.log").read_text())

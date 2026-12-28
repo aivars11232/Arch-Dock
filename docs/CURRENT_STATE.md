@@ -1,5 +1,24 @@
 # Arch Dock current state
 
+## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
+
+- **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and
+  `Light finish` were offered there, but every colour came out white: the beams'
+  sRGB colours, taken as the scene's linear light and more than once as bright
+  as white, filled all three channels. For a look with `lightsTakeColour`
+  (`DecorationCatalogue.js`; only this one) the lights are wholly of the chosen
+  colour (`wholeLight`), and their map has it in linear light, held so far down
+  that it is right with the bloom laid over it (`holdColour`,
+  `DecorationLighting.cpp`). Its stands follow. As designed, in a white and on a
+  flat panel nothing changed: the owner prefers the white beams as they were.
+- **Its body's colour is offered on flat panels only.** A pane that covers less
+  than half makes no solid, so `Main colour` and `Finish` drew nothing on a 3D
+  panel (`DecorationScene.colourControls(decoration, solid)`).
+- **A rainbow round a closed panel closes.** It ran 1.1 times through the
+  colours, on lights and bodies, flat and in 3D, and stepped from orange back to
+  red where it began. Round a closed band it goes through them once
+  (`BandPath::rainbow`); along an open one as before.
+
 ## Plasma Arc and Force Field — 2026-12-28 (after 0.1.1-60)
 
 - **Plasma Arc is one even cord of arcs.** Its bolts each ran from end to end

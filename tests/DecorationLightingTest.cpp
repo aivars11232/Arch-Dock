@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -87,7 +88,7 @@ QJsonObject glowingDot(QPointF centre, const QString &group, qreal lit = 1)
 
 // A look on a ring of radius 150 round (0, 0), its band 30 either way, as a 3D
 // panel has it: its scene, and the solid's surface maps.
-std::pair<QJsonObject, DecorationSurface> solidRing(const QString &look)
+std::pair<QJsonObject, DecorationSurface> solidRing(const QString &look, const QJsonObject &choices = {})
 {
     DecorationScripts own;
     QString error;
@@ -99,9 +100,16 @@ std::pair<QJsonObject, DecorationSurface> solidRing(const QString &look)
     for (int k = 0; k < 120; ++k)
         points.append(QJsonObject{{"x", 150 * std::cos(k * M_PI / 60)}, {"y", 150 * std::sin(k * M_PI / 60)}});
     const QString text = QString::fromUtf8(QJsonDocument(QJsonObject{{"decoration", look}, {"halfWidth", 30}, {"relief", true},
-        {"path", QJsonObject{{"points", points}, {"closed", true}}}}).toJson(QJsonDocument::Compact));
+        {"choices", choices}, {"path", QJsonObject{{"points", points}, {"closed", true}}}}).toJson(QJsonDocument::Compact));
     const QJsonObject scene = QJsonDocument::fromJson(job.property("sceneText").call({text, -1.0, 30.0}).toString().toUtf8()).object();
     return {scene, decorationSurface(scene, materials(), 2)};
+}
+
+// A 3D scene's light as a screen shows it, with the glow the scene's bloom lays
+// over it (glow.frag), about three tenths of it.
+float litOnScreen(float light)
+{
+    return std::min(1.0f, std::pow(std::clamp(light, 0.0f, 1.0f), 1 / 2.2f) + std::pow(std::clamp(0.3f * light, 0.0f, 1.0f), 1 / 2.2f));
 }
 
 } // namespace
@@ -1281,6 +1289,113 @@ private slots:
         const QString told = QStringLiteral("brightest %1, red at most %2, over blue by %3").arg(brightest).arg(reddest).arg(redder);
         QVERIFY2(brightest > 0.5f && brightest < 0.8f, qPrintable(told));
         QVERIFY2(reddest < 0.65f && redder < 0.01f, qPrintable(told));
+    }
+
+    // The laser gate's beams burn white in a 3D scene as designed. In a
+    // colour chosen for them, or as a rainbow, they are of that colour, as
+    // bright, so they glow in it. (Every colour came out white there.)
+    void beamsAreOfTheChosenColour_data()
+    {
+        QTest::addColumn<QJsonObject>("choices");
+        // The hue they are seen in, in degrees; below 0 none, a white.
+        QTest::addColumn<int>("hue");
+        const auto light = [](const char *colour) { return QJsonObject{{QStringLiteral("light"), QLatin1String(colour)}}; };
+        QTest::newRow("as designed") << QJsonObject{} << -1;
+        QTest::newRow("white") << light("#ffffff") << -1;
+        QTest::newRow("red") << light("#ff2020") << 0;
+        QTest::newRow("orange") << light("#ff8000") << 30;
+        QTest::newRow("yellow") << light("#ffe000") << 53;
+        QTest::newRow("green") << light("#20c040") << 132;
+        QTest::newRow("blue") << light("#2060ff") << 223;
+        QTest::newRow("violet") << light("#9030ff") << 268;
+        QTest::newRow("a dark blue") << light("#000050") << 240;
+        QTest::newRow("a pale pink") << light("#ffd0e0") << 340;
+        QTest::newRow("rainbow") << QJsonObject{{QStringLiteral("lightFinish"), QStringLiteral("rainbow")}} << 360;
+    }
+    void beamsAreOfTheChosenColour()
+    {
+        QFETCH(QJsonObject, choices);
+        QFETCH(int, hue);
+        const auto [scene, surface] = solidRing(QStringLiteral("laser-gate"), choices);
+        QVERIFY2(surface.error.isEmpty(), qPrintable(surface.error));
+        int points = 0, dim = 0, other = 0;
+        std::set<int> hues;
+        for (int k = 0; k < 120; ++k)
+            for (const double across : {-0.6, 0.0, 0.6})
+            {
+                const double turn = k * M_PI / 60, away = 150 + across * 30;
+                const QPoint at(qRound((away * std::cos(turn) - surface.bounds.x()) * surface.scale - 0.5),
+                                qRound((away * std::sin(turn) - surface.bounds.y()) * surface.scale - 0.5));
+                std::array<float, 3> light{};
+                for (const DecorationSurface::Light &one : surface.lights)
+                    if (one.rect.contains(at))
+                        for (int c = 0; c < 3; ++c)
+                            light[c] += float(reinterpret_cast<const qfloat16 *>(one.data.constData())
+                                [(qsizetype(at.y() - one.rect.top()) * one.rect.width() + at.x() - one.rect.left()) * 4 + c]);
+                ++points;
+                // (Over 1 it glows: a scene's bloom spreads what is.)
+                if (std::max({light[0], light[1], light[2]}) < 1.2f) ++dim;
+                const QColor seen = QColor::fromRgbF(litOnScreen(light[0]), litOnScreen(light[1]), litOnScreen(light[2]));
+                if (hue < 0)
+                {
+                    if (seen.hsvSaturationF() > 0.2f) ++other;
+                    continue;
+                }
+                hues.insert(seen.hsvHue() / 60);
+                const int off = std::abs(seen.hsvHue() - hue) % 360;
+                if (seen.hsvSaturationF() < 0.45f || (hue < 360 && std::min(off, 360 - off) > 12)) ++other;
+            }
+        QVERIFY2(dim == 0 && other == 0, qPrintable(QStringLiteral("of %1 points %2 without a glow, %3 of another colour")
+                                                        .arg(points).arg(dim).arg(other)));
+        if (hue == 360) QCOMPARE(int(hues.size()), 6);
+    }
+
+    // A rainbow round a closed panel ends in the colour it starts with, its
+    // lights' and its body's. (It stepped from orange back to red there.)
+    void aRainbowClosesRoundARing_data()
+    {
+        QTest::addColumn<QString>("finish");
+        QTest::newRow("laser-gate") << "lightFinish";
+        QTest::newRow("mecha-plate") << "mainFinish";
+        QTest::newRow("bright-gold-crown") << "mainFinish";
+    }
+    void aRainbowClosesRoundARing()
+    {
+        QFETCH(QString, finish);
+        const auto [scene, surface] = solidRing(QString::fromLatin1(QTest::currentDataTag()), {{finish, QStringLiteral("rainbow")}});
+        QVERIFY2(surface.error.isEmpty(), qPrintable(surface.error));
+        // The colour of the band's part between two angles, in degrees.
+        const auto colour = [&surface = surface, lights = finish == QLatin1String("lightFinish")](int from, int to) {
+            std::array<double, 3> sum{};
+            const auto *albedo = reinterpret_cast<const uchar *>(surface.albedo.constData());
+            for (int angle = from * 4; angle < to * 4; ++angle)
+                for (int across = -20; across <= 20; ++across)
+                {
+                    const double turn = angle * M_PI / 720, away = 150 + across;
+                    const QPoint at(qRound((away * std::cos(turn) - surface.bounds.x()) * surface.scale),
+                                    qRound((away * std::sin(turn) - surface.bounds.y()) * surface.scale));
+                    const std::size_t i = std::size_t(at.y()) * surface.size.width() + at.x();
+                    if (surface.cover[i] < 0.5f) continue;
+                    if (!lights)
+                        for (int c = 0; c < 3; ++c) sum[c] += albedo[i * 4 + c];
+                    else
+                        for (const DecorationSurface::Light &one : surface.lights)
+                            if (one.rect.contains(at))
+                                for (int c = 0; c < 3; ++c)
+                                    sum[c] += litOnScreen(float(reinterpret_cast<const qfloat16 *>(one.data.constData())
+                                        [(qsizetype(at.y() - one.rect.top()) * one.rect.width() + at.x() - one.rect.left()) * 4 + c]));
+                }
+            const double most = std::max({sum[0], sum[1], sum[2], 1e-9});
+            return QColor::fromRgbF(float(sum[0] / most), float(sum[1] / most), float(sum[2] / most)).hsvHue();
+        };
+        std::set<int> hues;
+        for (int angle = 0; angle < 360; angle += 5)
+        {
+            const int here = colour(angle, angle + 5), next = colour(angle + 5, angle + 10), step = std::abs(here - next);
+            hues.insert(here / 60);
+            QVERIFY2(std::min(step, 360 - step) < 25, qPrintable(QStringLiteral("from %1 to %2 at %3 degrees").arg(here).arg(next).arg(angle)));
+        }
+        QCOMPARE(int(hues.size()), 6);
     }
 
     // The force field's net is seen in a 3D scene as on a flat panel: its

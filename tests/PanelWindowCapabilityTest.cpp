@@ -1341,6 +1341,7 @@ private slots:
     void wholePanelRotationFieldsAreGatedByTheResolver();
     void spacingIsHiddenWhereItMovesNothing();
     void studioMotionAndDirectionRows();
+    void studioColoursThatShowOnTheLaserGate();
     void studioPagePictures();
     void settingsAudit();
     void studioDecorationPictures();
@@ -16033,6 +16034,55 @@ void PanelWindowCapabilityTest::studioPagePictures()
         QTest::qWait(1500);
         QVERIFY(window->grabWindow().save(folder + "/panels-3d-" + look + ".png"));
         window->close();
+    }
+}
+
+// The laser gate is see-through: on a 3D panel only its beams are drawn, so
+// their colour and finish are offered there, and those of its body only on a
+// flat one.
+void PanelWindowCapabilityTest::studioColoursThatShowOnTheLaserGate()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    for (const char *tier : {"procedural2d", "true3d"})
+    {
+        QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+            {{"layout", "circular"}, {"rendererTier", tier}, {"panelDecoration", "laser-gate"}}).value("success").toBool());
+        const std::unique_ptr<QObject> studio(component.createWithInitialProperties(
+            {{"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 0}}));
+        QVERIFY(studio);
+        auto *window = qobject_cast<QQuickWindow *>(studio.get());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        // Without real graphics a 3D panel is drawn flat here.
+        const bool solid = qstrcmp(tier, "true3d") == 0 && studio->property("scene3DControlsAvailable").toBool();
+        if (qEnvironmentVariableIsSet("ARCHDOCK_NATIVE_UI_PROBE"))
+            QCOMPARE(solid, qstrcmp(tier, "true3d") == 0);
+        QTRY_COMPARE_WITH_TIMEOUT(studio->property("scene3DQualityVisible").toBool(), solid, 10000);
+        QStringList colours;
+        for (int page = 0; page < 12; ++page)
+        {
+            studio->setProperty("subTabIndex", page);
+            QVariant rows;
+            QMetaObject::invokeMethod(studio.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+            for (const QVariant &row : rows.toList())
+            {
+                const QString key = row.toMap().value("key").toString();
+                if (QStringList{"panelDecorationLight", "panelDecorationLightFinish", "panelDecorationMain", "panelDecorationFinish"}.contains(key)
+                    && !colours.contains(key)) colours.append(key);
+            }
+        }
+        QStringList expected{"panelDecorationLight", "panelDecorationLightFinish"};
+        if (!solid) expected << "panelDecorationMain" << "panelDecorationFinish";
+        QCOMPARE(colours, expected);
     }
 }
 

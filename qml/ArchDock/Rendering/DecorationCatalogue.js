@@ -23,7 +23,9 @@
 // edge along one (DecorationScene.atEdge); `streakAtEdge` one whose glossy
 // tube shows its bright streak on that side (DecorationScene.lightAtEdge);
 // `classic` marks the first designs, whose textures keep their own grain
-// direction and scale.
+// direction and scale; `lightsAsDrawn` one whose lights are no brighter in a
+// 3D scene than on a flat panel; `lightsTakeColour` one whose lights, burning
+// white in a 3D scene, are wholly of a colour chosen for them there.
 // A material's `metal`, `rough` and `coat` say how it answers light
 // (metalness, roughness, a clear coat); `grain: "vertical"` marks a picture
 // photographed upright, which is turned to run along the band, "along" one
@@ -1233,6 +1235,7 @@ var decorations = [
         colours: {body: "#ff2a1f", edge: "#00000000", light: "#fff4f2", accent: "#ff2a1f"}
       } },
     { id: "laser-gate", name: "Laser Gate", family: "energy",
+      lightsTakeColour: true,
       room: [1.2, 1.2],
       animation: [{kind: "flicker", period: 0.12, amount: 0.25}, {kind: "pulse", period: 0.9, amount: 0.3}],
       contour: {
