@@ -2358,6 +2358,8 @@ function expansionGeometry(layout, count, iconSize, spacing, radius, rows, optio
         iconSize: size,
         cellWidth: cellWidth,
         cellHeight: cellHeight,
+        // How many children a row of a grid holds; 0 elsewhere.
+        columns: resolved === "grid" ? columns : 0,
         followsPath: followsPath,
         pathPitch: pathPitch,
         pathClearance: pathClearance,
@@ -3032,7 +3034,7 @@ function folderShapePlanned(shape, options) {
     // A Möbius band opens where a ring does and shows as many at once as a
     // ring of one circle.
     const ringLike = kind === "ring" || kind === "mobius";
-    const panelSized = kind === "ring" && value.ringSize === "panel";
+    const panelSized = kind === "ring" && value.ringSize === "panel" && finite(value.panelRadius, 0) > 0;
     const folder = { x: finite(value.folder && value.folder.x, 0),
                      y: finite(value.folder && value.folder.y, 0) };
     const facing = { x: finite(value.outward && value.outward.x, 0),
@@ -4280,6 +4282,24 @@ function folderShapePlanned(shape, options) {
         }
         return found;
     }
+    if (!project) {
+        // A whole ring or strip in a corner, the way with room between a side
+        // and the way back: where it stands nearest to the folder.
+        for (let fewer = 0; fewer < ringSteps.length; ++fewer) {
+            let closest = null, least = Infinity;
+            for (const degrees of [105, -105, 120, -120, 135, -135, 150, -150, 165, -165]) {
+                triedFrom = Infinity;
+                const candidate = placed(degrees, fewer), bounds = candidate.bounds;
+                const away = Math.hypot(bounds.x + bounds.width / 2 - folder.x, bounds.y + bounds.height / 2 - folder.y);
+                if (candidate.overflow <= 0.5 && away < least - 0.5) {
+                    closest = candidate;
+                    least = away;
+                }
+            }
+            if (closest)
+                return closest;
+        }
+    }
     if (!haste)
         return found;
     haste = false;
@@ -4291,6 +4311,34 @@ function folderShapePlanned(shape, options) {
     if (least && !least.hidden)
         least.overflow = Math.max(least.overflow, 1);
     return least;
+}
+
+// The child an arrow key goes to from `index`, the key pointing at (dx, dy).
+// `places` holds where each child is drawn, null for one that is not. In a grid
+// (`columns` above 0) up and down go to the next row; along an open path, and
+// along a row, the child that way as drawn is the next one, whichever end the
+// first child stands at. Round a ring right and down go on, left and up back.
+function folderKeyTarget(places, index, columns, closed, dx, dy) {
+    const count = places.length, byRow = columns > 0 && dx === 0;
+    const stride = byRow ? columns : 1;
+    let runX = 0, runY = 0;
+    for (let from = 0; !closed && from + stride < count; ++from) {
+        const a = places[from], b = places[from + stride];
+        if (!a || !b || (columns > 0 && !byRow && (from + 1) % columns === 0))
+            continue;
+        runX += b.x - a.x;
+        runY += b.y - a.y;
+    }
+    // A run that hardly goes the key's way says nothing about it.
+    const along = dx !== 0 ? runX : runY;
+    const backwards = Math.abs(along) > 0.25 * Math.hypot(runX, runY) && along < 0;
+    const step = (dx + dy > 0) === backwards ? -stride : stride;
+    if (byRow) {
+        const row = Math.floor(index / columns) + Math.sign(step);
+        if (row < 0 || row > Math.floor((count - 1) / columns))
+            return index;
+    }
+    return clamp(index + step, 0, count - 1);
 }
 
 // Length of the half ellipse x = radiusX cos(t), y = radiusY sin(t) between

@@ -192,6 +192,36 @@ Round ten, corrected:
 Left as it is: a Möbius strip opened on a 3D panel lies flat on its plane, as the
 approved pictures show it.
 
+Round eleven, corrected:
+
+- **Along the dock** no child stands off the screen. At the screen's edge the part
+  of the curve that is on it holds the children, the rest scroll in
+  (`FolderTrackHost.partOf`); where no part holds three the folder opens as a fan
+  (`openedLayout`). On a 3D panel, points of the curve off the screen no longer
+  push the ones on it away from the dock.
+- **A ring or Möbius strip in a corner of the screen** was cut off: the ways
+  between a side and the way back are tried too, and the place nearest to the
+  folder is taken (`folderShapePlanned`).
+- **A folder of an edge panel or bar** was cut off at its popup's edge while its
+  motion swung past its place. The popup has room for the swing
+  (`FolderExpansionHost.roomForTheSwing`), and where the screen has none the
+  contents swing less (`FolderExpansion.swingShare`). A press in that room closes
+  the folder.
+- **The arrow keys in an opened folder** go the way they point, in a grid up and
+  down by a row (`LayoutEngine.folderKeyTarget`).
+- **Ring size: Same as panel**, kept from a round layout, made a huge ring on a
+  straight row in 3D; it is small there.
+- **A locked screen covers every panel**: animations stop as they do under a
+  window over the whole screen (`sessionLockedChanged`).
+- **A Plasma that does not answer** held Arch Dock up for up to 25 seconds at every
+  change of the windows, with a panel set to Hide for maximized windows. The answer
+  is waited for two seconds and asked for again five seconds later.
+- **Arch Dock's profiles** were refused where the data folder is a link to another
+  place, with nothing waiting to be put back (`ProfileApplyTransaction::readJournal`).
+
+Left as it is: a 3D icon's kept model files are not cleaned up; they are small and
+used again.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and

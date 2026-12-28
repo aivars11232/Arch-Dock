@@ -529,6 +529,25 @@ private slots:
         QVERIFY(hosts.events.isEmpty());
         QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), QByteArray("{"));
     }
+    // A data folder that is a link to another place holds no interrupted
+    // change as long as there is no record in it. One that is there is not read.
+    void aLinkedFolderWithoutARecordHoldsNothingUp()
+    {
+        QTemporaryDir directory; Hosts hosts;
+        QVERIFY(QDir(directory.path()).mkdir("elsewhere"));
+        QVERIFY(QFile::link(directory.filePath("elsewhere"), directory.filePath("linked")));
+        const QString path = directory.filePath("linked/journal.json");
+        ProfileApplyTransaction transaction(hosts.operations(), path);
+        QVERIFY(!transaction.active());
+        QVERIFY(success(transaction.recover()));
+        QFile file(directory.filePath("elsewhere/journal.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly)); file.write("{"); file.close();
+        ProfileApplyTransaction waiting(hosts.operations(), path);
+        QVERIFY(waiting.active());
+        QVERIFY(!success(waiting.recover()));
+        QVERIFY(hosts.events.isEmpty());
+        QVERIFY(QFileInfo::exists(path));
+    }
 };
 QTEST_GUILESS_MAIN(ProfileApplyTransactionTest)
 #include "ProfileApplyTransactionTest.moc"

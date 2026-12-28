@@ -271,7 +271,7 @@ std::optional<int> PanelWindow::evaluatePlasmaScriptResultOptional(const QString
 
 std::optional<int> PanelWindow::evaluatePlasmaScriptResultOptional(
     const QString &script, bool dispatchRecoveryCalls,
-    const std::function<bool()> &stillCurrent) const
+    const std::function<bool()> &stillCurrent, int answerWithinMs) const
 {
     QDBusInterface shell(
         QStringLiteral("org.kde.plasmashell"),
@@ -282,6 +282,7 @@ std::optional<int> PanelWindow::evaluatePlasmaScriptResultOptional(
     {
         return std::nullopt;
     }
+    shell.setTimeout(answerWithinMs);
 
     const QDBusReply<QString> reply = PanelWindowHelpers::callPlasmaScript(
         shell, script, m_nativePanelRecoveryActive && dispatchRecoveryCalls, stillCurrent);

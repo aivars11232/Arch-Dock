@@ -421,6 +421,8 @@ public:
     // Plasma's desktop, for tests of free panels: the scripts about desktops
     // run on it where a test makes it.
     std::optional<ArchDockTest::FakePlasmaDesktop> desktop;
+    // Plasma does not answer at all; what it was asked is counted.
+    bool silent = false;
     // Whether Plasma answers where a free panel's widget is, and how often
     // it was asked without answering.
     bool findsFreePanels = true;
@@ -565,6 +567,11 @@ public Q_SLOTS:
         if (const auto slowly = beforeAnswering)
         {
             slowly(script);
+        }
+        if (silent)
+        {
+            ++unanswered;
+            return {};
         }
         if (away)
         {
@@ -1215,6 +1222,8 @@ private slots:
     void coverPanelKeepsItsSettingWhileKWinIsAway();
     void coverPanelFollowsTheWindowsAgainAfterKWinIsBack();
     void coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding();
+    void aPlasmaThatDoesNotAnswerHoldsNothingUp();
+    void aLockedScreenCoversEveryPanel();
     void windowScriptIsLoadedWhenKWinComesUpLate();
     void plasmaEditsOfAPanelAreKept();
     void plasmaEditsArchDockDoesNotTakeArePutBack();
@@ -9059,6 +9068,8 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("coverPanelKeepsItsSettingWhileKWinIsAway"),
         QStringLiteral("coverPanelFollowsTheWindowsAgainAfterKWinIsBack"),
         QStringLiteral("coverPanelKeepsItsSettingWhenPlasmaRefusesAHiding"),
+        QStringLiteral("aPlasmaThatDoesNotAnswerHoldsNothingUp"),
+        QStringLiteral("aLockedScreenCoversEveryPanel"),
         QStringLiteral("windowScriptIsLoadedWhenKWinComesUpLate"),
         QStringLiteral("plasmaEditsOfAPanelAreKept"),
         QStringLiteral("plasmaEditsArchDockDoesNotTakeArePutBack"),
@@ -11792,6 +11803,119 @@ void PanelWindowCapabilityTest::coverPanelKeepsItsSettingWhenPlasmaRefusesAHidin
     QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
     QVERIFY(registry->panelValue(QStringLiteral("bottom"), QStringLiteral("visible")).toBool());
     QCOMPARE(bus.shell.state(), QStringLiteral("autohide|0"));
+}
+
+// While Plasma does not answer, a change of the windows is tried once and
+// again some seconds later, not at every further change: each try waits for
+// an answer, and Arch Dock with it. Nor does it wait as long as D-Bus would.
+void PanelWindowCapabilityTest::aPlasmaThatDoesNotAnswerHoldsNothingUp()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("panelRegistry")).value<QObject *>());
+    auto *windows = qobject_cast<WindowModel *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("windowModel")).value<QObject *>());
+    QVERIFY(registry && windows);
+    QVERIFY(holdCoverPanel(window, *registry, true));
+    const WindowItem big = coverTestWindow(QStringLiteral("big"), true, true);
+    const WindowItem other = coverTestWindow(QStringLiteral("other"), false, false);
+
+    bus.shell.silent = true;
+    windows->setWindows({big});
+    const int asked = bus.shell.unanswered;
+    QVERIFY(asked > 0);
+    for (int change = 0; change < 5; ++change)
+    {
+        windows->setWindows({big, other});
+        windows->setWindows({big});
+    }
+    QCOMPARE(bus.shell.unanswered, asked);
+    // It answers again: the panel hides without another change of the windows.
+    bus.shell.silent = false;
+    QTRY_COMPARE_WITH_TIMEOUT(bus.shell.state(), QStringLiteral("autohide|0"), 8000);
+    QCOMPARE(coverPanelMode(*registry), QStringLiteral("cover"));
+
+    // Plasma's name held by a program that answers nobody while the backend
+    // waits for it: another connection of this one.
+    QVERIFY(bus.plasmaLeaves());
+    QDBusConnection hanging = QDBusConnection::connectToBus(QDBusConnection::SessionBus,
+                                                            QStringLiteral("hanging-plasma"));
+    QVERIFY(hanging.registerObject(QStringLiteral("/PlasmaShell"), &bus.shell, QDBusConnection::ExportAllSlots));
+    QVERIFY(hanging.registerService(QStringLiteral("org.kde.plasmashell")));
+    QElapsedTimer waited;
+    waited.start();
+    windows->setWindows({coverTestWindow(QStringLiteral("small"), true, false)});
+    const qint64 first = waited.restart();
+    windows->setWindows({coverTestWindow(QStringLiteral("small"), true, false), other});
+    const qint64 second = waited.elapsed();
+    QVERIFY(hanging.unregisterService(QStringLiteral("org.kde.plasmashell")));
+    hanging.unregisterObject(QStringLiteral("/PlasmaShell"));
+    QDBusConnection::disconnectFromBus(QStringLiteral("hanging-plasma"));
+    QVERIFY(bus.plasmaReturns());
+    QVERIFY2(first > 500 && first < 8000, qPrintable(QStringLiteral("it waited %1 ms").arg(first)));
+    QVERIFY2(second < 500, qPrintable(QStringLiteral("then again %1 ms").arg(second)));
+}
+
+namespace
+{
+// Plasma's screen locker as its programs hear of it, at /ScreenSaver.
+class StandInScreenLocker final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.ScreenSaver")
+
+public:
+    bool locked = false;
+
+public Q_SLOTS:
+    bool GetActive() const { return locked; }
+
+Q_SIGNALS:
+    void ActiveChanged(bool active);
+};
+}
+
+// The locked screen lies over every panel: their motion rests until it is
+// unlocked, also where Arch Dock starts behind it.
+void PanelWindowCapabilityTest::aLockedScreenCoversEveryPanel()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+    {
+        QSKIP(qPrintable(why));
+    }
+    StandInScreenLocker locker;
+    QDBusConnection session = QDBusConnection::sessionBus();
+    const QString name = QStringLiteral("org.freedesktop.ScreenSaver"), path = QStringLiteral("/ScreenSaver");
+    QVERIFY(session.registerObject(path, &locker, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals));
+    QVERIFY(session.registerService(name));
+    const auto gone = qScopeGuard([&] { session.unregisterService(name); session.unregisterObject(path); });
+    const QVariantMap area{{"x", 0}, {"y", 0}, {"width", 100}, {"height", 100}};
+    locker.locked = true;
+    QQmlApplicationEngine engine;
+    PanelWindow window(engine);
+    QTRY_VERIFY(window.panelAreaCovered(area, true));
+    QVERIFY(window.panelAreaCovered(area, false));
+    QVERIFY(!window.panelAreaCovered({{"x", 0}}, true));
+    QTRY_VERIFY(window.coverRevision() > 0);
+    auto before = window.coverRevision();
+    emit locker.ActiveChanged(false);
+    QTRY_VERIFY(!window.panelAreaCovered(area, true));
+    QTRY_VERIFY(window.coverRevision() > before);
+    before = window.coverRevision();
+    emit locker.ActiveChanged(true);
+    QTRY_VERIFY(window.panelAreaCovered(area, true));
+    QTRY_VERIFY(window.coverRevision() > before);
+    // KWin, which locks the screen, started again: it is unlocked until told.
+    locker.locked = false;
+    QVERIFY(bus.kwinLeaves());
+    QTRY_VERIFY(!window.panelAreaCovered(area, true));
 }
 
 // Arch Dock started before KWin's scripting is up (as a session starts)

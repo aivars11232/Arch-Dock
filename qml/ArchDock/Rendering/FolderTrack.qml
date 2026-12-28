@@ -403,10 +403,13 @@ Item {
             takeWheel(angle, pixels)
         wheel.accepted = true
     }
-    function moveSelection(delta) {
+    // The child an arrow key pointing at (dx, dy) goes to.
+    function moveSelection(dx, dy) {
         if (!entries.length) return
         keyboardSelection = true
-        const index = Math.max(0, Math.min(entries.length - 1, indexForId(selectedChildId) + delta))
+        const places = trackAt(travelTarget).entries.map(function(placed) { return placed.onTrack ? placed : null })
+        const index = LayoutEngine.folderKeyTarget(places, Math.max(0, indexForId(selectedChildId)),
+                                                   gridCells ? gridCells.columns : 0, closedPath, dx, dy)
         selectedChildId = String(entries[index].id)
         // Bring the selected child onto the path with the least travel.
         travelAnimation.stop()
@@ -429,10 +432,10 @@ Item {
         return inside
     }
     Keys.onEscapePressed: event => { dismissRequested(); event.accepted = true }
-    Keys.onLeftPressed: event => { moveSelection(-1); event.accepted = true }
-    Keys.onUpPressed: event => { moveSelection(-1); event.accepted = true }
-    Keys.onRightPressed: event => { moveSelection(1); event.accepted = true }
-    Keys.onDownPressed: event => { moveSelection(1); event.accepted = true }
+    Keys.onLeftPressed: event => { moveSelection(-1, 0); event.accepted = true }
+    Keys.onUpPressed: event => { moveSelection(0, -1); event.accepted = true }
+    Keys.onRightPressed: event => { moveSelection(1, 0); event.accepted = true }
+    Keys.onDownPressed: event => { moveSelection(0, 1); event.accepted = true }
     Keys.onReturnPressed: event => { selectChild(selectedChildId); event.accepted = true }
     Keys.onEnterPressed: event => { selectChild(selectedChildId); event.accepted = true }
 

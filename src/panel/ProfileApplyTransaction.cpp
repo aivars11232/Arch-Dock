@@ -143,8 +143,10 @@ bool ProfileApplyTransaction::readJournal(QString *code)
 {
     const auto fail = [code] { error(code, QStringLiteral("invalid-profile-recovery-record")); return false; };
     error(code, {});
+    // Without a record nothing waits to be put back, wherever its folder leads.
+    const QFileInfo own(m_path);
+    if (!own.exists() && !own.isSymLink()) { m_pending = false; return true; }
     if (!safePath(m_path)) return fail();
-    if (!QFileInfo::exists(m_path)) { m_pending = false; return true; }
     QFile file(m_path);
     if (!QFileInfo(m_path).isFile() || !file.open(QIODevice::ReadOnly)) return fail();
     const auto bytes = file.read(maximumJournalBytes + 1);

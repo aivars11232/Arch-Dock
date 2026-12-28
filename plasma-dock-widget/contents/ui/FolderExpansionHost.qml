@@ -114,6 +114,30 @@ PlasmaCore.Dialog {
         expansionLean = Math.max(-1, Math.min(1, lean))
         expansionSide = side
     }
+    // The room the popup keeps beside its contents, at rest where they were
+    // without it, for the opening's motion to swing into: as much as the swing
+    // takes, and as the screen has left there. Another panel may stand at the
+    // screen's far edges. The contents swing less where that is not enough
+    // (FolderExpansion.swingShare).
+    function roomForTheSwing() {
+        content.swingRoom = { left: 0, right: 0, top: 0, bottom: 0 }
+        if (!edgeHeld || !(content.swing > 0)) return
+        const screen = folderItem.Screen, corner = folderItem.mapToGlobal(0, 0), pad = content.padding, spare = 100
+        const middle = expansionVertical ? corner.x - screen.virtualX + folderItem.width / 2
+                                         : corner.y - screen.virtualY + folderItem.height / 2
+        const long = expansionVertical ? content.implicitWidth : content.implicitHeight
+        const deep = expansionVertical ? content.implicitHeight : content.implicitWidth
+        const across = expansionVertical ? screen.width : screen.height
+        const start = Math.max(0, Math.min(middle - content.anchorAcross, across - long))
+        const share = function(reach, room) {
+            return Math.ceil(Math.max(0, Math.min(content.swing * (reach - pad) - pad, room - spare)))
+        }
+        const before = share(middle - start, start), after = share(start + long - middle, across - start - long)
+        const out = share(deep + folderGap + folderItem.width / 2, expansionRoom - folderGap - deep)
+        content.swingRoom = expansionVertical
+            ? { left: before, right: after, top: expansionSide === "top" ? out : 0, bottom: expansionSide === "top" ? 0 : out }
+            : { left: expansionSide === "left" ? out : 0, right: expansionSide === "left" ? 0 : out, top: before, bottom: after }
+    }
     function attach() {
         const icon = folderItem.width
         const across = expansionVertical ? content.width / 2 - content.anchorAcross
@@ -144,6 +168,7 @@ PlasmaCore.Dialog {
         // laid out first and measured at its own size.
         if (edgeHeld)
             content.layOut()
+        roomForTheSwing()
         attach()
         // Plasma places a popup that is already shown again only when its
         // size or its attachment item changes, not when that item moves: a
@@ -182,6 +207,7 @@ PlasmaCore.Dialog {
         iconStyleDefinition: root.iconStyleDefinition
         scrollSensitivity: root.scrollSensitivity
         opened: root.visible
+        swingHeld: true
         expansionSide: root.expansionSide
         expansionLean: root.expansionLean
         fanOpening: root.panelEdge === "free" ? 0 : root.fanOpening

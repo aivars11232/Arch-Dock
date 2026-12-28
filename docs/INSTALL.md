@@ -929,15 +929,16 @@ an independent distribution-image or physical GPU acceptance test.
 Click a dock folder icon to open it: its children unfold from that icon on a
 transparent surface and fold back into it when the folder closes. An ordinary
 click opens the selected child. Escape, clicking beside the contents and
-clicking elsewhere close the folder; arrow keys move the selection and Enter
-opens it.
+clicking elsewhere close the folder; the arrow keys move the selection the way
+they point and Enter opens it.
 
 On a free panel, **Panel Studio > Panels > Behavior > Folder layout** chooses
 the shape the folder opens in, outside the dock and along the way the folder
 faces out of it:
 
 - **Along the dock** (curved free panels): the children stand on the dock's own
-  curve beside the folder.
+  curve beside the folder. Where the screen has no room for that curve, the
+  folder opens as a fan.
 - **Fan**: a slice-shaped small panel, drawn in the panel's look, its point at
   the folder and the children on its arc. **Fan opening** (40 to 160 degrees,
   90 by default) sets how wide it opens.

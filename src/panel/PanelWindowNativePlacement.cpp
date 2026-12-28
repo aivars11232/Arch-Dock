@@ -1096,7 +1096,7 @@ void PanelWindow::decideCoverPanelHiding(const QString &panelId)
 {
     // Left to Plasma while its own settings change the panel; decided again
     // once their changes are taken (followPlasmaPanelEdit).
-    if (m_plasmaPanelEdits.contains(panelId))
+    if (m_plasmaPanelEdits.contains(panelId) || m_coverHidingUnanswered.contains(panelId))
     {
         return;
     }
@@ -1128,8 +1128,10 @@ void PanelWindow::decideCoverPanelHiding(const QString &panelId)
     {
         return;
     }
+    // The backend answers nobody while it waits for Plasma, and windows change
+    // many times a second.
     reconcileNativePanelVisibility(
-        panelId, containmentId, ownershipToken, *mode, visible, {}, true);
+        panelId, containmentId, ownershipToken, *mode, visible, {}, true, 2000);
 }
 
 void PanelWindow::panelLeftAlone(const QString &panelId)
@@ -1675,7 +1677,8 @@ bool PanelWindow::reconcileNativePanelVisibility(
     ArchDock::PanelVisibilityMode requestedMode,
     bool visible,
     QVariantMap persistValues,
-    bool followingWindows)
+    bool followingWindows,
+    int answerWithinMs)
 {
     if (barHosted(panelId))
     {
@@ -1805,9 +1808,16 @@ bool PanelWindow::reconcileNativePanelVisibility(
     }
 
     const ArchDock::PlasmaPanelAdapter adapter(
-        [this](const QString &script)
+        [this, &panelId, answerWithinMs](const QString &script)
         {
-            return evaluatePlasmaScriptResultOptional(script);
+            const std::optional<int> answer =
+                evaluatePlasmaScriptResultOptional(script, true, {}, answerWithinMs);
+            if (!answer && answerWithinMs >= 0)
+            {
+                m_coverHidingUnanswered.insert(panelId);
+                m_coverHidingRetryTimer.start();
+            }
+            return answer;
         });
     ArchDock::PlasmaPanelVisibilityApplyResult applied = adapter.applyVisibility(
         containmentId,

@@ -125,7 +125,7 @@ TestCase {
         verify(item.geometry.fallbackApplied)
         compare(item.geometry.layout, "fan")
         verify(item.width <= 640 && item.height <= 420)
-        for (let i = 0; i < 47; ++i) item.moveSelection(1)
+        for (let i = 0; i < 47; ++i) item.moveSelection(1, 0)
         compare(item.selectedChildId, "child-47")
         verify(findChild(item, "folderViewport").contentY > 0)
         const child = findChild(item, "folder-child-47")
@@ -655,6 +655,72 @@ TestCase {
             host.closeFolder()
             tryCompare(host, "visible", false)
         }
+    }
+    // The motion of an edge panel's or a bar's opening swings past its place.
+    // The popup holds the swing where the screen has room for it, and the
+    // contents swing less where it has not: nothing is cut off at the popup's
+    // edge, and the contents rest where they do without the motion.
+    function test_edgePopupHoldsTheSwing_data() {
+        const rows = []
+        for (const edge of ["bottom", "top", "left", "right"])
+            for (const easing of ["outBack", "outElastic", "spring"])
+                for (const layout of ["fan", "grid", "ring"])
+                    for (const along of [0, -1])
+                        rows.push({ tag: [edge, easing, layout, along ? "at the end" : ""].join(" "),
+                                    edge: edge, easing: easing, layout: layout, along: along })
+        return rows
+    }
+    function test_edgePopupHoldsTheSwing(data) {
+        const placed = sidePanelIcon(data.edge)
+        // At the end the grid is too wide for the screen to have room beside it.
+        const count = data.layout !== "grid" ? 6 : data.along ? 24 : 9
+        if (data.along) placed.icon[data.edge === "left" || data.edge === "right" ? "y" : "x"] = 40
+        const properties = { folderItem: placed.icon, panelEdge: data.edge, outwardNormal: outwardOf(data.edge), showNames: false,
+            folderLayout: data.layout, folderEasing: data.easing, folderSpeed: 1200, childIconSize: 32,
+            snapshot: { status: "ready", entries: rows(count) } }
+        const corner = function(host) {
+            const place = findChild(host.mainItem, "folderViewport").mapToItem(host.mainItem, 0, 0)
+            return Qt.point(host.x + place.x, host.y + place.y)
+        }
+        const still = createTemporaryObject(hostComponent, testCase, Object.assign({ reducedMotion: true }, properties))
+        verify(still.openFolder())
+        tryCompare(still, "visible", true)
+        verify(waitForRendering(still.mainItem))
+        wait(50)
+        const rest = corner(still)
+        still.closeFolder()
+        tryCompare(still, "visible", false)
+        const host = createTemporaryObject(hostComponent, testCase, Object.assign({ reducedMotion: false }, properties))
+        const content = host.mainItem
+        verify(host.openFolder())
+        tryCompare(host, "visible", true)
+        tryVerify(function() { return !content.openingInProgress && content.openingPhase === 1 }, 5000)
+        const now = corner(host)
+        verify(Math.abs(now.x - rest.x) <= 1 && Math.abs(now.y - rest.y) <= 1,
+               "the contents rest at " + JSON.stringify([now, rest]))
+        // Along the motion, as each frame would draw it.
+        const children = []
+        for (let index = 0; index < host.snapshot.entries.length; ++index) {
+            const child = findChild(content, "folder-child-" + index)
+            if (child.onPath && child.opacity > 0.05) children.push(child)
+        }
+        verify(children.length >= 2)
+        let largest = 0
+        for (let step = 1; step <= 60; ++step) {
+            content.openingPhase = step / 60
+            // On its way it still comes out of the folder, beside the popup.
+            if (!(content.openingProgress > 1)) continue
+            const parent = content.parent
+            for (const child of children) {
+                const box = child.mapToItem(parent, (child.width - 32) / 2, 0, 32, 32)
+                largest = Math.max(largest, box.width / 32)
+                verify(box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= content.width + 0.5
+                       && box.y + box.height <= content.height + 0.5,
+                       child.objectName + " is cut off at " + step + "/60: " + JSON.stringify([box, content.width, content.height]))
+            }
+        }
+        if (!data.along) verify(largest > (data.easing === "outBack" ? 1.05 : 1.15), "and it swings: " + largest)
+        host.closeFolder()
     }
     // A folder clicked while another's popup is still shown opens on itself:
     // the shown popup is placed again on the new folder.
@@ -2582,6 +2648,46 @@ TestCase {
         compare(layoutOf(panel, 8).capacity, 8)
         const noRadius = shapeOf("ring", up, 8, false, { ringSize: "panel", panelRadius: 0 })
         compare(noRadius.ringSize, "small", "a dock without a radius keeps the small ring")
+        // As large as it, and with its second circle, however many there are.
+        for (const names of [false, true])
+            for (const count of [4, 8, 12, 30]) {
+                const extra = { panelRadius: 0, screen: { x: 1280, y: 720, width: 1280, height: 720 } }
+                const own = shapeOf("ring", up, count, names, extra)
+                const kept = shapeOf("ring", up, count, names, Object.assign({ ringSize: "panel" }, extra))
+                verify(own.overflow <= 0.5)
+                compare(JSON.stringify([kept.radius, kept.overflow, kept.fewer, (kept.rings || []).length]),
+                        JSON.stringify([own.radius, own.overflow, own.fewer, (own.rings || []).length]), count + " children")
+            }
+    }
+    // The same of a straight row in 3D, whose plane has a rim but no radius
+    // the panel's shape could name.
+    function test_aRowsRingIsSmallInTrue3D() {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        window.width = screen.width
+        window.height = screen.height
+        const panel = tiltedPanel({ radius: 110, times: 0.5, pitch: 60, count: 8, folder: 0,
+                                    centre: { x: screen.width / 2, y: screen.height / 2 } })
+        icon.width = icon.height = 48
+        icon.x = panel.folder.x - 24
+        icon.y = panel.folder.y - 24
+        const radii = ["small", "panel"].map(function(size) {
+            const host = createTemporaryObject(trackHostComponent, testCase, {
+                folderItem: icon, iconSize: 32, reducedMotion: true, folderLayout: "ring", showNames: false, ringSize: size,
+                obstacles: () => panel.icons.slice(1), dockCentre: () => null,
+                outwardRay: () => ({ start: panel.start, direction: { x: 1, y: 0 } }),
+                folderPlane: () => panel.plane, keepOut: () => panel.keepOut,
+                snapshot: { status: "ready", entries: rows(4) }
+            })
+            verify(host.openFolder())
+            verify(host.screenShape.projected === true)
+            const radius = host.screenShape.radius
+            host.closeFolder()
+            return radius
+        })
+        fuzzyCompare(radii[1], radii[0], 0.01)
     }
     function test_folderShapeGivesWayOnlyToTheScreen() {
         // Facing up from 60 pixels below the top of the screen: the fan holds
@@ -2660,6 +2766,43 @@ TestCase {
                 verify(child.x >= 38 && child.x <= 1882 && child.y >= 38 && child.y <= 1042,
                        "folder " + folder + ", a child at " + Math.round(child.x) + "," + Math.round(child.y))
         }
+    }
+    // The end folders of a straight row in a corner: the whole ring or strip
+    // fits only between a side and the way back.
+    function test_aRingInACornerOfTheScreenIsWhole_data() {
+        const rows = []
+        for (const kind of ["ring", "mobius"])
+            for (const screen of [[1280, 720], [1920, 1080]])
+                for (const place of ["top left", "top right", "bottom left", "bottom right"])
+                    for (const upright of [false, true])
+                        for (const count of [7, 30])
+                            rows.push({ tag: [kind, screen[0], place, upright ? "column" : "row", count].join(" "),
+                                        kind: kind, width: screen[0], height: screen[1], upright: upright, count: count,
+                                        right: place.endsWith("right"), bottom: place.startsWith("bottom") })
+        return rows
+    }
+    function test_aRingInACornerOfTheScreenIsWhole(data) {
+        const icons = []
+        for (let index = 0; index < 8; ++index) {
+            const along = 36 + 56 * index, x = data.upright ? 36 : along, y = data.upright ? along : 36
+            icons.push({ x: data.right ? data.width - x : x, y: data.bottom ? data.height - y : y })
+        }
+        // Out of the row, towards the edge it stands at.
+        const outward = data.upright ? { x: data.right ? 1 : -1, y: 0 } : { x: 0, y: data.bottom ? 1 : -1 }
+        for (const names of [true, false])
+            for (let folder = 0; folder < 2; ++folder) {
+                const shape = LayoutEngine.folderShape(data.kind, {
+                    folder: icons[folder], outward: outward, iconSize: 48, cellWidth: names ? 108 : 48,
+                    cellHeight: names ? 88 : 48, bodyWidth: 48, nameHeight: names ? 40 : 0, bodyRise: 24, standFoot: 24,
+                    gap: 6, count: data.count, fanOpening: 90, ringSize: "small", panelRadius: 0,
+                    obstacles: icons.filter((icon, index) => index !== folder), obstacleSize: 48, screenMargin: 12,
+                    screen: { x: 0, y: 0, width: data.width, height: data.height }, outlineMargin: 8,
+                    standsOnPath: data.kind === "ring" })
+                const what = "folder " + folder + (names ? " with names" : "")
+                verify(shape.overflow <= 0.5, what + " leaves the screen by " + shape.overflow)
+                const shown = layoutOf(shape, data.count).entries.filter(entry => entry.onTrack)
+                verify(shown.length >= Math.min(data.count, 5), what + " shows " + shown.length)
+            }
     }
     // A folder of eight children opened beside a ring of many icons, flat or
     // seen from the side as a 3D panel is, at an edge of the screen or in its
@@ -2965,6 +3108,101 @@ TestCase {
         content.dismissRequested()
         tryCompare(host, "visible", false)
     }
+    // Along the dock on the side of a panel that faces the screen's edge, and
+    // beside it: the children stand on the part of the curve that is on the
+    // screen. Where the reach chosen for the curve leaves none they open as a
+    // fan; once the panel has moved, along the dock.
+    function test_alongTheDockStaysOnTheScreen_data() {
+        const rows = []
+        for (const solid of [false, true])
+            for (const names of [false, true])
+                for (const gap of [4, 40, 80])
+                    for (const place of [["left", 180], ["right", 0], ["top", 270], ["bottom", 90], ["top left", 225], ["bottom right", 45],
+                                         ["above, left", 270], ["below, right", 90], ["beside, bottom", 0]])
+                        rows.push({ tag: [solid ? "3D" : "flat", names ? "names" : "", gap, place[0]].join(" "),
+                                    solid: solid, names: names, gap: gap, place: place[0], angle: place[1] })
+        return rows
+    }
+    function test_alongTheDockStaysOnTheScreen(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        window.width = screen.width
+        window.height = screen.height
+        const radius = 110, size = 48, rim = radius + size / 2 + 10, start = data.angle * Math.PI / 180
+        const near = (data.solid ? rim : radius + size / 2) + data.gap
+        let dock = Qt.point(0, 0), places = []
+        const stand = function(x, y) {
+            dock = Qt.point(x, y)
+            places = []
+            for (let index = 0; index < 8; ++index) {
+                const turn = start + index * Math.PI / 4
+                places.push({ x: x + radius * Math.cos(turn), y: y + radius * Math.sin(turn) })
+            }
+            icon.width = icon.height = size
+            icon.x = places[0].x - size / 2
+            icon.y = places[0].y - size / 2
+        }
+        const way = { x: Math.cos(start), y: Math.sin(start) }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: size, reducedMotion: true, folderLayout: "track", showNames: data.names,
+            outwardNormal: way,
+            trackSamples: function(extra, span) {
+                const samples = [], out = (data.solid ? rim + size / 2 : radius + size + 16) + (extra || 0)
+                for (let index = 0; index < 91; ++index) {
+                    const turn = start - span / 2 + span * index / 90
+                    samples.push({ x: dock.x + out * Math.cos(turn), y: dock.y + out * Math.sin(turn), scale: 1 })
+                }
+                return samples
+            },
+            obstacles: () => places.slice(1), dockCentre: () => dock,
+            outwardRay: () => data.solid ? { start: { x: dock.x + rim * way.x, y: dock.y + rim * way.y }, direction: way } : null,
+            keepOut: () => data.solid ? {
+                hull: Array.from({ length: 48 }, (none, k) => ({ x: dock.x + rim * Math.cos(k * Math.PI / 24),
+                                                                 y: dock.y + rim * Math.sin(k * Math.PI / 24) })),
+                rects: places.map(place => ({ x: place.x - size / 2, y: place.y - size / 2, width: size, height: size }))
+            } : null,
+            snapshot: { status: "ready", entries: rows(7) }
+        })
+        const content = host.mainItem
+        const check = function(where) {
+            verify(host.openFolder())
+            tryVerify(function() { return host.visible && content.openingProgress === 1 }, 3000)
+            const shown = content.track.entries.filter(entry => entry.onTrack)
+            verify(shown.length >= 2, where + ": " + shown.length + " are shown")
+            // Once the window stands where it was asked to.
+            let cut = ""
+            tryVerify(function() {
+                cut = ""
+                for (const child of content.track.entries.filter(entry => entry.onTrack)) {
+                    const x = child.x + host.screenOrigin.x - content.expansionOrigin.x
+                    const y = child.y + host.screenOrigin.y - content.expansionOrigin.y
+                    const reach = data.names && host.screenShape === null ? content.cellWidth / 2 : size / 2
+                    if (x - reach < screen.virtualX - 0.5 || x + reach > screen.virtualX + screen.width + 0.5
+                            || y - size / 2 < screen.virtualY - 0.5 || y + size / 2 > screen.virtualY + screen.height + 0.5)
+                        cut += where + ": a child stands at " + Math.round(x) + ", " + Math.round(y) + "; "
+                }
+                return cut === ""
+            }, 2000, cut)
+            if (cut) fail(cut)
+            content.dismissRequested()
+            tryCompare(host, "visible", false)
+        }
+        stand(/left$/.test(data.place) ? near : /right$/.test(data.place) ? screen.width - near : screen.width / 2,
+              /^top/.test(data.place) ? near : /bottom/.test(data.place) ? screen.height - near : screen.height / 2)
+        check("at the edge")
+        if (data.place.includes(",")) verify(host.screenShape === null, "the curve has room on one side")
+        if (data.gap === 4 && !data.place.includes(",")) {
+            host.trackReach = "quarter"
+            check("a quarter of the way round")
+            verify(host.screenShape !== null, "no such curve fits there")
+            host.trackReach = "auto"
+        }
+        stand(screen.width / 2, screen.height / 2)
+        check("in the middle")
+        verify(host.screenShape === null, "along the dock again")
+    }
     // A folder with nothing to show says so in whole words, wherever on the
     // screen it stands.
     function test_theWordsOfAnEmptyFolderAreWhole_data() {
@@ -3143,6 +3381,57 @@ TestCase {
             // A few frames: hover is checked again as the children move.
             wait(80)
             compare(item.selectedChildId, "child-" + (shown[1].index + step), "after " + step + " keys")
+        }
+    }
+    // The arrow keys choose the child that way: in a grid the one below or
+    // above, and where the children run from the right or from below, the one
+    // the key points at.
+    function test_arrowKeysChooseTheChildTheyPointAt() {
+        const at = item => Number(item.selectedChildId.replace("child-", ""))
+        const press = function(item, key, expected, what) {
+            keyClick(key)
+            compare(at(item), expected, what)
+        }
+        // The grid of a bar or an edge panel.
+        const grid = popup("grid", 12), columns = grid.geometry.columns
+        verify(columns >= 3 && columns < 12 && 12 % columns !== 0, columns + " columns")
+        grid.forceActiveFocus()
+        press(grid, Qt.Key_Down, columns, "the one below")
+        press(grid, Qt.Key_Right, columns + 1, "the next one")
+        press(grid, Qt.Key_Up, 1, "the one above")
+        press(grid, Qt.Key_Up, 1, "none above the first row")
+        press(grid, Qt.Key_Left, 0, "the one before")
+        for (let step = 0; step < columns - 1; ++step) keyClick(Qt.Key_Right)
+        for (let row = 1; row < Math.ceil(12 / columns); ++row) keyClick(Qt.Key_Down)
+        compare(at(grid), 11, "the last of a short last row")
+        press(grid, Qt.Key_Down, 11, "none below the last row")
+        // One on a 3D panel that opens upwards, its first child at the right.
+        const cells = []
+        for (let row = -1; row <= 2; ++row)
+            cells.push([0, 1, 2].map(column => ({ x: 450 - 100 * column, y: 350 - 100 * row, scale: 1 })))
+        const lying = fanView(6, false, { shape: "grid", gridCells: { columns: 3, rows: 2, cells: cells } }).item
+        compare(lying.track.entries.filter(entry => entry.onTrack).length, 6)
+        lying.forceActiveFocus()
+        press(lying, Qt.Key_Left, 1, "to the left")
+        press(lying, Qt.Key_Up, 4, "above")
+        press(lying, Qt.Key_Right, 3, "to the right")
+        press(lying, Qt.Key_Down, 0, "below")
+        press(lying, Qt.Key_Down, 0, "none below")
+        // A fan that opens downwards has its first child at the right, one to
+        // the left at the bottom.
+        for (const turned of [{ outward: { x: 0, y: 1 }, on: Qt.Key_Left, back: Qt.Key_Right },
+                              { outward: { x: 0, y: -1 }, on: Qt.Key_Right, back: Qt.Key_Left },
+                              { outward: { x: -1, y: 0 }, on: Qt.Key_Up, back: Qt.Key_Down },
+                              { outward: { x: 1, y: 0 }, on: Qt.Key_Down, back: Qt.Key_Up }]) {
+            const fan = LayoutEngine.folderShape("fan", { folder: { x: 350, y: 250 }, outward: turned.outward,
+                iconSize: 32, cellWidth: 32, cellHeight: 32, gap: 6, count: 9, fanOpening: 90, obstacles: [], obstacleSize: 32,
+                screen: { x: 0, y: 0, width: 700, height: 500 }, outlineMargin: 10 })
+            compare(fan.turn, 0)
+            const item = fanView(9, false, { samples: fan.samples, pathPitch: fan.pitch, iconSize: 32, outline: null }).item
+            item.forceActiveFocus()
+            const what = JSON.stringify(turned.outward)
+            for (let step = 1; step < 9; ++step) press(item, turned.on, step, what)
+            press(item, turned.back, 7, what)
         }
     }
     // The ids of the children drawn as pointed at.

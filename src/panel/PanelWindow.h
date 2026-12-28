@@ -529,6 +529,8 @@ signals:
 private Q_SLOTS:
     // KWin's org.kde.KWin showingDesktopChanged.
     void kwinShowingDesktopChanged(bool showing);
+    // Plasma's screen locker's org.freedesktop.ScreenSaver ActiveChanged.
+    void sessionLockedChanged(bool locked);
 
 private:
     [[nodiscard]] ArchDock::ProfileApplyTransaction::Operations profileOperations();
@@ -1044,6 +1046,9 @@ private:
     // panel, or set anew from the panel's settings by a pass over the panels.
     // A hiding Plasma does not take is then reported and tried again at the
     // next decision, never replaced by a saved Always visible.
+    // answerWithinMs: how long Plasma's answers are waited for (-1: as long
+    // as D-Bus does, 25 seconds); one that does not come is noted in
+    // m_coverHidingUnanswered.
     bool reconcileNativePanelVisibility(
         const QString &panelId,
         int containmentId,
@@ -1051,12 +1056,16 @@ private:
         ArchDock::PanelVisibilityMode requestedMode,
         bool visible,
         QVariantMap persistValues = {},
-        bool followingWindows = false);
+        bool followingWindows = false,
+        int answerWithinMs = -1);
     // A Plasma-held panel set to Hide for maximized windows, decided from
     // the windows now. One in use is neither hidden nor kept shown for
     // being used: it stays as Plasma has it unless the windows call for
-    // it to be shown.
+    // it to be shown. A change Plasma gave no answer to is tried again after
+    // a few seconds rather than at every change of the windows.
     void decideCoverPanelHiding(const QString &panelId);
+    QSet<QString> m_coverHidingUnanswered;
+    QTimer m_coverHidingRetryTimer;
     // A panel whose widget no longer holds anything (the pointer left, its
     // menu closed) is decided again from the windows after a short pause.
     void panelLeftAlone(const QString &panelId);
@@ -1165,7 +1174,7 @@ private:
         const QString &script) const;
     [[nodiscard]] std::optional<int> evaluatePlasmaScriptResultOptional(
         const QString &script, bool dispatchRecoveryCalls,
-        const std::function<bool()> &stillCurrent = {}) const;
+        const std::function<bool()> &stillCurrent = {}, int answerWithinMs = -1) const;
     int evaluatePlasmaScriptResult(const QString &script) const;
     QWindow *createUtilityWindow(const QUrl &source);
     void presentUtilityWindow(QWindow *window, const QString &panelId = {});
@@ -1287,12 +1296,16 @@ private:
     // KWin's scripts do not tell it; KWin itself does, over D-Bus.
     bool m_showingDesktop = false;
     void setShowingDesktop(bool showing);
+    // The locked screen lies over every panel.
+    bool m_sessionLocked = false;
     // The light 3D defaults were put off at start by an interrupted profile
     // apply; given once it is put right.
     bool m_lightDefaultsDeferred = false;
     // Asks KWin whether it shows the desktop now (at start, and when KWin
     // comes back).
     void askShowingDesktop();
+    // The same of the screen locker, which is part of KWin.
+    void askSessionLocked();
     void checkRequestedRemovals();
     // A panel's settings are kept (RemovedPanelStore) before its record is
     // deleted: the kept copy's key, or empty (and `error`) when they could

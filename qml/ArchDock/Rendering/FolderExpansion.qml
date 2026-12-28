@@ -24,6 +24,28 @@ QQC2.Pane {
     readonly property real openingProgress: MotionChannels.folderEasing(easing, openingPhase)
     readonly property bool openingInProgress: openingAnimation.running
     property bool closing: false
+    // How much larger than its place the motion swings the contents, 0.1 for
+    // a tenth.
+    readonly property real swing: {
+        let farthest = 1
+        for (let step = 1; !reducedMotion && step < 60; ++step)
+            farthest = Math.max(farthest, MotionChannels.folderEasing(easing, step / 60))
+        return farthest - 1
+    }
+    // The room a popup keeps for the swing beside its contents; none elsewhere.
+    property var swingRoom: ({ left: 0, right: 0, top: 0, bottom: 0 })
+    // Whether nothing is drawn past this item, as in a popup its size: the
+    // contents then swing no further than their room.
+    property bool swingHeld: false
+    readonly property real swingShare: {
+        if (!swingHeld || !(swing > 0)) return 1
+        let most = swing
+        for (const [reach, room] of [[expansionOrigin.x, leftPadding], [width - expansionOrigin.x, rightPadding],
+                                     [expansionOrigin.y, topPadding], [height - expansionOrigin.y, bottomPadding]])
+            if (reach > room) most = Math.min(most, room / (reach - room))
+        return most / swing
+    }
+    readonly property real openingScale: openingProgress > 1 ? 1 + (openingProgress - 1) * swingShare : openingProgress
     // Wheel notches, or rows of touchpad travel, per row or child.
     property real scrollSensitivity: 1
     property var iconStyleDefinition: ({})
@@ -92,8 +114,8 @@ QQC2.Pane {
     // Where the folder stands along the popup edge nearest it, in this
     // item's coordinates: the host attaches the popup there.
     readonly property real anchorAcross: expansionVertical
-        ? padding + viewport.x + Math.max(0, Math.min(geometry.anchor.x, viewport.width))
-        : padding + viewport.y + Math.max(0, Math.min(geometry.anchor.y, viewport.height))
+        ? leftPadding + viewport.x + Math.max(0, Math.min(geometry.anchor.x, viewport.width))
+        : topPadding + viewport.y + Math.max(0, Math.min(geometry.anchor.y, viewport.height))
     // A compact Fan or Arc holds as many children as stand on its half circle
     // and moves the rest along it; a ring holds as many as its circles do and
     // brings the rest round them: one wheel notch is one child.
@@ -159,12 +181,17 @@ QQC2.Pane {
     signal closeFinished()
     objectName: "folderExpansion"
     padding: 10
+    leftPadding: padding + swingRoom.left
+    rightPadding: padding + swingRoom.right
+    topPadding: padding + swingRoom.top
+    bottomPadding: padding + swingRoom.bottom
     background: null
     focus: true
     activeFocusOnTab: true
     Accessible.name: folderTitle
-    implicitWidth: Math.min(Math.max(160, geometry.width + 20), Math.max(160, maximumWidth))
-    implicitHeight: column.implicitHeight + 20
+    implicitWidth: Math.min(Math.max(160, geometry.width + 2 * padding), Math.max(160, maximumWidth))
+        + swingRoom.left + swingRoom.right
+    implicitHeight: column.implicitHeight + topPadding + bottomPadding
 
     FontMetrics { id: nameMetrics; font: root.font }
     // Its holograms move at their full rate while the pointer is over it.
@@ -180,12 +207,23 @@ QQC2.Pane {
             root.lastPointerPosition = position
         }
     }
+    // A press in the room kept for the swing is one beside the contents.
+    TapHandler {
+        enabled: root.swingRoom.left + root.swingRoom.right + root.swingRoom.top + root.swingRoom.bottom > 0
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onPressedChanged: {
+            const at = point.pressPosition
+            if (pressed && (at.x < root.swingRoom.left || at.x > root.width - root.swingRoom.right
+                            || at.y < root.swingRoom.top || at.y > root.height - root.swingRoom.bottom))
+                root.dismissRequested()
+        }
+    }
     opacity: openingProgress
     transform: Scale {
         origin.x: root.expansionOrigin.x
         origin.y: root.expansionOrigin.y
-        xScale: root.openingProgress
-        yScale: root.openingProgress
+        xScale: root.openingScale
+        yScale: root.openingScale
     }
     NumberAnimation {
         id: openingAnimation
@@ -275,11 +313,17 @@ QQC2.Pane {
         childSelected(id)
         return true
     }
-    function moveSelection(delta) {
+    // The child an arrow key pointing at (dx, dy) goes to.
+    function moveSelection(dx, dy) {
         if (!entries.length) return
         keyboardSelection = true
         lastPointerPosition = positionObserver.point.position
-        const index = Math.max(0, Math.min(entries.length - 1, indexForId(selectedChildId) + delta))
+        const places = entries.map(function(entry, at) {
+            const child = childRepeater.itemAt(at)
+            return child && child.onPath ? child.point : null
+        })
+        const index = LayoutEngine.folderKeyTarget(places, Math.max(0, indexForId(selectedChildId)),
+                                                   geometry.columns, ring !== null, dx, dy)
         selectedChildId = String(entries[index].id)
         viewport.cancelFlick()
         if (travels) {
@@ -300,10 +344,10 @@ QQC2.Pane {
     onEntriesChanged: if (indexForId(selectedChildId) < 0)
         selectedChildId = entries.length ? String(entries[0].id) : ""
     Keys.onEscapePressed: event => { dismissRequested(); event.accepted = true }
-    Keys.onLeftPressed: event => { moveSelection(-1); event.accepted = true }
-    Keys.onUpPressed: event => { moveSelection(-1); event.accepted = true }
-    Keys.onRightPressed: event => { moveSelection(1); event.accepted = true }
-    Keys.onDownPressed: event => { moveSelection(1); event.accepted = true }
+    Keys.onLeftPressed: event => { moveSelection(-1, 0); event.accepted = true }
+    Keys.onUpPressed: event => { moveSelection(0, -1); event.accepted = true }
+    Keys.onRightPressed: event => { moveSelection(1, 0); event.accepted = true }
+    Keys.onDownPressed: event => { moveSelection(0, 1); event.accepted = true }
     Keys.onReturnPressed: event => { selectChild(selectedChildId); event.accepted = true }
     Keys.onEnterPressed: event => { selectChild(selectedChildId); event.accepted = true }
 

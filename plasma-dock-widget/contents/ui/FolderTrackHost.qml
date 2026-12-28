@@ -19,6 +19,9 @@ PlasmaCore.Dialog {
     property string folderTitle: ""
     // "track" (Along the dock), "fan", "arc", "ring" or "mobius".
     property string folderLayout: "track"
+    // The shape it opened as: Along the dock opens as a fan where the screen
+    // has no room for the dock's curve.
+    property string openedLayout: folderLayout
     // A Möbius band opens where a ring would.
     readonly property bool ringLike: folderLayout === "ring" || folderLayout === "mobius"
     property int folderSpeed: 260
@@ -212,7 +215,9 @@ PlasmaCore.Dialog {
                 standFoot: content.standFoot, bodyWidth: content.bodyWidth, nameHeight: content.nameHeight,
                 bodyRise: iconSize / 2 + content.standLayout.above,
                 gap: 6, count: content.entries.length, fanOpening: fanOpening,
-                ringSize: ringSize, panelRadius: plane.radius,
+                ringSize: ringSize,
+                // The panel's own radius, where its shape has one.
+                panelRadius: typeof dockCentre === "function" && dockCentre() ? plane.radius : 0,
                 obstacles: others, planeObstacles: plane.icons || [], obstacleSize: dockIconSize,
                 keepOut: keep, keepOutMargin: keepOutMargin, avoid: avoid, screen: area, screenMargin: margin,
                 outlineMargin: outlineStyle.lineWidth / 2 + outlineStyle.blur, outlineWidth: outlineStyle.lineWidth,
@@ -350,7 +355,8 @@ PlasmaCore.Dialog {
                     && rect.y < other.y + other.height && rect.y + rect.height > other.y
             })
         }
-        if (folderLayout === "track") {
+        let opens = folderLayout
+        if (opens === "track") {
             // A child's body, its icon with its stand, keeps clear of the dock.
             // On a 3D panel the body stands on its point of the curve by its
             // stand's base and is as wide as its icon or stand; elsewhere the
@@ -421,14 +427,14 @@ PlasmaCore.Dialog {
             // or stand. On a flat or baked panel the whole cell keeps off the
             // dock's other icons.
             const footprints = keep ? { rects: keep.rects } : null
-            function onScreen(place) {
-                return boxes(place).every(function(box) {
+            function onScreen(place, withName) {
+                return boxes(place, withName === true).every(function(box) {
                     return box.x >= area.x && box.x + box.width <= area.x + area.width
                         && box.y >= area.y && box.y + box.height <= area.y + area.height
                 })
             }
-            function clear(place) {
-                if (!onScreen(place)) return false
+            function clear(place) { return onScreen(place) && clearOfDock(place) }
+            function clearOfDock(place) {
                 const parts = boxes(place)
                 if (parts.some(overOther)) return false
                 if (!hugging) {
@@ -468,8 +474,8 @@ PlasmaCore.Dialog {
             // or baked one, then further, up to three quarters; the rest
             // scroll in with the wheel. A curve every child keeps clear of the
             // icons on is preferred. When none does, the nearest and shortest
-            // that keeps every child on the screen is used, and failing that
-            // the first: never the furthest.
+            // that keeps every child on the screen is used, failing that the
+            // part of a curve that does, and failing that a fan.
             // A reach chosen in the Studio is the curve's own span; all the
             // way round stops short of closing, so the two ends keep apart.
             const stride = hugging ? Math.max(4, iconSize / 4) : 8
@@ -546,7 +552,8 @@ PlasmaCore.Dialog {
                     for (let step = 0; step <= mostSteps; ++step) {
                         const points = row(step)
                         if (!points) break
-                        if (clear(points[index])) return step
+                        // Further out no child comes back onto the screen.
+                        if (clearOfDock(points[index])) return step
                     }
                     return Math.min(mostSteps, rows.length - 1)
                 })
@@ -579,13 +586,41 @@ PlasmaCore.Dialog {
                              scale: a.scale + (b.scale - a.scale) * part }
                 })
             }
-            let layout = null, chosen = null, cleared = null, nearest = null, first = null
+            // The part of a curve nearest to the folder on which three or
+            // more children stand clear on the screen, names and all, with
+            // those children.
+            const partOf = function(curve) {
+                const whole = function(place) { return clear(place) && onScreen(place, true) }
+                const middle = Math.floor(curve.length / 2), free = curve.map(whole)
+                let best = null
+                for (let start = 0; start < curve.length; ++start) {
+                    if (!free[start]) continue
+                    let from = start, to = start
+                    while (free[to + 1]) ++to
+                    start = to
+                    const away = Math.max(0, from - middle, middle - to) / curve.length
+                    if (best && away >= best.away) continue
+                    // One that scrolls in or out passes the ends as it fades.
+                    for (; to - from >= 8; from += 4, to -= 4) {
+                        const part = settle(curve.slice(from, to + 1))
+                        if (part.layout.capacity < Math.min(3, content.entries.length)) break
+                        if (!part.places.every(whole)) continue
+                        best = Object.assign(part, { away: away })
+                        break
+                    }
+                }
+                return best
+            }
+            // The curves tried, by how far out they run.
+            const curves = []
+            let chosen = null, cleared = null, nearest = null
             spans: for (let span = firstSpan; span <= lastSpan + 1e-9; span += Math.PI / 6) {
                 for (let step = 0; step <= mostSteps; ++step) {
                     const curve = hugging ? hugCurve(span) : trackSamples(larger + step * stride, span).map(project)
                     if (!curve || curve.length < 2) return false
+                    if (!curves[step]) curves[step] = []
+                    curves[step].push(curve)
                     chosen = settle(curve)
-                    if (!first) first = chosen
                     if (!nearest && chosen.places.every(onScreen)) nearest = chosen
                     if (chosen.places.every(clear)) {
                         cleared = chosen
@@ -596,15 +631,31 @@ PlasmaCore.Dialog {
                     if (hugging) break
                 }
             }
-            chosen = cleared || nearest || first || chosen
-            samples = chosen.samples
-            trackPitch = chosen.pitch || 0
-            layout = chosen.layout
-            for (const placed of layout.entries.concat(layout.ends || []))
-                for (const box of boxes(placed, true)) rectangles.push(box)
-        } else {
+            chosen = cleared || nearest
+            // Where the screen ends before the curve does, the part of a curve
+            // that shows the most children, of those the nearest and within
+            // 32 px if one is; others scroll in.
+            const shownOn = function(part) { return Math.min(part.layout.capacity, content.entries.length) }
+            for (let step = 0; !(cleared || nearest) && step < curves.length && !(chosen && step > 4); ++step) {
+                for (const curve of curves[step]) {
+                    const part = partOf(curve)
+                    if (part && (!chosen || shownOn(part) > shownOn(chosen))) chosen = part
+                }
+            }
+            if (!chosen) {
+                // No such curve has room on the screen.
+                opens = "fan"
+            } else {
+                samples = chosen.samples
+                trackPitch = chosen.pitch || 0
+                for (const placed of chosen.layout.entries.concat(chosen.layout.ends || []))
+                    for (const box of boxes(placed, true)) rectangles.push(box)
+            }
+        }
+        if (opens !== "track") {
             // What Along the dock opened with before is not this shape's.
             trackPitch = 0
+            trackStandsOnPath = false
             screenDockMiddle = null
             screenDockHalf = 0
             const others = typeof obstacles === "function" ? obstacles().map(function(point) {
@@ -617,7 +668,7 @@ PlasmaCore.Dialog {
             // A fan opens as on a flat panel, from the platform's edge beside
             // the folder, as if the folder opened a panel of that shape that
             // is not drawn; a ring and a grid lie on the 3D panel's plane.
-            const flatShape = folderLayout === "fan"
+            const flatShape = opens === "fan"
             const plane = !flatShape && typeof folderPlane === "function" ? folderPlane() : null
             const lying = plane ? planeShape(plane, others, toScreen, area, keep, avoid) : null
             if (lying && !lying.cutOff) {
@@ -663,7 +714,7 @@ PlasmaCore.Dialog {
                 // Opened from the dock's side it may meet the folder itself, too.
                 const icons = others.concat([{ x: centre.x, y: centre.y }])
                 const build = function(from, way) {
-                    return LayoutEngine.folderShape(folderLayout, {
+                    return LayoutEngine.folderShape(opens, {
                         folder: from, outward: way || facing, fromEdge: fromEdge,
                         iconSize: iconSize, cellWidth: content.cellWidth, cellHeight: content.cellHeight,
                         standFoot: content.standFoot, bodyWidth: content.bodyWidth, nameHeight: content.nameHeight,
@@ -675,7 +726,7 @@ PlasmaCore.Dialog {
                         // their stands, are kept clear of here too.
                         keepOut: keep, keepOutMargin: keepOutMargin,
                         outlineMargin: outlineStyle.lineWidth / 2 + outlineStyle.blur,
-                        standsOnPath: ["fan", "arc", "ring"].includes(folderLayout) })
+                        standsOnPath: ["fan", "arc", "ring"].includes(opens) })
                 }
                 const besideAt = function(sideways) {
                     const from = { x: dock.x + sideways * panelRadius, y: dock.y }
@@ -696,6 +747,7 @@ PlasmaCore.Dialog {
             }
             rectangles.push(shape.bounds)
         }
+        openedLayout = opens
         screenSamples = samples
         screenShape = shape
         screenOutline = shape ? shape.outline : null
@@ -763,7 +815,7 @@ PlasmaCore.Dialog {
         id: content
         width: root.windowSize.width
         height: root.windowSize.height
-        shape: root.folderLayout
+        shape: root.openedLayout
         snapshot: root.snapshot
         folderTitle: root.folderTitle
         duration: root.folderSpeed
@@ -836,7 +888,7 @@ PlasmaCore.Dialog {
                 return { x: point.x, y: point.y, scale: Number(sample.scale) || 1 }
             })
         }) : []
-        outlineFilled: root.folderLayout === "fan" && root.screenOutline !== null && root.screenOutline.closed === true
+        outlineFilled: root.openedLayout === "fan" && root.screenOutline !== null && root.screenOutline.closed === true
         outlineStyle: root.outlineStyle
         outlineOpacity: root.panelOpacity
         shapeInfo: {

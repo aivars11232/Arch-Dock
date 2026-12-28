@@ -421,6 +421,13 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     m_panelLeftAloneTimer.setSingleShot(true);
     m_panelLeftAloneTimer.setInterval(400);
     connect(&m_panelLeftAloneTimer, &QTimer::timeout, this, &PanelWindow::decidePanelsLeftAlone);
+    m_coverHidingRetryTimer.setSingleShot(true);
+    m_coverHidingRetryTimer.setInterval(5000);
+    connect(&m_coverHidingRetryTimer, &QTimer::timeout, this, [this]
+            {
+                m_panelsLeftAlone.unite(std::exchange(m_coverHidingUnanswered, {}));
+                decidePanelsLeftAlone();
+            });
     m_plasmaPanelEditTimer.setSingleShot(true);
     connect(&m_plasmaPanelEditTimer, &QTimer::timeout, this, &PanelWindow::takePlasmaPanelEdits);
     // The edges are planned again a moment after a dock's report or a Plasma
@@ -459,6 +466,11 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         QStringLiteral("org.kde.KWin"), QStringLiteral("showingDesktopChanged"),
         this, SLOT(kwinShowingDesktopChanged(bool)));
     askShowingDesktop();
+    // Nothing of a panel is seen while the screen is locked.
+    QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.ScreenSaver"),
+        QStringLiteral("/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"),
+        QStringLiteral("ActiveChanged"), this, SLOT(sessionLockedChanged(bool)));
+    askSessionLocked();
     // Panel Studio's line about Hide for maximized windows waiting for
     // KWin's list of windows comes and goes with that list.
     connect(&m_windowWatcher, &WindowWatcher::availableChanged, this,
@@ -466,8 +478,12 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     // A KWin started again shows no desktop until told, and says nothing.
     connect(&m_windowWatcher, &WindowWatcher::kwinOwnerChanged, this, [this](bool present) {
         setShowingDesktop(false);
+        sessionLockedChanged(false);
         if (present)
+        {
             askShowingDesktop();
+            askSessionLocked();
+        }
     });
     connect(&m_removalCheckTimer, &QTimer::timeout, this, &PanelWindow::checkRequestedRemovals);
     // Plasma shows Panel Studio's draft once its changes pause.

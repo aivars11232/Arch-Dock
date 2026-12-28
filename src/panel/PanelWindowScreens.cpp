@@ -504,9 +504,9 @@ bool PanelWindow::panelAreaCovered(const QVariantMap &area, bool underWindows) c
     const double y = number(QStringLiteral("y"));
     const double width = number(QStringLiteral("width"));
     const double height = number(QStringLiteral("height"));
-    return numbers && !m_showingDesktop
+    return numbers && (m_sessionLocked || (!m_showingDesktop
         && windowsCoverArea(m_windowModel.windows(), QRectF(x, y, width, height), underWindows,
-                            m_windowWatcher.shownNativePanels());
+                            m_windowWatcher.shownNativePanels())));
 }
 
 void PanelWindow::kwinShowingDesktopChanged(bool showing)
@@ -524,6 +524,31 @@ void PanelWindow::askShowingDesktop()
         const QDBusPendingReply<QDBusVariant> reply = *call;
         if (reply.isValid())
             setShowingDesktop(reply.value().variant().toBool());
+        call->deleteLater();
+    });
+}
+
+void PanelWindow::sessionLockedChanged(bool locked)
+{
+    if (m_sessionLocked == locked)
+    {
+        return;
+    }
+    m_sessionLocked = locked;
+    scheduleCoverCheck();
+}
+
+void PanelWindow::askSessionLocked()
+{
+    QDBusMessage ask = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.ScreenSaver"),
+        QStringLiteral("/ScreenSaver"), QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("GetActive"));
+    // Only who locks the screen now: nothing is started for the answer.
+    ask.setAutoStartService(false);
+    auto *answer = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(ask), this);
+    connect(answer, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
+        const QDBusPendingReply<bool> reply = *call;
+        if (reply.isValid())
+            sessionLockedChanged(reply.value());
         call->deleteLater();
     });
 }
@@ -557,7 +582,8 @@ void PanelWindow::checkCover()
     {
         panels = qHashMulti(panels, panel.x(), panel.y(), panel.width(), panel.height());
     }
-    const size_t signature = qHashMulti(windowCoverSignature(m_windowModel.windows()), m_showingDesktop, panels);
+    const size_t signature = qHashMulti(windowCoverSignature(m_windowModel.windows()), m_showingDesktop,
+                                         m_sessionLocked, panels);
     if (signature == m_coverSignature)
     {
         return;
