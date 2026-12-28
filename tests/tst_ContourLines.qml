@@ -53,6 +53,64 @@ TestCase {
         }
     }
 
+    // A body cut between the icons has a piece under every one of them,
+    // however wide it is and however close they stand.
+    function test_everyIconStandsOnItsPiece_data() {
+        const rows = []
+        for (const pitch of [24, 32, 60])
+            for (const wide of [14, 27.2, 54.4, 80])
+                for (const closed of [false, true])
+                    rows.push({ tag: [pitch, wide, closed ? "round" : "a row"].join(" "), pitch: pitch, wide: wide, closed: closed })
+        return rows
+    }
+    function test_everyIconStandsOnItsPiece(data) {
+        const slots = [], first = data.closed ? 0 : 40
+        for (let k = 0; k < 10; ++k) slots.push(first + k * data.pitch)
+        const length = data.closed ? 10 * data.pitch : slots[9] + first
+        for (const decoration of DecorationCatalogue.decorations) {
+            const contour = ContourFrames.normalizedContour(decoration.contour)
+            if (contour.segments.kind !== "icons") continue
+            const runs = ContourFrames.runsOf(contour, length, data.closed, slots, data.wide)
+            compare(runs.length, 10, decoration.id)
+            for (const slot of slots)
+                verify(runs.some(run => run.from < slot && slot < run.to || run.from < slot + length && slot + length < run.to),
+                       decoration.id + " has nothing under " + slot)
+            // The gap is the look's own wherever that leaves the pieces room.
+            const designed = contour.segments.gap * data.wide
+            if (designed < 0.4 * data.pitch)
+                fuzzyCompare(runs[1].from - runs[0].to, designed, 1e-6, decoration.id)
+        }
+    }
+
+    // Bolts and lines keep to the piece they are on, however short that is.
+    function test_nothingHangsBetweenThePieces_data() {
+        const rows = []
+        for (const pitch of [24, 32, 60, 90])
+            for (const wide of [14, 27.2, 40, 54.4, 80])
+                rows.push({ tag: pitch + " " + wide, pitch: pitch, wide: wide })
+        return rows
+    }
+    function test_nothingHangsBetweenThePieces(data) {
+        const slots = []
+        for (let k = 0; k < 8; ++k) slots.push(110 + k * data.pitch)
+        const path = { points: [{ x: 0, y: 0 }, { x: slots[7] + 110, y: 0 }], closed: false, outward: { x: 0, y: -1 } }
+        for (const decoration of DecorationCatalogue.decorations) {
+            const contour = ContourFrames.normalizedContour(decoration.contour)
+            if (contour.segments.kind !== "icons") continue
+            const made = ContourFrames.flatDecoration(contour, path, data.wide, slots, { step: 2 })
+            const pieces = made.shapes.slice(0, slots.length).map(shape => shape.rings[0])
+            for (const line of made.lines) {
+                if (line.kind !== "dots" && line.kind !== "middle") continue
+                for (const p of line.points)
+                    verify(pieces.some(ring => outside(p, ring) < 1),
+                           decoration.id + ": " + line.kind + " at " + p.x.toFixed(1) + ", " + p.y.toFixed(1))
+                if (!line.dots) continue
+                line.points.forEach((p, k) => line.points.slice(k + 1).forEach(q =>
+                    verify(Math.hypot(p.x - q.x, p.y - q.y) > line.width, decoration.id + ": two bolts at " + p.x.toFixed(1))))
+            }
+        }
+    }
+
     // The rooms drawn on a map lie on it, however long it is.
     function test_aMapsRoomsLieOnIt() {
         const contour = DecorationCatalogue.decoration("wizards-map").contour

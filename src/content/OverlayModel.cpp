@@ -13,6 +13,7 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QRegularExpression>
+#include <algorithm>
 #include <cmath>
 
 namespace ArchDock
@@ -178,8 +179,13 @@ void OverlayModel::expire(qint64 now)
     }
     for (auto it = m_ended.begin(); it != m_ended.end();)
     {
-        if (it->removeIf([now](const auto &value) { return now - value->told >= EndedKeptMs; }) > 0) changed = true;
-        if (it->isEmpty()) it = m_ended.erase(it);
+        // All of an application's go together, counted from the one told last:
+        // a script may say once that a bar shows, and then only how far it is.
+        if (std::all_of(it->cbegin(), it->cend(), [now](const auto &value) { return now - value.told >= EndedKeptMs; }))
+        {
+            it = m_ended.erase(it);
+            changed = true;
+        }
         else ++it;
     }
     if (changed) scheduleChange();

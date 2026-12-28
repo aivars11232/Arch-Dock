@@ -326,24 +326,33 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
     // The icons and folders on a network drive that did not answer are back.
     connect(&ArchDock::NetworkDrives::instance(), &ArchDock::NetworkDrives::answeredAgain,
             this, &PanelWindow::notifyDockAndEntriesRevision);
-    // So are those on a drive of this computer that was mounted, and those on
-    // one that was taken off are gone.
+    // So are those on a drive of this computer that was mounted, own icon
+    // pictures too, and those on one that was taken off are gone.
     connect(&ArchDock::NetworkDrives::instance(), &ArchDock::NetworkDrives::localDrivesChanged,
             this, [this](const QStringList &mountPoints)
             {
-                const auto on = [&mountPoints](const QString &entryId)
+                const auto lies = [&mountPoints](const QString &path)
                 {
-                    if (!ArchDock::PanelContent::isUrlEntryId(entryId))
-                        return false;
-                    const QString path = QUrl::fromEncoded(entryId.mid(9).toUtf8()).toLocalFile() + QLatin1Char('/');
                     return std::any_of(mountPoints.cbegin(), mountPoints.cend(), [&path](const QString &point)
-                                       { return path.startsWith(point + QLatin1Char('/')); });
+                                       { return (path + QLatin1Char('/')).startsWith(point + QLatin1Char('/')); });
+                };
+                const auto entryLies = [&lies](const QString &entryId)
+                {
+                    return ArchDock::PanelContent::isUrlEntryId(entryId)
+                        && lies(QUrl::fromEncoded(entryId.mid(9).toUtf8()).toLocalFile());
+                };
+                const auto pictureLies = [&lies](const ArchDock::PanelIconStyleDefinition::EntryOverride &own)
+                {
+                    const QUrl url(own.customGlyph.trimmed());
+                    return lies(url.isLocalFile() ? url.toLocalFile() : own.customGlyph.trimmed());
                 };
                 const QList<ArchDock::PanelDefinition> panels = m_panelRegistry.panelDefinitions();
-                if (std::any_of(panels.cbegin(), panels.cend(), [&on](const ArchDock::PanelDefinition &panel)
+                if (std::any_of(panels.cbegin(), panels.cend(), [&](const ArchDock::PanelDefinition &panel)
                                 {
                                     const QStringList entries = panel.content.canonicalEntryOrder();
-                                    return std::any_of(entries.cbegin(), entries.cend(), on);
+                                    const auto &own = panel.iconStyle.perEntryOverrides;
+                                    return std::any_of(entries.cbegin(), entries.cend(), entryLies)
+                                        || std::any_of(own.cbegin(), own.cend(), pictureLies);
                                 }))
                     notifyDockRevision();
             });

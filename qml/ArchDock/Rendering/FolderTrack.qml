@@ -86,6 +86,10 @@ Item {
     // folder icon's middle; null where it has no place.
     readonly property size noticeSize: Qt.size(pageNotice.implicitWidth, pageNotice.implicitHeight)
     property var noticeCorner: null
+    // The same of the words of a folder that shows nothing; without a place
+    // from the host they stand over the folder icon.
+    readonly property size emptyNoticeSize: Qt.size(emptyNotice.implicitWidth, emptyNotice.implicitHeight)
+    property var emptyNoticeCorner: null
     // Where the shape stands - apex, centre, radius - for diagnostics.
     property var shapeInfo: null
     // Steps per wheel notch, or per pitch of touchpad travel.
@@ -603,11 +607,13 @@ Item {
             context.lineTo(points[index].x, points[index].y)
     }
     DesktopLabel {
+        id: emptyNotice
         objectName: "folderTrackNotice"
         // On whole pixels, so its letters stay sharp: the desktop label is
         // drawn through its shadow's picture.
-        x: Math.round(root.expansionOrigin.x - width / 2)
-        y: Math.round(root.expansionOrigin.y - root.iconSize - height)
+        x: Math.round(root.expansionOrigin.x + (root.emptyNoticeCorner ? root.emptyNoticeCorner.x : -width / 2))
+        y: Math.round(root.expansionOrigin.y + (root.emptyNoticeCorner ? root.emptyNoticeCorner.y
+                                                                       : -root.iconSize - height))
         wrapMode: Text.NoWrap
         visible: root.entries.length === 0
         text: root.snapshot.status === "empty" ? qsTr("This folder is empty.")

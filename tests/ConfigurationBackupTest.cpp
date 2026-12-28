@@ -149,6 +149,20 @@ private slots:
         QCOMPARE(read(config), QByteArray("original"));
         QVERIFY(!(QFileInfo(config).permissions() & marks));
     }
+    // A home folder on another drive is often a link: with nothing to put
+    // back Arch Dock starts there, and an interrupted restore stays unwritten.
+    void aLinkedFolderHoldsUpOnlyARestore() {
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath("drive/data")));
+        QVERIFY(QFile::link(dir.filePath("drive/data"), dir.filePath("linked")));
+        const auto backups = dir.filePath("linked/backups"), config = dir.filePath("config/arch.conf");
+        ConfigurationBackup service(backups, {{"settings", {config, false}}});
+        QString error;
+        QVERIFY2(service.recover(&error), qPrintable(error)); QVERIFY(error.isEmpty());
+        QVERIFY(write(config, "mine")); QVERIFY(write(backups + "/restore.json", "{}"));
+        QVERIFY(!service.recover(&error)); QCOMPARE(error, QString("backup-unsafe-path"));
+        QCOMPARE(read(config), QByteArray("mine")); QVERIFY(service.recoveryPending());
+    }
     void symlinkAndOversizeDataAreRefused() {
         QTemporaryDir dir; const auto path = dir.filePath("config/arch.conf");
         QVERIFY(write(path, "original")); auto service = fixture(dir); QString error;

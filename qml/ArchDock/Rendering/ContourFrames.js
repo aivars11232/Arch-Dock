@@ -242,13 +242,19 @@ function runsOf(contour, length, closed, slots, halfWidth) {
     const decoration = normalizedContour(contour)
     if (decoration.segments.kind !== "icons" || !slots || slots.length < 2)
         return [{ from: 0, to: length, open: !closed, startCut: false, endCut: false, index: 0 }]
-    const gap = decoration.segments.gap * halfWidth
     const sorted = slots.slice().sort(function(a, b) { return a - b })
     const cuts = []
     for (let index = 0; index + 1 < sorted.length; ++index)
         cuts.push((sorted[index] + sorted[index + 1]) / 2)
     if (closed) cuts.push(((sorted[sorted.length - 1] + sorted[0] + length) / 2) % length)
     cuts.sort(function(a, b) { return a - b })
+    // The gap goes with the band's width. Of a wide band under small icons
+    // close together it leaves more than half of each piece standing.
+    const designed = decoration.segments.gap * halfWidth
+    const pieces = cuts.map(function(cut, index) {
+        return index ? cut - cuts[index - 1] : closed ? cut + length - cuts[cuts.length - 1] : Infinity
+    }).filter(function(long) { return long > designed / 2 })
+    const gap = Math.min(designed, 0.45 * Math.min(...pieces))
     const runs = []
     if (closed) {
         for (let index = 0; index < cuts.length; ++index) {
@@ -1169,14 +1175,48 @@ function roomInside(spec, base, inset, from) {
 function roomInField(start, end, run, base, span, s, halfWidth) {
     return Math.min(roomInside(start, base, base - span, (s - run.from) / halfWidth), roomInside(end, base, base - span, (run.to - s) / halfWidth))
 }
+// A line `inset` within the edge of a piece `long`, shorter than its two shaped
+// ends, where the one cuts the other off: its points over that from the middle
+// of its start to that of its end, [how far in from the start, t], in
+// half-widths. Down the piece's middle, where those are closer than `apart`, one.
+function overShortPiece(start, end, base, inset, long, apart) {
+    const wayUp = function(spec) { return turnedRound(spec, base, base - inset).filter(function(p) { return p[1] > -1e-9 }).reverse() }
+    const first = wayUp(start), last = wayUp(end), points = []
+    const reach = function(way, d) {
+        let k = 1
+        while (k < way.length && way[k][0] < d) ++k
+        if (k >= way.length) return way[way.length - 1][1]
+        const p = way[k - 1], q = way[k], u = q[0] > p[0] ? clamp((d - p[0]) / (q[0] - p[0]), 0, 1) : 1
+        return p[1] + (q[1] - p[1]) * u
+    }
+    const at = function(d) { return [d, Math.max(0, Math.min(reach(first, d), reach(last, long - d)))] }
+    const from = first[0][0], to = long - last[0][0]
+    if (to - from < apart) return [at(clamp((from + to) / 2, 0, long))]
+    for (let k = 0; k <= 16; ++k) points.push(at(from + (to - from) * k / 16))
+    return points
+}
 // The points of a line `inset` within the band's outline all the way round it,
-// from the middle of its start by the outer edge to its end and back.
-function roundTheBand(decoration, run, inset, samples, edge, halfWidth) {
+// from the middle of its start by the outer edge to its end and back. Its two
+// sides are one where they would come closer than `apart` on a short piece.
+function roundTheBand(decoration, run, inset, samples, edge, halfWidth, apart) {
     const start = endOf(decoration, run, false), end = endOf(decoration, run, true)
-    const turned = function(spec) { return turnedRound(spec, Math.min(decoration.outer.base, decoration.inner.base),
-                                                       Math.min(decoration.outer.base, decoration.inner.base) - inset) }
+    const long = (run.to - run.from) / halfWidth, base = Math.min(decoration.outer.base, decoration.inner.base)
+    const turned = function(spec) { return turnedRound(spec, base, base - inset) }
     const first = turned(start), last = turned(end)
     const from = run.from + first[0][0] * halfWidth, to = run.to - last[0][0] * halfWidth
+    if (from > to) {
+        const own = Math.min(inset, long / 2)
+        const points = overShortPiece(start, end, base, own, long, apart).map(function(p) {
+            const s = run.from + p[0] * halfWidth, e = edge(s)
+            return [s, Math.max(0, Math.min(p[1], e.outer - own, e.inner - own))]
+        })
+        const top = points[0]
+        if (points.length === 1) {
+            const high = 2 * top[1] < apart ? 0 : top[1]
+            return [[top[0], high], [top[0], 0], [top[0], -high], [top[0], 0]]
+        }
+        return [[top[0], 0]].concat(points, points.slice().reverse().map(function(p) { return [p[0], -p[1]] }))
+    }
     const between = samples.filter(function(s) { return s > from && s < to })
     const upper = first.filter(function(p) { return p[1] > 0 }).reverse(), lower = first.filter(function(p) { return p[1] < 0 }).reverse()
     const tip = [run.from + Math.min.apply(null, first.map(function(p) { return p[0] })) * halfWidth, 0]
@@ -1298,6 +1338,14 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                             .map(function(p) { return [at + way * p[0] * halfWidth, shift < 0 ? -p[1] : p[1]] })
                     }
                     const first = turned(start, run.from, 1).reverse(), last = turned(end, run.to, -1)
+                    if (first[first.length - 1][0] > last[0][0]) {
+                        // (Not on a piece too short to hold it that far in.)
+                        const over = overShortPiece(start, end, base, base - Math.abs(shift), (run.to - run.from) / halfWidth, width)
+                        if (over.length > 1)
+                            result.push({ kind: line.kind, points: over.map(function(p) { return [run.from + p[0] * halfWidth, shift < 0 ? -p[1] : p[1]] }),
+                                          closed: false, width: width, colour: colour, dash: line.dash, cap: line.dash ? undefined : "butt" })
+                        continue
+                    }
                     const points = first.concat(samples.filter(function(s) { return s > first[first.length - 1][0] && s < last[0][0] })
                                                     .map(function(s) { return [s, shift] }), last)
                     result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dash: line.dash,
@@ -1441,7 +1489,7 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                     if (line.side === "inner" || line.side !== "both" && line.side !== "outer" && finite(line.offset, 0) < 0) continue
                     const base = Math.min(decoration.outer.base, decoration.inner.base)
                     const path = roundTheBand(decoration, run, line.side === "both" || line.side === "outer" ? inset : base - finite(line.offset, 0),
-                                              samples, edge, halfWidth)
+                                              samples, edge, halfWidth, 1.5 * width)
                     const pieces = path.map(function(p, k) { const q = path[(k + 1) % path.length]; return Math.hypot(q[0] - p[0], (q[1] - p[1]) * halfWidth) })
                     const total = pieces.reduce(function(sum, piece) { return sum + piece }, 0)
                     const beads = 2 * Math.max(1, Math.round(total / period / 2)), points = []
@@ -1451,6 +1499,8 @@ function linesOf(contour, runs, length, closed, slots, halfWidth, step) {
                         const p = path[k], q = path[(k + 1) % path.length], u = pieces[k] > 0 ? (goal - passed) / pieces[k] : 0
                         const bead = [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]
                         if (line.avoid && nearIcon(bead[0], slots, finite(line.avoid, 0) * halfWidth, length, closed)) continue
+                        // (A row down the middle of a narrow piece is passed twice.)
+                        if (path.length < 5 && points.some(function(p) { return Math.abs(p[1] - bead[1]) < 1e-6 })) continue
                         points.push(bead)
                     }
                     result.push({ kind: line.kind, points: points, closed: false, width: width, colour: colour, dots: true, apart: total / beads })
@@ -2889,7 +2939,6 @@ function placedLayers(decoration, runs, lay, length, closed, slots, halfWidth, s
                     // outer one to where the inner one takes over from it.
                     const samples = runSamples(run, step, decoration, halfWidth), edge = function(s) { return edgesAt(decoration, s, run, length, closed, slots, halfWidth) }
                     const side = function(deep) {
-                        const points = roundTheBand(decoration, run, deep, samples, edge, halfWidth)
                         const corner = function(spec) { return spec.kind === "chamfer" ? -Math.max(0, base - spec.size - 0.414 * deep) - 1e-6 : 0 }
                         // (From one end's place where they meet to the other's.)
                         const halves = turnedRound(start, base, base - deep), ends = turnedRound(end, base, base - deep)

@@ -3493,6 +3493,8 @@ Item {
         const drawn = mesh.projectedEntryGeometry ? mesh.projectedEntryGeometry[folderIndex] : null
         const size = drawn ? drawn.height / Math.max(1, layoutGeometry.iconSize) : 1
         const sized = function(map) {
+            // (A Möbius strip's two sides rise out of the plane there; it was
+            // chosen drawn flat on it, so their height is left out.)
             return function(x, y) {
                 const view = map(x, y)
                 return view ? { x: view.x, y: view.y, scale: view.scale * size } : null

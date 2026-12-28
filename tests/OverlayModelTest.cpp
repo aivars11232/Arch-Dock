@@ -143,6 +143,32 @@ private slots:
         QVERIFY(!expiry->isActive());
         QVERIFY(model.snapshot("other.desktop").value("urgent").toBool());
     }
+    // A script may say once that its bar shows, and then tell each step as
+    // another program that ends at once: the bar stays while it does.
+    void whatEndedProgramsToldGoesTogether()
+    {
+        OverlayModel model;
+        int sender = 100;
+        const auto tell = [&](const QVariantMap &values, qint64 now)
+        {
+            const auto name = QStringLiteral(":1.%1").arg(++sender);
+            QVERIFY(model.ingest(name, "sample.desktop", values, now));
+            model.keepForAWhile(name);
+        };
+        const auto progress = [&model] { return model.snapshot("sample.desktop").value("progress").toDouble(); };
+        tell({{"progress-visible", true}, {"progress", 0.0}}, 0);
+        for (qint64 now = 60000; now <= 600000; now += 60000)
+        {
+            tell({{"progress", now / 1000000.0}}, now);
+            model.expire(now + 1000);
+            QCOMPARE(progress(), now / 1000000.0);
+        }
+        model.expire(899999);
+        QCOMPARE(progress(), 0.6);
+        model.expire(900000);
+        QCOMPARE(progress(), -1.0);
+        QVERIFY(!model.available());
+    }
     void rejectsMalformedDataWithoutChangingGoodState()
     {
         OverlayModel model;

@@ -327,8 +327,10 @@ bool ConfigurationBackup::restore(const QString &id, QString *error)
 bool ConfigurationBackup::recover(QString *error)
 {
     if (error) error->clear();
-    if (!safePath(m_root)) return fail(error, "backup-unsafe-path");
+    // With no interrupted restore to put back, it does not matter where the
+    // folder really lies.
     if (!recoveryPending()) return true;
+    if (!safePath(m_root)) return fail(error, "backup-unsafe-path");
     QLockFile lock(QDir(m_root).filePath("backup.lock"));
     if (!lock.tryLock(0)) return fail(error, "backup-operation-active");
     const QString path = QDir(m_root).filePath("restore.json");

@@ -184,7 +184,8 @@ PlasmaCore.Dialog {
     // A fan, arc, grid or ring lying on a 3D panel's plane round the
     // folder (`plane`, from folderPlane), on the screen: `others` are the
     // dock's other icons there, `area` the screen and `avoid` the other free
-    // panels as drawn. Null when no such shape can be seen whole.
+    // panels as drawn. Null when no such shape can be seen. One that has
+    // children cut off at the screen's edge says so (`cutOff`).
     function planeShape(plane, others, toScreen, area, keep, avoid) {
         const onScreen = function(map) {
             return function(point) {
@@ -220,18 +221,6 @@ PlasmaCore.Dialog {
                 project: project }
             for (const key in extra || {}) options[key] = extra[key]
             return LayoutEngine.folderShape(folderLayout, options)
-        }
-        // The first of the shapes `tries` gives that is seen whole and fits
-        // the screen, else the one that leaves it least.
-        const firstFitting = function(tries) {
-            let fallback = null
-            for (const tryShape of tries) {
-                const shape = tryShape()
-                if (!shape || shape.hidden) continue
-                if (!(shape.overflow > 0.5)) return shape
-                if (!fallback || shape.overflow < fallback.overflow) fallback = shape
-            }
-            return fallback
         }
         const atFolder = alignedFrom(plane.origin)
         // A ring opens beside the dock on the side of the screen with more
@@ -309,6 +298,14 @@ PlasmaCore.Dialog {
             })
         return places.find(clear) || places[0] || null
     }
+    // Where the words of a folder with nothing to show stand, on the screen:
+    // over its icon, or under it where there is no room above.
+    function emptyNoticePlace(centre, area) {
+        const width = Math.ceil(content.emptyNoticeSize.width), height = Math.ceil(content.emptyNoticeSize.height)
+        const above = Math.floor(centre.y - iconSize - height)
+        return { x: Math.floor(Math.max(area.x, Math.min(centre.x - width / 2, area.x + area.width - width))),
+                 y: above >= area.y ? above : Math.ceil(centre.y + iconSize), width: width, height: height }
+    }
     function openFolder() {
         if (!interactionAllowed || !folderItem) return false
         // A folder opened while the last one is shown or closing keeps the
@@ -362,7 +359,8 @@ PlasmaCore.Dialog {
             // ring, below the stand elsewhere - and keeps clear as well.
             const hugging = keep !== null
             const bodyHeight = iconSize + Number(content.standLayout.above || 0) + Number(content.standLayout.below || 0)
-            const bodyWidth = hugging ? Math.max(iconSize, Number(content.standLayout.width) || 0) : content.cellWidth
+            const ownWidth = Math.max(iconSize, Number(content.standLayout.width) || 0)
+            const bodyWidth = hugging ? ownWidth : content.cellWidth
             const anchorUp = hugging ? Number(content.standFoot) || iconSize / 2 : iconSize / 2
             const nameHeight = Number(content.nameHeight) || 0
             trackStandsOnPath = hugging
@@ -435,6 +433,11 @@ PlasmaCore.Dialog {
                 if (parts.some(overOther)) return false
                 if (!hugging) {
                     const reach = dockIconSeen / 2 + 4
+                    // One larger than the dock's icons keeps off the clicked
+                    // folder's own as well.
+                    if (iconSize > dockIconSize && Math.abs(place.x - centre.x) < ownWidth / 2 + reach
+                            && parts[0].y < centre.y + reach && parts[0].y + parts[0].height > centre.y - reach)
+                        return false
                     return parts.every(function(box) {
                         return others.every(function(icon) {
                             return box.x >= icon.x + reach || box.x + box.width <= icon.x - reach
@@ -470,6 +473,9 @@ PlasmaCore.Dialog {
             // A reach chosen in the Studio is the curve's own span; all the
             // way round stops short of closing, so the two ends keep apart.
             const stride = hugging ? Math.max(4, iconSize / 4) : 8
+            // Past a flat dock children larger than its icons begin as much
+            // further out as they reach further back.
+            const larger = hugging ? 0 : Math.max(0, (iconSize - dockIconSize) / 2)
             const mostSteps = hugging ? Math.ceil(6 * iconSize / stride) : 8
             const chosenSpan = ({ quarter: Math.PI / 2, third: 2 * Math.PI / 3, half: Math.PI,
                                   "three-quarters": 3 * Math.PI / 2, full: 1.9 * Math.PI })[trackReach]
@@ -576,7 +582,7 @@ PlasmaCore.Dialog {
             let layout = null, chosen = null, cleared = null, nearest = null, first = null
             spans: for (let span = firstSpan; span <= lastSpan + 1e-9; span += Math.PI / 6) {
                 for (let step = 0; step <= mostSteps; ++step) {
-                    const curve = hugging ? hugCurve(span) : trackSamples(step * stride, span).map(project)
+                    const curve = hugging ? hugCurve(span) : trackSamples(larger + step * stride, span).map(project)
                     if (!curve || curve.length < 2) return false
                     chosen = settle(curve)
                     if (!first) first = chosen
@@ -605,15 +611,17 @@ PlasmaCore.Dialog {
                 return toScreen(point.x, point.y)
             }) : []
             // On a 3D panel the shape lies on the panel's own plane round the
-            // folder, tilted as the panel is; one that cannot be seen whole
-            // there is built flat on the screen instead.
+            // folder, tilted as the panel is; one whose children the screen
+            // cuts off there is built flat on the screen instead, where that
+            // holds more of them.
             // A fan opens as on a flat panel, from the platform's edge beside
             // the folder, as if the folder opened a panel of that shape that
             // is not drawn; a ring and a grid lie on the 3D panel's plane.
             const flatShape = folderLayout === "fan"
             const plane = !flatShape && typeof folderPlane === "function" ? folderPlane() : null
-            shape = plane ? planeShape(plane, others, toScreen, area, keep, avoid) : null
-            if (shape) {
+            const lying = plane ? planeShape(plane, others, toScreen, area, keep, avoid) : null
+            if (lying && !lying.cutOff) {
+                shape = lying
                 samples = shape.samples
             } else {
                 // The dock's radius where the folder stands on it.
@@ -682,7 +690,9 @@ PlasmaCore.Dialog {
                 if (besideDock && avoid.length && (shape.fewer > 0 || shape.overflow > 0.5
                         || Number(shape.out) > 2 * Math.max(content.cellWidth, content.cellHeight)))
                     shape = nearerShape(shape, besideAt(-preferred)) || shape
-                samples = shape.samples.map(function(point) { return { x: point.x, y: point.y, scale: 1 } })
+                if (lying) shape = nearerShape(shape, lying)
+                samples = shape === lying ? shape.samples
+                    : shape.samples.map(function(point) { return { x: point.x, y: point.y, scale: 1 } })
             }
             rectangles.push(shape.bounds)
         }
@@ -703,14 +713,17 @@ PlasmaCore.Dialog {
         })
         content.noticeCorner = notice ? { x: notice.x - centre.x, y: notice.y - centre.y } : null
         if (notice) rectangles.push(notice)
+        const empty = content.entries.length === 0 ? emptyNoticePlace(centre, area) : null
+        content.emptyNoticeCorner = empty ? { x: empty.x - centre.x, y: empty.y - centre.y } : null
+        if (empty) rectangles.push(empty)
         const bounds = LayoutEngine.unitedBounds(rectangles)
         // The window stays on the screen, where Plasma puts it as asked: one
         // that reached past an edge would be moved, or flipped to the
         // folder's other side, away from where its contents stand.
-        const left = Math.max(area.x, bounds.x - margin)
-        const top = Math.max(area.y, bounds.y - margin)
-        const right = Math.min(area.x + area.width, bounds.x + bounds.width + margin)
-        const bottom = Math.min(area.y + area.height, bounds.y + bounds.height + margin)
+        const left = Math.max(area.x, Math.floor(bounds.x - margin))
+        const top = Math.max(area.y, Math.floor(bounds.y - margin))
+        const right = Math.min(area.x + area.width, Math.ceil(bounds.x + bounds.width + margin))
+        const bottom = Math.min(area.y + area.height, Math.ceil(bounds.y + bounds.height + margin))
         // Plasma places a window that is already shown again only when its size
         // or its attachment changes: one still shown for the folder clicked
         // before is attached anew, so that it opens on this one.

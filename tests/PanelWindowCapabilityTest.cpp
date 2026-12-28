@@ -2641,6 +2641,23 @@ void PanelWindowCapabilityTest::iconsOnASilentNetworkDriveKeepTheirPlace()
     QCOMPARE(told.size(), 0);
     emit drives.localDrivesChanged({QStringLiteral("/run/media/other"), far.path()});
     QCOMPARE(told.size(), 1);
+
+    // An icon of its own whose picture lies there counts too.
+    for (const QString &picture : {QStringLiteral("/run/media/pictures/mine.png"), QStringLiteral("file:///run/media/pictures/m%C3%AEn.png")})
+    {
+        const auto previous = registry->panelDefinition(panel);
+        QVERIFY(previous.has_value());
+        auto dressed = *previous;
+        dressed.settingsRevision++;
+        dressed.iconStyle.perEntryOverrides[ArchDock::IconEntryIdentity::forFreeUrl(QUrl(nearUrl))].customGlyph = picture;
+        QString error;
+        QVERIFY2(registry->persistPanelDefinitionTransaction(*previous, dressed, {}, &error), qPrintable(error));
+        told.clear();
+        emit drives.localDrivesChanged({QStringLiteral("/run/media/other"), QStringLiteral("/run/media/pic")});
+        QCOMPARE(told.size(), 0);
+        emit drives.localDrivesChanged({QStringLiteral("/run/media/pictures")});
+        QCOMPARE(told.size(), 1);
+    }
 }
 
 // A panel nobody named goes by what it is: given another shape it takes

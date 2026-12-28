@@ -3014,9 +3014,13 @@ function unitedBounds(rectangles) {
 function folderShape(shape, options) {
     let planned = folderShapePlanned(shape, options);
     // Flat beside a 3D panel so large that nothing fits clear of its platform:
-    // clear of its icons then, rather than off the screen.
-    if (planned && planned.overflow > 0.5 && options && options.keepOut && typeof options.project !== "function")
-        planned = folderShapePlanned(shape, Object.assign({}, options, { keepOut: null }));
+    // clear of its icons as drawn then, and where that has no room either, of
+    // the places they stand at, rather than off the screen.
+    if (options && options.keepOut && typeof options.project !== "function") {
+        for (const keepOut of [{ hull: [], rects: options.keepOut.rects || [] }, null])
+            if (planned && planned.overflow > 0.5)
+                planned = folderShapePlanned(shape, Object.assign({}, options, { keepOut: keepOut }));
+    }
     if (planned && typeof planned === "object")
         planned.standsOnPath = Boolean(options && options.standsOnPath === true);
     return planned;
@@ -4070,6 +4074,13 @@ function folderShapePlanned(shape, options) {
                               width: 2 * outlineMargin, height: 2 * outlineMargin };
         });
         rectangles.push(...lined.slice(tip).filter(Boolean));
+        // Whether a child is cut off where the screen itself ends, past the
+        // margin kept there.
+        result.cutOff = screen !== null && cells.some(function(child) {
+            return !child || child.x < screen.x - inset - 0.5 || child.y < screen.y - inset - 0.5
+                || child.x + child.width > screen.x + screen.width + inset + 0.5
+                || child.y + child.height > screen.y + screen.height + inset + 0.5;
+        });
         // A shape that reaches out of sight cannot be drawn.
         result.hidden = rectangles.some(function(rectangle) { return rectangle === null; })
             || outline.concat(...loops).some(function(point) { return point === null; });

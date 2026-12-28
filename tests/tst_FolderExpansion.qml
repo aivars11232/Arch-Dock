@@ -2792,6 +2792,225 @@ TestCase {
         tryCompare(host, "visible", false)
     }
 
+    // A round panel in true 3D as the camera sees it: `pitch` degrees from
+    // edge on, `times` its own size, its middle at `centre` in the folder
+    // icon's parent. Its icons and its platform as drawn, and the plane its
+    // folders' shapes lie on (PanelScene.folderPlane).
+    function tiltedPanel(options) {
+        const radius = options.radius, times = options.times, size = 48, middle = options.centre
+        const far = 900 * Math.max(1, times), tilt = options.pitch * Math.PI / 180
+        const view = function(x, y, h) {
+            const ahead = far - times * (y * Math.sin(tilt) + (h || 0) * Math.cos(tilt))
+            if (!(ahead > 1)) return null
+            const near = times * far / ahead
+            return { x: middle.x + x * near, y: middle.y + (y * Math.cos(tilt) - (h || 0) * Math.sin(tilt)) * near, scale: near }
+        }
+        const alignedAt = function(ox, oy) {
+            const at = view(0, 0), x1 = view(1, 0), y1 = view(0, 1), z1 = view(0, 0, 1), from = view(ox, oy)
+            const k = from.scale / at.scale
+            return function(x, y, h) {
+                const dx = (x - ox) * k, dy = (y - oy) * k, dz = (h || 0) * k
+                return { x: from.x + (x1.x - at.x) * dx + (y1.x - at.x) * dy + (z1.x - at.x) * dz,
+                         y: from.y + (x1.y - at.y) * dx + (y1.y - at.y) * dy + (z1.y - at.y) * dz, scale: view(x, y, h).scale }
+            }
+        }
+        const on = [], rim = radius + 0.7 * size, edge = []
+        for (let index = 0; index < options.count; ++index) {
+            const turn = 2 * Math.PI * index / options.count
+            on.push({ x: radius * Math.cos(turn), y: radius * Math.sin(turn) })
+        }
+        for (let index = 0; index < 48; ++index)
+            edge.push(view(rim * Math.cos(index * Math.PI / 24), rim * Math.sin(index * Math.PI / 24)))
+        const icons = on.map(place => view(place.x, place.y))
+        const out = { x: on[options.folder].x / radius, y: on[options.folder].y / radius }
+        return { icons: icons, folder: icons[options.folder], start: view(rim * out.x, rim * out.y),
+                 keepOut: { hull: LayoutEngine.convexHull(edge), rects: icons.map(icon => ({
+                     x: icon.x - size * icon.scale / 2, y: icon.y - size * icon.scale / 2,
+                     width: size * icon.scale, height: size * icon.scale })) },
+                 plane: { origin: { x: rim * out.x, y: rim * out.y }, outward: out, radius: rim, icons: on,
+                          rimAt: () => rim, toView: view, alignedAt: alignedAt } }
+    }
+    // A fan beside a 3D panel so large that nothing fits clear of its platform
+    // opens over it, and still over none of its icons as they are drawn.
+    function test_aFanOverALargePanelKeepsOffItsIcons_data() {
+        return [{ radius: 180, times: 2, pitch: 45, count: 10, folder: 2, x: 0.75, y: 0.7 },
+                { radius: 120, times: 2.5, pitch: 20, count: 10, folder: 2, x: 0.75, y: 0.7 },
+                { radius: 180, times: 2.5, pitch: 30, count: 14, folder: 3, x: 0.5, y: 0.5 },
+                { radius: 120, times: 2.5, pitch: 30, count: 14, folder: 7, x: 0.2, y: 0.3 }].map(function(row) {
+            return Object.assign({ tag: [row.radius, row.times, row.pitch, row.folder].join(" ") }, row)
+        })
+    }
+    function test_aFanOverALargePanelKeepsOffItsIcons(data) {
+        const panel = tiltedPanel(Object.assign({ centre: { x: 1920 * data.x, y: 1080 * data.y } }, data))
+        const way = { x: panel.start.x - panel.folder.x, y: panel.start.y - panel.folder.y }
+        const shape = LayoutEngine.folderShape("fan", {
+            folder: panel.start, outward: way, fromEdge: true, iconSize: 48, cellWidth: 48, cellHeight: 48, standFoot: 24,
+            bodyWidth: 48, nameHeight: 0, bodyRise: 24, gap: 6, count: 12, fanOpening: 90, ringSize: "small", panelRadius: 300,
+            obstacles: panel.icons, obstacleSize: 48, screen: { x: 0, y: 0, width: 1920, height: 1080 }, screenMargin: 12,
+            outlineMargin: 10, keepOut: panel.keepOut, keepOutMargin: 4, standsOnPath: true })
+        verify(shape.overflow < 0.5, "on the screen")
+        const shown = layoutOf(shape, 12).entries.filter(entry => entry.onTrack)
+        verify(shown.length >= 2)
+        for (const child of shown)
+            for (const icon of panel.keepOut.rects) {
+                const over = Math.min(child.x + 24 - icon.x, icon.x + icon.width - child.x + 24,
+                                      child.y + 24 - icon.y, icon.y + icon.height - child.y + 24)
+                verify(over <= 0, "a child lies " + over.toFixed(1) + " px over an icon " + icon.width.toFixed(0) + " px wide")
+            }
+    }
+    // A ring, a Möbius strip or a grid lies on a 3D panel's plane where the
+    // screen has room for it there. Where the screen would cut its children
+    // off it opens flat beside the panel.
+    function test_anOpeningOnALargePanelStaysOnTheScreen_data() {
+        const rows = []
+        for (const layout of ["ring", "mobius", "grid"])
+            for (const own of [{ times: 0.35, lies: true }, { times: 1, lies: false }])
+                for (const pitch of [30, 60])
+                    rows.push(Object.assign({ tag: [layout, own.lies ? "a small panel" : "a large one", pitch].join(" "),
+                                              layout: layout, pitch: pitch }, own))
+        return rows
+    }
+    function test_anOpeningOnALargePanelStaysOnTheScreen(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        window.width = screen.width
+        window.height = screen.height
+        const half = Math.min(screen.width, screen.height) / 2
+        const panel = tiltedPanel({ radius: 110, times: data.times * half / 165, pitch: data.pitch, count: 8, folder: 0,
+                                    centre: { x: screen.width / 2, y: screen.height / 2 } })
+        icon.width = icon.height = 48
+        icon.x = panel.folder.x - 24
+        icon.y = panel.folder.y - 24
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 48, reducedMotion: true, folderLayout: data.layout, showNames: false,
+            obstacles: () => panel.icons.slice(1), dockCentre: () => Qt.point(screen.width / 2, screen.height / 2),
+            outwardRay: () => ({ start: panel.start, direction: { x: 1, y: 0 } }),
+            folderPlane: () => panel.plane, keepOut: () => panel.keepOut,
+            snapshot: { status: "ready", entries: rows(4) }
+        })
+        verify(host.openFolder())
+        tryVerify(function() { return host.visible && host.mainItem.openingProgress === 1 }, 3000)
+        compare(host.screenShape.projected === true, data.lies, "on the panel's plane")
+        const laid = data.layout === "grid" ? LayoutEngine.gridTrackLayout(host.screenShape.grid, 4, 0)
+            : LayoutEngine.folderTrackLayout(host.screenShape.samples, 4, host.screenShape.pitch, 0, {
+                closed: true, capacity: host.screenShape.capacity, unscaled: true, lobes: host.screenShape.lobes === true })
+        const shown = laid.entries.filter(entry => entry.onTrack)
+        verify(shown.length >= 2, shown.length + " are shown")
+        for (const child of shown) {
+            const reach = 24 * child.scale
+            verify(child.x - reach >= screen.virtualX && child.x + reach <= screen.virtualX + screen.width
+                   && child.y - reach >= screen.virtualY && child.y + reach <= screen.virtualY + screen.height,
+                   "a child stands at " + Math.round(child.x) + ", " + Math.round(child.y))
+        }
+        host.mainItem.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
+    // Along a flat round dock children larger than its icons stand clear of
+    // the clicked folder too, not only of the icons beside it.
+    function test_largerChildrenKeepOffTheirFolder_data() {
+        const rows = []
+        for (const child of [64, 96, 128])
+            for (const stand of ["none", "disc"])
+                for (const icons of [3, 8])
+                    for (const angle of [0, 45, 90, 180, 225])
+                        rows.push({ tag: [child, stand, icons, angle].join(" "), child: child, stand: stand, icons: icons, angle: angle })
+        return rows
+    }
+    function test_largerChildrenKeepOffTheirFolder(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        window.width = screen.width
+        window.height = screen.height
+        const dock = Qt.point(screen.width / 2, screen.height / 2), radius = 110, size = 48, start = data.angle * Math.PI / 180
+        const places = []
+        for (let index = 0; index < data.icons; ++index) {
+            const turn = start + index * 2 * Math.PI / data.icons
+            places.push({ x: dock.x + radius * Math.cos(turn), y: dock.y + radius * Math.sin(turn) })
+        }
+        icon.width = icon.height = size
+        icon.x = places[0].x - size / 2
+        icon.y = places[0].y - size / 2
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: data.child, reducedMotion: true, folderLayout: "track", showNames: false,
+            pedestalSettings: { pedestalShape: data.stand },
+            // As PanelScene.folderTrackSamples: an icon and a gap out of the dock.
+            trackSamples: function(extra, span) {
+                const samples = [], out = radius + size + 16 + (extra || 0)
+                for (let index = 0; index < 91; ++index) {
+                    const turn = start - span / 2 + span * index / 90
+                    samples.push({ x: dock.x + out * Math.cos(turn), y: dock.y + out * Math.sin(turn), scale: 1 })
+                }
+                return samples
+            },
+            obstacles: () => places.slice(1), dockCentre: () => dock,
+            snapshot: { status: "ready", entries: rows(4) }
+        })
+        verify(host.openFolder())
+        const content = host.mainItem
+        tryVerify(function() { return host.visible && content.openingProgress === 1 }, 3000)
+        const corner = icon.parent.mapToGlobal(0, 0)
+        const laid = LayoutEngine.folderTrackLayout(host.screenSamples, 4, content.pitch, 0).entries.filter(entry => entry.onTrack)
+        verify(laid.length >= 2)
+        for (const child of laid)
+            for (const place of places) {
+                const reach = (size + data.child) / 2
+                const over = Math.min(reach - Math.abs(child.x - corner.x - place.x), reach - Math.abs(child.y - corner.y - place.y))
+                verify(over <= 1, "a child lies " + over.toFixed(1) + " px over "
+                       + (place === places[0] ? "its folder" : "the icon at " + JSON.stringify(place)))
+            }
+        content.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
+    // A folder with nothing to show says so in whole words, wherever on the
+    // screen it stands.
+    function test_theWordsOfAnEmptyFolderAreWhole_data() {
+        const rows = []
+        for (const layout of ["track", "ring", "mobius", "fan"])
+            for (const status of ["empty", "unavailable"])
+                for (const place of [["in the middle", 0.5, 0.5], ["at the top", 0.5, 0], ["in a corner", 0, 0], ["below", 1, 1]])
+                    rows.push({ tag: [layout, status, place[0]].join(" "), layout: layout, status: status, x: place[1], y: place[2] })
+        return rows
+    }
+    function test_theWordsOfAnEmptyFolderAreWhole(data) {
+        const window = createTemporaryObject(anchorComponent, null)
+        const icon = findChild(window, "anchor"), screen = window.screen
+        window.x = screen.virtualX
+        window.y = screen.virtualY
+        window.width = screen.width
+        window.height = screen.height
+        icon.width = icon.height = 32
+        icon.x = data.x * (screen.width - 32)
+        icon.y = data.y * (screen.height - 32)
+        const samples = []
+        for (let index = 0; index < 91; ++index) {
+            const turn = -Math.PI / 2 + Math.PI * index / 90
+            samples.push({ x: icon.x - 94 + 158 * Math.cos(turn), y: icon.y + 16 + 158 * Math.sin(turn), scale: 1 })
+        }
+        const host = createTemporaryObject(trackHostComponent, testCase, {
+            folderItem: icon, iconSize: 32, reducedMotion: true, folderLayout: data.layout,
+            trackSamples: () => samples, snapshot: { status: data.status, entries: [] }
+        })
+        verify(host.openFolder())
+        const content = host.mainItem
+        tryCompare(host, "visible", true)
+        const words = findChild(content, "folderTrackNotice")
+        verify(words.visible && words.width >= words.implicitWidth && words.height >= words.implicitHeight)
+        // (Once the window has reached its place.)
+        tryVerify(function() {
+            return words.x >= 0 && words.y >= 0 && words.x + words.width <= content.width && words.y + words.height <= content.height
+        }, 2000, "whole inside the window")
+        const folder = icon.mapToGlobal(16, 16)
+        const over = Math.min(words.x + host.x + words.width - folder.x + 16, folder.x + 16 - words.x - host.x,
+                              words.y + host.y + words.height - folder.y + 16, folder.y + 16 - words.y - host.y)
+        verify(over <= 0, "beside the folder's icon")
+        content.dismissRequested()
+        tryCompare(host, "visible", false)
+    }
+
     function test_folderPathsWrapAround_data() {
         return [
             { tag: "fan/24", kind: "fan", count: 24 }, { tag: "arc/24", kind: "arc", count: 24 },

@@ -153,6 +153,34 @@ Round nine, corrected:
 Left as it is: a flat free panel's band is narrower than its icons, so that a
 straight row of a single icon shows the icon alone.
 
+Round ten, corrected:
+
+- **A folder opened beside a large 3D panel**: its fan could lie over the panel's
+  icons (`LayoutEngine.folderShape` now gives up the platform first and the icons
+  last), and an opening on the panel's own plane could run off the screen; the flat
+  shape is taken there (`cutOff`, `FolderTrackHost.nearerShape`).
+- **Along the dock** children larger than the panel's icons lay on the clicked
+  folder; they stand as much further out.
+- **The words of an empty folder** were cut off beside a panel at the screen's edge
+  (`FolderTrackHost.emptyNoticePlace`).
+- **Looks cut into a piece for each icon** lost the pieces under icons of 24 px or
+  less on a widened body: the gap was as wide as the icons' distance. It leaves
+  more than half of each piece standing (`ContourFrames.runsOf`). Bolts and lines
+  of a piece shorter than its shaped ends hung beside it (`overShortPiece`); they
+  keep to it, or are left out where it cannot hold them.
+- **A script that tells its progress with one call each** lost the bar after five
+  minutes: that a bar shows was dropped on its own while its progress still came.
+  All that such programs told of an application goes together, counted from the last
+  (`OverlayModel::expire`).
+- **An application's own picture on a drive mounted later** is shown when the drive
+  comes (`localDrivesChanged`), as the panel's own pictures already were.
+- **Arch Dock did not start** where its data folder, or one above it, is a link to
+  another place. That matters only while an interrupted restore waits to be put
+  back (`ConfigurationBackup::recover`).
+
+Left as it is: a Möbius strip opened on a 3D panel lies flat on its plane, as the
+approved pictures show it.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and
@@ -4631,7 +4659,9 @@ settings.
 - Möbius strip (approved by the owner on pictures, 2026-10-14): a folder
   opening on free panels and a free panel layout. The band follows an ∞
   (LayoutEngine `mobiusPoint`), one seamless shape; flat it is a plain ∞, in
-  3D it has one half twist so its loops lean opposite ways. A 3D panel stands
+  3D it has one half twist so its loops lean opposite ways (the folder opening
+  is drawn flat on a true 3D panel's plane, without the twist's rise out of it,
+  as the approved pictures show it: PanelScene.folderPlane). A 3D panel stands
   on a generated twisted platform (PlatformGeometry `mobius`); its icons
   ride the band's face round both apparent sides. An icon and its stand keep
   their usual pose (the stand on the face, the icon upright above it) and
