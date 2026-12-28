@@ -465,6 +465,22 @@ TestCase {
         }
     }
 
+    // However many segments, they stand in their order, on a bar that runs back
+    // in the opposite one; those a bar has given no place follow the others so.
+    function test_manySegmentsKeepTheirOrder() {
+        for (let count = 2; count <= 16; ++count) {
+            const segments = Array.from({ length: count }, (_, index) => ({ id: "s" + index, order: index }))
+            const entries = segments.map(segment => ({ segmentId: segment.id })), listed = segments.map(segment => segment.id)
+            const runs = (places, back) => LayoutEngine.segmentGeometry(segments, entries, "horizontal", 40, 8, 1, 12, false, 0,
+                "upright", "canonical", "bottom", places, undefined, null, -1, back).segments.map(run => run.id)
+            compare(runs({}), listed)
+            compare(runs(undefined), listed)
+            compare(runs({}, true), listed.slice().reverse())
+            const last = listed[count - 1]
+            compare(runs({ [last]: 20 }), [last].concat(listed.slice(0, -1)))
+        }
+    }
+
     // Places are never smaller than 16 px, unless the caller names a smaller
     // smallest one: an edge panel's row, drawn to fit its panel.
     function test_theSmallestPlaceIsTheCallers() {

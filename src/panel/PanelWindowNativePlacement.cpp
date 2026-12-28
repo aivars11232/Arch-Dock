@@ -724,6 +724,10 @@ void PanelWindow::planEdgesAgain()
         edited.append(edgeOf(m_studioDraftHost.panelId));
     }
 
+    // A panel a preset is being tried on may stand on the trial's edge.
+    const QString tried = m_presetAudition && m_presetAudition->state() != QStringLiteral("IDLE")
+        ? m_presetAudition->status().value(QStringLiteral("panelId")).toString() : QString();
+
     struct Due
     {
         QString panelId;
@@ -735,8 +739,14 @@ void PanelWindow::planEdgesAgain()
         const auto asked = m_nativeEdgeAsked.constFind(panelId);
         if (asked == m_nativeEdgeAsked.cend() || barHosted(panelId) || nativePanelId(panelId) < 0 ||
             !m_panelRegistry.panelValue(panelId, QStringLiteral("visible")).toBool() ||
-            asked->edge != m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString() ||
             edited.contains(edgeOf(panelId)))
+        {
+            continue;
+        }
+        // Last placed on another edge, by a trial or a profile that was taken
+        // back since: placed again, it is on its own edge's plan again.
+        const bool elsewhere = asked->edge != m_panelRegistry.panelValue(panelId, QStringLiteral("edge")).toString();
+        if (elsewhere && panelId == tried)
         {
             continue;
         }
@@ -746,7 +756,7 @@ void PanelWindow::planEdgesAgain()
             continue;
         }
         const ArchDock::NativePanelPlacement &placement = *planned.placement;
-        if (placement.offset == asked->written.offset && placement.alignment == asked->alignment &&
+        if (!elsewhere && placement.offset == asked->written.offset && placement.alignment == asked->alignment &&
             placement.minimumLength == asked->minimumLength && placement.maximumLength == asked->maximumLength &&
             placement.growsWithContent == asked->grows &&
             (placement.thickerStays || placement.thickness == asked->thickness))

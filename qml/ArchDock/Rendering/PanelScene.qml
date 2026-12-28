@@ -923,6 +923,15 @@ Item {
             const value = definition[key]
             if (typeof value === "string" && value.length && value !== designed) choices[choice] = value
         }
+        // A body too thin to stand in a 3D scene has no colour there, so
+        // neither have the stands in its look (DecorationScene.colourControls).
+        if (surfaceLoader.true3DEnabled && (choices.main || choices.mainFinish)) {
+            const look = DecorationCatalogue.decoration(panelDecoration)
+            if (look && !DecorationScene.bodyStands(look)) {
+                delete choices.main
+                delete choices.mainFinish
+            }
+        }
         const palette = definition.panelDecorationPalette
         const colours = Array.isArray(palette) ? palette
             : typeof palette === "string" && palette.length ? palette.split(",") : []
@@ -3179,7 +3188,10 @@ Item {
             const rect = baseEntryGeometryAt(index, 0).entryBounds
             if (!rect) continue
             const x = rect.x + rect.width / 2 - cx, y = rect.y + rect.height / 2 - cy
-            centres.push({ x: Math.round((cx + x * cos - y * sin) * 2) / 2, y: Math.round((cy + x * sin + y * cos) * 2) / 2 })
+            // (Half way between two of them the same way at every angle, whatever
+            // the turn there and back leaves in the last digits.)
+            const told = place => Math.round(place * 2 + 1e-6) / 2
+            centres.push({ x: told(cx + x * cos - y * sin), y: told(cy + x * sin + y * cos) })
         }
         return centres
     }

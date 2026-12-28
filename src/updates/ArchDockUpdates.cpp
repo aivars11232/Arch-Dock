@@ -460,6 +460,9 @@ void ArchDockUpdates::setState(const QString &state, const QString &line, const 
     const bool code = line.startsWith(u'L') && line.size() <= 3;
     m_lineCode = code ? line : QString();
     m_line = code ? lineText(line) : line;
+    // The data folder holds more than a copy may: free space would not help.
+    if (line == QLatin1String("L13") && (details == QLatin1String("backup-size-limit") || details == QLatin1String("backup-file-limit")))
+        m_line = QStringLiteral("Arch Dock could not save a copy of your settings first, so nothing was installed: its data folder holds more than 512 MiB or 4096 files. Move out what you do not need, then try again, or install the update by hand from the releases page.");
     m_details = details;
     if (state != QLatin1String("updating"))
         m_step.clear();

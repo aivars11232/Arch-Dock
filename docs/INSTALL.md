@@ -261,8 +261,8 @@ their own supported mechanisms. With the **Open** mechanism nothing opens or
 closes, so only the mechanism and resting state are shown. Select
 **Collapsed** for the resting state, then use its reveal handle with the
 chosen trigger to open it. After Apply, **Open panel** and **Close panel**
-operate the saved collapsible panel. Cancel discards the draft. Reduced motion
-keeps the state changes while suppressing animated transitions and continuous
+operate the saved collapsible panel. Cancel discards the draft. **Turn off all
+animations**, at the head of **Panels > Animations**, keeps the state changes while suppressing animated transitions and continuous
 rotation. A free panel stands open on the desktop and has no opening or closing
 settings; one saved collapsed by an earlier version is shown open.
 
@@ -286,8 +286,8 @@ panel). **Scroll sensitivity** sets how far one notch, or one icon's distance
 of touchpad scrolling, moves the icons: from a quarter to four places. A panel
 that rotated before this version keeps turning as a whole after the upgrade;
 choose **Items along the path** to make its icons travel instead. Motion
-pauses during dragging, editing and popups, and reduced motion makes wheel
-steps jump and keeps continuous motion off.
+pauses during dragging, editing and popups, and **Turn off all animations**
+makes wheel steps jump and keeps continuous motion off.
 
 On **Layout**, a fan, arc, semicircle or radial panel offers **Direction**:
 Up, Down, Left or Right turns the shape so the middle of its path faces that
@@ -957,14 +957,12 @@ and a child that leaves one end comes back at the other; on a ring they go
 round. In Grid one notch moves one row. On a free panel with a curved layout,
 **Scroll sensitivity** on Animations scales this as it scales the panel's own
 icons. Where the screen leaves no room in the outward direction, a fan, an
-arc, a stack or a small ring first holds fewer children at once, then a shape
+arc or a small ring first holds fewer children at once, then a shape
 turns towards the side that has room.
 
 A ring folder on a free panel opens beside the dock on the side with more
 of the screen, from the dock's rim there, and is lowered or raised to stay
-on the screen; a stack lies against the dock's side nearest the folder,
-upright or level, centred on the dock and no longer than it, the rest of its
-items scrolling in.
+on the screen.
 An edge panel's or a bar's folders open in a popup beside the folder: its
 Fan opens Fan opening wide, centred on the way out of the panel and clear of
 the panel's icons; its Ring is the free panel's small ring (six named
@@ -977,7 +975,8 @@ the contents, and releasing that drag opens nothing.
 animation duration**: outCubic glides out and settles, outBack goes a little
 past its place and comes back, outElastic snaps out and wobbles, and spring
 starts softly and swings past its place once before it settles. Closing plays
-the same motion backwards. Reduced motion opens and closes folders at once.
+the same motion backwards. With **Turn off all animations** folders open and
+close at once.
 
 **Always show folder item names** controls the labels beneath the children;
 turned off, a child's name appears as a tooltip. **Expand folders on click**

@@ -1843,8 +1843,8 @@ Item {
                 && (root.running || root.active || root.launching)
                 && Number(root.styleState.indicatorOpacity === undefined
                           ? 1 : root.styleState.indicatorOpacity) > 0
-            opacity: Number(root.styleState.indicatorOpacity === undefined
-                            ? 1 : root.styleState.indicatorOpacity)
+            opacity: pulseOpacity * Number(root.styleState.indicatorOpacity === undefined
+                                           ? 1 : root.styleState.indicatorOpacity)
             vertical: root.vertical
             active: root.active
             urgent: root.urgent

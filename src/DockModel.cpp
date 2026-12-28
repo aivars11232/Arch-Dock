@@ -74,52 +74,6 @@ namespace
             && !action.exec().trimmed().isEmpty();
     }
 
-    QString desktopFilePath(const QString &desktopFileName)
-    {
-        if (desktopFileName.isEmpty())
-        {
-            return {};
-        }
-
-        // A name alone is looked for among the applications only: the program's
-        // own folder is the home folder, where a game's folder may have it.
-        QString inApplications = QStringLiteral("applications/") + desktopFileName;
-        if (QDir::isAbsolutePath(desktopFileName))
-        {
-            if (ArchDock::NetworkDrives::pathExists(desktopFileName))
-            {
-                return desktopFileName;
-            }
-            // The application installed from another place (Flatpak, then the
-            // distribution's package) keeps its file's name. Not one on a
-            // drive that does not answer.
-            const qsizetype folder = desktopFileName.lastIndexOf(QStringLiteral("/applications/"));
-            if (folder < 0 || !ArchDock::NetworkDrives::instance().answers(desktopFileName))
-            {
-                return {};
-            }
-            inApplications = desktopFileName.mid(folder + 1);
-        }
-
-        return QStandardPaths::locate(QStandardPaths::GenericDataLocation, inApplications);
-    }
-
-    // KWin names a window's desktop file without its ending, in the case the
-    // file has.
-    QString withDesktopEnding(const QString &identifier)
-    {
-        const QString name = identifier.trimmed();
-        return name.isEmpty() || name.endsWith(QStringLiteral(".desktop"), Qt::CaseInsensitive)
-            ? name : name + QStringLiteral(".desktop");
-    }
-
-    // Ids that begin with "status:" belong to Arch Dock's own readings
-    // (SystemStatus), and an application may call itself anything.
-    QString withoutStatusPrefix(const QString &id)
-    {
-        return id.startsWith(QStringLiteral("status:")) ? QStringLiteral("window:") + id : id;
-    }
-
     // The fields the dock shows from a desktop file, read with KDE's reader
     // (the Desktop Entry rules: escapes, translated names; a generic INI
     // reader splits values at commas). The dock is rebuilt whenever a running
@@ -155,6 +109,70 @@ namespace
                                    file.desktopGroup().readEntry("Exec", QString{}),
                                    file.desktopGroup().readEntry("StartupWMClass", QString{}).trimmed(),
                                    file.desktopGroup().readEntry("Hidden", false)}).value();
+    }
+
+    QString desktopFilePath(const QString &desktopFileName)
+    {
+        if (desktopFileName.isEmpty())
+        {
+            return {};
+        }
+
+        // A name alone is looked for among the applications only: the program's
+        // own folder is the home folder, where a game's folder may have it.
+        QString inApplications = QStringLiteral("applications/") + desktopFileName;
+        QStringList found;
+        if (QDir::isAbsolutePath(desktopFileName))
+        {
+            const qsizetype folder = desktopFileName.lastIndexOf(QStringLiteral("/applications/"));
+            if (ArchDock::NetworkDrives::pathExists(desktopFileName))
+            {
+                if (folder < 0 || !desktopEntryFields(desktopFileName).hidden)
+                {
+                    return desktopFileName;
+                }
+                found.append(desktopFileName);
+            }
+            else if (folder < 0 || !ArchDock::NetworkDrives::instance().answers(desktopFileName))
+            {
+                return {};
+            }
+            // The application installed from another place (Flatpak, then the
+            // distribution's package) keeps its file's name. (Not one on a
+            // drive that does not answer.)
+            inApplications = desktopFileName.mid(folder + 1);
+        }
+
+        // A file that says it is hidden takes the application out of the menus,
+        // and often holds nothing else: the installed one still describes it.
+        const QString first = QStandardPaths::locate(QStandardPaths::GenericDataLocation, inApplications);
+        if (!first.isEmpty() && !desktopEntryFields(first).hidden)
+        {
+            return first;
+        }
+        if (!first.isEmpty())
+        {
+            found += QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, inApplications);
+        }
+        const auto shown = std::find_if(found.cbegin(), found.cend(),
+                                        [](const QString &path) { return !desktopEntryFields(path).hidden; });
+        return shown == found.cend() ? found.value(0) : *shown;
+    }
+
+    // KWin names a window's desktop file without its ending, in the case the
+    // file has.
+    QString withDesktopEnding(const QString &identifier)
+    {
+        const QString name = identifier.trimmed();
+        return name.isEmpty() || name.endsWith(QStringLiteral(".desktop"), Qt::CaseInsensitive)
+            ? name : name + QStringLiteral(".desktop");
+    }
+
+    // Ids that begin with "status:" belong to Arch Dock's own readings
+    // (SystemStatus), and an application may call itself anything.
+    QString withoutStatusPrefix(const QString &id)
+    {
+        return id.startsWith(QStringLiteral("status:")) ? QStringLiteral("window:") + id : id;
     }
 
 }
@@ -1144,16 +1162,17 @@ void DockModel::move(int from, int to)
 
 QString DockModel::desktopFileNamedByWindow(const WindowItem &window)
 {
-    const QString ownName = withDesktopEnding(window.desktopFileName);
-    if (!ownName.isEmpty())
+    const auto known = [this](const QString &name)
     {
-        const QString ownId = normalizedDesktopId(ownName);
-        if (!desktopFilePath(ownName).isEmpty() || !desktopFilePath(ownId).isEmpty() ||
+        const QString id = normalizedDesktopId(name);
+        return !desktopFilePath(name).isEmpty() || !desktopFilePath(id).isEmpty() ||
             std::any_of(m_pinnedApplications.cbegin(), m_pinnedApplications.cend(),
-                        [&ownId](const PinnedApplication &pinned) { return pinned.appId == ownId; }))
-        {
-            return ownName;
-        }
+                        [&id](const PinnedApplication &pinned) { return pinned.appId == id; });
+    };
+    const QString ownName = withDesktopEnding(window.desktopFileName);
+    if (!ownName.isEmpty() && known(ownName))
+    {
+        return ownName;
     }
     // Several installed files may name one class (two versions of a program):
     // the one the user pinned is the application then.
@@ -1168,7 +1187,15 @@ QString DockModel::desktopFileNamedByWindow(const WindowItem &window)
         }
     }
     const QString classFile = desktopFileForResourceClass(window.resourceClass);
-    return classFile.isEmpty() ? ownName : classFile;
+    if (!classFile.isEmpty() || !ownName.isEmpty())
+    {
+        return classFile.isEmpty() ? ownName : classFile;
+    }
+    // A window that gives nothing but its class: most applications' files are
+    // called the same.
+    const QString className = withDesktopEnding(windowClass);
+    return !desktopFilePath(className).isEmpty() ? className
+        : known(className) ? normalizedDesktopId(className) : QString{};
 }
 
 QString DockModel::applicationIdForWindow(const WindowItem &window)

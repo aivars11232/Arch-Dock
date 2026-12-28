@@ -716,7 +716,8 @@ void DockModelTest::windowClassFindsTheDesktopFileAnUnknownAppIdHides()
         QFile file(path);
         if (made.isEmpty() || !QFile::rename(made, path) || !file.open(QIODevice::Append))
             return QString{};
-        file.write("StartupWMClass=" + windowClass + "\n");
+        if (!windowClass.isEmpty())
+            file.write("StartupWMClass=" + windowClass + "\n");
         return path;
     };
     const auto windowOf = [](const QString &appId)
@@ -767,6 +768,27 @@ void DockModelTest::windowClassFindsTheDesktopFileAnUnknownAppIdHides()
     entry = model.applicationEntry(QStringLiteral("archdocktest-5678.desktop"));
     QVERIFY(entry.value(QStringLiteral("running")).toBool());
     QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Later"));
+
+    // A window that names no file at all, only its class: the file called so is
+    // its own, with or without a launcher on the dock, but not before one that
+    // names that class.
+    const QString plain = install(QStringLiteral("archdocktestplain.desktop"), QStringLiteral("Plain"), {});
+    const QString taken = install(QStringLiteral("archdocktestrenamed.desktop"), QStringLiteral("Taken"), {});
+    QVERIFY(!plain.isEmpty() && !taken.isEmpty());
+    emit KSycoca::self()->databaseChanged();
+    WindowItem unnamed = windowOf(QStringLiteral("ArchDockTestPlain")), named = windowOf(QStringLiteral("ArchDockTestRenamed"));
+    unnamed.desktopFileName.clear();
+    named.desktopFileName.clear();
+    windowModel.setWindows({unnamed, named});
+    entry = model.applicationEntry(QStringLiteral("archdocktestplain.desktop"));
+    QVERIFY(entry.value(QStringLiteral("running")).toBool());
+    QVERIFY(entry.value(QStringLiteral("canPin")).toBool());
+    QCOMPARE(entry.value(QStringLiteral("displayName")).toString(), QStringLiteral("Plain"));
+    QVERIFY(model.applicationEntry(QStringLiteral("archdocktest-1234.desktop")).value(QStringLiteral("running")).toBool());
+    QVERIFY(model.pinUrl(QUrl::fromLocalFile(plain)));
+    entry = model.applicationEntry(QStringLiteral("archdocktestplain.desktop"));
+    QVERIFY(entry.value(QStringLiteral("pinned")).toBool() && entry.value(QStringLiteral("running")).toBool());
+    QCOMPARE(model.panelEntries(QStringLiteral("hybrid")).size(), 2);
 }
 
 // Several installed files may name one window class: the pinned one is the
@@ -1084,6 +1106,51 @@ void DockModelTest::aPinnedApplicationShowsWhatTheMenuEditorChanged()
     QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
     QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
+    // Its window gives the file's name alone: the installed file's name and icon
+    // then too, and pinned from there it starts.
+    QVERIFY(QFile::remove(installedRan));
+    model.removePinnedApplications({fileName});
+    window.iconName.clear();
+    windowModel.setWindows({window});
+    QCOMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Installed"));
+    QCOMPARE(shown(QStringLiteral("iconName")), QStringLiteral("icon-one"));
+    QCOMPARE(model.rowCount(), 1);
+    model.pin(0);
+    QVERIFY(model.applicationEntry(fileName).value(QStringLiteral("pinned")).toBool());
+    windowModel.setWindows({});
+    QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
+
+    // So it is with a whole copy that is hidden later: pinned by its own path,
+    // or named by the window's class only.
+    const auto whole = [&](const QByteArray &last)
+    {
+        QVERIFY(copy.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        copy.write("[Desktop Entry]\nType=Application\nName=Copy\nIcon=icon-copy\nExec=/bin/true\n"
+                   "StartupWMClass=ArchDockTestCopy\n" + last);
+        copy.close();
+        emit KSycoca::self()->databaseChanged();
+    };
+    window.desktopFileName.clear();
+    window.resourceClass = QStringLiteral("ArchDockTestCopy");
+    for (const bool pinned : {true, false})
+    {
+        QVERIFY(QFile::remove(installedRan));
+        model.removePinnedApplications({fileName});
+        whole({});
+        if (pinned)
+            QVERIFY(model.pinUrl(QUrl::fromLocalFile(edited)));
+        else
+            windowModel.setWindows({window});
+        QTRY_COMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Copy"));
+        whole("Hidden=true\n");
+        QTRY_COMPARE(shown(QStringLiteral("displayName")), QStringLiteral("Installed"));
+        if (!pinned)
+            model.pin(0);
+        windowModel.setWindows({});
+        QCOMPARE(model.activateApplicationOutcome(fileName), DockModel::ActivationOutcome::LaunchRequested);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(installedRan), 5000);
+    }
 
     // A command that needs a shell starts by a click as well; one whose
     // program is not there does not.

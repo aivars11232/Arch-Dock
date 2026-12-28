@@ -131,6 +131,7 @@ Item {
             requestFolderExpansion()
             return true
         }
+        closeWindowPreview()
         dispatchMotionEvent("launch-requested")
         invoke("activateDockEntry", entry.appId, reportLaunchOutcome)
         return true
@@ -654,13 +655,13 @@ Item {
             root.dispatchMotionEvent("hover-enter");
         }
         onExited: {
-            root.namePressed = false;
+            root.tipsPressedAway = false;
             if (!root.dragging)
                 root.dropHover();
             root.dispatchMotionEvent("hover-exit");
         }
         onPressed: mouse => {
-            root.namePressed = true;
+            root.tipsPressedAway = true;
             dragProxy.Drag.hotSpot = Qt.point(mouse.x + hoverArea.x, mouse.y + hoverArea.y);
             root.clickPulse = true;
             root.dispatchMotionEvent("press");
@@ -855,7 +856,7 @@ Item {
         interval: Kirigami.Units.toolTipDelay
         running: root.showTooltip && hoverArea.containsMouse
             && root.contextInteractionAllowed && root.windowPreviewAvailable
-            && !root.contextMenuVisible
+            && !root.contextMenuVisible && !root.tipsPressedAway
         onTriggered: root.requestWindowPreview(false)
     }
 
@@ -899,10 +900,11 @@ Item {
     // The name beside the panel: after the tooltip delay while the icon is
     // hovered, gone as soon as the pointer leaves it.
     readonly property bool nameBesideWanted: nameBesidePanel && showTooltip && hoverArea.containsMouse
-        && !dragging && !windowPreviewAvailable && toolTipText.length > 0 && !namePressed
+        && !dragging && !windowPreviewAvailable && toolTipText.length > 0 && !tipsPressedAway
     // A press (opening a folder, a menu, a launch) puts the name away until
-    // the pointer leaves the icon, as Plasma's own tooltips go.
-    property bool namePressed: false
+    // the pointer leaves the icon, as Plasma's own tooltips go, and keeps the
+    // list of windows from opening by itself.
+    property bool tipsPressedAway: false
     onNameBesideWantedChanged: if (!nameBesideWanted) nameTipLoader.active = false
     Timer {
         interval: Kirigami.Units.toolTipDelay

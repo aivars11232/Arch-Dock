@@ -14,6 +14,9 @@ Item {
     // retaining their own bounded travel/rotation reducers.
     property var wheelConsumer: null
     property bool consumeAtBounds: true
+    // Where a view that glides to its place is on its way to: the next turn of
+    // the wheel goes on from there. Unset, from where the view is.
+    property var verticalFrom: null
     property var excludedItems: []
     // How far one wheel notch (120 angle units) scrolls each way, and how many
     // pixels one pixel of touchpad travel scrolls; Scroll sensitivity scales
@@ -75,13 +78,14 @@ Item {
             const minX = Number(view.originX || 0)
             const minY = Number(view.originY || 0)
             const x = Math.max(minX, Math.min(minX + Math.max(0, view.contentWidth - view.width), view.contentX + dx))
-            const y = Math.max(minY, Math.min(minY + Math.max(0, view.contentHeight - view.height), view.contentY + dy))
+            const fromY = typeof verticalFrom === "function" ? Number(verticalFrom(view)) : view.contentY
+            const y = Math.max(minY, Math.min(minY + Math.max(0, view.contentHeight - view.height), fromY + dy))
             if (dx !== 0 && x !== view.contentX) {
                 view.contentX = x
                 dx = 0
                 moved = true
             }
-            if (dy !== 0 && y !== view.contentY) {
+            if (dy !== 0 && y !== fromY) {
                 view.contentY = y
                 dy = 0
                 moved = true

@@ -361,6 +361,29 @@ TestCase {
         compare(scene.sceneRotationAngle, 0)
     }
 
+    // A turn moves a decoration as a whole: the icons' places it is drawn for are
+    // the same at every angle, also where they lie between two of the half pixels
+    // they are told in. (Any other would have it drawn anew, frame after frame.)
+    function test_aTurnTellsTheDecorationNoNewPlaces() {
+        const six = Array.from({ length: 6 }, (_, index) => ({ id: "entry-" + index, displayName: "Entry " + index }))
+        const scene = makeScene({ rotationAnimationEnabled: false })
+        for (const shape of [{ layout: "ring", layoutScale: 0.95 }, { layout: "circular", layoutScale: 1.05 }, { layout: "star", layoutScale: 0.95 }]) {
+            scene.orderedEntries = six
+            scene.panelDefinition = Object.assign({}, scene.panelDefinition,
+                { panelRotationMode: "none", layoutRadius: 150, panelDecoration: "chrome-tubes" }, shape)
+            scene.wheelRotationAngle = 0
+            const places = JSON.stringify(scene.decorationIconCentres), changed = []
+            compare(scene.decorationIconCentres.length, 6)
+            verify(scene.layoutGeometry.rotationEnvelope, "it turns")
+            for (let angle = 0.2; angle < 90; angle += 0.7) {
+                scene.wheelRotationAngle = angle
+                if (JSON.stringify(scene.decorationIconCentres) !== places)
+                    changed.push(angle.toFixed(1))
+            }
+            compare(changed.join(" "), "", shape.layout)
+        }
+    }
+
     function test_wheelTurnsEntriesAndAnchorsInBothDirections() {
         const scene = makeScene({rotationAnimationEnabled: false})
         scene.panelDefinition = Object.assign({}, scene.panelDefinition, {panelRotationMode: "none"})

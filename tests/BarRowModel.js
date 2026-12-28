@@ -10,11 +10,11 @@
     const worked = name => source.match(new RegExp("\\n    readonly property var " + name + ": \\{\\n([\\s\\S]*?)\\n    \\}\\n"))[1]
     const names = ["clearOf", "leadOf", "wholeRoom", "roomAfter", "keptGaps", "savedGaps", "ownGaps", "heldBack", "pieceGaps", "drawnSpans",
                    "spansBefore", "planMove", "pieceOrder", "withPieces", "applyPlan", "nearEnd", "glassGap", "leastRoom", "glassParts",
-                   "borderUnder", "withParts"]
+                   "borderUnder", "withParts", "seenGaps"]
     // The bubbles of glass its widgets stand on: "off", "one", "together" or "each".
     let glass = "off"
 
-    // `widgets`: { token, ownAlong, group, piece, launcher, takesNoRoom }; a piece
+    // `widgets`: { token, ownAlong, group, piece, launcher, takesNoRoom, away }; a piece
     // is one the look has a place for, while `look` is on, of the launchers only
     // the first there is.
     function bar(length, arrangement, gaps, widgets) {
@@ -78,11 +78,25 @@
             root[name] = new Function("root", "row", "Plasmoid", "Qt", "return function(" + body(name)[1] + ") {" + body(name)[2] + "\n}")(root, row, Plasmoid, Qt)
         const room = new Function("root", "row", worked("rowRoom"))
         get("rowRoom", () => room(root, row))
+        // (`putBetween`: something was put between two others that came from or
+        // to behind one that is hidden with free room of its own; `headed`: on a
+        // look, with one that is hidden as the row's first, behind which a button
+        // stays where it is.)
+        const apply = root.applyPlan, behindHidden = function(slot) {
+            const before = root.inRow().slice(0, Math.max(0, root.inRow().indexOf(slot))), last = before.filter(other => !other.away).pop()
+            return before.slice(before.indexOf(last) + 1).some(other => root.appletGaps[other.token] > 0)
+        }
+        root.applyPlan = function(slot, plan, arrived) {
+            const from = behindHidden(slot)
+            apply(slot, plan, arrived)
+            root.putBetween = Boolean(plan && !plan.free) && (from || behindHidden(slot))
+            root.headed = root.headed || root.look && root.firstSlot.away
+        }
         root.isLauncher = slot => !!(slot && slot.launcher)
         root.kept = kept
         root.slot = token => row.children.find(slot => slot.token === token)
         root.add = function(widget) {
-            const slot = Object.assign({ trail: 0, editRoom: 0, group: false, spacer: false, filler: false, takesNoRoom: false, visible: true,
+            const slot = Object.assign({ trail: 0, editRoom: 0, group: false, spacer: false, filler: false, takesNoRoom: false, away: false, visible: true,
                                          glassed: glass !== "off" && !widget.group && !widget.piece,
                                          plasmaApplet: widget.group ? null : { id: Number(widget.token) } }, widget)
             Object.defineProperty(slot, "place", { get: () => root.sequence.indexOf(slot.token) })
@@ -103,9 +117,9 @@
                 slot.preferredAlong = slot.width = slot.ownAlong
                 slot.height = 0
             }
-            const shown = root.inRow()
-            if (shown.length)
-                shown[shown.length - 1].trail += root.roomAfter(shown[shown.length - 1], true)
+            const shown = root.inRow(), last = shown.filter(slot => !slot.away).pop()
+            if (last)
+                last.trail += root.roomAfter(last, true)
             const rooms = root.rowRoom
             root.end = 0
             for (const slot of shown) {
@@ -115,6 +129,16 @@
                 root.end += takes
             }
             return shown.map(slot => slot.token + "@" + Math.round(slot.from)).join(" ")
+        }
+        // A widget asks to be hidden, and to be seen again.
+        root.hide = function(token, away) {
+            const slot = root.slot(token)
+            slot.long = slot.long || slot.ownAlong
+            slot.glass = slot.glass === undefined ? slot.glassed : slot.glass
+            slot.away = away
+            slot.ownAlong = away ? 0 : slot.long
+            slot.glassed = slot.glass && !away
+            return root.lay()
         }
         root.remove = function(token) {
             row.children.splice(row.children.indexOf(root.slot(token)), 1)
@@ -132,11 +156,12 @@
     }
 
     // The same rows each time.
-    let seed = 11
+    let seed = 11, hidden = 7
     const any = function(count) { seed = (seed * 1103515 + 12345) % 2147483647; return Math.floor(seed / 97) % count }
     // Two to six widgets, some with free room before them, the last with all that
     // is left: it stands at the end of the bar.
-    function full() {
+    // (`mayHide`: edit mode shows all.)
+    function full(mayHide) {
         const widgets = [], count = 2 + any(5)
         for (let id = 1; id <= count; ++id) {
             const kind = any(4), long = 30 + any(200) + any(10) / 10
@@ -154,10 +179,33 @@
             if (any(3) === 0)
                 gaps[widget.token] = 1 + any(200)
         save()
+        // In some rows one of the widgets, or two, ask to be hidden.
+        hidden = (hidden * 48271) % 2147483647
+        const plain = widgets.slice(0, -1).filter(widget => !widget.group && !widget.piece)
+        if (mayHide && widgets.length > 2 && plain.length > 0 && hidden % 3 === 0)
+            for (const widget of widgets.length > 3 && hidden % 2 === 0 ? plain.slice(0, 2) : [plain[hidden % plain.length]])
+                made.hide(widget.token, true)
         // (Twice: that room holds the glass round it too.)
         for (let k = 0; k < 2; ++k) {
             gaps[widgets[count - 1].token] = (gaps[widgets[count - 1].token] || 0) + 1920 - made.end
             save()
+        }
+        // `without`: the same bar with none that is hidden there, and what each had
+        // before it as the next one's. (Not where that is a button, which has it
+        // for itself only while a look has a place for it.)
+        const away = widget => made.slot(widget.token).away, own = {}, rest = widgets.filter(widget => !away(widget)).map(widget => Object.assign({}, widget))
+        let over = 0
+        for (const widget of widgets) {
+            own[widget.token] = (gaps[widget.token] || 0) + over
+            over = away(widget) ? own[widget.token] : 0
+        }
+        if (rest.length < widgets.length && !widgets.some((widget, k) => widget.piece && k > 0 && away(widgets[k - 1]))) {
+            made.without = bar(1920, rest.map(widget => widget.token).join(";"), rest.filter(widget => own[widget.token])
+                .map(widget => widget.token + ":" + own[widget.token]).join(";"), rest)
+            made.without.flipped = made.flipped
+            // (What of the last one's is that.)
+            made.without.notItsOwn = own[widgets[count - 1].token] - (gaps[widgets[count - 1].token] || 0)
+            made.without.lay()
         }
         return made
     }
@@ -171,6 +219,7 @@
     return function(rounds, bubbles) {
         glass = bubbles || "off"
         const wrong = [], tried = {}
+        let compared = 0
         const say = function(what, made, before) { if (wrong.length < 12) wrong.push(what + ": " + before + " -> " + made.state()) }
         const atEnd = made => made.end > made.barLong - 1.01
         // After a move on a bar that was short for a time each of the others is
@@ -187,9 +236,10 @@
         two.resize(two.end + 150)
         if (Math.abs(two.slot("group:2").from - stood) > 1.01 || !atEnd(two))
             say("a gap's room went to another", two, whole)
-        for (let round = 0; round < rounds; ++round) {
-            const made = full(), before = made.state(), order = made.kept.Arrangement, kind = glass === "off" ? round % 9 : [0, 1, 2, 8][round % 4]
-            const row = made.inRow(), long = row.map(slot => slot.from), last = row[row.length - 1], short = 1920 - 150 - any(400)
+        const seen = made => made.inRow().filter(slot => !slot.away), places = made => seen(made).map(slot => slot.token + "@" + Math.round(slot.from)).join(" ")
+        const play = function(kind, made) {
+            const before = made.state(), order = made.kept.Arrangement, stood = places(made)
+            const row = made.inRow().filter(slot => !slot.away), long = row.map(slot => slot.from), last = row[row.length - 1], short = 1920 - 150 - any(400)
             const one = row[any(row.length)]
             tried[kind] = (tried[kind] || 0) + 1
             if (kind === 0) {
@@ -197,7 +247,7 @@
                 made.resize(any(2) ? short : 1920)
                 made.applyPlan(one, made.plan(one, 0))
                 made.resize(1920)
-                if (glass === "off" ? made.state() !== before : !before.startsWith(made.lay() + " ("))
+                if (glass === "off" ? made.state() !== before : made.lay() && places(made) !== stood)
                     say("moved by nothing", made, before)
             } else if (kind === 1) {
                 // Moved on a bar that is short for a time: all stand where they were
@@ -240,9 +290,9 @@
                 made.look = true
                 made.widgetRoom = { start: any(50), end: any(50) }
                 made.lay()
-                const shown = made.inRow()
+                const shown = made.inRow().filter(slot => !slot.away)
                 if (!shown.length)
-                    continue
+                    return
                 const moved = shown[any(shown.length)], shift = any(60) - 30, plan = made.plan(moved, shift)
                 made.applyPlan(moved, plan)
                 made.look = false
@@ -257,9 +307,9 @@
                 // where it was shown, and the power button is at the end again.
                 made.look = true
                 made.lay()
-                const shown = made.inRow(), comes = any(2) === 0, at = any(1920)
+                const shown = made.inRow().filter(slot => !slot.away), comes = any(2) === 0, at = any(1920)
                 if (!shown.length)
-                    continue
+                    return
                 const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
                 const held = made.heldBack(), moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
                 made.lay()
@@ -280,10 +330,11 @@
                 // does one behind it on a bar that is not full, once it is back,
                 // but for one with free room before it that it was put on.
                 if (any(2) === 0) {
-                    made.kept.AppletGaps = made.kept.AppletGaps.split(";").filter(entry => !entry.startsWith(last.token + ":")).join(";")
+                    made.kept.AppletGaps = made.kept.AppletGaps.split(";").filter(entry => !entry.startsWith(last.token + ":"))
+                        .concat(made.notItsOwn > 0 ? last.token + ":" + made.notItsOwn : []).join(";")
                     made.lay()
                 }
-                const was = made.state(), from = row.map(slot => slot.from), open = made.end < 1500, gaps = made.appletGaps
+                const was = made.state(), from = row.map(slot => slot.from), open = made.end < 1500, gaps = made.appletGaps, stands = made.sequence
                 const wear = function(on) {
                     made.look = on
                     made.widgetRoom = on ? room : { start: 0, end: 0 }
@@ -291,9 +342,9 @@
                 }
                 const room = { start: any(50), end: any(110) }
                 wear(true)
-                const shown = made.inRow()
+                const shown = made.inRow().filter(slot => !slot.away)
                 if (!shown.length)
-                    continue
+                    return
                 const moved = shown[shown.length - 1], shift = any(400), pushed = []
                 for (const step of [shift, -shift]) {
                     const plan = made.plan(moved, step)
@@ -305,8 +356,8 @@
                     const off = gone.filter(slot => (row.indexOf(slot) < row.indexOf(moved) || step < 0 && open && !pushed.includes(slot))
                                                     && Math.abs(slot.from - from[row.indexOf(slot)]) > 1.51 + (moved.group ? made.iconGap : 0))
                     if (step >= 0)
-                        pushed.push(...gone.filter(slot => row.slice(row.indexOf(moved) + 1, row.indexOf(slot) + 1)
-                                                               .some(slot => made.appletGaps[slot.token] > 0 || gaps[slot.token] > 0)))
+                        pushed.push(...gone.filter(slot => stands.slice(stands.indexOf(moved.token) + 1, stands.indexOf(slot.token) + 1)
+                                                               .some(token => made.appletGaps[token] > 0 || gaps[token] > 0)))
                     if (off.length)
                         say("a button elsewhere, " + moved.token + " by " + step, made, was)
                     wear(true)
@@ -317,7 +368,7 @@
                 // beside the widget window: without it the button ends the bar.
                 // (Some of the free room at the end is before that last one.)
                 if (!last.piece || row.length < 2)
-                    continue
+                    return
                 const ends = row[row.length - 2].token, rooms = Object.assign({}, made.appletGaps), rest = any((rooms[last.token] || 0) + 1)
                 rooms[ends] = (rooms[ends] || 0) + rest
                 rooms[last.token] -= rest
@@ -325,9 +376,9 @@
                 made.look = true
                 made.widgetRoom = { start: 0, end: any(110) }
                 made.resize(any(2) ? short : 1920)
-                const shown = made.inRow()
+                const shown = made.inRow().filter(slot => !slot.away)
                 if (!shown.length)
-                    continue
+                    return
                 const moved = shown[shown.length - 1], shift = 100 - any(400), plan = made.plan(moved, shift)
                 made.applyPlan(moved, plan)
                 made.look = false
@@ -358,9 +409,9 @@
                 made.widgetRoom = { start: any(60), end: any(110) }
                 made.editStrip = strip
                 made.lay()
-                const shown = made.inRow(), comes = any(3) === 0
+                const shown = made.inRow().filter(slot => !slot.away), comes = any(3) === 0
                 if (!shown.length)
-                    continue
+                    return
                 const spans = made.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
                 const held = made.heldBack(), moved = comes ? made.add({ token: "99", ownAlong: 30 + any(150) }) : shown[any(shown.length)]
                 const stood = shown.map(slot => slot.from), at = any(1920), index = row.indexOf(moved)
@@ -370,7 +421,7 @@
                 made.applyPlan(moved, plan, comes)
                 made.lay()
                 if (!plan.free)
-                    continue
+                    return
                 if (Math.abs(moved.from - plan.at) > 1.01)
                     say("room to spare: not where it was shown, " + moved.token + " to " + at, made, was)
                 if (shown.some((slot, k) => slot !== moved && Math.abs(slot.from - stood[k]) > 1.01))
@@ -383,7 +434,7 @@
                     say("arranged in edit mode: the end left, " + moved.token + " to " + at, made, was)
                 // (Only buttons before it, it is among the bar's first, which have a
                 // rule of their own. In edit mode a strip goes with the moved one.)
-                const loose = 1.51 + (row.some(slot => slot.group) ? made.iconGap : 0), now = made.inRow()
+                const loose = 1.51 + (row.some(slot => slot.group) ? made.iconGap : 0), now = made.inRow().filter(slot => !slot.away)
                 const against = (one, other) => Math.abs(one.from + one.width - other.from) <= loose
                 const toMoved = function(slot) {
                     const next = now[now.indexOf(slot) + 1]
@@ -410,6 +461,51 @@
             }
             if (!recorded(made))
                 say("the record has another order", made, before)
+        }
+        // What is seen stands where it would if none were hidden there.
+        const alike = (one, other) => seen(one).length === seen(other).length
+            && seen(one).every((slot, k) => slot.token === seen(other)[k].token && Math.abs(slot.from - seen(other)[k].from) < 1.51)
+        // Plays one round on a bar and, where one or two hide on it, the same
+        // on that bar without them.
+        const both = function(kind, made) {
+            const before = made.state(), least = made.without && alike(made, made.without), from = seed
+            play(kind, made)
+            // (Put between others, one leaves the free room that is not its own.)
+            if (!made.without || made.putBetween || made.headed)
+                return
+            ++compared
+            const next = seed
+            seed = from
+            play(kind, made.without)
+            seed = next
+            if (!least || !alike(made, made.without))
+                say((least ? "one that is hidden is in the way, kind " + kind : "one that is hidden takes room") + ", without it "
+                    + made.without.state() + " and with it", made, before)
+        }
+        for (let round = 0; round < rounds; ++round) {
+            const kind = glass === "off" ? round % 9 : [0, 1, 2, 8][round % 4]
+            both(kind, full(kind < 7))
+        }
+        // The same moves on a look that has a hilt at the bar's start, and room
+        // before its widgets, some of them clear of the panel's end; now and then
+        // a spacer comes first.
+        for (let round = 0; round < rounds / 4; ++round) {
+            const made = full(true), hilt = any(3) ? 30 + any(90) : 0, clear = any(2) * any(90), start = any(50)
+            const lead = made.inRow()[0], empty = any(3) === 0 && !lead.away && !lead.group && !lead.piece
+            for (const one of made.without ? [made, made.without] : [made]) {
+                one.hiltEnd = hilt
+                one.widgetRoom = { start: start, end: 0, clearStart: clear }
+                one.alongStart = start
+                if (empty)
+                    Object.assign(one.slot(lead.token), { spacer: true, glassed: false })
+                one.lay()
+                // (Without glass round it, that leaves the bar's end free.)
+                const last = one.inRow().pop().token, gaps = one.appletGaps
+                gaps[last] = (gaps[last] || 0) + Math.max(0, 1920 - one.end)
+                one.kept.AppletGaps = one.sequence.filter(token => gaps[token]).map(token => token + ":" + gaps[token]).join(";")
+                one.lay()
+            }
+            both(round % 3, made)
         }
         // (What follows is told in places without glass.)
         if (glass !== "off")
@@ -554,6 +650,157 @@
             const sequence = made.pieceOrder(made.slot(token), to, made.inRow())
             made.applyPlan(made.slot(token), { sequence: sequence, gaps: made.pieceGaps(sequence) })
             made.lay()
+        }
+        // A widget that asks to be hidden (a global menu beside a window without a
+        // menu) keeps its place and the free room before it: what stands behind it
+        // moves by its length only, also when it was moved itself meanwhile, and
+        // the free room of a neighbour stays saved beside a spacer that fills.
+        {
+            const menu = { token: "2", ownAlong: 300 }, clock = { token: "3", ownAlong: 100 }, note = { token: "5", ownAlong: 80 }
+            const icons = { token: "group:t", ownAlong: 400, group: true }, fill = { token: "4", ownAlong: 0, spacer: true, filler: true }
+            const own = glass === "off" ? 0 : NaN
+            const made = bar(1920, "group:t;2;3", "2:150;3:150", [icons, menu, clock]), seen = made.slot("3").from
+            made.hide("2", true)
+            if (Math.abs(seen - made.slot("3").from - 300) > (own === 0 ? 1.01 : 30))
+                say("a menu hides", made, "the clock at " + seen)
+            const at = made.slot("3").from
+            go(made, "3", 100)
+            if (Math.abs(made.slot("3").from - at - 100) > 1.01)
+                say("the clock moved while the menu is hidden", made, "from " + at)
+            made.hide("2", false)
+            if (Math.abs(made.slot("3").from - seen - 100) > (own === 0 ? 1.01 : 30) || made.sequence.join(";") !== "group:t;2;3")
+                say("the menu is back", made, "the clock at " + (seen + 100))
+            const beside = bar(1920, "group:t;4;2;3;5", "3:60", [icons, fill, menu, clock, note])
+            beside.hide("2", true)
+            go(beside, "5", -90)
+            if (!beside.kept.AppletGaps.includes("3:60"))
+                say("free room behind a hidden menu beside a spacer", beside, "3:60")
+            // Something let go in the free room before it, or moved a little where
+            // both stand together, leaves it on its side and where it was; and one
+            // that is moved right against it does not leave it behind.
+            const dropped = bar(1920, "group:t;2;3", "2:800;3:300", [icons, menu, clock]), place = dropped.slot("2").from, far = dropped.slot("3").from
+            dropped.hide("2", true)
+            const held = dropped.heldBack(), spans = dropped.drawnSpans(null).map(span => ({ token: span.slot.token, start: span.start, end: span.end }))
+            const come = dropped.add({ token: "99", ownAlong: 100 })
+            dropped.lay()
+            const plan = dropped.planMove(come, 700 - come.from, 750, dropped.spansBefore(come, spans), held)
+            dropped.applyPlan(come, plan, true)
+            dropped.hide("2", false)
+            if (dropped.sequence.join(";") !== "group:t;99;2;3" || Math.abs(come.from - plan.at) > 1.01
+                    || Math.abs(dropped.slot("2").from - place) > (own === 0 ? 1.01 : 30) || Math.abs(dropped.slot("3").from - far) > (own === 0 ? 1.01 : 30))
+                say("one let go before a hidden menu", dropped, "the menu at " + place + ", the clock at " + far)
+            const nudged = bar(1920, "group:t;2;3", "2:150", [icons, menu, clock])
+            nudged.hide("2", true)
+            go(nudged, "3", -6)
+            if (nudged.sequence.join(";") !== "group:t;2;3")
+                say("a clock moved a little beside a hidden menu", nudged, "group:t;2;3")
+            const along = bar(1920, "3;2;group:t", "3:100;group:t:300", [clock, menu, icons])
+            along.hide("2", true)
+            go(along, "3", 90)
+            go(along, "3", -90)
+            if (along.kept.AppletGaps !== "3:100;group:t:300")
+                say("a clock moved and back beside a hidden menu", along, "3:100;group:t:300")
+            // Moved a little before a menu with free room of its own, one leaves it
+            // where it is; what that gave way at the bar's end goes to no one else.
+            const near = bar(1920, "3;2;group:t", "2:150;group:t:300", [clock, menu, icons]), before = near.slot("2").from
+            near.hide("2", true)
+            go(near, "3", 60)
+            near.hide("2", false)
+            if (Math.abs(near.slot("2").from - before) > 1.01)
+                say("a clock moved toward a hidden menu", near, "the menu at " + before)
+            const behind = bar(1920, "group:t;3;5;2", "3:200;5:100;2:300", [icons, clock, note, menu])
+            behind.hide("2", true)
+            behind.resize(880)
+            go(behind, "3", 30)
+            behind.resize(1920)
+            if (behind.kept.AppletGaps !== "3:230;5:70;2:300")
+                say("the room of a hidden menu went to another", behind, "3:230;5:70;2:300")
+            // Past a hilt too, and with a button of a look behind it beside a spacer
+            // that fills: both have their free room as before.
+            const hilt = bar(1920, "2;3", "2:50", [menu, clock])
+            hilt.hide("2", true)
+            hilt.hiltEnd = 100
+            hilt.lay()
+            const hold = hilt.slot("3").from
+            go(hilt, "3", 40)
+            if (hold !== 158 || hilt.slot("3").from !== 198)
+                say("a hidden menu before a hilt's end", hilt, "from " + hold)
+            // As the first in the row there, or behind a spacer, it does not move the
+            // icons, however often something else is moved, and it comes back where
+            // it was when the one before it went elsewhere.
+            const past = function(order, gaps, room, widgets, icon) {
+                const made = bar(1920, order, gaps, widgets)
+                made.hide("2", true)
+                made.hiltEnd = room.hilt
+                made.widgetRoom = Object.assign({ end: 0 }, room)
+                made.alongStart = room.start
+                made.lay()
+                for (const by of [0, 10, -10, 10])
+                    go(made, "3", by)
+                if (Math.abs(made.slot("group:t").from - icon) > (own === 0 ? 1.01 : 20))
+                    say("icons behind a hidden menu past a hilt", made, "at " + icon)
+            }
+            past("2;group:t;3", "3:600", { start: 24, hilt: 60 }, [menu, icons, clock], 68)
+            past("9;2;group:t;3", "2:20;3:600", { start: 0, hilt: 100 }, [{ token: "9", ownAlong: 30, spacer: true, glassed: false }, menu, icons, clock], 128)
+            for (const room of [{ start: 24, hilt: 60 }, { start: 24, hilt: 0, clearStart: 60 }]) {
+                const stands = [false, true].map(function(away) {
+                    const made = bar(1920, "3;2;group:t", "2:100;group:t:80", [clock, menu, icons])
+                    made.hiltEnd = room.hilt
+                    made.widgetRoom = Object.assign({ end: 0 }, room)
+                    made.alongStart = room.start
+                    made.hide("2", away)
+                    go(made, "3", 1500)
+                    made.hide("2", false)
+                    return made.slot("2").from
+                })
+                if (Math.abs(stands[0] - stands[1]) > (own === 0 ? 1.01 : 30))
+                    say("one before a hidden menu went elsewhere", hilt, stands.join(" and "))
+            }
+            // One put on the free room before it there stands before it when it
+            // comes back, and it where it was.
+            for (const room of [{ start: 24, hilt: 100 }, { start: 46, hilt: 0 }])
+                for (const to of [room.start ? 120 : 110, 170]) {
+                    const ends = [false, true].map(function(away) {
+                        const made = bar(1920, "2;3;group:t", "2:285;3:200", [Object.assign({}, menu, { ownAlong: 100 }), Object.assign({}, clock, { ownAlong: 60 }), icons])
+                        made.hiltEnd = room.hilt
+                        made.widgetRoom = Object.assign({ end: 0 }, room)
+                        made.alongStart = room.start
+                        made.hide("2", away)
+                        go(made, "3", to - made.slot("3").from)
+                        made.hide("2", false)
+                        return made.sequence.join(";") + " " + Math.round(made.slot("2").from) + " " + Math.round(made.slot("3").from)
+                    })
+                    if (own === 0 ? ends[0] !== ends[1] : ends[0].split(" ")[0] !== ends[1].split(" ")[0])
+                        say("one put before a hidden first menu", hilt, ends.join(" and "))
+                }
+            const alone = bar(1920, "2", "", [menu])
+            alone.hide("2", true)
+            go(alone, "2", 300)
+            if (alone.kept.Arrangement !== "2")
+                say("a hidden menu alone on a bar", alone, "2")
+            const between = bar(1920, "group:t;9;2;4;3;5", "4:50;3:60", [icons, { token: "9", ownAlong: 300, spacer: true, filler: true }, menu, { token: "4", ownAlong: 50, piece: true }, clock, note])
+            between.look = true
+            between.hide("2", true)
+            go(between, "5", 40)
+            if (between.kept.AppletGaps !== "4:50;3:60;5:40")
+                say("a button behind a hidden menu beside a spacer", between, "4:50;3:60;5:40")
+            between.kept.AppletGaps = "4:50;3:300"
+            between.lay()
+            go(between, "5", -350)
+            if (between.kept.Arrangement + " " + between.kept.AppletGaps !== "group:t;9;2;4;5;3 4:50;5:50;3:170")
+                say("one put behind that button", between, "group:t;9;2;4;5;3 4:50;5:50;3:170")
+            // The first and the last to be seen have the room at the bar's ends.
+            const ends = bar(1920, "2;3;5", "", [menu, clock, note])
+            ends.widgetRoom = { start: 40, end: 30 }
+            const first = ends.lay().split(" ")[0].slice(2)
+            ends.hide("2", true)
+            if (ends.slot("3").from !== Number(first))
+                say("the first widget hides", ends, "at " + first)
+            ends.hide("2", false)
+            const end = ends.end
+            ends.hide("5", true)
+            if (Math.abs(end - ends.end - 80) > (own === 0 ? 1.01 : 30))
+                say("the last widget hides", ends, "the row " + end + " long")
         }
         // A group without icons, behind a button that goes elsewhere, stays.
         const none = { token: "group:e", ownAlong: 0, group: true, takesNoRoom: true }, first1 = { token: "1", ownAlong: 44, launcher: true }

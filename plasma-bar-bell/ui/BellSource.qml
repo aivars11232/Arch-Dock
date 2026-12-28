@@ -206,7 +206,14 @@ Item {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: { root.now = new Date(); root.look() }
+        onTriggered: root.refresh()
+    }
+    function refresh() {
+        root.now = new Date()
+        // (Where the clock was set back, the list was last open now.)
+        if (root.lastRead > root.now)
+            root.lastRead = root.now
+        root.look()
     }
 
     // Plasma's desktop started again knows neither who listens nor what it had

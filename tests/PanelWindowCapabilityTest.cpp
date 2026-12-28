@@ -1306,6 +1306,7 @@ private slots:
     void aBarsButtonsHaveTheirPlaces();
     void aBarsWidgetsHaveTheirGlassAndLetters();
     void aBarsDecorationInDepth();
+    void whatABarsRowSavesComesBack_data();
     void whatABarsRowSavesComesBack();
     void aWidgetIsWhereItsSlotIs();
     void edgePanelIn3DWearsItsOwnPanelpaper();
@@ -4463,18 +4464,25 @@ void PanelWindowCapabilityTest::aHiltStandsWhereItIsSlid()
 // window makes the bar shorter, with a look that has places for some of them put
 // on and taken off, in edit mode. They stand where they were shown, and what
 // stood at the bar's end does so again once there is room.
+void PanelWindowCapabilityTest::whatABarsRowSavesComesBack_data()
+{
+    // Without glass, and with its widgets on bubbles of glass.
+    QTest::addColumn<int>("rounds");
+    QTest::addRow("off") << 640;
+    for (const char *glass : {"one", "together", "each"})
+        QTest::addRow("%s", glass) << 120;
+}
+
 void PanelWindowCapabilityTest::whatABarsRowSavesComesBack()
 {
+    QFETCH(int, rounds);
     QJSEngine script;
     const QJSValue model = script.evaluate(sourceText(QStringLiteral("tests/BarRowModel.js")));
     QVERIFY2(model.isCallable(), qPrintable(model.toString()));
     const QJSValue check = model.call({sourceText(QStringLiteral("plasma-bar-containment/contents/ui/main.qml")),
                                        sourceText(QStringLiteral("plasma-bar-containment/contents/ui/TrayOrder.js"))});
     QVERIFY2(check.isCallable(), qPrintable(check.toString()));
-    QCOMPARE(check.call({640}).toString(), QString());
-    // The same with its widgets on bubbles of glass.
-    for (const char *glass : {"one", "together", "each"})
-        QCOMPARE(check.call({120, QString::fromLatin1(glass)}).toString(), QString());
+    QCOMPARE(check.call({rounds, QString::fromLatin1(QTest::currentDataTag())}).toString(), QString());
 }
 
 // A closing blade's hilt takes a widget in like a drawer: it lies partly or
@@ -7141,6 +7149,18 @@ void PanelWindowCapabilityTest::studioSaysWhatATrialIsWhileItLasts()
     QVERIFY(opened.toBool());
     popup->setProperty("subTabIndex", 0);
     QCOMPARE(line(), QStringLiteral("New panel, not on the desktop yet"));
+    // Asked for on the page of presets, where one was looked at, it is the new
+    // panel that is shown.
+    popup->setProperty("newPanelEdge", QString());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setMainTab", Q_ARG(QVariant, 1)));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "setSubTab", Q_ARG(QVariant, 6)));
+    popup->setProperty("selectedPresetId", QStringLiteral("obsidian-glass-dock"));
+    QVERIFY(popup->property("presetPreviewActive").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, QStringLiteral("free"))));
+    QVERIFY(opened.toBool());
+    QVERIFY(!popup->property("presetPreviewActive").toBool());
+    QCOMPARE(line(), QStringLiteral("New panel, not on the desktop yet"));
 }
 
 // A preset tried on a panel with a decoration shows its own look, and Cancel
@@ -8911,6 +8931,20 @@ void PanelWindowCapabilityTest::meshSceneEditorIsGatedAndTransactional()
         // platform's width and its bend are offered.
         for (const QString &key : {"scene3DBand", "scene3DBend"})
             QVERIFY2(keys.contains(key), qPrintable(key));
+        // With all animations turned off its own movements are not offered,
+        // nor is a heading left over them.
+        const auto turnOff = [&popup](bool off) {
+            return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+                Q_ARG(QVariant, (QVariantMap{{"key", "reducedMotion"}, {"scope", "settings"}})), Q_ARG(QVariant, off));
+        };
+        QVERIFY(turnOff(true));
+        QVERIFY(QMetaObject::invokeMethod(popup.get(), "panel3DRows", Q_RETURN_ARG(QVariant, rows)));
+        for (const auto &row : rows.toList()) {
+            QVERIFY(row.toMap().value("label").toString() != QStringLiteral("Motion"));
+            QVERIFY(row.toMap().value("key").toString() != QStringLiteral("scene3DTransitions"));
+            QVERIFY(row.toMap().value("key").toString() != QStringLiteral("scene3DFloat"));
+        }
+        QVERIFY(turnOff(false));
         // 
         // icon spacing is on Icons > Appearance and the Dock layout on Layout,
         // where the blue ring's ring and circle, which draw the same, are not
@@ -14937,6 +14971,30 @@ void PanelWindowCapabilityTest::aTallDecorationMakesItsPlasmaPanelThicker()
     QCOMPARE(thickness(), 150);
     dockTells(0, worn());
     QTRY_COMPARE(thickness(), 89);
+
+    // A preset tried on it along another edge and taken back: it is planned
+    // on its own edge again, as thick as what it wears next needs.
+    auto *trials = qobject_cast<ArchDock::PresetPreviewSession *>(engine.rootContext()
+        ->contextProperty(QStringLiteral("presetAudition")).value<QObject *>());
+    QVERIFY(trials);
+    bus.shell.panelType = registry->panelValue(panel, QStringLiteral("type")).toString();
+    QVariantMap trial = trials->beginPreview({{QStringLiteral("kind"), QStringLiteral("panel")},
+        {QStringLiteral("presetId"), QStringLiteral("obsidian-glass-dock")}, {QStringLiteral("panelId"), panel}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(), qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    const auto endTrial = qScopeGuard([trials] { if (trials->active()) trials->cancel(); });
+    trial = trials->updateDraft({{QStringLiteral("edge"), QStringLiteral("left")}});
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(), qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QTRY_VERIFY(bus.shell.held().startsWith(QStringLiteral("left|")));
+    QVERIFY(settled());
+    QVERIFY(bus.shell.held().startsWith(QStringLiteral("left|")));
+    trial = trials->cancel();
+    QVERIFY2(trial.value(QStringLiteral("success")).toBool(), qPrintable(trial.value(QStringLiteral("errorCode")).toString()));
+    QTRY_COMPARE(bus.shell.held(), QStringLiteral("bottom|89|none"));
+    QVERIFY(registry->updatePanelChecked(panel, {{QStringLiteral("rendererTier"), QStringLiteral("skinned2d")},
+                                                 {QStringLiteral("panelThemeId"), QStringLiteral("sci-fi-chassis-dark")}}));
+    dockTells(150, worn());
+    QTRY_COMPARE(thickness(), 150);
+    QCOMPARE(edgePanelSettings(*registry, panel), QStringLiteral("bottom|center|none|400|89|false"));
     QVERIFY(bus.shell.host.stepsNotFollowed.isEmpty());
 }
 
@@ -16054,7 +16112,8 @@ void PanelWindowCapabilityTest::studioColoursThatShowOnTheLaserGate()
     for (const char *tier : {"procedural2d", "true3d"})
     {
         QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
-            {{"layout", "circular"}, {"rendererTier", tier}, {"panelDecoration", "laser-gate"}}).value("success").toBool());
+            {{"layout", "circular"}, {"rendererTier", tier}, {"panelDecoration", "laser-gate"},
+             {"panelDecorationMain", "#30a040"}, {"panelDecorationFinish", "rainbow"}}).value("success").toBool());
         const std::unique_ptr<QObject> studio(component.createWithInitialProperties(
             {{"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 0}}));
         QVERIFY(studio);
@@ -16083,6 +16142,16 @@ void PanelWindowCapabilityTest::studioColoursThatShowOnTheLaserGate()
         QStringList expected{"panelDecorationLight", "panelDecorationLightFinish"};
         if (!solid) expected << "panelDecorationMain" << "panelDecorationFinish";
         QCOMPARE(colours, expected);
+        // What is not offered there colours nothing there, the stands neither,
+        // and is kept for the flat panel.
+        auto *preview = studio->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+        QVERIFY(preview);
+        const auto worn = [preview] {
+            return preview->property("panelSceneItem").value<QObject *>()->property("decorationChoices").value<QJSValue>().toVariant().toMap();
+        };
+        QTRY_COMPARE(worn().value("main").toString(), solid ? QString() : QStringLiteral("#30a040"));
+        QCOMPARE(worn().value("mainFinish").toString(), solid ? QString() : QStringLiteral("rainbow"));
+        QCOMPARE(registry->panelValue(panel, QStringLiteral("panelDecorationMain")).toString(), QStringLiteral("#30a040"));
     }
 }
 
@@ -22348,8 +22417,74 @@ void PanelWindowCapabilityTest::allAnimationsAreTurnedOffInStudio()
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
     for (const QString &every : {panel, QStringLiteral("bottom")})
         QTRY_VERIFY2(backend.panelRendererConfiguration(every).value("reducedMotion").toBool(), qPrintable(every));
+    // A saved profile's panel is shown as the desktop would draw it: still.
+    QString error;
+    const auto stored = ArchDock::ProfileStore().create(QStringLiteral("Still"), {*registry->panelDefinition(panel)}, &error);
+    QVERIFY2(stored, qPrintable(error));
+    const auto removeProfile = qScopeGuard([&stored] {
+        if (const auto left = ArchDock::ProfileStore().load(stored->id))
+            QVERIFY(ArchDock::ProfileStore().remove(stored->id, left->revision));
+    });
+    QVariant done;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "editProfilePanel", Q_RETURN_ARG(QVariant, done),
+        Q_ARG(QVariant, stored->id), Q_ARG(QVariant, panel)));
+    QVERIFY(done.toBool());
+    popup->setProperty("mainTabIndex", 1);
+    popup->setProperty("subTabIndex", 9);
+    auto *preview = popup->findChild<QObject *>(QStringLiteral("panel-studio-live-renderer-preview"));
+    QVERIFY(preview);
+    QTRY_VERIFY(preview->property("panelSceneItem").value<QObject *>()->property("reducedMotion").toBool());
+    for (const QString &key : moving) QVERIFY2(!shown().contains(key), qPrintable(key));
+    // So is a look's sample, on Panels > Appearance; it is drawn once the page
+    // is scrolled to it.
+    popup->setProperty("subTabIndex", 2);
+    QQuickItem *form = nullptr, *place = nullptr;
+    QTRY_VERIFY((form = visibleItem(window, "studio-page-form"))
+                && (place = visibleItem(window, "studio-decoration-ring-platform-blue")));
+    QMetaObject::invokeMethod(form, "scrollTo", Q_ARG(QVariant, QVariant::fromValue<QObject *>(place)));
+    const auto sampleScene = [window]() -> QObject * {
+        QQuickItem *sample = visibleItem(window, "theme-live-preview-ring-platform-blue");
+        return sample ? sample->property("panelSceneItem").value<QObject *>() : nullptr;
+    };
+    QTRY_VERIFY(sampleScene());
+    QTRY_VERIFY(sampleScene() && sampleScene()->property("reducedMotion").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "leaveProfileMode", Q_RETURN_ARG(QVariant, done)));
+    QVERIFY(done.toBool());
+    popup->setProperty("mainTabIndex", 1);
+    popup->setProperty("subTabIndex", 9);
     turnOff(false);
     for (const QString &key : moving) QVERIFY2(shown().contains(key), qPrintable(key));
+    // A hologram's flicker and float are such settings too, and no heading is
+    // left over them. Stands that glow stay lit while all else is still, so
+    // their choice stays, and any other of theirs goes.
+    const auto choose = [&popup](const char *key, const QVariant &value) {
+        return QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", key}, {"scope", "panel"}})), Q_ARG(QVariant, value));
+    };
+    const auto rowsOf = [&popup](const char *page, const QString &section) {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), page, Q_RETURN_ARG(QVariant, rows), Q_ARG(QVariant, section));
+        QStringList names;
+        for (const QVariant &row : jsList(rows))
+            names << row.toMap().value("key").toString() + row.toMap().value("label").toString().prepend('/');
+        return names.join(' ') + ' ';
+    };
+    for (const char *part : {"hologramIcons", "hologramPanel", "hologramPedestals"}) QVERIFY(choose(part, true));
+    QVERIFY(choose("pedestalShape", QStringLiteral("disc")));
+    const QList<std::pair<QString, QString>> holograms{{"icons-hologram", "hologramIconFlicker/"},
+        {"icons-hologram", "hologramIconFloat/"}, {"icons-hologram", "/Motion "}, {"panels-hologram", "hologramPanelFlicker/"},
+        {"pedestals-hologram", "hologramPedestalFlicker/"}};
+    for (const bool off : {false, true}) {
+        turnOff(off);
+        for (const auto &[section, name] : holograms)
+            QVERIFY2(rowsOf("hologramRows", section).contains(name) == !off, qPrintable(name + rowsOf("hologramRows", section)));
+        for (const QString animation : {"glow", "bob"}) {
+            QVERIFY(choose("pedestalAnimation", animation));
+            QVERIFY2(rowsOf("fieldsForSection", QStringLiteral("pedestals")).contains(QStringLiteral("pedestalAnimation/"))
+                     == (!off || animation == QStringLiteral("glow")), qPrintable(animation));
+        }
+    }
+    turnOff(false);
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
     QTRY_VERIFY(!backend.panelRendererConfiguration(panel).value("reducedMotion").toBool());
 }
@@ -22670,7 +22805,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
     }
     // A group with no icons takes no room, so it is no end of the bar: the
     // widgets round it are the first and the last ones, and a launcher after
-    // it still stands on the look's start piece.
+    // it still stands on the look's start piece. A widget that asks to be
+    // hidden keeps its place, but the last one seen ends the bar.
     {
         const auto captured = [&barSource](const QString &pattern)
         {
@@ -22689,14 +22825,16 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
         // blade, whose hilt has the first launcher, power widget and user
         // switcher wherever they are along the bar.
         const QJSValue ends = script.evaluate(QStringLiteral(R"JS((function(places) {
+const PlasmaCore = { Types: { HiddenStatus: "hidden" } };
+const root = { launcherPlugins: ["menu", "other menu"], sessionPlugins: ["power", "people"], buttonKind: %5, editing: false }, buttonKind = root.buttonKind;
+root.asksToHide = %6;
 const takesNoRoom = function(dying, group, groupLength) { return %1 };
 const row = { children: places.map(function(it, place) {
     const group = typeof it[1] === "number";
-    return { token: it[0], place: place, group: group,
-             plasmaApplet: group ? null : { pluginName: it[1] },
+    const applet = group ? null : { pluginName: it[1], status: it[2] };
+    return { token: it[0], place: place, group: group, plasmaApplet: applet, away: root.asksToHide(applet),
              takesNoRoom: takesNoRoom(it[2] === "going", group, group ? it[1] : 0) };
 }).concat([{}]) };
-const root = { launcherPlugins: ["menu", "other menu"], sessionPlugins: ["power", "people"], buttonKind: %5 }, buttonKind = root.buttonKind;
 const isLauncher = %4;
 const piecesOf = function(endCaps, bladeHilt) %2;
 const named = function(slot) { return slot ? slot.token : "-" };
@@ -22706,7 +22844,8 @@ return [[40, false], [0, false], [0, true]].map(function(look) {
     return [pieceSlots.map(named).join("+") || "-", named(endSlot(false)), named(endSlot(true))].join(" ");
 }).join(", ");
 }))JS").arg(noRoom, pieces, endSlot, captured(QStringLiteral("\\n    (function isLauncher\\(.*?\\n    \\})\\n")),
-             captured(QStringLiteral("\\n    (function buttonKind\\(.*?\\n    \\})\\n"))));
+             captured(QStringLiteral("\\n    (function buttonKind\\(.*?\\n    \\})\\n")),
+             captured(QStringLiteral("\\n    (function asksToHide\\(.*?\\n    \\})\\n"))));
         QVERIFY2(ends.isCallable(), qPrintable(ends.toString()));
         const auto endsOf = [&](const QString &places)
         {
@@ -22726,6 +22865,8 @@ return [[40, false], [0, false], [0, true]].map(function(look) {
                  QStringLiteral("1 group:a 4, - 1 4, 1+2 group:a 4"));
         QCOMPARE(endsOf(QStringLiteral("[['group:a', 156], ['1', 'people'], ['2', 'menu'], ['3', 'power']]")),
                  QStringLiteral("- group:a 3, - group:a 3, 1+2+3 group:a group:a"));
+        QCOMPARE(endsOf(QStringLiteral("[['1', 'global menu', 'hidden'], ['2', 'menu'], ['group:a', 156], ['3', 'pager', 'hidden']]")),
+                 QStringLiteral("- 1 group:a, - 1 group:a, 2 1 group:a"));
         // The same decides whether a place is shown.
         QVERIFY(barItem.contains(QStringLiteral("visible: !takesNoRoom && !root.pieceSlots.includes(slot)")));
     }
@@ -22770,7 +22911,7 @@ root.drawnSpans = moving => row.children.filter(child => child !== moving)
 root.leadOf = %1; root.planMove = %2; root.wholeRoom = %3; root.roomAfter = %4; root.spansBefore = %5;
 root.isLauncher = %8; root.planPiece = %9; root.clearOf = %10; root.pieceOrder = %11; root.atOtherEnds = %13; root.pieceSize = %14; root.keptGaps = %15;
 root.savedGaps = %16; root.heldBack = %17; root.pieceGaps = %18; root.ownGaps = %19;
-root.buttonKind = %20; root.glassGap = %21; root.glassParts = %22; root.leastRoom = %23; root.borderUnder = %24;
+root.buttonKind = %20; root.glassGap = %21; root.glassParts = %22; root.leastRoom = %23; root.borderUnder = %24; root.seenGaps = %25;
 with (root) root.movePiece = %12;
 Object.defineProperty(root, "rowRoom", { get: function() { %6 } });
 Object.defineProperty(root, "fillLengths", { get: function() { %7 } });
@@ -22907,7 +23048,7 @@ return plans.join(" / ");
                  taken(QStringLiteral("savedGaps")), taken(QStringLiteral("heldBack")), taken(QStringLiteral("pieceGaps")))
             .arg(taken(QStringLiteral("ownGaps")), taken(QStringLiteral("buttonKind")), taken(QStringLiteral("glassGap")),
                  taken(QStringLiteral("glassParts")), taken(QStringLiteral("leastRoom")),
-                 taken(QStringLiteral("borderUnder"))));
+                 taken(QStringLiteral("borderUnder")), taken(QStringLiteral("seenGaps"))));
         QCOMPARE(bar.toString(), QStringLiteral("menu 0, icons 0, clock 0 / menu 0, icons 340, clock 52 / 0 / 129 / 0 / 159 / 159"
                                                  " / true 915 fills 0, clock 0, tray 50 / true 929 fills 0, clock 0, tray 36"
                                                  " / true 915 fills 0, clock 0, icons 0 / 159 clock 0, tray 293"
@@ -22937,7 +23078,7 @@ return plans.join(" / ");
 const done = [];
 const root = { droppedAt: { plugin: "clock" }, arrivals: 0, itemFor: function() { return { anchors: {} } },
                slotOf: function() { return null }, seat: function() {} };
-const row = null;
+const row = null, Qt = { binding: function(works) { return works } };
 const appletSlot = { createObject: function() { return {} } };
 const dropForgotten = { stop: function() { done.push("waits no longer") } };
 const droppedSettle = { restart: function() { done.push("settles") } };
@@ -23006,7 +23147,7 @@ return done.join(", ");
             return script.evaluate(QStringLiteral("(function(root, Plasmoid) { return (%1) })").arg(source.captured(1)))
                 .call({bar, plasmoid});
         };
-        for (const QString &name : {QStringLiteral("withPieces"), QStringLiteral("withParts")})
+        for (const QString &name : {QStringLiteral("withPieces"), QStringLiteral("withParts"), QStringLiteral("seenGaps")})
             QJSValue(bar).setProperty(name, barFunction(name));
         const auto barState = [&] {
             return script.evaluate(QStringLiteral(

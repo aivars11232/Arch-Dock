@@ -173,9 +173,12 @@ so reduced motion always terminates in a resting state rather than a chain.
 
 Every built-in profile that moves something declares a `static` glow hold, so
 reduced motion still confirms the state the motion was expressing instead of
-falling silent. Only `none`, which has no tracks, rests. The renderer takes the
-glow from whichever layer declares it, so a `glyph`-targeted preset reaches the
-same glow an `icon`-targeted one does.
+falling silent. Only `none`, which has no tracks, rests, and so does any
+profile whose trigger holds as long as the panel is there (`idle`,
+`panel-reveal`, `panel-open`): it confirms no state, and its glow would stay on
+every icon for good. The renderer takes the glow from whichever layer declares
+it, so a `glyph`-targeted preset reaches the same glow an `icon`-targeted one
+does.
 
 ## 9. Composition and conflicts
 

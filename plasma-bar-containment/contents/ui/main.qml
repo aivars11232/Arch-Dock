@@ -256,7 +256,7 @@ ContainmentItem {
             if (!child.plasmaApplet || !child.applet || child.dying)
                 continue
             const cap = root.pieceSlots.includes(child)
-            if (!child.visible && !cap)
+            if ((!child.visible || child.away) && !cap)
                 continue
             // (Where it stands, wherever a blade's light has carried it: in the
             // row it fills its place, however much of it is in the hilt.)
@@ -498,13 +498,19 @@ ContainmentItem {
     // The least free room each in the row keeps before it, in the row's order.
     // A widget between two of a group's icons stands as far from the one before
     // it as from the one after it, which keeps an icon gap (`leadOf`).
-    function leastRoom(slots, k) {
-        if (k === 0)
+    // `gaps`: the free room before each. That before a widget that asks to be
+    // hidden (`away`) counts toward the least of the next one seen.
+    function leastRoom(slots, k, gaps) {
+        const slot = slots[k], segment = own => own.token.split("~")[0]
+        let seen = k - 1, counted = 0
+        while (seen >= 0 && slots[seen].away)
+            counted += gaps[seen--]
+        if (seen < 0 || slot.away)
             return 0
-        const slot = slots[k], before = slots[k - 1], segment = own => own.token.split("~")[0]
+        const before = slots[seen]
         const amongIcons = before.group && !slot.group && !slot.spacer
             && slots.slice(k + 1).some(next => next.group && segment(next) === segment(before))
-        return root.glassGap(before, slot) + (amongIcons ? root.iconGap : 0)
+        return Math.max(0, root.glassGap(before, slot) + (amongIcons ? root.iconGap : 0) - counted)
     }
     // Whether what is in the row stands as on a bar that runs from its end back:
     // the row is laid out a moment after the bar was turned round.
@@ -1113,14 +1119,17 @@ ContainmentItem {
         }
         const gaps = saved.slice()
         // The free room before one holds the glass round it too.
-        const least = k => root.leastRoom(shown, k)
+        const least = k => root.leastRoom(shown, k, gaps)
+        const first = shown.findIndex(slot => !slot.away)
         const laid = function() {
             const room = Object.assign({}, left)
-            let before = 0
+            // (The fixed room before one that is seen counts from the last seen;
+            // one that asks to be hidden needs none.)
+            let before = 0, seenEnd = 0
             shown.forEach((slot, k) => {
-                const lead = root.leadOf(slot, k === 0, root.launcherAtStart, before) + Math.max(gaps[k], least(k))
+                const lead = (slot.away ? 0 : root.leadOf(slot, k === first, root.launcherAtStart, seenEnd)) + Math.max(gaps[k], least(k))
                 let pastHilt = 0
-                const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer) : -1
+                const next = slot.filler && root.hiltEnd > 0 ? shown.findIndex((other, at) => at > k && !other.spacer && !other.away) : -1
                 if (next > k) {
                     pastHilt = root.hiltEnd + root.iconGap - before - lead - slot.trail
                     for (let between = k + 1; between < next; ++between)
@@ -1130,6 +1139,8 @@ ContainmentItem {
                 }
                 room[slot.token] = { gap: gaps[k], saved: saved[k], lead: lead, pastHilt: pastHilt }
                 before += root.wholeRoom(lead + Math.max(slot.ownAlong, pastHilt) + slot.trail)
+                if (!slot.away)
+                    seenEnd = before
             })
             return { room: room, long: before }
         }
@@ -1178,6 +1189,18 @@ ContainmentItem {
             before = slot
         }
         return own
+    }
+    // Such free room as it is among those that are seen, in that `order`: what a
+    // widget that asks to be hidden has before it is the next one's.
+    function seenGaps(gaps, order) {
+        const seen = Object.assign({}, gaps)
+        let over = 0
+        for (const slot of order) {
+            const own = Number(gaps[slot.token] || 0) + over
+            seen[slot.token] = slot.away ? 0 : own
+            over = slot.away ? own : 0
+        }
+        return seen
     }
     // How much gave way, before each (`own`, by token) and in all, and where the
     // bar ends that it did so for.
@@ -1249,10 +1272,11 @@ ContainmentItem {
     readonly property Item traySlot: slotWith(["org.kde.plasma.systemtray"])
     // The first and last widgets along the row; what stands on the look's
     // start piece is out of it, and what takes no room there is no end of it.
+    // (The last to be seen: that one keeps the room at the bar's end.)
     function endSlot(last) {
         let found = null
         for (const child of row.children)
-            if (child.place !== undefined && !child.takesNoRoom && !pieceSlots.includes(child)
+            if (child.place !== undefined && !child.takesNoRoom && !(last && child.away) && !pieceSlots.includes(child)
                     && (!found || (last ? child.place > found.place : child.place < found.place)))
                 found = child
         return found
@@ -1756,15 +1780,19 @@ ContainmentItem {
             property bool dying: false
             // A group with no icons, and a place about to go, take no room.
             readonly property bool takesNoRoom: dying || (group && !(groupLength > 0))
+            // A widget that asks to be hidden keeps its place in the row and
+            // the free room before it, and is 0 long there: what stands round
+            // it moves by its length only, and the bar keeps its depth.
+            readonly property bool away: root.asksToHide(plasmaApplet)
             // Over a blade's hilt, dark metal (in a bar with no free room for it
             // anywhere), a widget is drawn light.
             readonly property bool onHilt: !group && root.hiltSpan !== null && !(root.launcherPlace && root.launcherPlace.plain)
                 && (root.vertical ? y + height / 2 : x + width / 2) > Number(root.hiltSpan[0])
                 && (root.vertical ? y + height / 2 : x + width / 2) < Number(root.hiltSpan[1])
             // On a bubble of glass, as that has it.
-            readonly property bool standsInLook: plasmaApplet !== null && !iconDrawnByDock && !fillsAlong
+            readonly property bool standsInLook: plasmaApplet !== null && !iconDrawnByDock && !asksToFill
                 && !root.glasslessPlugins.includes(String(plasmaApplet.pluginName)) && !root.pieceSlots.includes(slot)
-            readonly property bool glassed: root.glassed && standsInLook
+            readonly property bool glassed: root.glassed && standsInLook && !away
             onGlassedChanged: root.queueWidgetPlaces()
             readonly property bool drawnLight: glassed ? root.glassInk === "light" : onHilt || root.panelDark
             // Its letters and symbols in the style chosen for them.
@@ -2349,7 +2377,7 @@ ContainmentItem {
             readonly property real minimumAlong: {
                 if (group)
                     return groupLength
-                if (!hints)
+                if (!hints || away)
                     return 0
                 if (folded)
                     return foldedAlong
@@ -2361,7 +2389,7 @@ ContainmentItem {
             readonly property real ownAlong: {
                 if (group)
                     return groupLength
-                if (!hints)
+                if (!hints || away)
                     return 0
                 if (folded)
                     return foldedAlong
@@ -2374,10 +2402,11 @@ ContainmentItem {
                     return Math.max(0, minimum)
                 return Math.max(minimumAlong, (preferred > 0 ? preferred : own) + partRoom)
             }
-            readonly property real maximumAlong: group ? groupLength : !hints ? Infinity : folded ? foldedAlong
+            readonly property real maximumAlong: group ? groupLength : away ? 0 : !hints ? Infinity : folded ? foldedAlong
                 : (root.vertical ? hints.maximumHeight : hints.maximumWidth) + partRoom
-            readonly property bool fillsAlong: !group && hints !== null
+            readonly property bool asksToFill: !group && hints !== null
                 && (root.vertical ? hints.fillHeight : hints.fillWidth)
+            readonly property bool fillsAlong: asksToFill && !away
             readonly property bool filler: spacer && fillsAlong
             readonly property real longest: !fillsAlong ? maximumAlong
                 : Math.max(preferredAlong, Number(root.fillLengths[token] || 0))
@@ -2435,6 +2464,11 @@ ContainmentItem {
         }
     }
 
+    // As on Plasma's panels: a widget may ask to be hidden (a global menu beside
+    // a window without a menu); while the bar is edited it is seen.
+    function asksToHide(applet) {
+        return Boolean(applet) && applet.status === PlasmaCore.Types.HiddenStatus && !root.editing
+    }
     function place(applet) {
         const item = root.itemFor(applet)
         if (!item || root.slotOf(applet))
@@ -2455,7 +2489,7 @@ ContainmentItem {
         })
         item.parent = slot
         item.anchors.fill = slot
-        item.visible = true
+        item.visible = Qt.binding(() => !root.asksToHide(applet))
         root.seat(slot)
         if (root.droppedAt && String(applet.pluginName) === root.droppedAt.plugin) {
             dropForgotten.stop()
@@ -2566,7 +2600,7 @@ ContainmentItem {
         for (const child of row.children) {
             const onPiece = root.pieceSlots.includes(child)
             // (The pieces of a hilt are out of the row.)
-            if (!child.token || (onPiece ? root.bladeHilt : !child.visible))
+            if (!child.token || (onPiece ? root.bladeHilt : !child.visible || child.away))
                 continue
             if (onPiece) {
                 spans.push({ slot: child, start: -Infinity, end: root.nearEnd(child.startPiece) + child.startPiece.width })
@@ -2613,7 +2647,8 @@ ContainmentItem {
             const length = (root.vertical ? child.height : child.width) + child.editRoom
             spans.push({ slot: child, start: start, end: start + length })
         }
-        return spans.sort((a, b) => a.start - b.start)
+        // (One that asks to be hidden may start where the next one does.)
+        return spans.sort((a, b) => a.start - b.start || a.slot.place - b.slot.place)
     }
     // The same as they stood before `arrived` came, when `were` was kept: they
     // have made room for it since. With another one come too, as they are.
@@ -2623,7 +2658,7 @@ ContainmentItem {
         if (before.includes(undefined))
             return spans
         return spans.map((span, k) => ({ slot: span.slot, start: before[k].start, end: before[k].end }))
-            .sort((a, b) => a.start - b.start)
+            .sort((a, b) => a.start - b.start || a.slot.place - b.slot.place)
     }
     // Where a widget moved `shift` along the bar lands, the pointer at
     // `pointer`. On free room it stands just there and every other widget
@@ -2678,7 +2713,20 @@ ContainmentItem {
         if (onPiece && root.bladeHilt)
             return root.planPiece(moving, pointer, spans)
         const capHeld = root.launcherAtStart && !onPiece
-        const now = root.keptGaps(), kept = Object.assign({}, now), saved = root.savedGaps()
+        // A widget that asks to be hidden is in nobody's way: all that is seen is
+        // planned as if it were not there, with its free room the next one's
+        // (`seenGaps`; what one behind them all gave way is no one else's).
+        const others = spans.filter(span => !span.slot.away), savedOwn = root.savedGaps()
+        const order = spans.map(span => span.slot).concat(onPiece ? [] : [moving]).sort((a, b) => a.place - b.place)
+        // (Hidden ones at the row's start would stand past the fixed room there,
+        // which the first one seen has.)
+        spans = spans.map(span => {
+            const own = order.slice(0, order.indexOf(span.slot) + 1).every(slot => slot.away) ? root.leadOf(span.slot, true, capHeld, 0) : 0
+            return { slot: span.slot, start: span.start + own, end: span.end + own }
+        })
+        const now = root.seenGaps(root.keptGaps(), order), kept = Object.assign({}, now)
+        const saved = root.seenGaps(savedOwn, order), heldOwn = root.seenGaps(held.own, order)
+        const heldRoom = order.reduce((room, slot) => room + (heldOwn[slot.token] || 0), 0)
         kept[moving.token] = 0
         // Everything's free room, by token, from where it all stands along the
         // bar: what is left past the fixed room there, and none beside a
@@ -2686,18 +2734,18 @@ ContainmentItem {
         // the row will then draw what comes before; what already stands there
         // with the room it keeps, keeps that.
         const freeRooms = function(sequence, capHeld) {
-            const rooms = {}, slots = sequence.map(span => span.slot)
+            const rooms = {}, seen = sequence.filter(span => !span.slot.away), slots = seen.map(span => span.slot)
             let before = 0
-            sequence.forEach((span, k) => {
-                const slot = span.slot
-                const length = span.end - span.start + root.roomAfter(slot, k === sequence.length - 1)
+            seen.forEach((span, k) => {
+                const slot = span.slot, at = sequence.indexOf(span)
+                const length = span.end - span.start + root.roomAfter(slot, k === seen.length - 1)
                 const lead = root.leadOf(slot, k === 0, capHeld, before)
                 // On a flipped bar what a widget leaves of its last pixel lies
                 // before it.
                 const drawn = own => before + own + (root.flipped ? root.wholeRoom(own + length) - own - length : 0)
-                const beside = slot.filler || (k > 0 && sequence[k - 1].slot.filler)
+                const beside = slot.filler || (at > 0 && sequence[at - 1].slot.filler)
                 // (The glass round either takes some of it.)
-                const least = root.leastRoom(slots, k)
+                const least = root.leastRoom(slots, k, [])
                 let room = beside ? 0 : kept[slot.token] || 0
                 if (!beside && Math.abs(drawn(lead + Math.max(room, least)) - span.start) > 0.5)
                     room = drawn(lead + least) > span.start - 0.5 ? 0 : Math.round(span.start - drawn(lead))
@@ -2715,18 +2763,18 @@ ContainmentItem {
             // (Edit mode's strips count for nothing here either.)
             const last = sequence[sequence.length - 1]
             const strips = sequence.reduce((sum, span) => sum + span.slot.editRoom, capHeld ? root.editStrip : 0)
-            if (!(held.room > 0) || !last || last.end - strips < held.end - root.roomAfter(last.slot, true) - 1)
+            if (!(heldRoom > 0) || !last || last.end - strips < held.end - root.roomAfter(last.slot, true) - 1)
                 return rooms
             const stays = sequence.every((span, k) => (rooms[span.slot.token] || 0) === (now[span.slot.token] || 0)
                 && (k === 0 || sequence[k - 1].slot.place < span.slot.place))
             // (The glass's own room, which none gives up, is not free.)
             const slots = sequence.map(span => span.slot)
-            const free = sequence.filter((span, k) => rooms[span.slot.token] > root.leastRoom(slots, k)).pop()
+            const free = sequence.filter((span, k) => rooms[span.slot.token] > root.leastRoom(slots, k, [])).pop()
             if (free && !stays) {
-                let rest = held.room
+                let rest = heldRoom
                 const from = sequence.indexOf(free) + 1
                 sequence.slice(from).forEach((span, k) => {
-                    const own = span.slot === moving ? 0 : held.own[span.slot.token] || 0
+                    const own = span.slot === moving ? 0 : heldOwn[span.slot.token] || 0
                     // (With the glass round either, which that room holds.)
                     rooms[span.slot.token] = own > 0 ? own + root.glassGap(sequence[from + k - 1].slot, span.slot) : 0
                     rest -= own
@@ -2735,6 +2783,29 @@ ContainmentItem {
             } else
                 for (const span of sequence)
                     rooms[span.slot.token] = span.slot === moving && !stays ? 0 : saved[span.slot.token] || 0
+            return rooms
+        }
+        // One that asks to be hidden keeps its free room behind what it stands
+        // behind, or else its place on the bar; right against one that is moved it
+        // goes along. The next one seen gives it that much of its own
+        // (`withPieces`).
+        const freeRoom = function(sequence, capHeld) {
+            const rooms = withHeld(freeRooms(sequence, capHeld), sequence.filter(span => !span.slot.away))
+            let end = sequence.length > 0 && sequence[0].slot.away ? Math.max(root.alongStart, root.leadOf(sequence[0].slot, true, capHeld, 0)) : root.alongStart
+            sequence.forEach((span, k) => {
+                const slot = span.slot, before = k > 0 ? sequence[k - 1] : null
+                if (!slot.away) {
+                    end = span.end
+                    return
+                }
+                let room = Number(savedOwn[slot.token] || 0)
+                if ((before ? before.slot : undefined) !== order[order.indexOf(slot) - 1])
+                    room = Math.round(span.start - end)
+                else if (before && before.slot === moving && room > 0)
+                    room -= Math.round(before.start - root.nearEnd(moving))
+                rooms[slot.token] = Math.max(0, room)
+                end += rooms[slot.token]
+            })
             return rooms
         }
         // Where the others make room, each keeps what it has of its own.
@@ -2753,7 +2824,7 @@ ContainmentItem {
         const atStart = function(onFreeRoom) {
             const stay = onFreeRoom && !onPiece
             return { free: false, sequence: [moving].concat(spans.map(span => span.slot)), stay: stay, starts: moving.token,
-                     gaps: stay ? withHeld(freeRooms(spans, true), spans) : asSaved, at: Number(root.endCaps.start) / 2 }
+                     gaps: stay ? freeRoom(spans, true) : asSaved, at: Number(root.endCaps.start) / 2 }
         }
         // The menu on the start piece takes its own length once it stands
         // among the widgets.
@@ -2762,7 +2833,7 @@ ContainmentItem {
         const low = Math.max(root.alongStart, root.leadOf(moving, true, capHeld, 0))
         const high = root.barLong - root.addSpotLong - root.roomAfter(moving, true)
         const fits = start => start >= low - 0.5 && start + size <= high + 0.5
-            && !spans.some(span => start < span.end + roomBetween(span.slot, moving) - 0.5
+            && !others.some(span => start < span.end + roomBetween(span.slot, moving) - 0.5
                 && start + size > span.start - roomBetween(moving, span.slot) + 0.5)
         const under = spans.find(span => pointer >= span.start && pointer < span.end)
         const border = root.borderUnder(moving, under, pointer)
@@ -2777,7 +2848,7 @@ ContainmentItem {
                 : under.end + roomBetween(under.slot, moving)
         } else {
             let before = low, after = high
-            for (const span of spans) {
+            for (const span of others) {
                 if (span.end <= pointer)
                     before = Math.max(before, span.end + roomBetween(span.slot, moving))
                 else if (span.start >= pointer)
@@ -2786,28 +2857,33 @@ ContainmentItem {
             start = Math.max(before, Math.min(after - size, start))
         }
         if (fits(start)) {
-            // Everything's free room from where they all stand.
-            const sequence = spans.concat([{ slot: moving, start: start, end: start + size }])
-                .sort((a, b) => a.start - b.start)
-            if (startsBar && sequence[0].slot === moving)
+            // Everything's free room from where they all stand. (What asks to be
+            // hidden stays on its side of the moved one till that is past it.)
+            const index = spans.findIndex(span => (span.slot.away && span.slot.place < moving.place ? start + size - 1 : start) < span.start)
+            const sequence = spans.slice()
+            sequence.splice(index < 0 ? spans.length : index, 0, { slot: moving, start: start, end: start + size })
+            const first = sequence.find(span => !span.slot.away) || sequence[0]
+            if (startsBar && first.slot === moving)
                 return atStart(true)
             // A launcher left first by the move goes to the start piece.
-            const leaves = atStartIfFirst(sequence[0].slot)
-            const inRow = leaves ? sequence.slice(1) : sequence
-            const gaps = withHeld(freeRooms(inRow, leaves || capHeld), inRow)
-            return { free: true, sequence: sequence.map(span => span.slot), stay: true, starts: leaves ? sequence[0].slot.token : "",
+            const leaves = atStartIfFirst(first.slot)
+            const inRow = leaves ? sequence.filter(span => span !== first) : sequence
+            const gaps = freeRoom(inRow, leaves || capHeld)
+            return { free: true, sequence: sequence.map(span => span.slot), stay: true, starts: leaves ? first.slot.token : "",
                      gaps: gaps, at: start, length: size - moving.editRoom }
         }
-        let index = spans.findIndex(span => pointer < (span.start + span.end) / 2)
-        if (index < 0)
-            index = spans.length
+        const into = function(all) {
+            const index = all.findIndex(span => pointer < (span.start + span.end) / 2)
+            const sequence = all.map(span => span.slot)
+            sequence.splice(index < 0 ? all.length : index, 0, moving)
+            return sequence
+        }
+        const index = into(others).indexOf(moving)
         if (startsBar && index === 0)
             return atStart(false)
-        const sequence = spans.map(span => span.slot)
-        sequence.splice(index, 0, moving)
-        return { free: false, sequence: sequence, gaps: asSaved,
-                 at: index < spans.length ? spans[index].start
-                     : spans.length > 0 ? spans[spans.length - 1].end : root.alongStart }
+        return { free: false, sequence: into(spans), gaps: asSaved,
+                 at: index < others.length ? others[index].start
+                     : others.length > 0 ? others[others.length - 1].end : root.alongStart }
     }
     // A piece of a blade's hilt is moved to the place of another, or not at
     // all: they stay on it, in the places they have between them in the bar's
@@ -2871,10 +2947,13 @@ ContainmentItem {
     // look goes, where it stood. One right against the moved one goes with it,
     // where that passes none of them and none ends the bar.
     function withPieces(moving, plan, arrived) {
-        const planned = plan.sequence.map(slot => slot.token), slots = plan.sequence.concat(root.pieceSlots)
+        // (Those that ask to be hidden take their places at the end.)
+        const hidden = plan.sequence.filter(slot => slot.away), planned = plan.sequence.filter(slot => !slot.away).map(slot => slot.token)
+        const slots = plan.sequence.concat(root.pieceSlots), inPlace = slots.filter((slot, k) => slots.indexOf(slot) === k).sort((a, b) => a.place - b.place)
         const slotOf = token => slots.find(slot => slot.token === token)
         const fills = token => Boolean(token) && slotOf(token).filler === true
-        const saved = root.savedGaps(), own = root.ownGaps(), gaps = Object.assign({}, plan.gaps)
+        const own = root.ownGaps(), gaps = Object.assign({}, plan.gaps), seenOwn = root.seenGaps(own, inPlace)
+        const saved = root.seenGaps(root.savedGaps(), inPlace.filter(slot => !root.pieceSlots.includes(slot)))
         const room = (from, token) => Number(from[token] || 0)
         const long = slot => root.wholeRoom(slot.ownAlong) + (slot.group ? root.iconGap : 0)
         // What stands before all in the row stays first.
@@ -2883,6 +2962,8 @@ ContainmentItem {
         const before = root.sequence.filter(token => (planned.includes(token) || pieces.includes(token)) && !first.includes(token)
                                                      && (token !== moving.token || !arrived))
         const inRow = before.filter(token => planned.includes(token) && !root.pieceSlots.includes(slotOf(token)))
+        const rowOf = tokens => tokens.filter(token => inRow.includes(token) || hidden.some(slot => slot.token === token))
+        const headed = Boolean(root.firstSlot && root.firstSlot.away)
         // Where each of the others stood: behind which one that stays, how far past
         // it (a spacer that fills leaves no free room beside it), and whether the
         // moved one was between.
@@ -2892,7 +2973,7 @@ ContainmentItem {
             if (token === moving.token) {
                 // (With edit mode's strip after it.)
                 if (plan.stay)
-                    far = inRow.includes(token) ? room(saved, token) + long(moving) + moving.editRoom : far + room(own, token)
+                    far = inRow.includes(token) ? room(saved, token) + long(moving) + moving.editRoom : far + room(seenOwn, token)
                 met = true
                 free = far
             } else if (planned.includes(token)) {
@@ -2900,9 +2981,9 @@ ContainmentItem {
                 far = 0
                 met = false
             } else {
-                const at = before.indexOf(token), last = before.slice(0, at).filter(other => inRow.includes(other)).pop()
-                if (!fills(last) && !fills(before.slice(at).find(other => inRow.includes(other))))
-                    far += room(own, token)
+                const at = root.sequence.indexOf(token)
+                if (!fills(rowOf(root.sequence.slice(0, at)).pop()) && !fills(rowOf(root.sequence.slice(at))[0]))
+                    far += room(seenOwn, token)
                 stood.push({ token: token, behind: behind, far: far, met: met, against: met && plan.stay && far === free })
             }
         }
@@ -2923,7 +3004,7 @@ ContainmentItem {
         const place = planned.indexOf(moving.token), next = place > 0 ? planned[place - 1] : ""
         const start = plan.stay ? room(gaps, moving.token) : 0, end = start + (plan.stay ? long(moving) + (arrived ? 0 : moving.editRoom) : 0)
         const there = place < 0 ? [] : stood.filter(one => one.behind === next)
-        const isBefore = one => next !== "" && !one.ends && (one.far <= start ? plan.stay || !one.met : one.far < end && !one.met)
+        const isBefore = one => (next !== "" || headed) && !one.ends && (one.far <= start ? plan.stay || !one.met : one.far < end && !one.met)
         const goAlong = there.every(one => one.against ? !one.ends : isBefore(one) !== one.met)
         for (const one of there.filter(one => goAlong && one.against || !isBefore(one))) {
             one.behind = moving.token
@@ -2932,16 +3013,18 @@ ContainmentItem {
         const tokens = first.slice()
         for (const token of first)
             if (!(token in gaps))
-                gaps[token] = room(own, token)
+                gaps[token] = room(plan.stay ? seenOwn : own, token)
         for (const token of [""].concat(planned)) {
             if (token)
                 tokens.push(token)
             // (Before the first in the row, nothing is left to the next, `rowRoom`.)
-            const after = planned[planned.indexOf(token) + 1], leads = !token || token === plan.starts
+            const after = planned[planned.indexOf(token) + 1], leads = token ? token === plan.starts : !headed
+            const behind = token ? plan.sequence[plan.sequence.indexOf(slotOf(token)) + 1] : null
+            const filled = fills(token) && !(behind && behind.away)
             let used = 0
             for (const one of stood.filter(one => one.behind === token)) {
                 tokens.push(one.token)
-                if (!plan.stay || fills(token) || fills(after)) {
+                if (!plan.stay || filled || fills(after)) {
                     gaps[one.token] = room(own, one.token)
                     if (after && after !== moving.token)
                         gaps[after] = room(own, after)
@@ -2969,6 +3052,20 @@ ContainmentItem {
                 gaps[token] = 0
             }
             tokens.splice(0, tokens.length, ...tokens.slice(0, other), ...along, ...tokens.slice(other).filter(token => !along.includes(token)))
+        }
+        // One that asks to be hidden comes behind what it is planned behind, among
+        // the buttons there as before, with its free room out of the next one's.
+        for (const slot of hidden) {
+            const behind = plan.sequence[plan.sequence.indexOf(slot) - 1], was = token => root.sequence.indexOf(token)
+            let to = behind ? tokens.indexOf(behind.token) + 1 : first.length
+            while (to < tokens.length && !planned.includes(tokens[to]) && was(tokens[to]) < was(slot.token))
+                ++to
+            const next = tokens[to]
+            if (plan.stay && next && !fills(next)) {
+                gaps[slot.token] = Math.min(room(gaps, slot.token), room(gaps, next))
+                gaps[next] = room(gaps, next) - gaps[slot.token]
+            }
+            tokens.splice(to, 0, slot.token)
         }
         // A group without icons keeps its free room and its place behind what it
         // stood behind, or else before what it stood in front of; the moved one, and

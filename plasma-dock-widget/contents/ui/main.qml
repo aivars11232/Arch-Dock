@@ -1892,6 +1892,11 @@ PlasmoidItem {
             }
 
             function showWindowPreview(entry, keyboard) {
+                // A list opened for the keys stays theirs when the pointer
+                // comes to rest on its icon.
+                if (!keyboard && windowPreview.visible && windowPreview.keyboardOpened
+                        && previewAppId === String(entry.appId || ""))
+                    return true
                 hideFolderExpansion()
                 previewAppId = String(entry.appId || "")
                 return windowPreview.openPreview(keyboard)
@@ -2004,14 +2009,17 @@ PlasmoidItem {
             }
 
             // The hovered icon's point on its outward side; its window list
-            // opens against it.
+            // opens against it. On a free panel it is the icon's square: a
+            // list that opens on the icon's other side leaves the icon free.
             Item {
                 id: previewAnchor
                 parent: panelScene
-                x: representation.previewAnchorData ? representation.previewAnchorData.x : 0
-                y: representation.previewAnchorData ? representation.previewAnchorData.y : 0
-                width: 1
-                height: 1
+                readonly property var place: representation.previewAnchorData
+                readonly property real size: root.freeSurface ? panelScene.layoutGeometry.iconSize : 0
+                x: place ? place.x - (place.outwardNormal.x + 1) * size / 2 : 0
+                y: place ? place.y - (place.outwardNormal.y + 1) * size / 2 : 0
+                width: Math.max(1, size)
+                height: width
             }
 
             WindowPreviewHost {

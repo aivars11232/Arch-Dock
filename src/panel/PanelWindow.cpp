@@ -150,8 +150,9 @@ PanelWindow::PanelWindow(QQmlApplicationEngine &engine,
         // An audition shown on the desktop may show the status.
         updateContentDemand();
         // A trial over leaves its panel to what Plasma's own settings
-        // changed of it meanwhile.
+        // changed of it meanwhile, and its edge is planned again.
         resumePlasmaPanelEdits();
+        if (m_presetAudition->state() == QStringLiteral("IDLE")) m_edgePlanTimer.start();
     });
     m_engine.rootContext()->setContextProperty(QStringLiteral("profileManager"), m_profileManager);
     connect(m_profileManager, &ArchDock::ProfileManager::changed, this, [this] {

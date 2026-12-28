@@ -32,6 +32,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -796,6 +797,24 @@ void UpdateInstallerTest::oneBackupPerVersion()
     QVERIFY(!QFile::exists(markerPath()));
     QVERIFY(!UpdateHold::held());
     busy.unlock();
+
+    // More in the data folder than a copy may hold: free space would not help,
+    // and what does is said.
+    const QDir themes(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("themes/free-1/packages")));
+    QVERIFY(QDir().mkpath(themes.path()));
+    for (int file = 0; file <= ConfigurationBackup::MaximumFiles; ++file)
+    {
+        QFile artwork(themes.filePath(QString::number(file) + QStringLiteral(".png")));
+        QVERIFY(artwork.open(QIODevice::WriteOnly));
+    }
+    QVERIFY(findUpdate(*updates));
+    updates->update();
+    QVERIFY(waitFor([&] { return updates->state() == QLatin1String("problem"); }));
+    QCOMPARE(updates->lineCode(), QStringLiteral("L13"));
+    QVERIFY2(updates->line().contains(QStringLiteral("more than 512 MiB or 4096 files")), qPrintable(updates->line()));
+    QVERIFY2(!updates->line().contains(QStringLiteral("free space")), qPrintable(updates->line()));
+    QVERIFY(!pkexecRan());
+    QVERIFY(QDir(themes.path()).removeRecursively());
 }
 
 // The marker first; then pkexec, from the main thread, with its exact line,

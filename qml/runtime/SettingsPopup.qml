@@ -195,14 +195,14 @@ Window {
     // Who shows it along its edge, for the preview to draw it so.
     readonly property string editedPanelHost: editedPanelIsBar ? "bar" : "plasma"
     // A saved profile's copy keeps no shared settings; once applied, the dock
-    // draws it with the desktop's (Magnification, Reflections), so its preview
-    // does too.
+    // draws it with the desktop's (Magnification, Reflections, all animations
+    // turned off), so its preview does too.
     readonly property var desktopDrawnGlobals: {
         if (!profileMode || !panelController)
             return ({});
         const drawn = panelController.dockConfiguration(profileReturnPanelId || "bottom") || ({});
         return ({ magnificationEnabled: drawn.magnificationEnabled, magnification: drawn.magnification,
-                  showReflections: drawn.showReflections });
+                  showReflections: drawn.showReflections, reducedMotion: drawn.reducedMotion });
     }
     readonly property var editedProfile: {
         for (const profile of profiles)
@@ -692,6 +692,8 @@ Window {
         }
         if (!leaveProfileMode())
             return false;
+        // A look being tried on the panel left behind is not one of the new panel's.
+        selectedPresetId = "";
         newPanelEdge = place;
         studioError = "";
         setMainTab(1);
@@ -1497,12 +1499,14 @@ Window {
 
     // All animations are turned off (Panels > Animations), and the settings
     // that only say how something moves.
-    readonly property bool movementsOff: Boolean(globalValue("reducedMotion", false))
+    readonly property bool movementsOff: Boolean(profileMode ? desktopDrawnGlobals.reducedMotion
+                                                             : globalValue("reducedMotion", false))
     readonly property var movementKeys: ["animationDuration", "animationSpeed", "folderSpeed", "folderEasing",
-        "hologramIconSpeed", "hologramPanelSpeed", "hologramPedestalSpeed", "lookMotionSpeed",
+        "hologramIconFlicker", "hologramIconFloat", "hologramIconSpeed", "hologramIconTurning",
+        "hologramPanelFlicker", "hologramPanelSpeed", "hologramPedestalFlicker", "hologramPedestalSpeed", "lookMotionSpeed",
         "panelDecorationAnimation", "panelDecorationSpeed", "panelDecorationSlide", "panelRotationMode",
         "panelRotationSpeed", "panelRotationTrigger", "panelTravelSpeed", "pedestalAnimation", "pedestalAnimationSpeed",
-        "folderPedestalAnimation", "folderPedestalAnimationSpeed"]
+        "folderPedestalAnimation", "folderPedestalAnimationSpeed", "scene3DFloat", "scene3DTransitions"]
 
     function fieldsForSection(sectionId) {
         const result = [];
@@ -1519,8 +1523,10 @@ Window {
                 if (lookPairedKeys.includes(String(source[index].key)))
                     continue;
                 // With all animations turned off how something would move
-                // changes nothing.
-                if (movementsOff && movementKeys.includes(String(source[index].key)))
+                // changes nothing. Stands set to glow stay lit, though.
+                if (movementsOff && movementKeys.includes(String(source[index].key))
+                        && !(["pedestalAnimation", "folderPedestalAnimation"].includes(String(source[index].key))
+                             && String(panelValue(source[index].key, "none")) === "glow"))
                     continue;
                 // The panel's own 3D settings show while it is drawn in 3D;
                 // the icons' 3D is their own, on every panel.
@@ -1715,8 +1721,8 @@ Window {
         // right-click menu, an edge panel is hidden with Behavior > Visible,
         // and applications are added by dropping them on the panel from the
         // application menu, as on Plasma's own panels.
-        // Whether a free panel is on the desktop. One that is not is put back
-        // or removed with the buttons beside the panel list.
+        // Whether a free panel is on the desktop. Arch Dock puts one that is
+        // not back by itself.
         if (!isNativePanel() && !auditionActive && !profileMode) {
             const hostState = String(panelRegistry.panelValue(selectedPanelId, "freeHostState") || "");
             rows.push(readOnlyRow(qsTr("Desktop widget"),
@@ -2151,8 +2157,9 @@ Window {
         rows.push.apply(rows, pick(["scene3DFieldOfView", "scene3DThickness", "scene3DQuality"]));
         rows.push(section(qsTr("Lighting"), ""));
         rows.push.apply(rows, pick(["scene3DKeyLight", "scene3DFillLight"]));
-        rows.push(section(qsTr("Motion"), ""));
-        rows.push.apply(rows, pick(["scene3DTransitions", "scene3DFloat"]));
+        const motion = pick(["scene3DTransitions", "scene3DFloat"]);
+        if (motion.length > 0)
+            rows.push.apply(rows, [section(qsTr("Motion"), "")].concat(motion));
         return rows;
     }
 
@@ -2479,12 +2486,13 @@ Window {
         partColour(prefix + "InlineColor", "inline", qsTr("Its inner lines, where its colours change."));
         partColour(prefix + "VolumeColor", "volume", qsTr("Its body, between the lines."));
         partColour(prefix + "GlowColor", "glow", qsTr("The light round it."));
-        rows.push(section(qsTr("Glow and flicker")));
+        rows.push(section(movementsOff ? qsTr("Glow") : qsTr("Glow and flicker")));
         add(prefix + "Glow", { description: qsTr("How strong the light round it is.") });
         add(prefix + "GlowReach", { description: qsTr("How far the light round it reaches.") });
         add(prefix + "Flicker", { description: qsTr("How often it blinks, as a weak signal does. None never blinks.") });
         if (part === "Icon") {
-            rows.push(section(qsTr("Motion")));
+            if (!movementsOff)
+                rows.push(section(qsTr("Motion")));
             add("hologramIconFloat", { description: qsTr("A gentle rise and fall.") });
             add("hologramIconTurning", { description: qsTr("How the icons turn as they float on a 3D panel."),
                 options: [{ label: qsTr("Turning"), value: "turn" }, { label: qsTr("Swaying"), value: "sway" },

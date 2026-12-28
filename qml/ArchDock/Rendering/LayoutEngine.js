@@ -1133,9 +1133,11 @@ function segmentGeometry(segments, entries, layout, size, spacing, scale,
         return Number(a.order || 0) - Number(b.order || 0);
     });
     if (back) records.reverse();
+    // (Qt's sort may change the order of equals.)
+    const listed = records.slice();
     records.sort(function(a, b) {
         const first = placeOf(a), second = placeOf(b);
-        return first === second ? 0 : first < second ? -1 : 1;
+        return first === second ? listed.indexOf(a) - listed.indexOf(b) : first < second ? -1 : 1;
     });
     const members = records.map(function(segment) {
         const indices = [];

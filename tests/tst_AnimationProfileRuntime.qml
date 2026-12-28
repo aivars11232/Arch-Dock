@@ -269,6 +269,23 @@ TestCase {
         compare(held.holds[0].value, 0.5)
     }
 
+    // What plays for as long as the panel is there has no state to confirm:
+    // held still it would be a light on every icon for good.
+    function test_stillnessLightsNoIconForGood_data() {
+        return ["idle", "panel-reveal", "panel-open", "hover-hold", "running-started", "urgent", "drop-entered"].map(
+            trigger => ({ tag: trigger, trigger: trigger, held: !["idle", "panel-reveal", "panel-open"].includes(trigger) }))
+    }
+    function test_stillnessLightsNoIconForGood(data) {
+        const state = { hovered: true, running: true, urgent: true, dropActive: true, revealed: true }
+        const still = profile({ id: "still", trigger: data.trigger,
+                                reducedMotion: { mode: "static", property: "glow", value: 0.6 } })
+        compare(Runtime.compose([still], state, {}).tracks.length > 0, true, "it plays")
+        const held = Runtime.compose([still], Object.assign({ reducedMotion: true }, state), {})
+        compare(held.tracks.length, 0)
+        compare(held.holds.length, data.held ? 1 : 0)
+        compare(held.active.length, data.held ? 1 : 0)
+    }
+
     function test_timingRespectsSpeedIntensityAndStagger() {
         const staggered = profile({
             id: "wave",

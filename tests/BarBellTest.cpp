@@ -10,6 +10,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
 #include <QDBusMessage>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QFile>
 #include <QPluginLoader>
@@ -221,6 +222,18 @@ private Q_SLOTS:
         QCOMPARE(source->property("unread").toInt(), 0);
         QVERIFY(QMetaObject::invokeMethod(source, "clear"));
         QTRY_COMPARE(desktop.closed, QList<uint>{1});
+        QTRY_COMPARE(history->rowCount(), 0);
+
+        // With the PC's clock set back, those that come from then on count, not
+        // only those after the time the list was last open at.
+        source->setProperty("lastRead", QDateTime::currentDateTime().addSecs(3600));
+        QVERIFY(QMetaObject::invokeMethod(source, "refresh"));
+        QTest::qWait(20);
+        desktop.tell(8, QStringLiteral("after the clock went back"));
+        QTRY_COMPARE(history->rowCount(), 1);
+        desktop.gone(8, 1);
+        QTRY_COMPARE(source->property("unread").toInt(), 1);
+        desktop.gone(8, 2);
         QTRY_COMPARE(history->rowCount(), 0);
 
         // One that stays until it is closed counts where Plasma showed no

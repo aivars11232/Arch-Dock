@@ -511,6 +511,44 @@ write_records "[$two_bars, $(bar_passing '["a", "b"]')]"
 expect 'listed again it is as it was' 'bar-i group:a;wpassing;group:b wpassing:34 false' clock_bar_arranged
 mv "$ROOT/passing" "$passing"
 
+# A widget that asks to be hidden, as Plasma's Global Menu does beside a window
+# without a menu, takes no room on a bar until it asks to be seen again.
+signs="$ROOT/signs"
+mkdir -p "$signs" "$XDG_DATA_HOME/plasma/plasmoids/org.archdock.shy/contents/ui"
+printf '{"KPlugin": {"Id": "org.archdock.shy", "Name": "Shy"}, "KPackageStructure": "Plasma/Applet", "X-Plasma-API-Minimum-Version": "6.0"}\n' \
+    >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.shy/metadata.json"
+cat >"$XDG_DATA_HOME/plasma/plasmoids/org.archdock.shy/contents/ui/main.qml" <<QML
+import QtQuick
+import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasmoid
+PlasmoidItem {
+    preferredRepresentation: fullRepresentation
+    fullRepresentation: Item { Layout.minimumWidth: 200 }
+    Plasmoid.status: hidden.count > 0 ? PlasmaCore.Types.HiddenStatus : PlasmaCore.Types.ActiveStatus
+    FolderListModel { id: hidden; folder: "file://$signs"; nameFilters: ["hide"]; showDirs: false }
+}
+QML
+# Whether the bar along the top is long enough for that widget.
+shy_bar() {
+    run_kwin_snippet 'const windows = workspace.windowList();
+for (let index = 0; index < windows.length; ++index) {
+    const w = windows[index];
+    if (w.resourceClass === "arch-dock-bars" && w.layer === 3 && w.frameGeometry.y === 0 && w.frameGeometry.height === 60)
+        report(w.frameGeometry.width >= 200 ? "long" : "short");
+}'
+}
+write_records "[$two_bars, {\"id\": \"bar-s\", \"type\": \"empty\", \"edge\": \"top\", \"alignment\": \"center\", \"thickness\": 60,
+   \"lengthMode\": \"fit\", \"widgets\": [{\"key\": \"dock\"}, {\"key\": \"wshy\", \"plugin\": \"org.archdock.shy\"}]}]"
+expect 'a bar as long as its widget' 'long' shy_bar
+touch "$signs/hide"
+expect 'the widget asks to be hidden: it takes no room' 'short' shy_bar
+rm "$signs/hide"
+expect 'and is back when it asks to be seen' 'long' shy_bar
+write_records "[$two_bars]"
+expect 'its bar gone' '' shy_bar
+
 # Asked to stop while it is still making its bars, it stops as it does later.
 starts() { grep -c "^Arch Dock's bars .* start\.$" "$log_dir/bars.log"; }
 stop_host

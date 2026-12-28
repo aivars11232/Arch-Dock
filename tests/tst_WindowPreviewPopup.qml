@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Window
 import QtTest
 import ArchDock.Rendering 1.0
@@ -15,6 +16,25 @@ TestCase {
     height: 400
 
     Component { id: popupComponent; WindowPreviewPopup {} }
+    // The titles alone, more than fit: their buttons stand beside the bar.
+    function test_titlesLeaveRoomForTheirScrollBar() {
+        const item = popup()
+        const windows = []
+        for (let index = 0; index < 9; ++index)
+            windows.push({ windowId: "w" + index, title: "Window " + index, active: false,
+                minimized: false, canActivate: true, canMinimize: true, canClose: true })
+        item.windows = windows
+        item.width = Qt.binding(function() { return item.implicitWidth })
+        item.height = Qt.binding(function() { return item.implicitHeight })
+        verify(waitForRendering(item))
+        const list = findChild(item, "windowPreviewList"), bar = list.QQC2.ScrollBar.vertical
+        const close = findChild(item, "window-close-w1")
+        verify(bar.size < 1)
+        verify(close.mapToItem(list, close.width, 0).x <= bar.x, "the button beside the bar")
+        item.windows = windows.slice(0, 2)
+        tryVerify(function() { return findChild(item, "window-preview-w1").width === list.width }, 2000, "all of it without one")
+    }
+
     Component { id: hostComponent; DockUi.WindowPreviewHost { thumbnailsEnabled: false } }
     Component { id: nameTipComponent; DockUi.NameTipHost {} }
     Component {
@@ -360,6 +380,14 @@ TestCase {
         verify(item.width <= 800 && item.height <= 600, item.width + " x " + item.height)
         verify((data.sideBySide ? item.width : item.height) > 500, "as long as the screen allows")
         compare(list[along], 0)
+        // Nothing of a tile lies under the scroll bar.
+        const bar = data.sideBySide ? list.QQC2.ScrollBar.horizontal : list.QQC2.ScrollBar.vertical
+        verify(bar.size < 1 && bar.width > 0 && bar.height > 0)
+        for (const name of ["window-close-w1", "thumbnail-w1"]) {
+            const part = findChild(item, name)
+            const end = part.mapToItem(list, part.width, part.height)
+            verify(data.sideBySide ? end.y <= bar.y : end.x <= bar.x, name + " beside the bar: " + end + ", " + bar.x + "," + bar.y)
+        }
         mouseWheel(list, 60, 60, 0, -240)
         tryVerify(function() { return list[along] > 0 })
         if (data.sideBySide) {
@@ -645,16 +673,65 @@ TestCase {
         window.close()
     }
 
+    // A free panel's list opens the way its icon faces, and on the icon's
+    // other side where the screen ends too soon for it, never over the icon.
+    function test_aFreePanelsListLeavesItsIconFree_data() {
+        const size = 48, rows = []
+        for (const [tag, x, y] of [["up", 0, -1], ["down", 0, 1], ["left", -1, 0], ["right", 1, 0], ["slanting", 0.6, -0.8]])
+            for (const short of [false, true]) rows.push({ tag: tag + (short ? "-no-room" : ""), normal: { x: x, y: y }, short: short, size: size })
+        return rows
+    }
+    function test_aFreePanelsListLeavesItsIconFree(data) {
+        const window = createTemporaryObject(pointWindowComponent, testCase)
+        verify(window !== null)
+        const icon = findChild(window, "previewPoint")
+        icon.width = data.size; icon.height = data.size
+        verify(waitForRendering(icon))
+        const screen = icon.Screen, origin = window.contentItem.mapToGlobal(0, 0)
+        const near = 30, far = length => length - data.size - near
+        const middle = Qt.point(screen.virtualX + screen.width / 2, screen.virtualY + screen.height / 2)
+        const across = Math.abs(data.normal.x) > Math.abs(data.normal.y)
+        const ahead = (across ? data.normal.x : data.normal.y) > 0
+        const at = Qt.point(middle.x, middle.y)
+        if (data.short && across) at.x = screen.virtualX + (ahead ? far(screen.width) : near)
+        if (data.short && !across) at.y = screen.virtualY + (ahead ? far(screen.height) : near)
+        icon.x = at.x - origin.x; icon.y = at.y - origin.y
+        const host = createTemporaryObject(hostComponent, testCase, {
+            anchorItem: icon, panelEdge: "free", outwardNormal: data.normal, windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(host.openPreview(false))
+        const opens = across ? (ahead !== data.short ? PlasmaCore.Types.LeftEdge : PlasmaCore.Types.RightEdge)
+                             : (ahead !== data.short ? PlasmaCore.Types.TopEdge : PlasmaCore.Types.BottomEdge)
+        compare(host.location, opens)
+        compare(host.visualParent, icon)
+        if (Qt.platform.pluginName === "wayland") {
+            verify(waitForRendering(host.mainItem))
+            tryVerify(function() {
+                const place = icon.mapToGlobal(0, 0)
+                return host.width > 0 && (host.x + host.width <= place.x + 1 || host.x >= place.x + icon.width - 1
+                    || host.y + host.height <= place.y + 1 || host.y >= place.y + icon.height - 1)
+            }, 3000, data.tag + ": beside the icon, " + JSON.stringify([host.x, host.y, host.width, host.height, icon.mapToGlobal(0, 0)]))
+        }
+        host.closePreview()
+        tryCompare(host, "visible", false)
+        window.close()
+    }
+
     // On an edge panel or a bar the list is attached to a line through the
     // icon's point along the edge, a screen's length past it either way, and
     // the point itself across the edge: Plasma's rule that moves a popup to
-    // the screen's middle cannot apply. A free panel's list keeps the point.
+    // the screen's middle cannot apply. A free panel's list keeps to its icon,
+    // here with room on every side of it.
     function test_listIsAttachedAlongItsEdge_data() { return test_hostLocations_data() }
     function test_listIsAttachedAlongItsEdge(data) {
         const window = createTemporaryObject(pointWindowComponent, testCase)
         verify(window !== null)
         const point = findChild(window, "previewPoint")
         verify(waitForRendering(point))
+        const origin = window.contentItem.mapToGlobal(0, 0)
+        point.x = point.Screen.virtualX + point.Screen.width / 2 - origin.x
+        point.y = point.Screen.virtualY + point.Screen.height / 2 - origin.y
         const host = createTemporaryObject(hostComponent, testCase, {
             anchorItem: point, panelEdge: data.edge, outwardNormal: data.normal,
             windowEntries: rows(), anchorHovered: true
@@ -664,7 +741,7 @@ TestCase {
         tryCompare(host, "visible", true)
         compare(host.location, data.location)
         if (data.edge === "free") {
-            compare(host.visualParent, point, "a free panel's list keeps its icon's point")
+            compare(host.visualParent, point, "a free panel's list keeps to its icon")
             host.closePreview()
             return
         }

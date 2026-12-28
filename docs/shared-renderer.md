@@ -937,6 +937,9 @@ folders on the middle of the screen. `FolderTrackHost` attaches the same way.
 An edge panel's or a bar's window list (WindowPreviewHost) is attached for the
 same reason to a line through its icon's point along the edge, a screen's
 longer side either way and the point itself across the edge.
+A free panel's window list is attached to its icon's square and opens the way
+the icon faces, or on the icon's other side where the screen ends too soon for
+it and has more room there (`roomOnlyBehind()`).
 
 An edge popup's Fan (`fanOpening`, `fanClearance`) is the free Fan:
 `fanAtSmallest()` (shared with `folderShapePlanned`) gives its radius and

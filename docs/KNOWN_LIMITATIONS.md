@@ -409,9 +409,12 @@ imported in its data folder (`~/.local/share/Arch Dock/Arch Dock/pictures`)
 after the picture is removed from a panel, since a profile or another
 panel may still use it; an animated picture shows its first frame. An
 exported profile carries its own copies of the pictures, within the 256 MiB
-limit of a transfer. The pictures of a deleted profile stay too, and the
-backup Arch Dock takes before it applies a profile holds all of them, up to
-512 MiB: with more than that a profile is not applied.
+limit of a transfer. The pictures of a deleted profile stay too, and so does
+every imported decoration package and design file
+(`themes/<panel>/packages` in the same folder). The backup Arch Dock takes
+before it applies a profile or installs an update holds all of them, up to
+512 MiB and 4096 files: with more than that a profile is not applied and the
+Update button installs nothing; both say why.
 A 3D panel's relief takes a picture's brightness (or, with Raised parts
 Dark, its darkness) for its height, which fits pictures seen from above:
 stones, bark, bricks, fabric, a terrain. A photo taken from the side (a
@@ -541,9 +544,9 @@ that changes its title ten times a second therefore costs a few percent of one
 core per panel. Sending only the entries that changed would remove this cost.
 That is a larger change and is left for later.
 
-Glow and energy layers animate continuously while their panel is shown and
-reduced motion is off. They stop when the panel is hidden or reduced motion is
-on.
+Glow and energy layers animate continuously while their panel is shown. They
+stop when the panel is hidden or **Turn off all animations** (at the head of
+Panels > Animations) is on.
 
 A panel decoration is lit once for each change of the panel's size, shape or
 decoration settings, on one worker thread shared by every panel, so the
@@ -551,7 +554,7 @@ panel keeps its previous picture for a moment, longer on a long panel; when
 a decoration is first chosen, the panel shows only its icons until then. A
 moving decoration keeps 12 lit frames (24 for spinning gauges) in memory;
 its lights and motion redraw the panel while it is shown and stop when it is
-hidden or reduced motion is on. Their cost has not been measured yet.
+hidden or **Turn off all animations** is on. Their cost has not been measured yet.
 Stands wearing a 3D panel's decoration add one small job of the same kind
 (a straight piece about as long as a stand is wide), and their tops are
 cut into at most three quarters of the triangles the rest of the 3D view
@@ -761,7 +764,7 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
   set of entries; only a free panel keeps its own.
 - Folder openings start at their smallest: a fan with names shows three
   children at once at the default 90° opening (more as it opens wider), an
-  arc three, a new panel's stack three, a grid on a 3D panel two rows of
+  arc three, a grid on a 3D panel two rows of
   three; the rest arrive by scrolling. A small ring holds six and grows a
   second circle round the first for more. On a 3D panel drawn large there
   may be no room on the screen for that: a shape then holds fewer at once,
@@ -908,8 +911,8 @@ layouts and each renderer tier they offer (21 panels). What follows from it:
 ## 3D editing
 
 3D is available for free panels with a ring, circle, ellipse, polygon
-(triangle to octagon, or 3 to 12 sides) or radial layout: Arch Dock builds the
-platform in that exact shape, in the colours of the panel's look. Arcs,
+(triangle to octagon, or 3 to 12 sides), star, Möbius strip or radial layout:
+Arch Dock builds the platform in that exact shape, in the colours of the panel's look. Arcs,
 semicircles and fans stay flat unless their theme ships its own 3D platform
 (the built-in orange arc does); a theme's own platform keeps its fixed shape. No built-in Panel Preset is labelled 3D: preset
 compatibility and preset preview cards resolve through the theme catalogue,
@@ -931,10 +934,8 @@ Dragging the platform itself turns it (across) and tilts it (up and down). An
 arrow seen end-on cannot follow the pointer, so it moves with vertical drags
 and the gizmo says so.
 Scene position moves the platform within the panel's own area, which is sized
-for the platform, so the room to move is small at full scale; scale still
-stops at 1.25 and pitch at 60 degrees until the free transform work (the
-owner's next phase). Nothing drawn is cut at the panel's box any more: the
-3D view grows past it as far as the scene reaches, up to the screen's size,
+for the platform, so the room to move is small at full scale. Nothing drawn
+is cut at the panel's box any more: the 3D view grows past it as far as the scene reaches, up to the screen's size,
 at the cost of rendering the larger area; beyond about 2048 pixels across
 (as many times more as the display is scaled, up to 4096) it is drawn at a
 lower resolution and scaled.
@@ -981,14 +982,13 @@ free panel records are not captured. Apply
 Profile creates at most four free panels at once and refuses otherwise
 (`profile-creates-too-many-free-panels`); a profile saved before 0.1.1-19
 may hold every record the registry had and needs one Save Current to
-Profile with the wanted panels on the desktop. Detached records themselves
-stay in the registry (the Studio lists each as "Missing: this panel is not
-on the desktop") until Remove panel on its General page deletes it, or an
-Apply Profile of a profile that does not hold it: an apply keeps only the
-profile's panels.
+Profile with the wanted panels on the desktop. Arch Dock removes detached
+records by itself; their settings stay under **Removed panels** on Panel
+Studio's Panels page, where **Bring back** adds the panel again.
 
 A free panel whose desktop widget has disappeared from Plasma keeps its
-settings; Panel Studio shows it as missing and can put it back on the desktop.
+settings; once it has been missing for at least half a minute, Arch Dock puts
+it back on the desktop by itself, where it stood.
 Why widgets disappear from a desktop is not always recorded by Plasma; a
 desktop layout change or a removed widget are known causes.
 

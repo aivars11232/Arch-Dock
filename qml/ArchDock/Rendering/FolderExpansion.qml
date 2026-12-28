@@ -350,14 +350,23 @@ QQC2.Pane {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.AutoFlickIfNeeded
+            // A touchpad's travel is followed at once.
+            property bool followed: false
             Behavior on contentY {
+                id: glide
                 enabled: root.opened && !root.openingInProgress && !root.reducedMotion
-                    && !root.keyboardSelection && !viewport.dragging && !viewport.flicking
-                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    && !root.keyboardSelection && !viewport.dragging && !viewport.flicking && !viewport.followed
+                NumberAnimation { id: gliding; duration: 120; easing.type: Easing.OutCubic }
             }
             ScrollInput {
                 parent: viewport
                 flickables: [viewport]
+                verticalFrom: view => gliding.running && !viewport.followed ? Number(glide.targetValue) : view.contentY
+                wheelConsumer: function(event, pixels) {
+                    viewport.followed = pixels.y !== 0
+                    scroll(event, pixels)
+                    viewport.followed = false
+                }
                 verticalNotch: root.notchHeight
                 horizontalNotch: root.notchWidth
                 // A touchpad moves a path or a ring one child per pitch of travel.

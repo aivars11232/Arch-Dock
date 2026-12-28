@@ -23,8 +23,8 @@ PlasmaCore.Dialog {
     property string thumbnailUnavailableReason: "not-probed"
     signal windowSelected(string windowId)
     signal windowActionRequested(string windowId, string action)
-    // The hovered icon's point on its outward side, in its panel's scene: the
-    // list opens against it.
+    // The hovered icon's point on its outward side, in its panel's scene, or
+    // on a free panel the icon's square: the list opens against it.
     property Item anchorItem: null
     // Plasma moves an applet popup to the middle of the screen when that
     // middle lies within half the popup's length, less a third of its
@@ -33,7 +33,7 @@ PlasmaCore.Dialog {
     // list is attached to a line through its point that reaches a screen's
     // length past it on both sides along the edge, so it stays on its icon;
     // across the edge the line is the point itself, so the list stands where
-    // it did. A free panel's list keeps its point.
+    // it did. A free panel's list keeps to its icon.
     readonly property bool alongEdge: ["top", "bottom", "left", "right"].includes(panelEdge)
     readonly property bool alongWidth: location === PlasmaCore.Types.TopEdge
         || location === PlasmaCore.Types.BottomEdge
@@ -66,14 +66,32 @@ PlasmaCore.Dialog {
         if (panelEdge === "bottom") return PlasmaCore.Types.BottomEdge
         if (panelEdge === "left") return PlasmaCore.Types.LeftEdge
         if (panelEdge === "right") return PlasmaCore.Types.RightEdge
-        if (Math.abs(outwardNormal.x) > Math.abs(outwardNormal.y))
-            return outwardNormal.x > 0 ? PlasmaCore.Types.LeftEdge : PlasmaCore.Types.RightEdge
-        return outwardNormal.y > 0 ? PlasmaCore.Types.TopEdge : PlasmaCore.Types.BottomEdge
+        if (facesSideways)
+            return outwardNormal.x > 0 !== turnedRound ? PlasmaCore.Types.LeftEdge : PlasmaCore.Types.RightEdge
+        return outwardNormal.y > 0 !== turnedRound ? PlasmaCore.Types.TopEdge : PlasmaCore.Types.BottomEdge
+    }
+    // A free panel's list opens the way its icon faces, and on the icon's
+    // other side where the screen ends too soon for it and has more room
+    // there: Plasma turns a popup round at some of the screen's edges only,
+    // and pushes it over the icon at the others. Measured as it opens, as
+    // mapToGlobal does not tell when an icon moves.
+    readonly property bool facesSideways: Math.abs(outwardNormal.x) > Math.abs(outwardNormal.y)
+    property bool turnedRound: false
+    function roomOnlyBehind() {
+        const screen = anchorItem.Screen, corner = anchorItem.mapToGlobal(0, 0)
+        const before = facesSideways ? corner.x - screen.virtualX : corner.y - screen.virtualY
+        const after = facesSideways ? screen.width - before - anchorItem.width
+                                    : screen.height - before - anchorItem.height
+        const [ahead, behind] = (facesSideways ? outwardNormal.x : outwardNormal.y) > 0 ? [after, before] : [before, after]
+        const needed = facesSideways ? preview.implicitWidth + margins.left + margins.right
+                                     : preview.implicitHeight + margins.top + margins.bottom
+        return ahead < needed && behind > ahead
     }
 
     function openPreview(keyboard) {
         if (!interactionAllowed || !visualParent || !windowEntries || windowEntries.length === 0)
             return false
+        turnedRound = !alongEdge && anchorItem !== null && roomOnlyBehind()
         // Plasma places a shown popup again only when its size or the item it
         // is attached to changes, not when that item moves: a list still
         // open for another icon is attached anew. It keeps an attachment

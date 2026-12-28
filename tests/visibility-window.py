@@ -724,7 +724,7 @@ def instrument_interaction_stage(stage):
                 }
                 if (root.visible) visit(preview);
                 const value = JSON.stringify({kind: "popup", panel: root.observedPanelId,
-                    visible: root.visible, windows: root.windowEntries, items: items,
+                    visible: root.visible, keyboard: root.keyboardOpened, windows: root.windowEntries, items: items,
                     rect: [root.x, root.y, root.width, root.height],
                     // The side it opens on and the way its icon faces.
                     location: root.location, edge: root.panelEdge,
@@ -5990,6 +5990,14 @@ def run_interaction_matrix(free_panel):
                     click(native_point(entry("bottom")["menuSize"],
                                        entry("bottom")["actions"]["showWindowPreviewAction"], True))
                     measure_list(edge, centre, label + ", from the menu")
+                    if edge == "bottom" and not magnified:
+                        # The pointer that comes to rest on the icon leaves it
+                        # open for the keys.
+                        current = entry("bottom")
+                        motion(native_point(current["hostSize"], current["inputPoint"], edge="bottom",
+                            current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["inputPoint"])))
+                        time.sleep(1.5)
+                        assert popup("bottom").get("visible") and popup("bottom")["keyboard"], popup("bottom")
                     escape()
                     wait_for(lambda: not popup("bottom").get("visible"), f"{label}: list closed")
                     if edge == "bottom" and not magnified:

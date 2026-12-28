@@ -132,7 +132,8 @@ Item {
             profile = null
         const profiles = profile && profile.id ? [profile] : []
         const intensity = Number(source.animationIntensity || 1)
-        const still = source.reducedMotion === true
+        const still = (source.reducedMotion !== undefined ? source.reducedMotion
+            : (drawnGlobals || ({})).reducedMotion) === true
         const reach = still ? 0 : cell * MotionChannels.maximumDisplacement(profiles, intensity)
         const swell = still ? 1 : MotionChannels.maximumScale(profiles, intensity)
             * MotionChannels.maximumTurnReach(profiles, intensity)
@@ -399,10 +400,12 @@ Item {
         for (const key of Object.keys(result))
             if (listLike(result[key]) && !Array.isArray(result[key]))
                 result[key] = copied(result[key])
-        // The desktop's shared switch, where a saved profile's copy has none.
-        const reflections = (drawnGlobals || ({})).showReflections
-        if (result.showReflections === undefined && reflections !== undefined)
-            result.showReflections = reflections
+        // The desktop's shared switches, where a saved profile's copy has none.
+        for (const key of ["showReflections", "reducedMotion"]) {
+            const shared = (drawnGlobals || ({}))[key]
+            if (result[key] === undefined && shared !== undefined)
+                result[key] = shared
+        }
         const normalizedMode = modeOf(mode)
         let layout = "horizontal"
         let edge = "bottom"

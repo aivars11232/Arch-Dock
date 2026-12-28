@@ -45,7 +45,11 @@ Rectangle {
     radius: mode === "square" ? 0 : Math.min(width, height) / 2
     color: indicatorColor
 
-    SequentialAnimation on opacity {
+    // Its own, not the opacity: whoever shows the mark sets that one, and an
+    // animation that stops would leave it half faded.
+    property real pulse: 1
+    readonly property real pulseOpacity: pulseEnabled ? pulse : 1
+    SequentialAnimation on pulse {
         running: root.pulseEnabled && root.visible && root.seen
         loops: Animation.Infinite
         NumberAnimation { from: 1; to: 0.35; duration: 420 }

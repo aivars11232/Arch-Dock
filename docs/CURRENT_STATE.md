@@ -1,5 +1,87 @@
 # Arch Dock current state
 
+## Bug scan before 0.1.1-61 — 2026-12-28
+
+The changes since 0.1.1-60 and the parts earlier scans had read least were read
+for bugs, each finding traced a second time. Round one, corrected:
+
+- **A click puts the list of windows away**, before it opens or after, until the
+  pointer leaves the icon (`DockEntry.tipsPressedAway`). As a tooltip it no
+  longer went by itself when the window came up.
+- **A list opened from the menu stays the keyboard's** when the pointer comes to
+  rest on its icon (`showWindowPreview`).
+- **The list's scroll bar stands beside its tiles** at the left and right edges
+  (`WindowPreviewPopup.barWidth`); it lay over their Close buttons.
+- **With all animations off** an icon animation that ran for as long as the panel
+  is there leaves no steady glow on every icon (`AnimationProfileRuntime.compose`),
+  a mark that was pulsing is whole at once (`RunningIndicator.pulse`), and a saved
+  profile's panel stands still in Panel Studio too (`desktopDrawnGlobals`).
+- **Laser Gate's body colour colours nothing on a 3D panel**, its stands neither;
+  Panel Studio offers it on flat panels only (`PanelScene.decorationChoices`).
+
+Round two and three, corrected:
+
+- **A widget that asks to be hidden takes no room on a bar**
+  (`Plasmoid.status`, `asksToHide`), as on Plasma's panels: the Global Menu left
+  a dead button on its own bubble beside every window without a menu. While the
+  bar is edited it is seen. See round four for its place in the row.
+- **A free panel's window list leaves its icon free** where the screen ends too
+  soon for it: it opens on the icon's other side (`WindowPreviewHost.roomOnlyBehind`).
+- **A cancelled preset trial that had moved a panel to another edge** leaves it
+  no longer out of the edge's planning (`planEdgesAgain`).
+- **With all animations off** the looks' samples of a saved profile stand still
+  (`ThemeSampleCard`).
+- **The Update button says what is wrong** when Arch Dock's data folder holds more
+  than a copy of the settings may (512 MiB, 4096 files); it asked for free space.
+
+Round four, corrected:
+
+- **A hidden widget keeps its place on a bar.** It stays in the row, 0 long, with
+  the free room before it (`rowRoom`, `leastRoom`, `seenGaps`): only its own length
+  comes and goes at a window switch, and the bar's depth stays. What is seen is
+  planned as if it were not there, and it is then put back between the same two
+  (`planMove`, `withPieces`), so nothing moved meanwhile takes its room.
+- **A window that gives nothing but its class** joins the application whose file
+  is called the same (`DockModel::desktopFileNamedByWindow`), after the files that
+  name the class themselves.
+- **An application hidden in the menus** by a copy with `Hidden=true` keeps its
+  name, icon and start in the dock: `desktopFilePath` passes over such a copy
+  where an installed file is behind it.
+- **With all animations off** Panel Studio still offers the stands' Animation while
+  it is Glow, which stays lit, and no longer the 3D panel's Motion or a hologram's
+  flicker, float and turning.
+- **"Add panel…"** shows the new panel, not the preset that was being looked at.
+
+Round five, corrected:
+
+- **A hidden widget that comes first on a bar with a hilt or a deep end** pushed
+  the others along, and each later move added to it (`rowRoom` gives it no fixed
+  room now, and counts that of the next from the last one seen). It comes back
+  where it was when the one before it went elsewhere (`planMove`, `freeRoom`), and
+  one let go in a bar that is full keeps its side of it (`spansBefore`: Qt's sort
+  does not keep the order of equals).
+- **Quick scrolling in an opened folder** counts every notch, and a touchpad's
+  travel is followed at once (`ScrollInput.verticalFrom`, `FolderExpansion`): each
+  event started again from where the glide had got to.
+- **A decoration on a turning flat ring** is not drawn anew while it turns, where
+  an icon stands just between two half pixels (`decorationIconCentres`).
+- **A whole copy with `Hidden=true`** is passed over too where a pin or a window's
+  class leads to it by its own path.
+
+Round six, corrected:
+
+- **A panel with four or more groups of icons** drew them in another order than
+  Panel Studio's list, four as 3, 2, 0, 1 (`LayoutEngine.segmentGeometry`): where
+  a bar gives no places all counted as equal, and Qt's sort moves equals about.
+- **A widget moved in front of a hidden one that comes first** was placed as if
+  that one had no fixed room before it (a hilt, a look's end), so it could end
+  up behind it, or the hidden one came back elsewhere (`planMove`).
+- **The bell's number after the PC's clock was set back** left out what came
+  until the old time was reached again (`BellSource.refresh`).
+- INSTALL.md and KNOWN_LIMITATIONS.md no longer name what is gone: the stack
+  opening, a panel's "Missing" note with its own buttons, the old bounds of
+  scale and pitch, and "reduced motion", which is **Turn off all animations** now.
+
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
 - **Laser Gate's beams take the chosen colour in 3D.** `Light colour` and

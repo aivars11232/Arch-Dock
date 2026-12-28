@@ -66,6 +66,7 @@ Rectangle {
                 iconStyleDefinition: root.rendererCandidate.iconStyleDefinition || ({})
                 indicatorStyleDefinition: root.theme.indicatorStyle || ({})
                 animationProfiles: root.rendererCandidate
+                drawnGlobals: root.studio.desktopDrawnGlobals || ({})
                 previewMode: String(root.previewConfiguration.mode
                     || root.studio.rendererPreviewMode(root.rendererCandidate))
                 presentationState: String(root.previewConfiguration.presentationState || "open")

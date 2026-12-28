@@ -185,6 +185,40 @@ TestCase {
         tryVerify(function() { return !loader.active }, 3000, "and gone again")
     }
 
+    // A click on an application puts the list of its windows away, before it
+    // opens or after, until the pointer leaves the icon; so it does for a
+    // pinned application whose first window opens under the pointer.
+    function test_aClickPutsTheWindowListAway() {
+        const windows = [{ windowId: "one", title: "Document", canActivate: true }]
+        let opened = 0, closed = 0, launches = 0
+        const item = createHostedEntry({
+            showTooltip: true, entry: entry({ running: true, windowPreviews: windows }),
+            openWindowPreview: function() { ++opened; return true },
+            closeWindowPreview: function() { ++closed },
+            invoke: function() { ++launches }
+        })
+        const middle = item.width / 2
+        mouseMove(item, middle, middle)
+        tryVerify(function() { return opened === 1 }, 3000, "it opens under the pointer")
+        mouseClick(item, middle, middle)
+        compare(launches, 1)
+        compare(closed, 1, "a click puts it away")
+        wait(1200)
+        compare(opened, 1, "and it stays away while the pointer rests there")
+        mouseMove(item, -40, -40)
+        mouseMove(item, middle, middle)
+        mouseClick(item, middle, middle)
+        wait(1200)
+        compare(opened, 1, "clicked before it opened")
+        item.entry = entry({ running: false, windowPreviews: [] })
+        item.entry = entry({ running: true, windowPreviews: windows })
+        wait(1200)
+        compare(opened, 1, "nor with the application's first window")
+        mouseMove(item, -40, -40)
+        mouseMove(item, middle, middle)
+        tryVerify(function() { return opened === 2 }, 3000, "back on the next hover")
+    }
+
     function test_toolTipOverAnExposedEntryDoesNotTakeItsPress() {
         // A platform may leave only the top of an icon exposed. Qt's
         // unscaled popup can overlap that part when the icon is scaled down.

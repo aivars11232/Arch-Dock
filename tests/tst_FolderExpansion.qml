@@ -2858,4 +2858,32 @@ TestCase {
         tryCompare(viewport, "contentY", 3 * row)
         compare(selection.count, 0)
     }
+    // Turned faster than the contents glide, the wheel's notches all count; and
+    // a touchpad's travel is followed at once, not glided after.
+    function test_quickScrollingLosesNothing_data() {
+        return [{ tag: "grid", layout: "grid" }, { tag: "fan", layout: "fan" }]
+    }
+    function test_quickScrollingLosesNothing(data) {
+        const item = popup(data.layout, 48, false)
+        item.opened = true
+        tryCompare(item, "openingInProgress", false, 5000)
+        const viewport = findChild(item, "folderViewport"), notch = item.notchHeight
+        verify(viewport.contentHeight > viewport.height + 5 * notch)
+        for (let turn = 0; turn < 5; ++turn)
+            mouseWheel(viewport, viewport.width / 2, 30, 0, -120)
+        tryCompare(viewport, "contentY", 5 * notch)
+        for (const back of [120, 120, 120, -120])
+            mouseWheel(viewport, viewport.width / 2, 30, 0, back)
+        tryCompare(viewport, "contentY", 3 * notch)
+        const scroll = Array.from(viewport.children).find(child => typeof child.dispatchWheel === "function")
+        verify(scroll)
+        const from = viewport.contentY
+        for (let move = 1; move <= 6; ++move) {
+            scroll.dispatchWheel({ pixelDelta: Qt.point(0, 7), angleDelta: Qt.point(0, 14), modifiers: Qt.NoModifier }, false)
+            fuzzyCompare(viewport.contentY, from - 7 * move * scroll.verticalPixelScale, 0.01)
+        }
+        wait(200)
+        fuzzyCompare(viewport.contentY, from - 42 * scroll.verticalPixelScale, 0.01)
+        compare(selection.count, 0)
+    }
 }

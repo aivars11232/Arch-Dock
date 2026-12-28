@@ -299,6 +299,10 @@ function compose(profiles, state, catalog) {
             if (reduced.kind === "rest")
                 continue;
             if (reduced.kind === "hold") {
+                // What plays as long as the panel is there confirms no state:
+                // held still it would light every icon for good.
+                if (["idle", "panel-reveal", "panel-open"].indexOf(normalizeTrigger(profile.trigger)) >= 0)
+                    continue;
                 if (reduced.hold.property !== "") {
                     holds.push({
                         target: String(profile.target || "icon"),

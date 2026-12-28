@@ -62,8 +62,10 @@ QQC2.Pane {
         + Math.max(0, windowRows.count - 1) * tileGap
     readonly property real longest: !pictures ? 320
         : (alongWidth ? screenSize.width : screenSize.height) - 2 * Kirigami.Units.gridUnit
-    readonly property real listWidth: alongWidth ? Math.min(allTiles, longest) : tileWidth
-    // (Tiles side by side that do not all fit have the scroll bar below them.)
+    // A list that does not fit has its scroll bar beside its tiles, or below
+    // them, never over their buttons.
+    readonly property real barWidth: !alongWidth && allTiles > longest ? downBar.width : 0
+    readonly property real listWidth: alongWidth ? Math.min(allTiles, longest) : tileWidth + barWidth
     readonly property real listHeight: !alongWidth ? Math.min(allTiles, longest)
         : rowHeight + (allTiles > longest ? acrossBar.height : 0)
     // Every tile keeps room for as many lines as the longest title takes, up
@@ -227,7 +229,7 @@ QQC2.Pane {
             boundsBehavior: Flickable.StopAtBounds
             // The arrows choose among the windows above (moveSelection).
             keyNavigationEnabled: false
-            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar { id: downBar }
             QQC2.ScrollBar.horizontal: QQC2.ScrollBar { id: acrossBar }
             // A list that runs across scrolls by the ordinary wheel too.
             WheelHandler {
@@ -250,7 +252,7 @@ QQC2.Pane {
                 }
                 readonly property color textColor: highlighted || down
                     ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                width: root.pictures ? root.tileWidth : windowList.width
+                width: root.pictures ? root.tileWidth : windowList.width - root.barWidth
                 height: root.rowHeight
                 horizontalPadding: root.inset
                 topPadding: root.pictures ? root.inset : 6

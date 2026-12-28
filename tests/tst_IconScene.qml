@@ -1116,6 +1116,11 @@ TestCase {
         rests("at rest with the marks switched off")
         scene.showIndicator = true
         pulses("again once they are on")
+        // All animations turned off while it is half faded: whole at once.
+        tryVerify(() => mark.opacity < 0.7, 2000)
+        scene.reducedMotion = true
+        compare(mark.opacity, 1)
+        rests("and it stays so")
     }
 
     // The mark grows with its application's windows, no longer than the icon's
