@@ -165,7 +165,8 @@ PlasmaCore.ToolTipArea {
         opacity: plasmoidItem && plasmoidItem.expanded ? 1 : 0
         Behavior on opacity {
             NumberAnimation {
-                duration: Kirigami.Units.shortDuration
+                // Arch Dock's movements are switched off in Panel Studio.
+                duration: root.barItem && root.barItem.movementsOff ? 0 : 100
                 easing.type: Easing.InOutQuad
             }
         }

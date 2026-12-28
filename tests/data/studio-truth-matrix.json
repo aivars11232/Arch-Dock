@@ -221,6 +221,7 @@
     "panelMotionTarget": "1:9",
     "panelTravelSpeed": "1:9",
     "scrollSensitivity": "1:9",
+    "reducedMotion": "1:9",
     "presentationMode": "1:9",
     "presentationTrigger": "1:9",
     "collapseMechanism": "1:9",
@@ -468,6 +469,15 @@
     "animationTrigger": {"probe": "runtime", "consumers": [["plasma-dock-widget/contents/ui/main.qml", "motionTrigger: root.configuration.animationTrigger"]]},
     "animationIntensity": {"probe": "runtime", "consumers": [["plasma-dock-widget/contents/ui/main.qml", "motionIntensity: root.configuration.animationIntensity"]]},
     "animationSpeed": {"probe": "runtime", "consumers": [["plasma-dock-widget/contents/ui/main.qml", "/ Math.max(0.2, Number(configuration.animationSpeed || 1))))"]]},
+    "reducedMotion": {
+      "probe": "runtime",
+      "consumers": [
+        ["plasma-dock-widget/contents/ui/main.qml", "readonly property int motionDuration: configuration.reducedMotion"],
+        ["qml/ArchDock/Rendering/PanelScene.qml", "Boolean(motionSettings.reducedMotion)"],
+        ["plasma-bar-containment/contents/ui/main.qml", "readonly property bool movementsOff:"]
+      ],
+      "proof": "tst_PanelScene, tst_IconMotionMigration and tst_FolderEasing hold a panel, its icons and its folders still with it"
+    },
     "animationDuration": {"probe": "runtime", "consumers": [["plasma-dock-widget/contents/ui/main.qml", "Number(configuration.animationDuration || 170)"]]},
     "showBadges": {
       "probe": "runtime",

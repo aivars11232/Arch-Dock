@@ -23,7 +23,7 @@ Window {
     // How they move, { hover, click, opening, speed }: the names below; and how
     // long a short movement takes (ButtonPictures).
     property var movement: ({ hover: "", click: "", opening: "", speed: 1 })
-    property real pace: Kirigami.Units.longDuration
+    property real pace: 200
     signal coloured(var row, string colour, string symbolColour)
     signal moved(var row, int by)
     signal iconWanted(var row)

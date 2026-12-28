@@ -1137,6 +1137,28 @@ TestCase {
             && button.squeezed === 1 && button.spun === 0 && button.flashed === 0 && button.swung === 0
     }
 
+    // Those on a bubble of glass grow a little under the pointer, at once where
+    // Arch Dock's movements are switched off.
+    function test_glassButtonsKeepToTheSwitch_data() {
+        return [{ tag: "no movement", motion: null, atOnce: true },
+                { tag: "switched off", motion: { hover: "grow", click: "press", pace: 0 }, atOnce: true },
+                { tag: "moving", motion: { hover: "grow", click: "press", pace: 200 }, atOnce: false }]
+    }
+    function test_glassButtonsKeepToTheSwitch(row) {
+        const drawing = createTemporaryObject(comingOut, shown(), { decoration: "", glass: {}, motion: row.motion })
+        tryVerify(function() { return named(drawing, "glass-button-0") !== null })
+        const button = named(drawing, "glass-button-0")
+        compare(button.scale, 1)
+        drawing.pointed = 0
+        if (row.atOnce) compare(button.scale, 1.06)
+        else {
+            verify(button.scale < 1.06)
+            tryCompare(button, "scale", 1.06)
+        }
+        drawing.pressed = 0
+        tryCompare(button, "scale", 0.94, row.atOnce ? 1 : 2000)
+    }
+
     // Nothing that gives light itself lies right under a button's sign: the two
     // would burn into one.
     function test_noLightLiesUnderASign() {
@@ -1540,8 +1562,8 @@ TestCase {
     }
 
     // Under the pointer and pressed it does what is chosen, no larger than there
-    // is room, and stands as it did after that; with nothing chosen, or Plasma's
-    // movements switched off, it stands still.
+    // is room, and stands as it did after that; with nothing chosen, or Arch
+    // Dock's movements switched off, it stands still.
     function test_oneMovesUnderThePointer_data() {
         const rows = []
         for (const kind of ["grow", "rise", "light", "swing", "wobble", "breathe", "turn"]) rows.push({ tag: "hover " + kind, hover: kind, click: "none" })

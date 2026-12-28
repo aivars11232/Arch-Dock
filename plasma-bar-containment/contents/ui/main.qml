@@ -592,15 +592,16 @@ ContainmentItem {
         value: root.movingSlot !== null
     }
     // How the buttons on the panel move (ButtonPictures), what the viewer has
-    // chosen for them, none while Plasma's own or the panel's movements are
-    // switched off; and which of them the pointer is on, and which is pressed.
+    // chosen for them, none while Arch Dock's movements are switched off (Panel
+    // Studio; Plasma's own animation speed changes nothing here); and which of
+    // them the pointer is on, and which is pressed.
     readonly property var buttonMovement: ({ hover: String(Plasmoid.configuration.ButtonHover ?? ""),
                                              click: String(Plasmoid.configuration.ButtonClick ?? "press"),
                                              opening: String(Plasmoid.configuration.ButtonOpening ?? ""),
                                              speed: Number(Plasmoid.configuration.ButtonSpeed) || 1 })
     readonly property var rowLook: dockApplet && dockApplet.barRowLook ? dockApplet.barRowLook : { glass: ({}), choices: ({}) }
-    readonly property real buttonPace: Kirigami.Units.longDuration > 1 && !(launcherPlace && launcherPlace.look || rowLook).still
-        ? Kirigami.Units.longDuration / buttonMovement.speed : 0
+    readonly property bool movementsOff: Boolean((launcherPlace && launcherPlace.look || rowLook).still)
+    readonly property real buttonPace: movementsOff ? 0 : 200 / buttonMovement.speed
     readonly property var buttonMotion: Object.assign({ pace: buttonPace }, buttonMovement)
     readonly property int pointedPiece: editing ? -1 : pieceSlots.findIndex(slot => slot.startPiece !== null && slot.startPiece.hovered)
     readonly property int pressedPiece: editing ? -1 : pieceSlots.findIndex(slot => slot.startPiece !== null && slot.startPiece.pressed)

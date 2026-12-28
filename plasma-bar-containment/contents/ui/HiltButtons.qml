@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Window
-import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
 import ArchDock.Input 1.0
@@ -36,7 +35,7 @@ Window {
     // Whether the window with their colours has them: those of the look's own.
     property bool hasSettings: true
     property var motion: null
-    readonly property real pace: motion ? Number(motion.pace) : Kirigami.Units.longDuration
+    readonly property real pace: motion ? Number(motion.pace) : 200
     signal pressed(string key)
     signal iconWanted(string key, string title)
     signal iconDropped(string key)
@@ -365,7 +364,7 @@ Window {
                     radius: width / 2
                     color: "white"
                     opacity: area.pressed ? 0.22 : drawing.pointed === piece.index ? 0.12 : 0
-                    Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
+                    Behavior on opacity { NumberAnimation { duration: root.pace > 0 ? 100 : 0 } }
                 }
                 MouseArea {
                     id: area

@@ -26,6 +26,15 @@ MouseArea {
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
     hoverEnabled: true
 
+    // How long a movement takes: none where the bar this bell stands in says
+    // that Arch Dock's movements are switched off (Panel Studio).
+    readonly property int pace: {
+        for (let item = root.parent; item; item = item.parent)
+            if (item.movementsOff !== undefined)
+                return item.movementsOff ? 0 : 200
+        return 200
+    }
+
     property bool wasOpen: false
     onPressed: wasOpen = opened
     onClicked: mouse => mouse.button === Qt.MiddleButton ? root.quietToggled() : root.toggled(wasOpen)
@@ -74,7 +83,7 @@ MouseArea {
     component Swing: RotationAnimation {
         target: bell
         easing.type: Easing.InOutQuad
-        duration: Kirigami.Units.longDuration
+        duration: root.pace
     }
     transitions: [
         Transition {
@@ -82,7 +91,7 @@ MouseArea {
             NumberAnimation {
                 targets: [bell, crossed]
                 properties: "opacity,scale"
-                duration: Kirigami.Units.longDuration
+                duration: root.pace
                 easing.type: Easing.InOutQuad
             }
         },
@@ -91,7 +100,7 @@ MouseArea {
             to: "UNREAD"
             SequentialAnimation {
                 Swing { to: 30 }
-                Swing { to: -30; duration: Kirigami.Units.longDuration * 2 }
+                Swing { to: -30; duration: root.pace * 2 }
                 Swing { to: 0 }
             }
         }

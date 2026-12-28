@@ -1495,6 +1495,15 @@ Window {
         return row;
     }
 
+    // All animations are turned off (Panels > Animations), and the settings
+    // that only say how something moves.
+    readonly property bool movementsOff: Boolean(globalValue("reducedMotion", false))
+    readonly property var movementKeys: ["animationDuration", "animationSpeed", "folderSpeed", "folderEasing",
+        "hologramIconSpeed", "hologramPanelSpeed", "hologramPedestalSpeed", "lookMotionSpeed",
+        "panelDecorationAnimation", "panelDecorationSpeed", "panelDecorationSlide", "panelRotationMode",
+        "panelRotationSpeed", "panelRotationTrigger", "panelTravelSpeed", "pedestalAnimation", "pedestalAnimationSpeed",
+        "folderPedestalAnimation", "folderPedestalAnimationSpeed"]
+
     function fieldsForSection(sectionId) {
         const result = [];
         const sources = [editorSession.panelFields, editorSession.globalFields];
@@ -1508,6 +1517,10 @@ Window {
                 if (source[index].inactive === true)
                     continue;
                 if (lookPairedKeys.includes(String(source[index].key)))
+                    continue;
+                // With all animations turned off how something would move
+                // changes nothing.
+                if (movementsOff && movementKeys.includes(String(source[index].key)))
                     continue;
                 // The panel's own 3D settings show while it is drawn in 3D;
                 // the icons' 3D is their own, on every panel.
@@ -2289,8 +2302,12 @@ Window {
             return fields.find(function(row) { return row.key === key; });
         }).filter(function(row) { return row !== undefined; });
         const rows = [], look = lookMotionRows();
+        const all = fields.find(function(row) { return row.key === "reducedMotion"; });
+        if (all)
+            rows.push(section(qsTr("All animations"), qsTr("One switch for everything Arch Dock moves."), true),
+                Object.assign({}, all, { description: qsTr("Looks, icons, stands, holograms, buttons and folders stand still and change at once, on every panel. Plasma's own animation speed changes nothing on Arch Dock's panels.") }));
         if (look.length)
-            rows.push.apply(rows, [section(qsTr("The look's movement"), qsTr("How what this panel wears moves."), true)].concat(look));
+            rows.push.apply(rows, [section(qsTr("The look's movement"), qsTr("How what this panel wears moves."), rows.length === 0)].concat(look));
         if (opening.length) {
             rows.push(section(qsTr("Opening and closing"),
                 qsTr("Choose the resting state, reveal trigger and motion. Preview is a draft until Apply."), rows.length === 0));

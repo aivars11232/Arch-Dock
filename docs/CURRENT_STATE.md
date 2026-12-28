@@ -1,5 +1,20 @@
 # Arch Dock current state
 
+## Arch Dock's movement is switched in Panel Studio — 2026-12-28 (after 0.1.1-60)
+
+- **"Turn off all animations"** heads Panels > Animations. It is the global
+  setting `reducedMotion`, which every scene kept to already but nothing in
+  Panel Studio offered. With it on, looks, icons, stands, holograms, buttons
+  and folders stand still or change at once, on every panel, and the settings
+  that only say how something moves are not shown
+  (`SettingsPopup.movementKeys`).
+- **Plasma's animation speed changes nothing on Arch Dock's panels.** A bar's
+  launcher and power button, their glass bubbles, a widget's popup button and
+  the bell took their times from it (`Kirigami.Units`). They have Arch Dock's
+  own now, at the bar's `ButtonSpeed`, and none where all animations are off
+  (`movementsOff` in the containment). The window with the buttons' settings is
+  made of Plasma's controls and keeps to Plasma's.
+
 ## What the pointer shows on an application — 2026-12-28 (after 0.1.1-60)
 
 - **The list of an application's windows shows their pictures**, as large and
@@ -525,8 +540,9 @@ click lets its others come out of it, in a line into the screen.
   the bar's for the launcher and the power button (`movePiece`; their ends,
   where they stand one at each). How they move is the bar's own setting
   (`ButtonHover`, `ButtonClick`, `ButtonOpening`, `ButtonSpeed`), kept with
-  the arrangement of a bar taken away (`BarCorona::keepBar`), and with
-  Plasma's animations off nothing moves. "Coming out" is offered only where one
+  the arrangement of a bar taken away (`BarCorona::keepBar`), and with Arch
+  Dock's animations off in Panel Studio nothing moves (Plasma's own animation
+  speed changes nothing here). "Coming out" is offered only where one
   button comes out of another (`comesOut`). An empty `ButtonHover` is the
   look's own: those that hang from a twig swing, any other grows
   (`ButtonPictures.hangs`; `HangingSwing` is the pendulum, the bar's icons have

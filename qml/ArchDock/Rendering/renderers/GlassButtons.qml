@@ -36,8 +36,8 @@ Item {
             rotation: stand.turn
             opacity: stand.opacity
             Behavior on scale {
-                enabled: root.buttons.out >= 1
-                NumberAnimation { duration: Kirigami.Units.shortDuration }
+                enabled: root.buttons.out >= 1 && Boolean(root.buttons.motion) && root.buttons.motion.pace > 0
+                NumberAnimation { duration: 100 }
             }
             // The bar under its glass, which goes no further than the bubble.
             Rectangle {

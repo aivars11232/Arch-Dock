@@ -34,6 +34,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QElapsedTimer>
@@ -1444,6 +1445,8 @@ private slots:
     void ownersFreeCircleOffersOnlyWhatWorks();
     void studioTruthMatrixHarnessIsTheApplet();
     void dockWindowsAndBarPopupsFollowTheirRules();
+    void nothingOnTheDesktopFollowsPlasmasAnimationSpeed();
+    void allAnimationsAreTurnedOffInStudio();
     void studioUpdatesFollowTheUpdater();
     void studioSaysWhatPlasmaCutsOnAHidingPanel();
     void studioSwitchedOffControlsLookSwitchedOff();
@@ -16081,21 +16084,22 @@ void PanelWindowCapabilityTest::studioMotionAndDirectionRows()
     {
         auto studio = open(); QVERIFY(studio);
         const QVariantList animations = rows(studio.get(), 9);
-        QCOMPARE(keys(animations), QStringList({"panelRotationMode", "panelMotionTarget", "scrollSensitivity"}));
+        QCOMPARE(keys(animations), QStringList({"reducedMotion", "panelRotationMode", "panelMotionTarget",
+            "scrollSensitivity"}));
         // No notes on the page.
         QVERIFY2(notices(animations).isEmpty(), qPrintable(notices(animations)));
     }
     QVERIFY(set({{"panelRotationMode", "clockwise"}}));
     {
         auto studio = open(); QVERIFY(studio);
-        QCOMPARE(keys(rows(studio.get(), 9)), QStringList({"panelRotationMode", "panelMotionTarget",
+        QCOMPARE(keys(rows(studio.get(), 9)), QStringList({"reducedMotion", "panelRotationMode", "panelMotionTarget",
             "panelTravelSpeed", "panelRotationTrigger", "scrollSensitivity"}));
     }
     QVERIFY(set({{"panelMotionTarget", "both"}}));
     {
         auto studio = open(); QVERIFY(studio);
         const QVariantList animations = rows(studio.get(), 9);
-        QCOMPARE(keys(animations), QStringList({"panelRotationMode", "panelMotionTarget",
+        QCOMPARE(keys(animations), QStringList({"reducedMotion", "panelRotationMode", "panelMotionTarget",
             "panelTravelSpeed", "panelRotationSpeed", "panelRotationTrigger", "scrollSensitivity"}));
         QVERIFY2(notices(animations).isEmpty(), qPrintable(notices(animations)));
     }
@@ -22184,6 +22188,120 @@ void PanelWindowCapabilityTest::studioTruthMatrixHarnessIsTheApplet()
     for (const QString &source : {harness, applet})
         QVERIFY(source.contains(QStringLiteral("SceneDefinition.js\" as SceneDefinition")));
     QVERIFY(applet.contains(QStringLiteral("return SceneDefinition.build(configurationRecord.source, {")));
+}
+
+// What Arch Dock draws on the desktop moves at its own pace, or not at all
+// where all animations are turned off in Panel Studio: Plasma's animation
+// speed, which was asked in some places, changes nothing there. (The window
+// with the buttons' colours is made of Plasma's own controls and keeps to it.)
+void PanelWindowCapabilityTest::nothingOnTheDesktopFollowsPlasmasAnimationSpeed()
+{
+    const QDir source(QFileInfo(QTest::qFindTestData(QStringLiteral("../CMakeLists.txt"), __FILE__, __LINE__)).absolutePath());
+    static const QRegularExpression plasmas(QStringLiteral("Units\\.\\w*[dD]uration|Units\\.humanMoment"));
+    int seen = 0;
+    for (const char *folder : {"plasma-bar-containment", "plasma-bar-shell", "plasma-bar-bell", "plasma-dock-widget",
+                               "qml/ArchDock/Rendering"})
+    {
+        QDirIterator files(source.filePath(QLatin1String(folder)), {QStringLiteral("*.qml")}, QDir::Files,
+                           QDirIterator::Subdirectories);
+        while (files.hasNext())
+        {
+            const QString path = source.relativeFilePath(files.next());
+            ++seen;
+            if (path.endsWith(QLatin1String("/ButtonSettings.qml"))) continue;
+            const auto found = plasmas.match(sourceText(path));
+            QVERIFY2(!found.hasMatch(), qPrintable(path + QStringLiteral(" asks ") + found.captured(0)));
+        }
+    }
+    QVERIFY2(seen > 60, qPrintable(QString::number(seen)));
+
+    // A bar's buttons: at the speed chosen for them, still where the look says so.
+    QJSEngine script;
+    const auto written = [](const char *file, const QString &pattern)
+    {
+        return QRegularExpression(pattern, QRegularExpression::DotMatchesEverythingOption)
+            .match(sourceText(QLatin1String(file))).captured(1);
+    };
+    const QString bar = QStringLiteral("plasma-bar-containment/contents/ui/main.qml");
+    const QString off = written(qPrintable(bar), QStringLiteral("property bool movementsOff: (.*?)\\n    readonly"));
+    const QString pace = written(qPrintable(bar), QStringLiteral("property real buttonPace: (.*?)\\n    readonly"));
+    QVERIFY(!off.isEmpty() && !pace.isEmpty());
+    const QJSValue paceAt = script.evaluate(QStringLiteral(
+        "(function(launcherPlace, rowLook, speed) { const buttonMovement = { speed: speed }, movementsOff = %1; return %2; })").arg(off, pace));
+    QVERIFY2(paceAt.isCallable(), qPrintable(paceAt.toString()));
+    const auto look = [&script](const char *text) { return script.evaluate(QStringLiteral("(%1)").arg(QLatin1String(text))); };
+    QCOMPARE(paceAt.call({look("null"), look("{}"), 1}).toNumber(), 200.0);
+    QCOMPARE(paceAt.call({look("null"), look("{ still: false }"), 2}).toNumber(), 100.0);
+    QCOMPARE(paceAt.call({look("null"), look("{ still: true }"), 1}).toNumber(), 0.0);
+    QCOMPARE(paceAt.call({look("{ look: { still: true } }"), look("{}"), 1}).toNumber(), 0.0);
+    QCOMPARE(paceAt.call({look("{ look: { still: false } }"), look("{}"), 1}).toNumber(), 200.0);
+
+    // The bell asks the bar it stands in, however deep in it, and swings
+    // where nothing says otherwise.
+    const QString bell = written("plasma-bar-bell/ui/BellIcon.qml", QStringLiteral("property int pace: (\\{.*?\\n    \\})\\n"));
+    const QJSValue swings = script.evaluate(QStringLiteral("(function(root) %1)").arg(bell));
+    QVERIFY2(swings.isCallable(), qPrintable(swings.toString()));
+    QCOMPARE(swings.call({look("{ parent: { parent: { movementsOff: true } } }")}).toInt(), 0);
+    QCOMPARE(swings.call({look("{ parent: { parent: { movementsOff: false } } }")}).toInt(), 200);
+    QCOMPARE(swings.call({look("{ parent: { parent: null } }")}).toInt(), 200);
+    QCOMPARE(sourceText(QStringLiteral("plasma-bar-bell/ui/BellIcon.qml")).count(QStringLiteral("duration: root.pace")), 3);
+    QVERIFY(sourceText(QStringLiteral("plasma-bar-shell/contents/applet/CompactApplet.qml")).simplified()
+                .contains(QStringLiteral("duration: root.barItem && root.barItem.movementsOff ? 0 : 100")));
+}
+
+// Panels > Animations has one switch that stops everything Arch Dock moves, on
+// every panel; what only says how something moves is not shown meanwhile.
+void PanelWindowCapabilityTest::allAnimationsAreTurnedOffInStudio()
+{
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *registry = qobject_cast<PanelRegistry *>(engine.rootContext()
+        ->contextProperty("panelRegistry").value<QObject *>());
+    QVERIFY(registry);
+    const QString panel = registry->addFreePanel();
+    QVERIFY(backend.applyPanelSettingsTransaction(panel, registry->panelDefinition(panel)->settingsRevision,
+        {{"type", "launcher"}, {"layout", "circular"}, {"panelRotationMode", "clockwise"},
+         {"panelDecoration", "plasma-arc"}}).value("success").toBool());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({
+        {"selectedPanelId", panel}, {"mainTabIndex", 1}, {"subTabIndex", 9}}));
+    auto *window = qobject_cast<QQuickWindow *>(popup.get());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto shown = [&popup]
+    {
+        QVariant rows;
+        QMetaObject::invokeMethod(popup.get(), "rowsForCurrentPage", Q_RETURN_ARG(QVariant, rows));
+        QStringList keys;
+        for (const QVariant &row : rows.toList())
+            if (const QString key = row.toMap().value("key").toString(); !key.isEmpty())
+                keys.append(key);
+        return keys;
+    };
+    const auto turnOff = [&popup](bool off)
+    {
+        QMetaObject::invokeMethod(popup.get(), "setFieldValue",
+            Q_ARG(QVariant, (QVariantMap{{"key", "reducedMotion"}, {"scope", "settings"}})), Q_ARG(QVariant, off));
+    };
+    const QStringList moving{"panelDecorationAnimation", "panelDecorationSpeed", "panelRotationMode", "panelRotationTrigger"};
+    QCOMPARE(shown().value(0), QStringLiteral("reducedMotion"));
+    for (const QString &key : moving) QVERIFY2(shown().contains(key), qPrintable(key));
+    turnOff(true);
+    QCOMPARE(shown().value(0), QStringLiteral("reducedMotion"));
+    for (const QString &key : moving) QVERIFY2(!shown().contains(key), qPrintable(key));
+    // The wheel still turns it.
+    QVERIFY(shown().contains(QStringLiteral("scrollSensitivity")));
+    QVariant applied;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    for (const QString &every : {panel, QStringLiteral("bottom")})
+        QTRY_VERIFY2(backend.panelRendererConfiguration(every).value("reducedMotion").toBool(), qPrintable(every));
+    turnOff(false);
+    for (const QString &key : moving) QVERIFY2(shown().contains(key), qPrintable(key));
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "applyStudioChanges", Q_RETURN_ARG(QVariant, applied)));
+    QTRY_VERIFY(!backend.panelRendererConfiguration(panel).value("reducedMotion").toBool());
 }
 
 void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
