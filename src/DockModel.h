@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QList>
 #include <QStringList>
@@ -11,6 +12,7 @@
 
 #include "WindowItem.h"
 
+class KJob;
 class WindowModel;
 
 // The dock's applications: pinned launchers merged with the running windows
@@ -98,6 +100,12 @@ public:
     Q_INVOKABLE bool openUrl(const QUrl &url);
     // Asks with KDE's own window which application opens the address.
     bool openUrlWith(const QUrl &url);
+    // Starts a KDE job that opens something: it may ask the user, and says
+    // what went wrong.
+    void startWithDialogs(KJob *job);
+    // Leave for the next thing opened to come to the front (ClickToken), from
+    // the panel that was clicked. It holds for a moment only.
+    void giveActivationToken(const QString &token);
     Q_INVOKABLE bool panelEntryMatches(int row, const QString &panelType) const;
     Q_INVOKABLE int panelEntryPosition(int row, const QString &panelType) const;
     Q_INVOKABLE int panelEntryCount(const QString &panelType) const;
@@ -188,6 +196,7 @@ private:
     int indexForApplication(const QString &appId) const;
     static bool matchesPanelType(const DockApplication &application, const QString &panelType);
     [[nodiscard]] QVariantMap entrySnapshot(const DockApplication &application) const;
+    QByteArray takeActivationToken();
 
     WindowModel &m_windowModel;
     QList<PinnedApplication> m_pinnedApplications;
@@ -199,4 +208,7 @@ private:
     // the installed applications change.
     QHash<QString, QString> m_desktopFileByResourceClass;
     QTimer m_applicationsTimer;
+    // Given by the last click, empty once used.
+    QByteArray m_activationToken;
+    QDeadlineTimer m_activationTokenEnds;
 };

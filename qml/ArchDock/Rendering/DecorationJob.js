@@ -11,7 +11,8 @@
 //
 // The job's input (JSON text, made by the baker from its properties):
 //   decoration: a catalogue id, or a decoration's own data;
-//   path: { points: [{x, y}], closed, outward, middleAt }; halfWidth; slots;
+//   path: { points: [{x, y}], closed, outward, atEdge (along the screen's
+//         edge, not only turned to one side), middleAt }; halfWidth; slots;
 //        `middleAt` how far along an open path its middle parts (a hilt)
 //        stand, undefined half way; `bar` how it is drawn along a bar
 //        (DecorationScene.alongBar), undefined where that is no other;
@@ -44,7 +45,7 @@ function decorationOf(input, halfWidth) {
                           icon: Number(input.path.icon || 0) / halfWidth }, input.choices)
         : input.choices
     if (typeof input.decoration === "string") {
-        const worn = Scene.alongBar(Scene.atEdge(Catalogue.decoration(input.decoration) || null, Boolean(own)),
+        const worn = Scene.alongBar(Scene.atEdge(Catalogue.decoration(input.decoration) || null, Boolean(own && input.path.atEdge)),
                                      input.path && input.path.bar, halfWidth, input.slots)
         return Scene.hiltAsAsked(Scene.buttonsOut(worn, choices), choices)
     }
@@ -541,7 +542,7 @@ function sceneText(text, phase, halfWidth) {
     const layout = laidOut(input, Number(halfWidth))
     const scene = Scene.scene(decoration, layout.path, Number(halfWidth), layout.slots, options)
     if (input.clip) scene.clip = input.clip
-    const light = input.relief ? null : Scene.lightAtEdge(decoration, input.path && input.path.outward)
+    const light = input.relief ? null : Scene.lightAtEdge(decoration, input.path && input.path.atEdge ? input.path.outward : null)
     if (light) scene.light = light
     if (input.relief) scene.iconPoints = layout.seats || (layout.slots || []).map(function(s) { return pointAlong(layout.path, s) })
     // Its blades of light, and how far each starts from the end of the path

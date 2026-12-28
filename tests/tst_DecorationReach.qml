@@ -14,7 +14,7 @@ TestCase {
     function drawn(id, thick, halfWidth, length) {
         const points = [], middle = thick / 2
         for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * (length || 992), y: middle })
-        return JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 } },
+        return JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 } },
                                 slots: [200, 268, 336, 404, 472], halfWidth: halfWidth, ends: 0,
                                 fit: { out: middle - 4, in: middle - 4 }, choices: ({}) })
     }
@@ -104,7 +104,7 @@ TestCase {
         const long = 1100, middle = 200, half = 22, points = [], slots = []
         for (let k = 0; k <= 40; ++k) points.push({ x: 4 + k / 40 * (long - 8), y: middle })
         for (let at = 120; at < long - 120; at += 68) slots.push(at)
-        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 } },
+        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 } },
                                       slots: slots, halfWidth: half, ends: 0, fit: { out: 196, in: 196 }, choices: ({}) })
         const outer = [], inner = []
         for (let x = 0; x < long; ++x) { outer.push(-1e9); inner.push(-1e9) }
@@ -153,7 +153,7 @@ TestCase {
     function drawnInABar(id) {
         const points = [], middle = 200
         for (let k = 0; k <= 80; ++k) points.push({ x: 4 + k / 80 * 2992, y: middle })
-        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, outward: { x: 0, y: -1 },
+        const text = JSON.stringify({ decoration: id, path: { points: points, closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 },
                                                               bar: { full: true, icon: 48, away: 60 } },
                                       slots: [600, 668, 736, 804, 872], halfWidth: 30, ends: 0, fit: { out: 196, in: 196 }, choices: ({}) })
         const told = JSON.parse(DecorationJob.prepare(text))

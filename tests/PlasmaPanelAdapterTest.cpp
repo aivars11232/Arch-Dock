@@ -1484,7 +1484,10 @@ void PlasmaPanelAdapterTest::edgesOfPlasmasOwnPanelsLeaveOutArchDocks()
                            "function wrapped(p) { return { id: p[0], screen: p[1], location: p[2],"
                            " readConfig: function(key, fallback) {"
                            "  return String(this.currentConfigGroup) !== 'ArchDock' ? 'elsewhere'"
-                           "   : key === 'panelId' ? p[3] : key === 'ownerToken' ? p[4] : fallback; } }; }"
+                           "   : key === 'panelId' ? p[3] : key === 'ownerToken' ? p[4] : fallback; },"
+                           " widgets: function(type) { return type === 'org.archdock.control' && p[5] !== undefined"
+                           "  ? [{ readConfig: function(key) { return String(this.currentConfigGroup) === 'General'"
+                           "    && key === 'bootstrapToken' ? p[5] : ''; } }] : []; } }; }"
                            "function panels() { return held.map(wrapped); }"
                            "function panelById(id) {"
                            " var one = held.filter(function(p) { return p[0] === id; })[0];"
@@ -1501,6 +1504,10 @@ void PlasmaPanelAdapterTest::edgesOfPlasmasOwnPanelsLeaveOutArchDocks()
     // Beside one of Arch Dock's on the same edge, and a floating one.
     QCOMPARE(found(QStringLiteral("[1,0,'top','panel-1','owner-1'],[2,0,'top','',''],[3,0,'floating','','']")),
              QStringLiteral("ARCHDOCK_RESULT:1"));
+    // One Plasma's Add Panel menu made to order one of Arch Dock's is not
+    // Plasma's own; one with Arch Dock's control widget, which orders nothing, is.
+    QCOMPARE(found(QStringLiteral("[1,0,'top','','','token-1'],[2,0,'right','','','']")),
+             QStringLiteral("ARCHDOCK_RESULT:8"));
 
     answer = 6;
     QCOMPARE(adapter.edgesOfPlasmasOwnPanels(0),

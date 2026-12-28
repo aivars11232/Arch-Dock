@@ -12,6 +12,9 @@ Item {
     property int maximumAttempts: 8
     property int baseRetryInterval: 150
     property int maximumRetryInterval: 4000
+    // How often one is asked for that Arch Dock cannot make yet: during an
+    // update, or while a profile waits to be put right.
+    property int waitingInterval: 30000
     property bool requestPending: false
     property int attempts: 0
     // The edge a bar was asked for; empty for a free panel.
@@ -30,28 +33,28 @@ Item {
         request(panelId, token);
     }
 
-    function scheduleRetry() {
+    function scheduleRetry(waits) {
         requestPending = false;
-        if (!ready || attempts >= maximumAttempts)
+        if (!ready || (attempts >= maximumAttempts && !waits))
             return;
-        retryTimer.interval = Math.min(
+        retryTimer.interval = attempts >= maximumAttempts ? waitingInterval : Math.min(
             maximumRetryInterval,
             baseRetryInterval * Math.pow(2, Math.max(0, attempts - 1)));
         retryTimer.restart();
     }
 
-    function resolved(result) {
+    function resolved(result, waits) {
         if (typeof result === "string" && result.length > 0) {
             retryTimer.stop();
             requestPending = false;
             attempts = 0;
             return;
         }
-        scheduleRetry();
+        scheduleRetry(waits === true);
     }
 
     function rejected() {
-        scheduleRetry();
+        scheduleRetry(false);
     }
 
     function nudge() {

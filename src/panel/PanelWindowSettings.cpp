@@ -994,18 +994,17 @@ QVariantList PanelWindow::panelSettingsEditorFields(
     const bool barLauncher = barHolds({QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
                                        QStringLiteral("org.kde.plasma.kickerdash")});
     const bool barPower = barHolds({QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")});
-    // (On a look the first power button and the first user switcher are parts
-    // of it and stand on nothing.)
-    QStringList partsOfLook;
-    if (tier == ArchDock::RendererTier::Skinned2D || panelWearsDecoration(candidate, tier, generatedPlatform))
-        partsOfLook = {QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")};
-    // Whether the bar holds a widget other than those, its launcher, what shows
-    // nothing there, and `without`.
-    const auto barHoldsMore = [&](const QStringList &without) {
+    // (The first power button and the first user switcher stand at the bar's
+    // ends. On a look they are parts of it and stand on nothing.)
+    const QStringList buttonsAtEnds{QStringLiteral("org.kde.plasma.lock_logout"), QStringLiteral("org.kde.plasma.userswitcher")};
+    const QStringList partsOfLook = tier == ArchDock::RendererTier::Skinned2D || panelWearsDecoration(candidate, tier, generatedPlatform)
+        ? buttonsAtEnds : QStringList{};
+    // Whether the bar holds a widget other than one each of `parts`, its
+    // launcher, what shows nothing there, and `without`.
+    const auto barHoldsMore = [&](QStringList parts, const QStringList &without) {
         static const QStringList bare{QStringLiteral("org.kde.plasma.kickoff"), QStringLiteral("org.kde.plasma.kicker"),
                                       QStringLiteral("org.kde.plasma.kickerdash"), QStringLiteral("org.kde.plasma.panelspacer"),
                                       QStringLiteral("org.kde.latte.spacer"), QStringLiteral("org.kde.plasma.marginsseparator")};
-        QStringList parts = partsOfLook;
         return candidate.host.edgeHost == QLatin1String("bar")
             && (tier == ArchDock::RendererTier::Procedural2D || tier == ArchDock::RendererTier::Skinned2D)
             && std::any_of(candidate.content.barWidgets.cbegin(), candidate.content.barWidgets.cend(), [&](const QString &widget) {
@@ -1013,9 +1012,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
                    return !plugin.isEmpty() && !bare.contains(plugin) && !without.contains(plugin) && !parts.removeOne(plugin);
                });
     };
-    const bool barShowsWidgets = barHoldsMore({});
+    const bool barShowsWidgets = barHoldsMore(partsOfLook, {});
     // (The two that show applications' own icons have no letters or symbols.)
-    const bool barShowsLetters = barHoldsMore({QStringLiteral("org.kde.plasma.icon"), QStringLiteral("org.kde.plasma.quicklaunch")});
+    const bool barShowsLetters = barHoldsMore(partsOfLook, {QStringLiteral("org.kde.plasma.icon"), QStringLiteral("org.kde.plasma.quicklaunch")});
     const auto glassValue = [&](const char *name, const char *usual) {
         return candidate.surface.parameters3D.value(QLatin1String(name), QLatin1String(usual)).toString();
     };
@@ -1742,6 +1741,9 @@ QVariantList PanelWindow::panelSettingsEditorFields(
             // settings act while there is any, its colour on tinted glass, and
             // a symbol style's while one is chosen, its colour as "custom".
             available = barShowsWidgets;
+            // Only what stands in the bar's row asks for room.
+            if (key == QStringLiteral("barGrows") || key == QStringLiteral("barGlassRoom"))
+                available = barHoldsMore(buttonsAtEnds, {});
             // It grows for the icons that hang from a branch or a vine too.
             if (key == QStringLiteral("barGrows"))
                 available = available || (candidate.host.edgeHost == QLatin1String("bar") && panelWearsDecoration(candidate, tier, generatedPlatform)

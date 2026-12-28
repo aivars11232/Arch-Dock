@@ -33,7 +33,19 @@ Item {
     // Those whose popup is gone and that came after the list was last open.
     property int unread: 0
     property date lastRead: new Date()
+    // How many of those there are in all, for "Clear All" to close.
+    property int clearable: 0
     property bool quiet: false
+    // Popups are held back by a program (a call that shares the screen), which
+    // is not for a bell to end.
+    readonly property bool held: !quiet && server.properties.Inhibited === true
+    PlasmaDBus.Properties {
+        id: server
+        busType: PlasmaDBus.BusType.Session
+        service: "org.freedesktop.Notifications"
+        path: "/org/freedesktop/Notifications"
+        iface: "org.freedesktop.Notifications"
+    }
     // How many bells stand on the bars by themselves, not in a tray.
     property int placed: 0
 
@@ -60,15 +72,19 @@ Item {
     }
     function count() {
         const Roles = NotificationManager.Notifications, now = Date.now()
-        let fresh = 0, next = Infinity
+        let fresh = 0, past = 0, next = Infinity
         for (let row = 0; root.model && row < root.model.rowCount(); ++row) {
             const gone = goneAt(row)
-            if (gone > now)
+            if (gone > now) {
                 next = Math.min(next, gone)
-            else if ((role(row, Roles.UpdatedRole) || role(row, Roles.CreatedRole)) > root.lastRead && kept(row))
-                ++fresh
+            } else if (kept(row)) {
+                ++past
+                if ((role(row, Roles.UpdatedRole) || role(row, Roles.CreatedRole)) > root.lastRead)
+                    ++fresh
+            }
         }
         root.unread = fresh
+        root.clearable = past
         due.stop()
         if (next < Infinity) {
             due.interval = next - now + 200

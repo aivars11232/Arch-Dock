@@ -124,4 +124,22 @@ TestCase {
         wait(5);
         compare(requestSpy.count, 3);
     }
+
+    // What Arch Dock cannot make yet it is asked for again, less often.
+    function test_whatHasToWaitIsAskedForAgain() {
+        const coordinator = createCoordinator({maximumAttempts: 2, waitingInterval: 60});
+        makeReady(coordinator, 37);
+        tryCompare(requestSpy, "count", 1);
+        coordinator.resolved("", true);
+        tryCompare(requestSpy, "count", 2);
+        coordinator.resolved("", true);
+        wait(30);
+        compare(requestSpy.count, 2);
+        tryCompare(requestSpy, "count", 3);
+        coordinator.resolved("", true);
+        tryCompare(requestSpy, "count", 4);
+        coordinator.resolved("bar-1");
+        wait(90);
+        compare(requestSpy.count, 4);
+    }
 }

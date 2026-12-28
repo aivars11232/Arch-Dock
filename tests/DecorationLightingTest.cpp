@@ -1687,7 +1687,7 @@ private slots:
                 const int wide = one.hilt ? 400 : 200, high = 68, first = one.hilt ? 290 : 0;
                 QJsonArray points;
                 for (int n = 0; n <= 40; ++n) points.append(QJsonObject{{"x", 4 + (wide - 8) * n / 40.0}, {"y", high / 2.0}});
-                const QJsonObject path{{"points", points}, {"closed", false}, {"within", true}, {"outward", QJsonObject{{"x", 0}, {"y", -1}}}};
+                const QJsonObject path{{"points", points}, {"closed", false}, {"within", true}, {"atEdge", true}, {"outward", QJsonObject{{"x", 0}, {"y", -1}}}};
                 const auto drawn = [&](const char *name, double value) {
                     QJsonObject choices;
                     if (!one.material.isEmpty()) choices["material"] = one.material;

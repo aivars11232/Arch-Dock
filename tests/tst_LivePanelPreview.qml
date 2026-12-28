@@ -535,7 +535,9 @@ TestCase {
         verify(plain.barHoldsWidgets)
         tryVerify(function() { return plain.drawnThickness > 76 && plain.drawnThickness <= 129 }, 10000)
         plain.panelDefinition = edgeDefinition("bottom", { barWidgets: [power, "dock"] })
-        verify(plain.barHoldsWidgets, "on a plain bar a power button stands on glass")
+        verify(!plain.barHoldsWidgets, "a plain bar has its power button at its end")
+        plain.panelDefinition = edgeDefinition("bottom", { barWidgets: [power, "dock", "w8:org.kde.plasma.lock_logout"] })
+        verify(plain.barHoldsWidgets, "a second one stands in the row")
     }
 
     // A side panel's picture asks for its length; a top or bottom panel's, a

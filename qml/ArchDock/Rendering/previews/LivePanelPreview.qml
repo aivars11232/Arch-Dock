@@ -97,13 +97,13 @@ Item {
     }
     // Whether the bar holds a widget that stands inside its look, as the bar
     // itself tells: not its launcher and spacers, nor the task managers, which
-    // fill what room there is, nor, on a look or a theme, the first power
-    // button and user switcher, which are parts of that.
+    // fill what room there is, nor the first power button and user switcher,
+    // which are parts of the bar.
     readonly property bool barHoldsWidgets: {
         if (!drawsBar)
             return false
         const bare = ["", "kickoff", "kicker", "kickerdash", "panelspacer", "marginsseparator", "taskmanager", "icontasks"]
-        const parts = panelScene.wearsDecoration || panelScene.skinSpansBar ? ["lock_logout", "userswitcher"] : []
+        const parts = ["lock_logout", "userswitcher"]
         return Array.from((panelDefinition || ({})).barWidgets || []).some(function(widget) {
             const name = (String(widget).split(":")[1] || "").split(".").pop(), part = parts.indexOf(name)
             if (part >= 0)

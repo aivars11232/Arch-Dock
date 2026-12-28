@@ -84,9 +84,20 @@ class Server : public QDBusAbstractAdaptor
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
+    Q_PROPERTY(bool Inhibited READ inhibited)
 
 public:
     explicit Server(Desktop *desktop) : QDBusAbstractAdaptor(desktop) {}
+    bool inhibited() const { return held; }
+    void hold(bool holds)
+    {
+        held = holds;
+        QDBusMessage message = QDBusMessage::createSignal(Path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                          QStringLiteral("PropertiesChanged"));
+        message.setArguments({Service, QVariantMap{{QStringLiteral("Inhibited"), holds}}, QStringList{}});
+        static_cast<Desktop *>(parent())->bus.send(message);
+    }
+    bool held = false;
 
 public Q_SLOTS:
     void CloseNotification(uint id) { static_cast<Desktop *>(parent())->closed.append(id); }
@@ -137,7 +148,7 @@ private Q_SLOTS:
     {
         Desktop desktop;
         new Manager(&desktop);
-        new Server(&desktop);
+        auto *server = new Server(&desktop);
         desktop.start();
 
         QQmlEngine engine;
@@ -163,8 +174,19 @@ private Q_SLOTS:
         QTRY_COMPARE(history->rowCount(), 1);
         QTest::qWait(50);
         QCOMPARE(source->property("unread").toInt(), 0);
+        QCOMPARE(source->property("clearable").toInt(), 0);
         desktop.gone(1, 1);
         QTRY_COMPARE(source->property("unread").toInt(), 1);
+        QCOMPARE(source->property("clearable").toInt(), 1);
+
+        // A program that holds the popups back crosses the bell out, which is
+        // no "Do not disturb" of the user's.
+        QVERIFY(!source->property("held").toBool());
+        server->hold(true);
+        QTRY_VERIFY(source->property("held").toBool());
+        QVERIFY(!source->property("quiet").toBool());
+        server->hold(false);
+        QTRY_VERIFY(!source->property("held").toBool());
 
         // The newest stands first; what Plasma keeps out of its history, a
         // little urgent one, is not there.

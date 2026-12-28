@@ -35,7 +35,7 @@ TestCase {
             const along = margin + k / 24 * (long - 2 * margin)
             points.push(down ? { x: thick / 2 - outward.x * toEdge, y: along } : { x: along, y: thick / 2 - outward.y * toEdge })
         }
-        const input = { decoration: id, path: { points: points, closed: false, within: true, outward: outward, bar: formOf(drawn, holds), icon: icon }, slots: slots || [],
+        const input = { decoration: id, path: { points: points, closed: false, within: true, atEdge: true, outward: outward, bar: formOf(drawn, holds), icon: icon }, slots: slots || [],
                         halfWidth: drawn.hung ? drawn.halfWidth : half, ends: 0, fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: choices }
         const text = JSON.stringify(input)
         return { text: text, half: JSON.parse(DecorationJob.prepare(text)).halfWidth, down: down, outward: outward }
@@ -98,6 +98,26 @@ TestCase {
         verify(most(threads) > most(cloth), "the fringe hangs into the screen")
         verify(least(threads) > (least(cloth) + most(cloth)) / 2, "all of it")
         verify(least(knobs) >= -thick / 2 && most(threads) <= thick / 2, "inside the bar")
+    }
+
+    // One only turned to a side, a stand's or a picture's in Panel Studio, is as
+    // it was designed and lit as a free panel is.
+    function test_onlyAtTheEdgeIsALookTurnedToIt() {
+        const made = function(id, atEdge) {
+            const from = asked(id, "bottom", {}), input = JSON.parse(from.text)
+            input.path.atEdge = atEdge
+            return JSON.parse(DecorationJob.sceneText(JSON.stringify(input), -1, from.half))
+        }
+        const high = function(scene, kind) {
+            const list = [].concat.apply([], scene.elements.filter(kind).map(function(e) { return pointsOf(e).map(function(p) { return p[1] }) }))
+            return list.reduce(function(sum, y) { return sum + y }, 0) / list.length
+        }
+        const pole = function(e) { return e.role === "part" }, fringe = function(e) { return e.role === "line" && e.kind === "fringe" }
+        const designed = made("crimson-gold-banner", false), held = made("crimson-gold-banner", true)
+        verify(high(designed, pole) < high(designed, fringe), "the pole above, the fringe below")
+        verify(high(held, pole) > high(held, fringe), "at the bottom edge the other way round")
+        compare(made("alien-vortex", false).light, undefined)
+        compare(made("alien-vortex", true).light, { x: 1, y: -1 })
     }
 
     // The bright streak down a tube of black gloss lies at the screen's edge:
@@ -622,7 +642,7 @@ TestCase {
             readonly property real toEdge: drawn.toEdge
             directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
             path: ({ points: [...Array(25).keys()].map(k => ({ x: testCase.fittingMargin + k / 24 * (long - 2 * testCase.fittingMargin), y: testCase.thick / 2 + toEdge })),
-                     closed: false, within: true, outward: { x: 0, y: -1 }, bar: testCase.formOf(drawn, 0) })
+                     closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 }, bar: testCase.formOf(drawn, 0) })
             halfWidth: drawn.hung ? drawn.halfWidth : 26
             fit: ({ out: testCase.thick / 2 - testCase.fittingMargin + toEdge, in: testCase.thick / 2 - testCase.fittingMargin - toEdge })
             scale: 0.2
@@ -836,7 +856,7 @@ TestCase {
         for (const id of ["spellbook", "gold-leaf-scroll"]) for (const pieces of [both, [both[1]]]) {
             const hold = [120, 170, 900].map(function(length) {
                 const input = JSON.stringify({ decoration: id, slots: [], halfWidth: 14, ends: 0, choices: { hiltPieces: pieces, hiltHold: "together" },
-                    path: { points: [{ x: 4, y: 80 }, { x: length - 4, y: 80 }], closed: false, within: true, outward: { x: 0, y: -1 } }, fit: { out: 76, in: 76 } })
+                    path: { points: [{ x: 4, y: 80 }, { x: length - 4, y: 80 }], closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 } }, fit: { out: 76, in: 76 } })
                 return JSON.parse(DecorationJob.sceneText(input, -1, 60)).buttons.hold
             })
             for (const short of hold.slice(0, 2)) for (const end of ["start", "end"])
@@ -1035,7 +1055,7 @@ TestCase {
                 const outward = { bottom: { x: 0, y: -1 }, top: { x: 0, y: 1 }, left: { x: 1, y: 0 }, right: { x: -1, y: 0 } }[edge]
                 const line = thick / 2 - (side ? outward.x : outward.y) * toEdge, away = toEdge - drawn.iconToEdge
                 for (let k = 0; k <= 24; ++k) points.push(side ? { x: line, y: margin + k * 25 } : { x: margin + k * 25, y: line })
-                const text = JSON.stringify({ decoration: row.id, path: { points: points, closed: false, within: true, outward: outward,
+                const text = JSON.stringify({ decoration: row.id, path: { points: points, closed: false, within: true, atEdge: true, outward: outward,
                                                   bar: Object.assign(formOf(drawn, 0), wider > 1 ? { wider: wider, rise: 2 * (usual.toEdge - usual.iconToEdge) / usual.icon } : {}) }, slots: slots, halfWidth: drawn.halfWidth, ends: 0,
                                               fit: { out: thick / 2 - margin + toEdge, in: thick / 2 - margin - toEdge }, choices: { hiltPieces: [] } })
                 const made = together(JSON.parse(DecorationJob.sceneText(text, -1, drawn.halfWidth)))
@@ -1198,7 +1218,7 @@ TestCase {
         DecorationBaker {
             directory: Qt.resolvedUrl("../qml/ArchDock/Rendering")
             decoration: "ocean-tide"
-            path: ({ points: [{ x: 0, y: 40 }, { x: 160, y: 40 }], closed: false, within: true, outward: { x: 0, y: -1 } })
+            path: ({ points: [{ x: 0, y: 40 }, { x: 160, y: 40 }], closed: false, within: true, atEdge: true, outward: { x: 0, y: -1 } })
             halfWidth: 14
             choices: ({ hiltPieces: testCase.both })
             animated: true

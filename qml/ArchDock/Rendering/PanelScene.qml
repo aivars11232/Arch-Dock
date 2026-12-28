@@ -150,11 +150,23 @@ Item {
                                         { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: hiltPieceList,
                                           icon: 2 * iconSize * layoutScale * lookIconFit / Math.max(1, surfaceSpanThickness) })
         : panelDecoration.length && ["procedural2d", "true3d"].includes(String(resolvedRendererTier))
-        ? (DecorationScene.hiltAsAsked(DecorationCatalogue.decoration(panelDecoration) || null,
-                                       { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: inBar ? hiltPieceList : null })
+        ? (barFit ? hiltAlongBar()
+                  : DecorationScene.hiltAsAsked(DecorationCatalogue.decoration(panelDecoration) || null,
+                                                { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: inBar ? hiltPieceList : null })
            || ({})).hilt || null
         : onPlainBand ? DecorationScene.buttonsOnBand((surfaceBand - 4) / (surfaceBand / 2), 4 / (surfaceBand / 2),
                                                       { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: hiltPieceList }) : null
+    // A decoration in a bar as its picture will be made there (DecorationJob):
+    // the bar is laid out by this until the first picture says.
+    function hiltAlongBar() {
+        const worn = DecorationScene.atEdge(DecorationCatalogue.decoration(panelDecoration) || null, true)
+        const half = surfaceSpanThickness / 2 - DecorationReach.barMargin
+        return DecorationScene.hiltAsAsked(DecorationScene.alongBar(worn, worn && worn.bar ? barForm : null, barFit.halfWidth, []),
+            { hiltEnd: hiltSide, hiltHold: buttonHold, hiltPieces: hiltPieceList, down: verticalLayout,
+              out: { x: screenEdge === "left" ? 1 : screenEdge === "right" ? -1 : 0, y: screenEdge === "top" ? 1 : screenEdge === "bottom" ? -1 : 0 },
+              room: { out: (half + barFit.toEdge) / barFit.halfWidth, in: (half - barFit.toEdge) / barFit.halfWidth },
+              icon: barFit.icon / barFit.halfWidth })
+    }
     // A bar with no decoration and no skin has them on its round ends.
     readonly property bool onPlainBand: inBar && surfaceSpanned && surfaceBand > 8 && !panelDecoration.length
         && String(resolvedRendererTier) === "procedural2d"
@@ -1557,11 +1569,13 @@ Item {
     property var barCuts: []
     readonly property var partedRow: inBar && barCuts && barCuts.length > 0
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath) && ["procedural2d", "skinned2d"].includes(String(resolvedRendererTier))
-        ? LayoutEngine.partedRow(segmentDefinitions, orderedEntries || [], barCuts, String(resolvedRendererTier) === "skinned2d") : null
+        ? LayoutEngine.partedRow(segmentDefinitions, orderedEntries || [], barCuts, String(resolvedRendererTier) === "skinned2d" || !segmentsShow) : null
     readonly property var laidSegments: partedRow ? partedRow.segments : segmentDefinitions
     readonly property var laidEntries: partedRow ? partedRow.entries : orderedEntries
-    readonly property bool segmentedScene: partedRow !== null
-        || resolvedRendererTier === "procedural2d"
+    readonly property bool segmentedScene: partedRow !== null || segmentsShow
+    // Whether the panel's segments are anything else than one plain row,
+    // whatever its one segment is called.
+    readonly property bool segmentsShow: resolvedRendererTier === "procedural2d"
         && ["horizontal", "vertical", "adaptive"].includes(layoutPath)
         && (segmentDefinitions.length > 1 || segmentDefinitions.some(function(segment) {
             return ![undefined, "inherited"].includes(segment.background)
@@ -2586,7 +2600,7 @@ Item {
             if (!rect || rect.x < -1000) continue
             end = Math.max(end, Number(barVertical ? rect.y + rect.height : rect.x + rect.width))
         }
-        return Math.max(0, (barVertical ? height : width) - (isFinite(end) ? end : barGroupsStart + iconSize))
+        return Math.max(0, (barVertical ? height : width) - (isFinite(end) ? end : barGroupsStart + (barEmptyRoom ? iconSize : 0)))
     }
     // How far a decoration reaches past the panel. A bar's panel spans the
     // whole bar and holds the decoration's ends: no reach adds to the scene

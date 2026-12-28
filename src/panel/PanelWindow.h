@@ -416,6 +416,8 @@ public slots:
     QVariantMap openPanelFolderChild(const QString &panelId, const QString &appId,
                                     const QString &childId);
     bool openDockUrl(const QString &url);
+    // The next thing opened may come to the front (DockModel).
+    void giveActivationToken(const QString &token);
     QStringList availableKdeWidgets() const;
     // Makes a panel's Plasma panel where it has none, or puts what it has in
     // order. A panel switched off gets none.
@@ -805,6 +807,11 @@ private:
     QString addBar(const QString &edge, const QString &type, const QVariantMap &keptScreen,
                    bool broughtBack = true, QString *refusal = nullptr);
     QVariantMap addEmptyBar(const QString &edge, int screenIndex);
+    // The refusal of a new panel while an update runs or a profile is being
+    // applied, empty at any other time; the same for one of Plasma's Add Panel
+    // menu, whose panel asks again until it is made: Panel Studio says why once.
+    [[nodiscard]] QVariantMap refusedPanel() const;
+    [[nodiscard]] QVariantMap refusedTemplate(const QString &ownershipToken, const QString &edge);
     // A built-in edge panel its owner removed: hidden, but there before.
     [[nodiscard]] bool builtInPanelRemoved(const QString &panelId) const;
     // Takes away what a panel Arch Dock has no record of left in Plasma: its
@@ -1451,8 +1458,10 @@ private:
     // The removed bars brought back since Arch Dock started: each one's new
     // id, and the id it had (BarRecord::formerId).
     QHash<QString, QString> m_formerBarIds;
-    // The bars made for Plasma's Add Panel menu, by their templates' tokens.
+    // The bars made for Plasma's Add Panel menu, by their templates' tokens,
+    // and the tokens of those Panel Studio told have to wait.
     QHash<QString, QString> m_templateBars;
+    QSet<QString> m_templatesWaiting;
     QTimer m_barWindowsTimer;
     mutable QVariantMap m_installedBarWidgets;
     mutable bool m_installedBarWidgetsRead = false;

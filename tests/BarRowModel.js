@@ -699,6 +699,17 @@
             root.trayAsked = Plasmoid.configuration.TrayOrder.split(";")
             root.partTray()
             is("let go", standing(), "80 0 40 120 160")
+            // On a bar that runs from its end back it follows the pointer too.
+            root.trayAsked = []
+            root.flipped = true
+            root.partTray()
+            root.takeTraySymbol(held, { x: 10, y: 5 })
+            root.dragTraySymbol({ x: 95, y: 5 })
+            is("on its way, running back", standing(), "85 0 40 120 160")
+            root.trayDrag = null
+            root.flipped = false
+            root.trayAsked = Plasmoid.configuration.TrayOrder.split(";")
+            root.partTray()
             // One that has been moved is taken where it stands, and dragged back.
             root.takeTraySymbol(held, { x: 90, y: 5 })
             root.dragTraySymbol({ x: 4, y: 5 })
@@ -719,8 +730,53 @@
             root.takeTraySymbol(held, { x: 90, y: 5 })
             is("drawn out", root.dragTraySymbol({ x: 260, y: 5 }) + " " + root.trayDrag, "false null")
             is("nothing changed by that", standing(), "80 0 40 120 160")
+            // In two rows it goes to the place it is let go on, not to the one
+            // over that.
+            root.trayExpander = icon("", 80, 0, { parent: row })
+            root.trayShifts = []
+            root.trayAsked = []
+            const rows = [icon("a", 0), icon("b", 0, 24), icon("c", 40), icon("d", 40, 24)], two = tray(0, rows, 120)
+            two.applet.mapToItem = (own, x, y) => ({ x: x - own.mapToItem().x, y: y - own.mapToItem().y })
+            for (const own of rows.concat(root.trayExpander)) {
+                own.contains = point => point.x >= 0 && point.x < 40 && point.y >= 0 && point.y < 24
+                const at = own.mapToItem(), shift = () => root.trayShifts.find(one => one.cell === own) || { x: 0, y: 0 }
+                own.mapToItem = () => ({ x: at.x + shift().x, y: at.y + shift().y })
+            }
+            const dropped = function(from, to) {
+                Plasmoid.configuration.TrayOrder = ""
+                root.partTray()
+                root.takeTraySymbol(two, from)
+                root.dragTraySymbol(to)
+                root.letTraySymbolGo()
+                return Plasmoid.configuration.TrayOrder
+            }
+            is("nudged in the second row", dropped({ x: 10, y: 34 }, { x: 14, y: 34 }), "")
+            is("down to the second row", dropped({ x: 10, y: 10 }, { x: 12, y: 36 }), "b;a;c;d")
             is("one not shown keeps its place", TrayOrder.kept(["c", "a"], ["a", "x", "b", "c", "y"]), "c,y,a,x,b")
             is("one that is new stays where Plasma has it", TrayOrder.arranged(["a", "new", "b"], ["b", "gone", "a"]), "b,new,a")
+        }
+        // Which icon each part of a group starts with as the icons change by
+        // themselves: the widget between two icons stays between those.
+        {
+            const follow = function(before, after, cuts, wanted) {
+                const root = { iconsStood: {}, headsWanted: null, groupCuts: cuts, startParts: heads => { root.heads = heads } }
+                const run = new Function("root", "with (root) { return function() {" + body("followIcons")[2] + "\n} }")(root)
+                for (const stood of [before, after]) {
+                    root.dockGroups = Object.keys(stood).map(id => ({ id: id, icons: stood[id] }))
+                    root.heads = {}
+                    if (stood === after && wanted) root.headsWanted = { heads: {}, order: Object.values(before).reduce((all, icons) => all.concat(icons), []).join("\n") }
+                    run()
+                }
+                return JSON.stringify(root.heads)
+            }
+            const meant = function(what, got, right) { if (got !== right) wrong.push(what + ": " + got + " instead of " + right) }
+            meant("an icon that is gone", follow({ m: ["p"], "m~x": ["x", "y"] }, { m: ["p", "y"] }, ["m~x"]), '{"m~x":"y"}')
+            meant("pinned into another segment", follow({ l: ["p"], r: ["w"], "r~x": ["x", "y", "z"] }, { l: ["p", "x"], r: ["w", "y", "z"] }, ["r~x"]), '{"r~x":"y"}')
+            meant("pinned, put before one that stood before it", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"]), '{"m~x":"y"}')
+            meant("pinned, and the only one there", follow({ m: ["p", "w"], "m~x": ["x"] }, { m: ["p"], "m~x": ["x", "w"] }, ["m~x"]), '{"m~x":""}')
+            meant("the same by hand", follow({ m: ["p", "w"], "m~x": ["x", "y"] }, { m: ["p"], "m~x": ["x", "w", "y"] }, ["m~x"], true), "{}")
+            meant("one more before it", follow({ m: ["p"], "m~x": ["x", "y"] }, { m: ["p", "n"], "m~x": ["x", "y"] }, ["m~x"]), "{}")
+            meant("gone with none left", follow({ m: ["p"], "m~x": ["x"] }, { m: ["p"] }, ["m~x"]), "{}")
         }
         // A group without icons that comes first stays first.
         const empty = bar(1920, "group:e;3;6", "6:200", [time, { token: "6", ownAlong: 100 }])

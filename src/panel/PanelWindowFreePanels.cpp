@@ -726,9 +726,8 @@ QVariantMap PanelWindow::createFreePanelFromTemplate(
     int containmentId,
     const QString &ownershipToken)
 {
-    if (ArchDock::Updates::UpdateHold::held())
-        return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return profileRefusedChange();
+    if (const QVariantMap refusal = refusedTemplate(ownershipToken, QStringLiteral("free")); !refusal.isEmpty())
+        return refusal;
 
     ArchDock::FreePanelCreationRequest request;
     request.origin = ArchDock::FreePanelCreationOrigin::TemplateBridge;

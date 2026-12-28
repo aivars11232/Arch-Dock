@@ -932,10 +932,11 @@ void PanelWindow::showNewPanelPage(const QString &edge, const QString &problem)
         QVariant opened;
         QMetaObject::invokeMethod(studio, "openNewPanelPage", Q_RETURN_ARG(QVariant, opened),
                                   Q_ARG(QVariant, edge));
-        if (!problem.isEmpty())
-            studio->setProperty("studioError", problem);
     }
     presentUtilityWindow(studio, m_panelRegistry.activePanelId());
+    // (Opening, it reads its panel anew and takes older words away.)
+    if (studio && !problem.isEmpty())
+        studio->setProperty("studioError", problem);
 }
 
 bool PanelWindow::openKdeWidgetPreview(const QString &panelId, const QString &appletId)

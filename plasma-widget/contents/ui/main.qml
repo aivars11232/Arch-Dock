@@ -100,7 +100,8 @@ PlasmoidItem {
                         ? value[0] : value;
                     bootstrapCoordinator.resolved(
                         transaction && transaction.success === true
-                            ? String(transaction.panelId || "") : "");
+                            ? String(transaction.panelId || "") : "",
+                        Boolean(transaction) && ["update-active", "profile-recovery-or-apply-active"].includes(transaction.errorCode));
                 },
                 function() {
                     bootstrapCoordinator.rejected();

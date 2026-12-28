@@ -302,6 +302,7 @@ Item {
         points: inBar ? barLine : surfacePath.points,
         closed: !inBar && surfacePath.closed === true,
         outward: outward,
+        atEdge: outward !== null,
         // The band's own ends at the path's ends (a bar's), not past them.
         within: inBar,
         bar: barForm,

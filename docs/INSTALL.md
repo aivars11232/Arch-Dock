@@ -183,8 +183,7 @@ whether it is on the desktop.
 **Remove Panel** in a panel's right-click menu takes it off the desktop. Its
 settings are kept: Panel Studio's page for a new panel lists the ten panels
 removed last under **Removed panels**, and **Bring back** adds one again as it
-was. Bottom, Top and Side are only hidden; pick their edge there to show them
-again.
+was. Bottom, Top and Side stand last in that list.
 
 To change a panel, right-click it and choose **Configure Arch Dock…**. Panel
 Studio then edits that panel.

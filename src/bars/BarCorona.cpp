@@ -36,9 +36,10 @@ constexpr const char *TrayGrowsEntry = "archDockTrayGrows";
 // The group in a widget's settings that keeps the icons chosen for its buttons.
 constexpr const char *OwnIconsGroup = "ArchDockIcons";
 constexpr const char *ButtonColoursGroup = "ArchDockColours";
-// How a bar's buttons move, as its settings name it (its main.xml): kept with
-// a bar taken away as its arrangement is.
-constexpr const char *ButtonMovements[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed"};
+// How a bar's buttons move and the order its tray's symbols were dragged to, as
+// its settings name them (its main.xml): kept with a bar taken away as its
+// arrangement is.
+constexpr const char *KeptSettings[] = {"ButtonHover", "ButtonClick", "ButtonOpening", "ButtonSpeed", "TrayOrder"};
 
 // Takes a widget off its bar. For one that is not installed Plasma shows a
 // sign, to which its own way of taking a widget off does nothing.
@@ -259,7 +260,7 @@ void forgetKeptArrangement(const Plasma::Corona *corona, const QString &bar)
     {
         for (const char *entry : {"Order", "Places", "Gaps", "Groups"})
             kept.deleteEntry(entry);
-        for (const char *entry : ButtonMovements)
+        for (const char *entry : KeptSettings)
             kept.deleteEntry(entry);
     }
     if (kept.readEntry(KeptWidgetsList, QStringList()).isEmpty())
@@ -361,20 +362,20 @@ void keepBar(const Plasma::Corona *corona, const Plasma::Containment *containmen
     kept.writeEntry("Gaps", arrangement.gaps);
     kept.writeEntry("Groups", arrangement.groups);
     const KConfigLoader *settings = containment->configScheme();
-    for (const char *entry : ButtonMovements)
+    for (const char *entry : KeptSettings)
         if (const KConfigSkeletonItem *item = settings ? settings->findItemByName(QLatin1String(entry)) : nullptr;
             item && !item->isDefault())
             kept.writeEntry(entry, item->property().toString());
     listKeptBar(corona, bar);
 }
 
-// How the buttons of a bar now made again moved when it was taken away.
-void giveMovements(const Plasma::Corona *corona, const QString &bar, const Plasma::Containment *containment)
+// What of its own settings a bar now made again had when it was taken away.
+void giveSettings(const Plasma::Corona *corona, const QString &bar, const Plasma::Containment *containment)
 {
     const KConfigGroup kept = keptBars(corona).group(bar);
     KConfigLoader *settings = containment->configScheme();
     bool changed = false;
-    for (const char *entry : ButtonMovements)
+    for (const char *entry : KeptSettings)
         if (kept.hasKey(entry) && changeSetting(settings, QLatin1String(entry), kept.readEntry(entry, QString())))
             changed = true;
     if (changed)
@@ -520,7 +521,7 @@ Plasma::Containment *BarCorona::barContainment(const BarRecord &record)
         KConfigGroup settings = found->config();
         settings.writeEntry(BarIdKey, record.id);
         if (!keptAs.isEmpty())
-            giveMovements(this, keptAs, found);
+            giveSettings(this, keptAs, found);
     }
     followRecord(found, record, keptAs);
     // What was kept under another bar's id stays: a saved profile may still

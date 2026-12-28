@@ -19,7 +19,7 @@ Item {
     required property var model
     readonly property string words: "plasma_applet_org.kde.plasma.notifications"
     readonly property var urls: Array.from(model.urls || [])
-    readonly property bool picture: urls.length > 0 && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(String(urls[0]))
+    readonly property bool picture: urls.length > 0 && /^file:.*\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(String(urls[0]))
     readonly property var actions: {
         const names = Array.from(model.actionNames || []), labels = Array.from(model.actionLabels || [])
         const list = names.map((name, k) => ({ name: name, label: String(labels[k] || name) }))

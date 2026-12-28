@@ -15,9 +15,10 @@ PlasmoidItem {
 
     readonly property string words: "plasma_applet_org.kde.plasma.notifications"
     readonly property int unread: Math.min(99, BellSource.unread)
+    readonly property bool crossed: BellSource.quiet || BellSource.held
     // A bell with a place of its own on a bar rings for the trays' too.
     readonly property bool inTray: Boolean(Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading)
-    readonly property int standing: (unread > 0 || BellSource.quiet) && !(inTray && BellSource.placed > 0)
+    readonly property int standing: (unread > 0 || crossed) && !(inTray && BellSource.placed > 0)
         ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
 
     // (A widget in the tray may only hide itself while it is active: it turns
@@ -38,7 +39,7 @@ PlasmoidItem {
         Plasmoid.status = standing
         Plasmoid.setInternalAction("configure", configuring)
     }
-    Plasmoid.icon: (BellSource.quiet ? "notifications-disabled" : unread > 0 ? "notification-active" : "notification-inactive") + "-symbolic"
+    Plasmoid.icon: (crossed ? "notifications-disabled" : unread > 0 ? "notification-active" : "notification-inactive") + "-symbolic"
 
     toolTipSubText: {
         const lines = []
@@ -49,7 +50,8 @@ PlasmoidItem {
         else {
             if (unread === 0)
                 lines.push(i18nd(words, "No unread notifications"))
-            lines.push(i18nd(words, "Middle-click to enter do not disturb mode"))
+            if (!crossed)
+                lines.push(i18nd(words, "Middle-click to enter do not disturb mode"))
         }
         return lines.join("\n")
     }
@@ -64,10 +66,12 @@ PlasmoidItem {
 
     compactRepresentation: BellIcon {
         unread: root.unread
-        quiet: BellSource.quiet
+        quiet: root.crossed
         opened: root.expanded
         onToggled: wasOpen => { root.expanded = !wasOpen }
         onQuietToggled: {
+            if (BellSource.held)
+                return
             const year = new Date()
             year.setFullYear(year.getFullYear() + 1)
             BellSource.setQuiet(BellSource.quiet ? undefined : year)
@@ -80,7 +84,7 @@ PlasmoidItem {
             id: clearing
             text: i18nd(root.words, "Clear All Notifications")
             icon.name: "edit-clear-history"
-            visible: BellSource.history.count > 0
+            visible: BellSource.clearable > 0
             onTriggered: BellSource.clear()
         }
     ]

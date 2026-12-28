@@ -593,8 +593,8 @@ and **Bring back** adds it again. Panel Studio has no button that deletes a
 panel's settings. An edge panel is taken off the
 desktop with Panels > Behavior > Visible or with Remove Panel in its
 right-click menu; one removed with Plasma's own menu is listed under Removed
-panels as well. Bottom, Top and Side are only hidden, and come back with
-their edge on the page for a new panel.
+panels as well. Bottom, Top and Side are only hidden: they stand last in that
+list, whenever they were removed.
 
 A change in Panel Studio shows on the panel on the desktop at once; Apply or
 OK keeps it and Cancel or closing the window drops it. Some changes still

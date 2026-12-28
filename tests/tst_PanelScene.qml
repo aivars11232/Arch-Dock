@@ -1450,6 +1450,37 @@ TestCase {
         compare(JSON.stringify(panel.surfaceDecorationChoices), JSON.stringify(panel.decorationChoices))
     }
 
+    // Until its first picture is made a bar is laid out by how large its buttons
+    // will be on it: guessed otherwise, the bar changed its length once more as
+    // the picture came.
+    function test_aBarsButtonsAreGuessedAsTheyAreDrawn_data() {
+        const rows = []
+        for (const look of ["oak-branch", "birch-branch", "holo-rail", "alien-core", "carina-nebula", "plasma-conduit", "wizard-emerald", "raptor-hull"])
+            for (const edge of ["bottom", "left"]) rows.push({ tag: look + " " + edge, look: look, edge: edge })
+        return rows
+    }
+    function test_aBarsButtonsAreGuessedAsTheyAreDrawn(data) {
+        const down = data.edge === "left"
+        const bar = createScene({ panelDefinition: definition({ panelDecoration: data.look, panelDecorationAnimation: false, iconSize: 48, layout: down ? "vertical" : "horizontal" }),
+            orderedEntries: row(4), surfaceSpanThickness: 90, surfaceSpanBefore: 200, surfaceSpanAfter: 400, screenEdge: data.edge, barVertical: down,
+            hiltPieces: JSON.stringify([{ icon: "start-here-kde", button: false }, { icon: "system-shutdown", button: true }]) })
+        const guessed = bar.buttonHoldsDrawn
+        compare(bar.buttonsDrawn, null)
+        tryVerify(function() { return bar.buttonsDrawn !== null }, 30000)
+        for (const end of ["start", "end"])
+            fuzzyCompare(guessed[end], bar.buttonHoldsDrawn[end], 12, end + ": guessed " + guessed[end] + ", drawn " + bar.buttonHoldsDrawn[end])
+    }
+
+    // Among widgets a dock without an icon keeps no room for one, at the bar's
+    // end neither.
+    function test_aBarOfWidgetsAloneIsAsLongAsTheyAre() {
+        const bar = createScene({ panelDefinition: definition({ iconSize: 52 }), orderedEntries: [], surfaceSpanThickness: 60, barEmptyRoom: false })
+        compare(bar.barGroups[0].length, 0)
+        fuzzyCompare(bar.barRoomAtEnd, bar.width - bar.barGroupsStart, 0.01)
+        bar.barEmptyRoom = true
+        fuzzyCompare(bar.barRoomAtEnd, bar.width - bar.barGroupsStart - bar.iconSize, 0.01)
+    }
+
     // Along a bar it goes over the free room with the pointer and parts the
     // icons it comes to; the bar keeps its length.
     function test_aHiltSlidAlongABar() {
@@ -1541,6 +1572,14 @@ TestCase {
         // Nothing between them any more: one row again.
         bar.barCuts = []
         compare(bar.barGroups.length, 1)
+        // Nor is what its one segment is called of any matter to it.
+        const segment = { id: "segment-1", order: 0, source: "all", background: "inherited", corners: "inherited" }
+        bar.panelDefinition = definition(Object.assign({ segments: [segment] }, data.own || ({})))
+        bar.orderedEntries = row(6).map(function(entry) { return Object.assign({ segmentId: "segment-1" }, entry) })
+        compare(bar.segmentDefinitions.map(function(one) { return one.id }), ["segment-1"])
+        compare(bar.barGroups.map(function(group) { return group.id }), ["main"])
+        bar.barCuts = [part]
+        compare(bar.barGroups.map(function(group) { return group.id }), ["main", part])
         // On a panel that is no bar there is nothing to part.
         const free = createScene({ panelDefinition: definition(), orderedEntries: row(6), barCuts: [part] })
         verify(!free.segmentedScene)

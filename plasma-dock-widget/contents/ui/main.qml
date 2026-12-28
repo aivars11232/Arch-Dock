@@ -24,6 +24,7 @@ PlasmoidItem {
     id: root
 
     DropBackend { id: dropBackend }
+    ClickToken { id: clickToken }
 
     // Start on an Arch Dock that does not answer: a stop asked for earlier
     // (Quit, or an older Arch Dock stopped for its update) ends with the
@@ -108,14 +109,14 @@ PlasmoidItem {
     readonly property real barGroupLead: barScene ? Number(barScene.barGroupsStart || 0) : 0
     property var barGroupPlaces: ({})
     // Set by the bar: the parts its groups of icons have where widgets stand
-    // between them (PanelScene). Told to it: which icon each part starts with
-    // now that one was dragged from one to another ({ <part>: <icon>, "" for
+    // between them (PanelScene). Told to it when one was dragged: which icon
+    // each part now starts with, of those that change ({ <part>: <icon>, "" for
     // none }), and whether that one's place among the icons changes too.
     property var barCuts: []
     signal barPartsStart(var heads, bool ordered)
     function moveAmongParts(movedId, targetId, beforeId) {
         const heads = FreeEntryPolicy.partHeads(barGroups, movedId, targetId, beforeId)
-        if (Object.keys(heads).length > 0)
+        if (beforeId !== null || Object.keys(heads).length > 0)
             barPartsStart(heads, beforeId !== null)
     }
     // Read by the bar: where a blade of light's hilt lies along it ([from, to],
@@ -176,7 +177,7 @@ PlasmoidItem {
                 first = place
         }
         if (!isFinite(first))
-            return -Math.max(0, room - own) / 2
+            return -(room - own) / 2
         // Never before the start of the place: the look's end would reach
         // past the bar and be cut.
         return Math.max(0, first - lead) - (room - own) / 2
@@ -836,6 +837,15 @@ PlasmoidItem {
                 console.warn("Arch Dock D-Bus call failed:", methodName, error.name, error.message);
         });
     }
+    // As callDock, for what a click opens: the program's window may then come
+    // to the front.
+    function callDockToOpen(methodName, parameters, onResolved, onRejected) {
+        clickToken.ask(root.Window.window, function(token) {
+            if (token.length > 0)
+                callDock("giveActivationToken", [token]);
+            callDock(methodName, parameters, onResolved, onRejected);
+        });
+    }
     // The answers the panel shows, as they were sent; empty once the panel
     // has changed what it holds itself.
     property string configurationText: ""
@@ -1041,12 +1051,12 @@ PlasmoidItem {
         if (methodName === "launchDockEntry") {
             // Launch the selected panel entry's desktop file, including a
             // pinned free entry with a separately identified running instance.
-            callDock(methodName, [panelId, appId,
+            callDockToOpen(methodName, [panelId, appId,
                 typeof onOutcome === "string" ? onOutcome : ""], refresh);
             return;
         }
         if (methodName === "openDockEntryWith") {
-            callDock(methodName, [panelId, appId], refresh);
+            callDockToOpen(methodName, [panelId, appId], refresh);
             return;
         }
         if (methodName === "activateDockEntry") {
@@ -1100,8 +1110,8 @@ PlasmoidItem {
         if (ownsEntries) {
             // A pinned desktop entry with a running instance activates that
             // instance through the application model; otherwise Arch Dock
-            // opens the entry's file, which starts an application where this
-            // window could only ask what to open its desktop file with.
+            // opens the entry, where this window could only ask with which
+            // application.
             targetAppId = FreeEntryPolicy.actionAppId(root.entries, appId);
             const targetUrl = targetAppId === appId
                 ? FreeEntryPolicy.openedUrl(root.entries, appId) : "";
@@ -1117,7 +1127,7 @@ PlasmoidItem {
             report("failed", "service-unavailable");
             return;
         }
-        callDock("activateDockEntryOutcome", [targetAppId], function(reply) {
+        callDockToOpen("activateDockEntryOutcome", [targetAppId], function(reply) {
             const value = normalizeReply(reply);
             report(value && value.outcome ? String(value.outcome) : "requested",
                    value && value.reason ? String(value.reason) : "");
@@ -1916,7 +1926,7 @@ PlasmoidItem {
                     && root.sceneInputEnabled && !root.plasmaEditMode
                     && !root.entryDragActive && !root.requestFailed
                 onInteractionAllowedChanged: if (!interactionAllowed) representation.hideFolderExpansion()
-                onChildSelected: childId => root.callDock("openPanelFolderChild",
+                onChildSelected: childId => root.callDockToOpen("openPanelFolderChild",
                     [root.panelId, representation.folderAppId, childId], root.refreshEntries)
             }
             FolderTrackHost {
@@ -1978,7 +1988,7 @@ PlasmoidItem {
                 standsInPanelLook: panelScene.standsWearPanelLook(folderTrack.pedestalSettings)
                 interactionAllowed: folderExpansion.interactionAllowed
                 onInteractionAllowedChanged: if (!interactionAllowed) representation.hideFolderExpansion()
-                onChildSelected: childId => root.callDock("openPanelFolderChild",
+                onChildSelected: childId => root.callDockToOpen("openPanelFolderChild",
                     [root.panelId, representation.folderAppId, childId], root.refreshEntries)
             }
 

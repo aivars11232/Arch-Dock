@@ -102,19 +102,42 @@ QString PanelWindow::createBar(const QString &edge, const QString &type)
 
 QVariantMap PanelWindow::addEmptyPanel(const QString &edge)
 {
-    if (edge.trimmed().toLower() == QLatin1String("free"))
-        return createFreePanel();
+    QVariantMap answer = refusedPanel();
+    if (answer.isEmpty())
+    {
+        if (edge.trimmed().toLower() != QLatin1String("free"))
+            return addEmptyBar(edge, 0);
+        answer = createFreePanel();
+        if (answer.value(QStringLiteral("success")).toBool())
+            return answer;
+        answer.insert(QStringLiteral("message"), tr("Plasma did not add the panel to the desktop. Try again."));
+    }
+    showNewPanelPage(edge, answer.value(QStringLiteral("message")).toString());
+    return answer;
+}
+
+QVariantMap PanelWindow::refusedPanel() const
+{
     if (ArchDock::Updates::UpdateHold::held())
         return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return profileRefusedChange();
-    return addEmptyBar(edge, 0);
+    return profileBusy() ? profileRefusedChange() : QVariantMap{};
+}
+
+QVariantMap PanelWindow::refusedTemplate(const QString &ownershipToken, const QString &edge)
+{
+    const QVariantMap refusal = refusedPanel();
+    if (!refusal.isEmpty() && !m_templatesWaiting.contains(ownershipToken))
+    {
+        m_templatesWaiting.insert(ownershipToken);
+        showNewPanelPage(edge, refusal.value(QStringLiteral("message")).toString());
+    }
+    return refusal;
 }
 
 QVariantMap PanelWindow::createBarFromTemplate(int containmentId, const QString &ownershipToken, const QString &edge)
 {
-    if (ArchDock::Updates::UpdateHold::held())
-        return ArchDock::Updates::UpdateHold::refusedChange();
-    if (profileBusy()) return profileRefusedChange();
+    if (const QVariantMap refusal = refusedTemplate(ownershipToken, edge); !refusal.isEmpty())
+        return refusal;
 
     const QString made = m_templateBars.value(ownershipToken);
     if (!made.isEmpty() && m_panelRegistry.panelIds().contains(made))
@@ -142,11 +165,19 @@ QVariantMap PanelWindow::createBarFromTemplate(int containmentId, const QString 
 
 QVariantMap PanelWindow::addEmptyBar(const QString &edge, int screenIndex)
 {
-    QString refusal;
-    const QString panelId = addBar(edge, QStringLiteral("empty"),
-                                   {{QStringLiteral("screen"), screenIndex},
-                                    {QStringLiteral("screenId"), screenIdForIndex(screenIndex)}},
-                                   false, &refusal);
+    QString refusal, panelId;
+    // A bar comes to stand on the very edge: over a panel there that Plasma
+    // holds for Arch Dock. (Bars make room for each other.)
+    const QList<ArchDock::EdgePanel> panels = edgePanels();
+    if (std::any_of(panels.cbegin(), panels.cend(), [&](const ArchDock::EdgePanel &panel) {
+            return panel.visible && panel.edge == edge.trimmed().toLower() && panel.screenIndex == screenIndex && !barHosted(panel.id);
+        }))
+        refusal = tr("Another panel already stands on the screen's %1 edge. Remove it first.").arg(edge);
+    else
+        panelId = addBar(edge, QStringLiteral("empty"),
+                         {{QStringLiteral("screen"), screenIndex},
+                          {QStringLiteral("screenId"), screenIdForIndex(screenIndex)}},
+                         false, &refusal);
     if (!panelId.isEmpty())
     {
         showPanelSettings(panelId);

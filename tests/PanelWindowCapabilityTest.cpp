@@ -1343,6 +1343,8 @@ private slots:
     void studioFolderShapeRows();
     void edgeFolderPopupsTakeTheirSettings();
     void anEmptyPanelInvitesOnlyTheDropsItTakes();
+    void whatAClickOpensMayComeToTheFront();
+    void aBarsDockStartsWithItsPlace();
     void aDropThatFitsInPartSaysHowManyFit();
     void aPanelThatCannotBecomeABarSaysSo();
     void emptyFreePanelShowsItsBehaviorPage();
@@ -1428,6 +1430,7 @@ private slots:
     void aTrialOverGivesStudioTheSavedPanel();
     void aRemovedPanelLeavesStudio();
     void aBarWidgetRemovedDuringATrialLeavesTheRecordAfterIt();
+    void newFreePanelTrialsAreNoBars();
     void newPanelTrialsOfferTheirBarsVisibilityModes();
     void barWidgetsFollowTheirOperations();
     void studioWidgetsPageEditsTheBar();
@@ -4608,6 +4611,18 @@ void PanelWindowCapabilityTest::aBarsButtonsHaveTheirPlaces()
                 keys << one.toMap().value("key").toString();
         return keys;
     };
+    // On the page itself a power button alone is named so too.
+    QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{power, QStringLiteral("dock")}}}));
+    QVERIFY(apply(bar, {{"panelDecoration", ""}}));
+    popup.reset(opened());
+    QVariant page;
+    QMetaObject::invokeMethod(popup.get(), "panelAppearanceRows", Q_RETURN_ARG(QVariant, page));
+    QStringList ends;
+    for (const QVariant &one : page.value<QJSValue>().toVariant().toList())
+        if (one.toMap().value("key").toString() == side)
+            ends << one.toMap().value("label").toString()
+                 << one.toMap().value("options").toList().value(0).toMap().value("label").toString();
+    QCOMPARE(ends, QStringList({"Power button at", "Right"}));
     const QString rests = QStringLiteral("presentationMode");
     QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, QStringLiteral("dock")}}}));
     QVERIFY(apply(bar, {{"panelDecoration", "oak-branch"}}));
@@ -4774,7 +4789,8 @@ void PanelWindowCapabilityTest::aBarsWidgetsHaveTheirGlassAndLetters()
     // that, and only a second one stands on any.
     const QString power = QStringLiteral("w4:org.kde.plasma.lock_logout"), second = QStringLiteral("w5:org.kde.plasma.lock_logout");
     QVERIFY(registry->updatePanelChecked(bar, {{"barWidgets", QStringList{menu, power, dock}}}));
-    QVERIFY(!shown(bar).isEmpty());
+    // (It stands at the bar's end and asks for no room in its row.)
+    QCOMPARE(shown(bar), QStringList({"barGlass", "barGlassKind", "barGlassShape", "barGlassClearness", "barGlassEdge", "barGlassText", "barSymbolStyle"}));
     QVERIFY(apply(bar, {{"panelDecoration", "wizard-emerald"}}));
     QCOMPARE(shown(bar), none);
     // The icons that hang from a branch make the bar grow without any widget.
@@ -6677,8 +6693,48 @@ void PanelWindowCapabilityTest::addPanelMenuAddsAnEmptyBar()
         window.createBarFromTemplate(90, QStringLiteral("token-90"), QStringLiteral("right"));
     QVERIFY(!refused.value(QStringLiteral("success")).toBool());
     QVERIFY(refused.value(QStringLiteral("message")).toString().contains(QStringLiteral("right edge")));
+    const auto said = [] {
+        for (QWindow *studio : QGuiApplication::allWindows())
+            if (studio->isVisible() && studio->property("studioError").isValid())
+                return studio->property("studioError").toString();
+        return QStringLiteral("(no Panel Studio)");
+    };
+    QCOMPARE(said(), refused.value(QStringLiteral("message")).toString());
     QCOMPARE(desktop.panelWidgets(90), -1);
     QCOMPARE(registry->panelIds().size(), count);
+
+    // Nor on the edge where Plasma holds a panel of Arch Dock's; a bar there
+    // makes room for one more.
+    bus.shell.plasmasEdges.clear();
+    QVERIFY(registry->updatePanelChecked(QStringLiteral("bottom"), {{QStringLiteral("visible"), true}}));
+    QCOMPARE(registry->panelDefinition(QStringLiteral("bottom"))->host.edgeHost, QStringLiteral("plasma"));
+    const QVariantMap taken = window.addEmptyPanel(QStringLiteral("bottom"));
+    QVERIFY(!taken.value(QStringLiteral("success")).toBool());
+    QVERIFY(taken.value(QStringLiteral("message")).toString().contains(QStringLiteral("bottom edge")));
+    QCOMPARE(said(), taken.value(QStringLiteral("message")).toString());
+    QCOMPARE(registry->panelIds().size(), count);
+    QVERIFY(window.addEmptyPanel(QStringLiteral("left")).value(QStringLiteral("success")).toBool());
+
+    // While an update runs its panel stays and asks again, and Panel Studio
+    // opens for it once.
+    order(110, QStringLiteral("top"));
+    const auto closeStudio = [] {
+        for (QWindow *studio : QGuiApplication::allWindows())
+            if (studio->isVisible() && studio->property("studioError").isValid())
+                studio->close();
+    };
+    closeStudio();
+    ArchDock::Updates::UpdateHold::take();
+    const auto release = qScopeGuard([] { ArchDock::Updates::UpdateHold::release(); });
+    const auto ask = [&] { return window.createBarFromTemplate(110, QStringLiteral("token-110"), QStringLiteral("top")); };
+    QCOMPARE(code(ask()), QStringLiteral("update-active"));
+    QCOMPARE(said(), ArchDock::Updates::UpdateHold::refusal());
+    QCOMPARE(desktop.panelWidgets(110), 1);
+    closeStudio();
+    QCOMPARE(code(ask()), QStringLiteral("update-active"));
+    QCOMPARE(said(), QStringLiteral("(no Panel Studio)"));
+    ArchDock::Updates::UpdateHold::release();
+    QVERIFY(ask().value(QStringLiteral("success")).toBool());
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 
@@ -7545,6 +7601,43 @@ void PanelWindowCapabilityTest::aBarWidgetRemovedDuringATrialLeavesTheRecordAfte
     QCOMPARE(removed.first().record.value("barWidgets").toStringList(), (QStringList{"dock", "w4" + clock}));
 }
 
+// A preset tried on a new free panel is edited as a free panel is: with its 3D
+// page, and none of a bar's.
+void PanelWindowCapabilityTest::newFreePanelTrialsAreNoBars()
+{
+    CoverHidingBus bus;
+    if (const QString why = bus.setUp(); !why.isEmpty())
+        QSKIP(qPrintable(why));
+    bus.shell.desktop.emplace();
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml-imports");
+    PanelWindow backend(engine);
+    auto *session = qobject_cast<ArchDock::PresetPreviewSession *>(
+        engine.rootContext()->contextProperty("presetAudition").value<QObject *>());
+    QVERIFY(session);
+    const QVariantMap began = session->beginPreview({{"kind", "panel"}, {"presetId", "circular-blue-ring"},
+        {"panelId", "bottom"}, {"newPanel", true}});
+    QVERIFY2(began.value("success").toBool(), qPrintable(began.value("errorCode").toString()));
+    const auto cancelTrial = qScopeGuard([&] {
+        if (session->active())
+            session->cancel();
+    });
+    QVERIFY(session->status().value("temporary").toBool());
+    QCOMPARE(session->status().value("draftValues").toMap().value("edge").toString(), QStringLiteral("free"));
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../qml/runtime/SettingsPopup.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    std::unique_ptr<QObject> popup(component.createWithInitialProperties({{"selectedPanelId", "bottom"}}));
+    QVERIFY(popup);
+    QVariant answer;
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "loadAuditionEditor", Q_RETURN_ARG(QVariant, answer)));
+    QVERIFY(answer.toBool());
+    QVERIFY(!popup->property("editedPanelIsBar").toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "isNativePanel", Q_RETURN_ARG(QVariant, answer)));
+    QVERIFY(!answer.toBool());
+    QVERIFY(QMetaObject::invokeMethod(popup.get(), "subtabAvailable", Q_RETURN_ARG(QVariant, answer), Q_ARG(QVariant, 1), Q_ARG(QVariant, 10)));
+    QVERIFY(answer.toBool());
+}
+
 // A preset tried on a new panel is tried on one of Arch Dock's bars, before
 // any is on the desktop: its Behavior page offers what such a bar hides with,
 // or, while this Qt cannot hide bars, the orange line in their place, and the
@@ -7581,6 +7674,7 @@ void PanelWindowCapabilityTest::newPanelTrialsOfferTheirBarsVisibilityModes()
     QVariant loaded;
     QVERIFY(QMetaObject::invokeMethod(popup.get(), "loadAuditionEditor", Q_RETURN_ARG(QVariant, loaded)));
     QVERIFY(loaded.toBool());
+    QVERIFY(popup->property("editedPanelIsBar").toBool());
     popup->setProperty("mainTabIndex", 1);
     popup->setProperty("subTabIndex", 3);
     const auto toList = [](const QVariant &value) {
@@ -8824,6 +8918,7 @@ void PanelWindowCapabilityTest::init()
         QStringLiteral("aBarHostThatComesUpAfterTheLastBarIsAskedToQuit"),
         QStringLiteral("theBarsStayWhileTheSavedPanelsCannotBeRead"),
         QStringLiteral("addPanelMenuAddsAnEmptyBar"),
+        QStringLiteral("newFreePanelTrialsAreNoBars"),
         QStringLiteral("aPanelArchDockDoesNotHaveIsRemoved"),
         QStringLiteral("switchedOffPanelsGiveTheirEdgeBack"),
         QStringLiteral("aPanelPlasmaDoesNotRemoveIsHidden"),
@@ -16463,6 +16558,64 @@ void PanelWindowCapabilityTest::anEmptyPanelInvitesOnlyTheDropsItTakes()
         QVERIFY2(alone.first().contains(button), qPrintable(alone.first()));
         QVERIFY2(studio.contains(QStringLiteral("qsTr(\"%1\")").arg(button)), qPrintable(button));
     }
+}
+
+// What a click opens is opened by Arch Dock, with leave of the window that was
+// clicked for the program to come to the front: opened from that window KDE
+// asked with which application, and without leave the program stayed behind.
+void PanelWindowCapabilityTest::whatAClickOpensMayComeToTheFront()
+{
+    const QString applet = sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml"));
+    const auto method = [&applet](const char *name) {
+        return QRegularExpression(QStringLiteral("\\n    function %1\\((.*?\\n    \\})\\n").arg(QLatin1String(name)),
+                                  QRegularExpression::DotMatchesEverythingOption).match(applet).captured(1);
+    };
+    QJSEngine script;
+    const QJSValue called = script.evaluate(QStringLiteral(
+        "(function(registered, token, id) {"
+        "const calls = [], entries = [], panelId = \"bar\", dockService = { registered: registered };"
+        "const root = { Window: { window: {} }, entries: entries };"
+        "const ownsEntries = true, FreeEntryPolicy = { actionAppId: (list, own) => own, openedUrl: (list, own) => own };"
+        "const Qt = { openUrlExternally: url => { calls.push(\"here \" + url); return true; } };"
+        "const clickToken = { ask: (window, given) => given(window === root.Window.window ? token : \"\") };"
+        "function callDock(name, parameters) { calls.push(name + \" \" + parameters.join(\" \")); }"
+        "function refresh() {}"
+        "function callDockToOpen(") + method("callDockToOpen") + QStringLiteral("\nfunction activateEntry(") + method("activateEntry")
+        + QStringLiteral("\nfunction invokeEntry(") + method("invokeEntry")
+        + QStringLiteral("\ninvokeEntry(\"activateDockEntry\", id);"
+        "if (registered) { invokeEntry(\"launchDockEntry\", id); invokeEntry(\"openDockEntryWith\", id); }"
+        "return calls; })"));
+    QVERIFY2(called.isCallable(), qPrintable(called.toString()));
+    const auto calls = [&](bool registered, const QString &token)
+    { return called.call({registered, token, QStringLiteral("file:///a.txt")}).toVariant().toStringList(); };
+    QCOMPARE(calls(true, QStringLiteral("leave")),
+             QStringList({"giveActivationToken leave", "activateDockEntryOutcome file:///a.txt",
+                          "giveActivationToken leave", "launchDockEntry bar file:///a.txt ",
+                          "giveActivationToken leave", "openDockEntryWith bar file:///a.txt"}));
+    QCOMPARE(calls(true, QString()).value(0), QStringLiteral("activateDockEntryOutcome file:///a.txt"));
+    // With no Arch Dock to ask the window opens it itself.
+    QCOMPARE(calls(false, QString()), QStringList{"here file:///a.txt"});
+    QCOMPARE(applet.count(QStringLiteral("root.callDockToOpen(\"openPanelFolderChild\"")), 2);
+}
+
+// A dock without icons starts where its place in the bar does, also where it
+// is longer than that: it would reach past the bar's start and be cut there.
+void PanelWindowCapabilityTest::aBarsDockStartsWithItsPlace()
+{
+    const QRegularExpressionMatch offset = QRegularExpression(
+        QStringLiteral("\\n    (function barSceneOffset\\(.*?\\n    \\})\\n"), QRegularExpression::DotMatchesEverythingOption)
+        .match(sourceText(QStringLiteral("plasma-dock-widget/contents/ui/main.qml")));
+    QVERIFY(offset.hasMatch());
+    QJSEngine script;
+    const QJSValue starts = script.evaluate(QStringLiteral("(function(room, own, lead, at) {"
+        "const barGroups = [{ id: \"main\" }], barGroupPlaces = at < 0 ? {} : { main: at };\n") + offset.captured(1)
+        + QStringLiteral("\nreturn (room - own) / 2 + barSceneOffset(room, own, lead); })"));
+    QVERIFY2(starts.isCallable(), qPrintable(starts.toString()));
+    const auto start = [&](double room, double own, double lead, double at) { return starts.call({room, own, lead, at}).toNumber(); };
+    QCOMPARE(start(108, 154, 40, -1), 0.0);
+    QCOMPARE(start(600, 154, 40, -1), 0.0);
+    QCOMPARE(start(600, 154, 40, 100), 60.0);
+    QCOMPARE(start(108, 154, 40, 10), 0.0);
 }
 
 // Things dropped together are added all or none: with room for some of them

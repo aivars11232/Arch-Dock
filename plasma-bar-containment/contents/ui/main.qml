@@ -87,25 +87,36 @@ ContainmentItem {
     property var headsWanted: null
     // (A moment later: the dock works its groups out from what this sets.)
     onDockGroupsChanged: Qt.callLater(root.followIcons)
-    // With the icon it started with gone, a part starts with the next in it.
-    // One that has none left waits for its icon to come back.
+    // With the icon it started with gone from its segment, or put among those
+    // before it (an application that was pinned), a part starts with the next
+    // in it. One whose icon is gone and that has none left waits for it to come
+    // back.
     function followIcons() {
-        const stand = {}, all = []
+        const stand = {}, all = [], segment = part => String(part).split("~")[0]
+        const within = (stood, part) => Object.keys(stood).filter(one => segment(one) === segment(part)).reduce((icons, one) => icons.concat(stood[one]), [])
         for (const group of dockGroups) {
             stand[group.id] = group.icons || []
             all.push(...stand[group.id])
         }
         if (!all.length)
             return
-        const heads = {}
-        if (headsWanted && headsWanted.order !== all.join("\n")) {
+        const heads = {}, dragged = headsWanted !== null && headsWanted.order !== all.join("\n")
+        if (dragged) {
             Object.assign(heads, headsWanted.heads)
             headsWanted = null
         }
         for (const part of groupCuts) {
-            const next = part in heads || part in stand ? undefined : (iconsStood[part] || []).find(icon => all.includes(icon))
-            if (next !== undefined)
-                heads[part] = next
+            const stood = iconsStood[part] || []
+            if (part in heads || !stood.length)
+                continue
+            const now = within(stand, part), before = within(iconsStood, part)
+            if (!(part in stand)) {
+                const next = stood.find(icon => now.includes(icon))
+                if (next !== undefined)
+                    heads[part] = next
+            } else if (!dragged && before.slice(0, before.indexOf(stood[0])).some(icon => now.indexOf(icon) > now.indexOf(stood[0]))) {
+                heads[part] = stood.slice(1).find(icon => now.includes(icon)) || ""
+            }
         }
         iconsStood = stand
         startParts(heads)
@@ -278,6 +289,7 @@ ContainmentItem {
             const key = place.item === arrow ? "" : order[symbols.indexOf(place)]
             const cell = place.item === arrow ? place : symbols[keys.indexOf(key)]
             return { item: cell.item, key: key, from: place.from, to: place.to, along: place.from - cell.from, across: place.across - cell.across,
+                     middle: place.across + (root.vertical ? cell.item.width : cell.item.height) / 2,
                      alone: root.glass !== "one" && (cell.item === arrow || cell.itemId === root.bellPlugin) }
         })
         const parts = []
@@ -324,11 +336,11 @@ ContainmentItem {
         return true
     }
     function dragTraySymbol(point) {
-        const drag = root.trayDrag, at = root.mapToItem(drag.slot.applet, point.x, point.y), along = root.vertical ? at.y : at.x
+        const drag = root.trayDrag, at = root.mapToItem(drag.slot.applet, point.x, point.y), along = root.vertical ? at.y : at.x, across = root.vertical ? at.x : at.y
         const places = []
         root.trayParts(drag.slot).forEach((part, k) => part.cells.forEach(cell => {
             if (cell.key.length > 0)
-                places.push({ from: cell.from + k * root.trayPartGap, to: cell.to + k * root.trayPartGap })
+                places.push({ from: cell.from + k * root.trayPartGap, to: cell.to + k * root.trayPartGap, middle: cell.middle })
         }))
         const first = places[0], last = places[places.length - 1]
         if (!first || along < first.from - (first.to - first.from) || along > last.to + (last.to - last.from)) {
@@ -336,9 +348,10 @@ ContainmentItem {
             root.partTray()
             return false
         }
-        const away = place => Math.abs(along - (place.from + place.to) / 2)
+        // (It may stand in rows.)
+        const away = place => Math.hypot(along - (place.from + place.to) / 2, across - place.middle)
         const nearest = places.reduce((best, place, k) => away(place) < away(places[best]) ? k : best, 0)
-        root.trayDrag = Object.assign({}, drag, { by: root.along(point) - root.along(drag.pressed), order: TrayOrder.moved(drag.order, drag.key, nearest) })
+        root.trayDrag = Object.assign({}, drag, { by: root.vertical ? point.y - drag.pressed.y : point.x - drag.pressed.x, order: TrayOrder.moved(drag.order, drag.key, nearest) })
         root.pushWidgetPlaces()
         return true
     }

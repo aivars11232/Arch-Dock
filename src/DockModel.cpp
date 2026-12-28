@@ -37,6 +37,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -65,21 +66,6 @@ namespace
             && (!url.isLocalFile() || ArchDock::NetworkDrives::instance().answers(url.toLocalFile()));
     }
 
-    // Starts a KDE opening job that may ask the user something.
-    void startWithDialogs(KJob *job)
-    {
-        // KIO's widget library brings the dialogs once it is loaded; naming its
-        // class here is what links it.
-        KJobUiDelegate *dialogs = KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, nullptr);
-        if (!qobject_cast<KIO::JobUiDelegate *>(dialogs))
-            qWarning() << "Arch Dock cannot ask how to open an address: KDE's dialogs are missing.";
-        job->setUiDelegate(dialogs);
-        QObject::connect(job, &KJob::result, job, [](KJob *result) {
-            if (result->error() && result->error() != KIO::ERR_USER_CANCELED)
-                qWarning() << "Arch Dock could not open an address:" << result->errorText();
-        });
-        job->start();
-    }
 
     bool visibleDesktopAction(const KServiceAction &action)
     {
@@ -425,6 +411,7 @@ bool DockModel::launch(int row)
         return false;
     }
     auto *job = new KIO::ApplicationLauncherJob(service, this);
+    job->setStartupId(takeActivationToken());
     const QString appId = application.appId;
     connect(job, &KJob::result, this, [this, appId](KJob *result)
             {
@@ -699,6 +686,42 @@ QVariantList DockModel::folderEntries(int row) const
 
     return ArchDock::FolderContentModel::snapshot(QUrl::fromLocalFile(path))
         .value(QStringLiteral("entries")).toList();
+}
+
+void DockModel::giveActivationToken(const QString &token)
+{
+    m_activationToken = token.toUtf8();
+    m_activationTokenEnds.setRemainingTime(2000);
+}
+
+QByteArray DockModel::takeActivationToken()
+{
+    const QByteArray token = std::exchange(m_activationToken, {});
+    return m_activationTokenEnds.hasExpired() ? QByteArray{} : token;
+}
+
+void DockModel::startWithDialogs(KJob *job)
+{
+    // KIO's widget library brings the dialogs once it is loaded; naming its
+    // class here is what links it.
+    KJobUiDelegate *dialogs = KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, nullptr);
+    if (!qobject_cast<KIO::JobUiDelegate *>(dialogs))
+        qWarning() << "Arch Dock cannot ask how to open an address: KDE's dialogs are missing.";
+    job->setUiDelegate(dialogs);
+    const QByteArray token = takeActivationToken();
+    if (auto *opening = dynamic_cast<KIO::OpenUrlJob *>(job))
+    {
+        opening->setStartupId(token);
+    }
+    else if (auto *launch = dynamic_cast<KIO::ApplicationLauncherJob *>(job))
+    {
+        launch->setStartupId(token);
+    }
+    connect(job, &KJob::result, job, [](KJob *result) {
+        if (result->error() && result->error() != KIO::ERR_USER_CANCELED)
+            qWarning() << "Arch Dock could not open an address:" << result->errorText();
+    });
+    job->start();
 }
 
 bool DockModel::openUrl(const QUrl &url)
@@ -992,11 +1015,7 @@ bool DockModel::launchDesktopEntry(const QString &desktopPath, const QString &ac
     {
         return false;
     }
-    connect(job, &KJob::result, this, [](KJob *result) {
-        if (result->error())
-            qWarning() << "Arch Dock desktop action failed:" << result->errorText();
-    });
-    job->start();
+    startWithDialogs(job);
     return true;
 }
 

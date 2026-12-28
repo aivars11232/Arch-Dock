@@ -21,6 +21,7 @@ find_package(KF6Service REQUIRED)
 find_package(KF6KIO REQUIRED)
 find_package(KF6GlobalAccel REQUIRED)
 find_package(KF6Notifications REQUIRED)
+find_package(KF6WindowSystem REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -538,8 +539,9 @@ endif()
 qt_add_qml_module(archdock-integration SHARED
   URI ArchDock.Integration VERSION 1.0
   OUTPUT_DIRECTORY "${ARCHDOCK_RENDERING_IMPORT_ROOT}/ArchDock/Integration"
-  SOURCES src/integration/DropBackend.h)
-target_link_libraries(archdock-integration PRIVATE Qt6::Core Qt6::DBus Qt6::Qml)
+  SOURCES src/integration/ClickToken.h src/integration/DropBackend.h)
+target_link_libraries(archdock-integration
+  PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml KF6::WindowSystem)
 target_include_directories(archdock-integration PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/integration")
 set_target_properties(archdock-integration archdock-integrationplugin
   PROPERTIES INSTALL_RPATH "$ORIGIN")
@@ -1932,6 +1934,7 @@ if(BUILD_TESTING)
       aBarHostThatComesUpAfterTheLastBarIsAskedToQuit
       theBarsStayWhileTheSavedPanelsCannotBeRead
       addPanelMenuAddsAnEmptyBar
+      newFreePanelTrialsAreNoBars
       aPanelArchDockDoesNotHaveIsRemoved)
   set_tests_properties(plasma-own-edge-test PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/offscreen-plasma-screen.json;QT_NO_XDG_DESKTOP_PORTAL=1;QT_QPA_PLATFORMTHEME=generic;ARCHDOCK_TEST_PRIVATE_BUS=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-data;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-data/plasma-own-edge-cache")

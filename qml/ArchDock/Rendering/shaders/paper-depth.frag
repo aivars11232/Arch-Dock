@@ -30,15 +30,18 @@ void main()
     vec2 off = p - clamp(p, vec2(radius), size - radius);
     float away = length(off), inside = radius - away;
     vec2 slope = vec2(0.0);
+    // Along the bar and across it from its outer side: one that runs down
+    // is a bottom one turned a quarter clockwise. (How fine the pattern is
+    // read there follows from its unbroken places, not from where it starts
+    // anew, and those steps are taken for every pixel alike.)
+    vec2 at = down > 0.5 ? vec2(qt_TexCoord0.y, 1.0 - qt_TexCoord0.x) : qt_TexCoord0;
+    vec2 place = start + at * repeats, stepX = dFdx(place), stepY = dFdy(place);
     if (edge > 0.5 && away > 0.001) {
         float up = 0.86 * clamp(1.0 - inside / edge, 0.0, 1.0);
         slope = off / away * up / sqrt(1.0 - up * up);
     }
     if (relief > 0.001) {
-        // Along the bar and across it from its outer side: one that runs down
-        // is a bottom one turned a quarter clockwise.
-        vec2 at = down > 0.5 ? vec2(qt_TexCoord0.y, 1.0 - qt_TexCoord0.x) : qt_TexCoord0;
-        vec3 n = texture(normals, fract(start + at * repeats)).xyz * 2.0 - 1.0;
+        vec3 n = textureGrad(normals, fract(place), stepX, stepY).xyz * 2.0 - 1.0;
         vec2 lean = relief * vec2(n.x, -n.y) / max(0.2, n.z);
         // No part of it stands upright: that would be a black or a white dot.
         lean /= sqrt(1.0 + 1.5 * dot(lean, lean));

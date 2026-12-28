@@ -183,9 +183,12 @@ Window {
     // record: the desktop may hold another panel of that number, or none.
     property bool profilePanelBar: false
     // Whether the panel being edited is one of Arch Dock's bars: a profile's
-    // copy by its own record, a new panel a preset is tried on always.
+    // copy by its own record, a new panel a preset is tried on where it is
+    // along an edge.
     readonly property bool editedPanelIsBar: profileMode ? profilePanelBar
-        : barSelected || (auditionActive && auditionStatus.temporary === true)
+        : auditionActive && auditionStatus.temporary === true ? auditionEdge !== "free" : barSelected
+    // Where the panel a preset is tried on is: "free", or its edge.
+    readonly property string auditionEdge: String((auditionStatus.draftValues || ({})).edge || "bottom")
     // Who shows it along its edge, for the preview to draw it so.
     readonly property string editedPanelHost: editedPanelIsBar ? "bar" : "plasma"
     // A saved profile's copy keeps no shared settings; once applied, the dock
@@ -1007,7 +1010,7 @@ Window {
     function isNativePanel() {
         if (profileMode)
             return String(panelValue("edge", profilePanelEdge || "bottom")) !== "free";
-        return String(auditionActive ? panelValue("edge", "bottom") : panelRegistry.panelValue(selectedPanelId, "edge")
+        return String(auditionActive ? auditionEdge : panelRegistry.panelValue(selectedPanelId, "edge")
             || panelValue("edge", "bottom")) !== "free";
     }
     // A panel Plasma holds along an edge: not a free panel, not one of Arch
@@ -1475,6 +1478,9 @@ Window {
             row.logarithmic = true;
         if (descriptor.suffix !== undefined)
             row.suffix = descriptor.suffix;
+        // Which of a bar's launcher and power button it is about (buttonRows).
+        if (descriptor.barButtons !== undefined)
+            row.barButtons = descriptor.barButtons;
         if (descriptor.specialValueText !== undefined)
             row.specialValueText = descriptor.specialValueText;
         return row;

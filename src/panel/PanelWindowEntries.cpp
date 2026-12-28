@@ -1377,16 +1377,17 @@ QVariantMap PanelWindow::openPanelFolderChild(const QString &panelId, const QStr
     auto *job = new KIO::OpenUrlJob(child, this);
     job->setRunExecutables(false);
     job->setShowOpenOrExecuteDialog(false);
-    connect(job, &KJob::result, this, [](KJob *completed) {
-        if (completed->error())
-            qWarning() << "Arch Dock folder document open failed:" << completed->errorText();
-    });
-    job->start();
+    m_dockModel.startWithDialogs(job);
     // Native opening is asynchronous; acceptance is not proof of app startup.
     result[QStringLiteral("success")] = true;
     result[QStringLiteral("status")] = QStringLiteral("accepted");
     result[QStringLiteral("errorCode")] = QString{};
     return result;
+}
+
+void PanelWindow::giveActivationToken(const QString &token)
+{
+    m_dockModel.giveActivationToken(token);
 }
 
 bool PanelWindow::openDockUrl(const QString &urlString)

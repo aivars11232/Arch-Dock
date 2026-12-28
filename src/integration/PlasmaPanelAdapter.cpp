@@ -1599,6 +1599,11 @@ std::optional<QStringList> PlasmaPanelAdapter::edgesOfPlasmasOwnPanels(int plasm
         "panel.currentConfigGroup = ['ArchDock'];"
         "if (String(panel.readConfig('panelId', '')) !== '' ||"
         " String(panel.readConfig('ownerToken', '')) !== '') { continue; }"
+        // One of Plasma's Add Panel menu that waits for Arch Dock goes by itself.
+        "var orders = panel.widgets('org.archdock.control').filter(function(one) {"
+        "one.currentConfigGroup = ['General'];"
+        "return String(one.readConfig('bootstrapToken', '')) !== ''; });"
+        "if (orders.length > 0) { continue; }"
         "var edge = names.indexOf(String(panel.location));"
         "if (edge >= 0) { held |= 1 << edge; }"
         "}"

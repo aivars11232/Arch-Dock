@@ -147,7 +147,7 @@ Node {
         }
         const line = { points: points, closed: closed }
         const at = hiltAt >= 0 ? hiltAt : DecorationScene.hiltAmongIcons(line, iconCentres, hiltBefore)
-        return Object.assign(line, outward ? { outward: outward } : ({}), at >= 0 ? { middleAt: at } : ({}))
+        return Object.assign(line, outward ? { outward: outward, atEdge: true } : ({}), at >= 0 ? { middleAt: at } : ({}))
     }
     readonly property var iconCentres: (iconPoints || []).map(function(p) { return { x: p[0] * unit, y: -p[1] * unit } })
     readonly property var iconPlaces: DecorationScene.slotsOnPath(path, iconCentres)
