@@ -267,18 +267,185 @@ TestCase {
 
     function test_thumbnailCanReceiveItsFirstFrameBeforeReady() {
         const item = popup()
+        verify(!item.pictures)
         item.thumbnailDelegate = thumbnailAdapter
-        tryVerify(function() {
-            const adapter = findChild(item, "thumbnail-two")
-            return adapter !== null && adapter.ready
-        })
+        verify(item.pictures)
         const adapter = findChild(item, "thumbnail-two")
+        verify(adapter !== null && adapter.visible)
         compare(adapter.windowId, "two")
+        const room = Qt.size(adapter.width, adapter.height)
+        tryVerify(function() { return adapter.ready })
         verify(adapter.visible)
-        compare(adapter.width, 72)
+        compare(Qt.size(adapter.width, adapter.height), room, "its room was there before it")
         item.thumbnailDelegate = null
         tryVerify(function() { return findChild(item, "thumbnail-two") === null })
         verify(item.activateWindow("two"))
+    }
+
+    // With pictures the list looks as Plasma's own task manager shows an
+    // application's windows: tiles 16 by 8 grid units and their titles, side
+    // by side, or one below another beside a side edge.
+    function test_picturesStandAsInPlasma_data() {
+        return [{ tag: "side by side", sideBySide: true }, { tag: "one below another", sideBySide: false }]
+    }
+    function test_picturesStandAsInPlasma(data) {
+        const item = popup()
+        item.applicationTitle = "Editor"
+        const windows = rows()
+        windows[0].title = "First document — Editor"
+        item.windows = windows
+        item.sideBySide = data.sideBySide
+        item.selectionShown = false
+        item.thumbnailDelegate = thumbnailAdapter
+        item.width = Qt.binding(function() { return item.implicitWidth })
+        item.height = Qt.binding(function() { return item.implicitHeight })
+        verify(waitForRendering(item))
+        const unit = Kirigami.Units.gridUnit
+        const one = findChild(item, "window-preview-one")
+        const two = findChild(item, "window-preview-two")
+        compare(one.width, 16 * unit)
+        compare(data.sideBySide ? two.x - one.x - one.width : two.y - one.y - one.height, unit)
+        compare(data.sideBySide ? two.y - one.y : two.x - one.x, 0)
+        compare(item.implicitWidth, data.sideBySide ? 33 * unit : 16 * unit)
+        compare(item.implicitHeight, data.sideBySide ? one.height : 2 * one.height + unit)
+
+        for (const id of ["one", "two"]) {
+            const tile = findChild(item, "window-preview-" + id)
+            const picture = findChild(item, "thumbnail-" + id)
+            const place = picture.mapToItem(tile, 0, 0)
+            verify(picture.width > 15 * unit - 1 && picture.width < tile.width, "as wide as its tile")
+            verify(picture.height > 7 * unit - 1, "large enough to see the window, " + picture.height)
+            fuzzyCompare(place.x, tile.width - place.x - picture.width, 0.01)
+            const title = findChild(item, "window-title-" + id)
+            verify(title.mapToItem(tile, 0, title.height).y <= place.y, "the title stands over the picture")
+            const close = findChild(item, "window-close-" + id)
+            verify(close.mapToItem(tile, 0, close.height).y <= place.y, "so do the buttons")
+            verify(close.mapToItem(tile, close.width, 0).x > tile.width - unit, "in the corner")
+            verify(!tile.highlighted, "opened by the pointer it lights no window")
+        }
+        const name = findChild(item, "window-application-one")
+        compare(name.text, "Editor")
+        verify(name.visible && name.opacity === 1)
+        compare(findChild(item, "window-application-two").opacity, 0, "the name stands there once")
+        compare(findChild(item, "window-title-one").text, "First document")
+        verify(findChild(item, "window-title-one").font.bold, "the active one")
+        verify(!findChild(item, "window-title-two").font.bold)
+
+        const picture = findChild(item, "thumbnail-two")
+        mouseClick(picture, picture.width / 2, picture.height / 2)
+        compare(activation.count, 1)
+        compare(activation.signalArguments[0][0], "two")
+        item.selectionShown = true
+        verify(two.highlighted && !one.highlighted)
+    }
+
+    // More pictures than the screen holds: the list ends within it and
+    // scrolls, by the wheel and with the arrow keys.
+    function test_picturesStayOnTheScreen_data() { return test_picturesStandAsInPlasma_data() }
+    function test_picturesStayOnTheScreen(data) {
+        const item = popup()
+        item.thumbnailDelegate = thumbnailAdapter
+        item.sideBySide = data.sideBySide
+        item.screenSize = Qt.size(800, 600)
+        const windows = []
+        for (let index = 0; index < 9; ++index)
+            windows.push({ windowId: "w" + index, title: "Window " + index, active: false,
+                minimized: false, canActivate: true, canMinimize: true, canClose: true })
+        item.windows = windows
+        item.width = Qt.binding(function() { return item.implicitWidth })
+        item.height = Qt.binding(function() { return item.implicitHeight })
+        verify(waitForRendering(item))
+        const list = findChild(item, "windowPreviewList")
+        const along = data.sideBySide ? "contentX" : "contentY"
+        verify(item.width <= 800 && item.height <= 600, item.width + " x " + item.height)
+        verify((data.sideBySide ? item.width : item.height) > 500, "as long as the screen allows")
+        compare(list[along], 0)
+        mouseWheel(list, 60, 60, 0, -240)
+        tryVerify(function() { return list[along] > 0 })
+        if (data.sideBySide) {
+            for (let index = 0; index < 60; ++index)
+                mouseWheel(list, 60, 60, 0, -240)
+            compare(list.contentX, list.contentWidth - list.width, "to its end, and no further")
+        }
+
+        item.forceActiveFocus()
+        tryCompare(item, "activeFocus", true)
+        item.selectedWindowId = "w8"
+        keyClick(data.sideBySide ? Qt.Key_Left : Qt.Key_Up)
+        compare(item.selectedWindowId, "w7")
+        for (let index = 0; index < 7; ++index)
+            keyClick(data.sideBySide ? Qt.Key_Left : Qt.Key_Up)
+        compare(item.selectedWindowId, "w0")
+        tryCompare(list, along, 0)
+        keyClick(data.sideBySide ? Qt.Key_Right : Qt.Key_Down)
+        compare(item.selectedWindowId, "w1")
+    }
+
+    // The application's name stands over the tiles, so its titles go without.
+    function test_tileTitles_data() {
+        return [
+            { tag: "name at the end", name: "Dolphin", title: "Home — Dolphin", shown: "Home" },
+            { tag: "longer name", name: "Firefox", title: "News - today — Mozilla Firefox", shown: "News - today" },
+            { tag: "numbered", name: "Dolphin", title: "Home — Dolphin <2>", shown: "Home <2>" },
+            { tag: "name alone", name: "Kate", title: "Kate", shown: "" },
+            { tag: "another ending", name: "Kate", title: "Letter - March.txt", shown: "Letter - March.txt" },
+            { tag: "no name", name: "", title: "Home — Dolphin", shown: "Home — Dolphin" },
+            { tag: "no title", name: "Kate", title: "", shown: "Untitled window" }
+        ]
+    }
+    function test_tileTitles(data) {
+        const item = popup()
+        item.applicationTitle = data.name
+        compare(item.tileTitle({ title: data.title }), data.shown)
+        // Room for the titles there are: none, one line, or two.
+        const window = rows()[0]
+        window.title = data.title
+        item.windows = [window]
+        compare(item.titleLines, data.shown === "" ? 0 : 1)
+        window.title = "A title that is much too long for one line of a tile and goes on over the next"
+        item.windows = [window]
+        compare(item.titleLines, 2)
+    }
+
+    // Opened by the pointer it is a tooltip, as Plasma's list is: the window
+    // being typed in keeps the keyboard. Opened from the keyboard it takes it.
+    function test_listOpenedByThePointerLeavesTheKeyboard() {
+        const host = createTemporaryObject(hostComponent, testCase, {
+            visualParent: testCase, windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(host.openPreview(false))
+        tryCompare(host, "visible", true)
+        compare(host.type, PlasmaCore.Dialog.Tooltip)
+        verify(!host.mainItem.selectionShown)
+        verify(host.openPreview(true))
+        compare(host.type, PlasmaCore.Dialog.AppletPopup)
+        verify(host.mainItem.selectionShown)
+        host.closePreview()
+        tryCompare(host, "visible", false)
+    }
+
+    // Beside a side edge the pictures stand one below another.
+    function test_hostArrangesThePictures_data() { return test_hostLocations_data() }
+    function test_hostArrangesThePictures(data) {
+        const host = createTemporaryObject(hostComponent, testCase, {
+            visualParent: testCase, panelEdge: data.edge, outwardNormal: data.normal,
+            windowEntries: rows(), anchorHovered: true
+        })
+        verify(host !== null)
+        verify(!host.mainItem.pictures, "none where they cannot be shown")
+        host.thumbnailComponent = thumbnailAdapter
+        host.thumbnailsEnabled = true
+        verify(host.mainItem.pictures, "their room is there before the list shows")
+        compare(host.mainItem.thumbnailDelegate, null, "no picture is asked for until then")
+        compare(host.mainItem.sideBySide, data.normal.x === 0)
+        compare(host.mainItem.screenSize, Qt.size(testCase.Screen.width, testCase.Screen.height))
+        verify(host.openPreview(false))
+        tryCompare(host, "visible", true)
+        verify(host.mainItem.thumbnailDelegate !== null)
+        host.closePreview()
+        tryCompare(host, "visible", false)
+        compare(host.mainItem.thumbnailDelegate, null)
     }
 
     function test_unavailableActivationAndKeyboardDismissal() {

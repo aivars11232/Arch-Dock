@@ -442,6 +442,17 @@ function resolve(styleDefinition, flags, entry, tileSettings, logicalSize, defau
     const style = parameterizedDefinition(sourceStyle, tiles, shape, selectedShape, logicalSize);
     const requestedState = stateId(flags);
     const state = usable ? normalizedState(style, requestedState) : fallbackState(requestedState);
+    // The pointer changes how an icon looks, not the mark under it: a running
+    // application keeps its mark while its icon is pointed at or pressed, as
+    // in Plasma's task manager.
+    if (requestedState === "hover" || requestedState === "pressed") {
+        const rest = copyMap(flags);
+        rest.hover = rest.hovered = rest.pressed = false;
+        const restId = stateId(rest);
+        const restState = usable ? normalizedState(style, restId) : fallbackState(restId);
+        state.indicatorColor = restState.indicatorColor;
+        state.indicatorOpacity = restState.indicatorOpacity;
+    }
     if (tiles.iconOutlineColor)
         state.borderColor = String(tiles.iconOutlineColor);
     if (tiles.iconGlowColor)

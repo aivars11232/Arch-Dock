@@ -22291,8 +22291,8 @@ void PanelWindowCapabilityTest::dockWindowsAndBarPopupsFollowTheirRules()
              QStringLiteral("Binding on gateThickness { when: !root.plasmaEditMode value: root.edgeThickness"),
              QStringLiteral("readonly property bool growthKeptInPanel: !freeSurface "
                             "&& (plasmaPanel !== null ? !dockReachesPastPanel : drawsBarSurface && !reachesPastPanel)"),
-             QStringLiteral("growthRoom: root.growthKeptInPanel "
-                            "? Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross) : 0"),
+             QStringLiteral("growthRoom: root.growthKeptInPanel ? markRoom : 0"),
+             QStringLiteral("markRoom: root.freeSurface ? 0 : Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross)"),
              // A decoration rising past its band, or a skin round icons too
              // large for it, asks Arch Dock for a thicker panel, the band as
              // wide as the thickness set holds it, and the row stands where

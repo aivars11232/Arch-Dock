@@ -636,6 +636,44 @@ TestCase {
         compare(scene.visualState, "running")
     }
 
+    // The mark under a running application tells of the application, not of
+    // the pointer: pointed at or pressed, the icon keeps it as it was, and one
+    // that does not run gets none.
+    function test_runningMarkStaysUnderThePointer() {
+        const running = [{ running: true }, { running: true, minimized: true }, { running: true, active: true },
+                         { running: true, launching: true }, { running: true, urgent: true }]
+        for (const styleId of ["plain-original"].concat(styleIds)) {
+            const scene = createScene(styleId)
+            // In a window of its own: what a TestCase holds is never visible.
+            scene.parent = shapeCaptureWindow.contentItem
+            const mark = scene.indicatorItem
+            for (const flags of running) {
+                clearState(scene)
+                // The mark of an application asking for attention pulses.
+                scene.reducedMotion = true
+                for (const flag in flags)
+                    scene[flag] = true
+                const label = styleId + " " + JSON.stringify(flags)
+                verify(mark.visible && mark.opacity > 0, label)
+                const opacity = mark.opacity
+                const colour = mark.indicatorColor.toString()
+                for (const pointer of ["hovered", "pressed"]) {
+                    scene.hovered = true
+                    scene.pressed = pointer === "pressed"
+                    compare(scene.visualState, flags.urgent ? "urgent" : pointer === "pressed" ? "pressed" : "hover", label)
+                    verify(mark.visible, label + ": gone while " + pointer)
+                    fuzzyCompare(mark.opacity, opacity, 0.001, label + ": " + pointer)
+                    compare(mark.indicatorColor.toString(), colour, label + ": " + pointer)
+                }
+            }
+            clearState(scene)
+            scene.hovered = true
+            verify(!mark.visible, styleId + ": no mark without an application running")
+            scene.pressed = true
+            verify(!mark.visible, styleId + ": nor while it is pressed")
+        }
+    }
+
     function test_allDeclaredStatesRemainLegible() {
         for (let styleIndex = 0; styleIndex < styleIds.length; ++styleIndex) {
             const scene = createScene(styleIds[styleIndex])

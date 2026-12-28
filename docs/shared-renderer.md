@@ -20,8 +20,12 @@ contract.
 ## Window interaction and entry lifetime
 
 TASK-0037 keeps per-window preview content in the host-neutral
-`WindowPreviewPopup`. Its optional thumbnail delegate never replaces the
-usable title list. Selection and capability-filtered minimize, restore and
+`WindowPreviewPopup`. Where the host can show live pictures of the windows
+(`pictures`, a thumbnail delegate) it is laid out as Plasma's own task manager
+lists them: a tile of 16 grid units for each window, title and buttons over an
+8 grid units high picture, side by side, or one below another beside a side
+edge (`sideBySide`). Where it cannot, the same windows are a list of titles
+with the same actions. Selection and capability-filtered minimize, restore and
 close signals carry exact window IDs; the backend revalidates membership and
 capabilities before dispatch. Native desktop actions use KService/KIO.
 
@@ -32,7 +36,9 @@ order changes rebuild the delegates and release removed owners' guards.
 
 The Plasma adapter owns native placement and window roles. DockEntry menus use
 Qt popup windows so thin native panels cannot clip actions. The preview host
-uses Plasma's Wayland AppletPopup role. Native compact-only panels and desktop
+uses Plasma's Wayland AppletPopup role when it is opened from the keyboard and
+its Tooltip role when the pointer opens it, which leaves the keyboard with the
+active window. Native compact-only panels and desktop
 full representations both route through the current visible representation.
 The backend-owned watcher uses a distinct runtime script ID so Plasma/KWin
 configuration reload does not unload it as a disabled installed package.

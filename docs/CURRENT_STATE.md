@@ -1,5 +1,22 @@
 # Arch Dock current state
 
+## What the pointer shows on an application — 2026-12-28 (after 0.1.1-60)
+
+- **The list of an application's windows shows their pictures**, as large and
+  laid out as in Plasma's own task manager (`WindowPreviewPopup.qml`,
+  [shared-renderer.md](shared-renderer.md#window-interaction-and-entry-lifetime)).
+  Before, a picture was 72 by 40 pixels beside the title. Titles go without the
+  application's name, which stands over them once.
+- **It leaves the keyboard alone.** Opened by the pointer it was an
+  `AppletPopup`, which KWin gives the keyboard: typing in the active window
+  stopped as the pointer rested on an icon, and the window counted as not
+  active any more. It is a `Tooltip` now, as Plasma's list is; opened from the
+  menu or with the keyboard it still takes the keys (`WindowPreviewHost.type`).
+- **An icon's running mark stays while the pointer is on it** or presses it
+  (`IconStyleResolver.resolve`, [ICON_STYLE_PACKAGE.md](ICON_STYLE_PACKAGE.md)),
+  and on the panel when the icon grows under the pointer
+  (`DockEntry.markInset`).
+
 ## Release 0.1.1-60 — 28 December 2026
 
 Everything below marked "after 0.1.1-59" is in it. The code was read for bugs

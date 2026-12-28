@@ -4,9 +4,9 @@ import ArchDock.Rendering 1.0
 import org.kde.plasma.core as PlasmaCore
 
 // The popup listing an application's windows when its icon is hovered or
-// opened from the keyboard: live thumbnails where the system provides them,
-// otherwise a list. Choosing one raises that window. It opens on the side of
-// the icon that faces out of the dock.
+// opened from the keyboard: their live pictures where the system provides
+// them, otherwise their titles. Choosing one raises that window. It opens on
+// the side of the icon that faces out of the dock.
 PlasmaCore.Dialog {
     id: root
 
@@ -51,9 +51,12 @@ PlasmaCore.Dialog {
     visualParent: alongEdge ? placementItem : anchorItem
 
     objectName: "windowPreviewHost"
-    // AppletPopup supplies Plasma's Wayland role above the owning dock.
-    // PopupMenu only assigns an X11 type and leaves a Tool below native panels.
-    type: PlasmaCore.Dialog.AppletPopup
+    // Both types supply a Wayland role of Plasma's above the owning dock
+    // (PopupMenu only assigns an X11 type and leaves a Tool below native
+    // panels). Opened by the pointer it is a tooltip, as the list of Plasma's
+    // own task manager is, which leaves the keyboard with the active window;
+    // opened from the keyboard it takes the keys.
+    type: keyboardOpened ? PlasmaCore.Dialog.AppletPopup : PlasmaCore.Dialog.Tooltip
     flags: Qt.Tool | Qt.FramelessWindowHint
     hideOnWindowDeactivate: true
     visible: requested && interactionAllowed && visualParent !== null
@@ -116,7 +119,14 @@ PlasmaCore.Dialog {
         height: implicitHeight
         applicationTitle: root.applicationTitle
         windows: root.windowEntries
-        thumbnailDelegate: root.visible && root.thumbnailsEnabled ? root.thumbnailComponent : null
+        pictures: root.thumbnailsEnabled && root.thumbnailComponent !== null
+        thumbnailDelegate: root.visible && pictures ? root.thumbnailComponent : null
+        // Beside a side edge the windows stand one below another.
+        sideBySide: root.alongWidth
+        selectionShown: root.keyboardOpened
+        screenSize: root.visualParent
+            ? Qt.size(root.visualParent.Screen.width, root.visualParent.Screen.height)
+            : Qt.size(Screen.width, Screen.height)
         onActivateRequested: windowId => {
             root.windowSelected(windowId)
             root.closePreview()

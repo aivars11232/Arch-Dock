@@ -2919,7 +2919,8 @@ PlasmoidItem {
             baseSize: Number(parent.sceneGeometry.iconSize || root.baseCellSize * (Number(parent.sceneRowFit) || 1))
             entryGeometry: parent.sceneGeometry
             magnification: root.magnification
-            growthRoom: root.growthKeptInPanel ? Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross) : 0
+            growthRoom: root.growthKeptInPanel ? markRoom : 0
+            markRoom: root.freeSurface ? 0 : Math.max(1, root.panelCrossSize / 2 - root.rowShiftAcross)
             growthSwell: root.motionScaleHeadroom
             // The hop an icon drawn smaller with its row makes, as much
             // smaller as the icon.

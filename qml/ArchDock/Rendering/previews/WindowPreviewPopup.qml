@@ -1,8 +1,13 @@
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Window
+import org.kde.kirigami as Kirigami
 
-// Shared content only. The host supplies positioning, optional thumbnails,
-// and the action callback; this component never talks to the desktop.
+// Shared content only. The host supplies positioning, optional pictures of
+// the windows, and the action callback; this component never talks to the
+// desktop. With pictures it is laid out as Plasma's own task manager lists
+// windows: a tile for each, its title over its picture, side by side or one
+// below another. Without them it is a list of titles.
 QQC2.Pane {
     id: root
 
@@ -10,15 +15,26 @@ QQC2.Pane {
     property string applicationTitle: ""
     property string selectedWindowId: ""
     property Component thumbnailDelegate: null
+    // Whether the windows' pictures can be shown: tiles leave room for them
+    // before the first one arrives.
+    property bool pictures: thumbnailDelegate !== null
+    property bool sideBySide: true
+    // The arrow keys' window is lit; a list opened by the pointer lights only
+    // what the pointer is on.
+    property bool selectionShown: true
+    // The size of the screen it opens on.
+    property size screenSize: Qt.size(Screen.width, Screen.height)
     readonly property int windowCount: windows ? windows.length : 0
     signal activateRequested(string windowId)
     signal actionRequested(string windowId, string action)
     signal dismissRequested()
 
     objectName: "windowPreviewPopup"
-    implicitWidth: 340
-    implicitHeight: heading.implicitHeight + listHeight + 24
-    padding: 8
+    implicitWidth: pictures ? listWidth : 340
+    implicitHeight: pictures ? listHeight : heading.implicitHeight + listHeight + 24
+    padding: pictures ? 0 : 8
+    // The popup it stands in is its background.
+    background: null
     focus: true
     activeFocusOnTab: true
 
@@ -31,8 +47,48 @@ QQC2.Pane {
     // The list's height comes from its rows' number: the list itself learns
     // of new rows only with the next frame, and the popup is sized before it
     // is shown.
-    readonly property int rowHeight: 52
-    readonly property real listHeight: Math.min(windowRows.count * rowHeight, 320)
+    readonly property int rowHeight: pictures
+        ? inset + Math.max(buttonHeight, heading.implicitHeight + titleLines * titleLineHeight) + pictureHeight
+        : 52
+    // As large as Plasma's.
+    readonly property int tileWidth: Kirigami.Units.gridUnit * 16
+    readonly property int pictureHeight: Kirigami.Units.gridUnit * 8
+    readonly property int inset: Kirigami.Units.smallSpacing * 2
+    readonly property int buttonWidth: pictures ? 32 : 36
+    readonly property int buttonHeight: pictures ? 32 : 40
+    readonly property int tileGap: pictures ? Kirigami.Units.gridUnit : 0
+    readonly property bool alongWidth: pictures && sideBySide
+    readonly property real allTiles: windowRows.count * (alongWidth ? tileWidth : rowHeight)
+        + Math.max(0, windowRows.count - 1) * tileGap
+    readonly property real longest: !pictures ? 320
+        : (alongWidth ? screenSize.width : screenSize.height) - 2 * Kirigami.Units.gridUnit
+    readonly property real listWidth: alongWidth ? Math.min(allTiles, longest) : tileWidth
+    // (Tiles side by side that do not all fit have the scroll bar below them.)
+    readonly property real listHeight: !alongWidth ? Math.min(allTiles, longest)
+        : rowHeight + (allTiles > longest ? acrossBar.height : 0)
+    // Every tile keeps room for as many lines as the longest title takes, up
+    // to two, so that the pictures stand level.
+    readonly property int titleLineHeight: Math.ceil(titleMetrics.lineSpacing)
+    readonly property int titleLines: {
+        const room = tileWidth - 2 * inset - 2 * buttonWidth
+        const lengths = (windows || []).map(window => titleMetrics.advanceWidth(tileTitle(window)))
+        return Math.max(0, ...lengths) === 0 ? 0 : lengths.some(length => length > room) ? 2 : 1
+    }
+    FontMetrics { id: titleMetrics; font: Kirigami.Theme.defaultFont }
+    // A tile's title: the application's name stands over the first tile, so
+    // the title goes without it (" — Dolphin"). The number that tells two
+    // equal titles apart ("<2>") stays.
+    function tileTitle(window) {
+        const title = String(window.title || qsTr("Untitled window"))
+        const name = applicationTitle.toLowerCase()
+        if (!name.length)
+            return title
+        if (title.toLowerCase() === name)
+            return ""
+        const parts = title.match(/^(.*\S)\s+[—–-]\s+(.*?)\s*(<\d+>)?$/)
+        return parts && parts[2].toLowerCase().includes(name)
+            ? parts[1] + (parts[3] ? " " + parts[3] : "") : title
+    }
     function synchronizeRows() {
         const wanted = (windows || []).map(window => String(window.windowId))
         for (let row = windowRows.count - 1; row >= 0; --row) {
@@ -127,6 +183,14 @@ QQC2.Pane {
     }
     Keys.onUpPressed: event => { moveSelection(-1); event.accepted = true }
     Keys.onDownPressed: event => { moveSelection(1); event.accepted = true }
+    Keys.onLeftPressed: event => {
+        event.accepted = alongWidth
+        if (alongWidth) moveSelection(-1)
+    }
+    Keys.onRightPressed: event => {
+        event.accepted = alongWidth
+        if (alongWidth) moveSelection(1)
+    }
     // Tab from the list itself goes to the lit window's buttons, not to the
     // first window's. (From a button on, Tab never comes up to here.)
     Keys.onTabPressed: event => {
@@ -142,12 +206,13 @@ QQC2.Pane {
 
     contentItem: Column {
         spacing: 8
-        QQC2.Label {
+        Kirigami.Heading {
             id: heading
+            level: 3
             width: parent.width
+            visible: !root.pictures
             text: root.applicationTitle
             textFormat: Text.PlainText
-            font.bold: true
             elide: Text.ElideRight
         }
         ListView {
@@ -156,69 +221,92 @@ QQC2.Pane {
             width: parent.width
             height: root.listHeight
             model: root.windowRows
+            orientation: root.alongWidth ? ListView.Horizontal : ListView.Vertical
+            spacing: root.tileGap
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             // The arrows choose among the windows above (moveSelection).
             keyNavigationEnabled: false
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            QQC2.ScrollBar.horizontal: QQC2.ScrollBar { id: acrossBar }
+            // A list that runs across scrolls by the ordinary wheel too.
+            WheelHandler {
+                enabled: root.alongWidth && root.allTiles > root.longest
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    const furthest = windowList.originX + windowList.contentWidth - windowList.width
+                    windowList.contentX = Math.max(windowList.originX, Math.min(furthest,
+                        windowList.contentX - (event.angleDelta.x || event.angleDelta.y)))
+                }
+            }
 
             delegate: QQC2.ItemDelegate {
                 id: row
                 required property string windowId
+                required property int index
                 readonly property var shownWindow: {
                     const index = root.indexForId(windowId)
                     return index < 0 ? ({}) : root.windows[index]
                 }
-                width: windowList.width
+                readonly property color textColor: highlighted || down
+                    ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                width: root.pictures ? root.tileWidth : windowList.width
                 height: root.rowHeight
+                horizontalPadding: root.inset
+                topPadding: root.pictures ? root.inset : 6
+                bottomPadding: root.pictures ? root.inset : 6
                 objectName: "window-preview-" + row.windowId
                 text: String(shownWindow.title || qsTr("Untitled window"))
                     + (shownWindow.minimized ? qsTr(" — Minimized")
                        : shownWindow.active ? qsTr(" — Active") : "")
                 enabled: shownWindow.canActivate === true || shownWindow.canMinimize === true
                     || shownWindow.canClose === true
-                highlighted: row.windowId === root.selectedWindowId
+                highlighted: root.selectionShown && row.windowId === root.selectedWindowId
                 Accessible.name: text
                 onClicked: root.activateWindow(row.windowId)
                 // Reached with Tab it is the one Enter goes to.
                 onActiveFocusChanged: if (activeFocus) root.selectedWindowId = row.windowId
 
-                contentItem: Row {
-                    spacing: 8
-                    Loader {
-                        id: thumbnail
-                        readonly property string thumbnailWindowId: row.windowId
-                        // PipeWire pauses an invisible item. Allow its first
-                        // frame to arrive before reserving thumbnail space.
-                        width: item && item.ready === true ? 72 : 0
-                        height: 40
-                        active: root.visible && root.thumbnailDelegate !== null
-                        sourceComponent: root.thumbnailDelegate
-                        onLoaded: {
-                            if (item && item.windowId !== undefined)
-                                item.windowId = Qt.binding(function() { return thumbnail.thumbnailWindowId })
+                contentItem: Item {
+                    Column {
+                        id: labels
+                        anchors { left: parent.left; right: actionButtons.left }
+                        y: root.pictures ? 0 : (parent.height - height) / 2
+                        Kirigami.Heading {
+                            objectName: "window-application-" + row.windowId
+                            level: 3
+                            width: parent.width
+                            visible: root.pictures
+                            opacity: row.index === 0 ? 1 : 0
+                            text: root.applicationTitle
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: row.textColor
                         }
-                        visible: status === Loader.Ready && item !== null
-                    }
-                    QQC2.Label {
-                        width: Math.max(0, parent.width
-                            - (thumbnail.width > 0 ? thumbnail.width + 8 : 0)
-                            - (actionButtons.visible ? actionButtons.width + 8 : 0))
-                        height: parent.height
-                        text: row.text
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
+                        QQC2.Label {
+                            objectName: "window-title-" + row.windowId
+                            width: parent.width
+                            height: root.pictures ? root.titleLines * root.titleLineHeight : implicitHeight
+                            text: root.pictures ? root.tileTitle(row.shownWindow) : row.text
+                            textFormat: Text.PlainText
+                            wrapMode: root.pictures ? Text.Wrap : Text.NoWrap
+                            maximumLineCount: root.pictures ? 2 : 1
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            color: row.textColor
+                            opacity: root.pictures ? 0.75 : 1
+                            font.bold: root.pictures && root.windowCount > 1 && row.shownWindow.active === true
+                        }
                     }
                     Row {
                         id: actionButtons
-                        height: parent.height
-                        spacing: 2
-                        visible: stateAction.visible || closeAction.visible
+                        anchors.right: parent.right
+                        y: root.pictures ? 0 : (parent.height - height) / 2
+                        spacing: root.pictures ? 0 : 2
                         QQC2.ToolButton {
                             id: stateAction
                             objectName: "window-state-" + row.windowId
-                            width: 36; height: 40
+                            width: root.buttonWidth; height: root.buttonHeight
                             visible: row.shownWindow.canMinimize === true
                             icon.name: row.shownWindow.minimized ? "window-restore" : "window-minimize"
                             text: row.shownWindow.minimized ? qsTr("Restore") : qsTr("Minimize")
@@ -236,7 +324,7 @@ QQC2.Pane {
                         QQC2.ToolButton {
                             id: closeAction
                             objectName: "window-close-" + row.windowId
-                            width: 36; height: 40
+                            width: root.buttonWidth; height: root.buttonHeight
                             visible: row.shownWindow.canClose === true
                             icon.name: "window-close"
                             text: qsTr("Close")
@@ -248,6 +336,20 @@ QQC2.Pane {
                             onActiveFocusChanged: if (activeFocus) root.selectedWindowId = row.windowId
                             Keys.onReturnPressed: clicked()
                             Keys.onEnterPressed: clicked()
+                        }
+                    }
+                    Loader {
+                        id: thumbnail
+                        readonly property string thumbnailWindowId: row.windowId
+                        // It is shown from the start: PipeWire pauses an
+                        // invisible item, whose first frame would never come.
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: root.pictureHeight - 2 * root.inset
+                        active: root.visible && root.thumbnailDelegate !== null
+                        sourceComponent: root.thumbnailDelegate
+                        onLoaded: {
+                            if (item && item.windowId !== undefined)
+                                item.windowId = Qt.binding(function() { return thumbnail.thumbnailWindowId })
                         }
                     }
                 }

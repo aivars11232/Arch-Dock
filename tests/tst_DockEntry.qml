@@ -408,6 +408,55 @@ TestCase {
         compare(item.iconVisualState, "edit")
     }
 
+    // An application's mark stays under its icon while the pointer is on it
+    // and while it is pressed; an icon whose application is closed has none.
+    function test_runningMarkStaysUnderThePointer() {
+        const item = createHostedEntry({ entry: entry({ running: true }) })
+        const mark = item.meshVisualItem.indicatorItem
+        tryVerify(() => mark.visible)
+        mouseMove(item, 30, 30)
+        tryCompare(item, "iconVisualState", "hover")
+        verify(mark.visible, "under the pointer")
+        compare(mark.opacity, 1)
+        mousePress(item, 30, 30)
+        tryCompare(item, "iconVisualState", "pressed")
+        verify(mark.visible, "while it is pressed")
+        compare(mark.opacity, 1)
+        mouseRelease(item, 30, 30)
+        item.entry = entry()
+        verify(!mark.visible, "nothing runs")
+    }
+
+    // A magnified icon may reach past the screen's edge; the mark under it
+    // stops at its panel's outer side, on every edge, and stands where it
+    // always did while the icon is at rest or the panel is a free one.
+    function test_runningMarkStaysOnThePanelWhenItsIconGrows() {
+        // How far the mark's outer side lies from the icon's middle.
+        const reach = function(item, edge) {
+            const mark = item.meshVisualItem.indicatorItem
+            const box = mark.mapToItem(item, 0, 0, mark.width, mark.height)
+            return edge === "bottom" ? box.y + box.height - 30 : edge === "top" ? 30 - box.y
+                : edge === "right" ? box.x + box.width - 30 : 30 - box.x
+        }
+        for (const edge of ["bottom", "top", "left", "right"]) {
+            const item = createHostedEntry({ entry: entry({ running: true }), magnification: 1.65,
+                                             vertical: edge === "left" || edge === "right", screenEdge: edge })
+            compare(item.baseSize, 60)
+            fuzzyCompare(reach(item, edge), 30, 0.01, edge + ": at the cell's edge at rest")
+            item.hoveredIndex = 1
+            fuzzyCompare(item.visualScale, 1.65, 0.001)
+            fuzzyCompare(reach(item, edge), 49.5, 0.01, edge + ": it grows with its icon")
+            item.markRoom = 38
+            fuzzyCompare(item.visualScale, 1.65, 0.001, "the icon grows as before")
+            fuzzyCompare(reach(item, edge), 38, 0.01, edge + ": not past the panel")
+            // A cell as large as its panel is thick.
+            item.markRoom = 26
+            fuzzyCompare(reach(item, edge), 30, 0.01, edge + ": no nearer than at rest")
+            item.hoveredIndex = -1
+            fuzzyCompare(reach(item, edge), 30, 0.01, edge + ": at rest again")
+        }
+    }
+
     // The panel's being seen reaches the icon, whose holograms rest while
     // it is not; the entry's own motion follows sceneVisible as before.
     function test_panelShownIsForwardedToTheIcon() {

@@ -212,6 +212,9 @@ Item {
     property string standAppearance: appearance
     property bool showReflection: false
     property bool showIndicator: true
+    // How far the running mark is drawn in from the screen edge it stands
+    // toward, in this scene's own units (DockEntry.markInset).
+    property real markInset: 0
     property bool vertical: false
     property bool hovered: false
     property bool pressed: false
@@ -1875,7 +1878,9 @@ Item {
                 },
                 Translate {
                     x: root.resolvedIndicatorMotion.x
+                        + (!root.vertical ? 0 : root.screenEdge === "right" ? -root.markInset : root.markInset)
                     y: root.resolvedIndicatorMotion.y
+                        + (root.vertical ? 0 : root.screenEdge === "top" ? root.markInset : -root.markInset)
                 }
             ]
         }

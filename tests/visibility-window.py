@@ -5888,16 +5888,19 @@ def run_interaction_matrix(free_panel):
                     return samples[-1] if all(abs(a - b) <= 1 for a, b in zip(*samples)) else None
                 return wait_for(settled, f"the window icon on the {edge} edge settled")
 
-            def measure_list(edge, centre, label):
+            # Opened by the pointer the list is a tooltip to the compositor, a
+            # popup as a menu is one; opened from the menu it is a window
+            # that takes the keyboard.
+            def measure_list(edge, centre, label, hovered=False):
                 def placed():
                     state = popup("bottom")
                     if not state.get("visible") or len(state.get("windows", [])) != 2:
                         return None
-                    first = native_point(state["rect"][2:], [0, 0],
+                    first = native_point(state["rect"][2:], [0, 0], hovered,
                                          current_target=lambda: (popup("bottom")["rect"][2:], [0, 0]))
                     time.sleep(0.15)
                     pump()
-                    second = native_point(popup("bottom")["rect"][2:], [0, 0],
+                    second = native_point(popup("bottom")["rect"][2:], [0, 0], hovered,
                                           current_target=lambda: (popup("bottom")["rect"][2:], [0, 0]))
                     if any(abs(a - b) > 1 for a, b in zip(first, second)):
                         return None
@@ -5921,6 +5924,9 @@ def run_interaction_matrix(free_panel):
                 records.append({"case": label, "offset": round(offset, 1), "listSize": size,
                                 "oldRuleApplies": abs(offset) <= size / 2 - 12,
                                 "onIcon": abs(middle - centre[axis]) <= 3, "outward": outward,
+                                "leavesKeyboard": not hovered or any(
+                                    window["active"] and window["app"] == "org.archdock.visibilityfixture"
+                                    for window in kwin_geometry()["windows"]),
                                 "list": [left, top, width, height], "icon": centre,
                                 "location": state.get("location"), "edge": state.get("edge"),
                                 "normal": state.get("normal")})
@@ -5989,7 +5995,7 @@ def run_interaction_matrix(free_panel):
                         current = entry("bottom")
                         motion(native_point(current["hostSize"], current["inputPoint"], edge="bottom",
                             current_target=lambda: (entry("bottom")["hostSize"], entry("bottom")["inputPoint"])))
-                        measure_list(edge, centre, label + ", by hover")
+                        measure_list(edge, centre, label + ", by hover", True)
                         motion([320, 100])
                         wait_for(lambda: not popup("bottom").get("visible"), f"{label}: hover list closed")
             names = set(fixtures)
@@ -6005,9 +6011,10 @@ def run_interaction_matrix(free_panel):
             # Along the edge every list is held to its icon, and across it
             # every list opens on the desktop side of its panel, on all four
             # edges (each panel's icons take their outward side from its real
-            # screen edge).
+            # screen edge). A list the pointer opened leaves the keyboard with
+            # the active window.
             assert len(records) == 9 and all(r["oldRuleApplies"] and r["onIcon"] and r["outward"]
-                                             for r in records), json.dumps(records)
+                                             and r["leavesKeyboard"] for r in records), json.dumps(records)
             print("PASS: window lists stay on their icons near the screen's middle on all four edges, in the panel "
                   "and in the see-through window, opened from the menu and by hover", flush=True)
 

@@ -170,6 +170,14 @@ Item {
         : magnification
     readonly property real hoverScale: MotionChannels.magnificationScale(
         shownMagnification, influence)
+    // How far an edge panel reaches from its icons' middle toward the
+    // screen's edge (0: no limit). A magnified icon may grow past that edge;
+    // the mark under it stops there, or it would be drawn off the screen.
+    property real markRoom: 0
+    readonly property real markGrowth: magnificationLayer.scale * iconMotion.scale
+        * (vertical ? iconMotion.scaleX : iconMotion.scaleY)
+    readonly property real markInset: markRoom > 0 && markGrowth > 1
+        ? Math.max(0, baseSize / 2 - Math.max(baseSize / 2, markRoom) / markGrowth) : 0
     property bool clickPulse: false
     property bool dragging: false
     // The icons of this panel, this one too. The panel's scene holds each in
@@ -562,6 +570,7 @@ Item {
                 windowCount: Math.max(1, root.entry.windowCount || 1)
                 showReflection: root.showReflection
                 showIndicator: root.showIndicator
+                markInset: root.markInset
                 reducedMotion: root.reducedMotion
                 shown: root.panelShown
                 meshVisualActive: root.meshVisualActive

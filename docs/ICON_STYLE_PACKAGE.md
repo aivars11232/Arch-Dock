@@ -157,6 +157,10 @@ edit > disabled > drop > urgent > pressed > hover > launching > active
      > minimized > running > normal
 ```
 
+The running indicator does not follow the pointer: in `hover` and `pressed`
+its colour and opacity are those of the state the icon has without the
+pointer. Both states still declare the two fields.
+
 Reduced-motion policy remains host-owned. A style declares supported animation
 capability names but cannot execute code or disable reduced motion.
 
