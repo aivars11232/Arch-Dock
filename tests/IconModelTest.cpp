@@ -346,6 +346,76 @@ private slots:
         QVERIFY(fail.remove());
     }
 
+    // An icon on a flat panel wearing its object. Drawn in software, where
+    // there is no 3D, its flat picture stays; a hover that shrinks the
+    // picture lays the object anew and takes no other picture for it; and
+    // on a finer screen the light it is made of as a hologram is as strong.
+    void aFlatIconWearsItsObject()
+    {
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(ARCHDOCK_RENDERING_IMPORT_ROOT));
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import ArchDock.Rendering 1.0
+            IconScene {
+                logicalSize: 64
+                solidOnFlat: true
+                solidDepth: 0.5
+                solidRelief: "modelled"
+                reducedMotion: true
+                readonly property string kind: solidMesh ? String(solidMesh.kind) : ""
+                readonly property real pictureScale: glyphItem.scale
+                iconStyleDefinition: ({
+                    format: "org.archdock.icon-style", version: 1, id: "shrinks", valid: true, loadable: true,
+                    glyphPolicy: { mode: "original", compatibleOnly: true },
+                    layers: { rear: [], base: [], front: [] }, assetPaths: ({}),
+                    states: [{ id: "normal", glyphOpacity: 1, glyphScale: 1 },
+                             { id: "hover", glyphOpacity: 1, glyphScale: 0.8 }] })
+            }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(96, 96);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.rendererInterface()->graphicsApi(), QSGRendererInterface::Software);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("iconSource"),
+             QUrl::fromLocalFile(picture(QStringLiteral("violet.png"), Qt::magenta)).toString()}}));
+        auto *item = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        const auto taken = [&object] { return object->property("solidPictureUrl").toString(); };
+        QTRY_COMPARE_WITH_TIMEOUT(object->property("kind").toString(), QStringLiteral("modelled"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!taken().isEmpty(), 5000);
+        QTest::qWait(300);
+
+        auto *loader = item->findChild<QQuickItem *>(QStringLiteral("flat-icon-solid-view"));
+        auto *solid = item->findChild<QQuickItem *>(QStringLiteral("icon-layer-solid"));
+        QVERIFY(loader && solid);
+        QVERIFY(!object->property("flatSolidShown").toBool());
+        QVERIFY(!solid->isVisible());
+
+        const QString resting = taken();
+        QVERIFY(object->setProperty("hovered", true));
+        QTRY_COMPARE(object->property("pictureScale").toDouble(), 0.8);
+        QTest::qWait(500);
+        QCOMPARE(object->property("kind").toString(), QStringLiteral("modelled"));
+        QCOMPARE(taken(), resting);
+
+        auto *view = qvariant_cast<QQuickItem *>(loader->property("item"));
+        if (!view)
+            QSKIP("built without Qt Quick 3D");
+        auto *model = view->findChild<QObject *>(QStringLiteral("flat-icon-solid"));
+        QVERIFY(model);
+        auto *light = qvariant_cast<QObject *>(model->property("objectHologramMaterial"));
+        QVERIFY(light);
+        QCOMPARE(view->property("finerPixels").toDouble(), 1.0);
+        QVERIFY(view->setProperty("finerPixels", 2.0));
+        QCOMPARE(light->property("finerPixels").toDouble(), 2.0);
+    }
+
     // A picture cut into a solid (IconCutter) comes from the decorations'
     // thread, wears the picture, and is at hand when asked for again.
     void aPictureIsCutOffThePanelsThread()

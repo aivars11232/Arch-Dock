@@ -20,6 +20,9 @@ Item {
     id: root
 
     property var entry: ({})
+    // Drawn in software there are no shaders, and an item with an effect would
+    // not be seen at all: everything is drawn without its effect.
+    readonly property bool shaded: GraphicsInfo.api !== GraphicsInfo.Software
     property var iconStyleDefinition: ({})
     property var tileSettings: ({})
     readonly property bool customTileActive: tileSettings.iconTileMode === "custom"
@@ -496,14 +499,14 @@ Item {
     // The same solid on a flat panel (Icons > 3D): drawn in a small 3D view
     // of its own in the picture's place, turned by Icon turn and lit as
     // Icon lighting says; a hologram icon's solid made of light, a 3D
-    // hologram, not its flat picture made light. Without Qt Quick 3D the
-    // flat picture stays.
+    // hologram, not its flat picture made light. Without Qt Quick 3D, or
+    // drawn in software, the flat picture stays.
     property bool solidOnFlat: false
     property real solidTurn: 15
     property real solidLighting: 0.5
     readonly property bool flatSolidWanted: solidOnFlat && !meshVisualActive && solidDepth > 0
     readonly property bool flatSolidShown: flatSolidWanted && solidMesh !== null && solidPictureUrl.length > 0
-        && flatSolidLoader.status === Loader.Ready
+        && flatSolidLoader.status === Loader.Ready && shaded
     // The picture a flat panel's solid wears: a copy of the icon's picture
     // saved among the session's passing files (one per picture as drawn,
     // written over) and loaded by the 3D view as an ordinary picture. Qt Quick 3D
@@ -651,7 +654,9 @@ Item {
         id: solidModel
         iconSource: root.solidWanted && root.solidRelief === "modelled" ? root.resolvedIconSource : ""
         frame: root.solidPictureFrame
-        onModelled: if (root.solidWanted) root.refreshSolid()
+        // (Laid anew for a hover's smaller picture it is the same object, still
+        // shown: no other picture is needed for it.)
+        onModelled: if (root.solidWanted && !(ready && root.solidMesh === solidModel)) root.refreshSolid()
     }
     onSolidWantedChanged: refreshSolid()
     onResolvedIconSourceChanged: if (solidWanted) refreshSolid()
@@ -1014,7 +1019,7 @@ Item {
                 objectName: "icon-pedestal-body"
                 anchors.fill: parent
                 layer.enabled: root.standHologramDrawn && pedestalLayer.wearsPiece
-                layer.effect: standHologramEffect
+                layer.effect: root.shaded ? standHologramEffect : null
             Canvas {
                 id: pedestalCanvas
                 objectName: "icon-pedestal-canvas"
@@ -1024,7 +1029,7 @@ Item {
                 // glow round it (one wearing the panel's decoration as one
                 // with it: standBody).
                 layer.enabled: root.standHologramDrawn ? !pedestalLayer.wearsPiece : pedestalLayer.glowStrength > 0
-                layer.effect: root.standHologramDrawn ? standHologramEffect : standGlowEffect
+                layer.effect: !root.shaded ? null : root.standHologramDrawn ? standHologramEffect : standGlowEffect
                 Component {
                     id: standGlowEffect
 
@@ -1417,10 +1422,15 @@ Item {
             objectName: "icon-tile-glow"
             anchors.fill: parent
             layer.enabled: root.tileGlowActive
-            layer.effect: GlowEffect {
-                glowColor: root.tileGlowColour
-                intensity: root.tileGlow
-                reach: root.tileGlowReach
+            layer.effect: root.shaded ? tileGlowEffect : null
+            Component {
+                id: tileGlowEffect
+
+                GlowEffect {
+                    glowColor: root.tileGlowColour
+                    intensity: root.tileGlow
+                    reach: root.tileGlowReach
+                }
             }
 
             Item {
@@ -1453,9 +1463,14 @@ Item {
                 // declared and its source loaded.
                 layer.enabled: root.styleMaskActive
                     && styleMaskImage.status === Image.Ready
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: styleMaskImage
+                layer.effect: root.shaded ? styleMaskEffect : null
+                Component {
+                    id: styleMaskEffect
+
+                    MultiEffect {
+                        maskEnabled: true
+                        maskSource: styleMaskImage
+                    }
                 }
 
                 IconStyle2D {
@@ -1571,10 +1586,15 @@ Item {
             // panel draws its own round the picture it shows; a solid on a
             // flat panel wears it round the solid.
             layer.enabled: root.iconGlowActive && !root.flatSolidShown
-            layer.effect: GlowEffect {
-                glowColor: root.iconGlowColour
-                intensity: root.iconGlow
-                reach: root.iconGlowReach
+            layer.effect: root.shaded ? iconGlowEffect : null
+            Component {
+                id: iconGlowEffect
+
+                GlowEffect {
+                    glowColor: root.iconGlowColour
+                    intensity: root.iconGlow
+                    reach: root.iconGlowReach
+                }
             }
             opacity: root.resolvedGlyphMotion.opacity
             transform: [
@@ -1647,9 +1667,14 @@ Item {
                 // MultiEffect is instantiated only when a tint is requested.
                 layer.enabled: root.glyphTreatment === "tinted"
                     && root.glyphTint.length > 0
-                layer.effect: MultiEffect {
-                    colorization: 1
-                    colorizationColor: root.glyphTint
+                layer.effect: root.shaded ? glyphTintEffect : null
+                Component {
+                    id: glyphTintEffect
+
+                    MultiEffect {
+                        colorization: 1
+                        colorizationColor: root.glyphTint
+                    }
                 }
             }
 
@@ -1707,11 +1732,7 @@ Item {
             anchors.fill: parent
             visible: root.flatSolidShown
             layer.enabled: root.iconGlowActive && root.flatSolidShown
-            layer.effect: GlowEffect {
-                glowColor: root.iconGlowColour
-                intensity: root.iconGlow
-                reach: root.iconGlowReach
-            }
+            layer.effect: root.shaded ? iconGlowEffect : null
             opacity: root.resolvedGlyphMotion.opacity
             transform: [
                 Scale {
@@ -2009,13 +2030,14 @@ Item {
     }
 
     // The icon's picture for its hologram: taken from the glyph layer, which
-    // it hides, at the screen's own resolution.
+    // it hides, at the screen's own resolution. (Drawn in software it stays
+    // as it is: a layer something takes its picture from is not drawn then.)
     ShaderEffectSource {
         id: hologramSource
 
         readonly property int pixels: Math.max(16, Math.min(512,
             Math.ceil(root.logicalSize * Math.max(1, Screen.devicePixelRatio))))
-        sourceItem: root.hologramDrawn ? glyphLayer : null
+        sourceItem: root.hologramDrawn && root.shaded ? glyphLayer : null
         hideSource: root.hologramDrawn
         live: true
         visible: false

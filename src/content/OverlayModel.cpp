@@ -1,5 +1,6 @@
-// OverlayModel: badge, progress and short status updates applications send
-// (the Unity launcher API on D-Bus), kept per application for a few minutes.
+// OverlayModel: badge, progress and attention applications tell of (the Unity
+// launcher API on D-Bus), kept as long as the program that told them runs, and
+// Arch Dock's own short messages about an application.
 #include "OverlayModel.h"
 
 #include "../model/IconEntryIdentity.h"
@@ -104,9 +105,7 @@ bool OverlayModel::ingest(const QString &sender, const QString &desktopId,
         return false;
     auto &entry = m_sources[sender][id];
     for (auto it = accepted.cbegin(); it != accepted.cend(); ++it)
-        entry.values.insert(it.key(), it.value());
-    entry.updated = now;
-    if (!m_expiry.isActive()) m_expiry.start();
+        entry.insert(it.key(), {it.value(), now});
     scheduleChange();
     // Ownership tracking must stay active even while rendering is concealed.
     const auto watchers = findChildren<QDBusServiceWatcher *>();
@@ -130,30 +129,18 @@ void OverlayModel::setPublishing(bool enabled)
 void OverlayModel::removeSource(const QString &sender)
 {
     if (m_sources.remove(sender)) scheduleChange();
-    if (m_sources.isEmpty() && m_temporary.isEmpty()) m_expiry.stop();
 }
 
 void OverlayModel::expire(qint64 now)
 {
     bool changed = false;
-    for (auto source = m_sources.begin(); source != m_sources.end();)
-    {
-        for (auto entry = source->begin(); entry != source->end();)
-        {
-            if (now - entry->updated >= MaximumAgeMs)
-            { entry = source->erase(entry); changed = true; }
-            else ++entry;
-        }
-        if (source->isEmpty()) source = m_sources.erase(source);
-        else ++source;
-    }
     for (auto it = m_temporary.begin(); it != m_temporary.end();)
     {
         if (now >= it->expires) { it = m_temporary.erase(it); changed = true; }
         else ++it;
     }
     if (changed) scheduleChange();
-    if (m_sources.isEmpty() && m_temporary.isEmpty()) m_expiry.stop();
+    if (m_temporary.isEmpty()) m_expiry.stop();
 }
 
 void OverlayModel::setTemporaryStatus(const QString &desktopId, const QString &text)
@@ -170,16 +157,25 @@ bool OverlayModel::available() const { return !m_sources.isEmpty(); }
 QVariantMap OverlayModel::snapshot(const QString &desktopId) const
 {
     const QString id = applicationKey(desktopId);
-    QVariantMap values;
-    int owners = 0;
+    // Two programs may tell of one application (a browser and its downloads):
+    // of each value the one told last counts, as in Plasma's task manager.
+    QHash<QString, Value> latest;
+    bool told = false;
     for (const auto &source : m_sources)
-        if (source.contains(id)) { values = source.value(id).values; ++owners; }
-    QVariantMap result{{QStringLiteral("overlayAvailable"), owners == 1},
+    {
+        const auto entry = source.value(id);
+        told = told || !entry.isEmpty();
+        for (auto it = entry.cbegin(); it != entry.cend(); ++it)
+            if (!latest.contains(it.key()) || latest.value(it.key()).told < it->told) latest.insert(it.key(), *it);
+    }
+    QVariantMap values;
+    for (auto it = latest.cbegin(); it != latest.cend(); ++it) values.insert(it.key(), it->value);
+    QVariantMap result{{QStringLiteral("overlayAvailable"), told},
                        {QStringLiteral("badgeText"), QString{}},
                        {QStringLiteral("progress"), -1.0},
                        {QStringLiteral("urgent"), false},
                        {QStringLiteral("temporaryStatus"), m_temporary.value(id).text}};
-    if (owners != 1) return result;
+    if (!told) return result;
     if (values.value(QStringLiteral("count-visible")).toBool()
         && values.value(QStringLiteral("count")).toLongLong() > 0)
         result[QStringLiteral("badgeText")] = values.value(QStringLiteral("count")).toString();

@@ -71,7 +71,12 @@ exported as none. The same holds for the picture chosen for a single icon: a
 link is followed to its file, and a picture that is gone, is not on this
 computer, is an `.svgz` or does not pass the checks below is left out, so that
 the icon has its application's picture after the import. The saved profile
-itself is not changed.
+itself is not changed. A picture may have any file name: one whose name holds
+what a reference may not (`%`, `:`, `\`) travels as `surface.<suffix>`. A
+panel's own artwork that is an `.svgz` stops the export with
+`profile-artwork-packed:<the panel's name>`, as a packed drawing cannot be
+looked through for scripts and links; saved as `.svg` and imported again on
+the panel it travels.
 
 The existing theme package validator checks formats and paths. Transfers also
 reject symbolic links, traversal, absolute/remote references, executable file

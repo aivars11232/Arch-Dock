@@ -110,9 +110,12 @@ QString pointerChild(const QString &parent, const QString &child)
 class ManifestParser
 {
 public:
-    ManifestParser(QString packageRoot, QString manifestPath)
+    // `pictureFile`: the file a version 1 manifest's one asset is, whatever
+    // the manifest calls it.
+    ManifestParser(QString packageRoot, QString manifestPath, QString pictureFile = {})
         : m_packageRoot(std::move(packageRoot))
         , m_manifestPath(std::move(manifestPath))
+        , m_pictureFile(std::move(pictureFile))
     {
     }
 
@@ -199,7 +202,7 @@ public:
         const QString relativePath = stringValue(
             surface, QStringLiteral("asset"), QStringLiteral("/surface"), true);
         const QString resolvedPath = resolveAsset(relativePath,
-                                                  QStringLiteral("/surface/asset"));
+                                                  QStringLiteral("/surface/asset"), m_pictureFile);
         if (!resolvedPath.isEmpty())
         {
             const QString suffix = QFileInfo(relativePath).suffix().toLower();
@@ -470,13 +473,13 @@ private:
         return true;
     }
 
-    QString resolveAsset(const QString &path, const QString &pointer)
+    QString resolveAsset(const QString &path, const QString &pointer, const QString &file = {})
     {
         if (!lexicallySafePath(path, pointer))
         {
             return {};
         }
-        const QFileInfo info(QDir(m_packageRoot).filePath(path));
+        const QFileInfo info(file.isEmpty() ? QDir(m_packageRoot).filePath(path) : file);
         if (!info.exists())
         {
             add(QStringLiteral("missing-asset"), pointer,
@@ -2674,6 +2677,7 @@ private:
 
     QString m_packageRoot;
     QString m_manifestPath;
+    QString m_pictureFile;
     qint64 m_totalAssetBytes = 0;
     QVector<ThemeValidationDiagnostic> m_diagnostics;
 };
@@ -2759,9 +2763,21 @@ quint64 ThemePackage::loadCount()
     return packageLoads.load();
 }
 
+QString ThemePackage::pictureAssetName(const QFileInfo &picture)
+{
+    const QString name = picture.fileName();
+    const bool plain = std::none_of(name.cbegin(), name.cend(), [](QChar character)
+    {
+        return character == QLatin1Char('%') || character == QLatin1Char(':') || character == QLatin1Char('\\')
+            || character.category() == QChar::Other_Control;
+    });
+    return plain ? name : QStringLiteral("surface.") + picture.suffix().toLower();
+}
+
 ThemePackageLoadResult ThemePackage::loadBytes(const QByteArray &manifestBytes,
                                                const QString &packageRoot,
-                                               const QString &manifestPath)
+                                               const QString &manifestPath,
+                                               const QString &pictureFile)
 {
     ++packageLoads;
     ThemePackageLoadResult result;
@@ -2831,7 +2847,7 @@ ThemePackageLoadResult ThemePackage::loadBytes(const QByteArray &manifestBytes,
         return result;
     }
 
-    ManifestParser parser(canonicalRoot, resolvedManifestPath);
+    ManifestParser parser(canonicalRoot, resolvedManifestPath, pictureFile);
     ParsedThemePackage parsed = version == 1
         ? parser.parseVersion1(manifest) : parser.parseVersion2(manifest);
     result.diagnostics = parser.diagnostics();

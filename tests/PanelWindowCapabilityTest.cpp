@@ -10767,9 +10767,17 @@ void PanelWindowCapabilityTest::ownEntriesFollowTheInstalledApplications()
         QVERIFY(QFile::remove(ran));
     }
 
-    // Gone from the PC, it goes from the panels too.
+    // Gone from the PC, it goes from the panels too, also when a hidden copy
+    // of it is left behind.
+    QFile hidden(edited);
+    QVERIFY(hidden.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    hidden.write("[Desktop Entry]\nHidden=true\n");
+    hidden.close();
+    QCOMPARE(backend.dockEntriesForPanel(edgePanel, QStringLiteral("empty")).size(), 2);
     QVERIFY(QFile::remove(installed));
     QCOMPARE(told(), 1);
+    QVERIFY(backend.dockEntriesForPanel(edgePanel, QStringLiteral("empty")).isEmpty());
+    QVERIFY(hidden.remove());
     QVERIFY(backend.dockEntriesForPanel(edgePanel, QStringLiteral("empty")).isEmpty());
 }
 
@@ -20976,6 +20984,13 @@ void PanelWindowCapabilityTest::aFreePanelMovedByHandKeepsItsPlace()
     window.clearPanelSettingsPreview();
     QTRY_COMPARE(desktop.place(panel), QRect(dragged, look));
     QCOMPARE(saved(), dragged);
+    // The setting put back by hand leaves nothing to apply or to cancel: the
+    // panel stays where it was moved to.
+    QVERIFY(movedInDraft({{QStringLiteral("opacity"), 0.6}}, QPoint(200, 220)));
+    QVERIFY(!window.previewPanelSettingsEditorDraft(panel, revision(), draft, {}, QStringLiteral("studio"))
+                 .value(QStringLiteral("previewShown")).toBool());
+    QTRY_COMPARE(saved(), QPoint(200, 220));
+    QCOMPARE(desktop.place(panel), QRect(QPoint(200, 220), look));
     QVERIFY2(desktop.error().isEmpty(), qPrintable(desktop.error()));
 }
 

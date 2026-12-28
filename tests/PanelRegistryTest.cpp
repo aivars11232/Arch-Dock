@@ -573,6 +573,7 @@ private slots:
     void artworkClearPersistenceFailure();
     void usesManagedVersionTwoCapabilitiesAndRendererFallback();
     void analyzesAdaptive2DThemeArtwork();
+    void importsPicturesWhateverTheirNames();
     void importsPicturesThroughALinkedFolder();
     void retainsSceneSourcesWithoutExternalConversion();
     void rendersResponsivePanelSkins();
@@ -5752,6 +5753,32 @@ void PanelRegistryTest::analyzesAdaptive2DThemeArtwork()
         registry.panelValue(QStringLiteral("bottom"), QStringLiteral("themeRenderOutcome")).toString(),
         QStringLiteral("ready"),
         10000);
+}
+
+// A file name may hold what a path inside a theme package may not.
+void PanelRegistryTest::importsPicturesWhateverTheirNames()
+{
+    QTemporaryDir sourceDirectory;
+    QVERIFY(sourceDirectory.isValid());
+    QImage source(80, 40, QImage::Format_ARGB32_Premultiplied);
+    source.fill(Qt::cyan);
+    PanelRegistry registry;
+    for (const QString &name : {QStringLiteral("50% blue.png"), QStringLiteral("Photo 10:22.PNG"),
+                                QStringLiteral("screenshot-2026-12-28T10:22:33.png"),
+                                QStringLiteral("back\\slash.png"), QStringLiteral("plain name.png")})
+    {
+        const QString path = sourceDirectory.filePath(name);
+        QVERIFY(source.save(path, "PNG"));
+        const auto value = [&registry](const char *key)
+        { return registry.panelValue(QStringLiteral("bottom"), QString::fromLatin1(key)).toString(); };
+        QVERIFY2(registry.importTheme(QStringLiteral("bottom"), QUrl::fromLocalFile(path)),
+                 qPrintable(name + QStringLiteral(": ") + value("themeStatus")));
+        const QString managed = QUrl(value("themeSource")).toLocalFile();
+        QCOMPARE(QFileInfo(managed).fileName(),
+                 name.startsWith(QStringLiteral("plain")) ? name : QStringLiteral("surface.png"));
+        QCOMPARE(QImage(managed).size(), QSize(80, 40));
+        QTRY_COMPARE_WITH_TIMEOUT(value("themeRenderOutcome"), QStringLiteral("ready"), 10000);
+    }
 }
 
 void PanelRegistryTest::importsPicturesThroughALinkedFolder()

@@ -2638,6 +2638,76 @@ TestCase {
                        "folder " + folder + ", a child at " + Math.round(child.x) + "," + Math.round(child.y))
         }
     }
+    // A folder of eight children opened beside a ring of many icons, flat or
+    // seen from the side as a 3D panel is, at an edge of the screen or in its
+    // middle.
+    function openedBeside(options) {
+        const radius = options.radius, across = options.across || radius, size = 48
+        const reach = radius + size, down = across + size
+        const centre = { x: options.at === "left" ? reach + 8 : 960,
+                         y: options.at === "top" ? down + 8 : options.at === "bottom" ? 1080 - down - 8 : 540 }
+        const angle = options.angle * Math.PI / 180
+        const place = turned => ({ x: centre.x + radius * Math.cos(turned), y: centre.y + across * Math.sin(turned) })
+        const count = Math.floor(2 * Math.PI * radius / (size + 16)), icons = []
+        for (let index = 1; index < count; ++index) icons.push(place(angle + 2 * Math.PI * index / count))
+        const asked = {
+            folder: place(angle), outward: { x: Math.cos(angle), y: Math.sin(angle) }, fromEdge: false,
+            iconSize: size, cellWidth: size, cellHeight: size, standFoot: size / 2, bodyWidth: size, nameHeight: 0,
+            bodyRise: size / 2, gap: 6, count: 8, fanOpening: options.opening, ringSize: "small", panelRadius: radius,
+            obstacles: icons, obstacleSize: size, screen: { x: 0, y: 0, width: 1920, height: 1080 },
+            screenMargin: 12, outlineMargin: 8, standsOnPath: true }
+        let hull = null
+        if (options.across) {
+            const wide = reach - size * 0.3, high = across + size * 0.7 * across / radius, rim = []
+            for (let index = 0; index < 48; ++index)
+                rim.push({ x: centre.x + wide * Math.cos(index * Math.PI / 24), y: centre.y + high * Math.sin(index * Math.PI / 24) })
+            const far = Math.hypot(Math.cos(angle) / wide, Math.sin(angle) / high)
+            hull = LayoutEngine.convexHull(rim)
+            icons.push(asked.folder)
+            asked.folder = { x: centre.x + Math.cos(angle) / far, y: centre.y + Math.sin(angle) / far }
+            asked.fromEdge = true
+            asked.keepOutMargin = 4
+            asked.keepOut = { hull: hull, rects: icons.map(icon => ({ x: icon.x - size / 2, y: icon.y - size / 2,
+                                                                      width: size, height: size })) }
+        }
+        const shape = LayoutEngine.folderShape(options.kind || "fan", asked)
+        const children = layoutOf(shape, 8).entries.filter(entry => entry.onTrack)
+            .map(child => ({ x: child.x - size / 2, y: child.y - size / 2, width: size, height: size }))
+        return { shape: shape, children: children, size: size, hull: hull,
+                 icons: icons.map(icon => ({ x: icon.x - size / 2, y: icon.y - size / 2, width: size, height: size })) }
+    }
+    function test_anOpeningKeepsOffAnyPanel_data() {
+        const rows = []
+        for (const radius of [110, 250, 360, 400, 440])
+            for (const place of [["top", 270], ["top", 315], ["bottom", 90], ["bottom", 45]])
+                rows.push({ tag: "flat " + radius + " " + place.join(" "), radius: radius, at: place[0],
+                            angle: place[1], opening: 160 })
+        for (const radius of [120, 200, 280])
+            for (const place of [["top", 270, 90], ["bottom", 90, 90], ["left", 180, 160], ["left", 180, 90],
+                                 ["middle", 45, 120], ["middle", 180, 160], ["middle", 0, 90]])
+                rows.push({ tag: "3D " + radius + " " + place.join(" "), radius: radius, across: radius * 0.6428,
+                            at: place[0], angle: place[1], opening: place[2] })
+        for (const kind of ["ring", "mobius"])
+            for (const place of [["top", 270], ["bottom", 90], ["left", 180]])
+                for (const across of [0, 180])
+                    rows.push({ tag: kind + (across ? " 3D " : " flat ") + place.join(" "), kind: kind, at: place[0],
+                                radius: across ? 200 : 320, across: across * 0.7, angle: place[1], opening: 90 })
+        return rows
+    }
+    function test_anOpeningKeepsOffAnyPanel(data) {
+        const opened = openedBeside(data)
+        verify(opened.shape.overflow < 0.5, "on the screen")
+        verify(opened.children.length >= 2)
+        for (const child of opened.children) {
+            for (const icon of opened.icons)
+                verify(Math.abs(child.x - icon.x) > 46 || Math.abs(child.y - icon.y) > 46,
+                       "over no icon: " + JSON.stringify([child, icon]))
+            if (opened.hull)
+                verify(!LayoutEngine.rectTouchesKeepOut({ x: child.x + 2, y: child.y + 2, width: 44, height: 44 },
+                                                        { hull: opened.hull, rects: [] }, 0), "over no platform: " + JSON.stringify(child))
+        }
+    }
+
     function test_folderPathsWrapAround_data() {
         return [
             { tag: "fan/24", kind: "fan", count: 24 }, { tag: "arc/24", kind: "arc", count: 24 },

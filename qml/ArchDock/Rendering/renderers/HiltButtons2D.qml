@@ -15,7 +15,7 @@ Item {
 
     // The decoration, with the viewer's colours, its band's half width in the
     // bar and how large its button is there (PanelScene.barLauncherPlace,
-    // `look`; a blade's hilt has none larger than its own).
+    // `look`; a blade's hilt has a size of its own for them).
     property string decoration: ""
     property var choices: ({})
     property real halfWidth: 20
@@ -90,10 +90,11 @@ Item {
         return own[0] + own[1]
     }
     function scrollLevels(group) { return levels ? levels(-1, group) : [1, 0] }
-    // Seen through as one, not one part of it through another.
+    // Seen through as one, not one part of it through another. (Drawn in
+    // software, without shaders, they keep their own colours.)
     layer.enabled: (hologram !== null || opacity < 1) && out > 0
     layer.smooth: true
-    layer.effect: hologram
+    layer.effect: GraphicsInfo.api !== GraphicsInfo.Software ? hologram : null
 
     readonly property var entry: decoration.length ? DecorationCatalogue.decoration(decoration) : null
     readonly property bool blade: entry !== null && Boolean(entry.hilt && entry.hilt.launcher)
@@ -104,10 +105,7 @@ Item {
     readonly property bool possible: (entry !== null || glass !== null) && (blade || buttonSize > 0) && icons.length > 0
     // How large each is, how far apart their middles are, and how far the last
     // reaches from the hilt's.
-    readonly property real size: possible ? sizeOf(halfWidth, buttonSize) : 0
-    function sizeOf(halfWidth, buttonSize) {
-        return blade ? DecorationScene.pieceSize(entry, { hiltRadius: buttonSize / 2 / halfWidth }) * halfWidth : buttonSize
-    }
+    readonly property real size: !possible ? 0 : blade ? Number(entry.hilt.launcher.size) * halfWidth : buttonSize
     readonly property real radius: possible ? size / 2 / halfWidth : 0
     readonly property real step: glass && possible ? size + glassGap : possible ? DecorationScene.buttonStep(entry, radius, way.y !== 0) * halfWidth : 0
     readonly property real reach: icons.length * step + size / 2
@@ -116,7 +114,7 @@ Item {
     function stepOf(halfWidth, buttonSize) {
         if (glass)
             return buttonSize + glassGap
-        const own = sizeOf(halfWidth, buttonSize)
+        const own = blade ? Number(entry.hilt.launcher.size) * halfWidth : buttonSize
         return entry && own > 0 && halfWidth > 0 ? DecorationScene.buttonStep(entry, own / 2 / halfWidth, way.y !== 0) * halfWidth : 0
     }
     // How far all that is drawn goes beside their line, and past the last.

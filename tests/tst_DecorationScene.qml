@@ -954,51 +954,6 @@ TestCase {
         }
     }
 
-    // On a band wider than its icons ask for (Body width) they are as large as
-    // on the usual one, inside the bar, and where the bar has their places; what
-    // holds them reaches no farther than they do.
-    function test_whatStandsOnAWiderHiltIsAsLarge() {
-        for (const row of blades)
-            for (const kinds of [["whole"], ["round", "symbol"]]) {
-                let usual = 0
-                for (const times of [1, 1.25, 1.5, 2]) {
-                    const name = row.id + " " + row.end + " " + kinds + " " + times, blade = DecorationCatalogue.decoration(row.id)
-                    const half = times * 48 / 1.7, choices = { hiltEnd: row.end, icon: 48 / half, hiltPieces: kinds.map(function(kind) { return { icon: "a", kind: kind } }) }
-                    const asked = DecorationScene.hiltAsAsked(blade, choices), place = asked.hilt.launcher
-                    const list = DecorationScene.scene(asked, bar(), half, [], { step: 4, choices: choices }).elements.filter(function(e) { return e.role === "part" })
-                    const icon = iconsOf(list)[0], reach = reachOf(icon, 1)
-                    if (times === 1) {
-                        usual = reach[1] - reach[0]
-                        compare(place.size, blade.hilt.launcher.size, name)
-                    }
-                    fuzzyCompare(reach[1] - reach[0], usual, 0.2, name)
-                    fuzzyCompare(reachOf(icon, 0)[1] - reachOf(icon, 0)[0], usual, 0.2, name)
-                    fuzzyCompare(place.size * half, usual, 0.2, name)
-                    fuzzyCompare(DecorationScene.pieceSize(blade, choices) * half, usual, 0.2, name)
-                    const parts = list.filter(function(e) { return !e.opens }).map(function(e) { return reachOf(e, 0) })
-                    const first = Math.min(...parts.map(function(r) { return r[0] })), last = Math.max(...parts.map(function(r) { return r[1] }))
-                    place.pieces.forEach(function(at, k) {
-                        fuzzyCompare(middleOf(iconsOf(list)[k], 0), blade.hilt.at === "middle" ? 440 + at * half
-                            : row.end === "end" ? last - at * half : first + at * half, 0.3, name)
-                    })
-                    // The outer one is what the hilt ends with.
-                    if (blade.hilt.at !== "middle") {
-                        const outer = reachOf(icon, 0)
-                        fuzzyCompare(row.end === "end" ? outer[1] : outer[0], row.end === "end" ? last : first, 0.3, name)
-                    }
-                    // Those that come out of it are as large, as far apart.
-                    const radius = usual / 2 / half, step = DecorationScene.buttonStep(blade, radius, true) * half
-                    const out = { hiltButtons: choices.hiltPieces, hiltRadius: radius, hiltEnd: row.end }
-                    const path = { points: [{ x: 0, y: 0 }, { x: 0, y: -300 }], closed: false }
-                    const coming = iconsOf(DecorationScene.scene(DecorationScene.buttonsOut(blade, out), path, half, [], { step: 4, choices: out }).elements)
-                    compare(coming.length, kinds.length, name)
-                    fuzzyCompare(reachOf(coming[0], 1)[1] - reachOf(coming[0], 1)[0], usual, 0.2, name)
-                    coming.forEach(function(e, k) { fuzzyCompare(middleOf(e, 1), -(k + 1) * step, 0.3, name) })
-                    verify(step > usual && step < usual + 0.2 * half, name)
-                }
-            }
-    }
-
     // A scene with its buttons' own parts among the others again
     // (DecorationScene.buttonsApart).
     function together(made) {

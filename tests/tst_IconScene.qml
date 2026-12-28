@@ -337,6 +337,73 @@ TestCase {
         window.visible = false
     }
 
+    // Drawn in software there is neither 3D nor a shader: whatever effect an
+    // icon, its tile or its stand has, the thing itself stays to be seen.
+    Component {
+        id: darkGround
+
+        Rectangle {
+            property alias scene: standing
+            width: 160
+            height: testCase.height
+            color: "black"
+            // (A hologram floats up over its stand's place.)
+            IconScene { id: standing; anchors.horizontalCenter: parent.horizontalCenter; y: 110 }
+        }
+    }
+    function test_effectsLeaveTheirItemSeenInSoftware_data() {
+        const picture = String(Qt.resolvedUrl("fixtures/pictures/red-blue.png"))
+        const icon = { iconSource: picture }
+        const tile = { tileShape: "rounded", appearance: "glass", iconSource: "" }
+        const stand = settings => Object.assign({ pedestalShape: "disc", pedestalMaterial: "neon" }, settings)
+        return [
+            { tag: "3D icon", values: icon, extra: { solidOnFlat: true, solidDepth: 0.5, solidRelief: "rounded" } },
+            { tag: "icon glow", values: icon, extra: { tileSettings: ({ iconGlow: 0.6 }) } },
+            { tag: "hologram", values: icon, extra: { tileSettings: ({ hologramIcons: true }) } },
+            { tag: "holographic 3D icon", values: icon, extra: { solidOnFlat: true, solidDepth: 0.5, solidRelief: "rounded",
+                                                                 tileSettings: ({ hologramIcons: true }) } },
+            { tag: "tile glow", values: tile, extra: { tileSettings: ({ iconTileGlow: 0.6 }) } },
+            { tag: "stand glow", values: { tileSettings: stand({}), iconSource: "" },
+              extra: { tileSettings: stand({ pedestalGlow: 0.6 }) } },
+            { tag: "holographic stand", values: { tileSettings: stand({}), iconSource: "" },
+              extra: { tileSettings: stand({ hologramPedestals: true }) } }
+        ]
+    }
+    function test_effectsLeaveTheirItemSeenInSoftware(data) {
+        if (GraphicsInfo.api !== GraphicsInfo.Software) skip("drawn with its effects here")
+        const drawn = function(values) {
+            const ground = createTemporaryObject(darkGround, testCase)
+            for (const key of Object.keys(values)) ground.scene[key] = values[key]
+            if (values.solidOnFlat)
+                tryVerify(() => ground.scene.solidPictureUrl.length > 0 && ground.scene.solidMesh !== null, 5000)
+            wait(200)
+            const image = grabImage(ground), colours = []
+            for (let y = 0; y < ground.height; y += 2)
+                for (let x = 0; x < 160; x += 2) {
+                    const colour = image.pixel(x, y)
+                    colours.push([colour.r, colour.g, colour.b])
+                }
+            ground.destroy()
+            return colours
+        }
+        const usual = Object.assign({ logicalSize: 64, reducedMotion: true, showIndicator: false, showReflection: false,
+                                      tileShape: "none", appearance: "none" }, data.values)
+        const plain = drawn(usual), withEffect = drawn(Object.assign({}, usual, data.extra))
+        let seen = 0, left = 0
+        if (data.values.iconSource) {
+            // The picture's red and blue, wherever its hologram floats.
+            const own = colour => Math.abs(colour[0] - colour[2]) > 0.7
+            seen = plain.filter(own).length
+            left = withEffect.filter(own).length
+        } else plain.forEach(function(colour, index) {
+            if (Math.max.apply(null, colour) < 0.08) return
+            ++seen
+            if (colour.every((part, k) => Math.abs(part - withEffect[index][k]) < 0.2)) ++left
+        })
+        verify(seen > 200, "something to see: " + seen)
+        verify(left > seen * 0.8, left + " of " + seen + " points left")
+    }
+
     function test_hologramIconIsDrawnAsLight() {
         // Icons > Hologram: the icon drawn as light over its projector's
         // light, floating up in it; without the light it stays in its place.

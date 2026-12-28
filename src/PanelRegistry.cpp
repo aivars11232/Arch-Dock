@@ -3049,9 +3049,9 @@ bool PanelRegistry::importTheme(const QString &panelId, const QUrl &sourceUrl)
             legacy.fit = QStringLiteral("cover");
         }
         const QByteArray manifestBytes = QJsonDocument(
-            legacyThemePackageManifest(legacy, source.fileName()))
+            legacyThemePackageManifest(legacy, ArchDock::ThemePackage::pictureAssetName(source)))
                                              .toJson(QJsonDocument::Compact);
-        loaded = ArchDock::ThemePackage::loadBytes(manifestBytes, source.absolutePath());
+        loaded = ArchDock::ThemePackage::loadBytes(manifestBytes, source.absolutePath(), {}, source.absoluteFilePath());
     }
     if (!loaded.isValid())
     {

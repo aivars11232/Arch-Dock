@@ -3,6 +3,7 @@
 #include "../model/ThemeDefinition.h"
 
 #include <QByteArray>
+#include <QFileInfo>
 #include <QHash>
 #include <QString>
 #include <QVariantMap>
@@ -48,7 +49,12 @@ public:
     [[nodiscard]] static ThemePackageLoadResult loadBytes(
         const QByteArray &manifestBytes,
         const QString &packageRoot,
-        const QString &manifestPath = {});
+        const QString &manifestPath = {},
+        const QString &pictureFile = {});
+    // What a picture of its own is called inside a package (`pictureFile` above
+    // is then the file itself): by its own name, or by a plain one where that
+    // holds what no path inside a package may ("50% blue.png", "10:22.png").
+    [[nodiscard]] static QString pictureAssetName(const QFileInfo &picture);
     // How many packages this process has parsed and verified: each one reads
     // and hashes every asset, so tests use it to keep repeated work out of
     // the settings path.

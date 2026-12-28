@@ -179,11 +179,17 @@ Item {
         asynchronous: false
         cache: root.cacheImage
         layer.enabled: root.tintActive
-        layer.effect: MultiEffect {
-            colorization: 1
-            colorizationColor: root.tintColor
-            blurEnabled: false
-            shadowEnabled: false
+        // (Drawn in software, without shaders, it keeps its own colours.)
+        layer.effect: GraphicsInfo.api !== GraphicsInfo.Software ? tintEffect : null
+        Component {
+            id: tintEffect
+
+            MultiEffect {
+                colorization: 1
+                colorizationColor: root.tintColor
+                blurEnabled: false
+                shadowEnabled: false
+            }
         }
     }
 }

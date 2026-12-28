@@ -84,11 +84,6 @@ Round six, corrected:
 
 Round seven, corrected:
 
-- **A plasma blade made wider on a bar (Body width)** cut its launcher and power
-  button off at both sides of the bar: they grew with the blade, to twice the
-  icons, and the bar counts only the blade. They stay as large as on the usual
-  one now, and the hilt is as much shorter (`pieceSize`, `withPieces`); at the
-  usual width nothing changed.
 - **An application on a free or Empty panel** stays there when its file goes to
   another applications folder under the same name (a copy the menu editor made is
   taken back, a Flatpak instead of a package), and is shown and started from the
@@ -98,6 +93,36 @@ Round seven, corrected:
   the clock, which may be set back: read ones had come back as unread.
 - KNOWN_LIMITATIONS.md and INSTALL.md say that a lost free panel is put back once
   for each start of Plasma.
+
+Round eight, corrected:
+
+- **Unread counts and progress** (`OverlayModel`) no longer go after five minutes:
+  a program tells its number only when that changes. They go with the program,
+  and of two that tell of one application the last counts.
+- **An opened folder covered its own panel**: on large rings a fan lay over icons,
+  and in 3D fans, rings and Möbius strips lay over the panel. They are planned
+  clear of both, nearest first (`LayoutEngine.arcClearance`, `clearOutFrom`),
+  three to five times faster. Where a large 3D panel leaves no such place on the
+  screen they keep clear of the icons alone, as before.
+- **A free panel dragged while Panel Studio shows a change** stays where it was let
+  go when the setting is put back by hand (`showStudioDraft`); it went back.
+- **An application taken off the PC** leaves the panels that hold it also when a
+  hidden copy of its file is left (`DockModel::withUsersCopy`, `shownFileThere`).
+- **Pictures whose names hold `%` or `:`** were refused at import, or lost by an
+  exported profile (`ThemePackage::pictureAssetName`); a panel's packed
+  `.svgz` is refused by its own name, with what to do.
+- **Limits that the program's own files could pass**: the journal of a preset trial
+  (64 KiB; 4 MiB now, and what it cannot hold leaves nothing blocked), and a
+  widget's long text in a profile (16 KiB; 1 MiB now).
+- **Drawn in software**, without shaders, an item with a glow, a hologram, a mask
+  or a tint was not drawn at all, nor a flat panel's 3D icon. Each is drawn
+  without its effect (`shaded`).
+- **A modelled 3D icon** took a new picture of itself at each hover, and its
+  hologram was weaker on a scaled screen (`IconSolidView.finerPixels`).
+- **The letters and signs on a bar** follow the look's lightness when the panel's
+  opacity changes (`surfaceToneKey`).
+- The size of a widened blade's buttons, which round seven had changed, is what it
+  was: the owner wants them as large as the blade.
 
 ## Laser Gate in any colour, and rainbows without a seam — 2026-12-28 (after 0.1.1-60)
 
@@ -211,7 +236,9 @@ as designed:
   grows for its widgets or not. What stands on it keeps the size it has on the
   usual band (`DecorationReach.usualFit`, `PanelScene.barUsualFit`), and the
   shoots icons hang from come out of the wider wood as they did
-  (`barForm.rise`).
+  (`barForm.rise`). A blade's launcher and power button are part of the blade:
+  they grow with it. The bar trims two or three pixels of their round edge at
+  the widest, which is accepted.
 
 `DecorationScene.depthControls` says on which decorations, and in which
 materials, relief and thickness are seen; Studio shows a row nowhere else.

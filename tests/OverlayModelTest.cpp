@@ -12,6 +12,9 @@
 
 using ArchDock::OverlayModel;
 
+// A time by which every short message is over, in milliseconds.
+static constexpr qint64 LongAfter = 3600000;
+
 class OverlayModelTest final : public QObject
 {
     Q_OBJECT
@@ -23,23 +26,23 @@ private slots:
         QVERIFY(expiry);
         QVERIFY(!expiry->isActive());
         model.setPublishing(false);
-        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"urgent", true}}, 0));
-        QVERIFY(expiry->isActive());
-        model.removeSource(":1.42");
+        // What an application reports stays as long as the application does:
+        // it reports again only when something changes.
+        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"count", 3}, {"count-visible", true}}, 0));
         QVERIFY(!expiry->isActive());
         model.setTemporaryStatus("sample.desktop", "Launch request failed");
         QVERIFY(expiry->isActive());
-        model.expire(OverlayModel::MaximumAgeMs);
+        model.expire(LongAfter);
         QVERIFY(!expiry->isActive());
         QVERIFY(model.snapshot("sample.desktop").value("temporaryStatus").toString().isEmpty());
-        QVERIFY(model.ingest(":1.43", "sample.desktop", {{"urgent", true}}, 10));
-        QVERIFY(expiry->isActive());
-        model.expire(OverlayModel::MaximumAgeMs + 10);
-        QVERIFY(!expiry->isActive());
+        QCOMPARE(model.snapshot("sample.desktop").value("badgeText").toString(), "3");
+        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"count", 4}}, LongAfter));
+        QCOMPARE(model.snapshot("sample.desktop").value("badgeText").toString(), "4");
+        model.removeSource(":1.42");
         QVERIFY(!model.available());
+        QVERIFY(model.snapshot("sample.desktop").value("badgeText").toString().isEmpty());
         model.setPublishing(true);
         QVERIFY(model.ingest(":1.44", "sample.desktop", {{"urgent", true}}, 20));
-        QVERIFY(expiry->isActive());
         QVERIFY(model.snapshot("sample.desktop").value("urgent").toBool());
     }
 
@@ -110,19 +113,30 @@ private slots:
         QCOMPARE(model.snapshot("sample.desktop").value("badgeText").toString(), "3");
         QVERIFY(!model.snapshot("other.desktop").value("overlayAvailable").toBool());
     }
-    void ambiguousAndExpiredSourcesAreUnavailable()
+    // Two programs may report for one application, such as a browser and its
+    // downloads: of each value the one told last counts, as in Plasma.
+    void whatWasToldLastCounts()
     {
         OverlayModel model;
-        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"urgent", true}}, 0));
-        QVERIFY(model.ingest(":1.43", "sample.desktop", {{"urgent", false}}, 10));
-        QVERIFY(!model.snapshot("sample.desktop").value("overlayAvailable").toBool());
+        const auto shown = [&model](const char *key) { return model.snapshot("sample.desktop").value(key); };
+        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"urgent", true}, {"count", 2}, {"count-visible", true}}, 0));
+        QVERIFY(model.ingest(":1.43", "sample.desktop", {{"urgent", false}, {"progress", 0.5}, {"progress-visible", true}}, 10));
+        QVERIFY(shown("overlayAvailable").toBool());
+        QVERIFY(!shown("urgent").toBool());
+        QCOMPARE(shown("badgeText").toString(), "2");
+        QCOMPARE(shown("progress").toDouble(), 0.5);
+        QVERIFY(model.ingest(":1.43", "sample.desktop", {{"count", 5}}, 15));
+        QVERIFY(model.ingest(":1.42", "sample.desktop", {{"urgent", true}}, 20));
+        QVERIFY(shown("urgent").toBool());
+        QCOMPARE(shown("badgeText").toString(), "5");
+        model.removeSource(":1.42");
+        QVERIFY(!shown("urgent").toBool());
+        QVERIFY(shown("badgeText").toString().isEmpty());
         model.removeSource(":1.43");
-        QVERIFY(model.snapshot("sample.desktop").value("urgent").toBool());
-        model.expire(OverlayModel::MaximumAgeMs);
-        QVERIFY(!model.snapshot("sample.desktop").value("overlayAvailable").toBool());
+        QVERIFY(!shown("overlayAvailable").toBool());
         model.setTemporaryStatus("sample.desktop", "Launch request failed");
         QVERIFY(!model.snapshot("sample.desktop").value("temporaryStatus").toString().isEmpty());
-        model.expire(OverlayModel::MaximumAgeMs);
+        model.expire(LongAfter);
         QVERIFY(model.snapshot("sample.desktop").value("temporaryStatus").toString().isEmpty());
     }
     void hiddenUpdatesCoalesceAndRevealPublishesOnce()

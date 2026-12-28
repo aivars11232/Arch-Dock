@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick3D
 import "../IconSolid.js" as IconSolid
 import ArchDock.Decorations3D 1.0
@@ -25,6 +26,9 @@ View3D {
     readonly property var hologramColours: icon ? icon.hologramColours || ({}) : ({})
     // The view's size in icons.
     readonly property real frame: icon && icon.logicalSize > 0 ? Math.max(1, width / icon.logicalSize) : 1
+    // How many of its pixels lie where one does on a screen that is not
+    // scaled: the light of an object made of light is as strong on any.
+    property real finerPixels: Math.max(1, Number(root.Window.window ? root.Window.window.devicePixelRatio : Screen.devicePixelRatio) || 1)
     function hologramColour(part) {
         return (part && part.colour) ? part.colour : "#ffffff"
     }
@@ -135,6 +139,7 @@ View3D {
             flicker: solid.hologramMaterial.flicker
             seed: solid.hologramMaterial.seed
             brightness: solid.hologramMaterial.brightness
+            finerPixels: root.finerPixels
         }
         materials: root.hologram ? [root.twoSided ? objectHologramMaterial : hologramMaterial]
             : root.twoSided ? [surfaceMaterial] : [litMaterial]

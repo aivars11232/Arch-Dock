@@ -2911,6 +2911,12 @@ function rectTouchesKeepOut(rect, keepOut, margin) {
         return false;
     const m = Math.max(0, finite(margin, 0));
     const r = { left: rect.x - m, top: rect.y - m, right: rect.x + rect.width + m, bottom: rect.y + rect.height + m };
+    // Most are clear of all of it.
+    const all = keepOut.box || (keepOut.box = unitedBounds((keepOut.rects || []).concat((keepOut.hull || []).map(function(point) {
+        return { x: point.x, y: point.y, width: 0, height: 0 };
+    }))));
+    if (r.right < all.x || r.left > all.x + all.width || r.bottom < all.y || r.top > all.y + all.height)
+        return false;
     for (const other of keepOut.rects || []) {
         if (r.left < other.x + other.width && r.right > other.x
                 && r.top < other.y + other.height && r.bottom > other.y)
@@ -3006,7 +3012,11 @@ function unitedBounds(rectangles) {
 // their stands' bases on its drawn band stamped on it, whichever way the
 // planning returns (the ring builds its candidates of its own).
 function folderShape(shape, options) {
-    const planned = folderShapePlanned(shape, options);
+    let planned = folderShapePlanned(shape, options);
+    // Flat beside a 3D panel so large that nothing fits clear of its platform:
+    // clear of its icons then, rather than off the screen.
+    if (planned && planned.overflow > 0.5 && options && options.keepOut && typeof options.project !== "function")
+        planned = folderShapePlanned(shape, Object.assign({}, options, { keepOut: null }));
     if (planned && typeof planned === "object")
         planned.standsOnPath = Boolean(options && options.standsOnPath === true);
     return planned;
@@ -3053,6 +3063,8 @@ function folderShapePlanned(shape, options) {
     for (const point of value.obstacles || [])
         if (point && isFinite(point.x) && isFinite(point.y))
             obstacles.push({ x: Number(point.x), y: Number(point.y) });
+    // All of them together.
+    const taken = unitedBounds(obstacles.map(function(point) { return { x: point.x, y: point.y, width: 0, height: 0 }; }));
     const outlineMargin = Math.max(0, finite(value.outlineMargin, 0));
     // The outline's own line, without the glow round it.
     const outlineWidth = Math.max(0, finite(value.outlineWidth, 2 * outlineMargin));
@@ -3130,9 +3142,9 @@ function folderShapePlanned(shape, options) {
         return point && isFinite(point.x) && isFinite(point.y);
     }) : [];
     const footprintReach = (obstacleSize + size) / 2 + gap;
-    // On a plane: the panel as drawn on the screen (`keepOut`, see
-    // rectTouchesKeepOut()), which no child may cover or touch.
-    const keepOut = project && value.keepOut ? value.keepOut : null;
+    // A 3D panel as drawn on the screen (`keepOut`, see rectTouchesKeepOut()),
+    // which no child may cover or touch, on its plane or flat beside it.
+    const keepOut = value.keepOut || null;
     const keepOutMargin = Math.max(0, finite(value.keepOutMargin, 8));
     // Other free panels as drawn on the screen (`avoid`): no child covers
     // one, on a plane or flat.
@@ -3152,15 +3164,20 @@ function folderShapePlanned(shape, options) {
         const child = cell(point);
         if (!child || overOther(child))
             return false;
+        if (keepOut && rectTouchesKeepOut(child, keepOut, keepOutMargin))
+            return false;
         if (project) {
             if (keepOut)
-                return !rectTouchesKeepOut(child, keepOut, keepOutMargin);
+                return true;
             for (const icon of footprints)
                 if (Math.hypot(point.x - icon.x, point.y - icon.y) < footprintReach)
                     return false;
             return true;
         }
         const reach = obstacleSize / 2 + 4;
+        if (child.x >= taken.x + taken.width + reach || child.x + child.width <= taken.x - reach
+                || child.y >= taken.y + taken.height + reach || child.y + child.height <= taken.y - reach)
+            return true;
         for (const obstacle of obstacles) {
             if (child.x < obstacle.x + reach && child.x + child.width > obstacle.x - reach
                     && child.y < obstacle.y + reach && child.y + child.height > obstacle.y - reach)
@@ -3187,10 +3204,51 @@ function folderShapePlanned(shape, options) {
             result.push(along(centre, turned(direction, -span / 2 + span * index / steps), radius));
         return result;
     }
-    function allClear(points) {
-        for (const point of points)
-            if (!clear(point)) return false;
-        return true;
+    // Flat: how far out along `direction`, from `nearest` on, children at
+    // `points` (where they stand 0 out) all keep clear, and whether they do so
+    // before `farthest` (`fits`). The one in the way at one distance is most
+    // likely in the way at the next: it is looked at first.
+    function clearOutFrom(nearest, farthest, points, direction) {
+        let inTheWay = 0;
+        const allClear = function(distance) {
+            if (!clear(along(points[inTheWay], direction, distance)))
+                return false;
+            for (let index = 0; index < points.length; ++index) {
+                if (index !== inTheWay && !clear(along(points[index], direction, distance))) {
+                    inTheWay = index;
+                    return false;
+                }
+            }
+            return true;
+        };
+        let distance = nearest;
+        while (!allClear(distance)) {
+            if (distance >= farthest)
+                return { distance: distance, fits: false };
+            distance += 4;
+        }
+        return { distance: distance, fits: true };
+    }
+    // Tells of an arc of children, for one radius after another, whether all of
+    // them keep clear. The one in the way at one radius is most likely in the
+    // way at the next: it is looked at first.
+    function arcClearance(centre, direction, span) {
+        const steps = 32;
+        let inTheWay = 0;
+        return function(radius) {
+            const clearAt = function(index) {
+                return clear(along(centre, turned(direction, -span / 2 + span * index / steps), radius));
+            };
+            if (!clearAt(inTheWay))
+                return false;
+            for (let index = 0; index <= steps; ++index) {
+                if (index !== inTheWay && !clearAt(index)) {
+                    inTheWay = index;
+                    return false;
+                }
+            }
+            return true;
+        };
     }
 
     // How long a path on the plane is as drawn, measured at scale 1 (see
@@ -3438,15 +3496,17 @@ function folderShapePlanned(shape, options) {
                 }, false) : 0;
                 const apexAt = along(apex, direction, out);
                 result.out = out;
+                const clearOut = arcClearance(apexAt, direction, opening);
                 while (radius < largest) {
-                    const around = arcSamples(apexAt, direction, radius, opening, 32);
                     // Off the screen, a wider one is only farther off it.
-                    if (restOnly && !placesOnScreen(around))
+                    if (restOnly && !placesOnScreen(arcSamples(apexAt, direction, radius, opening, 32)))
                         return { hidden: true };
-                    if (allClear(around) && roomy(apexAt, radius))
+                    if (clearOut(radius) && roomy(apexAt, radius))
                         break;
                     radius += 4;
                 }
+                // Grown to the end and its children still over the panel: no fit.
+                result.crowded = !project && radius >= largest && !clearOut(radius);
                 const arc = arcSamples(apexAt, direction, radius, opening, 48);
                 result.samples = arc;
                 // The sector's two straight edges are only the faint fill's border;
@@ -3473,11 +3533,11 @@ function folderShapePlanned(shape, options) {
             }, false) : 0;
             const centreAt = along(folder, direction, out);
             result.out = out;
+            const clearOut = arcClearance(centreAt, direction, span);
             while (radius < largest) {
-                const around = arcSamples(centreAt, direction, radius, span, 32);
-                if (restOnly && !placesOnScreen(around))
+                if (restOnly && !placesOnScreen(arcSamples(centreAt, direction, radius, span, 32)))
                     return { hidden: true };
-                if (allClear(around) && roomy(centreAt, radius))
+                if (clearOut(radius) && roomy(centreAt, radius))
                     break;
                 radius += 4;
             }
@@ -3649,15 +3709,16 @@ function folderShapePlanned(shape, options) {
                     const out = leastOut(function(out) { return thinned(beside + reach + out, reach); }, haste);
                     return out < 0 ? -1 : distance + out;
                 }
-                while (distance < largest + reach && !allClear(band(along(folder, direction, distance), reach)))
-                    distance += 4;
-                return distance;
+                const out = clearOutFrom(distance, largest + reach, band(folder, reach), direction);
+                result.crowded = !out.fits;
+                return out.distance;
             };
             let distance = besideFolder();
             // It grows where it stands, as a ring does, until its children keep
             // clear as seen there.
-            result.crowded = Boolean(project);
-            for (let again = 0; result.crowded && distance >= 0 && again < 4
+            if (project)
+                result.crowded = true;
+            for (let again = 0; project && result.crowded && distance >= 0 && again < 4
                     && placesOnScreen(thinned(distance, reach)); ++again) {
                 result.crowded = !seenApart(reach, distance);
                 if (!result.crowded)
@@ -3895,8 +3956,9 @@ function folderShapePlanned(shape, options) {
                         return null;
                     distance += out;
                 } else {
-                    while (distance < largest + reach && !allClear(standing(distance)))
-                        distance += 4;
+                    const out = clearOutFrom(nearest, largest + reach, standing(0), direction);
+                    result.crowded = !out.fits;
+                    distance = out.distance;
                 }
                 result.out = distance - nearest;
                 return rings(distance);

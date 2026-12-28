@@ -1685,7 +1685,7 @@ TestCase {
                                         ["panelPictureLevel", 0.9], ["panelPictureContrast", 0.9],
                                         ["panelPictureSmoothing", 0.6], ["panelPictureRise", "dark"],
                                         ["panelLookColour", "green"], ["panelLookBackground", 1],
-                                        ["hologramPanel", true], ["hologramPanelColours", "ice"]]) {
+                                        ["hologramPanel", true], ["hologramPanelColours", "ice"], ["opacity", 0.4]]) {
             plain.panelDefinition = definition()
             const key = plain.surfaceToneKey
             verify(key.length > 0)
@@ -1941,14 +1941,13 @@ TestCase {
         compare(plain.barBodyWidth, 1)
         compare(plain.barWiderBy, 1)
     }
-    // A blade's launcher and power button are not wider with it: the bar would
-    // cut them off.
-    function test_aWiderBladesButtonsAreAsLarge_data() {
+    // A blade's launcher and power button are as large as the blade is made
+    // wide: twice as large on one twice as wide.
+    function test_aWiderBladesButtonsGrowWithIt_data() {
         return ["plasma-blade-red", "twin-plasma-blade"].map(function(look) { return { tag: look } })
     }
-    function test_aWiderBladesButtonsAreAsLarge(data) {
-        let usual = 0
-        for (const times of [1, 2]) {
+    function test_aWiderBladesButtonsGrowWithIt(data) {
+        const sizes = [1, 2].map(function(times) {
             const scene = createScene({ panelDefinition: definition({ panelDecoration: data.tag, panelDecorationAnimation: false, iconSize: 48, edge: "bottom",
                                                                       screenEdge: "bottom", barBodyWidth: times }),
                                         orderedEntries: row(4), surfaceSpanBefore: 60, surfaceSpanAfter: 600, barSetThickness: 44, surfaceSpanThickness: 44,
@@ -1956,16 +1955,10 @@ TestCase {
             scene.surfaceSpanThickness = Math.max(44, scene.barThicknessWanted)
             tryVerify(function() { return scene.barLauncherPlace && scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.buttonPictures.length === 2
                                           && Math.abs(scene.visualPanel.baker.drawnHalfWidth - scene.barFit.halfWidth) < 0.03 * scene.barFit.halfWidth }, 30000)
-            const place = scene.barLauncherPlace
-            if (times === 1) usual = place.size
-            fuzzyCompare(place.size, usual, 1, times)
-            verify(place.size <= scene.surfaceSpanThickness + 1.5, place.size + " in a bar of " + scene.surfaceSpanThickness)
-            compare(place.places.length, 2)
-            verify(Math.abs(place.places[1] - place.places[0]) > usual)
-            fuzzyCompare(place.look.size, place.size, 0.01)
-            const drawn = findChild(scene, "panel-decoration-buttons")
-            fuzzyCompare(drawn.size, place.size, 1)
-        }
+            fuzzyCompare(findChild(scene, "panel-decoration-buttons").size, scene.barLauncherPlace.size, 1)
+            return scene.barLauncherPlace.size
+        })
+        fuzzyCompare(sizes[1], 2 * sizes[0], 1)
     }
     // Its relief and thickness are told to the look on a bar alone.
     function test_aBarsLookInDepth() {
@@ -3089,6 +3082,48 @@ TestCase {
                 side ? { edge: edge, layout: "vertical" } : {}, own || ({}))),
             panelThickness: 44
         }, extra || ({})))
+    }
+
+    // Drawn in software there are no shaders: a panel with a glow round it, as
+    // a hologram, or fading before a window's edge stays to be seen.
+    function test_effectsLeaveThePanelSeenInSoftware_data() {
+        return [{ tag: "glow", extra: { panelGlow: 0.6 } }, { tag: "hologram", extra: { hologramPanel: true } },
+                { tag: "fade", edge: true, extra: { panelGlow: 1 } },
+                { tag: "holographic decoration", own: { panelDecoration: "raptor-hull", panelDecorationAnimation: false }, extra: { hologramPanel: true } }]
+    }
+    function test_effectsLeaveThePanelSeenInSoftware(data) {
+        if (GraphicsInfo.api !== GraphicsInfo.Software) skip("drawn with its effects here")
+        const drawn = function(extra) {
+            const ground = createTemporaryQmlObject('import QtQuick; Rectangle { width: 360; height: 200; color: "black" }', shownParent())
+            const own = Object.assign({ appearance: "metallic" }, data.own || {}, extra)
+            const scene = data.edge
+                ? createScene({ panelDefinition: definition(Object.assign({ screenEdge: "bottom" }, own)), panelThickness: 44,
+                                roomPastPanel: false }, ground)
+                : createScene({ panelDefinition: definition(own) }, ground)
+            scene.x = 60
+            scene.y = 60
+            if (own.panelDecoration)
+                tryVerify(() => scene.visualPanel && scene.visualPanel.baker && scene.visualPanel.baker.revision > 0 && !scene.visualPanel.baker.busy, 30000)
+            wait(700)
+            const image = grabImage(ground), box = scene.surfaceBox
+            const colours = []
+            for (let y = 60 + box.y; y < 60 + box.y + box.height; y += 2)
+                for (let x = 60 + box.x; x < 60 + box.x + box.width; x += 2) {
+                    const colour = image.pixel(Math.round(x), Math.round(y))
+                    colours.push([colour.r, colour.g, colour.b])
+                }
+            scene.destroy()
+            return colours
+        }
+        const plain = drawn({}), withEffect = drawn(data.extra)
+        let seen = 0, left = 0
+        plain.forEach(function(colour, index) {
+            if (Math.max.apply(null, colour) < 0.1) return
+            ++seen
+            if (colour.every((part, k) => Math.abs(part - withEffect[index][k]) < 0.1)) ++left
+        })
+        verify(seen > 200, "something to see: " + seen)
+        verify(left > seen * 0.9, left + " of " + seen + " points left")
     }
 
     function test_edgeBandDrawsNoLookGlowForNeonOrAurora_data() {

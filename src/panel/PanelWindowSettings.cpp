@@ -3390,6 +3390,16 @@ QVariantMap PanelWindow::showStudioDraft(
         if (shown.globals.isEmpty() &&
             draftKeepsPanel(*draft, projection.value(QStringLiteral("panelFields")).toList()))
         {
+            // Every setting is as it was saved, with nothing left to cancel: a
+            // panel its owner moved meanwhile stays where they put it.
+            const auto &place = draft->previousPanel.placement;
+            if (m_studioDraftHost.movedByHand && m_studioDraftHost.freeGeometry &&
+                m_studioDraftHost.freePosition.value_or(std::pair<int, int>{place.x, place.y}) ==
+                    std::pair<int, int>{place.x, place.y})
+            {
+                m_studioDraftHost.freeGeometry->remove(QStringLiteral("x"));
+                m_studioDraftHost.freeGeometry->remove(QStringLiteral("y"));
+            }
             clearPanelSettingsPreview();
         }
         else
@@ -3560,6 +3570,11 @@ void PanelWindow::restoreStudioDraftHosts()
             }
         }
         m_studioDraftHostBusy = false;
+        // Left where its owner moved it: that place is saved now.
+        if (host.movedByHand && host.freeGeometry && !host.freeGeometry->contains(QStringLiteral("x")))
+        {
+            freePanelMoved(host.panelId);
+        }
     }
 }
 

@@ -156,8 +156,12 @@ QVariantMap PresetPreviewSession::beginPreview(const QVariantMap &request)
     }
     if (!journal(QStringLiteral("PREPARING"), &error))
     {
+        // Nothing was changed yet: unless a journal is there after all, there
+        // is nothing to take back.
+        QString unreadable;
+        const bool nothingLeft = !m_recovery.load(&unreadable) && unreadable.isEmpty();
         m_prepared.reset();
-        transition(State::Blocked);
+        transition(nothingLeft ? State::Idle : State::Blocked);
         return outcome(false, error);
     }
     bool applied = true;

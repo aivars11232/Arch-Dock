@@ -35,6 +35,7 @@ private slots:
     void sessionTemporaryConversionAndFailureCleanup();
     void sessionIconIsolationAndUserActions();
     void sessionInterruptionsKeepRecoverableEvidence();
+    void aPanelWithMuchOnItCanBeTried();
     void sessionSceneEditDraftsCommitsAndRecovers();
     void anEdgeChangedInATrialTurnsThePresetsSize();
 };
@@ -1014,6 +1015,43 @@ void PresetPreviewSessionTest::sessionSceneEditDraftsCommitsAndRecovers()
     QCOMPARE(restarted.state(), QStringLiteral("IDLE"));
     QVERIFY(harness.stored == harness.original);
     QVERIFY(!QFileInfo::exists(harness.journalPath()));
+}
+
+// The journal holds a panel with a great many icons and widgets on it. One it
+// cannot hold is refused before anything is done to the panel, which leaves
+// nothing to take back and every other panel free to try a preset.
+void PresetPreviewSessionTest::aPanelWithMuchOnItCanBeTried()
+{
+    QTemporaryDir temporary;
+    PreviewHarness harness(temporary.path());
+    PresetPreviewSession session(harness.operations(), harness.journalPath(), harness.defaultsPath());
+    harness.session = &session;
+    const PanelDefinition usual = harness.original;
+    const auto keeps = [&](qsizetype length)
+    {
+        harness.original.content.barWidgetSettings = {
+            {QStringLiteral("notes"), QVariantMap{{QStringLiteral("text"), QString(length, QLatin1Char('x'))}}}};
+        harness.stored = harness.original;
+    };
+    keeps(200000);
+    const QVariantMap begun = session.beginPreview(harness.request());
+    QVERIFY2(begun.value(QStringLiteral("success")).toBool(), qPrintable(QVariant(begun.value(QStringLiteral("errorCode"))).toString()));
+    QCOMPARE(session.state(), QStringLiteral("ACTIVE"));
+    QVERIFY(session.revert().value(QStringLiteral("success")).toBool());
+    QCOMPARE(session.state(), QStringLiteral("IDLE"));
+
+    keeps(PresetPreviewRecovery::MaximumBytes);
+    harness.applications = 0;
+    const QVariantMap refused = session.beginPreview(harness.request());
+    QVERIFY(!refused.value(QStringLiteral("success")).toBool());
+    QCOMPARE(refused.value(QStringLiteral("errorCode")).toString(), QStringLiteral("preview-journal-limit-exceeded"));
+    QCOMPARE(session.state(), QStringLiteral("IDLE"));
+    QVERIFY(!QFileInfo::exists(harness.journalPath()));
+    QCOMPARE(harness.applications, 0);
+
+    harness.original = harness.stored = usual;
+    QVERIFY(session.beginPreview(harness.request()).value(QStringLiteral("success")).toBool());
+    QVERIFY(session.revert().value(QStringLiteral("success")).toBool());
 }
 
 void PresetPreviewSessionTest::sessionInterruptionsKeepRecoverableEvidence()

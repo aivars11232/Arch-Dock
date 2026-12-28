@@ -1018,8 +1018,10 @@ at the existing backend boundary and then checked by the typed model.
 `OverlayModel` accepts supported `com.canonical.Unity.LauncherEntry.Update`
 feedback for installed desktop entries: unread badge, progress and attention.
 Values are validated; it does not invent counts or own the notification service.
-Source disconnection removes feedback, and source data expires after five
-minutes. Backend launch outcomes can supply temporary status for five seconds.
+It stays as long as the program that told it runs: a source reports again only
+when something changes. Where two programs tell of one application, the value
+told last counts, as in Plasma's task manager. Backend launch outcomes can
+supply temporary status for five seconds.
 The shared `IconScene` renders these layers for both native and free entries.
 Persisted badge, progress and temporary-status preferences control rendering;
 unavailable integration sources hide their corresponding editor controls.

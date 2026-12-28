@@ -31,7 +31,9 @@ struct PresetPreviewRecord
 class PresetPreviewRecovery final
 {
 public:
-    static constexpr int MaximumBytes = 65536;
+    // As much as a whole profile may hold: a panel that can be saved in one
+    // can be tried with a preset, however many icons and widgets it has.
+    static constexpr int MaximumBytes = 4194304;
     [[nodiscard]] static QString defaultPath();
     explicit PresetPreviewRecovery(QString filePath = defaultPath());
     [[nodiscard]] QString filePath() const;

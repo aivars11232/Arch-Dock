@@ -11,6 +11,7 @@
 #include "../model/NetworkDrives.h"
 #include "IconOverrideTransaction.h"
 
+#include <KConfigGroup>
 #include <KDesktopFile>
 #include <KIO/OpenUrlJob>
 #include <KIO/PreviewJob>
@@ -43,6 +44,15 @@ QString shownFile(const QUrl &url)
 {
     const QString path = url.toLocalFile();
     return desktopEntryFile(QFileInfo(path)) ? DockModel::withUsersCopy(path) : path;
+}
+
+// Whether that file is there. A hidden copy left of an application no longer
+// installed says that it is gone.
+bool shownFileThere(const QUrl &url)
+{
+    const QString file = shownFile(url);
+    return ArchDock::NetworkDrives::pathExists(file)
+        && !(desktopEntryFile(QFileInfo(file)) && KDesktopFile(file).desktopGroup().readEntry("Hidden", false));
 }
 
 // The address a click on it opens.
@@ -192,7 +202,7 @@ QVariantList PanelWindow::freePanelEntries(
             if (ArchDock::PanelContent::isUrlEntryId(entryId))
             {
                 const QUrl url = QUrl::fromEncoded(entryId.mid(9).toUtf8());
-                if (!url.isLocalFile() || !ArchDock::NetworkDrives::pathExists(shownFile(url)))
+                if (!url.isLocalFile() || !shownFileThere(url))
                 {
                     continue;
                 }

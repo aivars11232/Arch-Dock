@@ -52,7 +52,9 @@ bool safeAssetRelativePath(const QString &relative)
         std::none_of(relative.cbegin(), relative.cend(), [](QChar c) { return c.category() == QChar::Other_Control; });
 }
 
-bool boundedJson(const QVariant &value, int depth = 0)
+// `longest`: the most bytes of one text. What a bar's widgets keep of their
+// own may be longer: some keep all they have in one setting.
+bool boundedJson(const QVariant &value, int depth = 0, qsizetype longest = 16384)
 {
     if (depth > 12) return false;
     switch (value.metaType().id())
@@ -68,27 +70,28 @@ bool boundedJson(const QVariant &value, int depth = 0)
     case QMetaType::Double:
         return std::isfinite(value.toDouble());
     case QMetaType::QString:
-        return value.toString().toUtf8().size() <= 16384 &&
+        return value.toString().toUtf8().size() <= longest &&
             !value.toString().contains(QChar::Null);
     case QMetaType::QStringList:
     {
         const auto list = value.toStringList();
         return list.size() <= 512 &&
             std::all_of(list.cbegin(), list.cend(),
-                [](const QString &text) { return text.toUtf8().size() <= 16384; });
+                [longest](const QString &text) { return text.toUtf8().size() <= longest; });
     }
     case QMetaType::QVariantList:
     {
         const auto list = value.toList();
         return list.size() <= 512 && std::all_of(list.cbegin(), list.cend(),
-            [depth](const QVariant &item) { return boundedJson(item, depth + 1); });
+            [depth, longest](const QVariant &item) { return boundedJson(item, depth + 1, longest); });
     }
     case QMetaType::QVariantMap:
     {
         const auto map = value.toMap();
         if (map.size() > 512) return false;
         for (auto it = map.cbegin(); it != map.cend(); ++it)
-            if (it.key().size() > 256 || !boundedJson(it.value(), depth + 1)) return false;
+            if (it.key().size() > 256 || !boundedJson(it.value(), depth + 1,
+                    it.key() == QStringLiteral("barWidgetSettings") ? 1048576 : longest)) return false;
         return true;
     }
     default:
@@ -232,6 +235,7 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     // What the copied package is called: one without an id of its own goes by
     // its folder's name, which is another for each copy.
     QString copiedPackage;
+    QString panelName;
     const auto transfer = [&](QString &reference, bool manifest) -> bool {
         if (reference.isEmpty()) return true;
         QString source;
@@ -267,9 +271,9 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
                 {QStringLiteral("format"), QStringLiteral("org.archdock.theme")},
                 {QStringLiteral("version"), 1}, {QStringLiteral("id"), QStringLiteral("profile-artwork")},
                 {QStringLiteral("name"), QStringLiteral("Profile artwork")},
-                {QStringLiteral("surface"), QJsonObject{{QStringLiteral("asset"), info.fileName()},
+                {QStringLiteral("surface"), QJsonObject{{QStringLiteral("asset"), ThemePackage::pictureAssetName(info)},
                     {QStringLiteral("fit"), QStringLiteral("contain")}}}}).toJson();
-            loaded = ThemePackage::loadBytes(bytes, info.absolutePath());
+            loaded = ThemePackage::loadBytes(bytes, info.absolutePath(), {}, info.absoluteFilePath());
         }
         if (!loaded.isValid()) return fail(loaded.primaryCode());
         for (const auto &asset : loaded.package->definition().assets)
@@ -283,6 +287,10 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
                 return fail(QStringLiteral("profile-asset-outside-package"));
             if (!counted.contains(canonical))
             {
+                // A packed drawing cannot be looked through for what may not
+                // travel; its owner is told which panel wears it.
+                if (!importing && assetInfo.suffix().compare(QStringLiteral("svgz"), Qt::CaseInsensitive) == 0)
+                    return fail(QStringLiteral("profile-artwork-packed:") + panelName);
                 if (asset.kind == QStringLiteral("vector") &&
                     (assetInfo.suffix().toLower() != QStringLiteral("svg") || !safeSvg(path)))
                     return fail(QStringLiteral("unsafe-profile-svg"));
@@ -312,7 +320,7 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     const auto exportGlyph = [&](QString &glyph) {
         const QString path = QDir::isAbsolutePath(glyph) ? glyph : QUrl(glyph).toLocalFile();
         const QFileInfo file(QFileInfo(path).canonicalFilePath());
-        if (file.isFile() && file.isReadable() && safeAssetRelativePath(file.fileName()))
+        if (file.isFile() && file.isReadable())
         {
             glyph = QUrl::fromLocalFile(file.filePath()).toString(QUrl::FullyEncoded);
             if (transfer(glyph, false)) return true;
@@ -326,6 +334,7 @@ bool transferAssets(ProfileDefinition &profile, const QString &sourceRoot,
     {
         auto &surface = panel.surface;
         copiedPackage.clear();
+        panelName = panel.identity.name;
         if (!transfer(surface.themePackageManifest, true) || !transfer(surface.themeAsset, false) ||
             !transfer(surface.themeSource, false) || !transfer(surface.themePreview, false)) return false;
         if (!surface.themePackageId.isEmpty() && !copiedPackage.isEmpty())

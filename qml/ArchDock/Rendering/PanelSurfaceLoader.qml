@@ -43,6 +43,11 @@ Item {
     readonly property bool panelHologramDrawn: panelHologram.on && !true3DReady
     // What draws it so, for what else is on the panel.
     readonly property Component panelHologramLayer: panelHologramEffect
+    // The effect the flat looks and the decoration are drawn through. Drawn in
+    // software there are no shaders, and an item with such an effect would not
+    // be seen at all: it is drawn without.
+    readonly property bool shaded: GraphicsInfo.api !== GraphicsInfo.Software
+    readonly property Component panelLayerEffect: !shaded ? null : panelHologramDrawn ? panelHologramEffect : panelGlowEffect
     // It rests on a closed panel that has faded out (its Split collapse).
     readonly property bool panelFadedOut: motionTracks && motionTracks.surface
         ? Number(motionTracks.surface.opacity) <= 0 : false
@@ -101,6 +106,21 @@ Item {
             lineSpacing: 2.2
             seed: 0.37
             keep: 1
+        }
+    }
+    // Fades the flat look out before a window's edge (glowFade).
+    Component {
+        id: panelFadeEffect
+
+        ShaderEffect {
+            readonly property real holderStart: !root.glowFades ? 0
+                : root.glowFade.acrossX ? glowFadeHolder.x : glowFadeHolder.y
+            readonly property real holderSize: Math.max(1, !root.glowFades ? 1
+                : root.glowFade.acrossX ? glowFadeHolder.width : glowFadeHolder.height)
+            property real gone: !root.glowFades ? 0 : (root.glowFade.gone - holderStart) / holderSize
+            property real whole: !root.glowFades ? 1 : (root.glowFade.whole - holderStart) / holderSize
+            property real acrossX: root.glowFades && root.glowFade.acrossX ? 1 : 0
+            fragmentShader: Qt.resolvedUrl("shaders/window-fade.frag.qsb")
         }
     }
     property bool reducedMotion: false
@@ -617,16 +637,7 @@ Item {
         width: root.glowFades ? root.glowFade.rect.width : root.width
         height: root.glowFades ? root.glowFade.rect.height : root.height
         layer.enabled: root.glowFades
-        layer.effect: ShaderEffect {
-            readonly property real holderStart: !root.glowFades ? 0
-                : root.glowFade.acrossX ? glowFadeHolder.x : glowFadeHolder.y
-            readonly property real holderSize: Math.max(1, !root.glowFades ? 1
-                : root.glowFade.acrossX ? glowFadeHolder.width : glowFadeHolder.height)
-            property real gone: !root.glowFades ? 0 : (root.glowFade.gone - holderStart) / holderSize
-            property real whole: !root.glowFades ? 1 : (root.glowFade.whole - holderStart) / holderSize
-            property real acrossX: root.glowFades && root.glowFade.acrossX ? 1 : 0
-            fragmentShader: Qt.resolvedUrl("shaders/window-fade.frag.qsb")
-        }
+        layer.effect: root.shaded ? panelFadeEffect : null
 
         Loader {
             id: proceduralRenderer
@@ -639,7 +650,7 @@ Item {
             sourceComponent: proceduralComponent
             visible: !root.skinnedReady && !root.bakedReady && !root.true3DReady && !root.decorationActive
             layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
-            layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
+            layer.effect: root.panelLayerEffect
         }
 
         // A decoration lights itself; a holographic panel's is drawn as
@@ -653,7 +664,7 @@ Item {
             width: root.width + root.decorationReach.left + root.decorationReach.right
             height: root.height + root.decorationReach.top + root.decorationReach.bottom
             layer.enabled: root.panelHologramDrawn && decorationRenderer.visible && root.decorationActive
-            layer.effect: panelHologramEffect
+            layer.effect: root.panelLayerEffect
 
             Loader {
                 id: decorationRenderer
@@ -677,7 +688,7 @@ Item {
         sourceComponent: skinnedComponent
         visible: root.skinnedReady
         layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
-        layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
+        layer.effect: root.panelLayerEffect
     }
 
     Loader {
@@ -697,7 +708,7 @@ Item {
         sourceComponent: bakedComponent
         visible: root.bakedReady
         layer.enabled: (root.flatGlowActive || root.panelHologramDrawn) && visible
-        layer.effect: root.panelHologramDrawn ? panelHologramEffect : panelGlowEffect
+        layer.effect: root.panelLayerEffect
     }
 
     Component {

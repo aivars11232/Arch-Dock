@@ -197,9 +197,9 @@ QString DockModel::withUsersCopy(const QString &path)
         }
     }
     // Hidden itself, or gone: the application may be installed under the same
-    // name elsewhere.
+    // name elsewhere. (A hidden copy left of one no longer installed is none.)
     const QString installed = KDesktopFile::isDesktopFile(path) ? desktopFilePath(path) : QString{};
-    return installed.isEmpty() ? path : installed;
+    return installed.isEmpty() || desktopEntryFields(installed).hidden ? path : installed;
 }
 
 DockModel::DockModel(WindowModel &windowModel, QObject *parent)

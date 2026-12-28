@@ -3003,7 +3003,7 @@ Item {
                               : { x: at, y: place.y + barNear, width: place.width, height: place.height }
     })
     readonly property string surfaceToneKey: inBar && surfaceSpanned ? JSON.stringify([
-        resolvedRendererTier, themeId, panelDecoration, decorationChoices, rendererStyle, picture, pictureDepth,
+        resolvedRendererTier, themeId, panelDecoration, decorationChoices, rendererStyle, panelOpacity, picture, pictureDepth,
         pictureLevel, pictureContrast, pictureSmoothing, pictureRaisesDark, surfaceLoader.lookPalette,
         surfaceLoader.lightningBackground, surfaceLoader.panelHologramDrawn, surfaceLoader.panelHologramColours,
         surfaceBox.width, surfaceBox.height, barWidgetRoom,
@@ -4000,7 +4000,7 @@ Item {
         width: root.surfaceBox.width
         height: root.surfaceBox.height
         layer.enabled: skinButtons.count > 0 && root.buttonHologram !== null
-        layer.effect: root.buttonHologram
+        layer.effect: surfaceLoader.shaded ? root.buttonHologram : null
         // On their way to the skin's other end.
         Loader {
             id: skinSlide

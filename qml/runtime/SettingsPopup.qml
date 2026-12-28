@@ -3288,6 +3288,10 @@ Window {
             profileNotice = action === "import"
                 ? qsTr("Not imported: this profile's pictures are too large together, or too many. Together they may be at most 256 MiB, in at most 256 files.")
                 : qsTr("Not exported: this profile's pictures are too large together, or too many. Together they may be at most 256 MiB, in at most 256 files.");
+        else if (profileNoticeIsError && result && String(result.errorCode).startsWith("profile-artwork-packed:"))
+            // "profile-artwork-packed:<the panel's name>"
+            profileNotice = qsTr("Not exported: the artwork of %1 is an .svgz, a packed drawing, which cannot be checked. Save the drawing as .svg, import that on the panel, save the panels to this profile again, then export it.")
+                .arg(String(result.errorCode).split(":").slice(1).join(":"));
         else profileNotice = profileNoticeIsError
             ? qsTr("Profile action failed (%1).%2").arg(String(result && result.errorCode || "unknown-error"))
                 .arg(result && result.rollbackStatus === "complete" ? qsTr(" The previous arrangement was restored.") : "")

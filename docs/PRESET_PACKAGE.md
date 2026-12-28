@@ -263,7 +263,7 @@ written atomically; invalid or newer stores are rejected rather than replaced.
 
 The session states are `IDLE`, `PREPARING`, `ACTIVE`, `COMMITTING`,
 `ROLLING_BACK`, `COMMITTED` and `BLOCKED`. A recovery journal, limited to
-65536 bytes, records the original normalized definition, verified host state,
+4 MiB, records the original normalized definition, verified host state,
 ownership identity and mutation/conversion progress. It is a cleanup record,
 not active configuration. Startup recovery verifies ownership and either
 restores the original host or removes an unadopted preview host. It never

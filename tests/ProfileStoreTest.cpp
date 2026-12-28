@@ -360,14 +360,16 @@ private slots:
     void validatedArtworkTravelsInsideTheManagedPackage_data()
     {
         QTest::addColumn<QString>("filename");
-        QTest::addColumn<bool>("portable");
-        QTest::newRow("unicode-and-spaces") << QString::fromUtf8("panel artwork ē.svg") << true;
-        QTest::newRow("encoded-path-name") << QString("panel%20artwork.svg") << false;
+        QTest::newRow("unicode-and-spaces") << QString::fromUtf8("panel artwork ē.svg");
+        // Names a reference inside the package may not have.
+        QTest::newRow("percent") << QString("panel%20artwork.svg");
+        QTest::newRow("colon") << QString("Photo 10:22.svg");
+        QTest::newRow("date") << QString("drawn-2026-12-28T10:22:33.svg");
+        QTest::newRow("backslash") << QString("panel\\artwork.svg");
     }
     void validatedArtworkTravelsInsideTheManagedPackage()
     {
         QFETCH(QString, filename);
-        QFETCH(bool, portable);
         QTemporaryDir directory;
         ProfileStore sourceStore(directory.filePath("source"));
         auto profile = example();
@@ -386,14 +388,6 @@ private slots:
         QVERIFY(saved);
         const QString path = directory.filePath("artwork.json");
         QString error;
-        if (!portable)
-        {
-            QVERIFY(!sourceStore.exportProfile(saved->id, 1, path, &error));
-            QCOMPARE(error, QString("unsafe-profile-asset-reference"));
-            QVERIFY(!QFileInfo::exists(path));
-            QVERIFY(!QFileInfo::exists(path + ".assets"));
-            return;
-        }
         QVERIFY2(sourceStore.exportProfile(saved->id, 1, path, &error), qPrintable(error));
         ProfileStore destination(directory.filePath("destination"));
         const auto imported = destination.importProfile(path, {}, &error);
@@ -407,6 +401,48 @@ private slots:
         QVERIFY(original.open(QIODevice::ReadOnly));
         QVERIFY(copied.open(QIODevice::ReadOnly));
         QCOMPARE(copied.readAll(), original.readAll());
+        const auto glyph = imported->panels.first().iconStyle.perEntryOverrides.value("desktop.org.kde.kate.desktop").customGlyph;
+        QVERIFY(QUrl(glyph).toLocalFile().startsWith(destination.rootDirectory() + "/assets/"));
+    }
+    void packedArtworkIsRefusedByNameOfItsPanel()
+    {
+        QTemporaryDir directory;
+        ProfileStore store(directory.filePath("profiles"));
+        const QString artwork = directory.filePath("frame.svgz");
+        QVERIFY(writeBytes(artwork, QByteArray::fromBase64("H4sIAAAAAAAC/23MSQqAMAxA0asUXGTXFHUh0vQy2gnqQBuMx1f3rv/j23ZFdW9lbwSJ+ZwRRUTLoI8asTfG4CtASV45EUygks8xMcEIzla/8G9SIZdC0JkQAJ39Hu4BmGlVEGsAAAA=")));
+        auto profile = example();
+        profile.panels.last().surface.themeSource = QUrl::fromLocalFile(artwork).toString();
+        const auto saved = store.save(profile);
+        QVERIFY(saved);
+        const QString path = directory.filePath("packed.json");
+        QString error;
+        QVERIFY(!store.exportProfile(saved->id, 1, path, &error));
+        QCOMPARE(error, QString("profile-artwork-packed:Free"));
+        QVERIFY(!QFileInfo::exists(path));
+        QVERIFY(!QFileInfo::exists(path + ".assets"));
+    }
+    void aBarsWidgetMayKeepALongText()
+    {
+        QTemporaryDir directory;
+        ProfileStore store(directory.filePath("profiles"));
+        auto profile = example();
+        QString error;
+        const auto notes = [](qsizetype length) {
+            return QVariantMap{{"org.example.notes", QVariantMap{{"text", QString(length, 'x')}}}};
+        };
+        profile.panels.first().content.barWidgetSettings = notes(200000);
+        const auto saved = store.save(profile, &error);
+        QVERIFY2(saved.has_value(), qPrintable(error));
+        QCOMPARE(store.load(saved->id)->panels.first().content.barWidgetSettings, notes(200000));
+        auto longer = example();
+        longer.panels.first().content.barWidgetSettings = notes(1048577);
+        QVERIFY(!store.save(longer, &error));
+        QCOMPARE(error, QString("invalid-profile-shape"));
+        // Every other text of a profile is a short one.
+        auto elsewhere = example();
+        elsewhere.panels.first().extensions = {{"futureDurable", QString(20000, 'x')}};
+        QVERIFY(!store.save(elsewhere, &error));
+        QCOMPARE(error, QString("invalid-profile-shape"));
     }
     void picturesOfAPanelAndItsStandsTravelWithTheProfile()
     {

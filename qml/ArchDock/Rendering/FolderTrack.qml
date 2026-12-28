@@ -515,15 +515,21 @@ Item {
         readonly property real glowBlur: !root.outlineStyle ? 0
             : (Number(root.outlineStyle.blur) || 0) * (root.outline && root.outline.ribbon ? 0.35 : 1)
         layer.enabled: visible && glowBlur > 0
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: root.outlineStyle ? root.outlineStyle.shadow : "transparent"
-            shadowOpacity: 1
-            shadowBlur: 1
-            blurMax: Math.max(2, Math.round(1.5 * outlineCanvas.glowBlur))
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: 0
-            autoPaddingEnabled: true
+        // (Drawn in software, without shaders, it has none.)
+        layer.effect: GraphicsInfo.api !== GraphicsInfo.Software ? outlineGlowEffect : null
+        Component {
+            id: outlineGlowEffect
+
+            MultiEffect {
+                shadowEnabled: true
+                shadowColor: root.outlineStyle ? root.outlineStyle.shadow : "transparent"
+                shadowOpacity: 1
+                shadowBlur: 1
+                blurMax: Math.max(2, Math.round(1.5 * outlineCanvas.glowBlur))
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+                autoPaddingEnabled: true
+            }
         }
         onPaint: {
             const context = getContext("2d")

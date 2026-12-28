@@ -16,11 +16,11 @@ class OverlayModel final : public QObject, protected QDBusContext
 {
     Q_OBJECT
 public:
-    static constexpr qint64 MaximumAgeMs = 300000;
     explicit OverlayModel(QObject *parent = nullptr);
     bool ingest(const QString &sender, const QString &desktopId,
                 const QVariantMap &values, qint64 now);
     void removeSource(const QString &sender);
+    // Drops the short messages (setTemporaryStatus) whose time is over.
     void expire(qint64 now);
     void setPublishing(bool enabled);
     void setTemporaryStatus(const QString &desktopId, const QString &text);
@@ -34,10 +34,12 @@ private slots:
     void update(const QString &uri, const QVariantMap &values);
 
 private:
-    struct Entry { QVariantMap values; qint64 updated = 0; };
+    // Each value a program told, and when.
+    struct Value { QVariant value; qint64 told = 0; };
     struct Temporary { QString text; qint64 expires = 0; };
     void scheduleChange();
-    QHash<QString, QHash<QString, Entry>> m_sources;
+    // By the program that told it, then by application.
+    QHash<QString, QHash<QString, QHash<QString, Value>>> m_sources;
     QHash<QString, Temporary> m_temporary;
     QElapsedTimer m_clock;
     QTimer m_expiry;
